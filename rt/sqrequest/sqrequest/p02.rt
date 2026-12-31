@@ -350,20 +350,24 @@ pub struct Proxy {
     pub proxy_auth: Option<String>,
 }
 
-pub fn proxy_for(url: &Url) -> Option<Proxy> {
+pub fn proxy_for(url: &Url) -> Result<Option<Proxy>, String> {
     if url.scheme != "http" && url.scheme != "https" {
-        return None;
+        return Ok(None);
     }
     if no_proxy_matches(url) {
-        return None;
+        return Ok(None);
     }
     let specific: &[&str] = if url.scheme == "https" {
         &["https_proxy", "HTTPS_PROXY"]
     } else {
         &["http_proxy", "HTTP_PROXY"]
     };
-    let value = env_first_nonempty(specific)
-        .or_else(|| env_first_nonempty(&["all_proxy", "ALL_PROXY"]))?;
+    let value = match env_first_nonempty(specific)
+        .or_else(|| env_first_nonempty(&["all_proxy", "ALL_PROXY"]))
+    {
+        Some(value) => value,
+        None => return Ok(None),
+    };
     let with_scheme = if value.contains("://") {
         value
     } else {
@@ -375,16 +379,16 @@ pub fn proxy_for(url: &Url) -> Option<Proxy> {
                 .contains(&proxy_url.scheme.as_str()) =>
         {
             let proxy_auth = basic_auth_of_userinfo(&proxy_url.userinfo);
-            Some(Proxy { proxy_url, proxy_auth })
+            Ok(Some(Proxy { proxy_url, proxy_auth }))
         }
         Ok(_) => {
             // another kind of proxy: Bun ignores the value and
             // connects directly
-            None
+            Ok(None)
         }
         Err(_) => {
             // never echo the value: it may carry credentials
-            panic!("sqrequest: invalid proxy URL in environment")
+            Err("sqrequest: invalid proxy URL in environment".to_string())
         }
     }
 }
@@ -404,20 +408,25 @@ pub fn channel_with_prefix(prefix: Vec<u8>, ch: Channel) -> Channel {
     let shutdown_ch = ch.clone();
     let timeout_ch = ch;
     Channel::new(ChannelInner {
-        read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
-            let mut guard = read_state.lock();
-            let (prefix, pos) = &mut *guard;
-            if *pos < prefix.len() {
-                let take = (len as usize).min(prefix.len() - *pos);
-                buf[off as usize..off as usize + take]
-                    .copy_from_slice(&prefix[*pos..*pos + take]);
-                *pos += take;
-                take as i64
-            } else {
-                drop(guard);
-                read_ch.read(buf, off, len)
-            }
-        }),
+        read: Box::new(
+            move |buf: &mut [u8],
+                  off: i64,
+                  len: i64|
+                  -> Result<i64, String> {
+                let mut guard = read_state.lock();
+                let (prefix, pos) = &mut *guard;
+                if *pos < prefix.len() {
+                    let take = (len as usize).min(prefix.len() - *pos);
+                    buf[off as usize..off as usize + take]
+                        .copy_from_slice(&prefix[*pos..*pos + take]);
+                    *pos += take;
+                    Ok(take as i64)
+                } else {
+                    drop(guard);
+                    read_ch.read(buf, off, len)
+                }
+            },
+        ),
         write_all: Box::new(move |bytes: &[u8]| write_ch.write_all(bytes)),
         close: Box::new(move || close_ch.close()),
         shutdown: Box::new(move || shutdown_ch.shutdown()),
@@ -445,22 +454,34 @@ pub fn authority_of(url: &Url) -> String {
 // failure is ERR_PROXY_TUNNEL, like a failed CONNECT. The
 // channel already carries the phase read/write timeout, so a
 // silent proxy cannot block the handshake forever.
-pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
-    let fail = |msg: &str| -> ! {
-        panic!("ERR_PROXY_TUNNEL: {}", msg)
-    };
-    let read_exactly = |n: usize| -> Vec<u8> {
-        let mut buf = vec![0u8; n];
-        let mut off = 0usize;
-        while off < n {
-            let got = ch.read(&mut buf, off as i64, (n - off) as i64);
-            if got <= 0 {
-                fail("proxy closed the SOCKS5 tunnel during handshake");
-            }
-            off += got as usize;
+fn socks5_fail(msg: &str) -> String {
+    format!("ERR_PROXY_TUNNEL: {}", msg)
+}
+
+fn socks5_read_exactly(
+    ch: &Channel,
+    n: usize,
+) -> Result<Vec<u8>, String> {
+    let mut buf = vec![0u8; n];
+    let mut off = 0usize;
+    while off < n {
+        let got = ch.read(&mut buf, off as i64, (n - off) as i64)?;
+        if got <= 0 {
+            return Err(socks5_fail(
+                "proxy closed the SOCKS5 tunnel during handshake",
+            ));
         }
-        buf
-    };
+        off += got as usize;
+    }
+    Ok(buf)
+}
+
+pub fn socks5_handshake(
+    ch: &Channel,
+    proxy_url: &Url,
+    target: &Url,
+) -> Result<(), String> {
+    let read_exactly = |n: usize| socks5_read_exactly(ch, n);
     let credentials = match &proxy_url.userinfo {
         None => None,
         Some(ui) => {
@@ -470,39 +491,45 @@ pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
                 None => (decoded, Vec::new()),
             };
             if user.is_empty() || user.len() > 255 || pass.len() > 255 {
-                fail(
+                return Err(socks5_fail(
                     "invalid SOCKS5 credentials in proxy URL in environment",
-                );
+                ));
             }
             Some((user, pass))
         }
     };
     let method_offered: u8 = if credentials.is_some() { 0x02 } else { 0x00 };
-    ch.write_all(&[0x05, 0x01, method_offered]);
-    let greeting = read_exactly(2);
+    ch.write_all(&[0x05, 0x01, method_offered])?;
+    let greeting = read_exactly(2)?;
     if greeting[0] != 0x05 {
-        fail("proxy replied with a non-SOCKS5 greeting");
+        return Err(socks5_fail(
+            "proxy replied with a non-SOCKS5 greeting",
+        ));
     }
     let method_chosen = greeting[1];
     if method_chosen == 0xff {
-        fail(if credentials.is_none() {
+        return Err(socks5_fail(if credentials.is_none() {
             "SOCKS5 proxy requires authentication but the proxy URL carries no credentials"
         } else {
             "SOCKS5 proxy rejected the offered authentication"
-        });
+        }));
     }
     if method_chosen != method_offered {
-        fail("SOCKS5 proxy chose an authentication method not offered");
+        return Err(socks5_fail(
+            "SOCKS5 proxy chose an authentication method not offered",
+        ));
     }
     if let Some((user, pass)) = &credentials {
         let mut buf: Vec<u8> = vec![0x01, user.len() as u8];
         buf.extend_from_slice(&user);
         buf.push(pass.len() as u8);
         buf.extend_from_slice(&pass);
-        ch.write_all(&buf);
-        let reply = read_exactly(2);
+        ch.write_all(&buf)?;
+        let reply = read_exactly(2)?;
         if reply[0] != 0x01 || reply[1] != 0x00 {
-            fail("SOCKS5 proxy rejected the credentials");
+            return Err(socks5_fail(
+                "SOCKS5 proxy rejected the credentials",
+            ));
         }
     }
     let mut buf: Vec<u8> = vec![0x05, 0x01, 0x00];
@@ -518,7 +545,9 @@ pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
             }
             None => {
                 if target.host.is_empty() || target.host.len() > 255 {
-                    fail("target host too long for SOCKS5 domain address");
+                    return Err(socks5_fail(
+                        "target host too long for SOCKS5 domain address",
+                    ));
                 }
                 buf.push(0x03);
                 buf.push(target.host.len() as u8);
@@ -528,34 +557,41 @@ pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
     }
     buf.push(((target.port >> 8) & 0xff) as u8);
     buf.push((target.port & 0xff) as u8);
-    ch.write_all(&buf);
-    let head = read_exactly(4);
+    ch.write_all(&buf)?;
+    let head = read_exactly(4)?;
     if head[0] != 0x05 {
-        fail("proxy replied with a non-SOCKS5 connect response");
+        return Err(socks5_fail(
+            "proxy replied with a non-SOCKS5 connect response",
+        ));
     }
     let rep = head[1];
     if rep != 0x00 {
-        panic!(
+        return Err(format!(
             "ERR_PROXY_TUNNEL: SOCKS5 proxy CONNECT to {} failed with reply code {}",
             authority_of(target),
             rep
-        );
+        ));
     }
     // bound address + port, shape by ATYP; contents unused
     let bound_len = match head[3] {
         0x01 => 4,
         0x04 => 16,
-        0x03 => read_exactly(1)[0] as usize,
-        _ => fail("SOCKS5 proxy replied with an unknown address type"),
+        0x03 => read_exactly(1)?[0] as usize,
+        _ => {
+            return Err(socks5_fail(
+                "SOCKS5 proxy replied with an unknown address type",
+            ))
+        }
     };
-    let _ = read_exactly(bound_len + 2);
+    let _ = read_exactly(bound_len + 2)?;
+    Ok(())
 }
 
 fn tls_over(
     url: &Url,
     tunnel: Channel,
     timeout_from: &Channel,
-) -> Channel {
+) -> Result<Channel, String> {
     let read_ch = tunnel.clone();
     let write_ch = tunnel.clone();
     let close_ch = tunnel;
@@ -563,12 +599,9 @@ fn tls_over(
         &url.host,
         url.port,
         Box::new(move |buf: &mut [u8], off: i64, len: i64| {
-            Ok(read_ch.read(buf, off, len))
+            read_ch.read(buf, off, len)
         }),
-        Box::new(move |bytes: &[u8]| {
-            write_ch.write_all(bytes);
-            Ok(())
-        }),
+        Box::new(move |bytes: &[u8]| write_ch.write_all(bytes)),
         Box::new(move || close_ch.close()),
     ) {
         Ok(c) => {
@@ -578,7 +611,7 @@ fn tls_over(
             let write_ch = channel.clone();
             let close_ch = channel.clone();
             let shutdown_ch = channel;
-            Channel::new(ChannelInner {
+            Ok(Channel::new(ChannelInner {
                 read: Box::new(
                     move |buf: &mut [u8], off: i64, len: i64| {
                         read_ch.read(buf, off, len)
@@ -592,9 +625,9 @@ fn tls_over(
                 set_read_timeout: Box::new(move |secs: f64| {
                     timeout_ch.set_read_timeout(secs)
                 }),
-            })
+            }))
         }
-        Err(e) => panic!("{}", e),
+        Err(e) => Err(e),
     }
 }
 
@@ -606,13 +639,11 @@ fn tls_over(
 // the CONNECT leg carries it in the CONNECT request itself).
 pub fn connect_target_inner(
     url: &Url,
-) -> (Channel, String, Vec<(String, String)>) {
-    let proxy = match proxy_for(url) {
+) -> Result<(Channel, String, Vec<(String, String)>), String> {
+    let proxy = match proxy_for(url)? {
         None => {
-            return match connect(url) {
-                Ok(ch) => (ch, url.path.clone(), vec![]),
-                Err(e) => panic!("{}", e),
-            }
+            let ch = connect(url)?;
+            return Ok((ch, url.path.clone(), vec![]));
         }
         Some(proxy) => proxy,
     };
@@ -621,36 +652,36 @@ pub fn connect_target_inner(
         // SOCKS5 tunnel straight to the origin: origin-form
         // target and no proxy headers for both schemes, TLS
         // layered over the tunnel for https like CONNECT
-        let proxy_ch = connect_plain(&proxy_url.host, proxy_url.port);
-        let result = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| {
-                socks5_handshake(&proxy_ch, &proxy_url, url);
-                if url.scheme == "https" {
-                    (
-                        tls_over(url, proxy_ch.clone(), &proxy_ch),
-                        url.path.clone(),
-                        vec![],
-                    )
-                } else {
-                    (proxy_ch.clone(), url.path.clone(), vec![])
-                }
-            }),
-        );
+        let proxy_ch = connect_plain(&proxy_url.host, proxy_url.port)?;
+        // On error the proxy channel closes before the error
+        // propagates, as the OCaml try/with did.
+        let result = (|| -> Result<
+            (Channel, String, Vec<(String, String)>),
+            String,
+        > {
+            socks5_handshake(&proxy_ch, &proxy_url, url)?;
+            if url.scheme == "https" {
+                Ok((
+                    tls_over(url, proxy_ch.clone(), &proxy_ch)?,
+                    url.path.clone(),
+                    vec![],
+                ))
+            } else {
+                Ok((proxy_ch.clone(), url.path.clone(), vec![]))
+            }
+        })();
         match result {
-            Ok(v) => v,
-            Err(payload) => {
+            Ok(v) => Ok(v),
+            Err(e) => {
                 proxy_ch.close();
-                std::panic::resume_unwind(payload)
+                Err(e)
             }
         }
     } else {
         let proxy_ch = if proxy_url.scheme == "https" {
-            match Tls::connect(&proxy_url.host, proxy_url.port) {
-                Ok(c) => channel_of_tls(c),
-                Err(e) => panic!("{}", e),
-            }
+            channel_of_tls(Tls::connect(&proxy_url.host, proxy_url.port)?)
         } else {
-            connect_plain(&proxy_url.host, proxy_url.port)
+            connect_plain(&proxy_url.host, proxy_url.port)?
         };
         let auth_headers = match &proxy_auth {
             Some(auth) => {
@@ -668,61 +699,61 @@ pub fn connect_target_inner(
             }
             request.push_str("Proxy-Connection: Keep-Alive\r\n");
             request.push_str("\r\n");
-            let result = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    proxy_ch.write_str(&request);
-                    let mut r = make_reader(proxy_ch.clone());
-                    let (status, text) = loop {
-                        let head = read_head(&mut r);
-                        if head.is_empty() {
-                            panic!(
-                                "ERR_PROXY_TUNNEL: proxy closed the CONNECT tunnel"
-                            );
-                        }
-                        let (status, text, _headers) =
-                            parse_head(&head);
-                        if status >= 100
-                            && status < 200
-                            && status != 101
-                        {
-                            continue;
-                        }
-                        break (status, text);
-                    };
-                    if status < 200 || status >= 300 {
-                        panic!(
-                            "ERR_PROXY_TUNNEL: proxy CONNECT to {} failed with status {} {}",
-                            authority, status, text
+            // On error the proxy channel closes before the
+            // error propagates, as the OCaml try/with did.
+            let result = (|| -> Result<
+                (Channel, String, Vec<(String, String)>),
+                String,
+            > {
+                proxy_ch.write_str(&request)?;
+                let mut r = make_reader(proxy_ch.clone());
+                let (status, text) = loop {
+                    let head = read_head(&mut r)?;
+                    if head.is_empty() {
+                        return Err(
+                            "ERR_PROXY_TUNNEL: proxy closed the CONNECT tunnel"
+                                .to_string(),
                         );
                     }
-                    // Bytes past the CONNECT head may already be
-                    // TLS records: keep them raw.
-                    let prefix = r.buf[r.start..r.start + r.len].to_vec();
-                    let tunnel =
-                        channel_with_prefix(prefix, proxy_ch.clone());
-                    (
-                        tls_over(url, tunnel, &proxy_ch),
-                        url.path.clone(),
-                        vec![],
-                    )
-                }),
-            );
+                    let (status, text, _headers) = parse_head(&head)?;
+                    if status >= 100 && status < 200 && status != 101 {
+                        continue;
+                    }
+                    break (status, text);
+                };
+                if status < 200 || status >= 300 {
+                    return Err(format!(
+                        "ERR_PROXY_TUNNEL: proxy CONNECT to {} failed with status {} {}",
+                        authority, status, text
+                    ));
+                }
+                // Bytes past the CONNECT head may already be
+                // TLS records: keep them raw.
+                let prefix = r.buf[r.start..r.start + r.len].to_vec();
+                let tunnel =
+                    channel_with_prefix(prefix, proxy_ch.clone());
+                Ok((
+                    tls_over(url, tunnel, &proxy_ch)?,
+                    url.path.clone(),
+                    vec![],
+                ))
+            })();
             match result {
-                Ok(v) => v,
-                Err(payload) => {
+                Ok(v) => Ok(v),
+                Err(e) => {
                     proxy_ch.close();
-                    std::panic::resume_unwind(payload)
+                    Err(e)
                 }
             }
         } else {
-            (
+            Ok((
                 proxy_ch,
                 format!(
                     "{}://{}{}",
                     url.scheme, url.host_header, url.path
                 ),
                 auth_headers,
-            )
+            ))
         }
     }
 }
@@ -731,11 +762,20 @@ pub fn connect_target_inner(
 
 #[derive(Drop)]
 pub struct Source {
-    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Send + Drop>,
+    pub read: Box<
+        dyn FnMut(&mut [u8], i64, i64) -> Result<i64, String>
+            + Send
+            + Drop,
+    >,
 }
 
 impl Source {
-    pub fn read(&mut self, buf: &mut [u8], off: i64, len: i64) -> i64 {
+    pub fn read(
+        &mut self,
+        buf: &mut [u8],
+        off: i64,
+        len: i64,
+    ) -> Result<i64, String> {
         (self.read)(buf, off, len)
     }
 }
@@ -748,37 +788,28 @@ impl Source {
 // touch proxy configuration; this is error wording only.
 pub fn connect_target(
     url: &Url,
-) -> (Channel, String, Vec<(String, String)>) {
-    let proxy = match proxy_for(url) {
+) -> Result<(Channel, String, Vec<(String, String)>), String> {
+    let proxy = match proxy_for(url)? {
         None => return connect_target_inner(url),
         Some(proxy) => proxy,
     };
     let host = proxy.proxy_url.host.clone();
     let port = proxy.proxy_url.port;
-    let result = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| connect_target_inner(url)),
-    );
-    match result {
-        Ok(v) => v,
-        Err(payload) => {
-            let message = match payload.downcast_ref::<String>() {
-                Some(m) => m.clone(),
-                None => match payload.downcast_ref::<&str>() {
-                    Some(m) => m.to_string(),
-                    None => std::panic::resume_unwind(payload),
-                },
-            };
+    match connect_target_inner(url) {
+        Ok(v) => Ok(v),
+        Err(message) => {
             if message.starts_with("ERR_PROXY") {
-                panic!("{}", message);
+                Err(message)
+            } else {
+                Err(format!(
+                    "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). Check the proxy environment variables (http_proxy/https_proxy/all_proxy) or start the proxy they point at.",
+                    host, port, message
+                ))
             }
-            panic!(
-                "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). Check the proxy environment variables (http_proxy/https_proxy/all_proxy) or start the proxy they point at.",
-                host, port, message
-            );
         }
     }
 }
 
 pub fn empty_source() -> Source {
-    Source { read: Box::new(|_, _, _| 0) }
+    Source { read: Box::new(|_, _, _| Ok(0)) }
 }

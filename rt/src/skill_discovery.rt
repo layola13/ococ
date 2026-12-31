@@ -85,29 +85,29 @@ pub fn fetch_ok(
     url: &str,
     headers: &[(String, String)],
 ) -> Option<String> {
-    fn attempt(
-        fetch: Fetch,
-        url: &str,
-        headers: &[(String, String)],
-        retries_left: i64,
-        delay: f64,
-    ) -> Option<String> {
-        match fetch(url, headers) {
-            Some((status, body)) if status >= 200 && status < 300 => Some(body),
-            _ => {
-                if retries_left <= 0 {
-                    None
-                } else {
+    // Loop closure capturing fetch/url/headers (was a recursive
+    // nested fn threading them through every retry).
+    let attempt = |mut retries_left: i64, mut delay: f64| -> Option<String> {
+        loop {
+            match fetch(url, headers) {
+                Some((status, body)) if status >= 200 && status < 300 => {
+                    return Some(body);
+                }
+                _ => {
+                    if retries_left <= 0 {
+                        return None;
+                    }
                     // Unix.sleepf (delay *. (0.5 +. Random.float 1.0))
                     std::thread::sleep(std::time::Duration::from_secs_f64(
                         delay * (0.5 + rt_random_float_1()),
                     ));
-                    attempt(fetch, url, headers, retries_left - 1, delay * 2.0)
+                    retries_left -= 1;
+                    delay *= 2.0;
                 }
             }
         }
-    }
-    attempt(fetch, url, headers, 2, 0.2)
+    };
+    attempt(2, 0.2)
 }
 
 

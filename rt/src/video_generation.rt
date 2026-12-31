@@ -896,9 +896,7 @@ pub fn tick(service: &Service, callbacks: &Callbacks, retry_delay_s: f64, now: i
                 let service = service.clone();
                 let callbacks = callbacks.clone();
                 std::thread::spawn(move || {
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                        || check(&service, &callbacks, retry_delay_s, &id, now),
-                    ));
+                    check(&service, &callbacks, retry_delay_s, &id, now);
                     service.state.lock().checking.remove(&id);
                 });
             }
@@ -928,9 +926,7 @@ pub fn start_polling(
         let service = service.clone();
         let callbacks = callbacks.clone();
         std::thread::spawn(move || loop {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                tick(&service, &callbacks, retry_delay_s, now_ms())
-            }));
+            tick(&service, &callbacks, retry_delay_s, now_ms());
             let mut waited = 0.0;
             loop {
                 let wake = {
@@ -969,9 +965,7 @@ pub fn cancel(service: &Service, callbacks: &Callbacks, id: &str, now: i64) -> b
             let callbacks = callbacks.clone();
             let id = id.to_string();
             std::thread::spawn(move || {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                    || (callbacks.cancel)(&id, &job),
-                ));
+                (callbacks.cancel)(&id, &job);
             });
             true
         }

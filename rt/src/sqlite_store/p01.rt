@@ -213,30 +213,9 @@ pub fn run_repl_release_hook(mut session_id: String) {
     }
 }
 
-/* Unix fd helpers via C shim (rt/C-SHIM.md); loud until it lands. */
-pub fn unix_close(mut _fd: i32) {
-    panic!("RT-STUB: Unix.close, C shim not landed (rt/C-SHIM.md)")
-}
-
-pub fn unix_pipe() -> (i32, i32) {
-    panic!("RT-STUB: Unix.pipe, C shim not landed (rt/C-SHIM.md)")
-}
-
-pub fn unix_waitpid(mut _pid: i64) {
-    panic!("RT-STUB: Unix.waitpid, C shim not landed (rt/C-SHIM.md)")
-}
-
-pub fn unix_write(mut _fd: i32, mut _data: String, mut _pos: i64, mut _len: i64) -> i64 {
-    panic!("RT-STUB: Unix.write, C shim not landed (rt/C-SHIM.md)")
-}
-
-pub fn unix_read(mut _fd: i32, mut _len: i64) -> (i64, String) {
-    panic!("RT-STUB: Unix.read, C shim not landed (rt/C-SHIM.md)")
-}
-
-pub fn unix_gettimeofday() -> f64 {
-    panic!("RT-STUB: Unix.gettimeofday, C shim not landed (rt/C-SHIM.md)")
-}
+/* Unix fd helpers (unix_close/pipe/waitpid/write/read/
+   gettimeofday/chmod) live in p08: this part is at the
+   1000-line cap. */
 
 pub fn close_fds(mut inner: &mut StoreInner) {
     if let Some(fd) = inner.stdin_fd {
@@ -858,10 +837,6 @@ pub fn restrict_to_owner(mut path: String) {
             }
         }
     }
-}
-
-pub fn unix_chmod(mut _path: String, mut _perm: i64) {
-    panic!("RT-STUB: Unix.chmod, C shim not landed (rt/C-SHIM.md)")
 }
 
 pub fn connect(mut store: SqliteStore) -> Result<(), Error> {

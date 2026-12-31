@@ -187,16 +187,165 @@ pub fn git_timeout_seconds() -> Option<f64> {
     }
 }
 
-// RT-STUB: subprocess spawn (Platform.Process.spawn / std::process::Command
-// has no rattle std equivalent yet; see rt/C-SHIM.md). Loud panic until the
-// C shim lands; never fake a git result.
+// Platform.Process.spawn ~prog:"git" via crate::cshim
+// (rt/C-SHIM.md): merged environment (caller entries win,
+// terminal credential prompts suppressed), argv is git with
+// fsmonitor forced off, stdin text fed from a thread and
+// stderr drained on a thread so neither pipe can deadlock
+// the stdout capture (the OCaml original used temp files
+// for both). Spawn/wait failure is the OCaml Unix_error arm:
+// (1, "", ""). A signalled git reports 128 + signal; the
+// Windows-only deadline kills the child and reports 124
+// (cshim kill is the single pid, not kill_tree; POSIX keeps
+// the historical unbounded shape, deadline None there).
 pub fn run_git(
-    _env: &[String],
-    _stdin: Option<&str>,
-    _cwd: Option<&str>,
-    _args: &[&str],
+    env: &[String],
+    stdin: Option<&str>,
+    cwd: Option<&str>,
+    args: &[&str],
 ) -> (i64, String, String) {
-    panic!("RT-STUB: snapshot run_git subprocess spawn (C shim pending)")
+    use std::os::unix::io::FromRawFd;
+    let started = now_seconds();
+    let mut extra: Vec<String> = env.to_vec();
+    extra.push("GIT_TERMINAL_PROMPT=0".to_string());
+    extra.push("GCM_INTERACTIVE=never".to_string());
+    counter.fetch_add(1, Ordering::SeqCst);
+    let key_of = |pair: &str| -> &str {
+        match pair.find('=') {
+            Some(index) => &pair[..index],
+            None => pair,
+        }
+    };
+    let mut environment: Vec<String> = std::env::vars_os()
+        .map(|(key, value)| {
+            format!(
+                "{}={}",
+                key.to_string_lossy(),
+                value.to_string_lossy()
+            )
+        })
+        .filter(|entry| {
+            !extra.iter().any(|pair| {
+                let key = key_of(pair);
+                entry.len() > key.len()
+                    && &entry.as_bytes()[..key.len()] == key.as_bytes()
+                    && entry.as_bytes()[key.len()] == b'='
+            })
+        })
+        .collect();
+    environment.extend(extra);
+    let mut argv: Vec<String> = vec![
+        "git".to_string(),
+        "-c".to_string(),
+        "core.fsmonitor=false".to_string(),
+    ];
+    argv.extend(args.iter().map(|arg| arg.to_string()));
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: Some(environment),
+        cwd: cwd.map(|dir| dir.to_string()),
+        stdin: if stdin.is_some() {
+            crate::cshim::Stdio::Pipe
+        } else {
+            // OCaml: an empty temp file as stdin (immediate EOF).
+            crate::cshim::Stdio::Null
+        },
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Pipe,
+    }) {
+        Ok(child) => child,
+        Err(_) => return (1, String::new(), String::new()),
+    };
+    let (stdin_fd, stdout_fd, stderr_fd) =
+        (child.stdin, child.stdout, child.stderr);
+    let stdin_thread = match (stdin, stdin_fd) {
+        (Some(text), Some(fd)) => {
+            let text = text.to_string();
+            Some(std::thread::spawn(move || {
+                let mut file =
+                    unsafe { std::fs::File::from_raw_fd(fd) };
+                // Broken pipe when git exits first: the exit
+                // code/stderr below carry the failure.
+                let _ = file.write_all(text.as_bytes());
+            }))
+        }
+        _ => None,
+    };
+    let stderr_thread = stderr_fd.map(|fd| {
+        std::thread::spawn(move || {
+            let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+            let mut bytes = Vec::new();
+            let _ = file.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    });
+    let deadline = git_timeout_seconds().map(|seconds| started + seconds);
+    let mut timed_out = false;
+    let mut stdout_bytes: Vec<u8> = Vec::new();
+    if let Some(fd) = stdout_fd {
+        // Nonblocking poll loop so the deadline is honoured
+        // even while git produces no output (the OCaml
+        // Platform.Process.select shape).
+        let _ = crate::cshim::set_nonblock(fd, true);
+        let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+        let mut chunk = [0u8; 8192];
+        loop {
+            if let Some(deadline) = deadline {
+                if now_seconds() >= deadline {
+                    timed_out = true;
+                    break;
+                }
+            }
+            match file.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => stdout_bytes.extend_from_slice(&chunk[..read]),
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                // OCaml: Unix_error in the read loop ends the
+                // capture; code/stdout-so-far/stderr still return.
+                Err(_) => break,
+            }
+        }
+    }
+    if timed_out {
+        let _ = crate::cshim::kill_pid(child.pid, 9);
+    }
+    if let Some(thread) = stdin_thread {
+        let _ = thread.join();
+    }
+    let stderr = match stderr_thread {
+        Some(thread) => thread.join().unwrap_or_default(),
+        None => String::new(),
+    };
+    let code = if timed_out {
+        let _ = crate::cshim::wait_pid(child.pid, 0);
+        124
+    } else {
+        match crate::cshim::wait_pid(child.pid, 0) {
+            Ok(Some(crate::cshim::ExitStatus::Exited(code))) => code as i64,
+            Ok(Some(crate::cshim::ExitStatus::Signaled(signal))) => {
+                128 + signal as i64
+            }
+            Ok(Some(_)) => 1,
+            // OCaml: waitpid Unix_error is the outer arm.
+            _ => return (1, String::new(), String::new()),
+        }
+    };
+    crate::debug_log::log(&format!(
+        "snapshot git {} code={} ms={}{}",
+        args.join(" "),
+        code,
+        ((now_seconds() - started) * 1000.0) as i64,
+        if timed_out { " timeout" } else { "" }
+    ));
+    (
+        code,
+        String::from_utf8_lossy(&stdout_bytes).into_owned(),
+        stderr,
+    )
 }
 
 pub fn trim(text: &str) -> String {

@@ -411,8 +411,9 @@ pub fn server_info(ctx: &Context) -> RespResult {
 
 pub fn refresh_catalog_lists(ctx: &mut Context) {
   if let Some(refresh) = ctx.refresh_catalog_lists {
-    /* OCaml wraps in try/with _ -> (); a panicking refresh keeps
-       the previous lists. RT-TODO: catch_unwind shape in Rattle. */
+    /* OCaml wraps in try/with _ -> (), keeping the previous lists
+       on failure; Rattle panic aborts, so refresh directly -- no
+       fake recovery. */
     let (models, providers, all_providers, default_model) = refresh();
     ctx.models = models;
     ctx.providers = providers;

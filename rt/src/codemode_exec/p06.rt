@@ -391,8 +391,8 @@ pub fn execute_ocaml( host: std::sync::Arc<std::sync::Mutex<Host>>, session_id: 
     };
     let diffs = host.lock().diffs.clone();
     *host.lock().calls.lock() = Vec::new();
-    // RT-TODO: codemode_ocaml::Context has no Drop derive yet.
-    let ctx = std::mem::ManuallyDrop::new(ctx);
+    // Context derives Drop: ctx drops normally at scope end
+    // (callbacks are Send+Sync+Drop, bindings/globals owned).
     let (result, made) = with_collector(&diffs, || {
         crate::codemode_ocaml::run_with_bindings(&ctx, &parsed.code)
     });
@@ -671,8 +671,8 @@ pub fn execute_ocaml_journaled( host: std::sync::Arc<std::sync::Mutex<Host>>,
         directory: host.lock().directory.clone(),
     };
     let diffs = host.lock().diffs.clone();
-    // RT-TODO: codemode_ocaml::Context has no Drop derive yet.
-    let ctx = std::mem::ManuallyDrop::new(ctx);
+    // Context derives Drop: ctx drops normally at scope end
+    // (callbacks are Send+Sync+Drop, bindings/globals owned).
     let (result, made) = with_collector(&diffs, || {
         crate::codemode_ocaml::run_with_bindings(&ctx, &parsed.code)
     });

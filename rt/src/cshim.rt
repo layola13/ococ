@@ -16,21 +16,6 @@ pub const OCSH_FD: i32 = 2;
 pub const OCSH_NULL: i32 = 3;
 
 unsafe extern "C" {
-    fn ocsh_spawn(
-        argv: *const *const c_char,
-        envp: *const *const c_char,
-        cwd: *const c_char,
-        stdin_mode: i32,
-        stdout_mode: i32,
-        stderr_mode: i32,
-        stdin_fd: i32,
-        stdout_fd: i32,
-        stderr_fd: i32,
-        out_pid: *mut i32,
-        parent_stdin: *mut i32,
-        parent_stdout: *mut i32,
-        parent_stderr: *mut i32,
-    ) -> i32;
     fn ocsh_wait(pid: i32, options: i32, kind: *mut i32, code: *mut i32) -> i32;
     fn ocsh_kill(pid: i32, sig: i32) -> i32;
     fn ocsh_pipe(read_fd: *mut i32, write_fd: *mut i32) -> i32;
@@ -64,6 +49,26 @@ unsafe extern "C" {
     fn ocsh_term_restore_install(seq: *const u8, len: usize) -> i32;
     fn ocsh_term_restore_set_active(active: i32) -> i32;
     fn ocsh_strerror(err: i32, buf: *mut u8, cap: usize) -> i32;
+    fn ocsh_spawn_ex(
+        argv: *const *const c_char,
+        envp: *const *const c_char,
+        cwd: *const c_char,
+        stdin_mode: i32,
+        stdout_mode: i32,
+        stderr_mode: i32,
+        stdin_fd: i32,
+        stdout_fd: i32,
+        stderr_fd: i32,
+        flags: i32,
+        out_pid: *mut i32,
+        parent_stdin: *mut i32,
+        parent_stdout: *mut i32,
+        parent_stderr: *mut i32,
+    ) -> i32;
+    fn ocsh_setsid(out_sid: *mut i32) -> i32;
+    fn ocsh_localtime(t: f64, fields: *mut i64) -> i32;
+    fn ocsh_mktime(fields: *const i64, out_t: *mut f64) -> i32;
+    fn ocsh_putenv(name: *const c_char, value: *const c_char) -> i32;
 }
 
 /// A failed shim call: the operation and the real errno (positive).
@@ -178,6 +183,18 @@ impl Child {
 }
 
 pub fn spawn(opts: &SpawnOptions) -> Result<Child, Error> {
+    spawn_impl(opts, false)
+}
+
+/// spawn with setsid() in the child: it leads its own session
+/// and process group, so kill_tree can signal -pid. Kept as a
+/// separate entry so existing SpawnOptions literals do not grow
+/// a field.
+pub fn spawn_setsid(opts: &SpawnOptions) -> Result<Child, Error> {
+    spawn_impl(opts, true)
+}
+
+fn spawn_impl(opts: &SpawnOptions, setsid: bool) -> Result<Child, Error> {
     let argv = cstrings(&opts.argv, "spawn argv")?;
     let argv_ptrs = ptr_array(&argv);
     let env_strings = match &opts.env {
@@ -200,7 +217,7 @@ pub fn spawn(opts: &SpawnOptions) -> Result<Child, Error> {
     let mut parent_out: i32 = -1;
     let mut parent_err: i32 = -1;
     let rc = unsafe {
-        ocsh_spawn(
+        ocsh_spawn_ex(
             argv_ptrs.as_ptr(),
             env_ptrs.as_ref().map_or(ptr::null(), |p| p.as_ptr()),
             cwd_string
@@ -212,6 +229,7 @@ pub fn spawn(opts: &SpawnOptions) -> Result<Child, Error> {
             in_fd,
             out_fd,
             err_fd,
+            if setsid { 1 } else { 0 }, // OCSH_SPAWN_SETSID
             &mut pid,
             &mut parent_in,
             &mut parent_out,
@@ -404,5 +422,82 @@ pub fn term_restore_install(seq: &[u8]) -> Result<(), Error> {
 pub fn term_restore_set_active(active: bool) -> Result<(), Error> {
     check("term_restore_set_active", unsafe {
         ocsh_term_restore_set_active(active as i32)
+    })
+}
+
+/// Broken-down local time, Unix.tm shape (tm_mon 0-11, tm_year
+/// since 1900, tm_wday 0=Sunday).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub struct Tm {
+    pub tm_sec: i64,
+    pub tm_min: i64,
+    pub tm_hour: i64,
+    pub tm_mday: i64,
+    pub tm_mon: i64,
+    pub tm_year: i64,
+    pub tm_wday: i64,
+    pub tm_yday: i64,
+    pub tm_isdst: bool,
+}
+
+/// Unix.localtime: seconds since the epoch (truncated toward
+/// zero) in the local zone; non-finite / out-of-range input is
+/// a loud Err, never a fabricated UTC reading.
+pub fn localtime(t: f64) -> Result<Tm, Error> {
+    let mut fields = [0i64; 9];
+    let rc = unsafe { ocsh_localtime(t, fields.as_mut_ptr()) };
+    check("localtime", rc)?;
+    Ok(Tm {
+        tm_sec: fields[0],
+        tm_min: fields[1],
+        tm_hour: fields[2],
+        tm_mday: fields[3],
+        tm_mon: fields[4],
+        tm_year: fields[5],
+        tm_wday: fields[6],
+        tm_yday: fields[7],
+        tm_isdst: fields[8] > 0,
+    })
+}
+
+/// Unix.mktime (time part; the normalized tm is not returned):
+/// fields are read as local time and normalized by mktime, so
+/// e.g. tm_mday = 0 is the last day of the previous month.
+pub fn mktime(tm: &Tm) -> Result<f64, Error> {
+    let fields = [
+        tm.tm_sec,
+        tm.tm_min,
+        tm.tm_hour,
+        tm.tm_mday,
+        tm.tm_mon,
+        tm.tm_year,
+        tm.tm_wday,
+        tm.tm_yday,
+        if tm.tm_isdst { 1 } else { 0 },
+    ];
+    let mut out: f64 = 0.0;
+    let rc = unsafe { ocsh_mktime(fields.as_ptr(), &mut out) };
+    check("mktime", rc)?;
+    Ok(out)
+}
+
+/// setsid() for the calling process; Ok is the new session id.
+/// A process-group leader gets Err(EPERM), loudly.
+pub fn setsid() -> Result<i32, Error> {
+    let mut sid: i32 = -1;
+    let rc = unsafe { ocsh_setsid(&mut sid) };
+    check("setsid", rc)?;
+    Ok(sid)
+}
+
+/// Unix.putenv shape: setenv + tzset, so a changed TZ reaches
+/// the next localtime call.
+pub fn putenv(name: &str, value: &str) -> Result<(), Error> {
+    let name_c = CString::new(name)
+        .map_err(|_| Error { op: "putenv name", errno: 22 })?;
+    let value_c = CString::new(value)
+        .map_err(|_| Error { op: "putenv value", errno: 22 })?;
+    check("putenv", unsafe {
+        ocsh_putenv(name_c.as_c_str().as_ptr(), value_c.as_c_str().as_ptr())
     })
 }

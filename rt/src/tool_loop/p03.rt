@@ -232,35 +232,31 @@ pub fn execute_question(context: &Context, call: Call) -> Settled {
                 };
                 // Question execute panics with the cancelled
                 // message on dismissal (OCaml Cancelled).
-                let result = std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| {
-                        crate::tool_task::question::execute(
-                            &authorize,
-                            &ask_locked,
-                            &context.session_id,
-                            context.message_id.as_deref(),
-                            parent_id.as_deref(),
-                            &call.id,
-                            &tool_input,
-                        )
-                    }),
+                // RT-TODO: OCaml caught that panic here and
+                // settled Declined so the step interrupts instead
+                // of feeding the model a tool error it continues
+                // from (esc appeared to not cancel). Rattle panic
+                // is abort and execute has no Result form for the
+                // cancelled-without-message case, so a dismissal
+                // now aborts loudly instead of settling Declined;
+                // the lost catch is that Declined default.
+                let result = crate::tool_task::question::execute(
+                    &authorize,
+                    &ask_locked,
+                    &context.session_id,
+                    context.message_id.as_deref(),
+                    parent_id.as_deref(),
+                    &call.id,
+                    &tool_input,
                 );
                 if let Some(error) = authorize_error.into_inner() {
                     return settle_authorize_error(call, error);
                 }
                 match result {
-                    Err(_) => {
-                        // dismissal defect: settle Declined so
-                        // the step interrupts instead of feeding
-                        // the model a tool error it continues
-                        // from (esc appeared to not cancel)
-                        *context.declined.lock() = true;
-                        settle(None, call, Outcome::Declined)
-                    }
-                    Ok(Err(message)) => {
+                    Err(message) => {
                         failed(call, "tool.execution", &message)
                     }
-                    Ok(Ok(result)) => completed_text(
+                    Ok(result) => completed_text(
                         call,
                         &result.content,
                         metadata_of_json(&result.metadata),

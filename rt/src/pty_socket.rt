@@ -160,10 +160,10 @@ pub fn notify_close(conn: &Connection, code: i64, reason: &str) {
         c.on_close.take()
     };
     if let Some(mut handler) = handler {
-        // try handler code reason with _ -> ()
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            handler(code, reason.to_string())
-        }));
+        // OCaml: try handler code reason with _ -> (). Handler
+        // errors are Results/() here; panic=abort makes a
+        // panicking handler loud instead of swallowed.
+        handler(code, reason.to_string());
         conn.0.borrow_mut().on_close = Some(handler);
     }
 }
@@ -355,7 +355,8 @@ pub fn close(conn: &Connection) {
         let mut c = conn.0.borrow_mut();
         std::mem::replace(&mut c.detach, Box::new(|| {}))
     };
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| detach()));
+    // panic=abort: a panicking detach is loud, not swallowed.
+    detach();
     conn.0.borrow_mut().detach = detach;
     // try Unix.close conn.fd with _ -> ()
     let _ = conn.0.borrow().fd.shutdown(Shutdown::Both);

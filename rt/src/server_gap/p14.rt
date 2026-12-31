@@ -1,492 +1,598 @@
 // Ported from lib/server_gap.ml (ococ 0.1.249)
 use super::*;
 
-// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:9076)
 // Effect DurationFromString subset: "90 seconds", "5 minutes",
 // "2 hours", "1 day", "500 millis", also compact "90s"/"5m"/"2h".
-pub fn automation_duration_ms(text: String) -> RtValue {
-let text = rt_string_trim((rt_lowercase_ascii(text))); 
-      let units = 
-    vec![
-      ("milliseconds", 1), 
-      ("millisecond", 1), 
-      ("millis", 1), 
-      ("ms", 1), 
-      ("seconds", 1000), 
-      ("second", 1000), 
-      ("secs", 1000), 
-      ("sec", 1000), 
-      ("s", 1000), 
-      ("minutes", 60_000), 
-      ("minute", 60_000), 
-      ("mins", 60_000), 
-      ("min", 60_000), 
-      ("m", 60_000), 
-      ("hours", 3_600_000), 
-      ("hour", 3_600_000), 
-      ("hrs", 3_600_000), 
-      ("hr", 3_600_000), 
-      ("h", 3_600_000), 
-      ("days", 86_400_000), 
-      ("day", 86_400_000), 
-      ("d", 86_400_000), 
-      ("weeks", 604_800_000), 
-      ("week", 604_800_000), 
-      ("w", 604_800_000)]; 
-
-          fn go(rest: Vec<String>, total: RtValue, found: RtValue) -> RtValue { 
-
-        let rest = rt_string_trim(rest); 
-    if (rest == "") { if found { Some(total) } else { None } } else { 
-
-          let mut i = std::sync::Arc::new(std::sync::Mutex::new(0)); 
-      while 
-
-        (((*i.lock()).clone() < rt_string_length(rest)) && (((((rt_byte_at(&(rest), (*i.lock()).clone()) >= b'0') && (rt_byte_at(&(rest), (*i.lock()).clone()) <= b'9'))) || (rt_byte_at(&(rest), (*i.lock()).clone()) == b'.')))) { 
-
-        { let mut rt_g = i.lock(); *rt_g += 1; } }; 
-
-      if ((*i.lock()).clone() == 0) { None } else { match 
-
-              rt_float_of_string_opt((rt_string_sub(rest, 0, (*i.lock()).clone()))) { 
-          None => { None } 
-          Some(amount) => { 
-                let tail = 
-              rt_string_trim(
-                (move |rt_a0| rt_string_sub(rest, ((*i.lock()).clone())(((rt_string_length(rest) - (*i.lock()).clone()))), rt_a0))); 
-
-                let matched = 
-              rt_list_find_opt(
-                (move |_rt_arg0| { let (unit, _) = _rt_arg0; 
-
-                  (((rt_string_length(tail) >= rt_string_length(unit)) && (rt_string_sub(tail, 0, (rt_string_length(unit))) == unit)) && 
-                     (
-
-                     (((rt_string_length(tail) == rt_string_length(unit)) || (rt_byte_at(&(tail), rt_string_length(unit)) == b' ')) || (
-                        ((rt_byte_at(&(tail), rt_string_length(unit)) >= b'0') && (rt_byte_at(&(tail), rt_string_length(unit)) <= b'9')))))) }), 
-                units); 
-
-            (match matched { 
-               None => { None } 
-               Some((unit, factor)) => { 
-                 go(
-                   (rt_string_sub(tail, (rt_string_length(unit)), 
-                      ((rt_string_length(tail) - rt_string_length(unit))))), 
-                   ((total + (((amount * (factor as f64))) as i64))), 
-                   true) }  }) }  } } } } 
-
-  go(text, 0, false)
+pub fn automation_duration_ms(text: String) -> Option<i64> {
+    let text = rt_string_trim(rt_lowercase_ascii(text));
+    let units: Vec<(&str, i64)> = vec![
+        ("milliseconds", 1),
+        ("millisecond", 1),
+        ("millis", 1),
+        ("ms", 1),
+        ("seconds", 1000),
+        ("second", 1000),
+        ("secs", 1000),
+        ("sec", 1000),
+        ("s", 1000),
+        ("minutes", 60_000),
+        ("minute", 60_000),
+        ("mins", 60_000),
+        ("min", 60_000),
+        ("m", 60_000),
+        ("hours", 3_600_000),
+        ("hour", 3_600_000),
+        ("hrs", 3_600_000),
+        ("hr", 3_600_000),
+        ("h", 3_600_000),
+        ("days", 86_400_000),
+        ("day", 86_400_000),
+        ("d", 86_400_000),
+        ("weeks", 604_800_000),
+        ("week", 604_800_000),
+        ("w", 604_800_000),
+    ];
+    let mut rest = text.as_str();
+    let mut total: i64 = 0;
+    let mut found = false;
+    loop {
+        rest = rest.trim();
+        if rest == "" {
+            return if found { Some(total) } else { None };
+        }
+        let mut i = 0;
+        while i < rest.len()
+            && (rest.as_bytes()[i].is_ascii_digit() || rest.as_bytes()[i] == b'.')
+        {
+            i += 1;
+        }
+        if i == 0 {
+            return None;
+        }
+        let amount: f64 = match rest[..i].parse() {
+            Ok(amount) => amount,
+            Err(_) => return None,
+        };
+        let tail = rest[i..].trim_start();
+        let mut matched: Option<(&str, i64)> = None;
+        for (unit, factor) in &units {
+            if tail.starts_with(unit)
+                && (tail.len() == unit.len()
+                    || tail.as_bytes()[unit.len()] == b' '
+                    || tail.as_bytes()[unit.len()].is_ascii_digit())
+            {
+                matched = Some((unit, *factor));
+                break;
+            }
+        }
+        let (unit, factor) = matched?;
+        total += (amount * factor as f64) as i64;
+        found = true;
+        rest = &tail[unit.len()..];
+    }
 }
 
 // Wall-clock helpers in a named zone via TZ + localtime/mktime
 // (the same mechanism session stats uses).
-pub fn with_tz(tz: String, f: RtValue) -> RtValue {
-let previous = rt_getenv_opt("TZ"); 
-  rt_putenv("TZ", tz); 
-      let result = f(()); 
-  (match previous { 
-     Some(value) => { rt_putenv("TZ", value) } 
-     None => { rt_putenv("TZ", "UTC") }  }); 
-  result
+pub fn with_tz<T: Drop, F: FnOnce() -> T + Drop>(tz: &str, f: F) -> T {
+    let previous = rt_getenv_opt("TZ");
+    let _ = crate::cshim::putenv("TZ", tz);
+    let result = f();
+    match previous {
+        Some(value) => {
+            let _ = crate::cshim::putenv("TZ", &value);
+        }
+        None => {
+            let _ = crate::cshim::putenv("TZ", "UTC");
+        }
+    }
+    result
 }
 
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:9192)
-pub fn automation_parse_at(text: String, tz: String, now: i64) -> RtValue {
-let text = rt_string_trim(text); 
-      let lower = rt_lowercase_ascii(text); 
-  if 
-
-    ((rt_string_length(lower) > 3) && (rt_string_sub(lower, 0, 3) == "in ")) { 
-
-    rt_option_map(
-      (move |ms| { (now + ms) }), 
-      (automation_duration_ms(
-         (rt_string_sub(text, 3, ((rt_string_length(text) - 3))))))) } else { 
+pub fn automation_parse_at(text: String, tz: String, now: i64) -> Option<i64> {
+    let text = rt_string_trim(text);
+    let lower = rt_lowercase_ascii(text.clone());
+    if lower.len() > 3 && &lower[..3] == "in " {
+        return automation_duration_ms(text[3..].to_string()).map(|ms| now + ms);
+    }
     // ISO instant with offset/Z, or wall clock in tz.
-
-        let digits_from = std::sync::Arc::new(move |start, count| { 
-      if ((start + count) <= rt_string_length(text)) { 
-        rt_int_of_string_opt((rt_string_sub(text, start, count))) } else { 
-           None } }); 
-
-      match 
-      (digits_from(0, 4), 
-        digits_from(5, 2), 
-        digits_from(8, 2), 
-        digits_from(11, 2), 
-        digits_from(14, 2)) { (
-
-      Some(year), Some(month), Some(day), Some(hour), Some(minute)) => { 
-            let second = rt_option_value((digits_from(17, 2)), 0); 
-            let millis = 
-          if ((rt_string_length(text) > 19) && (rt_byte_at(&(text), 19) == b'.')) { 
-                let mut frac = std::sync::Arc::new(std::sync::Mutex::new("")); 
-                let mut i = std::sync::Arc::new(std::sync::Mutex::new(20)); 
-            while 
-
-                                ((((*i.lock()).clone() < rt_string_length(text)) && (rt_byte_at(&(text), (*i.lock()).clone()) >= b'0')) && (rt_byte_at(&(text), (*i.lock()).clone()) <= b'9')) { 
-
-                   *frac.lock() = rt_concat(&((*frac.lock()).clone()), &(rt_string_make(1, rt_byte_at(&(text), (*i.lock()).clone())))); 
-              { let mut rt_g = i.lock(); *rt_g += 1; } }; 
-
-                let padded = (rt_concat(&((*frac.lock()).clone()), &("000"))); 
-            rt_option_value(
-              (rt_int_of_string_opt((rt_string_sub(padded, 0, 3)))), 
-                       0) } else { 
-               0 }; 
-
-            let offset_ms = 
-          if ((rt_string_length(text) > 0) && (rt_byte_at(&(text), (rt_string_length(text) - 1)) == b'Z')) { 
-               Some(0) } else { 
-            // trailing +HH:MM / -HH:MM
-
-                let len = rt_string_length(text); 
-            if ((len >= 6) && (((rt_byte_at(&(text), (len - 6)) == b'+') || (rt_byte_at(&(text), (len - 6)) == b'-')))) { 
-
-                match 
-                (rt_int_of_string_opt((rt_string_sub(text, ((len - 5)), 2))), 
-                  rt_int_of_string_opt((rt_string_sub(text, ((len - 2)), 2)))) { (
-
-                Some(oh), Some(om)) => { 
-                      let sign = if (rt_byte_at(&(text), (len - 6)) == b'+') { 1 } else { -1 }; 
-                  Some((((sign * ((((oh * 60)) + om))) * 60_000))) } 
-                _ => { None }  } } else { 
-                 None } }; 
-
-            let tm = 
-          RtRecord { 
-                     tm_sec: second, 
-                     tm_min: minute, 
-                      tm_hour: hour, 
-                      tm_mday: day, 
-                           tm_mon: (month - 1), 
-                           tm_year: (year - 1900), 
-                      tm_wday: 0, 
-                      tm_yday: 0, 
-                       tm_isdst: false }; 
-
-        (
-               match offset_ms { 
-           Some(offset) => { 
-                 let (epoch, _) = with_tz("UTC", (std::sync::Arc::new(move |_rt_unit| { rt_mktime(tm) }))); 
-             Some(((((((epoch as i64) * 1000)) + millis) - offset))) } 
-           None => { 
-                 let (epoch, _) = with_tz(tz, (std::sync::Arc::new(move |_rt_unit| { rt_mktime(tm) }))); 
-             Some((((((epoch as i64) * 1000)) + millis))) }  }) } 
-      _ => { None }  } }
+    let digits_from = |start: usize, count: usize| -> Option<i64> {
+        if start + count <= text.len() {
+            text[start..start + count].parse().ok()
+        } else {
+            None
+        }
+    };
+    let (year, month, day, hour, minute) = match (
+        digits_from(0, 4),
+        digits_from(5, 2),
+        digits_from(8, 2),
+        digits_from(11, 2),
+        digits_from(14, 2),
+    ) {
+        (Some(year), Some(month), Some(day), Some(hour), Some(minute)) => {
+            (year, month, day, hour, minute)
+        }
+        _ => return None,
+    };
+    let second = digits_from(17, 2).unwrap_or(0);
+    let millis = if text.len() > 19 && text.as_bytes()[19] == b'.' {
+        let mut frac = String::new();
+        let mut i = 20;
+        while i < text.len() && text.as_bytes()[i].is_ascii_digit() {
+            frac.push(text.as_bytes()[i] as char);
+            i += 1;
+        }
+        let padded = format!("{}000", frac);
+        padded[..3].parse().unwrap_or(0)
+    } else {
+        0
+    };
+    let offset_ms: Option<i64> = if text.ends_with('Z') {
+        Some(0)
+    } else {
+        // trailing +HH:MM / -HH:MM
+        let len = text.len();
+        if len >= 6 && (text.as_bytes()[len - 6] == b'+' || text.as_bytes()[len - 6] == b'-') {
+            match (
+                text[len - 5..len - 3].parse::<i64>(),
+                text[len - 2..].parse::<i64>(),
+            ) {
+                (Ok(oh), Ok(om)) => {
+                    let sign = if text.as_bytes()[len - 6] == b'+' { 1 } else { -1 };
+                    Some(sign * (oh * 60 + om) * 60_000)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        }
+    };
+    let tm = crate::cshim::Tm {
+        tm_sec: second,
+        tm_min: minute,
+        tm_hour: hour,
+        tm_mday: day,
+        tm_mon: month - 1,
+        tm_year: year - 1900,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: false,
+    };
+    match offset_ms {
+        Some(offset) => {
+            let epoch = with_tz("UTC", || {
+                crate::cshim::mktime(&tm).unwrap_or(0.0)
+            });
+            Some(epoch as i64 * 1000 + millis - offset)
+        }
+        None => {
+            let epoch = with_tz(&tz, || crate::cshim::mktime(&tm).unwrap_or(0.0));
+            Some(epoch as i64 * 1000 + millis)
+        }
+    }
 }
 
-// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:9238)
-// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:9253)
-// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:9276)
 // Cron: 5 fields (minute hour day-of-month month day-of-week) or 6
 // with leading seconds. Lists, ranges, steps, names. The original
 // rejects expressions matching more than once a minute.
-pub fn automation_cron_fields(expr: String) -> RtValue {
-let names = 
-    vec![
-      ("jan", 1), ("feb", 2), ("mar", 3), ("apr", 4), ("may", 5), 
-      ("jun", 6), ("jul", 7), ("aug", 8), ("sep", 9), ("oct", 10), 
-      ("nov", 11), ("dec", 12), ("sun", 0), ("mon", 1), ("tue", 2), 
-      ("wed", 3), ("thu", 4), ("fri", 5), ("sat", 6)]; 
-
-      let value_of = 
-      std::sync::Arc::new(move |token| { match 
-          rt_int_of_string_opt(token) { 
-      Some(value) => { Some(value) } 
-      None => { rt_list_assoc_opt((rt_lowercase_ascii(token)), names) }  } }); 
-
-      let parse_field = std::sync::Arc::new(move |field, lo, hi| { 
-        let mut values = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
-        let mut ok = std::sync::Arc::new(std::sync::Mutex::new(true)); 
-    rt_list_iter(
-      (move |part| { 
-        if (*ok.lock()).clone() { 
-              let (base, step) = match (
-                  rt_split_on_char(b'/', part)).as_slice() { 
-              [base] => { (base, 1) } 
-              [base, step] => { (match 
-                      rt_int_of_string_opt(step) { 
-                  Some(step) if (step > 0) => { (base, step) } 
-                  _ => { 
-                       *ok.lock() = false; 
-                    (base, 1) }  }) } 
-              _ => { 
-                   *ok.lock() = false; 
-                (part, 1) }  }; 
-
-              let range = 
-            if (base == "*") { Some((lo, hi)) } else { match (
-
-                    rt_split_on_char(b'-', base)).as_slice() { 
-                [single] => { 
-                  rt_option_map((std::sync::Arc::new(move |value| { (value, value) })), (value_of(single))) } 
-                [first, last] => { (
-                        match (value_of(first), value_of(last)) { (
-                    Some(first), Some(last)) => { Some((first, last)) } 
-                    _ => { None }  }) } 
-                _ => { None }  } }; 
-
-                match range { 
-            None => { *ok.lock() = false } 
-            Some((first, last)) => { 
-              if (((first < lo) || (last > hi)) || (first > last)) { *ok.lock() = false } else { 
-
-                    let mut value = std::sync::Arc::new(std::sync::Mutex::new(first)); 
-                while ((*value.lock()).clone() <= last) { 
-                         *values.lock() = rt_cons((*value.lock()).clone(), (*values.lock()).clone()); 
-                        *value.lock() = ((*value.lock()).clone() + step) } } }  } } }), 
-
-      (rt_split_on_char(b',', field))); 
-    if (*ok.lock()).clone() { Some((*values.lock()).clone()) } else { None } }); 
-
-    match (
-
-       rt_list_filter((move |part| { (part != "") }), rt_split_on_char(b' ', (rt_string_trim(expr))))).as_slice() { 
-
-    [minute, hour, dom, month, dow] => { (
-
-        match (parse_field(minute, 0, 59), 
-          parse_field(hour, 0, 23), 
-          parse_field(dom, 1, 31), 
-          parse_field(month, 1, 12), 
-          parse_field(dow, 0, 7)) { (
-
-        Some(minutes), Some(hours), Some(doms), Some(months), Some(dows)) => { 
-          Ok(
-            (vec![0], 
-              minutes, 
-              hours, 
-              doms, 
-              months, 
-              rt_list_map((move |day| { if (day == 7) { 0 } else { day } }), dows), 
-                  (dom != "*"), 
-                  (dow != "*"))) } 
-        _ => { Err((rt_concat(&("Invalid cron expression: "), &(expr)))) }  }) } 
-    [second, minute, hour, dom, month, dow] => { (
-
-        match (parse_field(second, 0, 59), 
-          parse_field(minute, 0, 59), 
-          parse_field(hour, 0, 23), 
-          parse_field(dom, 1, 31), 
-          parse_field(month, 1, 12), 
-          parse_field(dow, 0, 7)) { (
-
-        Some(seconds), Some(minutes), Some(hours), Some(doms), Some(months), 
-        Some(dows)) => { 
-          if (rt_list_length((rt_list_sort_uniq(compare, seconds))) != 1) { 
-            Err("cron must run at most once a minute") } else { 
-
-            Ok(
-              (seconds, 
-                minutes, 
-                hours, 
-                doms, 
-                months, 
-                rt_list_map((move |day| { if (day == 7) { 0 } else { day } }), dows), 
-                    (dom != "*"), 
-                    (dow != "*"))) } } 
-        _ => { Err((rt_concat(&("Invalid cron expression: "), &(expr)))) }  }) } 
-    _ => { Err((rt_concat(&("Invalid cron expression: "), &(expr)))) }  }
+pub fn automation_cron_fields(
+    expr: &str,
+) -> Result<
+    (
+        Vec<i64>,
+        Vec<i64>,
+        Vec<i64>,
+        Vec<i64>,
+        Vec<i64>,
+        Vec<i64>,
+        bool,
+        bool,
+    ),
+    String,
+> {
+    let names: Vec<(&str, i64)> = vec![
+        ("jan", 1),
+        ("feb", 2),
+        ("mar", 3),
+        ("apr", 4),
+        ("may", 5),
+        ("jun", 6),
+        ("jul", 7),
+        ("aug", 8),
+        ("sep", 9),
+        ("oct", 10),
+        ("nov", 11),
+        ("dec", 12),
+        ("sun", 0),
+        ("mon", 1),
+        ("tue", 2),
+        ("wed", 3),
+        ("thu", 4),
+        ("fri", 5),
+        ("sat", 6),
+    ];
+    let value_of = |token: &str| -> Option<i64> {
+        match token.parse::<i64>() {
+            Ok(value) => Some(value),
+            Err(_) => {
+                let lower = rt_lowercase_ascii(token.to_string());
+                names
+                    .iter()
+                    .find(|(name, _)| *name == lower)
+                    .map(|(_, value)| *value)
+            }
+        }
+    };
+    let parse_field = |field: &str, lo: i64, hi: i64| -> Option<Vec<i64>> {
+        let mut values = vec![];
+        for part in field.split(',') {
+            let pieces: Vec<&str> = part.split('/').collect();
+            let (base, step) = match pieces.as_slice() {
+                [base] => (*base, 1),
+                [base, step] => match step.parse::<i64>() {
+                    Ok(step) if step > 0 => (*base, step),
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            let range = if base == "*" {
+                Some((lo, hi))
+            } else {
+                let pieces: Vec<&str> = base.split('-').collect();
+                match pieces.as_slice() {
+                    [single] => value_of(single).map(|value| (value, value)),
+                    [first, last] => match (value_of(first), value_of(last)) {
+                        (Some(first), Some(last)) => Some((first, last)),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            };
+            let (first, last) = range?;
+            if first < lo || last > hi || first > last {
+                return None;
+            }
+            let mut value = first;
+            while value <= last {
+                values.push(value);
+                value += step;
+            }
+        }
+        Some(values)
+    };
+    let invalid = || format!("Invalid cron expression: {}", expr);
+    let parts: Vec<&str> = expr
+        .trim()
+        .split(' ')
+        .filter(|part| *part != "")
+        .collect();
+    let normalize_dows = |dows: Vec<i64>| -> Vec<i64> {
+        dows.into_iter()
+            .map(|day| if day == 7 { 0 } else { day })
+            .collect()
+    };
+    match parts.as_slice() {
+        [minute, hour, dom, month, dow] => {
+            match (
+                parse_field(minute, 0, 59),
+                parse_field(hour, 0, 23),
+                parse_field(dom, 1, 31),
+                parse_field(month, 1, 12),
+                parse_field(dow, 0, 7),
+            ) {
+                (Some(minutes), Some(hours), Some(doms), Some(months), Some(dows)) => Ok((
+                    vec![0],
+                    minutes,
+                    hours,
+                    doms,
+                    months,
+                    normalize_dows(dows),
+                    *dom != "*",
+                    *dow != "*",
+                )),
+                _ => Err(invalid()),
+            }
+        }
+        [second, minute, hour, dom, month, dow] => {
+            match (
+                parse_field(second, 0, 59),
+                parse_field(minute, 0, 59),
+                parse_field(hour, 0, 23),
+                parse_field(dom, 1, 31),
+                parse_field(month, 1, 12),
+                parse_field(dow, 0, 7),
+            ) {
+                (
+                    Some(seconds),
+                    Some(minutes),
+                    Some(hours),
+                    Some(doms),
+                    Some(months),
+                    Some(dows),
+                ) => {
+                    let mut unique = seconds.clone();
+                    unique.sort();
+                    unique.dedup();
+                    if unique.len() != 1 {
+                        Err("cron must run at most once a minute".to_string())
+                    } else {
+                        Ok((
+                            seconds,
+                            minutes,
+                            hours,
+                            doms,
+                            months,
+                            normalize_dows(dows),
+                            *dom != "*",
+                            *dow != "*",
+                        ))
+                    }
+                }
+                _ => Err(invalid()),
+            }
+        }
+        _ => Err(invalid()),
+    }
 }
 
-// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:9331)
-pub fn automation_next_cron(expr: String, tz: String, now: i64) -> RtValue {
-match automation_cron_fields(expr) { 
-               error @ Err(_) => { error } 
-    Ok((seconds, minutes, hours, doms, months, dows, dom_set, dow_set)) => { 
-          let second = rt_list_hd(seconds); 
-      // Scan minute slots in tz from the next minute boundary;
-// four years of minutes bounds never-matching expressions.
-let start = ((((now / 60_000) + 1)) * 60_000); 
-              fn scan(slot: RtValue, remaining: RtValue) -> RtValue { 
-        if (remaining <= 0) { Err((rt_concat(&("cron never runs: "), &(expr)))) } else { 
-
-              let tm = 
-            with_tz(tz, (std::sync::Arc::new(move |_rt_unit| { 
-                rt_localtime((((slot as f64) / 1000.0))) }))); 
-
-              let dom_match = rt_list_mem(tm.tm_mday, doms); 
-              let dow_match = rt_list_mem(tm.tm_wday, dows); 
-              let day_match = 
-            if (dom_set && dow_set) { (dom_match || dow_match) } else { 
-                           (dom_match && dow_match) }; 
-
-          if 
-
-            (
-            ((rt_list_mem(tm.tm_min, minutes) && rt_list_mem(tm.tm_hour, hours)) && rt_list_mem(((tm.tm_mon + 1)), months)) && 
-               day_match) { 
-               Ok(((slot + ((second * 1000))))) } else { 
-               scan(((slot + 60_000)), ((remaining - 1))) } } } 
-      // A slot in the current minute but after now also counts when
-// its second is still ahead.
-
-          let current_minute = ((now / 60_000) * 60_000); 
-      if ((current_minute + ((second * 1000))) > now) { match 
-              scan(current_minute, 1) { 
-                  ok @ Ok(_) => { ok } 
-          Err(_) => { scan(start, ((((4 * 366) * 24) * 60))) }  } } else { 
-           scan(start, ((((4 * 366) * 24) * 60))) } }  }
+pub fn automation_next_cron(expr: String, tz: String, now: i64) -> Result<i64, String> {
+    let (seconds, minutes, hours, doms, months, dows, dom_set, dow_set) =
+        automation_cron_fields(&expr)?;
+    let second = seconds[0];
+    // Scan minute slots in tz from the next minute boundary;
+    // four years of minutes bounds never-matching expressions.
+    let start = (now / 60_000 + 1) * 60_000;
+    let scan = |mut slot: i64, mut remaining: i64| -> Result<i64, String> {
+        while remaining > 0 {
+            let tm = match crate::cshim::localtime(slot as f64 / 1000.0) {
+                Ok(tm) => tm,
+                Err(_) => return Err(format!("cron never runs: {}", expr)),
+            };
+            let dom_match = doms.contains(&tm.tm_mday);
+            let dow_match = dows.contains(&tm.tm_wday);
+            let day_match = if dom_set && dow_set {
+                dom_match || dow_match
+            } else {
+                dom_match && dow_match
+            };
+            if minutes.contains(&tm.tm_min)
+                && hours.contains(&tm.tm_hour)
+                && months.contains(&(tm.tm_mon + 1))
+                && day_match
+            {
+                return Ok(slot + second * 1000);
+            }
+            slot += 60_000;
+            remaining -= 1;
+        }
+        Err(format!("cron never runs: {}", expr))
+    };
+    with_tz(&tz, move || {
+        // A slot in the current minute but after now also counts when
+        // its second is still ahead.
+        let current_minute = now / 60_000 * 60_000;
+        if current_minute + second * 1000 > now {
+            match scan(current_minute, 1) {
+                ok @ Ok(_) => ok,
+                Err(_) => scan(start, 4 * 366 * 24 * 60),
+            }
+        } else {
+            scan(start, 4 * 366 * 24 * 60)
+        }
+    })
 }
 
 // firstDue: the new trigger's first slot, or an InvalidError reason
 // exactly as automation.ts words it. Event triggers have no slot.
-pub fn automation_first_due(trigger: crate::json::Json, action: crate::json::Json, tz: String, now: i64) -> RtValue {
-match string_field(&trigger, "type") { 
-    Some("at") => { (
-      { let at = rt_option_value((string_field(&trigger, "at")), ""); match 
-            automation_parse_at(at, tz, now) { 
-        None => { Err((rt_concat(&("Invalid time: "), &(at)))) } 
-        Some(due) if (due <= now) => { Err((rt_concat(&("Time is in the past: "), &(at)))) } 
-        Some(due) => { Ok((Some(due))) }  } }) } 
-    Some("every") => { (
-      { let every = rt_option_value((string_field(&trigger, "every")), ""); match 
-            automation_duration_ms(every) { 
-        None => { Err((rt_concat(&("Invalid duration: "), &(every)))) } 
-        Some(interval) => { 
-              let code = (string_field(&action, "type") == Some("code")); 
-          if (interval < if code { 15_000 } else { 60_000 }) { 
-            Err(
-              (if code { "every must be at least 15 seconds" } else { 
-                    "every must be at least 1 minute" })) } else { 
-               Ok((Some(((now + interval))))) } }  } }) } 
-    Some("cron") => { (
-      { let cron = rt_option_value((string_field(&trigger, "cron")), ""); match 
-            automation_next_cron(cron, tz, now) { 
-        Err(message) => { Err(message) } 
-        Ok(due) => { Ok((Some(due))) }  } }) } 
-    Some("event") => { Ok(None) } 
-    _ => { Err("Invalid trigger") }  }
+pub fn automation_first_due(
+    trigger: &crate::json::Json,
+    action: &crate::json::Json,
+    tz: String,
+    now: i64,
+) -> Result<Option<i64>, String> {
+    match string_field(trigger, "type").as_deref() {
+        Some("at") => {
+            let at = string_field(trigger, "at").unwrap_or_default();
+            match automation_parse_at(at.clone(), tz, now) {
+                None => Err(format!("Invalid time: {}", at)),
+                Some(due) if due <= now => Err(format!("Time is in the past: {}", at)),
+                Some(due) => Ok(Some(due)),
+            }
+        }
+        Some("every") => {
+            let every = string_field(trigger, "every").unwrap_or_default();
+            match automation_duration_ms(every.clone()) {
+                None => Err(format!("Invalid duration: {}", every)),
+                Some(interval) => {
+                    let code = string_field(action, "type").as_deref() == Some("code");
+                    if interval < if code { 15_000 } else { 60_000 } {
+                        Err(if code {
+                            "every must be at least 15 seconds".to_string()
+                        } else {
+                            "every must be at least 1 minute".to_string()
+                        })
+                    } else {
+                        Ok(Some(now + interval))
+                    }
+                }
+            }
+        }
+        Some("cron") => {
+            let cron = string_field(trigger, "cron").unwrap_or_default();
+            match automation_next_cron(cron, tz, now) {
+                Err(message) => Err(message),
+                Ok(due) => Ok(Some(due)),
+            }
+        }
+        Some("event") => Ok(None),
+        _ => Err("Invalid trigger".to_string()),
+    }
 }
 
 // following: first slot strictly after [ended]; undefined for at.
-pub fn automation_following(trigger: crate::json::Json, tz: String, phase: i64, ended: i64) -> RtValue {
-match string_field(&trigger, "type") { 
-    Some("every") => { (match 
-
-        rt_option_bind((string_field(&trigger, "every")), std::sync::Arc::new(move |rt_a0| automation_duration_ms(rt_a0))) { 
-
-        Some(interval) if (interval > 0) => { 
-          Some(((phase + (((((((ended - phase)) / interval)) + 1)) * interval)))) } 
-        _ => { None }  }) } 
-    Some("cron") => { (match 
-            string_field(&trigger, "cron") { 
-        Some(cron) => { (match 
-                automation_next_cron(cron, tz, ended) { 
-            Ok(due) => { Some(due) } 
-            Err(_) => { None }  }) } 
-        None => { None }  }) } 
-    _ => { None }  }
+pub fn automation_following(
+    trigger: &crate::json::Json,
+    tz: String,
+    phase: i64,
+    ended: i64,
+) -> Option<i64> {
+    match string_field(trigger, "type").as_deref() {
+        Some("every") => {
+            let interval = string_field(trigger, "every")
+                .and_then(|every| automation_duration_ms(every))?;
+            if interval > 0 {
+                Some(phase + ((ended - phase) / interval + 1) * interval)
+            } else {
+                None
+            }
+        }
+        Some("cron") => {
+            let cron = string_field(trigger, "cron")?;
+            automation_next_cron(cron, tz, ended).ok()
+        }
+        _ => None,
+    }
 }
 
-pub fn automation_expires_at(item: crate::json::Json) -> RtValue {
-rt_option_bind((crate::json::find("expires", &item)), crate::json::as_int)
+pub fn automation_expires_at(item: &crate::json::Json) -> Option<i64> {
+    crate::json::find("expires", item).and_then(|value| crate::json::as_int(&value))
 }
 
-pub fn automation_set_next_due(item: crate::json::Json, next_due: RtValue) -> RtValue {
-let fields = 
-          match item { crate::json::Json::Object(fields) => { fields } _ => { vec![] }  }; 
-
-      let fields = rt_list_remove_assoc("retryAt", (rt_list_remove_assoc("nextDueAt", fields))); 
-  crate::json::Json::Object(
-    (
-    rt_list_append(fields, 
-          match next_due { 
-      Some(due) => { vec![("nextDueAt".to_string(), crate::json::Json::Number(((due).to_string())))] } 
-      None => { vec![] }  })))
+pub fn automation_set_next_due(
+    item: crate::json::Json,
+    next_due: Option<i64>,
+) -> crate::json::Json {
+    let fields = match item {
+        crate::json::Json::Object(fields) => fields,
+        _ => vec![],
+    };
+    let mut fields: Vec<(String, crate::json::Json)> = fields
+        .into_iter()
+        .filter(|(name, _)| name != "retryAt" && name != "nextDueAt")
+        .collect();
+    if let Some(due) = next_due {
+        fields.push((
+            "nextDueAt".to_string(),
+            crate::json::Json::Number(due.to_string()),
+        ));
+    }
+    crate::json::Json::Object(fields)
 }
 
 // Run one due automation and settle its schedule. Returns the
 // updated item.
-pub fn automation_run_scheduled(state: &mut State, item: crate::json::Json, now: i64) -> RtValue {
-let due = 
-    rt_option_value(
-      (rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int)), 
-               now); 
-
-      let expires = automation_expires_at(item); 
-  if 
-
-    ((match expires { Some(expires) => { (now > expires) } None => { false }  }) && ((now - due) >= automation_late_after_ms)) { 
-
-    merge(
-      (crate::json::Json::Object(
-         vec![
-           ("status".to_string(), crate::json::Json::String("done".to_string())), 
-           ("lastOutcome".to_string(), crate::json::Json::String("expired".to_string()))])), 
-
-      (automation_set_next_due(item, None))) } else { 
-
-        let run_count = 
-      rt_option_value(
-        (rt_option_bind((crate::json::find("runCount", &item)), crate::json::as_int)), 
-                 0); 
-
-        let run_number = (run_count + 1); 
-        let (outcome, output, message_id, state_update, done_) = match 
-            automation_execute(None, state, item, run_number) { 
-        Ok((outcome, output, message_id, state_update, done_)) => { 
-              let outcome = 
-            if ((outcome == "fired") && ((now - due) >= automation_late_after_ms)) { 
-                 "late" } else { 
-                 outcome }; 
-
-          (outcome, output, message_id, state_update, done_) } 
-        Err(message) => { 
-          ("failed", Some((bounded_output(message))), None, None, false) }  }; 
-
-        let ended = now_ms(()); 
-    if (outcome == "failed") { 
-      // lifecycle.defer: slot stays due, retryAt backs off
-// FAILED_RETRY (5 minutes); runCount not advanced.
-merge(
-        (crate::json::Json::Object(
-           (
-
-           rt_list_append(vec![("lastRunAt".to_string(), crate::json::Json::Number(((now).to_string()))), ("lastOutcome".to_string(), crate::json::Json::String("failed".to_string())), 
-              ("retryAt".to_string(), crate::json::Json::Number(((((now + 300_000))).to_string())))], 
-
-                 match 
-                 output { 
-             Some(output) => { vec![("lastOutput".to_string(), crate::json::Json::String(output))] } 
-             None => { vec![] }  })))), 
-        item) } else { 
-
-        let trigger = 
-      rt_option_value((crate::json::find("trigger", &item)), crate::json::Json::Null); 
-
-        let tz = rt_option_value((string_field(&item, "tz")), "UTC"); 
-        let next = automation_following(trigger, tz, due, ended); 
-        let finished = 
-
-      ((done_ || (next == None)) || 
-
-            match (expires, next) { (
-        Some(expires), Some(next)) => { (next > expires) } 
-        _ => { false }  }); 
-
-        let updated = 
-      merge(
-        (crate::json::Json::Object(
-           (
-
-           rt_list_append(vec![("runCount".to_string(), crate::json::Json::Number(((run_number).to_string()))), ("lastRunAt".to_string(), crate::json::Json::Number(((now).to_string()))), 
-              ("lastOutcome".to_string(), crate::json::Json::String(outcome))], 
-
-           rt_list_append((match output { 
-                Some(output) => { vec![("lastOutput".to_string(), crate::json::Json::String(output))] } 
-                None => { vec![] }  }), 
-
-           rt_list_append((match message_id { Some(id) => { vec![("lastMessageID".to_string(), crate::json::Json::String(id))] } 
-                None => { vec![] }  }), 
-
-           rt_list_append((match state_update { Some(value) => { vec![("state", value)] } 
-                None => { vec![] }  }), 
-             if finished { vec![("status".to_string(), crate::json::Json::String("done".to_string()))] } else { vec![] }))))))), 
-        item); 
-
-    automation_set_next_due(updated, (if finished { None } else { next })) } }
+pub fn automation_run_scheduled(
+    state: &mut State,
+    item: crate::json::Json,
+    now: i64,
+) -> crate::json::Json {
+    let due = crate::json::find("nextDueAt", &item)
+        .and_then(|value| crate::json::as_int(&value))
+        .unwrap_or(now);
+    let expires = automation_expires_at(&item);
+    if expires.map(|expires| now > expires).unwrap_or(false)
+        && now - due >= automation_late_after_ms
+    {
+        return merge(
+            crate::json::Json::Object(vec![
+                (
+                    "status".to_string(),
+                    crate::json::Json::String("done".to_string()),
+                ),
+                (
+                    "lastOutcome".to_string(),
+                    crate::json::Json::String("expired".to_string()),
+                ),
+            ]),
+            automation_set_next_due(item, None),
+        );
+    }
+    let run_count = crate::json::find("runCount", &item)
+        .and_then(|value| crate::json::as_int(&value))
+        .unwrap_or(0);
+    let run_number = run_count + 1;
+    let (outcome, output, message_id, state_update, done) =
+        match automation_execute(None, state, item.clone(), run_number) {
+            Ok((outcome, output, message_id, state_update, done)) => {
+                let outcome = if outcome == "fired" && now - due >= automation_late_after_ms {
+                    "late".to_string()
+                } else {
+                    outcome
+                };
+                (outcome, output, message_id, state_update, done)
+            }
+            Err(message) => (
+                "failed".to_string(),
+                Some(bounded_output(message)),
+                None,
+                None,
+                false,
+            ),
+        };
+    let ended = now_ms(());
+    if outcome == "failed" {
+        // lifecycle.defer: slot stays due, retryAt backs off
+        // FAILED_RETRY (5 minutes); runCount not advanced.
+        let mut fields = vec![
+            (
+                "lastRunAt".to_string(),
+                crate::json::Json::Number(now.to_string()),
+            ),
+            (
+                "lastOutcome".to_string(),
+                crate::json::Json::String("failed".to_string()),
+            ),
+            (
+                "retryAt".to_string(),
+                crate::json::Json::Number((now + 300_000).to_string()),
+            ),
+        ];
+        if let Some(output) = output {
+            fields.push(("lastOutput".to_string(), crate::json::Json::String(output)));
+        }
+        return merge(crate::json::Json::Object(fields), item);
+    }
+    let trigger = crate::json::find("trigger", &item).unwrap_or(crate::json::Json::Null);
+    let tz = string_field(&item, "tz").unwrap_or_else(|| "UTC".to_string());
+    let next = automation_following(&trigger, tz, due, ended);
+    let finished = done
+        || next.is_none()
+        || match (expires, next) {
+            (Some(expires), Some(next)) => next > expires,
+            _ => false,
+        };
+    let mut fields = vec![
+        (
+            "runCount".to_string(),
+            crate::json::Json::Number(run_number.to_string()),
+        ),
+        (
+            "lastRunAt".to_string(),
+            crate::json::Json::Number(now.to_string()),
+        ),
+        (
+            "lastOutcome".to_string(),
+            crate::json::Json::String(outcome),
+        ),
+    ];
+    if let Some(output) = output {
+        fields.push(("lastOutput".to_string(), crate::json::Json::String(output)));
+    }
+    if let Some(id) = message_id {
+        fields.push(("lastMessageID".to_string(), crate::json::Json::String(id)));
+    }
+    if let Some(value) = state_update {
+        fields.push(("state".to_string(), value));
+    }
+    if finished {
+        fields.push((
+            "status".to_string(),
+            crate::json::Json::String("done".to_string()),
+        ));
+    }
+    let updated = merge(crate::json::Json::Object(fields), item);
+    automation_set_next_due(updated, if finished { None } else { next })
 }
 
 // --- automation lease / concurrency / watch delivery ---
@@ -498,239 +604,257 @@ merge(
 // stops this one mid-tick. Without a database there is no other
 // process to elect against and every claim succeeds.
 pub static automation_max_sleep_ms: i64 = 30_000;
-
-pub static automation_leader_ttl_ms: i64 = (2 * automation_max_sleep_ms);
-
+pub static automation_leader_ttl_ms: i64 = 2 * automation_max_sleep_ms;
 pub static automation_run_concurrency: i64 = 4;
-
 pub static automation_disabled_retry_ms: i64 = 3_600_000;
-
 pub static automation_seen_events: i64 = 100;
-
 pub static automation_max_cursor: i64 = 4096;
 
-pub fn automation_lease(state: &mut State) -> RtValue {
-rt_option_map(
-    (move |db| { 
-      crate::kv::leader_lease::make(db, "automation:leader", 
-               state.automation_owner, automation_leader_ttl_ms) }), 
-    state.db)
+pub fn automation_lease(state: &mut State) -> Option<crate::kv::leader_lease::T> {
+    state.db.clone().map(|db| {
+        crate::kv::leader_lease::make(
+            db,
+            "automation:leader",
+            &state.automation_owner.clone(),
+            automation_leader_ttl_ms,
+        )
+    })
 }
 
-pub fn automation_claim(state: &mut State, now: i64) -> RtValue {
-let was_leader = (state.automation_leadership == RtPoly::Leader); 
-      let claimed = match 
-          automation_lease(state) { 
-      None => { true } 
-      Some(lease) => { crate::kv::leader_lease::claim(lease, now) }  }; 
-
-  if claimed { { 
-    state.automation_leadership = RtPoly::Leader; 
-    // Race guard: a fresh leadership term gets a new generation;
-// renewals within the term keep it.
-if !(was_leader) { { let _ = (crate::server9::promote(state.automation_guard)); } } } } else { 
-
-       { 
-    state.automation_leadership = RtPoly::Follower; 
-    if was_leader { crate::server9::demote(state.automation_guard) } } }; 
-
-  claimed
+pub fn automation_claim(state: &mut State, now: i64) -> bool {
+    let was_leader = state.automation_leadership == RtPoly::Leader;
+    let claimed = match automation_lease(state) {
+        None => true,
+        Some(lease) => crate::kv::leader_lease::claim(lease, now),
+    };
+    if claimed {
+        state.automation_leadership = RtPoly::Leader;
+        // Race guard: a fresh leadership term gets a new generation;
+        // renewals within the term keep it.
+        if !was_leader {
+            let _ = crate::server9::promote(state.automation_guard.get_mut());
+        }
+    } else {
+        state.automation_leadership = RtPoly::Follower;
+        if was_leader {
+            crate::server9::demote(state.automation_guard.get_mut());
+        }
+    }
+    claimed
 }
 
-pub fn automation_guard_generation(state: &mut State) -> RtValue {
-crate::server9::guard_generation(state.automation_guard)
+pub fn automation_guard_generation(state: &mut State) -> i64 {
+    crate::server9::guard_generation(state.automation_guard.get())
 }
 
 // Doorbell latch: ring opens it until the loop closes it at the
 // top of an iteration; waiting is bounded by the caller's
 // timeout (MAX_SLEEP or nextWake).
-pub fn automation_ring_doorbell(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_doorbell_mutex).lock(); 
-  state.automation_doorbell_open = true; 
-  rt_condition_broadcast(&(state.automation_doorbell_cond)); drop(_rt_guard1); ()
+pub fn automation_ring_doorbell(state: &mut State) {
+    let _guard = state.automation_doorbell_mutex.lock();
+    state.automation_doorbell_open = true;
+    rt_condition_broadcast(&state.automation_doorbell_cond);
 }
 
-pub fn automation_close_doorbell(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_doorbell_mutex).lock(); 
-  state.automation_doorbell_open = false; drop(_rt_guard1); ()
+pub fn automation_close_doorbell(state: &mut State) {
+    let _guard = state.automation_doorbell_mutex.lock();
+    state.automation_doorbell_open = false;
 }
 
-pub fn automation_doorbell_is_open(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_doorbell_mutex).lock(); 
-      let open_ = state.automation_doorbell_open; drop(_rt_guard1); 
-
-  open_
+pub fn automation_doorbell_is_open(state: &mut State) -> bool {
+    let _guard = state.automation_doorbell_mutex.lock();
+    state.automation_doorbell_open
 }
 
-// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:9583)
 // Latch.await with timeoutOption: true when rung. Condition has
 // no timed wait, so poll in short slices.
-pub fn automation_wait_doorbell(state: &mut State, timeout_ms: i64) -> RtValue {
-let deadline = (rt_gettimeofday(()) + (((timeout_ms as f64) / 1000.0))); 
-          fn loop_(_rt_unit: ()) -> RtValue { 
-    if automation_doorbell_is_open(state) { true } else { 
-         if (rt_gettimeofday(()) >= deadline) { false } else { 
-         { 
-      rt_thread_delay(0.01); 
-      loop_(()) } } } } 
-
-  loop_(
-       ())
+pub fn automation_wait_doorbell(state: &mut State, timeout_ms: i64) -> bool {
+    let deadline = rt_gettimeofday(()) + timeout_ms as f64 / 1000.0;
+    loop {
+        if automation_doorbell_is_open(state) {
+            return true;
+        }
+        if rt_gettimeofday(()) >= deadline {
+            return false;
+        }
+        rt_thread_delay(0.01);
+    }
 }
 
 // Leader heartbeat: claim every LEADER_TTL/3 for as long as this
 // process leads, so a long run cannot let the lease lapse
 // mid-run. Claim failures are ignored (the loop demotes).
-pub fn automation_start_heartbeat(interval_ms: i64, state: &mut State) -> RtValue {
-
-             match state.automation_heartbeat_stop { 
-    Some(_) => { () } 
-    None => { 
-          let stop = std::sync::Arc::new(std::sync::Mutex::new(false)); 
-      state.automation_heartbeat_stop = Some((*stop.lock()).clone()); 
-      { let _ = 
-        (rt_thread_create(
-           (move |_rt_unit| { 
-             while !((*stop.lock()).clone()) { 
-                   let deadline = 
-                                (rt_gettimeofday(()) + (((interval_ms as f64) / 1000.0))); 
-
-               while ((!((*stop.lock()).clone())) && (rt_gettimeofday(()) < deadline)) { 
-                 rt_thread_delay(0.01) }; 
-
-               if !((*stop.lock()).clone()) { 
-                 { let _ = (automation_claim(state, (now_ms(())))); } } } }), 
-
-           ())); } }  }
+pub fn automation_start_heartbeat(interval_ms: i64, state: &mut State) {
+    if state.automation_heartbeat_stop.is_some() {
+        return;
+    }
+    let stop = std::sync::Arc::new(std::sync::Mutex::new(false));
+    state.automation_heartbeat_stop = Some(stop.clone());
+    let state_ptr = RtPtr::from_mut(state);
+    let _ = rt_thread_create(
+        move |()| {
+            while !*stop.lock() {
+                let deadline = rt_gettimeofday(()) + interval_ms as f64 / 1000.0;
+                while !*stop.lock() && rt_gettimeofday(()) < deadline {
+                    rt_thread_delay(0.01);
+                }
+                if !*stop.lock() {
+                    let _ = automation_claim(state_ptr.get_mut(), now_ms(()));
+                }
+            }
+        },
+        (),
+    );
 }
 
-pub fn automation_stop_heartbeat(state: &mut State) -> RtValue {
-match state.automation_heartbeat_stop { 
-    Some(stop) => { 
-      stop = true; 
-      state.automation_heartbeat_stop = None } 
-    None => { () }  }
+pub fn automation_stop_heartbeat(state: &mut State) {
+    if let Some(stop) = state.automation_heartbeat_stop.clone() {
+        *stop.lock() = true;
+        state.automation_heartbeat_stop = None;
+    }
 }
 
 // Close one open watch (FiberMap.remove watches).
-pub fn automation_close_watch(state: &mut State, id: String) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock(); 
-  rt_hashtbl_remove(&(state.automation_watches), id); drop(_rt_guard1); ()
+pub fn automation_close_watch(state: &mut State, id: String) {
+    let _guard = state.automation_mutex.lock();
+    rt_hashtbl_remove(&state.automation_watches, id);
 }
 
-pub fn automation_watch_is_open(state: &mut State, id: String) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock(); 
-      let open_ = rt_hashtbl_mem(&(state.automation_watches), id); drop(_rt_guard1); 
-
-  open_
+pub fn automation_watch_is_open(state: &mut State, id: String) -> bool {
+    let _guard = state.automation_mutex.lock();
+    rt_hashtbl_mem(&state.automation_watches, id)
 }
 
 // demote: clear watches and heartbeat, leadership follower.
 // In-flight runs are not interrupted here; their settle still
 // records (per-run claim stops new work).
-pub fn automation_demote(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock(); 
-  rt_hashtbl_clear(&(state.automation_watches)); drop(_rt_guard1); 
-
-  automation_stop_heartbeat(state); 
-  // Race guard: runs captured under the old generation may no
-// longer start; in-flight runs settle and record.
-if (state.automation_leadership == RtPoly::Leader) { 
-    crate::server9::demote(state.automation_guard) }; 
-  state.automation_leadership = RtPoly::Follower
+pub fn automation_demote(state: &mut State) {
+    {
+        let _guard = state.automation_mutex.lock();
+        rt_hashtbl_clear(&state.automation_watches);
+    }
+    automation_stop_heartbeat(state);
+    // Race guard: runs captured under the old generation may no
+    // longer start; in-flight runs settle and record.
+    if state.automation_leadership == RtPoly::Leader {
+        crate::server9::demote(state.automation_guard.get_mut());
+    }
+    state.automation_leadership = RtPoly::Follower;
 }
 
-pub fn automation_release_leader(state: &mut State) -> RtValue {
-automation_demote(state); match 
-        automation_lease(state) { 
-    Some(lease) => { crate::kv::leader_lease::release(lease) } 
-    None => { () }  }
+pub fn automation_release_leader(state: &mut State) {
+    automation_demote(state);
+    if let Some(lease) = automation_lease(state) {
+        crate::kv::leader_lease::release(lease);
+    }
 }
 
 // Semaphore.make(RUN_CONCURRENCY) withPermit.
-pub fn automation_with_slot(state: &mut State, f: RtValue) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock(); 
-  while (state.automation_slots_used >= automation_run_concurrency) { 
-    { _rt_guard1 = (state.automation_slot_cond).wait(_rt_guard1).unwrap(); } }; 
-
-  state.automation_slots_used = (state.automation_slots_used + 1); drop(_rt_guard1); 
-
-  rt_protect(
-             (move |_rt_unit| { let _rt_guard2 = (
-                 state.automation_mutex).lock(); 
-      state.automation_slots_used = (state.automation_slots_used - 1); 
-      rt_condition_signal(&(state.automation_slot_cond)); drop(_rt_guard2); () }), 
-
-    f)
+pub fn automation_with_slot<T: Drop, F: FnOnce(()) -> Result<T, String> + Drop>(
+    state: &mut State,
+    f: F,
+) -> Result<T, String> {
+    {
+        let mut guard = state.automation_mutex.lock();
+        while state.automation_slots_used >= automation_run_concurrency {
+            guard = state.automation_slot_cond.wait(guard);
+        }
+        state.automation_slots_used += 1;
+    }
+    let state_ptr = RtPtr::from_mut(state);
+    rt_protect(
+        move |()| {
+            let state = state_ptr.get_mut();
+            let _guard = state.automation_mutex.lock();
+            state.automation_slots_used -= 1;
+            rt_condition_signal(&state.automation_slot_cond);
+        },
+        f,
+    )
 }
 
 // running(id, effect): in-flight count behind Info.running.
-pub fn automation_running(state: &mut State, id: String, f: RtValue) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock(); 
-  rt_hashtbl_replace(&(state.automation_inflight), id, 
-    (
-    (rt_option_value((rt_hashtbl_find_opt(&(state.automation_inflight), id)), 0) + 1))); drop(_rt_guard1); 
-
-  rt_protect(
-             (move |_rt_unit| { let _rt_guard2 = (
-                 state.automation_mutex).lock(); 
-      (match rt_hashtbl_find_opt(&(state.automation_inflight), id) { 
-         Some(count) if (count > 1) => { 
-           rt_hashtbl_replace(&(state.automation_inflight), id, ((count - 1))) } 
-         _ => { rt_hashtbl_remove(&(state.automation_inflight), id) }  }); drop(_rt_guard2); () }), 
-
-    f)
+pub fn automation_running<T: Drop, F: FnOnce(()) -> Result<T, String> + Drop>(
+    state: &mut State,
+    id: String,
+    f: F,
+) -> Result<T, String> {
+    {
+        let _guard = state.automation_mutex.lock();
+        let count = rt_hashtbl_find_opt(&state.automation_inflight, id.clone()).unwrap_or(0);
+        rt_hashtbl_replace(&state.automation_inflight, id.clone(), count + 1);
+    }
+    let state_ptr = RtPtr::from_mut(state);
+    rt_protect(
+        move |()| {
+            let state = state_ptr.get_mut();
+            let _guard = state.automation_mutex.lock();
+            match rt_hashtbl_find_opt(&state.automation_inflight, id.clone()) {
+                Some(count) if count > 1 => {
+                    rt_hashtbl_replace(&state.automation_inflight, id.clone(), count - 1);
+                }
+                _ => {
+                    rt_hashtbl_remove(&state.automation_inflight, id.clone());
+                }
+            }
+        },
+        f,
+    )
 }
 
-pub fn automation_is_running(state: &mut State, id: String) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock(); 
-      let running = rt_hashtbl_mem(&(state.automation_inflight), id); drop(_rt_guard1); 
-
-  running
+pub fn automation_is_running(state: &mut State, id: String) -> bool {
+    let _guard = state.automation_mutex.lock();
+    rt_hashtbl_mem(&state.automation_inflight, id)
 }
 
 // Info view (toInfo): internal schedule fields (retryAt, failures,
 // lastMessageID, eventPosition) never leave; expiresAt is the
 // stored name of Info.expires; running only while in flight.
-pub fn automation_info(state: &mut State, item: crate::json::Json) -> RtValue {
-match item { 
-    crate::json::Json::Object(fields) => { 
-          let fields = 
-        rt_list_filter_map(
-          (move |_rt_arg0| { let (name, value) = _rt_arg0; 
-                  match (name).as_str() { 
-              "retryAt" | "failures" | "lastMessageID" | "eventPosition" => { 
-                None } 
-              "expiresAt" => { Some(("expires", value)) } 
-              "running" => { None } 
-              _ => { Some((name, value)) }  } }), 
-          fields); 
-
-          let fields = match 
-              string_field(&item, "id") { 
-          Some(id) if automation_is_running(state, id) => { 
-                   rt_list_append(fields, vec![("running".to_string(), crate::json::Json::Bool(true))]) } 
-          _ => { fields }  }; 
-
-      crate::json::Json::Object(fields) } 
-    other => { other }  }
+pub fn automation_info(state: &mut State, item: crate::json::Json) -> crate::json::Json {
+    match &item {
+        crate::json::Json::Object(fields) => {
+            let mut fields: Vec<(String, crate::json::Json)> = fields
+                .iter()
+                .filter_map(|(name, value)| match name.as_str() {
+                    "retryAt" | "failures" | "lastMessageID" | "eventPosition" => None,
+                    "expiresAt" => Some(("expires".to_string(), value.clone())),
+                    "running" => None,
+                    _ => Some((name.clone(), value.clone())),
+                })
+                .collect();
+            if let Some(id) = string_field(&item, "id") {
+                if automation_is_running(state, id) {
+                    fields.push(("running".to_string(), crate::json::Json::Bool(true)));
+                }
+            }
+            crate::json::Json::Object(fields)
+        }
+        _ => item,
+    }
 }
 
-pub fn automation_replace(state: &mut State, updated: RtValue) -> RtValue {
-let mut automations = collection(state, "automation"); 
-      let id = string_field(&updated, "id"); 
-              *automations.lock() = 
-    rt_list_map(
-      (move |candidate| { 
-        if (string_field(&candidate, "id") == id) { updated } else { candidate } }), 
-       (*automations.lock()).clone()); 
-  persist_automation(state, updated)
+pub fn automation_replace(state: &mut State, updated: crate::json::Json) {
+    let automations = collection(state, "automation".to_string());
+    let id = string_field(&updated, "id");
+    {
+        let mut rows = automations.lock();
+        for candidate in rows.iter_mut() {
+            if string_field(candidate, "id") == id {
+                *candidate = updated.clone();
+            }
+        }
+    }
+    persist_automation(state, updated);
 }
 
-pub fn automation_find(state: &mut State, id: String) -> RtValue {
-rt_list_find_opt(
-    (move |item| { (string_field(&item, "id") == Some(id)) }), 
-    (*((collection(state, "automation"))).lock()).clone())
+pub fn automation_find(state: &mut State, id: String) -> Option<crate::json::Json> {
+    let automations = collection(state, "automation".to_string());
+    for item in automations.lock().iter() {
+        if string_field(item, "id").as_ref() == Some(&id) {
+            return Some(item.clone());
+        }
+    }
+    None
 }
 
 // checkWatch: the authorizing session must still sit in the
@@ -740,82 +864,133 @@ rt_list_find_opt(
 // session/agent/permission half is fed by the session layer
 // (set_automation_watch_check); unfed, placement cannot be
 // verified from this state and delivery proceeds.
-pub fn set_automation_watch_check(state: &mut State, hook: RtValue) -> () {
-state.automation_watch_check = Some(hook)
+pub fn set_automation_watch_check(
+    state: &mut State,
+    hook: std::sync::Arc<
+        dyn Fn(crate::json::Json, String) -> Result<(), String> + Send + Sync + Drop,
+    >,
+) {
+    state.automation_watch_check = Some(hook);
 }
 
-pub fn automation_check_watch(state: &mut State, item: crate::json::Json, server: String) -> RtValue {
-match state.automation_watch_check { 
-    Some(check) => { check(item, server) } 
-    None => { Ok(()) }  }
+pub fn automation_check_watch(
+    state: &mut State,
+    item: crate::json::Json,
+    server: String,
+) -> Result<(), String> {
+    match state.automation_watch_check.clone() {
+        Some(check) => check(item, server),
+        None => Ok(()),
+    }
 }
 
-pub fn set_automation_event_source(state: &mut State, source: String) -> () {
-state.automation_event_source = Some(source)
+pub fn set_automation_event_source(
+    state: &mut State,
+    source: std::sync::Arc<
+        dyn Fn(
+                String,
+                String,
+                Option<crate::json::Json>,
+                Option<String>,
+                std::sync::Arc<dyn Fn(AutomationWatchUpdate) -> bool + Send + Sync + Drop>,
+            ) -> Result<(), String>
+            + Send
+            + Sync
+            + Drop,
+    >,
+) {
+    state.automation_event_source = Some(source);
 }
 
 // Watch cursor/agent as stored in event_position
 // ({agent, cursor}); seen ids are process-local (follow opens
 // with seen: []).
-pub fn automation_watch_cursor(item: crate::json::Json) -> RtValue {
-match crate::json::find("eventPosition", &item) { 
-    Some(position) => { string_field(&position, "cursor") } 
-    None => { None }  }
+pub fn automation_watch_cursor(item: &crate::json::Json) -> Option<String> {
+    match crate::json::find("eventPosition", item) {
+        Some(position) => string_field(&position, "cursor"),
+        None => None,
+    }
 }
 
-pub fn automation_watch_agent(item: crate::json::Json) -> RtValue {
-match crate::json::find("eventPosition", &item) { 
-    Some(position) => { string_field(&position, "agent") } 
-    None => { None }  }
+pub fn automation_watch_agent(item: &crate::json::Json) -> Option<String> {
+    match crate::json::find("eventPosition", item) {
+        Some(position) => string_field(&position, "agent"),
+        None => None,
+    }
 }
 
-pub fn automation_with_cursor(item: crate::json::Json, cursor: String) -> RtValue {
-let position = 
-    crate::json::Json::Object(
-      (
-
-      rt_list_append((match automation_watch_agent(item) { Some(agent) => { vec![("agent".to_string(), crate::json::Json::String(agent))] } None => { vec![] }  }), 
-
-            match cursor { 
-        Some(cursor) => { vec![("cursor".to_string(), crate::json::Json::String(cursor))] } 
-        None => { vec![("cursor".to_string(), crate::json::Json::Null)] }  }))); 
-
-  merge((crate::json::Json::Object(vec![("eventPosition", position)])), item)
+pub fn automation_with_cursor(
+    item: crate::json::Json,
+    cursor: Option<String>,
+) -> crate::json::Json {
+    let mut position_fields = vec![];
+    if let Some(agent) = automation_watch_agent(&item) {
+        position_fields.push(("agent".to_string(), crate::json::Json::String(agent)));
+    }
+    match cursor {
+        Some(cursor) => {
+            position_fields.push(("cursor".to_string(), crate::json::Json::String(cursor)));
+        }
+        None => {
+            position_fields.push(("cursor".to_string(), crate::json::Json::Null));
+        }
+    }
+    merge(
+        crate::json::Json::Object(vec![(
+            "eventPosition".to_string(),
+            crate::json::Json::Object(position_fields),
+        )]),
+        item,
+    )
 }
 
 // Delivery is serialized per watch (Semaphore.make(1)): expiry
 // cannot cut a delivery between its inbox write and cursor
 // commit, and two events never run the same watch at once.
-pub fn automation_delivery_mutex(state: &mut State, id: String) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock(); 
-      let mutex = match 
-          rt_hashtbl_find_opt(&(state.automation_delivery), id) { 
-      Some(mutex) => { mutex } 
-      None => { 
-            let mutex = std::sync::Arc::new(std::sync::Mutex::new(())); 
-        rt_hashtbl_replace(&(state.automation_delivery), id, mutex); 
-        mutex }  }; drop(_rt_guard1); 
-
-  mutex
+pub fn automation_delivery_mutex(
+    state: &mut State,
+    id: String,
+) -> std::sync::Arc<std::sync::Mutex<()>> {
+    let _guard = state.automation_mutex.lock();
+    match rt_hashtbl_find_opt(&state.automation_delivery, id.clone()) {
+        Some(mutex) => mutex,
+        None => {
+            let mutex = std::sync::Arc::new(std::sync::Mutex::new(()));
+            rt_hashtbl_replace(&state.automation_delivery, id, mutex.clone());
+            mutex
+        }
+    }
 }
 
 // pauseWith: a watch that cannot go on pauses with the reason
 // (truncated to 1024 chars by the caller in automation.ts).
-pub fn automation_pause_with(state: &mut State, item: crate::json::Json, reason: String) -> RtValue {
-let reason = 
-    if (rt_string_length(reason) > 1024) { rt_string_sub(reason, 0, 1024) } else { reason }; 
-
-      let updated = 
-    merge(
-      (crate::json::Json::Object(
-         vec![
-           ("status".to_string(), crate::json::Json::String("paused".to_string())), 
-           ("lastOutcome".to_string(), crate::json::Json::String("failed".to_string())), 
-           ("lastOutput".to_string(), crate::json::Json::String(reason))])), 
-
-      item); 
-
-  automation_replace(state, updated); 
-  updated
+pub fn automation_pause_with(
+    state: &mut State,
+    item: crate::json::Json,
+    reason: String,
+) -> crate::json::Json {
+    let reason = if reason.len() > 1024 {
+        reason[..1024].to_string()
+    } else {
+        reason
+    };
+    let updated = merge(
+        crate::json::Json::Object(vec![
+            (
+                "status".to_string(),
+                crate::json::Json::String("paused".to_string()),
+            ),
+            (
+                "lastOutcome".to_string(),
+                crate::json::Json::String("failed".to_string()),
+            ),
+            (
+                "lastOutput".to_string(),
+                crate::json::Json::String(reason),
+            ),
+        ]),
+        item,
+    );
+    automation_replace(state, updated.clone());
+    updated
 }
-

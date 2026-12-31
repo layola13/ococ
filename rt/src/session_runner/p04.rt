@@ -6,9 +6,15 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 // OCaml drain runner ~session_id ?(reach_queue = true) ().
-// RT-TODO: crate::session_store::get shape assumed to yield an
-// owned mutable Session whose mutations the store observes
-// (OCaml shares the record); align in compile phase.
+// session_store::get yields an owned clone (OCaml shares the
+// record), so every mutation phase writes back through
+// session_store::put -- promotion, each assistant message,
+// and the terminal idle -- or the store would never observe
+// the run. Concurrent readers see the session as of the last
+// writeback, not mid-step mutations.
+pub fn persist(runner: &SessionRunner, session: &crate::session::Session) {
+    let _ = crate::session_store::put(&runner.store, session.clone());
+}
 pub fn drain(
     runner: &SessionRunner,
     session_id: &str,
@@ -72,6 +78,7 @@ fn drain_active(
         (runner.on_event)(&Event::PromptPromoted(item.clone()));
     }
     maybe_generate_title(runner, session, &promoted[0].text);
+    persist(runner, session);
     let agent = match agent_of(runner, session) {
         Err(message) => {
             let error = crate::message::Error {
@@ -276,6 +283,7 @@ fn drain_active(
                     settled_content(&turn, &result.settled),
                 );
                 let _ = crate::session::add_message(session, message.clone());
+                persist(runner, session);
                 (runner.on_event)(&Event::AssistantMessage {
                     session_id: session_id.to_string(),
                     message,

@@ -74,16 +74,12 @@ pub fn rebuild_palette_dialog(state: State) -> State {
 pub fn apply_palette_lookup(state: State, id: String, entry: Option<crate::tui_dialog::SessionEntry>) -> State {
     match state.palette_lookup.clone() {
         Some((known, LoadState::Loading)) if known == id.clone() => {
+            let load_state = match entry {
+                Some(entry) if entry.id == id => LoadState::Found(entry),
+                _ => LoadState::Missing,
+            };
             let state = State {
-                palette_lookup: Some(
-                    (
-                    id,
-                    match entry {
-                        Some(entry) if entry.id == id.clone() => LoadState::Found(entry),
-                        _ => LoadState::Missing,
-                    },
-                ),
-                ),
+                palette_lookup: Some((id, load_state)),
                 ..state
             };
             rebuild_palette_dialog(state)
@@ -118,7 +114,7 @@ pub fn refresh_model_connect_dialog(state: State) -> State {
     let state = match state.connect_view.clone() {
         Some(ConnectView::Connect_accounts { integration_id, dialog, deleting }) =>
             match state.integrations.clone()
-        .into_iter().find(|item: crate::connect::Integration| item.id == integration_id) {
+        .into_iter().find(|item| item.id == integration_id) {
                 None => state,
                 Some(integration) => {
                     let members = crate::connect::members(integration.clone(), state.integrations.clone());
@@ -132,34 +128,34 @@ pub fn refresh_model_connect_dialog(state: State) -> State {
                     let build = |deleting, selected, scroll_offset, _| {
                         let tui = tui(state.clone());
                         crate::connect::accounts_dialog(
-                            tui.theme,
-                            tui.color_enabled,
+                            Some(tui.theme),
+                            Some(tui.color_enabled),
                             new_designs(state.clone()),
                             deleting,
-                            selected,
-                            dialog.selected,
-                            dialog.filter,
+                            Some(selected),
+                            Some(dialog.selected),
+                            dialog.filter.clone(),
                             scroll_offset,
                             shortcut("dialog.integration.rename".to_string()),
                             shortcut("dialog.integration.delete".to_string()),
-                            members,
-                            choices,
+                            members.clone(),
+                            choices.clone(),
                         )
                     };
-                    let selected = match crate::tui_dialog::selected_option(dialog) {
+                    let selected = match crate::tui_dialog::selected_option(dialog.clone()) {
                         Some(item) => item.value,
                         None => "add".to_string(),
                     };
-                    let active_old = dialog.connect_active_accounts;
+                    let active_old = dialog.connect_active_accounts.clone();
                     let active_new = crate::connect::active_accounts(members.clone());
                     let dialog = if active_old == active_new {
                         crate::tui_dialog::State {
                             scroll_reveal: dialog.scroll_reveal,
                             scroll_center: dialog.scroll_center,
-                            ..build(deleting, selected, dialog.scroll_offset, ())
+                            ..build(deleting.clone(), selected, dialog.scroll_offset, ())
                         }
                     } else {
-                        let probe = build(selected, 0, ());
+                        let probe = build(None, selected.clone(), 0, ());
                         let selected = if dialog.filter == "" {
                             selected
                         } else {
@@ -169,7 +165,7 @@ crate::tui_dialog::visible_options(probe)
                                 .map(|item| item.value.clone())
                                 .unwrap_or(selected)
                         };
-                        crate::tui_dialog::State { scroll_center: true, ..build(selected, 0, ()) }
+                        crate::tui_dialog::State { scroll_center: true, ..build(None, selected, 0, ()) }
                     };
                     let deleting = if active_old == active_new { deleting } else { None };
                     State {
@@ -187,16 +183,16 @@ crate::tui_dialog::visible_options(probe)
         _ => state,
     };
     match state.dialog.clone() {
-        Some((kind @ DialogKind::Models | DialogKind::Connect, old)) => {
+        Some((kind, old)) if kind == DialogKind::Models || kind == DialogKind::Connect => {
             // dialogs/model.rs build: a refresh rebuild of the open
             //         dialog keeps favorites_at_open (cx.keep); only a
             //         connected-state flip reopens and recaptures it
             let state =
-                open_dialog(Some(old.model_favorites_at_open), Some(old.model_recent_at_open), state, kind);
+                open_dialog(old.model_favorites_at_open.clone(), old.model_recent_at_open.clone(), state, kind);
             match state.dialog.clone() {
                 Some((kind, rebuilt)) => {
                     let rebuilt =
-                        crate::tui_dialog::State { filter: old.filter, model_expanded: old.model_expanded, ..rebuilt };
+                        crate::tui_dialog::State { filter: old.filter.clone(), model_expanded: old.model_expanded.clone(), ..rebuilt.clone() };
                     let provider_title = |dialog: crate::tui_dialog::State| {
                         dialog
                             .footer_actions
@@ -204,11 +200,11 @@ crate::tui_dialog::visible_options(probe)
                             .map(|(title, _)| title.clone())
                     };
                     let reopened = kind == DialogKind::Models
-                        && (old.free_models != rebuilt.free_models || provider_title(old) != provider_title(rebuilt));
+                        && (old.free_models != rebuilt.free_models || provider_title(old.clone()) != provider_title(rebuilt.clone()));
                     let (state, rebuilt) = if reopened {
                         let state = open_dialog(None, None, state.clone(), kind.clone());
                         match state.dialog.clone() {
-                            Some((_, fresh)) => (state, crate::tui_dialog::State { filter: old.filter, ..fresh }),
+                            Some((_, fresh)) => (state, crate::tui_dialog::State { filter: old.filter.clone(), ..fresh }),
                             // dialogs/model.rs build: the connected flip
                             //                     reopens through open(), a fresh dialog --
                             //                     only the filter is re-applied; the expanded
@@ -219,7 +215,7 @@ crate::tui_dialog::visible_options(probe)
                     } else {
                         (state, rebuilt)
                     };
-                    let visible = crate::tui_dialog::visible_options(rebuilt);
+                    let visible = crate::tui_dialog::visible_options(rebuilt.clone());
                     let count = (visible.len() as i64);
                     // ui/select.rs options_changed: with no rows the
                     //             selected index stands (connect list under a
@@ -230,9 +226,9 @@ crate::tui_dialog::visible_options(probe)
                     let selected = if reopened {
                         if old.filter != "" { if count > 0 { 0 } else { old.selected } } else { rebuilt.selected }
                     } else if preserve {
-                        let previous = match crate::tui_dialog::selected_option(old) {
+                        let previous = match crate::tui_dialog::selected_option(old.clone()) {
                             Some(item) => Some((item.value, item.category, item.model_identity)),
-                            None => old.selection_memory,
+                            None => old.selection_memory.clone(),
                         };
                         match previous {
                             Some((value, category, identity)) => {
@@ -250,7 +246,7 @@ crate::tui_dialog::visible_options(probe)
                                     None =>
                                         // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match copies.clone().as_slice() {
-                                            [(index, _), _ @ ..] => index,
+                                            [(index, _), ..] => *index,
                                             [] => if count == 0 { old.selected } else { clamped },
                                         },
                                 }
@@ -270,10 +266,10 @@ match copies.clone().as_slice() {
                         selection_memory: if (preserve || reopened) && count > 0 {
                             match visible.get(selected as usize).cloned() {
                                 Some(item) => Some((item.value, item.category, item.model_identity)),
-                                None => old.selection_memory,
+                                None => old.selection_memory.clone(),
                             }
                         } else {
-                            old.selection_memory
+                            old.selection_memory.clone()
                         },
                         ..rebuilt
                     };
@@ -461,14 +457,20 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
             //           session id only on the session route, current model.
             //           Reopening for the copy mark keeps the shown rows.
             let tui = tui(state.clone());
+            let model = if tui.model == "" {
+                None
+            } else {
+                Some(format!("{}{}{}", tui.provider, "/", tui.model))
+            };
+            let debug_entries = crate::tui_dialogs::debug_entries_live(
+                &state.debug_entries,
+                &crate::tui_dialogs::debug_iso_of_ms(rt_now_secs() * 1000.0),
+                if is_home(state.clone()) { None } else { Some(tui.session.id.as_str()) },
+                model.as_deref(),
+            );
             State {
                 debug_copied: false,
-                debug_entries: crate::tui_dialogs::debug_entries_live(
-                    &state.debug_entries,
-                    &crate::tui_dialogs::debug_iso_of_ms(rt_now_secs() * 1000.0),
-                    if is_home(state.clone()) { None } else { Some(tui.session.id.as_str()) },
-                    if tui.model == "" { None } else { Some(format!("{}{}{}", tui.provider, "/", tui.model).as_str()) },
-                ),
+                debug_entries,
                 ..state
             }
         }
@@ -502,7 +504,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 state.debug_copied,
                 &state.debug_entries,
             ),
-        PanelKind::Usage => crate::tui_dialogs::usage_panel(Some(theme), Some(color_enabled), state.usage_lines),
+        PanelKind::Usage => crate::tui_dialogs::usage_panel(Some(theme), Some(color_enabled), state.usage_lines.clone()),
         PanelKind::Usage_model => crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
                 theme: theme,
                 color_enabled: color_enabled,
@@ -516,14 +518,14 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 color_enabled: color_enabled,
                 title: crate::tui_dialogs::rename_title.to_string(),
                 footer_actions: vec![("rename".to_string(), "enter".to_string())],
-                lines: vec![state.rename_text],
+                lines: vec![state.rename_text.clone()],
                 ..Default::default()
             }),
         PanelKind::Secret =>
             crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
                 theme: theme,
                 color_enabled: color_enabled,
-                title: format!("{}{}", "Provide ", state.secret_name),
+                title: format!("{}{}", "Provide ", state.secret_name.clone()),
                 footer_actions: vec![("save".to_string(), "enter".to_string())],
                 lines: vec![std::iter::repeat(b'*' as char).take((state.rename_text.len() as i64) as usize).collect::<String>()],
                 ..Default::default()
@@ -539,21 +541,21 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
             crate::tui_screens::highlights_panel(
                 theme,
                 color_enabled,
-                state.screens.highlights_version,
+                state.screens.highlights_version.clone(),
                 width(state.clone()),
                 crate::tui_screens::highlights_max_height(height(state.clone())),
                 state.screen_scroll,
-                state.screens.highlights_items,
+                state.screens.highlights_items.clone(),
             ),
-        PanelKind::Pair => crate::tui_screens::pair_panel(theme, color_enabled, width(state.clone()), state.screens.pair_load),
-        PanelKind::Update => crate::tui_screens::update_panel(theme, color_enabled, state.update_active, state.screens.update_state),
+        PanelKind::Pair => crate::tui_screens::pair_panel(theme, color_enabled, width(state.clone()), state.screens.pair_load.clone()),
+        PanelKind::Update => crate::tui_screens::update_panel(theme, color_enabled, state.update_active, state.screens.update_state.clone()),
         PanelKind::Image_preview => {
             let panel = crate::tui_screens::image_panel(
                 theme,
                 color_enabled,
                 state.image_failed,
                 state.image_index,
-                state.screens.images,
+                state.screens.images.clone(),
             );
             match state.image_preview_url.clone() {
                 Some(url) => crate::tui_dialogs::Panel { lines: rt_append(panel.lines, vec![url]), ..panel },
@@ -561,7 +563,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
             }
         }
         PanelKind::Shell_output =>
-            match state.screens.shell_view {
+            match state.screens.shell_view.clone() {
                 Some(view) =>
                     crate::tui_screens::shell_panel(
                         theme,
@@ -571,7 +573,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                         view.shell_output,
                         view.shell_omitted,
                         view.shell_error,
-                        state.shell_copied,
+                        state.shell_copied.clone(),
                         width(state.clone()),
                         crate::tui_screens::shell_height(height(state.clone())),
                         state.screen_scroll,
@@ -586,7 +588,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
             }),
             },
         PanelKind::Error_details =>
-            match state.screens.error_details {
+            match state.screens.error_details.clone() {
                 Some(details) =>
                     crate::tui_screens::error_panel(
                         theme,
@@ -618,7 +620,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
             crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
                 theme: theme,
                 color_enabled: color_enabled,
-                title: state.go_connect_title,
+                title: state.go_connect_title.clone(),
                 lines: vec![
                 match state.go_attempt.clone() {
                     Some(_) => "Waiting for authorization…".to_string(),
@@ -632,7 +634,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 theme: theme,
                 color_enabled: color_enabled,
                 title: crate::tui_screens::btw_title(),
-                lines: rt_cons(state.btw_question, state.btw_answer.split(b'\n' as char)
+                lines: rt_cons(state.btw_question.clone(), state.btw_answer.split(b'\n' as char)
         .map(|__p| __p.to_string()).collect::<Vec<_>>()),
                 ..Default::default()
             }),
@@ -642,7 +644,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 color_enabled: color_enabled,
                 title: crate::tui_screens::btw_title(),
                 footer_actions: vec![("submit".to_string(), "enter".to_string())],
-                lines: vec![if state.rename_text == "" { crate::i18n::tr("Ask anything") } else { state.rename_text }],
+                lines: vec![if state.rename_text == "" { crate::i18n::tr("Ask anything") } else { state.rename_text.clone() }],
                 ..Default::default()
             }),
         PanelKind::Worktree_name =>
@@ -700,7 +702,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 Some(row) => {
                     let detail = automation_detail_of(state.clone(), view.clone(), row.clone());
                     crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
-                theme: theme,
+                theme: theme.clone(),
                 color_enabled: color_enabled,
                 title: detail.title,
                 title_prefix: Some(detail.title_prefix),
@@ -713,7 +715,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                         vec![]
                     },
                 rich_lines: Some(detail.lines.clone()
-            .into_iter().map(|line| line.into_iter().map(|(text, fg)| crate::tui_dialogs::segment(fg, text)).collect::<Vec<_>>())
+            .into_iter().map(|line| line.into_iter().map(|(text, fg)| crate::tui_dialogs::segment(fg, false, &text)).collect::<Vec<_>>())
                 .collect::<Vec<_>>()),
                 lines: vec![],
                 ..Default::default()
@@ -731,8 +733,8 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
         PanelKind::Alert => crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
                 theme: theme,
                 color_enabled: color_enabled,
-                title: state.alert_title,
-                lines: vec![state.alert_message],
+                title: state.alert_title.clone(),
+                lines: vec![state.alert_message.clone()],
                 ..Default::default()
             }),
         PanelKind::Export_options => crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel {
@@ -747,7 +749,7 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 theme: theme,
                 color_enabled: color_enabled,
                 title: crate::tui_screens::export_result_title(),
-                lines: vec![state.export_path],
+                lines: vec![state.export_path.clone()],
                 ..Default::default()
             }),
         PanelKind::Workspace_changes =>
@@ -777,10 +779,10 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 theme: theme,
                 color_enabled: color_enabled,
                 title: "Diff".to_string(),
-                lines: if state.screens.diff_lines == vec![] {
+                lines: if state.screens.diff_lines.is_empty() {
                 vec!["No changes to show".to_string()]
             } else {
-                state.screens.diff_lines
+                state.screens.diff_lines.clone()
             },
                 ..Default::default()
             }),
@@ -793,10 +795,10 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 ("show internal".to_string(), "ctrl+a".to_string()),
                 ("check for updates".to_string(), "ctrl+u".to_string()),
             ],
-                lines: if state.screens.plugin_lines == vec![] {
+                lines: if state.screens.plugin_lines.is_empty() {
                 vec!["No plugins installed".to_string()]
             } else {
-                state.screens.plugin_lines
+                state.screens.plugin_lines.clone()
             },
                 ..Default::default()
             }),
@@ -805,9 +807,9 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 theme: theme,
                 color_enabled: color_enabled,
                 title: "opencode / stats".to_string(),
-                lines: if state.screens.stats_lines != vec![] {
-                state.screens.stats_lines
-            } else if state.usage_lines != vec![] { state.usage_lines } else { vec!["No usage yet".to_string()] },
+                lines: if !state.screens.stats_lines.is_empty() {
+                state.screens.stats_lines.clone()
+            } else if !state.usage_lines.is_empty() { state.usage_lines.clone() } else { vec!["No usage yet".to_string()] },
                 ..Default::default()
             }),
         PanelKind::Open_new_worktree => {
@@ -897,10 +899,10 @@ pub fn open_panel(state: State, kind: PanelKind) -> State {
                 color_enabled: color_enabled,
                 title: "New terminal".to_string(),
                 footer_actions: vec![("new terminal".to_string(), "enter".to_string())],
-                lines: if state.screens.terminal_lines == vec![] {
+                lines: if state.screens.terminal_lines.is_empty() {
                 vec!["+ New terminal".to_string()]
             } else {
-                state.screens.terminal_lines
+                state.screens.terminal_lines.clone()
             },
                 ..Default::default()
             }),

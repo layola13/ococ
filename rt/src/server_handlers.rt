@@ -217,8 +217,19 @@ pub fn rt_string_is_valid_utf_8(s: &str) -> bool { std::str::from_utf8(s.as_byte
 pub fn rt_unix_sleepf(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct RtTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool }
-pub fn rt_unix_localtime(_t: f64) -> RtTm { panic!("RT-STUB: Unix.localtime via crate::cshim (cshim has no localtime yet)") }
-pub fn rt_unix_mktime(_tm: &RtTm) -> f64 { panic!("RT-STUB: Unix.mktime via crate::cshim (cshim has no mktime yet)") }
+pub fn rt_unix_localtime(t: f64) -> RtTm {
+  match crate::cshim::localtime(t) {
+    Ok(tm) => RtTm { tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour, tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year, tm_wday: tm.tm_wday, tm_yday: tm.tm_yday, tm_isdst: tm.tm_isdst },
+    Err(error) => panic!("Unix.localtime: {}", error.message()),
+  }
+}
+pub fn rt_unix_mktime(tm: &RtTm) -> f64 {
+  let tm = crate::cshim::Tm { tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour, tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year, tm_wday: tm.tm_wday, tm_yday: tm.tm_yday, tm_isdst: tm.tm_isdst };
+  match crate::cshim::mktime(&tm) {
+    Ok(t) => t,
+    Err(error) => panic!("Unix.mktime: {}", error.message()),
+  }
+}
 #[derive(Drop)]
 pub struct RtMutex { pub held: std::sync::Mutex<bool>, pub cond: std::sync::Condvar }
 pub fn rt_mutex_create() -> RtMutex { RtMutex { held: std::sync::Mutex::new(false), cond: std::sync::Condvar::new() } }
@@ -245,5 +256,11 @@ pub fn rt_unix_mkdir(_p: &str, _perm: i64) { panic!("RT-STUB: Unix.mkdir") }
 pub fn rt_unix_unlink(_p: &str) { panic!("RT-STUB: Unix.unlink") }
 pub fn rt_unix_rename(_a: &str, _b: &str) { panic!("RT-STUB: Unix.rename") }
 pub fn rt_unix_chmod(_p: &str, _perm: i64) { panic!("RT-STUB: Unix.chmod") }
-pub fn rt_unix_putenv(_k: &str, _v: &str) { panic!("RT-STUB: Unix.putenv") }
+pub fn rt_unix_putenv(k: &str, v: &str) {
+  // setenv + tzset via crate::cshim, so TZ changes reach
+  // rt_unix_localtime (stats_local_date relies on this).
+  if let Err(error) = crate::cshim::putenv(k, v) {
+    panic!("Unix.putenv: {}", error.message());
+  }
+}
 pub fn rt_unix_error_message(e: &str) -> String { e.to_string() } // RT-TODO: Unix.error representation

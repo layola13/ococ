@@ -231,166 +231,179 @@ pub fn run_remote_cont1() -> i64 {
 // RT-TODO stitch: }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn run_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: run_command body stitch (continuation locals)")
+pub fn run_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&run_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        return print_version(());
+    }
+    let options = match crate::run_cmd::parse(args) {
+        Err(message) => return rt_error_exit(&run_help(), &message),
+        Ok(options) => options,
+    };
+    let sink = crate::run_cmd::Sink {
+        /* process.stdout.write per event: flush each write so
+           json/text consumers see events during a long turn. */
+        stdout: std::sync::Arc::new(|text: String| {
+            print_string(&text);
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+        }),
+        stderr: std::sync::Arc::new(|text: String| {
+            eprint!("{}", text);
+        }),
+        is_tty: rt_unix_isatty(rt_unix_stdout),
+    };
+    /* SIGINT/SIGTERM (index.ts + shutdown-deadline.ts): cancel the
+       session, persist, exit 130/143, bounded by the client-service
+       shutdown deadline; a second signal exits at once. SIGHUP
+       forwards as SIGTERM only with a terminal. The remote poll
+       interrupts the server session on signal. */
+    *run_signal_exit.lock() = 0;
+    crate::run_cmd::set_cancelled(false);
+    *noninteractive_forms.lock() = true;
+    let release_deadline = crate::shutdown_deadline::install(
+        None,
+        None,
+        Box::new(|signum: i64| {
+            *run_signal_exit.lock() = if signum == 2 { 130 } else { 143 };
+            crate::run_cmd::set_cancelled(true);
+            for id in crate::session_execution::active() {
+                let _ = crate::session_execution::interrupt(&id);
+            }
+        }),
+    );
+    let restore_signals = || {
+        release_deadline();
+        *noninteractive_forms.lock() = false;
+    };
+    /* run.ts validates fork/worktree before reading stdin: a bad
+       combination must not block on an open pipe. */
+    if let Err(message) = crate::run_cmd::validate(&options) {
+        crate::run_cmd::report_error(
+            &sink,
+            options.format.clone(),
+            None,
+            None,
+            &message,
+        );
+        restore_signals();
+        return 1;
+    }
+    flush_deps_gate(());
+    let piped = if rt_unix_isatty(rt_unix_stdin) {
+        None
+    } else {
+        read_piped_input(
+            None,
+            !options.message.join(" ").is_empty(),
+            rt_unix_stdin,
+        )
+    };
+    let directory = rt_sys_getcwd();
+    /* run.ts order: fork/worktree validation, merged message, and
+       file preparation all fail before execute() creates a worktree
+       or resolves the session target; errors go through
+       reportRunError (json line on stdout under --format json, red
+       UI error otherwise). */
+    let preflight = crate::run_cmd::validate(&options)
+        .and_then(|()| {
+            crate::run_cmd::prepare_message(&options, piped.clone())
+                .map(|_| ())
+        })
+        .and_then(|()| {
+            crate::run_cmd::prepare_files(
+                &directory,
+                options.files.clone(),
+            )
+            .map(|_| ())
+        });
+    let worktree_directory = match preflight {
+        Err(message) => Err(message),
+        Ok(()) => match &options.worktree {
+            None => Ok(directory.clone()),
+            Some(_worktree) => {
+                /* Worktree creation still runs over the local wiring;
+                   the context is closed before the server child
+                   starts so the two never share the DB.
+                   RT-STUB: load_context sibling is still RtAny. */
+                panic!("RT-STUB: run_command worktree load_context sibling")
+            }
+        },
+    };
+    /* handlers/run.ts: ServerConnection.Resolve({autostart: false})
+       -- the background service when already up, otherwise a
+       private standalone server for this run alone; --standalone
+       forces the private server, --server names an explicit one.
+       Execution is never in-process, so run shares serve mode's
+       provider transport exactly. */
+    let outcome = match worktree_directory {
+        Err(message) => {
+            crate::run_cmd::report_error(
+                &sink,
+                options.format.clone(),
+                None,
+                None,
+                &message,
+            );
+            1
+        }
+        Ok(directory) => {
+            let server = options.server.as_ref().map(|url| {
+                crate::service::infer_server_url(url)
+                    .unwrap_or_else(|_| url.clone())
+            });
+            match crate::service::resolve_connection(
+                &|name: &str| rt_sys_getenv_opt(name),
+                server.as_deref(),
+                options.standalone,
+                false,
+                crate::service::Mismatch::Ignore,
+                Some(&version()),
+                None,
+                &[self_executable(), "serve".to_string(), "--service".to_string()],
+                &[self_executable(), "serve".to_string()],
+                &crate::platform::paths::current(),
+            ) {
+                Err(message) => {
+                    crate::debug_log::log(&format!(
+                        "run(resolve_connection) error: {}",
+                        message
+                    ));
+                    crate::run_cmd::report_error(
+                        &sink,
+                        options.format.clone(),
+                        None,
+                        None,
+                        &message,
+                    );
+                    1
+                }
+                Ok(connection) => {
+                    let code = run_remote(
+                        &crate::service::connection_endpoint(&connection),
+                        options.clone(),
+                        &sink,
+                        &directory,
+                        piped.clone(),
+                    );
+                    if let crate::service::Connection::StandaloneConn(
+                        standalone,
+                    ) = &connection
+                    {
+                        crate::service::stop_standalone(standalone);
+                    }
+                    code
+                }
+            }
+        }
+    };
+    restore_signals();
+    if *run_signal_exit.lock() != 0 {
+        *run_signal_exit.lock()
+    } else {
+        outcome
+    }
 }
-// RT-STUB-BODY: pub fn run_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help args then {
-// RT-STUB-BODY:         print_string run_help;
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       else if has_version args then print_version()
-// RT-STUB-BODY:       else
-// RT-STUB-BODY:         match crate::run_cmd::parse args with
-// RT-STUB-BODY:         | Error message -> error_exit run_help message
-// RT-STUB-BODY:         | Ok(options) ->
-// RT-STUB-BODY:             let sink : crate::run_cmd::sink =
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                 /* process.stdout.write per event: flush each write so
-// RT-STUB-BODY:                    json/text consumers see events during a long turn. */
-// RT-STUB-BODY:                 stdout =
-// RT-STUB-BODY:                   (|text|
-// RT-STUB-BODY:                     print_string text;
-// RT-STUB-BODY:                     flush stdout);
-// RT-STUB-BODY:                 stderr = prerr_string;
-// RT-STUB-BODY:                 is_tty = rt_unix_isatty rt_unix_stdout;
-// RT-STUB-BODY:               }
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             /* SIGINT/SIGTERM (index.ts + shutdown-deadline.ts):
-// RT-STUB-BODY:                cancel the session, persist, exit 130/143, bounded by
-// RT-STUB-BODY:                the client-service shutdown deadline; a second signal
-// RT-STUB-BODY:                exits at once. SIGHUP forwards as SIGTERM only with a
-// RT-STUB-BODY:                terminal. The remote poll interrupts the server
-// RT-STUB-BODY:                session on signal. */
-// RT-STUB-BODY:             run_signal_exit = 0;
-// RT-STUB-BODY:             crate::run_cmd::set_cancelled false;
-// RT-STUB-BODY:             noninteractive_forms = true;
-// RT-STUB-BODY:             let release_deadline =
-// RT-STUB-BODY:               crate::shutdown_deadline::install
-// RT-STUB-BODY:                 on_first: (|signum|
-// RT-STUB-BODY:                   run_signal_exit = (if signum = rt_sys_sigint then 130 else 143);
-// RT-STUB-BODY:                   crate::run_cmd::set_cancelled true;
-// RT-STUB-BODY:                   rt_list_iter
-// RT-STUB-BODY:                     (|id| rt_ignore( crate::session_execution::interrupt id))
-// RT-STUB-BODY:                     ( crate::session_execution::active()))
-// RT-STUB-BODY:                 ()
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             let restore_signals() =
-// RT-STUB-BODY:               release_deadline();
-// RT-STUB-BODY:               noninteractive_forms = false
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             /* run.ts validates fork/worktree before reading stdin: a
-// RT-STUB-BODY:                bad combination must !block on an open pipe. */
-// RT-STUB-BODY:             match crate::run_cmd::validate options with
-// RT-STUB-BODY:             | Error message ->
-// RT-STUB-BODY:                 crate::run_cmd::report_error sink format: options.format
-// RT-STUB-BODY:                   message;
-// RT-STUB-BODY:                 restore_signals();
-// RT-STUB-BODY:                 1
-// RT-STUB-BODY:             | Ok() ->
-// RT-STUB-BODY:             flush_deps_gate();
-// RT-STUB-BODY:             let piped =
-// RT-STUB-BODY:               if rt_unix_isatty rt_unix_stdin then None
-// RT-STUB-BODY:               else
-// RT-STUB-BODY:                 read_piped_input
-// RT-STUB-BODY:                   has_message: 
-// RT-STUB-BODY:                     (rt_string_concat " " options.message != "")
-// RT-STUB-BODY:                   rt_unix_stdin
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             let directory = rt_sys_getcwd() ;
-// RT-STUB-BODY:             /* run.ts order: fork/worktree validation, merged message,
-// RT-STUB-BODY:                and file preparation all fail before execute() creates
-// RT-STUB-BODY:                a worktree or resolves the session target; errors go
-// RT-STUB-BODY:                through reportRunError (json line on stdout under
-// RT-STUB-BODY:                --format json, red UI error otherwise). */
-// RT-STUB-BODY:             let preflight =
-// RT-STUB-BODY:               match crate::run_cmd::validate options with
-// RT-STUB-BODY:               | Error _ as error -> error
-// RT-STUB-BODY:               | Ok() -> (
-// RT-STUB-BODY:                   match crate::run_cmd::prepare_message options piped with
-// RT-STUB-BODY:                   | Error _ as error -> error
-// RT-STUB-BODY:                   | Ok(_) -> (
-// RT-STUB-BODY:                       match
-// RT-STUB-BODY:                         crate::run_cmd::prepare_files directory options.files
-// RT-STUB-BODY:                       with
-// RT-STUB-BODY:                       | Error _ as error -> error
-// RT-STUB-BODY:                       | Ok(_) -> Ok()))
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             let worktree_directory =
-// RT-STUB-BODY:               match preflight with
-// RT-STUB-BODY:               | Error _ as error -> error
-// RT-STUB-BODY:               | Ok() -> (
-// RT-STUB-BODY:                   match options.worktree with
-// RT-STUB-BODY:               | None -> Ok(directory)
-// RT-STUB-BODY:               | Some(worktree) ->
-// RT-STUB-BODY:                   /* Worktree creation still runs over the local
-// RT-STUB-BODY:                      wiring; the context is closed before the server
-// RT-STUB-BODY:                      child starts so the two never share the DB. */
-// RT-STUB-BODY:                   let ctx = load_context() ;
-// RT-STUB-BODY:                   let result_ =
-// RT-STUB-BODY:                     let wiring, project = worktree_wiring ctx directory ;
-// RT-STUB-BODY:                     let name =
-// RT-STUB-BODY:                       match worktree with
-// RT-STUB-BODY:                       | crate::run_cmd::Worktree::Unnamed -> None
-// RT-STUB-BODY:                       | crate::run_cmd::Named name -> Some(name)
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     match
-// RT-STUB-BODY:                       crate::worktree_wire::create_location wiring project ~directory
-// RT-STUB-BODY:                         ?name()
-// RT-STUB-BODY:                     with
-// RT-STUB-BODY:                     | Ok(location) ->
-// RT-STUB-BODY:                         prerr_endline ( crate::worktree_wire::run_line location.root);
-// RT-STUB-BODY:                         Ok(location.directory)
-// RT-STUB-BODY:                     | Error error -> Err( crate::worktree::error_message error)
-// RT-STUB-BODY:                   ;
-// RT-STUB-BODY:                   close_context ctx;
-// RT-STUB-BODY:                   result)
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             /* handlers/run.ts: crate::serverconnection::Resolve({
-// RT-STUB-BODY:                  autostart: false }) -- the background service when
-// RT-STUB-BODY:                already up, otherwise a private standalone server for
-// RT-STUB-BODY:                this run alone; --standalone forces the private
-// RT-STUB-BODY:                server, --server names an explicit one. Execution is
-// RT-STUB-BODY:                never in-process, so run shares serve modeRtAny provider
-// RT-STUB-BODY:                transport exactly. */
-// RT-STUB-BODY:             let outcome =
-// RT-STUB-BODY:               match worktree_directory with
-// RT-STUB-BODY:               | Error message ->
-// RT-STUB-BODY:                   crate::run_cmd::report_error sink format: options.format
-// RT-STUB-BODY:                     message;
-// RT-STUB-BODY:                   1
-// RT-STUB-BODY:               | Ok(directory) -> (
-// RT-STUB-BODY:                   match
-// RT-STUB-BODY:                     crate::service::resolve_connection
-// RT-STUB-BODY:                       server: 
-// RT-STUB-BODY:                         (rt_option_map
-// RT-STUB-BODY:                            (|url|
-// RT-STUB-BODY:                              match crate::service::infer_server_url url with
-// RT-STUB-BODY:                              | Ok(inferred) -> inferred
-// RT-STUB-BODY:                              | Error _ -> url)
-// RT-STUB-BODY:                            options.server)
-// RT-STUB-BODY:                       standalone: options.standalone
-// RT-STUB-BODY:                       autostart: false mismatch: Poly::Ignore ~version
-// RT-STUB-BODY:                       standalone_command: [ self_executable(); "serve" ]
-// RT-STUB-BODY:                       command: [ self_executable(); "serve"; "--service" ]
-// RT-STUB-BODY:                       ( crate::platform::paths::current()) ()
-// RT-STUB-BODY:                   with
-// RT-STUB-BODY:                   | Error message ->
-// RT-STUB-BODY:                       crate::debug_log::log(&format!("run(resolve_connection) error: {}", message));
-// RT-STUB-BODY:                       crate::run_cmd::report_error(sink, options.format, message);
-// RT-STUB-BODY:                       1
-// RT-STUB-BODY:                   | Ok(connection) ->
-// RT-STUB-BODY:                       let code =
-// RT-STUB-BODY:                         run_remote(( crate::service::connection_endpoint(connection)), options, sink, directory, piped)
-// RT-STUB-BODY:                       ;
-// RT-STUB-BODY:                       (match connection {
-// RT-STUB-BODY:                         crate::service::Standalone_conn(standalone) => (
-// RT-STUB-BODY:                            crate::service::stop_standalone(standalone)
-// RT-STUB-BODY:                        )  crate::service::Connection::Explicit(_), | crate::service::Connection::Managed(_) => ( ()) } );
-// RT-STUB-BODY:                       code)
-// RT-STUB-BODY:              } ;
-// RT-STUB-BODY:             restore_signals();
-// RT-STUB-BODY:             if *run_signal_exit() != 0 { *run_signal_exit() } else { outcome
-// RT-STUB-BODY:  } }
-// RT-STUB-BODY: ) } ) } ) } ) }  }
-

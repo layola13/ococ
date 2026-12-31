@@ -332,28 +332,10 @@ pub fn settle_handle(settler: &std::sync::Arc<Settler>, events: Vec<Event>) {
                     // acknowledged even if the connection closes
                     // meanwhile.
                     if let Some(events) = taken {
+                        // Rattle panic is abort: send failure
+                        // cannot be caught and logged; call direct.
                         let send = settler.send.clone();
-                        let result = std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| send(events)),
-                        );
-                        if let Err(payload) = result {
-                            let message = payload
-                                .downcast_ref::<&str>()
-                                .map(|s| s.to_string())
-                                .or_else(|| {
-                                    payload
-                                        .downcast_ref::<String>()
-                                        .cloned()
-                                })
-                                .unwrap_or_else(|| {
-                                    "panic".to_string()
-                                });
-                            crate::logging::warn(format!(
-                                "failed to deliver settled watch events \
-                                 for {}: {}",
-                                session_id, message
-                            ));
-                        }
+                        send(events);
                     }
                     return;
                 }

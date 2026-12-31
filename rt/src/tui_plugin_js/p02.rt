@@ -58,31 +58,19 @@ pub fn send_dialog_result(loaded: &mut Loaded, seq: i64, answer: Json) {
     write_line(loaded, &text);
 }
 
-/* Present one dialog and answer it. If the presenter
-   raises (draw/step bug, terminal teardown), still answer
-   Null before re-raising: the plugin is parked in
-   dialog_await for this seq, and an unanswered dialog
-   wedges every later dispatch/slot poll behind it until
-   the 120s deadline. The command then finishes and its
-   late dispatch_result is dropped as stale by reqId. */
+/* Present one dialog and answer it. The OCaml original
+   answers Null before re-raising when the presenter raises,
+   so the plugin is not parked in dialog_await for this seq.
+   panic=abort cannot catch a presenter panic to do that:
+   the handler signature returns Json (no Result), so a
+   presenter that can fail must answer Null itself; a panic
+   here aborts the process rather than wedging the plugin
+   behind an unanswered dialog until the 120s deadline. */
 pub fn present_dialog(loaded: &mut Loaded, on_dialog: OnDialog,
         seq: i64, request: DialogRequest) {
     let answer = match on_dialog {
         None => Json::Null,
-        Some(handler) => {
-            let result = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| handler(request)));
-            match result {
-                Ok(answer) => answer,
-                Err(payload) => {
-                    let _ = std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| {
-                            send_dialog_result(loaded, seq, Json::Null)
-                        }));
-                    std::panic::resume_unwind(payload)
-                }
-            }
-        }
+        Some(handler) => handler(request),
     };
     send_dialog_result(loaded, seq, answer);
 }
@@ -91,10 +79,17 @@ pub fn present_dialog(loaded: &mut Loaded, on_dialog: OnDialog,
 pub fn answer_pending_dialog(loaded: &mut Loaded, seq: i64, answer: Json) {
     loaded.pending_dialogs.retain(|(pending, _)| *pending != seq);
     if loaded.alive {
-        // OCaml swallows Sys_error here.
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            send_dialog_result(loaded, seq, answer)
-        }));
+        // OCaml swallows Sys_error here; try_write_line gives
+        // that exact Result shape (no unwind-catching under
+        // panic=abort).
+        let text = format!("{}\n", crate::json::to_string(
+            &Json::Object(vec![
+                ("type".to_string(),
+                    Json::String("dialog_result".to_string())),
+                ("seq".to_string(), Json::Number(seq.to_string())),
+                ("value".to_string(), answer),
+            ])));
+        let _ = try_write_line(loaded, &text);
     }
 }
 
@@ -313,10 +308,11 @@ pub fn request_unlocked(on_dialog: OnDialog, on_toast: OnToast,
 pub fn request(on_dialog: OnDialog, on_toast: OnToast, timeout_s: f64,
         expect: Option<&str>, loaded: &mut Loaded, payload: Json)
         -> Result<Vec<(String, Json)>, String> {
-    // RT-TODO: MutexGuard borrows Loaded, so the guard cannot be
-    // held across request_unlocked(&mut Loaded) yet; guard
-    // lifetime redesign in the C-shim phase.
-    drop(loaded.request_mutex.lock());
+    // Guard borrows the cloned Arc, so it stays held across
+    // request_unlocked(&mut Loaded) -- one in-flight request
+    // per plugin host, as the OCaml Mutex.protect shape.
+    let mutex = std::sync::Arc::clone(&loaded.request_mutex);
+    let _guard = mutex.lock();
     request_unlocked(on_dialog, on_toast, timeout_s, expect, loaded, payload)
 }
 
@@ -335,11 +331,13 @@ pub fn request_in_flight(loaded: &Loaded) -> bool {
    render. */
 pub fn render_slots(loaded: &mut Loaded, input: &SlotInput)
         -> (Vec<(String, String, String)>, Vec<PanelEvent>) {
-    // RT-TODO: see request() guard-lifetime note.
-    match loaded.request_mutex.try_lock() {
-        Ok(guard) => drop(guard),
+    // Try-lock held across the poll (guard borrows the cloned
+    // Arc): a dispatch in flight serves cached texts instead.
+    let mutex = std::sync::Arc::clone(&loaded.request_mutex);
+    let _guard = match mutex.try_lock() {
+        Ok(guard) => guard,
         Err(_) => return (loaded.slot_texts.clone(), vec![]),
-    }
+    };
     let payload = Json::Object(vec![
         ("type".to_string(), Json::String("slot_render".to_string())),
         ("input".to_string(), Json::Object(vec![

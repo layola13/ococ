@@ -492,10 +492,10 @@ pub struct Registry {
     pub exit_order: Vec<String>,
     pub output_dir: String,
     pub directory: String,
-    pub on_event: std::sync::Arc<dyn Fn(&str, crate::json::Json) + Drop>,
+    pub on_event: std::sync::Arc<dyn Fn(&str, crate::json::Json) + Send + Sync + Drop>,
 }
 
-pub fn make(on_event: Option<std::sync::Arc<dyn Fn(&str, crate::json::Json) + Drop>>,
+pub fn make(on_event: Option<std::sync::Arc<dyn Fn(&str, crate::json::Json) + Send + Sync + Drop>>,
         output_dir: String, directory: String) -> Registry {
     Registry { runs: vec![], exit_order: vec![], output_dir, directory,
         on_event: on_event.unwrap_or_else(||
@@ -598,9 +598,7 @@ pub fn poll(registry: &mut Registry) {
             }
         }
         let pid = registry.runs[index].pid;
-        // waitpid via crate::cshim; create still panics loud on
-        // the missing setsid spawn, so no running run reaches
-        // here yet.
+        // waitpid via crate::cshim.
         let (waited, status) = unix::waitpid(vec!["WNOHANG".to_string()], pid);
         if waited == 0 { continue; }
         match status {
@@ -699,13 +697,69 @@ pub fn create(shell: Option<String>, env: Option<Vec<String>>,
     let file = filename::concat(&registry.output_dir, &format!("{}.out", id));
     std::fs::write(&file, "").map_err(|e| e.to_string())?;
     unix::chmod(&file, 0o600);
-    let _env = option::value(env, crate::pty::environment_with(vec![]));
-    let _argv = crate::tool_bash::shell_args(&shell, &input.command);
-    // RT-STUB: spawn needs fork+setsid+chdir+exec; crate::cshim::spawn
-    // has cwd/env/stdio but no setsid yet, and kill_tree signals the
-    // process group, so spawning without setsid would break stop.
-    // Loud panic, never fake a pid.
-    panic!("RT-STUB: shell_registry create spawn {} in {} (crate::cshim setsid missing)", shell, cwd)
+    let env = option::value(env, crate::pty::environment_with(vec![]));
+    let argv = crate::tool_bash::shell_args(&shell, &input.command);
+    // Platform.Process.spawn ~setsid:true: fork+setsid+chdir+exec
+    // via crate::cshim::spawn_setsid, stdin /dev/null, stdout and
+    // stderr both the output file. Exec/chdir/setsid failure is
+    // reported synchronously (error pipe), as the original's
+    // Unix_error -> Error (Unix.error_message error) arm.
+    use std::os::unix::io::AsRawFd as _;
+    let out_file = match std::fs::OpenOptions::new().write(true).open(&file) {
+        Ok(file_handle) => file_handle,
+        Err(error) => return Err(error.to_string()),
+    };
+    let child = match crate::cshim::spawn_setsid(
+        &crate::cshim::SpawnOptions {
+            argv,
+            env: Some(env),
+            cwd: Some(cwd.clone()),
+            stdin: crate::cshim::Stdio::Null,
+            stdout: crate::cshim::Stdio::Fd(out_file.as_raw_fd()),
+            stderr: crate::cshim::Stdio::Fd(out_file.as_raw_fd()),
+        },
+    ) {
+        Ok(child) => child,
+        Err(error) => return Err(error.message()),
+    };
+    drop(out_file);
+    let pid = child.pid as i64;
+    let info = Info {
+        id: id.clone(),
+        status: "running".to_string(),
+        command: input.command.clone(),
+        cwd,
+        shell,
+        file,
+        pid: Some(pid),
+        exit: None,
+        signal: None,
+        killed: None,
+        metadata: input.metadata.clone(),
+        started: crate::pty::now_ms(),
+        completed: None,
+    };
+    let timeout = option::value(input.timeout_ms, 0);
+    let run = Run {
+        info: info.clone(),
+        pid,
+        stop_reason: None,
+        deadline: if timeout > 0 {
+            Some(unix::gettimeofday() + float_of_int(timeout) / 1000.0)
+        } else {
+            None
+        },
+        kill_at: None,
+        retain: false,
+    };
+    registry.runs.push(run);
+    // An explicit zero timeout arms stop in shell.ts attach; the
+    // original keeps that as a no-op here (only the tool layer
+    // passes waited timeouts), preserved as-is.
+    (registry.on_event)("shell.created", crate::json::Json::Object(vec![
+        ("info".to_string(), info_json(&info)),
+    ]));
+    Ok(info)
 }
 
 pub fn stop(registry: &mut Registry, id: &str, reason: &str) -> Option<Info> {

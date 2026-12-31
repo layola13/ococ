@@ -227,17 +227,17 @@ pub fn open_dialog(model_favorites_at_open: Option<Vec<(String, String)>>, model
         DialogKind::Skills => crate::tui_dialogs::skill_dialog(Some(theme.clone()), Some(color_enabled), &state.skills),
         DialogKind::Settings => { let stored = state.settings_stored.clone(); crate::tui_dialogs::config_dialog(Some(theme.clone()), Some(color_enabled), state.settings_current.as_deref(), None, new_designs(state.clone()), (state.screens.experiments_flag_enabled)("rich_media".to_string()), Some(&state.theme_name.clone()), &|setting: &crate::tui_dialogs::Setting| stored(setting.clone())) },
         DialogKind::Open => open_picker_dialog(state.clone(), "".to_string()),
-        DialogKind::Workspaces => crate::tui_screens::workspaces_dialog(theme.clone(), color_enabled, state.screens.keybinds.clone(), width(state.clone()), state.screens.workspace_load.clone(), state.screens.workspace_roots.clone(), state.screens.workspace_current_directory.clone(), state.screens.workspace_sessions.clone(), state.screens.workspace_project_id.clone(), state.screens.home, state.workspace_to_delete.clone(), state.workspace_removing.clone()),
-        DialogKind::Experiments => crate::tui_screens::experiments_dialog(theme.clone(), color_enabled, new_designs(state.clone()), state.screens.experiments_config.clone(), &state.screens.experiments_flag_enabled),
+        DialogKind::Workspaces => crate::tui_screens::workspaces_dialog(theme.clone(), color_enabled, state.screens.keybinds.clone(), width(state.clone()), state.screens.workspace_load.clone(), state.screens.workspace_roots.clone(), state.screens.workspace_current_directory.clone(), state.screens.workspace_sessions.clone(), state.screens.workspace_project_id.clone(), state.screens.home.clone(), state.workspace_to_delete.clone(), state.workspace_removing.clone()),
+        DialogKind::Experiments => crate::tui_screens::experiments_dialog(theme.clone(), color_enabled, new_designs(state.clone()), state.screens.experiments_config.clone(), &|flag: String| (state.screens.experiments_flag_enabled.clone())(flag)),
         DialogKind::Stash => {
             crate::tui_screens::stash_dialog(theme.clone(), color_enabled, (match list_assoc_opt("stash.delete".to_string(), state.screens.keybinds.clone()) {
-                Some([key, ..]) => key,
-                _ => crate::tui_screens::stash_delete_shortcut,
+                Some(keys) => keys.first().cloned().unwrap_or_else(crate::tui_screens::stash_delete_shortcut),
+                _ => crate::tui_screens::stash_delete_shortcut(),
             }), ((unix_gettimeofday() * 1000.0)), crate::tui_dialog::locale_datetime, state.stash_to_delete.clone(), state.screens.stash_entries.clone())
         },
         DialogKind::Themes => {
             let options = list_map(|name: String| crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: name.clone(), title: name.clone(), current: name == state.theme_name, ..Default::default() }), crate::tui_themes::theme_list(state.themes.clone()));
-            crate::tui_dialog::create(crate::tui_dialog::CreateDialog { theme: Some(theme.clone()), color_enabled: Some(color_enabled), current: Some(state.theme_name.clone()), new_designs: Some(new_designs(state.clone())), kind: Some(crate::tui_dialog::Kind::Commands), title: crate::tui_themes::theme_list_title(), title_placeholder: Some(crate::tui_themes::theme_list_placeholder()), flat: true, options: options, ..Default::default() })
+            crate::tui_dialog::create(crate::tui_dialog::CreateDialog { theme: Some(theme.clone()), color_enabled: Some(color_enabled), current: Some(state.theme_name.clone()), new_designs: Some(new_designs(state.clone())), kind: Some(crate::tui_dialog::Kind::Commands), title: crate::tui_themes::theme_list_title().to_string(), title_placeholder: Some(crate::tui_themes::theme_list_placeholder().to_string()), flat: true, options: options, ..Default::default() })
         },
         DialogKind::Usage_select => {
             (match state.usage_view.clone() {
@@ -282,10 +282,39 @@ pub fn open_dialog(model_favorites_at_open: Option<Vec<(String, String)>>, model
                     })
                 },
             };
-            crate::tui_dialog::create(crate::tui_dialog::CreateDialog { theme: Some(theme.clone()), color_enabled: Some(color_enabled), kind: Some(crate::tui_dialog::Kind::Commands), title: "Diff source".to_string(), title_placeholder: Some("Diff source".to_string()), render_filter: Some(false), flat: true, skip_filter: true, options: { list_append(list_map({ |__arg0| {
-                let (id, label, description) = __arg0;;
-                crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: id.clone(), title: format!("{}{}", label, str_make(std::cmp::max(0, 11 - label.len() as i64), b' ')), description: Some(description), current: id == state.screens.diff_source, ..Default::default() })
-            } }, sources), vec![crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "base".to_string(), title: "Base       ".to_string(), description: Some(base_name), ..Default::default() }]) }, ..Default::default() }))
+            let options = list_append(
+                list_map(
+                    |__arg0| {
+                        let (id, label, description) = __arg0;
+                        crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+                            value: id.clone(),
+                            title: format!("{}{}", label, str_make(std::cmp::max(0, 11 - label.len() as i64), b' ')),
+                            description: Some(description),
+                            current: id == state.screens.diff_source,
+                            ..Default::default()
+                        })
+                    },
+                    sources,
+                ),
+                vec![crate::tui_dialog::make_item(crate::tui_dialog::MakeItem {
+                    value: "base".to_string(),
+                    title: "Base       ".to_string(),
+                    description: Some(base_name),
+                    ..Default::default()
+                })],
+            );
+            crate::tui_dialog::create(crate::tui_dialog::CreateDialog {
+                theme: Some(theme.clone()),
+                color_enabled: Some(color_enabled),
+                kind: Some(crate::tui_dialog::Kind::Commands),
+                title: "Diff source".to_string(),
+                title_placeholder: Some("Diff source".to_string()),
+                render_filter: Some(false),
+                flat: true,
+                skip_filter: true,
+                options,
+                ..Default::default()
+            })
         },
         DialogKind::Queued_prompts => {
             let queued = queued_for_current(state.clone());
@@ -296,14 +325,14 @@ pub fn open_dialog(model_favorites_at_open: Option<Vec<(String, String)>>, model
                 let (title, command) = __arg0;;
                 crate::tui_dialog::shortcut_label(state.screens.keybinds.clone(), command).map(|key| (title, key))
             } }, vec![("delete".to_string(), "queued_prompt.delete".to_string()), ("undo".to_string(), "queued_prompt.undo".to_string())]);
-            crate::tui_dialog::create(crate::tui_dialog::CreateDialog { theme: Some(theme.clone()), color_enabled: Some(color_enabled), kind: Some(crate::tui_dialog::Kind::Commands), title: "Queued prompts".to_string(), title_placeholder: Some(crate::i18n::tr("Search queued prompts")), render_filter: Some(true), flat: true, footer_actions: list_append(actions, vec![("steer".to_string(), "enter".to_string())]), options: { list_mapi({ |i, __arg1| {
+            crate::tui_dialog::create(crate::tui_dialog::CreateDialog { theme: Some(theme.clone()), color_enabled: Some(color_enabled), kind: Some(crate::tui_dialog::Kind::Commands), title: "Queued prompts".to_string(), title_placeholder: Some(crate::i18n::tr("Search queued prompts")), render_filter: Some(true), flat: true, footer_actions: list_append(actions, vec![("steer".to_string(), "enter".to_string())]), options: { list_mapi({ |i: i64, __arg1: (i64, PendingPrompt)| {
                 let (index, entry) = __arg1;;
                 crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: index.to_string(), title: entry.pending_text.clone(), description: Some(format!("{} of {}", i + 1, count)), ..Default::default() })
             } }, queued)}, ..Default::default() })
         },
         DialogKind::Pending_steer => crate::tui_dialog::create(crate::tui_dialog::CreateDialog { theme: Some(theme.clone()), color_enabled: Some(color_enabled), kind: Some(crate::tui_dialog::Kind::Commands), title: "Pending steer".to_string(), title_placeholder: Some(crate::i18n::tr("Search")), render_filter: Some(false), flat: true, options: vec![crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "queue".to_string(), title: "Move to queue".to_string(), ..Default::default() }), crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "cancel".to_string(), title: crate::i18n::tr("Delete"), ..Default::default() })], ..Default::default() }),
   // dialogs/pending_steer.rs: render_filter = false
-        DialogKind::Diff_base => diff_base_dialog(state.clone(), crate::tui_dialog::SearchState::Loading, Vec::new()),
+        DialogKind::Diff_base => diff_base_dialog(state.clone(), "Loading".to_string(), Vec::new()),
         DialogKind::Message_actions => crate::tui_dialog::create(crate::tui_dialog::CreateDialog { theme: Some(theme.clone()), color_enabled: Some(color_enabled), kind: Some(crate::tui_dialog::Kind::Commands), title: "Message Actions".to_string(), title_placeholder: Some(crate::i18n::tr("Search actions")), render_filter: Some(true), flat: true, options: vec![crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "message.jump".to_string(), title: "Jump to".to_string(), description: Some("view message in session".to_string()), ..Default::default() }), crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "session.revert".to_string(), title: "Revert".to_string(), description: Some("undo messages and file changes".to_string()), ..Default::default() }), crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "message.copy".to_string(), title: (crate::i18n::tr("Copy")), description: Some("message text to clipboard".to_string()), ..Default::default() }), crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "message.reply".to_string(), title: "Reply with quote".to_string(), description: Some("quote message in next prompt".to_string()), ..Default::default() }), crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "session.fork".to_string(), title: "Fork".to_string(), description: Some("create a new session".to_string()), ..Default::default() })], ..Default::default() }),
   // dialog-message.tsx: Jump to / Revert / Copy / Fork
         DialogKind::Automations => {
@@ -344,7 +373,7 @@ pub fn open_dialog(model_favorites_at_open: Option<Vec<(String, String)>>, model
             });
             let candidates = list_filteri(|i: i64, _: crate::tui_dialog::SessionEntry| i < 40, candidates);
             let options = if candidates.is_empty() {
-                vec![crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "".to_string(), title: "No matching conversations".to_string(), ..Default::default() }]
+                vec![crate::tui_dialog::make_item(crate::tui_dialog::MakeItem { value: "".to_string(), title: "No matching conversations".to_string(), ..Default::default() })]
             } else {
                     list_map({ |entry: crate::tui_dialog::SessionEntry| {
                         let is_running = running(&entry);
@@ -497,15 +526,12 @@ pub fn warn_unreadable(
             None,
             state,
             crate::tui_screens::toast_make(
+                None, 5000,
                 None,
                 None,
-                None,
-                None,
-                None,
-                None,
+                None, false,
                 crate::tui_screens::ToastVariant::Toast_warning,
-                message,
-            ),
+                message),
         )
     }
 }
@@ -611,15 +637,12 @@ pub fn prompt_model_warning(state: State) -> (State, Action) {
         None,
         state,
         crate::tui_screens::toast_make(
-            None,
-            Some(3000),
-            None,
+            None, 3000,
             None,
             None,
-            None,
+            None, false,
             crate::tui_screens::ToastVariant::Toast_warning,
-            "Connect an integration to send prompts".to_string(),
-        ),
+            "Connect an integration to send prompts".to_string()),
     );
     if connected {
         (state, Action::Continue)
@@ -674,18 +697,15 @@ pub fn model_unavailable_toast(state: State) -> (State, Action) {
                 None,
                 state,
                 crate::tui_screens::toast_make(
-                    Some("Model unavailable".to_string()),
+                    Some("Model unavailable".to_string()), 5000,
                     None,
                     None,
-                    None,
-                    None,
-                    None,
+                    None, false,
                     crate::tui_screens::ToastVariant::Toast_warning,
                     format!(
                         "{}/{} is not available in this session's location",
                         provider, model
-                    ),
-                ),
+                    )),
             ),
             Action::Continue,
         ),

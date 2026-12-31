@@ -1,300 +1,86 @@
-// Ported from sqrequest/bear_tls_server.mli (ococ 0.1.249)
-pub type RtAny = String; // RT-TODO: placeholder type
-
-// Vendored from bear's ocaml-sci (github.com/layola13/ocaml-sci,
-// branch bear-ocaml-asm, commit 2894ee5) lib/tls_server.mli for sqrequest's
-// pure-OCaml TLS 1.3 client. Local additions are marked
-// [sqrequest]. Do not edit casually: re-vendor from bear instead.
-
-// Native TLS 1.3 server core for the [sa_std_tls_server_*] family
-// (18 externs in sci [sa_std/net/tls_server.sai], semantics in sci
-// [src/runtime/sa_tls_server.zig], which dlopens OpenSSL).
+// Ported from sqrequest/bear_tls_server.ml + .mli (ococ 0.1.249).
+// Index: parts split at top-level declaration boundaries; p03b is
+// the X.509 half of part 3 (1000-line file cap).
 //
-// Self-contained replacement for that backend: PEM/DER parsing,
-// certificate/private-key loading and matching, ClientHello
-// parsing, ServerHello / EncryptedExtensions / Certificate /
-// CertificateVerify / Finished construction, TLS 1.3 key schedule
-// (HKDF SHA-256/SHA-384), X25519, AES-128/256-GCM record
-// protection, RSA-PSS / ECDSA P-256/P-384 / Ed25519 signing, ALPN
-// selection, version-bound validation, mutual-TLS client
-// certificate verification, and the negotiated / peer-chain /
-// status JSON documents.
-//
-// Handle tables, pointer and out-slot stores stay with the caller;
-// see [docs/TLS_SERVER_BATCH.md] for per-extern merge points,
-// error-code/out-zeroing order, and deviations from OpenSSL
-// (TLS 1.3 only: no TLS 1.2, no HelloRetryRequest, no session
-// tickets, X25519 only).
-//
-// Fallible entry points return sci status codes in [Error]:
+// Native TLS 1.3 server core vendored from bear's ocaml-sci
+// (branch bear-ocaml-asm, commit 2894ee5) lib/tls_server.ml for
+// sqrequest's pure-OCaml TLS client; [sqrequest] additions are
+// marked in the original. PEM/DER parsing, certificate/key
+// loading, ClientHello parsing, handshake construction, TLS 1.3
+// key schedule, X25519, AES-GCM, RSA-PSS/ECDSA/Ed25519 signing,
+// ALPN, mutual-TLS verification, negotiated/peer-chain/status
+// JSON. Fallible entry points return sci status codes:
 // 0 ok, -1 unsupported, -5 io, -12 no memory (never returned),
-// -22 invalid argument, -100 TLS verify.
-
-// RT-STUB: interface val status_ok : int
-pub fn status_ok() { panic!("RT-STUB status_ok") } // RT-TODO: signature i64
-
-// RT-STUB: interface val status_unsupported : int
-pub fn status_unsupported() { panic!("RT-STUB status_unsupported") } // RT-TODO: signature i64
-
-// RT-STUB: interface val status_io : int
-pub fn status_io() { panic!("RT-STUB status_io") } // RT-TODO: signature i64
-
-// RT-STUB: interface val status_no_memory : int
-pub fn status_no_memory() { panic!("RT-STUB status_no_memory") } // RT-TODO: signature i64
-
-// RT-STUB: interface val status_invalid : int
-pub fn status_invalid() { panic!("RT-STUB status_invalid") } // RT-TODO: signature i64
-
-// RT-STUB: interface val status_tls_verify : int
-pub fn status_tls_verify() { panic!("RT-STUB status_tls_verify") } // RT-TODO: signature i64
-
-// RT-STUB: interface val supported : unit -> bool
-pub fn supported() { panic!("RT-STUB supported") } // RT-TODO: signature () -> bool
-
-// RT-STUB: interface val status_json : unit -> string
-pub fn status_json() { panic!("RT-STUB status_json") } // RT-TODO: signature () -> String
-
-// RT-STUB: interface val random_bytes : int -> string 
-pub fn random_bytes() { panic!("RT-STUB random_bytes") } // RT-TODO: signature i64 -> String
-
-// RT-STUB: interface val json_escape : string -> string
-pub fn json_escape() { panic!("RT-STUB json_escape") } // RT-TODO: signature String -> String
-
-// RT-STUB: interface val negotiated_json_of : version:string -> cipher:string -> alpn:string -> string
-pub fn negotiated_json_of() { panic!("RT-STUB negotiated_json_of") } // RT-TODO: signature version:String -> cipher:String -> alpn:String -> String
-
-// RT-STUB: interface val peer_cert_chain_json_of_ders : string list -> string 
-pub fn peer_cert_chain_json_of_ders() { panic!("RT-STUB peer_cert_chain_json_of_ders") } // RT-TODO: signature Vec<String> -> String
-
-pub struct BufferRegistry; // RT-TODO: abstract type buffer_registry 
-
-// RT-STUB: interface val buffer_registry_create : unit -> buffer_registry
-pub fn buffer_registry_create() { panic!("RT-STUB buffer_registry_create") } // RT-TODO: signature () -> buffer_registry
-
-// RT-STUB: interface val buffer_register : buffer_registry -> string -> int
-pub fn buffer_register() { panic!("RT-STUB buffer_register") } // RT-TODO: signature buffer_registry -> String -> i64
-
-// RT-STUB: interface val buffer_data : buffer_registry -> int -> string option
-pub fn buffer_data() { panic!("RT-STUB buffer_data") } // RT-TODO: signature buffer_registry -> i64 -Option<> String>
-
-// RT-STUB: interface val buffer_len : buffer_registry -> int -> int
-pub fn buffer_len() { panic!("RT-STUB buffer_len") } // RT-TODO: signature buffer_registry -> i64 -> i64
-
-// RT-STUB: interface val buffer_free : buffer_registry -> int -> int 
-pub fn buffer_free() { panic!("RT-STUB buffer_free") } // RT-TODO: signature buffer_registry -> i64 -> i64
-
-// RT-STUB: interface val pem_blocks : label:string -> string -> (string list, int) result
-pub fn pem_blocks() { panic!("RT-STUB pem_blocks") } // RT-TODO: signature label:String -> String -Vec<> Result<String>, i64>
-
-// RT-STUB: interface val parse_alpn_csv : string -> (string list, int) result
-pub fn parse_alpn_csv() { panic!("RT-STUB parse_alpn_csv") } // RT-TODO: signature String -Vec<> Result<String>, i64>
-
-// RT-STUB: interface val select_alpn : server:string list -> client:string list -> string option 
-pub fn select_alpn() { panic!("RT-STUB select_alpn") } // RT-TODO: signature Vec<server:String> -Vec<> client:String> -Option<> String>
-
-pub struct Ctx; // RT-TODO: abstract type ctx  
-
-// RT-STUB: interface val create_memory : cert_pem:string -> key_pem:string -> (ctx, int) result
-pub fn create_memory() { panic!("RT-STUB create_memory") } // RT-TODO: signature cert_pem:String -> key_pem:String -> Result<ctx, i64>
-
-// RT-STUB: interface val create_files : cert_path:string -> key_path:string -> (ctx, int) result
-pub fn create_files() { panic!("RT-STUB create_files") } // RT-TODO: signature cert_path:String -> key_path:String -> Result<ctx, i64>
-
-// RT-STUB: interface val ctx_set_alpn : ctx -> string -> (unit, int) result
-pub fn ctx_set_alpn() { panic!("RT-STUB ctx_set_alpn") } // RT-TODO: signature ctx -> String -> Result<(), i64>
-
-// RT-STUB: interface val ctx_require_client_cert : ctx -> ca_pem:string option -> (unit, int) result
-pub fn ctx_require_client_cert() { panic!("RT-STUB ctx_require_client_cert") } // RT-TODO: signature ctx -Option<> ca_pem:String> -> Result<(), i64>
-
-// RT-STUB: interface val ctx_set_version_bounds : ctx -> min_version:int -> max_version:int -> (unit, int) result
-pub fn ctx_set_version_bounds() { panic!("RT-STUB ctx_set_version_bounds") } // RT-TODO: signature ctx -> min_version:i64 -> max_version:i64 -> Result<(), i64>
-
-// RT-STUB: interface val ctx_alpn : ctx -> string list
-pub fn ctx_alpn() { panic!("RT-STUB ctx_alpn") } // RT-TODO: signature ctx -Vec<> String>
-
-// RT-STUB: interface val ctx_version_bounds : ctx -> int * int
-pub fn ctx_version_bounds() { panic!("RT-STUB ctx_version_bounds") } // RT-TODO: signature ctx -> i64 ,  i64
-
-// RT-STUB: interface val ctx_requires_client_cert : ctx -> bool 
-pub fn ctx_requires_client_cert() { panic!("RT-STUB ctx_requires_client_cert") } // RT-TODO: signature ctx -> bool
-
-pub struct ClientHello {
-    pub legacy_version: i64,
-    pub random: String,
-    pub session_id: String,
-    pub ciphers: Vec<i64>,
-    pub supported_versions: Vec<i64>,
-    pub key_shares: Vec<(i64 ,  String)>,
-    pub supported_groups: Vec<i64>,
-    pub sigalgs: Vec<i64>,
-    pub alpn: Vec<String>,
-    pub has_sni: bool,
-    pub raw: String,
-
-// RT-STUB: interface val parse_client_hello : string -> (client_hello, int) result
-}
-pub fn parse_client_hello() { panic!("RT-STUB parse_client_hello") } // RT-TODO: signature String -> Result<client_hello, i64>
-
-// RT-STUB: interface val cipher_name : int -> string
-pub fn cipher_name() { panic!("RT-STUB cipher_name") } // RT-TODO: signature i64 -> String
-
-// RT-STUB: interface val negotiate_cipher : int list -> int option
-pub fn negotiate_cipher() { panic!("RT-STUB negotiate_cipher") } // RT-TODO: signature Vec<i64> -Option<> i64>
-
-// RT-STUB: interface val negotiate_sigalg : ctx -> int list -> int option 
-pub fn negotiate_sigalg() { panic!("RT-STUB negotiate_sigalg") } // RT-TODO: signature ctx -Vec<> i64> -Option<> i64>
-
-// RT-STUB: interface val build_server_hello : random:string -> session_id:string -> cipher:int -> key_share:string -> string
-pub fn build_server_hello() { panic!("RT-STUB build_server_hello") } // RT-TODO: signature random:String -> session_id:String -> cipher:i64 -> key_share:String -> String
-
-// RT-STUB: interface val build_encrypted_extensions : alpn:string option -> ack_sni:bool -> string
-pub fn build_encrypted_extensions() { panic!("RT-STUB build_encrypted_extensions") } // RT-TODO: signature Option<alpn:String> -> ack_sni:bool -> String
-
-// RT-STUB: interface val build_certificate_request : unit -> string
-pub fn build_certificate_request() { panic!("RT-STUB build_certificate_request") } // RT-TODO: signature () -> String
-
-// RT-STUB: interface val build_certificate : string list -> string
-pub fn build_certificate() { panic!("RT-STUB build_certificate") } // RT-TODO: signature Vec<String> -> String
-
-// RT-STUB: interface val certificate_verify_content : client:bool -> transcript_hash:string -> string
-pub fn certificate_verify_content() { panic!("RT-STUB certificate_verify_content") } // RT-TODO: signature client:bool -> transcript_hash:String -> String
-
-// RT-STUB: interface val build_certificate_verify : ctx -> sigalg:int -> transcript_hash:string -> rng:(int -> string) -> (string, int) result
-pub fn build_certificate_verify() { panic!("RT-STUB build_certificate_verify") } // RT-TODO: signature ctx -> sigalg:i64 -> transcript_hash:String -> rng:(i64 -> String) -> Result<String, i64>
-
-// RT-STUB: interface val build_client_certificate_verify : ctx -> sigalg:int -> transcript_hash:string -> rng:(int -> string) -> (string, int) result
-pub fn build_client_certificate_verify() { panic!("RT-STUB build_client_certificate_verify") } // RT-TODO: signature ctx -> sigalg:i64 -> transcript_hash:String -> rng:(i64 -> String) -> Result<String, i64>
-
-// RT-STUB: interface val build_client_certificate : context:string -> string list -> string
-pub fn build_client_certificate() { panic!("RT-STUB build_client_certificate") } // RT-TODO: signature context:String -Vec<> String> -> String
-
-// RT-STUB: interface val finished_verify_data : cipher:int -> traffic_secret:string -> transcript_hash:string -> string
-pub fn finished_verify_data() { panic!("RT-STUB finished_verify_data") } // RT-TODO: signature cipher:i64 -> traffic_secret:String -> transcript_hash:String -> String
-
-// RT-STUB: interface val build_finished : string -> string 
-pub fn build_finished() { panic!("RT-STUB build_finished") } // RT-TODO: signature String -> String
-
-// RT-STUB: interface val hkdf_expand_label : cipher:int -> secret:string -> label:string -> context:string -> len:int -> string
-pub fn hkdf_expand_label() { panic!("RT-STUB hkdf_expand_label") } // RT-TODO: signature cipher:i64 -> secret:String -> label:String -> context:String -> len:i64 -> String
-
-pub struct HandshakeKeys {
-    pub handshake_secret: String,
-    pub client_hs_secret: String,
-    pub server_hs_secret: String,
-    pub client_hs_key: String,
-    pub client_hs_iv: String,
-    pub server_hs_key: String,
-    pub server_hs_iv: String,
-
-// RT-STUB: interface val derive_handshake_keys : cipher:int -> shared:string -> transcript_hash:string -> handshake_keys
-}
-pub fn derive_handshake_keys() { panic!("RT-STUB derive_handshake_keys") } // RT-TODO: signature cipher:i64 -> shared:String -> transcript_hash:String -> handshake_keys
-
-pub struct ApplicationKeys {
-    pub client_app_secret: String,
-    pub server_app_secret: String,
-    pub client_app_key: String,
-    pub client_app_iv: String,
-    pub server_app_key: String,
-    pub server_app_iv: String,
-
-// RT-STUB: interface val derive_application_keys : cipher:int -> handshake_secret:string -> transcript_hash:string -> application_keys 
-}
-pub fn derive_application_keys() { panic!("RT-STUB derive_application_keys") } // RT-TODO: signature cipher:i64 -> handshake_secret:String -> transcript_hash:String -> application_keys
-
-pub struct Transport {
-    pub recv_exact: RtAny,
-    pub send_all: RtAny,
-
-}
-pub struct Session; // RT-TODO: abstract type session 
-
-// RT-STUB: interface val accept_transport : ctx -> transport -> rng:(int -> string) -> (session, int) result
-pub fn accept_transport() { panic!("RT-STUB accept_transport") } // RT-TODO: signature ctx -> transport -> rng:(i64 -> String) -> Result<session, i64>
-
-// RT-STUB: interface val accept_fd : ctx -> Unix.file_descr -> rng:(int -> string) -> (session, int) result
-pub fn accept_fd() { panic!("RT-STUB accept_fd") } // RT-TODO: signature ctx -> crate::unix::FileDescr -> rng:(i64 -> String) -> Result<session, i64>
-
-// RT-STUB: interface val read : session -> cap:int -> (string, int) result
-pub fn read() { panic!("RT-STUB read") } // RT-TODO: signature session -> cap:i64 -> Result<String, i64>
-
-// RT-STUB: interface val write : session -> string -> (int, int) result
-pub fn write() { panic!("RT-STUB write") } // RT-TODO: signature session -> String -> Result<i64, i64>
-
-// RT-STUB: interface val close : session -> int
-pub fn close() { panic!("RT-STUB close") } // RT-TODO: signature session -> i64
-
-// RT-STUB: interface val negotiated_json : session -> string
-pub fn negotiated_json() { panic!("RT-STUB negotiated_json") } // RT-TODO: signature session -> String
-
-// RT-STUB: interface val peer_cert_chain_json : session -> string
-pub fn peer_cert_chain_json() { panic!("RT-STUB peer_cert_chain_json") } // RT-TODO: signature session -> String
-
-// RT-STUB: interface val session_verify_result : session -> int 
-pub fn session_verify_result() { panic!("RT-STUB session_verify_result") } // RT-TODO: signature session -> i64
-
-// RT-STUB: interface val sha256 : string -> string
-pub fn sha256() { panic!("RT-STUB sha256") } // RT-TODO: signature String -> String
-
-// RT-STUB: interface val sha384 : string -> string
-pub fn sha384() { panic!("RT-STUB sha384") } // RT-TODO: signature String -> String
-
-// RT-STUB: interface val sha512 : string -> string
-pub fn sha512() { panic!("RT-STUB sha512") } // RT-TODO: signature String -> String
-
-// RT-STUB: interface val x25519 : scalar:string -> u:string -> string
-pub fn x25519() { panic!("RT-STUB x25519") } // RT-TODO: signature scalar:String -> u:String -> String
-
-// RT-STUB: interface val aes_gcm_encrypt : key:string -> nonce:string -> aad:string -> string -> string * string
-pub fn aes_gcm_encrypt() { panic!("RT-STUB aes_gcm_encrypt") } // RT-TODO: signature key:String -> nonce:String -> aad:String -> String -> String ,  String
-
-// RT-STUB: interface val aes_gcm_decrypt : key:string -> nonce:string -> aad:string -> ciphertext:string -> tag:string -> string option 
-pub fn aes_gcm_decrypt() { panic!("RT-STUB aes_gcm_decrypt") } // RT-TODO: signature key:String -> nonce:String -> aad:String -> ciphertext:String -> tag:String -Option<> String>
-
-// RT-STUB: interface val ctx_chain_ders : ctx -> string list
-pub fn ctx_chain_ders() { panic!("RT-STUB ctx_chain_ders") } // RT-TODO: signature ctx -Vec<> String>
-
-// RT-STUB: interface val ctx_key_matches : ctx -> bool
-pub fn ctx_key_matches() { panic!("RT-STUB ctx_key_matches") } // RT-TODO: signature ctx -> bool
-
-// RT-STUB: interface val ctx_key_kind : ctx -> [ `Rsa | `Rsa_pss | `Ec256 | `Ec384 | `Ed25519 ]
-pub fn ctx_key_kind() { panic!("RT-STUB ctx_key_kind") } // RT-TODO: signature ctx -> [ `Rsa | `Rsa_pss | `Ec256 | `Ec384 | `Ed25519 ]
-
-// RT-STUB: interface val ctx_sign_tls12 : ctx -> sigalg:int -> string -> rng:(int -> string) -> string option
-pub fn ctx_sign_tls12() { panic!("RT-STUB ctx_sign_tls12") } // RT-TODO: signature ctx -> sigalg:i64 -> String -> rng:(i64 -> String) -Option<> String>
-
-// RT-STUB: interface val ecdhe_p256_keypair : rng:(int -> string) -> (string * string) option
-pub fn ecdhe_p256_keypair() { panic!("RT-STUB ecdhe_p256_keypair") } // RT-TODO: signature rng:(i64 -> String) -> Option<String ,  String>
-
-// RT-STUB: interface val ecdhe_p256_shared : priv:string -> string -> string option
-pub fn ecdhe_p256_shared() { panic!("RT-STUB ecdhe_p256_shared") } // RT-TODO: signature priv:String -> String -Option<> String>
-
-// RT-STUB: interface val ecdsa_verify_spki : spki:string -> hash_code:int -> string -> string -> bool
-pub fn ecdsa_verify_spki() { panic!("RT-STUB ecdsa_verify_spki") } // RT-TODO: signature spki:String -> hash_code:i64 -> String -> String -> bool
-
-// RT-STUB: interface val ed_public_key : string -> string
-pub fn ed_public_key() { panic!("RT-STUB ed_public_key") } // RT-TODO: signature String -> String
-
-// RT-STUB: interface val ed_sign : string -> string -> string
-pub fn ed_sign() { panic!("RT-STUB ed_sign") } // RT-TODO: signature String -> String -> String
-
-// RT-STUB: interface val ed_verify : string -> string -> string -> bool
-pub fn ed_verify() { panic!("RT-STUB ed_verify") } // RT-TODO: signature String -> String -> String -> bool
-
-// RT-STUB: interface val aes_ctr_crypt : key:string -> iv:string -> string -> string 
-pub fn aes_ctr_crypt() { panic!("RT-STUB aes_ctr_crypt") } // RT-TODO: signature key:String -> iv:String -> String -> String
-
-// RT-STUB: interface val verify_server_chain : anchors_pem:string option -> host:string -> string list -> (unit, string) result
-pub fn verify_server_chain() { panic!("RT-STUB verify_server_chain") } // RT-TODO: signature Option<anchors_pem:String> -> host:String -Vec<> String> -> Result<(), String>
-
-// RT-STUB: interface val verify_certificate_verify : leaf_der:string -> sigalg:int -> transcript_hash:string -> signature:string -> bool 
-pub fn verify_certificate_verify() { panic!("RT-STUB verify_certificate_verify") } // RT-TODO: signature leaf_der:String -> sigalg:i64 -> transcript_hash:String -> signature:String -> bool
-
-// RT-STUB: interface val ecdhe_p384_keypair : rng:(int -> string) -> (string * string) option
-pub fn ecdhe_p384_keypair() { panic!("RT-STUB ecdhe_p384_keypair") } // RT-TODO: signature rng:(i64 -> String) -> Option<String ,  String>
-
-// RT-STUB: interface val ecdhe_p384_shared : priv:string -> string -> string option
-pub fn ecdhe_p384_shared() { panic!("RT-STUB ecdhe_p384_shared") } // RT-TODO: signature priv:String -> String -Option<> String>
-
-// RT-STUB: interface val verify_tls12_signature : leaf_der:string -> sigalg:int -> msg:string -> signature:string -> bool
-pub fn verify_tls12_signature() { panic!("RT-STUB verify_tls12_signature") } // RT-TODO: signature leaf_der:String -> sigalg:i64 -> msg:String -> signature:String -> bool
+// -22 invalid argument, -100 TLS verify (status_* consts, p01).
+//
+// Shape contract (round4 sq_tls header + this port): OCaml binary
+// strings are Vec<u8>/&[u8], text is String/&str, int is i64.
+//   x25519(&[u8], &[u8]) -> Vec<u8>
+//   ecdhe_p256/p384_keypair(fn(i64) -> Vec<u8>)
+//     -> Option<(Vec<u8>, Vec<u8>)>
+//   ecdhe_p256/p384_shared(&[u8], &[u8]) -> Option<Vec<u8>>
+//   sha256/sha384/sha512(&[u8]) -> Vec<u8>
+//   hkdf_expand_label(i64, &[u8], &str, &[u8], i64) -> Vec<u8>
+//   aes_gcm_encrypt(&[u8], &[u8], &[u8], &[u8])
+//     -> (Vec<u8>, Vec<u8>)
+//   aes_gcm_decrypt(&[u8], &[u8], &[u8], &[u8], &[u8])
+//     -> Option<Vec<u8>>
+//   aes_ctr_crypt(&[u8], &[u8], &[u8]) -> Vec<u8>
+//   verify_server_chain(Option<String>, &str, &[Vec<u8>])
+//     -> Result<(), String>
+//   verify_tls12_signature(&[u8], i64, &[u8], &[u8]) -> bool
+//   verify_certificate_verify(&[u8], i64, &[u8], &[u8]) -> bool
+//   finished_verify_data(i64, &[u8], &[u8]) -> Vec<u8>
+//   derive_handshake_keys(i64, &[u8], &[u8]) -> HandshakeKeys
+//   derive_application_keys(i64, &[u8], &[u8]) -> ApplicationKeys
+//   build_client_certificate(&[u8], &[Vec<u8>]) -> Vec<u8>
+//   build_finished(&[u8]) -> Vec<u8>
+//   HandshakeKeys/ApplicationKeys (p05): every field Vec<u8>,
+//     #[derive(Clone, Drop)] with the OCaml field names
+//     (handshake_secret, client_hs_secret, server_hs_secret,
+//     client_hs_key, client_hs_iv, server_hs_key, server_hs_iv /
+//     client_app_secret, server_app_secret, client_app_key,
+//     client_app_iv, server_app_key, server_app_iv); sq_tls
+//     constructs HandshakeKeys directly and clones the fields.
+//   ed_public_key(&[u8]) -> Vec<u8>, ed_sign(&[u8], &[u8])
+//     -> Vec<u8>, ed_verify(&[u8], &[u8], &[u8]) -> bool
+//   pem_blocks(&str, &str) -> Result<Vec<Vec<u8>>, i64>
+//   parse_alpn_csv(&str) -> Result<Vec<String>, i64>
+//   select_alpn(&[String], &[String]) -> Option<String>
+//   peer_cert_chain_json_of_ders(&[Vec<u8>]) -> String
+//   buffer_register(&mut BufferRegistry, &[u8]) -> i64,
+//     buffer_data(&BufferRegistry, i64) -> Option<Vec<u8>>,
+//     buffer_len(&BufferRegistry, i64) -> i64,
+//     buffer_free(&mut BufferRegistry, i64) -> i64
+// Internal shapes other parts build on: Bn = Vec<i64> (30-bit
+// limbs), Mont/Curve/RsaKey/Der/Cert #[derive(Clone, PartialEq,
+// Drop)] with OCaml field names and Vec<u8> binary fields;
+// OCaml lazy values are constructor fns (curve_p256(),
+// curve_p384(), p25519_mont(), ed_l_mont(), ed_d(), ed_i());
+// oid_* are fns returning Vec<i64>; OCaml u8/u16/u24 readers are
+// u8_at/u16_at/u24_at (u8 is the primitive type); rng parameters
+// are fn(i64) -> Vec<u8>; der_read(&[u8], &mut i64) -> Option<Der>.
+pub mod p01;
+pub mod p02;
+pub mod p03;
+pub mod p03b;
+pub mod p04;
+pub mod p05;
+pub mod p06;
+pub mod p07;
+pub use p01::*;
+pub use p02::*;
+pub use p03::*;
+pub use p03b::*;
+pub use p04::*;
+pub use p05::*;
+pub use p06::*;
+pub use p07::*;
+// p04 carries local copies of these helpers (its boundary
+// starts at peer_cert_chain_json_of_ders, and it defines
+// hash_of_code(code, msg) where p01's selector is
+// hash_fn_of_code); explicit re-exports pin the canonical
+// p01/p03b definitions at module level.
+pub use p01::hex_upper;
+pub use p01::json_escape;
+pub use p03b::peer_cert_chain_json_of_ders;

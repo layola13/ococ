@@ -26,16 +26,16 @@ pub fn session_gallery(state: super::State) -> Vec<crate::tui_screens::MediaItem
                         .into_iter().enumerate().map(|(index, file)| { let index = index as i64; (index, file) })
                             .collect::<Vec<_>>().into_iter().filter_map(|(index, file)| match file {
                         crate::message::Json::Object(fields) => {
-                            let mime = super::json_string(fields, "mime".to_string()).unwrap_or("".to_string());
-                            let name = super::json_string(fields, "name".to_string());
-                            let mention = super::json_mention(fields);
-                            let uri_field = super::json_string(fields, "uri".to_string());
-                            let data_field = super::json_string(fields, "data".to_string());
+                            let mime = super::json_string(fields.clone(), "mime".to_string()).unwrap_or("".to_string());
+                            let name = super::json_string(fields.clone(), "name".to_string());
+                            let mention = super::json_mention(fields.clone());
+                            let uri_field = super::json_string(fields.clone(), "uri".to_string());
+                            let data_field = super::json_string(fields.clone(), "data".to_string());
                             // "uri" in file ? file.uri : a data: URI of
                             //                           file.data (undefined when neither)
-                            let uri = match uri_field {
+                            let uri = match uri_field.clone() {
                                 Some(uri) => uri,
-                                None => format!("{}{}{}{}", "data:", mime, ";base64,", data_field.clone().unwrap_or("undefined".to_string())),
+                                None => format!("{}{}{}{}", "data:", mime.clone(), ";base64,", data_field.clone().unwrap_or("undefined".to_string())),
                             };
                             let source = match fields.iter()
                                 .find(|(__k, _)| *__k == "source")
@@ -53,19 +53,19 @@ pub fn session_gallery(state: super::State) -> Vec<crate::tui_screens::MediaItem
                                 Some(crate::message::Json::Object(source)) => super::json_string(source.clone(), "type".to_string()),
                                 _ => None,
                             };
-                            let duplicate = super::starts_with("image/".to_string(), mime) && source_type == Some("inline".to_string())
-                                && (match mention { Some(text) => text != "", None => false })
+                            let duplicate = super::starts_with("image/".to_string(), mime.clone()) && source_type == Some("inline".to_string())
+                                && (match mention.clone() { Some(text) => text != "", None => false })
                                 && ({
                             // deduplicateVisibleImages: same mime,
                             //                             name, description and mention text,
                             //                             same payload (uri or raw data) once;
                             //                             an empty mention text does not dedup
                             let key = (
-                                mime,
-                                name,
-                                super::json_string(fields, "description".to_string()),
-                                mention,
-                                match uri_field {
+                                mime.clone(),
+                                name.clone(),
+                                super::json_string(fields.clone(), "description".to_string()),
+                                mention.clone(),
+                                match uri_field.clone() {
                                     Some(uri) => uri,
                                     None => data_field.clone().unwrap_or("undefined".to_string()),
                                 },
@@ -90,7 +90,7 @@ pub fn session_gallery(state: super::State) -> Vec<crate::tui_screens::MediaItem
                                         None,
                                         source,
                                         mention,
-                                        format!("{}:file:{}", base.id, index),
+                                        format!("{}:file:{}", base.id.clone(), index),
                                         kind,
                                         mime,
                                         uri,
@@ -113,10 +113,10 @@ pub fn session_gallery(state: super::State) -> Vec<crate::tui_screens::MediaItem
                         if time_completed == None {
                             vec![]
                         } else {
-                            super::mentioned_videos(directory, text).into_iter().enumerate().map(|(index, (file, mime))| { let index = index as i64; (index, file, mime) }).collect::<Vec<_>>().into_iter().filter_map(|(index, file, mime)| if (*named.lock()).clone().contains(&file) {
+                            super::mentioned_videos(directory.clone(), text).into_iter().enumerate().map(|(index, (file, mime))| { let index = index as i64; (index, file, mime) }).collect::<Vec<_>>().into_iter().filter_map(|(index, file, mime)| if (*named.lock()).clone().contains(&file) {
                                     None
                                 } else {
-                                    *named.lock() = super::rt_cons(file, (*named.lock()).clone());
+                                    *named.lock() = super::rt_cons(file.clone(), (*named.lock()).clone());
                                     if !std::path::Path::new(&file).exists() {
                                         None
                                     } else {
@@ -126,10 +126,10 @@ pub fn session_gallery(state: super::State) -> Vec<crate::tui_screens::MediaItem
                                             Some(file.clone()),
                                             None,
                                             None,
-                                            format!("{}:text:{}:{}", base.id, (*text_index.lock()).clone(), index),
+                                            format!("{}:text:{}:{}", base.id.clone(), (*text_index.lock()).clone(), index),
                                             crate::tui_screens::MediaKind::Media_video,
                                             mime,
-                                            crate::tui_screens::media_file_url(file),
+                                            crate::tui_screens::media_file_url(file.clone()),
                                         ),
                                         )
                                     }
@@ -158,7 +158,7 @@ pub fn session_gallery(state: super::State) -> Vec<crate::tui_screens::MediaItem
                                         None,
                                         name,
                                         None,
-                                        format!("{}:tool:{}:{}", base.id, id, index),
+                                        format!("{}:tool:{}:{}", base.id.clone(), id, index),
                                         kind,
                                         mime,
                                         uri,
@@ -306,7 +306,7 @@ match items.clone().as_slice() {
 //         underneath in the original and pauses while covered
 pub fn open_prompt_images_at(state: super::State, index: i64) -> (super::State, super::Action) {
     if super::rich_media(state.clone()) {
-        super::open_media_viewer(state, super::draft_media(state.clone()), index, true, 0.0, false, 1.0, false)
+        super::open_media_viewer(state.clone(), super::draft_media(state.clone()), index, true, 0.0, false, 1.0, false)
     } else {
         // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match super::draft_images(state.clone()).as_slice() {
@@ -320,14 +320,13 @@ match super::draft_images(state.clone()).as_slice() {
                     })
             .collect::<Vec<_>>();
                 let url = crate::file_preview::web_gallery_url(files);
-                let state = match url {
+                let state = match url.clone() {
                     Some(url) =>
                         super::show_toast(None, state,
                             crate::tui_screens::toast_make(
-                            None, None, None, None, None, Some(false),
+                            None, 5000, None, None, None, false,
                             crate::tui_screens::ToastVariant::Toast_info,
-                            format!("{}{}", "Image preview: ", url),
-                        ),
+                            format!("{}{}", "Image preview: ", url)),
                         ),
                     None => state,
                 };
@@ -386,7 +385,7 @@ pub fn draft_strip_height(terminal_height: i64) -> i64 {
 pub fn draft_strip_enabled(state: super::State) -> bool {
     let stored = match crate::tui_dialogs::settings()
         .into_iter().find(|setting: &crate::tui_dialogs::Setting| setting.path == vec!["prompt".to_string(), "image_preview".to_string()]) {
-        Some(setting) => match (state.settings_stored)(setting.clone()) { Some(crate::tui_dialogs::SettingValue::SBool(value)) => Some(value), _ => None },
+        Some(setting) => match (state.settings_stored)(setting) { Some(crate::tui_dialogs::SettingValue::SBool(value)) => Some(value), _ => None },
         None => None,
     };
     if super::rich_media(state.clone()) { stored != Some(false) } else { stored == Some(true) }
@@ -531,7 +530,7 @@ pub fn cycle_model(state: super::State, favorite: bool, direction: i64) -> (supe
     if !favorite && super::tui(state.clone()).model == "" {
         (state, super::Action::Continue)
     } else {
-        let ranked = match state.model_pref_lists {
+        let ranked = match state.model_pref_lists.clone() {
             Some((favorites, recents)) => if favorite { favorites } else { recents }
         .into_iter().filter_map(|(provider_id, model_id)| state.models.clone()
             .into_iter().find(|m: &crate::tui_dialog::ModelEntry| m.provider_id == provider_id && m.model_id == model_id))
@@ -554,10 +553,9 @@ match ranked.clone().as_slice() {
                     (
                         super::show_toast(None, state,
                             crate::tui_screens::toast_make(
-                            None, Some(3000 as i64), None, None, None, Some(false),
+                            None, 3000, None, None, None, false,
                             crate::tui_screens::ToastVariant::Toast_info,
-                            "Add a favorite model to use this shortcut".to_string(),
-                        ),
+                            "Add a favorite model to use this shortcut".to_string()),
                         ),
                         super::Action::Continue,
                     )
@@ -624,7 +622,7 @@ match ranked.clone().as_slice() {
 pub fn stored_setting(state: &super::State, path: Vec<String>) -> Option<crate::tui_dialogs::SettingValue> {
     match crate::tui_dialogs::settings().into_iter()
         .find(|setting: &crate::tui_dialogs::Setting| setting.path == path) {
-        Some(setting) => (state.settings_stored)(setting.clone()),
+        Some(setting) => (state.settings_stored)(setting),
         None => None,
     }
 }
@@ -632,13 +630,13 @@ pub fn stored_setting(state: &super::State, path: Vec<String>) -> Option<crate::
 // context/theme.tsx handleMode: a terminal color-scheme report
 //   applies only while theme.mode is not locked to dark/light
 //   (system or absent follows the terminal).
-pub fn apply_terminal_color_scheme(state: super::State, mode: String) -> super::State {
+pub fn apply_terminal_color_scheme(state: super::State, mode: crate::tui_notty::ColorScheme) -> super::State {
     match super::stored_setting(&state, vec!["theme".to_string(), "mode".to_string()]) {
         Some(crate::tui_dialogs::SettingValue::SString(v)) if v == "dark" || v == "light" => state,
         _ =>
             super::set_theme_mode(
                 state.clone(),
-                match mode.clone() {
+                match mode {
                 crate::tui_notty::ColorScheme::Dark => crate::tui_theme::Mode::Dark,
                 crate::tui_notty::ColorScheme::Light => crate::tui_theme::Mode::Light,
             },
@@ -653,7 +651,7 @@ pub fn apply_system_theme_mode(state: super::State) -> super::State {
         Some(mode) =>
             super::set_theme_mode(
                 state.clone(),
-                match mode.clone() {
+                match mode {
                 crate::tui_notty::ColorScheme::Dark => crate::tui_theme::Mode::Dark,
                 crate::tui_notty::ColorScheme::Light => crate::tui_theme::Mode::Light,
             },

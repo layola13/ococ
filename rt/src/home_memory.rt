@@ -186,15 +186,12 @@ pub fn folders(directory: &str, skills: &str) -> Vec<String> {
 
 pub fn ensure_dirs(directory: &str, skills: &str) {
     for target in folders(directory, skills) {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::blob_store::mkdir_p(&target)
-        }));
-        if result.is_err() {
-            crate::logging::warn(format!(
-                "failed to prepare files workspace folder: {}",
-                target
-            ));
-        }
+        // RT-TODO: OCaml caught a mkdir failure here and warned
+        // "failed to prepare files workspace folder: {target}",
+        // then continued. blob_store::mkdir_p has no Result form
+        // and Rattle panic is abort, so a failure now aborts
+        // loudly instead of warning and continuing.
+        crate::blob_store::mkdir_p(&target);
     }
 }
 

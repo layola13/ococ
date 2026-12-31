@@ -92,7 +92,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                 match key.clone() {
                                     crate::tui_dialog::Key::Enter => {
                                         let value = crate::connect::form_text_value(field.clone(), form.cf_text.clone());
-                                        match crate::connect::form_validate_value(field.clone(), value) {
+                                        match crate::connect::form_validate_value(field.clone(), value.clone()) {
                                             Some(error) =>
                                                 (
                                                     super::set_connect_view(
@@ -111,7 +111,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             Some(prompt) => {
                                                 let value = crate::connect::form_text_value(field.clone(), prompt.cp_text.clone());
                                                 let cf_error = match form.cf_error.clone() {
-                                                    Some(_) if crate::connect::form_validate_value(field.clone(), value) == None => None,
+                                                    Some(_) if crate::connect::form_validate_value(field.clone(), value.clone()) == None => None,
                                                     error => error.clone(),
                                                 };
                                                 (
@@ -210,7 +210,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                         if selected_index >= 0 && selected_index < (options.len() as i64) {
                                             let value = Some(options[selected_index as usize].clone().1.clone());
                                             if custom_choice {
-                                                match crate::connect::form_validate_value(field.clone(), value) {
+                                                match crate::connect::form_validate_value(field.clone(), value.clone()) {
                                                     Some(error) =>
                                                         (
                                                             super::set_connect_view(
@@ -289,7 +289,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                                 .map(|(value, label)| format!("[{}] {}", if form.cf_multi.contains(&value) { "x".to_string() } else { " ".to_string() }, label))
                                                     .collect::<Vec<_>>(), super::rt_append(if field.custom { vec![crate::connect::type_your_own_title.to_string()] } else { vec![] }, vec![crate::connect::continue_title.to_string()]));
                             let invalid = crate::connect::form_validate_value(
-                                field,
+                                field.clone(),
                                 Some(
                                 crate::json::Json::Array(
                                 form.cf_multi.clone().into_iter().map(|value| crate::json::Json::String(value.clone())).collect::<Vec<_>>(),
@@ -662,7 +662,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                             match key.clone() {
                                 crate::tui_dialog::Key::Enter => {
                                     let value = crate::connect::form_text_value(field.clone(), form.cf_text.clone());
-                                    match crate::connect::form_validate_value(field.clone(), value) {
+                                    match crate::connect::form_validate_value(field.clone(), value.clone()) {
                                         Some(error) =>
                                             (
                                                 super::set_connect_view(
@@ -777,7 +777,7 @@ pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field:
         }
         "multiselect" if !form.cf_editing => {
             let invalid = crate::connect::form_validate_value(
-                field,
+                field.clone(),
                 Some(
                 crate::json::Json::Array(
                 form.cf_multi.clone()

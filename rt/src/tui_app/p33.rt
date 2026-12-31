@@ -42,7 +42,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     composer: crate::tui_sidebar::Composer { open_: state.composer.open_ && composer.open_, ..composer.clone() },
                     ..state.clone()
                 };
-            match (kind, hit) {
+            match (kind, hit.clone()) {
                 (super::TermMouseKind::Drag, super::ComposerMouseHit::Composer_row_hit(index)) => (store(crate::tui_sidebar::Composer { selected: index, ..composer.clone() }), super::Action::Continue),
                 (super::TermMouseKind::Press(super::PressKind::Left), super::ComposerMouseHit::Composer_row_hit(index)) =>
                     (
@@ -61,7 +61,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     ),
                 (super::TermMouseKind::Press(super::PressKind::Scroll(direction)), _) => {
                     let (state, delta) = super::scroll_step(/*now=*/ None, /*state=*/ state.clone(), /*direction=*/ super::scroll_direction_name(direction));
-                    let count = (crate::tui_sidebar::composer_entries(composer).len() as i64);
+                    let count = (crate::tui_sidebar::composer_entries(composer.clone()).len() as i64);
                     let scroll = (0i64).max((composer.scroll + delta).min((0i64).max(count - 5)));
                     (
                         super::State {
@@ -194,7 +194,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                 }
                 super::TermMouseKind::Press(super::PressKind::Scroll(direction)) => {
                     let (state, delta) = super::scroll_step(/*now=*/ None, /*state=*/ state.clone(), /*direction=*/ super::scroll_direction_name(direction));
-                    match state.input.autocomplete {
+                    match state.input.autocomplete.clone() {
                         None => (state.clone(), super::Action::Continue),
                         Some(ac) => {
                             let total = (ac.options.len() as i64);
@@ -204,7 +204,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                                 None => 10,
                             };
                             let size = (1).max((10).min((max_rows).min(total)));
-                            let start = super::autocomplete_window_start(state.clone(), ac, total, size);
+                            let start = super::autocomplete_window_start(state.clone(), ac.clone(), total, size);
                             let offset = (0i64).max((start + delta).min((0i64).max(total - size)));
                             let selected = if ac.selected < offset {
                                 offset
@@ -227,25 +227,26 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     None => false,
                 },
             super::TermMouseKind::Drag | super::TermMouseKind::Release => state.composer_press.is_some(),
+            super::TermMouseKind::Press(_) => false,
         } => {
             let geom = super::prompt_mouse_geometry(state.clone()).unwrap();
-            let offset = super::prompt_offset_at(geom, state.clone(), x, y);
+            let offset = super::prompt_offset_at(geom.clone(), state.clone(), x, y);
             let state = match kind {
                 super::TermMouseKind::Press(super::PressKind::Left) => super::State { prompt_scroll: geom.pm_visual.pv_start, ..state.clone() },
-                super::TermMouseKind::Drag | super::TermMouseKind::Release => state,
+                super::TermMouseKind::Drag | super::TermMouseKind::Release | super::TermMouseKind::Press(_) => state,
             };
             match kind {
                 super::TermMouseKind::Press(super::PressKind::Left) => {
                     let chip =
                         state.input.pasted.clone()
-                .into_iter().find(|p: &crate::tui_input::Pasted| offset >= p.start && offset < p.stop).cloned();
+                .into_iter().find(|p: &crate::tui_input::Pasted| offset >= p.start && offset < p.stop).map(|p| p.clone());
                     match chip {
                         Some(p) => {
-                            let input = crate::tui_input::replace(state.input.clone(), p.start, p.stop, p.text);
+                            let input = crate::tui_input::replace(&state.input, p.start, p.stop, p.text.as_str());
                             (
                                 super::sync_input(
                                     super::State {
-                                    input: crate::tui_input::refresh_autocomplete(input, super::candidates_for(state.clone())),
+                                    input: crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone())),
                                     mouse_press: Some((x, y)),
                                     composer_press: None,
                                     composer_span: None,
@@ -266,14 +267,14 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                                 match count { 2 => "Word", 3 => "Line", _ => "Cell" };
                             let span = match behavior {
                                 "Word" =>
-                                    match crate::tui_input::chip_span_at(state.input.clone(), offset) {
+                                    match crate::tui_input::chip_span_at(&state.input, offset) {
                                         span @ Some(_) => span,
                                         None => super::editor_span_at(state.input.text.clone(), offset, behavior),
                                     },
                                 _ => super::editor_span_at(state.input.text.clone(), offset, behavior),
                             };
                             let offset = match (behavior, span) {
-                                ("Cell", None) => crate::tui_input::mouse_snap_nearer(state.input.clone(), offset),
+                                ("Cell", None) => crate::tui_input::mouse_snap_nearer(&state.input, offset),
                                 _ => offset,
                             };
                             let input = match span {
@@ -295,7 +296,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             (
                                 super::sync_input(
                                     super::State {
-                                    input: crate::tui_input::refresh_autocomplete(input, super::candidates_for(state.clone())),
+                                    input: crate::tui_input::refresh_autocomplete(&input, &super::candidates_for(state.clone())),
                                     mouse_press: Some((x, y)),
                                     composer_press: Some(offset),
                                     composer_span: span,
@@ -337,7 +338,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             },
                         None =>
                             crate::tui_input::State {
-                                cursor: crate::tui_input::mouse_snap_from(state.input.clone(), press, offset),
+                                cursor: crate::tui_input::mouse_snap_from(&state.input, press, offset),
                                 anchor: Some(press),
                                 goal_col: None,
                                 ..state.input.clone()
@@ -364,11 +365,11 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                                     ..state.input.clone()
                                 }
                             } else {
-                                state.input
+                                state.input.clone()
                             },
                         None =>
                             crate::tui_input::State {
-                                cursor: crate::tui_input::mouse_snap_from(state.input.clone(), press, offset),
+                                cursor: crate::tui_input::mouse_snap_from(&state.input, press, offset),
                                 anchor: Some(press),
                                 goal_col: None,
                                 ..state.input.clone()
@@ -377,19 +378,20 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     let state = super::sync_input(
                         super::State { input: input, mouse_press: None, composer_press: None, composer_span: None, ..state.clone() },
                     );
-                    let selected = crate::tui_input::selected_text(state.input.clone());
+                    let selected = crate::tui_input::selected_text(&state.input);
                     if selected != "" && super::copy_on_select_enabled(state.clone()) {
                         (
                             super::show_toast(/*now=*/ None, 
                                 state.clone(),
-                                crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard".to_string())),
+                                crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard")),
                             ),
-                            super::Action::Copy_selection(crate::tui_input::selected_text_expanded(state.input.clone())),
+                            super::Action::Copy_selection(crate::tui_input::selected_text_expanded(&state.input)),
                         )
                     } else {
                         (state.clone(), super::Action::Continue)
                     }
                 }
+                super::TermMouseKind::Press(_) => (state.clone(), super::Action::Continue),
             }
         }
         super::TermEvent::Mouse((kind, (x, y), _)) if super::media_mouse_click(state.clone(), kind, x, y).is_some() =>
@@ -469,7 +471,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                         super::open_panel(
                             super::State {
                             diff_focused: true,
-                            diff_expanded: crate::tui_feature::toggle_directory(/*tree=*/ tree, /*expanded=*/ state.diff_expanded.clone(), /*selected=*/ id),
+                            diff_expanded: crate::tui_feature::toggle_directory(/*tree=*/ tree, /*expanded=*/ state.diff_expanded.clone(), /*selected=*/ Some(id)),
                             ..state.clone()
                         },
                             super::PanelKind::Diff,
@@ -483,7 +485,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             let path = if std::path::Path::new(file.file.as_str()).is_relative() {
                                 std::path::Path::new(super::tui(state.clone()).directory.as_str()).join(file.file.as_str()).to_string_lossy().into_owned()
                             } else {
-                                file.file
+                                file.file.clone()
                             };
                             (
                                 super::open_panel(
@@ -493,7 +495,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                                     image_failed: false,
                                     media_viewer: false,
                                     screens: crate::tui_screens::Data {
-                                        images: vec![crate::tui_screens::ImageItem { uri: path, mention: Some(file.file) }],
+                                        images: vec![crate::tui_screens::ImageItem { uri: path, mention: Some(file.file.clone()) }],
                                         ..state.screens.clone()
                                     },
                                     ..state.clone()
@@ -628,30 +630,32 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     match kind {
                         super::TermMouseKind::Press(super::PressKind::Scroll(direction)) => {
                             let (state, delta) = super::scroll_step(/*now=*/ None, /*state=*/ state.clone(), /*direction=*/ super::scroll_direction_name(direction));
-                            if crate::tui_feature::vt_mouse_mode(screen) > 0 {
-                                let bytes = crate::tui_feature::vt_mouse_bytes(screen, kind, col, row, mods);
+                            if crate::tui_feature::vt_mouse_mode(&screen) > 0 {
+                                let bytes = crate::tui_feature::vt_mouse_bytes(&screen, kind, col, row, mods.clone());
                                 if bytes == "" {
                                     (state.clone(), super::Action::Continue)
                                 } else {
                                     (state.clone(), super::Action::Terminal_input(bytes))
                                 }
-                            } else if crate::tui_feature::vt_alt_screen(screen) && crate::tui_feature::vt_alt_scroll(screen) {
+                            } else if crate::tui_feature::vt_alt_screen(&screen) && crate::tui_feature::vt_alt_scroll(&screen) {
                                 let key = match direction {
                                     crate::tui_app::notty::Direction::Up => super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Up), vec![])),
                                     crate::tui_app::notty::Direction::Down => super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Down), vec![])),
+                                    _ => super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(direction), vec![])),
                                 };
                                 let bytes =
                                     (0..(1).max((delta).abs()))
-                            .map(|_| crate::tui_feature::vt_key_to_bytes(screen, key))
+                            .map(|_| crate::tui_feature::vt_key_to_bytes(&screen, super::term_event_to_unescape(key.clone())))
                                 .collect::<Vec<_>>().join("");
                                 (state.clone(), super::Action::Terminal_input(bytes))
                             } else {
-                                crate::tui_feature::vt_scroll_view(screen, -delta);
-                                (state.clone(), super::Action::Continue)
+                                let mut screen = screen.clone();
+                                crate::tui_feature::vt_scroll_view(&mut screen, -delta);
+                                (super::State { terminal_screen: Some(screen), ..state.clone() }, super::Action::Continue)
                             }
                         }
                         super::TermMouseKind::Press(_) | super::TermMouseKind::Release | super::TermMouseKind::Drag => {
-                            let bytes = crate::tui_feature::vt_mouse_bytes(screen, kind, col, row, mods);
+                            let bytes = crate::tui_feature::vt_mouse_bytes(&screen, kind, col, row, mods.clone());
                             if bytes != "" {
                                 (state.clone(), super::Action::Terminal_input(bytes))
                             } else if !was_focused && (match kind { super::TermMouseKind::Press(_) => true, _ => false }) {

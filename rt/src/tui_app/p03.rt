@@ -120,7 +120,7 @@ pub fn running_script_jobs(state: State) -> Vec<crate::codemode_exec::JobInfo> {
 // compile looked stopped.
 pub fn background_work_active(state: State) -> bool {
     let mut session = (tui(state.clone())).session;
-    ((crate::background_jobs::has_running_shell(&session.id) || (running_script_jobs(state.clone()) != Vec::new())) || list_exists((|entry: crate::tui_dialog::SessionEntry| ((entry.parent_id == Some(session.id.clone())) && drive_running(entry.id))), state.sessions.clone()))
+    ((crate::background_jobs::has_running_shell(&session.id) || !running_script_jobs(state.clone()).is_empty()) || list_exists((|entry: crate::tui_dialog::SessionEntry| ((entry.parent_id == Some(session.id.clone())) && drive_running(entry.id))), state.sessions.clone()))
 }
 
 pub fn live_label(count: i64, noun: String) -> Option<String> {
@@ -358,7 +358,7 @@ pub fn subagent_active(state: State, id: String) -> bool {
         (drive_running(member.clone())
             || list_exists(|job: crate::background_jobs::Job| job.status() == crate::background_jobs::Status::Running,
                            crate::background_jobs::list(&member)))
-            || (crate::codemode_exec::running_listed_jobs(&member) != Vec::new())
+            || !crate::codemode_exec::running_listed_jobs(&member).is_empty()
     }, subagent_subtree_ids(state, id))
 }
 
@@ -489,7 +489,7 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
         let mut shells = running_shell_jobs(state.clone());
         let mut scripts = running_script_jobs(state.clone());
         let mut media = running_media_jobs(state.clone());
-        let mut mixed = (media != Vec::new());
+        let mut mixed = !media.is_empty();
         let mut shell_entries = list_map((|job: crate::background_jobs::Job| {
             job.command.clone().unwrap_or_default().lines().next().unwrap_or_default().to_string()
         }), shells.clone());
@@ -524,24 +524,24 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
         let mut terminal_entries = list_append(list_map(snd, state.terminal_entries.clone()), vec!["+ New terminal".to_string()]);
         let mut terminal_ids = list_append(list_map(fst, state.terminal_entries.clone()), vec!["".to_string()]);
         let mut entries = (|rest| {
-            list_cons((crate::tui_sidebar::ComposerTabId::Shell, shell_entries), list_cons((crate::tui_sidebar::ComposerTabId::Terminals, terminal_entries), (if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_entries), rest) })))
+            list_cons((crate::tui_sidebar::ComposerTabId::Shell, shell_entries), list_cons((crate::tui_sidebar::ComposerTabId::Terminals, terminal_entries), (if listed.is_empty() { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_entries), rest) })))
         })((|__a0| list_filter({ |__arg0| {
             let (tab, _) = __arg0;;
             (((tab != crate::tui_sidebar::ComposerTabId::Shell) && (tab != crate::tui_sidebar::ComposerTabId::Jobs)) && (tab != crate::tui_sidebar::ComposerTabId::Terminals))
-        } }, __a0))(composer.entries));
+        } }, __a0))(composer.entries.clone()));
         let mut entry_ids = (|rest| {
-            list_cons((crate::tui_sidebar::ComposerTabId::Shell, list_map((|j: crate::background_jobs::Job| j.id.clone()), shells)), list_cons((crate::tui_sidebar::ComposerTabId::Terminals, terminal_ids), (if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_ids), rest) })))
+            list_cons((crate::tui_sidebar::ComposerTabId::Shell, list_map((|j: crate::background_jobs::Job| j.id.clone()), shells)), list_cons((crate::tui_sidebar::ComposerTabId::Terminals, terminal_ids), (if listed.is_empty() { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_ids), rest) })))
         })((|__a0| list_filter({ |__arg0| {
             let (tab, _) = __arg0;;
             (((tab != crate::tui_sidebar::ComposerTabId::Shell) && (tab != crate::tui_sidebar::ComposerTabId::Jobs)) && (tab != crate::tui_sidebar::ComposerTabId::Terminals))
-        } }, __a0))(composer.entry_ids));
+        } }, __a0))(composer.entry_ids.clone()));
         let mut entry_suffixes = (|rest| {
-            if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_suffixes), rest) }
+            if listed.is_empty() { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_suffixes), rest) }
         })((|__a0| list_filter({ |__arg0| {
             let (tab, _) = __arg0;;
             (tab != crate::tui_sidebar::ComposerTabId::Jobs)
-        } }, __a0))(composer.entry_suffixes));
-        let mut registered = list_append(list_append(vec![crate::tui_sidebar::ComposerTabId::Subagents, crate::tui_sidebar::ComposerTabId::Shell], (if (listed == Vec::new()) { Vec::new() } else { vec![crate::tui_sidebar::ComposerTabId::Jobs] })), (if is_home(state.clone()) { Vec::new() } else { vec![crate::tui_sidebar::ComposerTabId::Terminals] }));
+        } }, __a0))(composer.entry_suffixes.clone()));
+        let mut registered = list_append(list_append(vec![crate::tui_sidebar::ComposerTabId::Subagents, crate::tui_sidebar::ComposerTabId::Shell], (if listed.is_empty() { Vec::new() } else { vec![crate::tui_sidebar::ComposerTabId::Jobs] })), (if is_home(state.clone()) { Vec::new() } else { vec![crate::tui_sidebar::ComposerTabId::Terminals] }));
   // tabs.ts createComposerTabs: pick() lands on defaultTab
   // when it is registered, else the first tab. It runs when
   // the active tab unregisters (the jobs tab leaving as its
@@ -568,7 +568,7 @@ pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
   // open; a hand-built composer (no family snapshot) keeps its
   // entries. Footer hint shortcuts resolve through keybinds.
         let mut family = subagent_all_entries(state.clone());
-        let mut had_family = (composer.subagent_all != Vec::new());
+        let mut had_family = !composer.subagent_all.is_empty();
         let mut composer = {
             let mut __r = composer.clone();
             __r.registered = registered;

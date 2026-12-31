@@ -156,7 +156,7 @@ macro_rules! tui_wiring_run_p10 {
                                             }
                                             }
                                             }
-                                            }; { fn wait(_unit: ()) {
+                                            }; { let mut wait = |_unit: ()| {
                                             { run_effect(()); state = crate::tui_app::set_form_prompt((state).clone() /* deref */,
                                             (Some((view).clone() /* deref */))); if /* no frame per pasted char (see permission ask) */ (!(pasting).clone() /* deref */) {
                                             { draw(true, ()); if match deadline {
@@ -286,22 +286,22 @@ macro_rules! tui_wiring_run_p10 {
                                             { { let mut text = {
                                             let mut text = /* strip_ansi + \r\n/\r -> \n (form.rs) */ crate::tui_util::strip_ansi(text); {
                                             let mut buf = buffer_create((string_length(text))); {
-                                            fn go(mut i: String /* RT-TODO: param type */) {
+                                            fn go(mut i: String /* RT-TODO: param type */, mut text: String /* RT-TODO: param type */, mut buf: String /* RT-TODO: param type */) {
                                             if (i<string_length(text)) {
                                             if (string_get(text, i) == '\r') {
                                             ({ buffer_add_char(buf, '\n'); go((if (((i + 1) <string_length(text)) && (string_get(text,
                                             (i + 1)) == '\n')) {
                                             (i + 2)
                                             }  else { (i + 1)
-                                            }))
+                                            }), text, buf)
                                             })
-                                            }  else { ({ buffer_add_char(buf, string_get(text, i)); go(((i + 1)))
+                                            }  else { ({ buffer_add_char(buf, string_get(text, i)); go(((i + 1)), text, buf)
                                             })
                                             };
                                             }
                                             }
-                                            /* RT-TODO: local rec captures */; {
-                                            go(0); buffer_contents(buf)
+                                             {
+                                            go(0, text, buf); buffer_contents(buf)
                                             }
                                             }
                                             }
@@ -399,8 +399,8 @@ macro_rules! tui_wiring_run_p10 {
                                             };
                                             }
                                             }
-                                            }
-                                            /* RT-TODO: local rec captures */; wait(())
+                                            };
+                                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */; wait(())
                                             }
                                             }
                                             }
@@ -418,7 +418,7 @@ macro_rules! tui_wiring_run_p10 {
                                             })))
                                         }
                                         }; { crate::form_present::presenter = Some(form_presenter);
-                                        (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        ({
                                             { let mut last_session_id = (crate::session::id((crate::tui_app::tui(($state).clone() /* deref */)).session)); {
                                             let mut notify_session_changed = | (): () | {
                                             { let mut session = (crate::tui_app::tui(($state).clone() /* deref */)).session; if (crate::session::id(session) != (last_session_id).clone() /* deref */) {
@@ -437,17 +437,14 @@ macro_rules! tui_wiring_run_p10 {
 }
                                             }
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: Exit_loop -> ();
+                                            /* RT-TODO: try/with direct-call arm: Exit_loop -> ();
                                                crate::sys::Sys::Break -> (); e -> { let mut backtrace =
                                                printexc_get_backtrace(()); (match (match
-                                               std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                               catch-unwind(|| {
                                                crash_screen(e, backtrace) })) { Ok(__v) => __v, Err(_) =>
                                                { { cleanup(()); panic!("{:?}", e) / * RT-TODO:
-                                               exception->Result * / } } } / * RT-TODO: try/with arms: _ ->
+                                               exception->Result * / } } } / * RT-TODO: try/with direct-call arm: _ ->
                                                { cleanup(()); panic!("{:?}", e) / * RT-TODO:
                                                exception->Result * / } * /) { Restart => { crash_restart =
                                                Some((crate::tui_app::tui((state).clone() / * deref *

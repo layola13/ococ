@@ -1,3 +1,96 @@
 use super::*;
 
+/* Unix fd helpers for the sqlite3 child process, split
+   from p01 at the 1000-line cap. */
+
+/* Unix fd helpers: pipe/close/waitpid via crate::cshim
+   (rt/C-SHIM.md), read/write via a non-owning File over the
+   raw fd, gettimeofday via std::time. Errors keep the OCaml
+   call-site shapes, noted per helper; nothing fakes success. */
+pub fn unix_close(mut fd: i32) {
+    // Unix.close; failure is loud (spawn_locked closes the
+    // child ends unguarded in the original).
+    if let Err(error) = crate::cshim::close(fd) {
+        panic!("Unix_error: {}", error.message());
+    }
+}
+
+pub fn unix_pipe() -> (i32, i32) {
+    // Unix.pipe ~cloexec:true (cshim sets cloexec on both ends).
+    match crate::cshim::pipe() {
+        Ok(pair) => pair,
+        Err(error) => panic!("Unix_error: {}", error.message()),
+    }
+}
+
+pub fn unix_waitpid(mut pid: i64) {
+    // reap's try ignore (Unix.waitpid [] pid) with Unix_error.
+    let _ = crate::cshim::wait_pid(pid as i32, 0);
+}
+
+pub fn unix_write(mut fd: i32, mut data: String, mut pos: i64, mut len: i64) -> i64 {
+    use std::io::Write;
+    use std::os::unix::io::FromRawFd;
+    if pos < 0 || len < 0 || pos + len > data.len() as i64 {
+        panic!("Invalid_argument: Unix.write");
+    }
+    let mut file = std::mem::ManuallyDrop::new(unsafe {
+        std::fs::File::from_raw_fd(fd)
+    });
+    match file.write(&data.as_bytes()[pos as usize..(pos + len) as usize]) {
+        Ok(written) => written as i64,
+        // EAGAIN: no progress, the pump retries after select.
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => 0,
+        // Other Unix_error: the OCaml pump marks the payload
+        // fully written and lets the read side surface the
+        // dead CLI as EOF; the Windows writer thread exits.
+        Err(_) => len,
+    }
+}
+
+pub fn unix_read(mut fd: i32, mut len: i64) -> (i64, String) {
+    use std::io::Read;
+    use std::os::unix::io::FromRawFd;
+    if len < 0 {
+        panic!("Invalid_argument: Unix.read");
+    }
+    let mut file = std::mem::ManuallyDrop::new(unsafe {
+        std::fs::File::from_raw_fd(fd)
+    });
+    let mut chunk = vec![0u8; len as usize];
+    match file.read(&mut chunk) {
+        Ok(read) => (
+            read as i64,
+            String::from_utf8_lossy(&chunk[..read]).into_owned(),
+        ),
+        // EAGAIN: the pump's -1, retry after select.
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            (-1, String::new())
+        }
+        Err(error) => panic!("Unix_error: {}", error),
+    }
+}
+
+pub fn unix_gettimeofday() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+pub fn unix_chmod(mut path: String, mut perm: i64) {
+    // Unix.chmod via std permissions; ENOENT is the tolerated
+    // missing-sidecar race, any other failure surfaces loud
+    // (the database holds credentials, see restrict_to_owner).
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::set_permissions(
+        &path,
+        std::fs::Permissions::from_mode(perm as u32),
+    ) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("Unix.chmod {}: {}", path, error),
+    }
+}
+
 /* End of lib/sqlite_store.ml port; parts p01-p07 carry the module. */

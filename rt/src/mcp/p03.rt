@@ -848,23 +848,15 @@ pub fn handle_server_message(client: &Arc<Client>, message: &Json) {
                         .unwrap_or_else(|| Json::Object(Vec::new()));
                     let client = Arc::clone(client);
                     std::thread::spawn(move || {
-                        // OCaml try ... with exn -> error reply with
-                        // Printexc.to_string exn.
+                        // panic=abort: no unwinding, and the handler
+                        // callbacks return values (no Result channel),
+                        // so a panicking handler aborts instead of the
+                        // OCaml exn -> -32603 error reply. Direct call;
+                        // no fabricated error reply.
                         let server = client.name.clone();
-                        let result = std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| {
-                                handle_elicitation(&server, &handler, &params)
-                            }),
-                        );
-                        match result {
-                            Ok(result) => reply_json(&client, id, result),
-                            Err(_) => reply_error(
-                                &client,
-                                id,
-                                -32603,
-                                "elicitation handler panicked",
-                            ),
-                        }
+                        let result =
+                            handle_elicitation(&server, &handler, &params);
+                        reply_json(&client, id, result);
                     });
                 }
                 None => reply_error(
@@ -969,9 +961,7 @@ pub fn settle_pending(client: &Client, id: i64, outcome: Result<Json, RpcError>)
     let entry = client.pending.lock().remove(&id);
     if let Some(entry) = entry {
         entry.outcome.set(Some(outcome));
-        let _ = std::panic::catch_unwind(|| {
-            let _ = unix_write(entry.wake, b"x");
-        });
+        let _ = unix_write(entry.wake, b"x");
     }
 }
 
@@ -987,8 +977,6 @@ pub fn fail_all_pending(client: &Client, message: &str) {
             code: None,
             message: message.to_string(),
         })));
-        let _ = std::panic::catch_unwind(|| {
-            let _ = unix_write(entry.wake, b"x");
-        });
+        let _ = unix_write(entry.wake, b"x");
     }
 }

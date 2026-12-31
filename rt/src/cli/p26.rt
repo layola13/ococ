@@ -461,260 +461,348 @@ pub static plugin_frontend_entry: std::sync::LazyLock<RtRef<bool>> =
     std::sync::LazyLock::new(|| rt_ref(false));
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn mini_command(_layout: RtAny, _renderer_path: RtAny, _args: Vec<String>) -> i64 {
-    panic!("RT-STUB: mini_command body stitch (continuation locals)")
+pub fn mini_with_ctx(
+    ctx: std::sync::Arc<Context>,
+    plugin_frontend: bool,
+    layout: Option<String>,
+    renderer_path: Option<String>,
+    args: Vec<String>,
+    parsed: &Parsed,
+    replay_limit: Option<i64>,
+) -> i64 {
+    // RT-TODO: start_video_recovery sibling is RtAny.
+    /* Spawn the plugin frontend renderer up front: its hello
+       declares the single global conversation (sessionId/title,
+       globalSession) it resumes. */
+    let mut renderer = match &renderer_path {
+        Some(path) => crate::frontend_plugin::spawn(path),
+        None => None,
+    };
+    /* Session target (mini.ts/session-target.ts): --session resumes
+       or creates that id, --continue resumes the newest root
+       non-archived session in this directory, --fork copies the
+       target history into a new session before continuing (a
+       missing fork target is an error, not a fresh session). */
+    let fork = rt_has_bool(parsed, "--fork");
+    let new_session = |id: Option<String>,
+                       title: Option<String>|
+     -> crate::session::Session {
+        let location = crate::session::Location {
+            directory: rt_sys_getcwd(),
+            workspaceID: None,
+        };
+        let session = match id {
+            Some(id) => crate::session::create(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                title,
+                Some(location),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                id,
+            ),
+            None => crate::session::create_new(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                title,
+                Some(location),
+                None,
+                None,
+                None,
+                None,
+            ),
+        };
+        crate::session_store::put(&ctx.store, session)
+    };
+    let fork_or = |session: crate::session::Session| {
+        if fork {
+            crate::run_cmd::fork_session(
+                ctx.wired
+                    .as_ref()
+                    .map(|wired| crate::store_wiring::db(wired))
+                    .as_ref(),
+                &ctx.store,
+                &session,
+            )
+        } else {
+            session
+        }
+    };
+    let session_result: Result<crate::session::Session, String> =
+        match &renderer {
+            Some(renderer)
+                if plugin_frontend && renderer.session_id.is_some() =>
+            {
+                /* Plugin frontend: exactly one conversation. A
+                   global-session frontend always resumes its declared
+                   session, whatever the previous frontend was on;
+                   others keep the --session hand-off so switching
+                   frontends stays in the same conversation,
+                   defaulting to their declared session. The launch
+                   directory becomes the working directory; model/agent
+                   selection stored on the session carries over (flags
+                   still override, applied to options below). */
+                let declared =
+                    renderer.session_id.clone().unwrap_or_default();
+                let global_id = if renderer.global_session {
+                    declared
+                } else {
+                    rt_value_of(parsed, "--session").unwrap_or(declared)
+                };
+                let mut session =
+                    match crate::session_store::get(&ctx.store, &global_id)
+                    {
+                        Some(session) => session,
+                        None => new_session(
+                            Some(global_id),
+                            renderer.title.clone(),
+                        ),
+                    };
+                session.location.directory = rt_sys_getcwd();
+                session.time_archived = None;
+                if renderer.global_session {
+                    session.title = renderer.title.clone();
+                }
+                Ok(session)
+            }
+            _ => match rt_value_of(parsed, "--session") {
+                Some(id) => {
+                    match crate::session_store::get(&ctx.store, &id) {
+                        Some(session) => Ok(fork_or(session)),
+                        None => {
+                            if fork {
+                                Err("Session not found".to_string())
+                            } else {
+                                Ok(new_session(Some(id), None))
+                            }
+                        }
+                    }
+                }
+                None => {
+                    if rt_has_bool(parsed, "--continue")
+                        || rt_has_bool(parsed, "-c")
+                    {
+                        let listed = crate::session_store::list(
+                            &ctx.store,
+                            crate::session_store::ParentFilter::Root,
+                            false,
+                            1,
+                        );
+                        match listed.into_iter().next() {
+                            Some(listed) => {
+                                /* list returns metadata for unloaded
+                                   sessions; materialize the live
+                                   session (with history) before
+                                   continuing/forking */
+                                let session =
+                                    crate::session_store::get(
+                                        &ctx.store,
+                                        &listed.id,
+                                    )
+                                    .unwrap_or(listed);
+                                Ok(fork_or(session))
+                            }
+                            None => {
+                                if fork {
+                                    Err("Session not found".to_string())
+                                } else {
+                                    Ok(new_session(None, None))
+                                }
+                            }
+                        }
+                    } else {
+                        Ok(new_session(None, None))
+                    }
+                }
+            },
+        };
+    let session = match session_result {
+        Err(message) => {
+            if let Some(renderer) = renderer.as_mut() {
+                crate::frontend_plugin::close(renderer);
+            }
+            return crate::mini::fail(&message);
+        }
+        Ok(session) => session,
+    };
+    /* handlers/mini.ts + cli config: replay/replayLimit resolve
+       flag ?? config.mini.* (cli.json merged with
+       OPENCODE_CLI_CONFIG_CONTENT); the other mini settings come
+       from the same config section. The last of --replay/--no-replay
+       wins, as the boolean flag's final occurrence. */
+    let flag_replay = args.iter().fold(None, |acc, arg| match arg.as_str()
+    {
+        "--replay" => Some(true),
+        "--no-replay" => Some(false),
+        _ => acc,
+    });
+    let mini_config = {
+        let paths = crate::platform::paths::current();
+        /* Whole-document Info decode first: a schema-invalid section
+           anywhere drops the document (file -> content-only, env ->
+           dropped whole), as Config.get would. */
+        let decoded = |text: &str| {
+            crate::json::parse(text).ok().and_then(|json| {
+                crate::tui_effects::decode_cli_config(json)
+                    .and_then(crate::mini::mini_config_of_json)
+            })
+        };
+        let file = std::fs::read_to_string(format!(
+            "{}/cli.json",
+            paths.config
+        ))
+        .ok()
+        .and_then(|text| decoded(&text));
+        let content = match rt_sys_getenv_opt(
+            "OPENCODE_CLI_CONFIG_CONTENT",
+        ) {
+            Some(text) if !text.is_empty() => decoded(&text),
+            _ => None,
+        };
+        crate::mini::merge_mini_config(file, content)
+    };
+    let mut options = crate::mini::default_options();
+    options.continue_ = rt_has_bool(parsed, "--continue")
+        || rt_has_bool(parsed, "-c");
+    options.session_id = rt_value_of(parsed, "--session");
+    options.fork = fork;
+    options.model = match rt_value_of(parsed, "--model") {
+        Some(flag) => Some(flag),
+        None => {
+            if plugin_frontend {
+                session.model.as_ref().map(|model| {
+                    format!(
+                        "{}/{}{}",
+                        model.providerID,
+                        model.id,
+                        match &model.variant {
+                            Some(variant) => {
+                                format!("#{}", variant)
+                            }
+                            None => String::new(),
+                        }
+                    )
+                })
+            } else {
+                None
+            }
+        }
+    };
+    options.agent = match rt_value_of(parsed, "--agent") {
+        Some(flag) => Some(flag),
+        None => {
+            if plugin_frontend {
+                session.agent.clone()
+            } else {
+                None
+            }
+        }
+    };
+    options.prompt = rt_value_of(parsed, "--prompt");
+    options.directory = rt_sys_getcwd();
+    options.version = version();
+    options.demo = rt_has_bool(parsed, "--demo");
+    let options = crate::mini::apply_mini_config(
+        options,
+        mini_config,
+        flag_replay,
+        replay_limit,
+    );
+    let code = mini_live_terminal(
+        plugin_frontend,
+        layout,
+        renderer,
+        ctx.clone(),
+        options,
+        session.clone(),
+    );
+    serve_persist_session(&session);
+    code
 }
-// RT-STUB-BODY: pub fn mini_command(arg0: RtAny /* pattern: plugin_frontend = false */, layout: RtAny, renderer_path: RtAny, args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(mini_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec("opencode mini", vec![
-// RT-STUB-BODY:                 ("--session", "--session"), ("-s", "--session"),
-// RT-STUB-BODY:                 ("--replay-limit", "--replay-limit"),
-// RT-STUB-BODY:                 ("--model", "--model"), ("-m", "--model"),
-// RT-STUB-BODY:                 ("--agent", "--agent"), ("--prompt", "--prompt"),
-// RT-STUB-BODY:                 ("-p", "--prompt")
-// RT-STUB-BODY:               ], vec![
-// RT-STUB-BODY:                 "--continue", "-c", "--fork", "--replay", "--no-replay",
-// RT-STUB-BODY:                 "--demo"
-// RT-STUB-BODY:               ], args)
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(mini_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => (
-// RT-STUB-BODY:             if parsed.positionals != vec![] {
-// RT-STUB-BODY:               error_exit(mini_help(), (unexpected_positionals(parsed.positionals)))
-// RT-STUB-BODY:             } else {
-// RT-STUB-BODY:               let replay_limit =
-// RT-STUB-BODY:                 match value_of(parsed, "--replay-limit") {
-// RT-STUB-BODY:                 )  }  None => ( Ok(None)
-// RT-STUB-BODY:                 ) ),  Some(text) => (
-// RT-STUB-BODY:                     rt_result_map(rt_option_some, (parse_int_flag("--replay-limit", text)))
-// RT-STUB-BODY:               ) } ;
-// RT-STUB-BODY:               (match replay_limit {
-// RT-STUB-BODY:                 Err(message) => ( error_exit(mini_help(), message)
-// RT-STUB-BODY:                ),  Ok(replay_limit) => (
-// RT-STUB-BODY:                    /* mini.ts validate(): the TTY check runs before any
-// RT-STUB-BODY:                       context/server load, so a piped stdout fails
-// RT-STUB-BODY:                       immediately instead of after startup. */
-// RT-STUB-BODY:                    if not (rt_unix_isatty(rt_unix_stdout)) {
-// RT-STUB-BODY:                      crate::mini::fail("opencode mini requires a TTY stdout")
-// RT-STUB-BODY:                    } else { {
-// RT-STUB-BODY:                    flush_deps_gate();
-// RT-STUB-BODY:                    let ctx = load_context() ;
-// RT-STUB-BODY:                    start_video_recovery(ctx);
-// RT-STUB-BODY:                    /* Spawn the plugin frontend renderer up front: its
-// RT-STUB-BODY:                       hello declares the single global conversation
-// RT-STUB-BODY:                       (sessionId/title, globalSession) it resumes. */
-// RT-STUB-BODY:                    let renderer =
-// RT-STUB-BODY:                      match renderer_path {
-// RT-STUB-BODY:                       Some(path) => ( crate::frontend_plugin::spawn(path)
-// RT-STUB-BODY:                      ),  None => ( None
-// RT-STUB-BODY:                    ) } ;
-// RT-STUB-BODY:                    /* Session target (mini.ts/session-target.ts):
-// RT-STUB-BODY:                       --session resumes or creates that id, --continue
-// RT-STUB-BODY:                       resumes the newest root non-archived session ;
-// RT-STUB-BODY:                       this directory, --fork copies the target history
-// RT-STUB-BODY:                       into a new session before continuing (a missing
-// RT-STUB-BODY:                       fork target is an error, not a fresh session). */
-// RT-STUB-BODY:                    let fork = has_bool(parsed, "--fork") ;
-// RT-STUB-BODY:                    let session_result =
-// RT-STUB-BODY:                      match renderer {
-// RT-STUB-BODY:                       Some(renderer)
-// RT-STUB-BODY:                        if plugin_frontend
-// RT-STUB-BODY:                             && renderer.session_id != None => (
-// RT-STUB-BODY:                          /* Plugin frontend: exactly one conversation.
-// RT-STUB-BODY:                             A global-session frontend always resumes
-// RT-STUB-BODY:                             its declared session, whatever the
-// RT-STUB-BODY:                             previous frontend was on; others keep the
-// RT-STUB-BODY:                             --session hand-off so switching frontends
-// RT-STUB-BODY:                             stays in the same conversation, defaulting
-// RT-STUB-BODY:                             to their declared session. The launch
-// RT-STUB-BODY:                             directory becomes the working directory;
-// RT-STUB-BODY:                             model/agent selection stored on the
-// RT-STUB-BODY:                             session carries over (flags still
-// RT-STUB-BODY:                             override, applied to options below). */
-// RT-STUB-BODY:                          let declared =
-// RT-STUB-BODY:                            rt_option_value(renderer.session_id, "")
-// RT-STUB-BODY:                          ;
-// RT-STUB-BODY:                          let global_id =
-// RT-STUB-BODY:                            if renderer.global_session {
-// RT-STUB-BODY:                              declared
-// RT-STUB-BODY:                            } else {
-// RT-STUB-BODY:                              rt_option_value((value_of(parsed, "--session")), declared)
-// RT-STUB-BODY:                           } ;
-// RT-STUB-BODY:                          let session =
-// RT-STUB-BODY:                            match crate::session_store::get(ctx.store, global_id) {
-// RT-STUB-BODY:                            ),  Some(session) => ( session
-// RT-STUB-BODY:                            ) ),  None => (
-// RT-STUB-BODY:                                crate::session_store::put(ctx.store, ( crate::session::create
-// RT-STUB-BODY:                                     location: 
-// RT-STUB-BODY:                                       {
-// RT-STUB-BODY:                                         crate::session::directory = rt_sys_getcwd();
-// RT-STUB-BODY:                                         workspaceID = None;
-// RT-STUB-BODY:                                       }
-// RT-STUB-BODY:                                     title: renderer.title
-// RT-STUB-BODY:                                     global_id))
-// RT-STUB-BODY:                          ) } ;
-// RT-STUB-BODY:                          session.location <-
-// RT-STUB-BODY:                            {
-// RT-STUB-BODY:                              session.location with
-// RT-STUB-BODY:                              crate::session::directory = rt_sys_getcwd();
-// RT-STUB-BODY:                            };
-// RT-STUB-BODY:                          session.time_archived <- None;
-// RT-STUB-BODY:                          (if renderer.global_session {
-// RT-STUB-BODY:                             session.title <-
-// RT-STUB-BODY:                               renderer.title } );
-// RT-STUB-BODY:                          Ok(session)
-// RT-STUB-BODY:                      ),  _ => (
-// RT-STUB-BODY:                      match value_of(parsed, "--session") {
-// RT-STUB-BODY:                      ),  Some(id) => ( (
-// RT-STUB-BODY:                          match crate::session_store::get(ctx.store, id) {
-// RT-STUB-BODY:                           Some(session) => (
-// RT-STUB-BODY:                              Ok((if fork { crate::run_cmd::fork_session((rt_option_map(crate::store_wiring::db, ctx.wired)), ctx.store, session)
-// RT-STUB-BODY:                                 } else { session } ))
-// RT-STUB-BODY:                          ),  None => (
-// RT-STUB-BODY:                              if fork { Err("Session not found")
-// RT-STUB-BODY:                              } else {
-// RT-STUB-BODY:                                Ok(( crate::session_store::put(ctx.store, ( crate::session::create
-// RT-STUB-BODY:                                        location: 
-// RT-STUB-BODY:                                          {
-// RT-STUB-BODY:                                            crate::session::directory = rt_sys_getcwd();
-// RT-STUB-BODY:                                            workspaceID = None;
-// RT-STUB-BODY:                                          }
-// RT-STUB-BODY:                                        id))))) }  } )
-// RT-STUB-BODY:                      ) ),  None => (
-// RT-STUB-BODY:                          if has_bool(parsed, "--continue") || has_bool(parsed, "-c")
-// RT-STUB-BODY:                          {
-// RT-STUB-BODY:                            match
-// RT-STUB-BODY:                              crate::session_store::list(ctx.store, crate::session_store::ParentFilter::Root, (rt_sys_getcwd())) archived: false
-// RT-STUB-BODY:                                limit: 1 ()
-// RT-STUB-BODY:                            {
-// RT-STUB-BODY:                            ) )  }  [listed, _ @ ..] => (
-// RT-STUB-BODY:                                /* list returns metadata for unloaded
-// RT-STUB-BODY:                                   sessions; materialize the live session
-// RT-STUB-BODY:                                   (with history) before continuing/forking */
-// RT-STUB-BODY:                                let session =
-// RT-STUB-BODY:                                  rt_option_value(( crate::session_store::get(ctx.store, listed.id)), listed)
-// RT-STUB-BODY:                                ;
-// RT-STUB-BODY:                                Ok((if fork {
-// RT-STUB-BODY:                                     crate::run_cmd::fork_session((rt_option_map(crate::store_wiring::db, ctx.wired)), ctx.store, session)
-// RT-STUB-BODY:                                   } else { session } ))
-// RT-STUB-BODY:                            ) ) ),  vec![] => (
-// RT-STUB-BODY:                                if fork { Err("Session not found")
-// RT-STUB-BODY:                                } else {
-// RT-STUB-BODY:                                  Ok(( crate::session_store::put(ctx.store, ( crate::session::create_new
-// RT-STUB-BODY:                                          location: 
-// RT-STUB-BODY:                                            {
-// RT-STUB-BODY:                                              crate::session::directory = rt_sys_getcwd();
-// RT-STUB-BODY:                                              workspaceID = None;
-// RT-STUB-BODY:                                            }
-// RT-STUB-BODY:                                          ()))))
-// RT-STUB-BODY:                          else
-// RT-STUB-BODY:                            Ok(( crate::session_store::put(ctx.store, ( crate::session::create_new
-// RT-STUB-BODY:                                    location: 
-// RT-STUB-BODY:                                      {
-// RT-STUB-BODY:                                        crate::session::directory = rt_sys_getcwd();
-// RT-STUB-BODY:                                        workspaceID = None;
-// RT-STUB-BODY:                                      }
-// RT-STUB-BODY:                                    ()))))
-// RT-STUB-BODY:                    ) } ) } ) }  } ;
-// RT-STUB-BODY:                    match session_result {
-// RT-STUB-BODY:                     Err(message) => (
-// RT-STUB-BODY:                        rt_option_iter(crate::frontend_plugin::close, renderer);
-// RT-STUB-BODY:                        close_context(ctx);
-// RT-STUB-BODY:                        crate::mini::fail(message)
-// RT-STUB-BODY:                    ),  Ok(session) => (
-// RT-STUB-BODY:                    /* handlers/mini.ts + cli config: replay/replayLimit
-// RT-STUB-BODY:                       resolve flag ?? config.mini.* (cli.json merged with
-// RT-STUB-BODY:                       OPENCODE_CLI_CONFIG_CONTENT); the other mini
-// RT-STUB-BODY:                       settings come from the same config section. The
-// RT-STUB-BODY:                       last of --replay/--no-replay wins, as the boolean
-// RT-STUB-BODY:                       flagRtAny final occurrence. */
-// RT-STUB-BODY:                    let flag_replay =
-// RT-STUB-BODY:                      rt_list_fold_left((|acc, arg|
-// RT-STUB-BODY:                          match arg {
-// RT-STUB-BODY:                           "--replay" => ( Some(true)
-// RT-STUB-BODY:                          ),  "--no-replay" => ( Some(false)
-// RT-STUB-BODY:                          ),  _ => ( acc) } ))
-// RT-STUB-BODY:                        None args
-// RT-STUB-BODY:                    ) } ;
-// RT-STUB-BODY:                    let cli_config_text = |path|
-// RT-STUB-BODY:                      try
-// RT-STUB-BODY:                        let ic = open_in_bin path ;
-// RT-STUB-BODY:                        let text =
-// RT-STUB-BODY:                          really_input_string ic (in_channel_length ic)
-// RT-STUB-BODY:                        ;
-// RT-STUB-BODY:                        close_in ic;
-// RT-STUB-BODY:                        Some(text)
-// RT-STUB-BODY:                      with Sys_error _ -> None
-// RT-STUB-BODY:                    ;
-// RT-STUB-BODY:                    let mini_config =
-// RT-STUB-BODY:                      let paths = crate::platform::paths::current() ;
-// RT-STUB-BODY:                      /* Whole-document Info decode first: a
-// RT-STUB-BODY:                         schema-invalid section anywhere drops the
-// RT-STUB-BODY:                         document (file -> content-only, env -> dropped
-// RT-STUB-BODY:                         whole), as Config.get would. */
-// RT-STUB-BODY:                      let decoded = |text|
-// RT-STUB-BODY:                        match crate::json::parse(text) {
-// RT-STUB-BODY:                         Ok(json) => (
-// RT-STUB-BODY:                            rt_option_bind(( crate::tui_effects::decode_cli_config(json)), crate::mini::mini_config_of_json)
-// RT-STUB-BODY:                        ),  Err(_) => ( None
-// RT-STUB-BODY:                      ) } ;
-// RT-STUB-BODY:                      let file =
-// RT-STUB-BODY:                        rt_option_bind((cli_config_text
-// RT-STUB-BODY:                             (rt_filename_concat(paths).paths::config
-// RT-STUB-BODY:                                "cli.json")), decoded)
-// RT-STUB-BODY:                      ;
-// RT-STUB-BODY:                      let content =
-// RT-STUB-BODY:                        match rt_sys_getenv_opt("OPENCODE_CLI_CONFIG_CONTENT") {
-// RT-STUB-BODY:                         Some(text) if text != "" => ( decoded text
-// RT-STUB-BODY:                        ),  _ => ( None
-// RT-STUB-BODY:                      ) } ;
-// RT-STUB-BODY:                      crate::mini::merge_mini_config(file, content)
-// RT-STUB-BODY:                    ;
-// RT-STUB-BODY:                    let options =
-// RT-STUB-BODY:                      crate::mini::apply_mini_config({
-// RT-STUB-BODY:                          crate::mini::default_options with
-// RT-STUB-BODY:                          continue_ =
-// RT-STUB-BODY:                            has_bool(parsed, "--continue") || has_bool(parsed, "-c");
-// RT-STUB-BODY:                          session_id = value_of(parsed, "--session");
-// RT-STUB-BODY:                          fork = has_bool(parsed, "--fork");
-// RT-STUB-BODY:                          model =
-// RT-STUB-BODY:                            (match value_of(parsed, "--model") {
-// RT-STUB-BODY:                              Some(_), as flag => ( flag
-// RT-STUB-BODY:                             ),  None => (
-// RT-STUB-BODY:                                 if plugin_frontend {
-// RT-STUB-BODY:                                   rt_option_map((|m: crate::message::model_ref|
-// RT-STUB-BODY:                                       rt_cat(m.providerID, "/") + m.id
-// RT-STUB-BODY:                                       +
-// RT-STUB-BODY:                                       match m.variant {
-// RT-STUB-BODY:                                        Some(variant) => ( rt_cat("#", variant)
-// RT-STUB-BODY:                                       ),  None => ( "") } ), session.model)
-// RT-STUB-BODY:                                 } else { None) }  } );
-// RT-STUB-BODY:                          agent =
-// RT-STUB-BODY:                            (match value_of(parsed, "--agent") {
-// RT-STUB-BODY:                              Some(_), as flag => ( flag
-// RT-STUB-BODY:                             ),  None => (
-// RT-STUB-BODY:                                 if plugin_frontend { session.agent
-// RT-STUB-BODY:                                 } else { None) }  } );
-// RT-STUB-BODY:                          prompt = value_of(parsed, "--prompt");
-// RT-STUB-BODY:                          directory = rt_sys_getcwd();
-// RT-STUB-BODY:                          version();
-// RT-STUB-BODY:                          demo = has_bool(parsed, "--demo");
-// RT-STUB-BODY:                        }, mini_config, flag_replay, replay_limit)
-// RT-STUB-BODY:                    ;
-// RT-STUB-BODY:                    let code =
-// RT-STUB-BODY:                      mini_live_terminal(plugin_frontend, Some(layout), Some(renderer), ctx, options, session)
-// RT-STUB-BODY:                    ;
-// RT-STUB-BODY:                    persist_session(ctx, session);
-// RT-STUB-BODY:                    close_context(ctx);
-// RT-STUB-BODY:                    code
-// RT-STUB-BODY:                    }) }  } )
-// RT-STUB-BODY: ) } }
+
+pub fn mini_command(
+    layout: String,
+    renderer_path: String,
+    args: Vec<String>,
+) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&mini_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        return print_version(());
+    }
+    let parsed = match rt_parse_spec(
+        vec![
+            ("--session", "--session"),
+            ("-s", "--session"),
+            ("--replay-limit", "--replay-limit"),
+            ("--model", "--model"),
+            ("-m", "--model"),
+            ("--agent", "--agent"),
+            ("--prompt", "--prompt"),
+            ("-p", "--prompt"),
+        ],
+        vec![
+            "--continue",
+            "-c",
+            "--fork",
+            "--replay",
+            "--no-replay",
+            "--demo",
+        ],
+        args.clone(),
+    ) {
+        Err(message) => return rt_error_exit(&mini_help(), &message),
+        Ok(parsed) => parsed,
+    };
+    if !parsed.positionals.is_empty() {
+        return rt_error_exit(
+            &mini_help(),
+            &unexpected_positionals(parsed.positionals.clone()),
+        );
+    }
+    let replay_limit = match rt_value_of(&parsed, "--replay-limit") {
+        None => Ok(None),
+        Some(text) => {
+            rt_parse_int_flag("--replay-limit", &text).map(Some)
+        }
+    };
+    let replay_limit = match replay_limit {
+        Err(message) => return rt_error_exit(&mini_help(), &message),
+        Ok(replay_limit) => replay_limit,
+    };
+    /* mini.ts validate(): the TTY check runs before any
+       context/server load, so a piped stdout fails immediately
+       instead of after startup. */
+    if !rt_unix_isatty(rt_unix_stdout) {
+        return crate::mini::fail("opencode mini requires a TTY stdout");
+    }
+    flush_deps_gate(());
+    let _ = (layout, renderer_path, args, parsed, replay_limit);
+    // RT-STUB: load_context sibling is still RtAny; mini_with_ctx
+    // above is the restored flow.
+    panic!("RT-STUB: mini_command load_context sibling")
+}
 // RT-STUB-BODY: /* Installed plugin inventory (plugin list / plugins panel):
 // RT-STUB-BODY:    config entries resolved against the config directory plus
 // RT-STUB-BODY:    discovered plugin files in config and project .opencode. */

@@ -1,27 +1,24 @@
-// Ported from lib/tool_web.ml (ococ 0.1.249)
-use crate::json::Json;
+// Ported from lib/tool_web.ml Webfetch (ococ 0.1.249), last part:
+// convert, engine transport, and execute.
 use super::super::p01::*;
 use super::p02::*;
-use super::p03::*;
+use super::p03::convert_html_to_markdown;
 
-// the dot is unescaped in [escaped] at the same
-// offset, since digits are never escaped
-// Final normalization: raw code chunks pass through untouched;
-// prose chunks get trailing-space and blank-line cleanup, with
-// blank lines between quote levels filled to the shallower depth.
-pub fn convert(mut content: String, mut content_type: String /* RT-TODO: param type */, mut format: Format) {
-    if (!(contains_sub(content_type, "text/html"))) { content }
-    else {
+pub fn convert(content: &str, content_type: &str, format: Format) -> String {
+    if !contains_sub(content_type, "text/html") {
+        content.to_string()
+    } else {
         match format {
-            Markdown => { convert_html_to_markdown(content) },
-            Text => { extract_text_from_html(content) },
-            Html => { content }
+            Format::Markdown => convert_html_to_markdown(content),
+            Format::Text => extract_text_from_html(content),
+            Format::Html => content.to_string(),
         }
     }
 }
 
 // ---------- engine transport ----------
-#[derive(Clone, Debug)]
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Response {
     pub status: i64,
     pub headers: Vec<(String, String)>,
@@ -29,54 +26,44 @@ pub struct Response {
     pub body_too_large: bool,
 }
 
-pub fn header_value(mut name: String, mut headers: Vec<String>) { list_assoc_opt((string_lowercase_ascii(name)), headers) }
+pub fn header_value(hname: &str, headers: &[(String, String)]) -> Option<String> {
+    let hname = hname.to_ascii_lowercase();
+    headers.iter().find(|(key, _)| *key == hname).map(|(_, value)| value.clone())
+}
 
-#[derive(Clone, Debug)]
-pub enum TransportError { Message(String), Cloudflare_challenge, Timed_out, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum TransportError { Message(String), Cloudflare_challenge, Timed_out }
 
-pub fn parse_response(mut raw: String) {
-    fn parse_block(mut offset: i64) {
-        match find_sub_from(raw, "\r\n\r\n", offset) {
-            None => { None },
-            Some(header_end) => {
-                let mut header_text = string_sub(raw, offset, ((header_end - offset)));
-                let mut lines = string_split_on_char('\n', header_text);
-                (match lines {
-                    [] => { None },
-                    /* RT-TODO: cons pattern */ [status_line, rest @ ..] => {
-                        let mut status = match string_split_on_char(' ', (trim(status_line))) {
-                            /* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [_, code @ ..], _ @ ..] => {
-                                int_of_string_opt(code)
-                            },
-                            _ => { None }
-                        };
-                        (match status {
-                            None => { None },
-                            Some(status) => {
-                                let mut headers = list_filter_map(|mut line: String| {
-                                    match split_once((trim(line)), ":") {
-                                        Some((name, value)) => { Some((string_lowercase_ascii((trim(name))), trim(value))) },
-                                        None => { None }
-                                    }
-                                }, rest);
-                                let mut body_start = (header_end + 4);
-                                if (status == 100) { parse_block(body_start) }
-                                else {
-                                    Some(Response {
-                                                                                status: status, headers: headers,
-                                            body: string_sub(raw, body_start, ((string_length(raw) - body_start))),
-                                            body_too_large: false
-                                    })
-                                }
-                            }
-                        })
-                    }
-                })
-            }
+pub fn parse_response(raw: &str) -> Option<Response> {
+    fn parse_block(raw: &str, offset: usize) -> Option<Response> {
+        let header_end = find_sub_from(raw, "\r\n\r\n", offset as i64)? as usize;
+        let mut lines = raw[offset..header_end].split('\n');
+        let status_line = lines.next()?;
+        let status = {
+            let status_trimmed = trim(status_line);
+            let mut parts = status_trimmed.split(' ');
+            let _ = parts.next();
+            int_of_string_opt(parts.next()?)?
+        };
+        let headers: Vec<(String, String)> = lines
+            .filter_map(|line| {
+                let (hname, value) = split_once(&trim(line), ":")?;
+                Some((trim(&hname).to_ascii_lowercase(), trim(&value)))
+            })
+            .collect();
+        let body_start = header_end + 4;
+        if status == 100 {
+            parse_block(raw, body_start)
+        } else {
+            Some(Response {
+                status,
+                headers,
+                body: raw[body_start..].to_string(),
+                body_too_large: false,
+            })
         }
     }
-    /* RT-TODO: local rec captures */;
-    parse_block(0)
+    parse_block(raw, 0)
 }
 
 // Run the engine once. Raw output is capped a little above the
@@ -84,27 +71,51 @@ pub fn parse_response(mut raw: String) {
 // unbounded memory; the caller checks the declared length and
 // the collected body. Redirects are manual (redirects:0 /
 // --max-redirs 0) so every hop is permission-checked.
-pub fn run_curl(mut curl_path: String, mut deadline: String /* RT-TODO: param type */, mut url: String, mut headers: Vec<String>) {
-    let mut curl_argv = |mut _config: String /* RT-TODO: param type */| {
-        list_append(vec![curl_path, "-q", "-sS", "-i", "--max-redirs", "0"], list_append(list_concat_map(|(name, value): String /* RT-TODO: param type */| {
-            vec!["-H", string_cat(name, string_cat(": ", value))]
-        }, headers), vec!["--", url]))
+pub fn run_curl(
+    curl_path: &str,
+    deadline: f64,
+    url: &str,
+    headers: &[(String, String)],
+) -> std::result::Result<Response, TransportError> {
+    let argv_path = curl_path.to_string();
+    let argv_url = url.to_string();
+    let argv_headers: Vec<(String, String)> = headers.to_vec();
+    let curl_argv = move |_config: &str| -> Vec<String> {
+        let mut argv = vec![
+            argv_path.clone(), "-q".to_string(), "-sS".to_string(),
+            "-i".to_string(), "--max-redirs".to_string(), "0".to_string(),
+        ];
+        for (hname, value) in &argv_headers {
+            argv.push("-H".to_string());
+            argv.push(format!("{}: {}", hname, value));
+        }
+        argv.push("--".to_string());
+        argv.push(argv_url.clone());
+        argv
     };
-        match crate::http_engine::request(curl_path, "GET", url, headers, None, 0, curl_argv, deadline,
-        ((max_response_bytes + ((1024 * 1024)))), ()) {
-        Error(message) => { Error((Message(message))) },
+    match crate::http_engine::request(
+        Some(curl_path), None, Some(deadline),
+        Some(max_response_bytes + 1024 * 1024), None,
+        "GET", url, headers, None, 0, &curl_argv,
+    ) {
+        Err(message) => Err(TransportError::Message(message)),
         Ok(collected) => {
-            if collected.timed_out { Error(Timed_out) }
-            else {
-                match parse_response(collected.raw) {
-                    Some(response) => {
-                        Ok(Response { body_too_large: collected.too_large, ..(response).clone() }
-                        /* RT-TODO: record update */)
-                    },
+            if collected.timed_out {
+                Err(TransportError::Timed_out)
+            } else {
+                match parse_response(&collected.raw) {
+                    Some(mut response) => {
+                        response.body_too_large = collected.too_large;
+                        Ok(response)
+                    }
                     None => {
-                        let mut detail = trim(collected.stderr);
-                        Error((Message((if (detail != "") { detail }
-                        else { format!("curl exited with code {}", (crate::http_engine::exit_code(collected.status))) }))))
+                        let detail = trim(&collected.stderr);
+                        Err(TransportError::Message(if !detail.is_empty() {
+                            detail
+                        } else {
+                            format!("curl exited with code {}",
+                                crate::http_engine::exit_code(collected.status))
+                        }))
                     }
                 }
             }
@@ -112,45 +123,43 @@ pub fn run_curl(mut curl_path: String, mut deadline: String /* RT-TODO: param ty
     }
 }
 
-// RT-TODO: global value as accessor fn (call sites add ())
-pub fn redirect_statuses() { vec![301, 302, 303, 307, 308] }
+pub const redirect_statuses: &[i64] = &[301, 302, 303, 307, 308];
 
-pub fn fetch_chain(mut curl_path: String, mut deadline: String /* RT-TODO: param type */, mut assert_not_denied: String /* RT-TODO: param type */, mut input: Input, mut agent: String, mut redirects: String /* RT-TODO: param type */, mut url: String) {
-    match run_curl(curl_path, deadline, url, (headers(input.format, agent))) {
-        error @ Error(_) => { error },
-        Ok(response) => {
-            (match header_value("location", response.headers) {
-                Some(location) if ((location != "") && list_mem(response.status, redirect_statuses)) => {
-                    if (redirects >= max_redirects) {
-                        Error((Message((format!("Too many redirects (more than {})", max_redirects)))))
-                    }
-                    else {
-                        let mut next = resolve_redirect(url, location);
-                        (match validate_url(next) {
-                            Error(message) => { Error((Message(message))) },
-                            Ok(()) => {
-                                (match assert_not_denied((redirect_request(input, next))) {
-                                    Error(message) => { Error((Message(message))) },
-                                    Ok(()) => {
-                                        fetch_chain(curl_path, deadline, assert_not_denied, input, agent, ((redirects + 1)), next)
-                                    }
-                                })
-                            }
-                        })
-                    }
-                },
-                _ => {
-                    if ((response.status == 403) && (header_value("cf-mitigated", response.headers) == Some("challenge"))) {
-                        Error(Cloudflare_challenge)
-                    }
-                    else {
-                        if ((response.status < 200) || (response.status >= 300)) {
-                            Error((Message((format!("StatusCode: non 2xx status code ({} GET {})", response.status, url)))))
-                        }
-                        else { Ok(response) }
-                    }
-                }
-            })
+pub fn fetch_chain(
+    curl_path: &str,
+    deadline: f64,
+    assert_not_denied: &dyn Fn(PermissionRequest) -> std::result::Result<(), String>,
+    input: &Input,
+    agent: &str,
+    redirects: i64,
+    url: &str,
+) -> std::result::Result<Response, TransportError> {
+    let response = run_curl(curl_path, deadline, url, &headers(input.format, agent))?;
+    match header_value("location", &response.headers) {
+        Some(location) if !location.is_empty() && redirect_statuses.contains(&response.status) => {
+            if redirects >= max_redirects {
+                Err(TransportError::Message(format!(
+                    "Too many redirects (more than {})", max_redirects)))
+            } else {
+                let next = resolve_redirect(url, &location);
+                validate_url(&next).map_err(TransportError::Message)?;
+                assert_not_denied(redirect_request(input, &next))
+                    .map_err(TransportError::Message)?;
+                fetch_chain(curl_path, deadline, assert_not_denied, input, agent,
+                    redirects + 1, &next)
+            }
+        }
+        _ => {
+            if response.status == 403
+                && header_value("cf-mitigated", &response.headers).as_deref() == Some("challenge")
+            {
+                Err(TransportError::Cloudflare_challenge)
+            } else if response.status < 200 || response.status >= 300 {
+                Err(TransportError::Message(format!(
+                    "StatusCode: non 2xx status code ({} GET {})", response.status, url)))
+            } else {
+                Ok(response)
+            }
         }
     }
 }
@@ -158,8 +167,9 @@ pub fn fetch_chain(mut curl_path: String, mut deadline: String /* RT-TODO: param
 // webfetch.ts: Mime.essence(contentType)
 pub use crate::mime::essence as mime_essence;
 
-pub fn is_image_attachment(mut mime: String) {
-    ((starts_with(mime, "image/") && (mime != "image/svg+xml")) && (mime != "image/vnd.fastbidsheet"))
+pub fn is_image_attachment(mime: &str) -> bool {
+    starts_with(mime, "image/") && mime != "image/svg+xml"
+        && mime != "image/vnd.fastbidsheet"
 }
 
 pub use crate::mime::is_textual as is_textual;
@@ -167,66 +177,61 @@ pub use crate::mime::is_textual as is_textual;
 // [authorize] is the original permission.assert for the requested URL;
 // [assert_not_denied] is permission.assertNotDenied for each redirect
 // target. Both return the model-facing denial message on refusal.
-pub fn execute(mut curl_path: Option<String>, mut authorize: String /* RT-TODO: param type */, mut assert_not_denied: String /* RT-TODO: param type */, mut input: Input) {
-    let mut curl_path = curl_path.unwrap_or("curl");
-    match input.timeout {
-        Some(timeout) if ((((!(float_is_finite(timeout)))) || (timeout <= 0.0)) || (timeout > max_timeout_seconds)) => {
-            Error((format!("Invalid tool input: timeout must be greater than 0 and at most {}", (int_of_float(max_timeout_seconds)))))
-        },
-        _ => {
-            ( {
-                let mut url = normalize_url(input.url);
-                match validate_url(url) {
-                    Error(message) => { Error(message) },
-                    Ok(()) => {
-                        (match authorize((permission_request(input))) {
-                            Error(message) => { Error(message) },
-                            Ok(()) => {
-                                let mut timeout = option_value(input.timeout, default_timeout_seconds);
-                                let mut deadline = (unix_gettimeofday() + timeout);
-                                let mut attempt = |mut agent: String| {
-                                    fetch_chain(curl_path, deadline, assert_not_denied, input, agent, 0, url)
-                                };
-                                let mut outcome = match attempt(user_agent) {
-                                    Error(Cloudflare_challenge) => { attempt("opencode") },
-                                    other => { other }
-                                };
-                                (match outcome {
-                                    Error(Timed_out) => { Error("Request timed out") },
-                                    Error(Cloudflare_challenge) => {
-                                        Error((format!("StatusCode: non 2xx status code (403 GET {})", url)))
-                                    },
-                                    Error(Message(message)) => { Error(message) },
-                                    Ok(response) => {
-                                        let mut content_type = option_value((header_value("content-type", response.headers)), "");
-                                        let mut mime = mime_essence(content_type);
-                                        if is_image_attachment(mime) {
-                                            Error((string_cat("Unsupported fetched image content type: ", mime)))
-                                        }
-                                        else {
-                                            if (!(is_textual(mime))) {
-                                                Error((string_cat("Unsupported fetched file content type: ", mime)))
-                                            }
-                                            else {
-                                                if (response.body_too_large || (string_length(response.body) > max_response_bytes)) {
-                                                    Error((format!("Response too large (exceeds {} byte limit)", max_response_bytes)))
-                                                }
-                                                else {
-                                                    let mut output = convert(response.body, content_type, input.format);
-                                                    Ok(Result {
-                                                        output: Output { content_type: content_type, output: output },
-                                                        content: output, metadata_content_type: content_type
-                                                    })
-                                                }
-                                            }
-                                        }
-                                    }
-                                })
-                            }
-                        })
-                    }
-                }
-            })
+pub fn execute(
+    curl_path: Option<&str>,
+    authorize: &dyn Fn(PermissionRequest) -> std::result::Result<(), String>,
+    assert_not_denied: &dyn Fn(PermissionRequest) -> std::result::Result<(), String>,
+    input: Input,
+) -> std::result::Result<Result, String> {
+    let curl_path = curl_path.unwrap_or("curl");
+    if let Some(timeout) = input.timeout {
+        if !timeout.is_finite() || timeout <= 0.0 || timeout > max_timeout_seconds {
+            return Err(format!(
+                "Invalid tool input: timeout must be greater than 0 and at most {}",
+                max_timeout_seconds as i64));
+        }
+    }
+    let url = normalize_url(&input.url);
+    validate_url(&url)?;
+    authorize(permission_request(&input))?;
+    let timeout = input.timeout.unwrap_or(default_timeout_seconds);
+    let deadline = unix_gettimeofday() + timeout;
+    let attempt = |agent: &str| {
+        fetch_chain(curl_path, deadline, assert_not_denied, &input, agent, 0, &url)
+    };
+    let outcome = match attempt(user_agent) {
+        Err(TransportError::Cloudflare_challenge) => attempt("opencode"),
+        other => other,
+    };
+    match outcome {
+        Err(TransportError::Timed_out) => Err("Request timed out".to_string()),
+        Err(TransportError::Cloudflare_challenge) => Err(format!(
+            "StatusCode: non 2xx status code (403 GET {})", url)),
+        Err(TransportError::Message(message)) => Err(message),
+        Ok(response) => {
+            let content_type =
+                header_value("content-type", &response.headers).unwrap_or_default();
+            let mime = mime_essence(content_type.as_str());
+            if is_image_attachment(&mime) {
+                Err(format!("Unsupported fetched image content type: {}", mime))
+            } else if !is_textual(mime.as_str()) {
+                Err(format!("Unsupported fetched file content type: {}", mime))
+            } else if response.body_too_large
+                || response.body.len() as i64 > max_response_bytes
+            {
+                Err(format!("Response too large (exceeds {} byte limit)",
+                    max_response_bytes))
+            } else {
+                let output = convert(&response.body, &content_type, input.format);
+                Ok(Result {
+                    output: Output {
+                        content_type: content_type.clone(),
+                        output: output.clone(),
+                    },
+                    content: output,
+                    metadata_content_type: content_type,
+                })
+            }
         }
     }
 }

@@ -2,6 +2,47 @@
 use super::*;
 pub type RtAny = String;
 
+// Local wired store: the same store load_context opens
+// (sibling load_context is still RtAny); session commands only
+// read/write ctx.store + ctx.wired.
+pub fn session_local_wired() -> Result<crate::store_wiring::StoreWiring, String> {
+    let start = rt_sys_getcwd();
+    crate::store_wiring::open_default(
+        None,
+        Some(crate::store_wiring::default_location(&version(), &start)),
+        None,
+    )
+    .map_err(|error| crate::store_wiring::error_to_string(&error))
+}
+
+pub fn session_export_local(sanitize: bool, session_id: &str) -> i64 {
+    let wired = match session_local_wired() {
+        Ok(wired) => wired,
+        Err(message) => {
+            prerr_endline(&message);
+            return 1;
+        }
+    };
+    let directory = rt_sys_getcwd();
+    let result = crate::session_cmd::export_by_id(
+        &wired.sessions,
+        crate::project_id::resolve(&directory),
+        directory,
+        sanitize,
+        session_id.to_string(),
+    );
+    match &result {
+        Ok(output) => print_string(output),
+        Err(message) => prerr_endline(message),
+    }
+    crate::store_wiring::close(&wired);
+    match result {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
+
 /* --- session --- */
 
 pub fn session_list_command(args: Vec<String>) -> i64 {
@@ -138,10 +179,25 @@ pub fn session_list_command(args: Vec<String>) -> i64 {
                 }
             }
         }
-        Ok(None) => {
-            // RT-STUB: load_context sibling signature is RtAny.
-            panic!("RT-STUB: session list local load_context stitch")
-        }
+        Ok(None) => match session_local_wired() {
+            Err(message) => {
+                prerr_endline(&message);
+                1
+            }
+            Ok(wired) => {
+                let directory = rt_sys_getcwd();
+                print_string(&crate::session_cmd::list(
+                    &wired.sessions,
+                    crate::project_id::resolve(&directory),
+                    directory,
+                    max_count,
+                    format,
+                    (),
+                ));
+                crate::store_wiring::close(&wired);
+                0
+            }
+        },
     }
 }
 
@@ -210,10 +266,39 @@ pub fn session_delete_command(args: Vec<String>) -> i64 {
                 1
             }
         },
-        Ok(None) => {
-            // RT-STUB: load_context sibling signature is RtAny.
-            panic!("RT-STUB: session delete local load_context stitch")
-        }
+        Ok(None) => match session_local_wired() {
+            Err(message) => {
+                prerr_endline(&message);
+                1
+            }
+            Ok(wired) => {
+                let result = crate::session_cmd::delete(
+                    &wired.sessions,
+                    session_id.clone(),
+                );
+                match &result {
+                    Ok(output) => {
+                        crate::console_watch::on_session_deleted(
+                            session_id.clone(),
+                        );
+                        crate::browser_tools::on_session_deleted(
+                            session_id.clone(),
+                        );
+                        rt_ignore(crate::store_wiring::remove_session(
+                            &wired,
+                            &session_id,
+                        ));
+                        print_string(output);
+                    }
+                    Err(message) => prerr_endline(message),
+                }
+                crate::store_wiring::close(&wired);
+                match result {
+                    Ok(_) => 0,
+                    Err(_) => 1,
+                }
+            }
+        },
     }
 }
 
@@ -290,10 +375,7 @@ pub fn session_export_command(args: Vec<String>) -> i64 {
                     1
                 }
                 Ok(Some(endpoint)) => export_remote(&endpoint, &session_id),
-                Ok(None) => {
-                    // RT-STUB: load_context sibling signature is RtAny.
-                    panic!("RT-STUB: session export local load_context stitch")
-                }
+                Ok(None) => session_export_local(sanitize, &session_id),
             }
         }
         None => {
@@ -367,10 +449,41 @@ pub fn session_export_command(args: Vec<String>) -> i64 {
                                     }
                                     _ => Vec::new(),
                                 },
-                                None => {
-                                    // RT-STUB: load_context sibling.
-                                    panic!("RT-STUB: session export picker local load_context stitch")
-                                }
+                                None => match session_local_wired() {
+                                    Err(message) => {
+                                        prerr_endline(&message);
+                                        Vec::new()
+                                    }
+                                    Ok(wired) => {
+                                        let listed =
+                                            crate::session_store::list_query(
+                                                &wired.sessions,
+                                                crate::session_store::Order::Desc,
+                                                &crate::session_store::ParentFilter::Root,
+                                                None,
+                                                Some(&rt_sys_getcwd()),
+                                                None,
+                                                None,
+                                                None,
+                                                crate::session_cmd::export_picker_limit,
+                                            );
+                                        let sessions = listed
+                                            .into_iter()
+                                            .map(|session| {
+                                                (
+                                                    session.id.clone(),
+                                                    crate::session_cmd::export_picker_label(
+                                                        session.id.clone(),
+                                                        session.title.clone(),
+                                                    ),
+                                                    session.time_updated,
+                                                )
+                                            })
+                                            .collect();
+                                        crate::store_wiring::close(&wired);
+                                        sessions
+                                    }
+                                },
                             };
                         match export_picker(sessions) {
                             ExportPicker::Empty => 0,
@@ -380,9 +493,10 @@ pub fn session_export_command(args: Vec<String>) -> i64 {
                                     Some(endpoint) => {
                                         export_remote(endpoint, &session_id)
                                     }
-                                    None => {
-                                        panic!("RT-STUB: session export local load_context stitch")
-                                    }
+                                    None => session_export_local(
+                                        sanitize,
+                                        &session_id,
+                                    ),
                                 }
                             }
                         }
@@ -452,7 +566,7 @@ pub fn session_import_command(args: Vec<String>) -> i64 {
                 )),
             }
         };
-    let _text = match text {
+    let text = match text {
         Err(message) => {
             // RT-TODO: handler_fail frames: "at cli.session.import
             // (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"; "at
@@ -463,8 +577,84 @@ pub fn session_import_command(args: Vec<String>) -> i64 {
         }
         Ok(text) => text,
     };
-    // RT-STUB: load_context/persist_session sibling signatures RtAny.
-    panic!("RT-STUB: session import local load_context stitch")
+    let wired = match session_local_wired() {
+        Ok(wired) => wired,
+        Err(message) => {
+            prerr_endline(&message);
+            return 1;
+        }
+    };
+    let directory = match rt_value_of(&parsed, "--directory") {
+        Some(dir) if !dir.is_empty() => {
+            if std::path::Path::new(&dir).is_relative() {
+                format!("{}/{}", rt_sys_getcwd(), dir)
+            } else {
+                dir
+            }
+        }
+        _ => rt_sys_getcwd(),
+    };
+    let result = crate::session_cmd::import_into(
+        Some(directory.clone()),
+        Some(crate::project_id::resolve(&directory)),
+        &wired.sessions,
+        text,
+    );
+    match &result {
+        Ok(crate::session_cmd::ImportResult::Imported(session_id)) => {
+            if let Some(session) =
+                crate::session_store::get(&wired.sessions, session_id)
+            {
+                // persist_session: retrying put through the wired
+                // store, failure logged, never swallowed silently.
+                let mut attempt = 1;
+                loop {
+                    match crate::store_wiring::put_session(&wired, &session)
+                    {
+                        Ok(_) => break,
+                        Err(error) => {
+                            if attempt < 3 {
+                                std::thread::sleep(
+                                    std::time::Duration::from_secs_f64(
+                                        0.05 * attempt as f64,
+                                    ),
+                                );
+                                attempt += 1;
+                            } else {
+                                prerr_endline(&format!(
+                                    "persist_session failed session={} error={}",
+                                    session.id,
+                                    crate::store_wiring::error_to_string(
+                                        &error
+                                    )
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            print_string(&crate::session_cmd::import_output(
+                crate::session_cmd::ImportResult::Imported(
+                    session_id.clone(),
+                ),
+            ));
+        }
+        Ok(crate::session_cmd::ImportResult::Already_exists) => {
+            eprint!(
+                "{}",
+                crate::session_cmd::import_output(
+                    crate::session_cmd::ImportResult::Already_exists
+                )
+            );
+        }
+        Err(message) => prerr_endline(message),
+    }
+    crate::store_wiring::close(&wired);
+    match result {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
 }
 
 pub fn session_command(args: Vec<String>) -> i64 {

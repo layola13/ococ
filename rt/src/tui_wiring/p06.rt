@@ -531,13 +531,10 @@ macro_rules! tui_wiring_run_p06 {
                                             }
                                             }
                                             })), ($program_visited).clone() /* deref */); {
-                                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            ({
                                             sync_attention(statuses)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */); {
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */); {
                                             let mut pending = crate::tui_program_status::pending_of(terminal_results,
                                             (crate::tui_notty::terminal_focused_value(())), viewed, statuses); {
                                             let mut records = Vec::new(); {
@@ -609,12 +606,12 @@ macro_rules! tui_wiring_run_p06 {
                                         { let mut st = ($state).clone() /* deref */;
                                         if (!(crate::tui_app::is_home(st))) {
                                         { { let mut current = (crate::tui_app::tui(st)).session;
-                                        { fn root(mut depth: String /* RT-TODO: param type */, mut session: crate::session::Session) {
+                                        { fn root(mut depth: String /* RT-TODO: param type */, mut session: crate::session::Session, mut hooks: String /* RT-TODO: param type */) {
                                         /* ack the root: background subagent completions wake the parent, whose idle transition carries the signal */ match session.parentID {
                                         Some(parent) if (depth<16) => {
                                         (match hooks.on_session_metadata(parent) {
                                             Some(parent_session) => {
-                                            root(((depth + 1)), parent_session)
+                                            root(((depth + 1)), parent_session, hooks)
                                             }, None => { session
                                             }
                                             })
@@ -622,8 +619,8 @@ macro_rules! tui_wiring_run_p06 {
                                         }
                                         }
                                         }
-                                        /* RT-TODO: local rec captures */;
-                                        { let mut session = root(0, current);
+                                        
+                                        { let mut session = root(0, current, hooks);
                                         { let mut now = unix_gettimeofday();
                                         { let mut (next, post) = crate::session_view::ack_due((view_ack).clone() /* deref */,
                                             now, ((crate::tui_notty::terminal_focused_value(()) == Some(true))),
@@ -665,20 +662,14 @@ macro_rules! tui_wiring_run_p06 {
                                         { let mut $cleanup = | (): () | {
                                         if (!(cleaned).clone() /* deref */) {
                                         { { cleaned = true;
-                                        (/* clear the OSC 7501 root before releasing the terminal */ match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        (/* clear the OSC 7501 root before releasing the terminal */ {
                                             clear_program_status(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */);
-                                        (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */);
+                                        ({
                                             clear_window_title(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */);
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */);
                                         crate::logging::set_sink(None);
                                         crate::form_present::presenter = None;
                                         crate::tui_notty::release_input_reader(($reader).clone() /* deref */);
@@ -740,7 +731,7 @@ macro_rules! tui_wiring_run_p06 {
                                             string_cat("\x1b[?2026l\x1b[2J\x1b[H", string_concat("\r\n", lines))))
                                         }
                                         }
-                                        }; { fn wait(_unit: ()) {
+                                        }; { let mut wait = |_unit: ()| {
                                         { paint(()); match crate::tui_notty::reader_event((reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
                                         None | Some(End) => {
@@ -807,8 +798,8 @@ macro_rules! tui_wiring_run_p06 {
                                         }
                                         }
                                         }
-                                        }
-                                        /* RT-TODO: local rec captures */;
+                                        };
+                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
                                         wait(())
                                         }
                                         }

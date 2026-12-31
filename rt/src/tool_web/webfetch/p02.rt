@@ -1,190 +1,228 @@
-// Ported from lib/tool_web.ml (ococ 0.1.249)
+// Ported from lib/tool_web.ml Webfetch (ococ 0.1.249), first half:
+// constants, URL validation/resolution, HTML text extraction, and the
+// markdown converter's types/helpers (converter itself in p03).
 use crate::json::Json;
 use super::super::p01::*;
-use super::p03::*;
-use super::p04::*;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 pub const name: &str = "webfetch";
-
 pub const id: &str = "opencode.tool.webfetch";
-
 pub const codemode: bool = false;
-
-// RT-TODO: global value as accessor fn (call sites add ())
-pub fn max_response_bytes() { ((5 * 1024) * 1024) }
-
+pub const max_response_bytes: i64 = 5 * 1024 * 1024;
 pub const default_timeout_seconds: f64 = 30.0;
-
 pub const max_timeout_seconds: f64 = 120.0;
-
 pub const max_redirects: i64 = 10;
-
 pub const description: &str = "Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.\n\nUse a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage.";
 
-#[derive(Clone, Debug)]
-pub enum Format { Text, Markdown, Html, }
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum Format { Text, Markdown, Html }
 
-pub fn format_to_string(__arg: String /* RT-TODO: param type */) {
-    match __arg { Text => { "text" }, Markdown => { "markdown" }, Html => { "html" } }
-}
-
-pub fn format_of_string(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        "text" => { Some(Text) },
-        "markdown" => { Some(Markdown) },
-        "html" => { Some(Html) },
-        _ => { None }
+pub fn format_to_string(format: Format) -> &'static str {
+    match format {
+        Format::Text => "text",
+        Format::Markdown => "markdown",
+        Format::Html => "html",
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct Input { pub url: String, pub format: Format, pub timeout: Option<f64>, }
+pub fn format_of_string(text: &str) -> Option<Format> {
+    match text {
+        "text" => Some(Format::Text),
+        "markdown" => Some(Format::Markdown),
+        "html" => Some(Format::Html),
+        _ => None,
+    }
+}
 
-pub fn default_input(mut url: String) { Input { url: url, format: Markdown, timeout: None } }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Input { pub url: String, pub format: Format, pub timeout: Option<f64> }
 
-#[derive(Clone, Debug)]
-pub struct Output { pub content_type: String, pub output: String, }
+pub fn default_input(url: String) -> Input {
+    Input { url, format: Format::Markdown, timeout: None }
+}
 
-#[derive(Clone, Debug)]
-pub struct Result { pub output: Output, pub content: String, pub metadata_content_type: String, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Output { pub content_type: String, pub output: String }
 
-pub fn failure_message(mut input: Input) { string_cat("Unable to fetch ", input.url) }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Result {
+    pub output: Output,
+    pub content: String,
+    pub metadata_content_type: String,
+}
 
-pub const url_parameter: &str = "The HTTP or HTTPS URL to fetch content from";
+pub fn failure_message(input: &Input) -> String {
+    format!("Unable to fetch {}", input.url)
+}
 
-pub const format_parameter: &str = "The format to return the content in. Defaults to markdown.";
+pub fn url_parameter() -> String {
+    "The HTTP or HTTPS URL to fetch content from".to_string()
+}
 
-// RT-TODO: global value as accessor fn (call sites add ())
-pub fn timeout_parameter() { format!("Optional timeout in seconds (maximum: {})", (int_of_float(max_timeout_seconds))) }
+pub fn format_parameter() -> String {
+    "The format to return the content in. Defaults to markdown.".to_string()
+}
 
-pub fn accept_header(__arg: String /* RT-TODO: param type */) {
-    match __arg {
-        Markdown => { "text/markdown;q=1.0, text/x-markdown;q=0.9, text/plain;q=0.8, text/html;q=0.7, */*;q=0.1" },
-        Text => { "text/plain;q=1.0, text/markdown;q=0.9, text/html;q=0.8, */*;q=0.1" },
-        Html => { "text/html;q=1.0, application/xhtml+xml;q=0.9, text/plain;q=0.8, text/markdown;q=0.7, */*;q=0.1" }
+pub fn timeout_parameter() -> String {
+    format!("Optional timeout in seconds (maximum: {})", max_timeout_seconds as i64)
+}
+
+pub fn accept_header(format: Format) -> &'static str {
+    match format {
+        Format::Markdown => "text/markdown;q=1.0, text/x-markdown;q=0.9, text/plain;q=0.8, text/html;q=0.7, */*;q=0.1",
+        Format::Text => "text/plain;q=1.0, text/markdown;q=0.9, text/html;q=0.8, */*;q=0.1",
+        Format::Html => "text/html;q=1.0, application/xhtml+xml;q=0.9, text/plain;q=0.8, text/markdown;q=0.7, */*;q=0.1",
     }
 }
 
 pub const user_agent: &str = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OpenCode-User/1.0; +https://opencode.ai";
 
-pub fn headers(mut format: Format, mut agent: String) {
-    vec![("User-Agent", agent), ("Accept", accept_header(format)), ("Accept-Language", "en-US,en;q=0.9")]
+pub fn headers(format: Format, agent: &str) -> Vec<(String, String)> {
+    vec![
+        ("User-Agent".to_string(), agent.to_string()),
+        ("Accept".to_string(), accept_header(format).to_string()),
+        ("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()),
+    ]
+}
+
+// OCaml String.trim: space, \t, \n, \r only (not Unicode whitespace).
+fn trim_ascii_ws(text: &str) -> String {
+    text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r')).to_string()
+}
+
+// Byte-index substring, as OCaml String.sub; callers slice at ASCII
+// delimiters or whole code points, so the slice stays valid UTF-8.
+fn sub(text: &str, start: usize, len: usize) -> String {
+    let bytes = text.as_bytes();
+    let start = start.min(bytes.len());
+    let end = (start + len).min(bytes.len());
+    String::from_utf8_lossy(&bytes[start..end]).into_owned()
 }
 
 // Rules match the URL as written, without the fragment.
-pub fn strip_fragment(mut url: String) {
-    match string_index_opt(url, '#') { Some(i) => { string_sub(url, 0, i) }, None => { url } }
-}
-
-pub fn scheme_of(mut url: String) {
-    match split_once(url, "://") { Some((scheme, _)) => { Some((string_lowercase_ascii(scheme))) }, None => { None } }
-}
-
-pub fn authority_of(mut url: String) {
-    match split_once(url, "://") {
-        None => { None },
-        Some((_, rest)) => {
-            let mut stop = list_fold_left(|mut acc: String /* RT-TODO: param type */, mut sep: String| {
-                match string_index_opt(rest, sep) { Some(i) => { min_generic(acc, i) }, None => { acc } }
-            }, (string_length(rest)), vec!['/', '?', '#']);
-            Some((string_sub(rest, 0, stop)))
-        }
+pub fn strip_fragment(url: &str) -> String {
+    match url.find('#') {
+        Some(i) => sub(url, 0, i),
+        None => url.to_string(),
     }
 }
 
-pub fn validate_url(mut url: String) {
-    let mut url = {
-        let mut buffer = buffer_create((string_length(url)));
-        string_iter(|mut c: String /* RT-TODO: param type */| {
-            if (((c != '\t') && (c != '\n')) && (c != '\r')) { buffer_add_char(buffer, c); }
-        }, url);
-        trim((buffer_contents(buffer)))
-    };
-    match scheme_of(url) {
-        Some("http" | "https") => {
-            (match authority_of(url) {
-                Some(authority) if (authority != "") => {
-                    let mut userinfo = match string_rindex_opt(authority, '@') {
-                        Some(i) => { string_sub(authority, 0, i) },
-                        None => { "" }
-                    };
-                    let mut host = match string_rindex_opt(authority, '@') {
-                        Some(i) => { string_sub(authority, ((i + 1)), (((string_length(authority) - i) - 1))) },
-                        None => { authority }
-                    };
-                    if ((host == "") || string_contains(host, ' ')) { Error("Invalid URL") }
-                    else {
-                        if (match string_rindex_opt(host, ':') {
-                            Some(i) if (!(string_contains(host, ']'))) => {
-                                let mut port = string_sub(host, ((i + 1)), (((string_length(host) - i) - 1)));
-                                ((port != "") && (match int_of_string_opt(port) {
-                                    Some(value) => { (value > 65535) },
-                                    None => { true }
-                                }))
-                            },
-                            _ => { false }
-                        }) { Error("Invalid URL")
+pub fn scheme_of(url: &str) -> Option<String> {
+    split_once(url, "://").map(|(scheme, _)| scheme.to_ascii_lowercase())
+}
+
+pub fn authority_of(url: &str) -> Option<String> {
+    let (_, rest) = split_once(url, "://")?;
+    let mut stop = rest.len();
+    for sep in [b'/', b'?', b'#'] {
+        if let Some(i) = rest.bytes().position(|c| c == sep) {
+            stop = stop.min(i);
+        }
+    }
+    Some(sub(&rest, 0, stop))
+}
+
+pub fn validate_url(url: &str) -> std::result::Result<(), String> {
+    // WHATWG URL parsing (new URL): tabs/newlines are removed,
+    // spaces percent-encode, the scheme is case-insensitive, and
+    // only a non-empty username/password counts as credentials.
+    let url = trim_ascii_ws(&url.replace(['\t', '\n', '\r'], ""));
+    match scheme_of(&url).as_deref() {
+        Some("http") | Some("https") => match authority_of(&url) {
+            Some(authority) if !authority.is_empty() => {
+                let (userinfo, host) = match authority.rfind('@') {
+                    Some(i) => (sub(&authority, 0, i), sub(&authority, i + 1, authority.len() - i - 1)),
+                    None => (String::new(), authority.clone()),
+                };
+                if host.is_empty() || host.contains(' ') {
+                    Err("Invalid URL".to_string())
+                } else if match host.rfind(':') {
+                    Some(i) if !host.contains(']') => {
+                        let port = sub(&host, i + 1, host.len() - i - 1);
+                        !port.is_empty() && match int_of_string_opt(&port) {
+                            Some(value) => value > 65535,
+                            None => true,
                         }
-                        else { if (userinfo != "") { Error("URL must not include credentials") } else { Ok(()) } }
                     }
-                },
-                _ => { Error("Invalid URL") }
-            })
+                    _ => false,
+                } {
+                    Err("Invalid URL".to_string())
+                } else if !userinfo.is_empty() {
+                    Err("URL must not include credentials".to_string())
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Err("Invalid URL".to_string()),
         },
-        Some(_) => { Error("URL must use http:// or https://") },
+        Some(_) => Err("URL must use http:// or https://".to_string()),
         None => {
-            let mut has_scheme = match string_index_opt(url, ':') {
-                Some(colon) if (colon > 0) => {
-                    string_for_all(|mut c: String /* RT-TODO: param type */| {
-                                                ((((((c >= 'a') && (c <= 'z'))) || (((c >= 'A') && (c <= 'Z')))) || (((c >= '0') && (c <= '9')))) || list_mem(c,
-                            vec!['+', '-', '.']))
-                    }, (string_sub(url, 0, colon)))
-                },
-                _ => { false }
+            // A scheme without // (mailto:, data:) still parses as a URL
+            // in the original and fails the protocol check.
+            let has_scheme = match url.find(':') {
+                Some(colon) if colon > 0 => url.as_bytes()[..colon]
+                    .iter()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.')),
+                _ => false,
             };
-            if has_scheme { Error("URL must use http:// or https://") }
-            else { Error("Invalid URL") }
+            if has_scheme {
+                Err("URL must use http:// or https://".to_string())
+            } else {
+                Err("Invalid URL".to_string())
+            }
         }
     }
 }
 
-// WHATWG URL parsing (new URL): tabs/newlines are removed,
-// spaces percent-encode, the scheme is case-insensitive, and
-// only a non-empty username/password counts as credentials.
-// A scheme without // (mailto:, data:) still parses as a URL
-// in the original and fails the protocol check.
-pub fn timeout_text(mut timeout: String /* RT-TODO: param type */) {
-    if float_is_integer(timeout) { string_of_int((int_of_float(timeout))) }
-    else { string_of_float(timeout) }
+pub fn timeout_text(timeout: f64) -> String {
+    if timeout.fract() == 0.0 && timeout.is_finite() {
+        (timeout as i64).to_string()
+    } else {
+        string_of_float(timeout)
+    }
 }
 
 // permission.assert metadata is the input itself: url as
 // written, format, and timeout as a number when present.
-pub fn metadata_of_input(mut input: Input, mut url: String) {
-    (list_append(vec![("url", url), ("format", format_to_string(input.format))], (match input.timeout {
-        Some(timeout) => { vec![("timeout", timeout_text(timeout))] },
-        None => { Vec::new() }
-        })), Json::Object((list_append(vec![("url", Json::String(url)), ("format", Json::String((format_to_string(input.format))))],
-        (match input.timeout {
-        Some(timeout) => { vec![("timeout", Json::Number((timeout_text(timeout))))] },
-        None => { Vec::new() }
-    })))))
+pub fn metadata_of_input(input: &Input, url: &str) -> (Vec<(String, String)>, Json) {
+    let mut metadata = vec![
+        ("url".to_string(), url.to_string()),
+        ("format".to_string(), format_to_string(input.format).to_string()),
+    ];
+    let mut object = vec![
+        ("url".to_string(), Json::String(url.to_string())),
+        ("format".to_string(), Json::String(format_to_string(input.format).to_string())),
+    ];
+    if let Some(timeout) = input.timeout {
+        metadata.push(("timeout".to_string(), timeout_text(timeout)));
+        object.push(("timeout".to_string(), Json::Number(timeout_text(timeout))));
+    }
+    (metadata, Json::Object(object))
 }
 
-pub fn permission_request(mut input: Input) {
-    let mut url = strip_fragment(input.url);
-    let mut (metadata, metadata_json) = metadata_of_input(input, input.url);
+pub fn permission_request(input: &Input) -> PermissionRequest {
+    let url = strip_fragment(&input.url);
+    let (metadata, metadata_json) = metadata_of_input(input, &input.url);
     PermissionRequest {
-        action: name, resources: vec![url], save: crate::permission::site(url), metadata: metadata, metadata_json: Some(metadata_json)
+        action: name.to_string(),
+        resources: vec![url.clone()],
+        save: crate::permission::site(&url),
+        metadata,
+        metadata_json: Some(metadata_json),
     }
 }
 
 // assertNotDenied for a redirect target carries the same input
 // metadata with the target URL (webfetch.ts check).
-pub fn redirect_request(mut input: Input, mut next: String /* RT-TODO: param type */) {
-    let mut (metadata, metadata_json) = metadata_of_input(input, next);
+pub fn redirect_request(input: &Input, next: &str) -> PermissionRequest {
+    let (metadata, metadata_json) = metadata_of_input(input, next);
     PermissionRequest {
-        action: name, resources: vec![next], save: Vec::new(), metadata: metadata, metadata_json: Some(metadata_json)
+        action: name.to_string(),
+        resources: vec![next.to_string()],
+        save: Vec::new(),
+        metadata,
+        metadata_json: Some(metadata_json),
     }
 }
 
@@ -195,236 +233,193 @@ pub fn redirect_request(mut input: Input, mut next: String /* RT-TODO: param typ
 // scheme/host lowercasing, default-port removal, empty-path slash,
 // and percent-encoding of spaces, controls, and non-ASCII bytes in
 // path and query.
-pub fn resolve_redirect(mut current: String /* RT-TODO: param type */, mut location: String) {
-    {
-        let mut clean = |mut text: String| {
-            let mut buffer = buffer_create((string_length(text)));
-            string_iter(|mut c: String /* RT-TODO: param type */| {
-                if (((c != '\t') && (c != '\n')) && (c != '\r')) { buffer_add_char(buffer, c); }
-            }, text);
-            trim((buffer_contents(buffer)))
-        };
-        {
-            let mut encode = |mut text: String| {
-                {
-                    let mut buffer = buffer_create((string_length(text)));
-                    {
-                        string_iter(((|mut c: String /* RT-TODO: param type */| {
-                            {
-                                let mut code = char_code(c);
-                                if (((code <= 0x20) || (code > 0x7e)) || list_mem(c, vec!['"', '<', '>', '`', '^', '{', '}', '|'])) {
-                                    crate::printf::bprintf(buffer, "%%%02X", code)
-                                }
-                                else { buffer_add_char(buffer, c) }
-                            }
-                        })), text);
-                        buffer_contents(buffer)
-                    }
-                }
-            };
-            let mut remove_dot_segments = |mut path: String| {
-                let mut is_dot = |mut segment: String /* RT-TODO: param type */| {
-                    let mut lower = string_lowercase_ascii(segment);
-                    ((lower == ".") || (lower == "%2e"))
-                };
-                let mut is_dotdot = |mut segment: String /* RT-TODO: param type */| {
-                    let mut lower = string_lowercase_ascii(segment);
-                    ((((lower == "..") || (lower == ".%2e")) || (lower == "%2e.")) || (lower == "%2e%2e"))
-                };
-                let mut trailing = ((((ends_with(path, "/") || ends_with(path, "/.")) || ends_with(path, "/..")) || is_dot((filename_basename(path)))) || is_dotdot((filename_basename(path))));
-                let mut parts = string_split_on_char('/', path);
-                fn normalize(mut acc: String /* RT-TODO: param type */) {
-                    (|__arg: String /* RT-TODO: param type */| match __arg {
-                        [] => { list_rev(acc) },
-                        /* RT-TODO: cons pattern */ ["", rest @ ..] => { normalize(acc, rest) },
-                        /* RT-TODO: cons pattern */ [segment, rest @ ..] if is_dot(segment) => { normalize(acc, rest) },
-                        /* RT-TODO: cons pattern */ [segment, rest @ ..] if is_dotdot(segment) => {
-                            (match acc {
-                                /* RT-TODO: cons pattern */ [_, tail @ ..] => { normalize(tail, rest) },
-                                [] => { normalize(Vec::new(), rest) }
-                            })
-                        },
-                        /* RT-TODO: cons pattern */ [segment, rest @ ..] => { normalize((cons(segment, acc)), rest) }
-                    })
-                }
-                /* RT-TODO: local rec captures */;
-                let mut segments = normalize(Vec::new(), parts);
-                string_cat("/", string_cat(string_concat("/", segments), if (trailing && (segments != Vec::new())) { "/" }
-                else { "" }))
-            };
-            let mut parse_absolute = |mut url: String| {
-                match split_once(url, "://") {
-                    None => { None },
-                    Some((scheme, rest)) => {
-                        let mut (authority, tail) = {
-                            let mut stop = list_fold_left(((|mut acc: String /* RT-TODO: param type */, mut sep: String| {
-                                match string_index_opt(rest, sep) { Some(i) => { min_generic(acc, i) }, None => { acc } }
-                            })), (string_length(rest)), vec!['/', '?', '\\']);
-                            (string_sub(rest, 0, stop), string_sub(rest, stop, ((string_length(rest) - stop))))
-                        };
-                        let mut (path, query) = match string_index_opt(tail, '?') {
-                            Some(i) => {
-                                (string_sub(tail, 0, i), Some((string_sub(tail, ((i + 1)), (((string_length(tail) - i) - 1))))))
-                            },
-                            None => { (tail, None) }
-                        };
-                        Some((string_lowercase_ascii(scheme), authority, path, query))
-                    }
-                }
-            };
-            let mut normalize_authority = |mut scheme: String, mut authority: String| {
-                let mut (userinfo, hostport) = match string_rindex_opt(authority, '@') {
-                    Some(i) => {
-                                                (Some((string_sub(authority, 0, ((i + 1))))), string_sub(authority,
-                            ((i + 1)), (((string_length(authority) - i) - 1))))
-                    },
-                    None => { (None, authority) }
-                };
-                let mut hostport = if starts_with(hostport, "[") {
-                    match string_index_opt(hostport, ']') {
-                        Some(i) => {
-                                                        string_cat(string_lowercase_ascii((string_sub(hostport, 0, ((i + 1))))),
-                                string_sub(hostport, ((i + 1)), (((string_length(hostport) - i) - 1))))
-                        },
-                        None => { string_lowercase_ascii(hostport) }
-                    }
-                }
-                else {
-                    match string_rindex_opt(hostport, ':') {
-                        Some(i) => {
-                                                        string_cat(string_lowercase_ascii((string_sub(hostport, 0, i))),
-                                string_sub(hostport, i, ((string_length(hostport) - i))))
-                        },
-                        None => { string_lowercase_ascii(hostport) }
-                    }
-                };
-                let mut hostport = {
-                    let mut default_port = match scheme { "http" => { Some(":80") }, "https" => { Some(":443") }, _ => { None } };
-                    match default_port {
-                        Some(suffix) if ends_with(hostport, suffix) => {
-                            string_sub(hostport, 0, ((string_length(hostport) - string_length(suffix))))
-                        },
-                        _ => { hostport }
-                    }
-                };
-                string_cat(option_value(userinfo, ""), hostport)
-            };
-            let mut render = |mut scheme: String, mut authority: String, mut path: String, mut query: String| {
-                let mut path = {
-                    let mut path = string_map(((|mut c: String /* RT-TODO: param type */| {
-                        if (c == '\\') { '/' }
-                        else { c }
-                    })), path);
-                    if (path == "") { "/" }
-                    else { remove_dot_segments(path) }
-                };
-                                string_cat(scheme, string_cat("://", string_cat(normalize_authority(scheme, authority),
-                    string_cat(encode(path), match query {
-                    Some(query) => { string_cat("?", encode(query)) },
-                    None => { "" }
-                }))))
-            };
-            let mut location = strip_fragment((clean(location)));
-            let mut base = parse_absolute((strip_fragment((clean(current)))));
-            let mut scheme_of_location = {
-                let mut length = string_length(location);
-                fn scan(mut index: i64) {
-                    if (index >= length) { None }
-                    else {
-                        let mut c = string_get(location, index);
-                        if ((c == ':') && (index > 0)) { Some((string_lowercase_ascii((string_sub(location, 0, index))))) }
-                        else {
-                            if (((((c >= 'a') && (c <= 'z'))) || (((c >= 'A') && (c <= 'Z')))) || (((index > 0) && (((((c >= '0') && (c <= '9'))) || list_mem(c, vec!['+', '-', '.'])))))) {
-                                scan(((index + 1)))
-                            }
-                            else { None }
-                        }
-                    }
-                }
-                /* RT-TODO: local rec captures */;
-                scan(0)
-            };
-            match (scheme_of_location, base) {
-                (Some(scheme), _) if ((scheme == "http") || (scheme == "https")) => {
-                    ( {
-                                                let mut rest = string_sub(location, ((string_length(scheme) + 1)),
-                            (((string_length(location) - string_length(scheme)) - 1)));
-                        let mut rest = {
-                            fn strip_slashes(mut text: String) {
-                                if (starts_with(text, "/") || starts_with(text, "\\")) {
-                                    strip_slashes((string_sub(text, 1, ((string_length(text) - 1)))))
-                                }
-                                else { text }
-                            }
-                            /* RT-TODO: local rec captures */;
-                            strip_slashes(rest)
-                        };
-                        match parse_absolute((string_cat(scheme, string_cat("://", rest)))) {
-                            Some((scheme, authority, path, query)) => { render(scheme, authority, path, query) },
-                            None => { location }
-                        }
-                    })
-                },
-                (Some(_), _) => { location },
-                (None, Some((scheme, authority, base_path, base_query))) => {
-                    let mut location = string_map(((|mut c: String /* RT-TODO: param type */| {
-                        if (c == '\\') { '/' }
-                        else { c }
-                    })), location);
-                    if starts_with(location, "//") {
-                        match parse_absolute((string_cat(scheme, string_cat(":", location)))) {
-                            Some((scheme, authority, path, query)) => { render(scheme, authority, path, query) },
-                            None => { location }
-                        }
-                    }
-                    else {
-                        if (location == "") { render(scheme, authority, base_path, base_query) }
-                        else {
-                            if starts_with(location, "?") {
-                                render(scheme, authority, base_path, (Some((string_sub(location, 1, ((string_length(location) - 1)))))))
-                            }
-                            else {
-                                if starts_with(location, "/") {
-                                    let mut (path, query) = match string_index_opt(location, '?') {
-                                        Some(i) => {
-                                                                                        (string_sub(location,
-                                                0, i), Some((string_sub(location, ((i + 1)), (((string_length(location) - i) - 1))))))
-                                        },
-                                        None => { (location, None) }
-                                    };
-                                    render(scheme, authority, path, query)
-                                }
-                                else {
-                                    let mut (path, query) = match string_index_opt(location, '?') {
-                                        Some(i) => {
-                                                                                        (string_sub(location,
-                                                0, i), Some((string_sub(location, ((i + 1)), (((string_length(location) - i) - 1))))))
-                                        },
-                                        None => { (location, None) }
-                                    };
-                                    let mut directory = match string_rindex_opt(base_path, '/') {
-                                        Some(i) => { string_sub(base_path, 0, ((i + 1))) },
-                                        None => { "/" }
-                                    };
-                                    render(scheme, authority, (string_cat(directory, path)), query)
-                                }
-                            }
-                        }
-                    }
-                },
-                (None, None) => { location }
+pub fn resolve_redirect(current: &str, location: &str) -> String {
+    fn clean(text: &str) -> String {
+        trim_ascii_ws(&text.replace(['\t', '\n', '\r'], ""))
+    }
+    fn encode(text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        for code in text.bytes() {
+            if code <= 0x20 || code > 0x7e
+                || matches!(code, b'"' | b'<' | b'>' | b'`' | b'^' | b'{' | b'}' | b'|')
+            {
+                out.push_str(&format!("%{:02X}", code));
+            } else {
+                out.push(code as char);
             }
         }
+        out
+    }
+    fn is_dot(segment: &str) -> bool {
+        let lower = segment.to_ascii_lowercase();
+        lower == "." || lower == "%2e"
+    }
+    fn is_dotdot(segment: &str) -> bool {
+        let lower = segment.to_ascii_lowercase();
+        lower == ".." || lower == ".%2e" || lower == "%2e." || lower == "%2e%2e"
+    }
+    // OCaml Filename.basename.
+    fn basename(path: &str) -> String {
+        if path.is_empty() {
+            return ".".to_string();
+        }
+        let trimmed = path.trim_end_matches('/');
+        if trimmed.is_empty() {
+            return "/".to_string();
+        }
+        match trimmed.rfind('/') {
+            Some(i) => trimmed[i + 1..].to_string(),
+            None => trimmed.to_string(),
+        }
+    }
+    fn remove_dot_segments(path: &str) -> String {
+        let trailing = path.ends_with('/') || path.ends_with("/.")
+            || path.ends_with("/..")
+            || is_dot(&basename(path)) || is_dotdot(&basename(path));
+        let mut segments: Vec<&str> = Vec::new();
+        for segment in path.split('/') {
+            if segment.is_empty() || is_dot(segment) {
+                continue;
+            } else if is_dotdot(segment) {
+                segments.pop();
+            } else {
+                segments.push(segment);
+            }
+        }
+        let mut out = format!("/{}", segments.join("/"));
+        if trailing && !segments.is_empty() {
+            out.push('/');
+        }
+        out
+    }
+    // scheme://authority/path?query, fragment already stripped
+    fn parse_absolute(url: &str) -> Option<(String, String, String, Option<String>)> {
+        let (scheme, rest) = split_once(url, "://")?;
+        let mut stop = rest.len();
+        for sep in [b'/', b'?', b'\\'] {
+            if let Some(i) = rest.bytes().position(|c| c == sep) {
+                stop = stop.min(i);
+            }
+        }
+        let authority = sub(&rest, 0, stop);
+        let tail = sub(&rest, stop, rest.len() - stop);
+        let (path, query) = match tail.find('?') {
+            Some(i) => (sub(&tail, 0, i), Some(sub(&tail, i + 1, tail.len() - i - 1))),
+            None => (tail, None),
+        };
+        Some((scheme.to_ascii_lowercase(), authority, path, query))
+    }
+    fn normalize_authority(scheme: &str, authority: &str) -> String {
+        let (userinfo, hostport) = match authority.rfind('@') {
+            Some(i) => (sub(authority, 0, i + 1), sub(authority, i + 1, authority.len() - i - 1)),
+            None => (String::new(), authority.to_string()),
+        };
+        let hostport = if hostport.starts_with('[') {
+            match hostport.find(']') {
+                Some(i) => format!("{}{}",
+                    sub(&hostport, 0, i + 1).to_ascii_lowercase(),
+                    sub(&hostport, i + 1, hostport.len() - i - 1)),
+                None => hostport.to_ascii_lowercase(),
+            }
+        } else {
+            match hostport.rfind(':') {
+                Some(i) => format!("{}{}",
+                    sub(&hostport, 0, i).to_ascii_lowercase(),
+                    sub(&hostport, i, hostport.len() - i)),
+                None => hostport.to_ascii_lowercase(),
+            }
+        };
+        let default_port = match scheme {
+            "http" => Some(":80"),
+            "https" => Some(":443"),
+            _ => None,
+        };
+        let hostport = match default_port {
+            Some(suffix) if hostport.ends_with(suffix) => {
+                sub(&hostport, 0, hostport.len() - suffix.len())
+            }
+            _ => hostport,
+        };
+        format!("{}{}", userinfo, hostport)
+    }
+    fn render(scheme: &str, authority: &str, path: &str, query: &Option<String>) -> String {
+        let path = path.replace('\\', "/");
+        let path = if path.is_empty() { "/".to_string() } else { remove_dot_segments(&path) };
+        let mut out = format!("{}://{}{}", scheme,
+            normalize_authority(scheme, authority), encode(&path));
+        if let Some(query) = query {
+            out.push('?');
+            out.push_str(&encode(query));
+        }
+        out
+    }
+    let location = strip_fragment(&clean(location));
+    let base = parse_absolute(&strip_fragment(&clean(current)));
+    // A scheme is ALPHA *( ALPHA / DIGIT / + / - / . ) followed by
+    // ':'; a colon later in a relative path does not count.
+    let scheme_of_location = {
+        let mut found = None;
+        for (index, c) in location.bytes().enumerate() {
+            if c == b':' && index > 0 {
+                found = Some(location[..index].to_ascii_lowercase());
+                break;
+            } else if c.is_ascii_alphabetic()
+                || (index > 0 && (c.is_ascii_digit() || matches!(c, b'+' | b'-' | b'.')))
+            {
+                continue;
+            } else {
+                break;
+            }
+        }
+        found
+    };
+    match (scheme_of_location, base) {
+        (Some(scheme), _) if scheme == "http" || scheme == "https" => {
+            // Absolute special-scheme URL; slashes after the colon are
+            // lenient in WHATWG parsing (https:example.com, https:/x).
+            let rest = sub(&location, scheme.len() + 1, location.len() - scheme.len() - 1);
+            let rest = rest.trim_start_matches(['/', '\\']).to_string();
+            match parse_absolute(&format!("{}://{}", scheme, rest)) {
+                Some((scheme, authority, path, query)) => render(&scheme, &authority, &path, &query),
+                None => location,
+            }
+        }
+        (Some(_), _) => location, // non-special: validate_url rejects it
+        (None, Some((scheme, authority, base_path, base_query))) => {
+            let location = location.replace('\\', "/");
+            if location.starts_with("//") {
+                match parse_absolute(&format!("{}:{}", scheme, location)) {
+                    Some((scheme, authority, path, query)) => render(&scheme, &authority, &path, &query),
+                    None => location,
+                }
+            } else if location.is_empty() {
+                render(&scheme, &authority, &base_path, &base_query)
+            } else if location.starts_with('?') {
+                render(&scheme, &authority, &base_path,
+                    &Some(sub(&location, 1, location.len() - 1)))
+            } else if location.starts_with('/') {
+                let (path, query) = split_path_query(&location);
+                render(&scheme, &authority, &path, &query)
+            } else {
+                let (path, query) = split_path_query(&location);
+                let directory = match base_path.rfind('/') {
+                    Some(i) => sub(&base_path, 0, i + 1),
+                    None => "/".to_string(),
+                };
+                render(&scheme, &authority, &format!("{}{}", directory, path), &query)
+            }
+        }
+        (None, None) => location,
     }
 }
 
-// scheme://authority/path?query, fragment already stripped
-// A scheme is ALPHA *( ALPHA / DIGIT / + / - / . ) followed by
-// ':'; a colon later in a relative path does not count.
-// Absolute special-scheme URL; slashes after the colon are
-// lenient in WHATWG parsing (https:example.com, https:/x).
-// Non-special scheme: returned as written; validate_url
-// rejects it with the original wording.
+fn split_path_query(location: &str) -> (String, Option<String>) {
+    match location.find('?') {
+        Some(i) => (location[..i].to_string(), Some(location[i + 1..].to_string())),
+        None => (location.to_string(), None),
+    }
+}
+
 // WHATWG URL normalization of the URL actually fetched (the
 // original's fetch parses it): tab/newline removal, leading and
 // trailing C0/space trim, lenient special-scheme slashes and
@@ -432,265 +427,412 @@ pub fn resolve_redirect(mut current: String /* RT-TODO: param type */, mut locat
 // dot-segment removal, and percent-encoding of spaces and
 // non-ASCII bytes in path/query. Permission resources keep the
 // URL as written; only the request uses this form.
-pub fn normalize_url(mut raw: String) {
-    let mut raw = strip_fragment(raw);
-    let mut cleaned = {
-        let mut buffer = buffer_create((string_length(raw)));
-        string_iter(((|mut c: String /* RT-TODO: param type */| {
-            if (((c != '\t') && (c != '\n')) && (c != '\r')) { buffer_add_char(buffer, c); }
-        })), raw);
-        {
-            let mut text = buffer_contents(buffer);
-            let mut start = 0;
-            {
-                while (((start).clone() /* deref */ < string_length(text)) && (char_code(string_get(text, (start).clone() /* deref */)) <= 0x20)) {
-                    incr_ref(start);
-                }
-            };
-            {
-                let mut stop = (string_length(text));
-                {
-                    while (((stop).clone() /* deref */ > (start).clone() /* deref */) && (char_code(string_get(text, ((stop).clone() /* deref */ - 1))) <= 0x20)) {
-                        decr_ref(stop);
-                    }
-                };
-                string_sub(text, (start).clone() /* deref */, (((stop).clone() /* deref */ - (start).clone() /* deref */)))
-            }
+pub fn normalize_url(raw: &str) -> String {
+    let raw = strip_fragment(raw);
+    let text = raw.replace(['\t', '\n', '\r'], "");
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    while start < bytes.len() && bytes[start] <= 0x20 { start += 1; }
+    let mut stop = bytes.len();
+    while stop > start && bytes[stop - 1] <= 0x20 { stop -= 1; }
+    let cleaned = sub(&text, start, stop - start);
+    let lower = cleaned.to_ascii_lowercase();
+    let fix = |scheme: &str| -> Option<String> {
+        let prefix = format!("{}:", scheme);
+        if lower.starts_with(&prefix) {
+            let rest = sub(&cleaned, prefix.len(), cleaned.len() - prefix.len());
+            let rest = rest.replace('\\', "/");
+            Some(format!("{}://{}", scheme, rest.trim_start_matches('/')))
+        } else {
+            None
         }
     };
-    let mut lower = string_lowercase_ascii(cleaned);
-    let mut fix = |mut scheme: String| {
-        let mut prefix = string_cat(scheme, ":");
-        if string_starts_with(prefix, lower) {
-            let mut rest = string_sub(cleaned, (string_length(prefix)), ((string_length(cleaned) - string_length(prefix))));
-            let mut rest = string_map(((|mut c: String /* RT-TODO: param type */| { if (c == '\\') { '/' } else { c } })), rest);
-            fn strip_slashes(mut text: String) {
-                if string_starts_with("/", text) { strip_slashes((string_sub(text, 1, ((string_length(text) - 1))))) }
-                else { text }
-            }
-            /* RT-TODO: local rec captures */;
-            Some((string_cat(scheme, string_cat("://", strip_slashes(rest)))))
-        }
-        else { None }
+    let url = match fix("https") {
+        Some(url) => url,
+        None => fix("http").unwrap_or(cleaned),
     };
-    let mut url = match fix("https") { Some(url) => { url }, None => { option_value((fix("http")), cleaned) } };
-    match scheme_of(url) { Some("http" | "https") => { resolve_redirect(url, "") }, _ => { url } }
+    // Rendering the URL against itself applies the redirect
+    // resolver's WHATWG normalization to the base.
+    match scheme_of(&url).as_deref() {
+        Some("http") | Some("https") => resolve_redirect(&url, ""),
+        _ => url,
+    }
 }
 
-// Rendering the URL against itself applies the redirect
-// resolver's WHATWG normalization to the base.
 // ---------- HTML conversion ----------
-pub const omitted_tags: &[&str] = &["script", "style", "noscript", "iframe", "object", "embed"];
-/* RT-TODO: was string list */
 
-pub fn extract_text_from_html(mut html: String) {
-    let mut buf = buffer_create((string_length(html)));
-    let mut skip = 0;
-    list_iter(((|__arg: String /* RT-TODO: param type */| match __arg {
-        Open_tag((tag, _, self_closing)) => {
-            if (((skip).clone() /* deref */ > 0) || list_mem(tag, omitted_tags)) { if (!self_closing) { incr_ref(skip); }; }
-        },
-        Close_tag(_) => { if ((skip).clone() /* deref */ > 0) { decr_ref(skip); } },
-        Html_text(text) => { if ((skip).clone() /* deref */ == 0) { buffer_add_string(buf, text); } }
-    })), (html_events(html)));
-    trim((buffer_contents(buf)))
+pub const omitted_tags: &[&str] = &["script", "style", "noscript", "iframe", "object", "embed"];
+
+pub fn extract_text_from_html(html: &str) -> String {
+    let mut buf = String::with_capacity(html.len());
+    let mut skip: i64 = 0;
+    for event in html_events(html) {
+        match event {
+            HtmlEvent::Open_tag(tag, _, self_closing) => {
+                if (skip > 0 || omitted_tags.contains(&tag.as_str())) && !self_closing {
+                    skip += 1;
+                }
+            }
+            HtmlEvent::Close_tag(_) => {
+                if skip > 0 { skip -= 1; }
+            }
+            HtmlEvent::Html_text(text) => {
+                if skip == 0 { buf.push_str(&text); }
+            }
+        }
+    }
+    trim_ascii_ws(&buf)
 }
 
 // HTML to Markdown conversion, ported 1:1 from the original
-// packages/core/src/tool/html-markdown.ts state machine.
-pub const markdown_omitted: &[&str] = &["script", "style", "noscript", "iframe", "object", "embed", "meta", "link", "template"];
-/* RT-TODO: was string list */
+// packages/core/src/tool/html-markdown.ts state machine (p03).
+pub const markdown_omitted: &[&str] = &[
+    "script", "style", "noscript", "iframe", "object", "embed", "meta", "link", "template",
+];
 
-pub const markdown_blocks: &[&str] = &["address", "article", "aside", "details", "dialog", "div", "dl",
-    "fieldset", "figcaption", "figure", "footer", "form", "header", "main", "nav", "p", "section", "summary"];
-/* RT-TODO: was string list */
+pub const markdown_blocks: &[&str] = &[
+    "address", "article", "aside", "details", "dialog", "div", "dl", "fieldset",
+    "figcaption", "figure", "footer", "form", "header", "main", "nav", "p",
+    "section", "summary",
+];
 
-// RT-TODO: global value as accessor fn (call sites add ())
-pub fn content_bytes() { (max_response_bytes - ((64 * 1024))) }
+pub const content_bytes: i64 = max_response_bytes - 64 * 1024;
 
-pub fn is_js_space_at(mut s: String /* RT-TODO: param type */, mut i: i64) {
-    let mut c = string_get(s, i);
-    if ((((((c == ' ') || (c == '\t')) || (c == '\n')) || (c == '\x0b')) || (c == '\x0c')) || (c == '\r')) { 1 }
-    else {
-        if starts_with((string_sub(s, i, (min_generic(2, ((string_length(s) - i)))))), "\xc2\xa0") { 2 }
-        else {
-            if list_exists(((|mut seq: String /* RT-TODO: param type */| {
-                starts_with((string_sub(s, i, (min_generic(3, ((string_length(s) - i)))))), seq)
-                        })), vec!["\xe1\x9a\x80", "\xe2\x80\x80", "\xe2\x80\x81", "\xe2\x80\x82", "\xe2\x80\x83",
-                "\xe2\x80\x84", "\xe2\x80\x85", "\xe2\x80\x86", "\xe2\x80\x87", "\xe2\x80\x88", "\xe2\x80\x89",
-                "\xe2\x80\x8a", "\xe2\x80\xa8", "\xe2\x80\xa9", "\xe2\x80\xaf", "\xe2\x81\x9f", "\xe3\x80\x80",
-                "\xef\xbb\xbf"]) {
-                3
-            }
-            else { 0 }
-        }
-    }
+// Width of the JS whitespace at byte [i], or 0: ASCII whitespace
+// plus the common Unicode space separators, as matched by
+// JavaScript String.prototype.trim.
+pub fn is_js_space_at(s: &str, i: usize) -> usize {
+    let bytes = s.as_bytes();
+    if i >= bytes.len() { return 0; }
+    if matches!(bytes[i], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') { return 1; }
+    let rest = &bytes[i..];
+    if rest.starts_with(b"\xc2\xa0") { return 2; }
+    const SEQS: &[&[u8]] = &[
+        b"\xe1\x9a\x80", b"\xe2\x80\x80", b"\xe2\x80\x81", b"\xe2\x80\x82",
+        b"\xe2\x80\x83", b"\xe2\x80\x84", b"\xe2\x80\x85", b"\xe2\x80\x86",
+        b"\xe2\x80\x87", b"\xe2\x80\x88", b"\xe2\x80\x89", b"\xe2\x80\x8a",
+        b"\xe2\x80\xa8", b"\xe2\x80\xa9", b"\xe2\x80\xaf", b"\xe2\x81\x9f",
+        b"\xe3\x80\x80", b"\xef\xbb\xbf",
+    ];
+    if SEQS.iter().any(|seq| rest.starts_with(seq)) { 3 } else { 0 }
 }
 
-// ASCII whitespace plus the common Unicode space separators, as
-// matched by JavaScript String.prototype.trim.
-pub fn trim_js(mut s: String /* RT-TODO: param type */) {
-    let mut len = string_length(s);
-    fn left(mut i: i64) {
-        if (i >= len) { i }
-        else { let mut width = is_js_space_at(s, i); if (width == 0) { i } else { left(((i + width))) } }
+pub fn trim_js(s: &str) -> String {
+    let len = s.len();
+    let mut start = 0;
+    while start < len {
+        let width = is_js_space_at(s, start);
+        if width == 0 { break; }
+        start += width;
     }
-    /* RT-TODO: local rec captures */;
-    let mut start = left(0);
-    fn right(mut i: i64) {
-        if (i <= start) { i }
-        else {
-            fn back(mut j: i64) {
-                if (j <= start) { start }
-                else {
-                    let mut c = char_code(string_get(s, (j - 1)));
-                    if ((c < 0x80) || (c >= 0xc0)) { (j - 1) }
-                    else { back(((j - 1))) }
-                }
-            }
-            /* RT-TODO: local rec captures */;
-            let mut j = back(i);
-            if (is_js_space_at(s, j) > 0) { right(j) }
-            else { i }
-        }
+    let bytes = s.as_bytes();
+    let mut stop = len;
+    while stop > start {
+        // find the start of the last code point
+        let mut j = stop;
+        let j = loop {
+            if j <= start { break start; }
+            let c = bytes[j - 1];
+            if c < 0x80 || c >= 0xc0 { break j - 1; }
+            j -= 1;
+        };
+        if is_js_space_at(s, j) > 0 { stop = j; } else { break; }
     }
-    /* RT-TODO: local rec captures */;
-    let mut stop = right(len);
-    if (stop <= start) { "" }
-    else { string_sub(s, start, ((stop - start))) }
-}
-
-// find the start of the last code point
-pub fn replace_ws_runs(mut s: String /* RT-TODO: param type */, mut replacement: String /* RT-TODO: param type */) {
-    let mut buf = buffer_create((string_length(s)));
-    fn go(mut i: i64, mut in_run: String /* RT-TODO: param type */) {
-        if (i < string_length(s)) {
-            let mut c = string_get(s, i);
-            if ((((c == '\t') || (c == '\r')) || (c == '\n')) || (c == ' ')) {
-                if (!in_run) { buffer_add_string(buf, replacement); };
-                go(((i + 1)), true)
-            }
-            else { buffer_add_char(buf, c); go(((i + 1)), false) };
-        }
-    }
-    /* RT-TODO: local rec captures */;
-    go(0, false);
-    buffer_contents(buf)
+    if stop <= start { String::new() } else { sub(s, start, stop - start) }
 }
 
 // [\t\r\n ]+ -> replacement
-pub fn escape_with(mut s: String /* RT-TODO: param type */, mut chars: String /* RT-TODO: param type */) {
-    let mut buf = buffer_create(((string_length(s) + 8)));
-    let mut len = string_length(s);
-    let mut table = array_make(256, false);
-    list_iter(((|mut c: String /* RT-TODO: param type */| { table[(char_code(c)) as usize].clone() = true })), chars);
-    {
-        fn go(mut i: i64) {
-            if (i < len) {
-                if table[(char_code(string_get(s, i))) as usize].clone() {
-                    buffer_add_char(buf, '\\');
-                    buffer_add_char(buf, string_get(s, i));
-                    go(((i + 1)))
-                }
-                else {
-                    fn run_end(mut j: i64) {
-                        if ((j < len) && (!table[(char_code(string_get(s, j))) as usize].clone())) { run_end(((j + 1))) }
-                        else { j }
-                    }
-                    /* RT-TODO: local rec captures */;
-                    let mut j = run_end(i);
-                    buffer_add_substring(buf, s, i, ((j - i)));
-                    go(j)
-                };
-            }
+pub fn replace_ws_runs(s: &str, replacement: &str) -> String {
+    let mut out: Vec<u8> = Vec::with_capacity(s.len());
+    let mut in_run = false;
+    for c in s.bytes() {
+        if matches!(c, b'\t' | b'\r' | b'\n' | b' ') {
+            if !in_run { out.extend_from_slice(replacement.as_bytes()); }
+            in_run = true;
+        } else {
+            out.push(c);
+            in_run = false;
         }
-        /* RT-TODO: local rec captures */;
-        go(0);
-        buffer_contents(buf)
     }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
-#[derive(Clone, Debug)]
-pub struct MdLink { pub href: String, pub title: Option<String>, }
+pub fn escape_with(s: &str, chars: &[u8]) -> String {
+    let mut table = [false; 256];
+    for c in chars { table[*c as usize] = true; }
+    let mut out: Vec<u8> = Vec::with_capacity(s.len() + 8);
+    for c in s.bytes() {
+        if table[c as usize] { out.push(b'\\'); }
+        out.push(c);
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
 
-#[derive(Clone, Debug)]
+// Markdown converter state pieces. OCaml records are shared and
+// mutated through several aliases (frame fields vs the active_*
+// refs, with physical equality); Rc + Cell/RefCell keeps that shape.
+#[derive(Drop)]
+pub struct MdLink { pub href: String, pub title: Option<String> }
+
+#[derive(Drop)]
 pub struct MdMarker {
     pub index: i64,
     pub block: i64,
-    pub leading_space: bool,
-    pub previous: Option<Box<MdMarker>>,
+    pub leading_space: Cell<bool>,
+    pub previous: Option<Rc<MdMarker>>,
 }
 
-#[derive(Clone, Debug)]
-pub struct MdCode { pub inline: bool, pub text: String, pub language: Option<String>, }
+#[derive(Drop)]
+pub struct MdCode {
+    pub inline: bool,
+    pub text: RefCell<String>,
+    pub language: RefCell<Option<String>>,
+}
 
-#[derive(Clone, Debug)]
-pub struct MdList { pub ordered: bool, pub next: i64, pub previous: Option<Box<MdList>>, }
+impl MdCode {
+    pub fn new(inline: bool) -> Rc<MdCode> {
+        Rc::new(MdCode { inline, text: RefCell::new(String::new()), language: RefCell::new(None) })
+    }
+}
 
-#[derive(Clone, Debug)]
-pub struct MdItem { pub indent: String, pub previous: Option<Box<MdItem>>, }
+#[derive(Drop)]
+pub struct MdList {
+    pub ordered: bool,
+    pub next: Cell<i64>,
+    pub previous: Option<Rc<MdList>>,
+}
 
-#[derive(Clone, Debug)]
+#[derive(Drop)]
+pub struct MdItem { pub indent: String, pub previous: Option<Rc<MdItem>> }
+
+#[derive(Drop)]
 pub struct MdTable {
-    pub start: i64,
-    pub rows: std::sync::Mutex<Vec<Vec<String>>>,
-    pub row: Option<std::sync::Mutex<Vec<String>>>,
-    pub caption: Option<String>,
-    pub fallback: bool,
-    pub previous: Option<Box<MdTable>>,
+    pub start: usize,
+    pub rows: RefCell<Vec<Vec<String>>>,
+    pub row: RefCell<Option<Vec<String>>>,
+    pub caption: RefCell<Option<String>>,
+    pub fallback: Cell<bool>,
+    pub previous: Option<Rc<MdTable>>,
 }
 
-#[derive(Clone, Debug)]
-pub struct MdDetails { pub open_: bool, pub summary: bool, pub previous: Option<Box<MdDetails>>, }
+#[derive(Drop)]
+pub struct MdDetails {
+    pub open_: bool,
+    pub summary: Cell<bool>,
+    pub previous: Option<Rc<MdDetails>>,
+}
 
-#[derive(Clone, Debug)]
+#[derive(Drop)]
 pub struct MdFrame {
-    pub suppressed: bool,
-    pub link: Option<MdLink>,
-    pub suspended_link: Option<MdLink>,
-    pub marker: Option<MdMarker>,
-    pub code: Option<MdCode>,
-    pub link_code: Option<MdCode>,
-    pub resumed_code: Option<MdCode>,
-    pub list: Option<MdList>,
-    pub item: Option<MdItem>,
-    pub table: Option<MdTable>,
-    pub cell_start: Option<i64>,
-    pub caption_start: Option<i64>,
-    pub details: Option<MdDetails>,
+    pub suppressed: Cell<bool>,
+    pub link: RefCell<Option<Rc<MdLink>>>,
+    pub suspended_link: RefCell<Option<Rc<MdLink>>>,
+    pub marker: RefCell<Option<Rc<MdMarker>>>,
+    pub code: RefCell<Option<Rc<MdCode>>>,
+    pub link_code: RefCell<Option<Rc<MdCode>>>,
+    pub resumed_code: RefCell<Option<Rc<MdCode>>>,
+    pub list: RefCell<Option<Rc<MdList>>>,
+    pub item: RefCell<Option<Rc<MdItem>>>,
+    pub table: RefCell<Option<Rc<MdTable>>>,
+    pub cell_start: Cell<Option<usize>>,
+    pub caption_start: Cell<Option<usize>>,
+    pub details: RefCell<Option<Rc<MdDetails>>>,
 }
 
-pub fn new_frame(mut suppressed: String /* RT-TODO: param type */) {
-    MdFrame {
-                suppressed: suppressed, link: None, suspended_link: None, marker: None, code: None, link_code: None,
-            resumed_code: None, list: None, item: None, table: None, cell_start: None, caption_start: None,
-            details: None
+pub fn new_frame(suppressed: bool) -> Rc<MdFrame> {
+    Rc::new(MdFrame {
+        suppressed: Cell::new(suppressed),
+        link: RefCell::new(None),
+        suspended_link: RefCell::new(None),
+        marker: RefCell::new(None),
+        code: RefCell::new(None),
+        link_code: RefCell::new(None),
+        resumed_code: RefCell::new(None),
+        list: RefCell::new(None),
+        item: RefCell::new(None),
+        table: RefCell::new(None),
+        cell_start: Cell::new(None),
+        caption_start: Cell::new(None),
+        details: RefCell::new(None),
+    })
+}
+
+#[derive(Drop)]
+pub struct MdChunk { pub text: String, pub raw: bool }
+
+pub fn parse_int_js(value: &str) -> Option<i64> {
+    let bytes = value.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    while i < len && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r') { i += 1; }
+    let (sign, mut i) = if i < len && bytes[i] == b'-' {
+        (-1i64, i + 1)
+    } else if i < len && bytes[i] == b'+' {
+        (1i64, i + 1)
+    } else {
+        (1i64, i)
+    };
+    let start = i;
+    let mut acc: i64 = 0;
+    while i < len && bytes[i].is_ascii_digit() {
+        acc = acc * 10 + (bytes[i] - b'0') as i64;
+        i += 1;
     }
+    if i == start { None } else { Some(sign * acc) }
 }
 
-#[derive(Clone, Debug)]
-pub struct MdChunk { pub text: String, pub raw: bool, }
+// Markdown converter free helpers (used by p03; kept here so
+// p03 stays under the 1000-line file cap).
+pub fn md_destination(value: &str) -> String {
+    replace_ws_runs(&escape_with(value, b"\\()"), "%20")
+}
 
-pub fn parse_int_js(mut value: String /* RT-TODO: param type */) {
-    let mut len = string_length(value);
-    fn skip(mut i: i64) {
-        if ((i < len) && (((((string_get(value, i) == ' ') || (string_get(value, i) == '\t')) || (string_get(value, i) == '\n')) || (string_get(value, i) == '\r')))) {
-            skip(((i + 1)))
+pub fn md_title_text(title: &Option<String>) -> String {
+    match title {
+        None => String::new(),
+        Some(value) => {
+            let normalized = trim_js(&replace_ws_runs(value, " "));
+            if normalized.is_empty() && value.is_empty() {
+                String::new()
+            } else {
+                format!(" \"{}\"", escape_with(&normalized, b"\\\""))
+            }
         }
-        else { i }
     }
-    /* RT-TODO: local rec captures */;
-    let mut i = skip(0);
-    let mut (sign, i) = if ((i < len) && (string_get(value, i) == '-')) { ((-1), (i + 1)) }
-    else { if ((i < len) && (string_get(value, i) == '+')) { (1, (i + 1)) } else { (1, i) } };
-    fn digits(mut j: i64, mut acc: String /* RT-TODO: param type */) {
-        if (((j < len) && (string_get(value, j) >= '0')) && (string_get(value, j) <= '9')) {
-            digits(((j + 1)), (((((acc * 10)) + char_code(string_get(value, j))) - char_code('0'))))
-        }
-        else { (j, acc) }
-    }
-    /* RT-TODO: local rec captures */;
-    let mut (j, acc) = digits(i, 0);
-    if (j == i) { None }
-    else { Some(((sign * acc))) }
 }
+
+pub fn md_inline_marker(tag: &str) -> Option<&'static str> {
+    match tag {
+        "strong" | "b" => Some("**"),
+        "em" | "i" => Some("*"),
+        "s" | "strike" | "del" => Some("~~"),
+        _ => None,
+    }
+}
+
+pub fn md_language_of_class(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let capture_at = |i: usize| -> Option<String> {
+        let mut j = i;
+        while j < bytes.len() && !matches!(bytes[j], b' ' | b'\t' | b'\n' | 0x0c | b'\r') {
+            j += 1;
+        }
+        if j == i { None } else { Some(value[i..j].to_string()) }
+    };
+    let mut i = 0;
+    while i < bytes.len() {
+        if value[i..].starts_with("language-") {
+            return capture_at(i + 9);
+        } else if value[i..].starts_with("lang-") {
+            return capture_at(i + 5);
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn md_normalize_cell(value: &str) -> String {
+    let value = trim_js(&replace_ws_runs(value, " "));
+    let bytes = value.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(value.len() + 4);
+    for (i, c) in bytes.iter().enumerate() {
+        if *c == b'|' && (i == 0 || bytes[i - 1] != b'\\') {
+            out.push(b'\\');
+        }
+        out.push(*c);
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+// Final normalization: raw code chunks pass through untouched;
+// prose chunks get trailing-space and blank-line cleanup, with
+// blank lines between quote levels filled to the shallower depth.
+pub fn md_normalize_prose(pending: &str) -> String {
+    let bytes = pending.as_bytes();
+    let mut buf: Vec<u8> = Vec::with_capacity(pending.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if matches!(bytes[i], b' ' | b'\t') {
+            let mut j = i;
+            while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'\n' {
+                if j - i >= 2 && bytes[i] == b' ' && bytes[i + 1] == b' ' {
+                    buf.extend_from_slice(b"  \n");
+                } else {
+                    buf.push(b'\n');
+                }
+                i = j + 1;
+            } else {
+                buf.extend_from_slice(&bytes[i..j]);
+                i = j;
+            }
+        } else {
+            let mut j = i;
+            while j < bytes.len() && !matches!(bytes[j], b' ' | b'\t') {
+                j += 1;
+            }
+            buf.extend_from_slice(&bytes[i..j]);
+            i = j;
+        }
+    }
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let bytes = text.as_bytes();
+    let mut buf: Vec<u8> = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\n' {
+            let mut j = i;
+            while j < bytes.len() && bytes[j] == b'\n' {
+                j += 1;
+            }
+            if j - i >= 3 {
+                buf.extend_from_slice(b"\n\n");
+            } else {
+                buf.extend_from_slice(&bytes[i..j]);
+            }
+            i = j;
+        } else {
+            let mut j = i;
+            while j < bytes.len() && bytes[j] != b'\n' {
+                j += 1;
+            }
+            buf.extend_from_slice(&bytes[i..j]);
+            i = j;
+        }
+    }
+    let collapsed = String::from_utf8_lossy(&buf).into_owned();
+    fn quote_len(line: &str) -> usize {
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        while i + 1 < bytes.len() && bytes[i] == b'>' && bytes[i + 1] == b' ' {
+            i += 2;
+        }
+        i
+    }
+    let lines: Vec<&str> = collapsed.split('\n').collect();
+    lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            if !line.is_empty() {
+                line.to_string()
+            } else {
+                let before = if index > 0 { quote_len(lines[index - 1]) } else { 0 };
+                let after = if index + 1 < lines.len() {
+                    quote_len(lines[index + 1])
+                } else {
+                    0
+                };
+                if before == 0 || after == 0 || before == after {
+                    line.to_string()
+                } else {
+                    vec![">"; before.min(after) / 2].join(" ")
+                }
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("\n")
+}
+

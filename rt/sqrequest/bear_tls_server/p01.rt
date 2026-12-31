@@ -1,742 +1,715 @@
-// Ported from sqrequest/bear_tls_server.ml (ococ 0.1.249)
-/* Vendored from bear's ocaml-sci (github.com/layola13/ocaml-sci,
-   branch bear-ocaml-asm, commit 2894ee5) lib/tls_server.ml for sqrequest's
-   pure-OCaml TLS 1.3 client. Local additions are marked
-   [sqrequest]. Do not edit casually: re-vendor from bear instead. */
+// Ported from sqrequest/bear_tls_server.ml (ococ 0.1.249), part 1:
+// status codes, wire helpers, SHA-2, HMAC/MGF1, AES-GCM/CTR,
+// bignum byte conversion. OCaml binary strings are Vec<u8>/&[u8]
+// here (wire data); text (JSON, PEM, ALPN) stays String/&str.
+// Vendored from bear's ocaml-sci (branch bear-ocaml-asm, commit
+// 2894ee5) lib/tls_server.ml. Not constant-time throughout (same
+// posture as the original); tag comparisons are constant-time.
 
-/* Native TLS 1.3 server core for sa_std_tls_server_*; see
-   tls_server.mli and docs/TLS_SERVER_BATCH.md.  Self-contained:
-   stdlib + Unix only, no new dune dependencies, so the module drops
-   into the existing [sci] library (lib/dune has no module list).
-   The crypto mirrors what interp already carries for the TLS 1.3
-   client (X25519, AES-GCM, HKDF, RSA/ECDSA/Ed25519 verification),
-   extended with the signing side a server needs (RSA-PSS, ECDSA,
-   Ed25519) and a Montgomery bignum so RSA private-key operations
-   are fast enough.  Not constant-time: secret-dependent branches in
-   the X25519 ladder, ECDSA nonce handling and RSA exponentiation
-   follow the same posture as interp's client crypto. */
+pub const status_ok: i64 = 0;
+pub const status_unsupported: i64 = -1;
+pub const status_io: i64 = -5;
+pub const status_no_memory: i64 = -12;
+pub const status_invalid: i64 = -22;
+pub const status_tls_verify: i64 = -100;
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn status_ok() {
-    0
-
-}
-pub fn status_unsupported() {
-    -1
-
-}
-pub fn status_io() {
-    -5
-
-}
-pub fn status_no_memory() {
-    -12
-
-}
-pub fn status_invalid() {
-    -22
-
-}
-pub fn status_tls_verify() {
-    -100
-
-
-}
-pub fn supported() {
+pub fn supported() -> bool {
     true
-
-
 }
-pub fn status_json() {
-  "{\"module\":\"tls_server\",\"backend\":\"native-ocaml\",\
-   \"supported\":true,\"protocolMachine\":true}"
 
-
+pub fn status_json() -> String {
+    "{\"module\":\"tls_server\",\"backend\":\"native-ocaml\",\"supported\":true,\"protocolMachine\":true}".into()
 }
-pub fn sq_random_bytes() {
-    sq_platform::random::Vec<u8>
 
+pub fn sq_random_bytes(n: i64) -> Vec<u8> {
+    crate::sq_platform::random::bytes(n)
 }
-pub fn sq_system_ca_pem() {
-    sq_platform::ca::system_store_pem
 
-
+pub fn sq_system_ca_pem() -> Option<String> {
+    crate::sq_platform::ca::system_store_pem()
 }
-pub fn random_bytes(n: RtAny) {
-  /*RT-TODO: try*/ Vec<u8>::to_string (sq_random_bytes n)
-  { // RT-TODO: with e -> raise (Failure ("tls_server: random_bytes: " + printexc::to_string e))
 
-/* ---- small helpers ---- */
-
-
-
-}}
-pub fn u8(s: RtAny, i: RtAny) {
-    u8::code s[i]
-
+pub fn random_bytes(n: i64) -> Vec<u8> {
+    // OCaml wraps exceptions in Failure "tls_server: random_bytes:
+    // ..."; sq_platform's stub panics loudly (RT-STUB) until the C
+    // shim lands -- same fail-loud shape, never fake randomness.
+    sq_random_bytes(n)
 }
-pub fn u16(s: RtAny, i: RtAny) {
-    (u8 s i << 8) | u8 s (i + 1)
 
+// ---- small helpers ----
+// OCaml [u8]/[u16]/[u24] readers; renamed, [u8] is primitive here.
+pub fn u8_at(s: &[u8], i: i64) -> i64 {
+    s[i as usize] as i64
 }
-pub fn u24(s: RtAny, i: RtAny) {
-    (u8 s i << 16) | (u8 s (i + 1) << 8) | u8 s (i + 2)
 
-
+pub fn u16_at(s: &[u8], i: i64) -> i64 {
+    (u8_at(s, i) << 8) | u8_at(s, i + 1)
 }
-pub fn put_u16(v: RtAny) {
-  String::init 2 (|i| u8::chr ((v >> (8 * (1 - i))) & 0xff))
 
-
+pub fn u24_at(s: &[u8], i: i64) -> i64 {
+    (u8_at(s, i) << 16) | (u8_at(s, i + 1) << 8) | u8_at(s, i + 2)
 }
-pub fn put_u24(v: RtAny) {
-  String::init 3 (|i| u8::chr ((v >> (8 * (2 - i))) & 0xff))
 
-
+pub fn put_u16(v: i64) -> Vec<u8> {
+    vec![((v >> 8) & 0xff) as u8, (v & 0xff) as u8]
 }
-pub fn vec8(s: RtAny) {
-    String::make 1 (u8::chr (String::length s)) + s
 
+pub fn put_u24(v: i64) -> Vec<u8> {
+    vec![((v >> 16) & 0xff) as u8, ((v >> 8) & 0xff) as u8, (v & 0xff) as u8]
 }
-pub fn vec16(s: RtAny) {
-    put_u16 (String::length s) + s
 
+pub fn vec8(s: &[u8]) -> Vec<u8> {
+    let mut out = vec![s.len() as u8];
+    out.extend_from_slice(s);
+    out
 }
-pub fn vec24(s: RtAny) {
-    put_u24 (String::length s) + s
 
-
+pub fn vec16(s: &[u8]) -> Vec<u8> {
+    let mut out = put_u16(s.len() as i64);
+    out.extend_from_slice(s);
+    out
 }
-pub fn handshake_msg(typ: RtAny, body: RtAny) {
-  String::make 1 (u8::chr typ) + vec24 body
 
-
+pub fn vec24(s: &[u8]) -> Vec<u8> {
+    let mut out = put_u24(s.len() as i64);
+    out.extend_from_slice(s);
+    out
 }
-pub fn xor_bytes(a: RtAny, b: RtAny) {
-  String::init (String::length a) (|i|
-      u8::chr (u8 a i ^ u8 b i))
 
-
+pub fn handshake_msg(typ: i64, body: &[u8]) -> Vec<u8> {
+    let mut out = vec![typ as u8];
+    out.extend_from_slice(&vec24(body));
+    out
 }
-pub fn hex_upper(colon: Option<RtAny>) {
-    false) s =
-  let digits = "0123456789ABCDEF";
-  let buf = buffer::create (String::length s * 3);
-  String::iteri
-    (fun i ch ->
-       if colon && i > 0 { buffer::add_char buf b':';
-       let mut b = u8::code ch;
-       buffer::add_char buf digits[b >> 4],
-       buffer::add_char buf digits[b & 15])
-    s;
-  buffer::contents buf
 
-
-
-}}
-pub fn json_escape(s: RtAny) {
-  let buf = buffer::create (String::length s + 8);
-  String::iter
-    (|ch|
-       match ch {
-       b'"' => buffer::add_string buf "\\\""
-       b'\\' => buffer::add_string buf "\\\\"
-       b'\n' => buffer::add_string buf "\\n"
-       b'\r' => buffer::add_string buf "\\r"
-       b'\t' => buffer::add_string buf "\\t"
-       ch if u8::code ch < 0x20 => 
-           buffer::add_string buf (format! "\\u%04x" (u8::code ch))
-       ch => buffer::add_char buf ch)
-    s;
-  buffer::contents buf
-
-
-
-}}
-pub fn negotiated_json_of(version: RtAny, cipher: RtAny, alpn: RtAny) {
-  format! "{\"version\":\"%s\",\"cipher\":\"%s\",\"alpn\":\"%s\"}"
-    (json_escape version) (json_escape cipher) (json_escape alpn)
-
-/* ---- SHA-256 / SHA-512 family ---- */
-
-
+pub fn xor_bytes(a: &[u8], b: &[u8]) -> Vec<u8> {
+    (0..a.len()).map(|i| a[i] ^ b[i]).collect()
 }
-pub fn rotr32(x: RtAny, n: RtAny) {
-  i32::logor (i32::shift_right_logical x n) (i32::shift_left x (32 - n))
 
-
-}
-pub fn sha256_k() {
-  vec![ 0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl;
-     0x59f111f1l; 0x923f82a4l; 0xab1c5ed5l; 0xd807aa98l; 0x12835b01l;
-     0x243185bel; 0x550c7dc3l; 0x72be5d74l; 0x80deb1fel; 0x9bdc06a7l;
-     0xc19bf174l; 0xe49b69c1l; 0xefbe4786l; 0x0fc19dc6l; 0x240ca1ccl;
-     0x2de92c6fl; 0x4a7484aal; 0x5cb0a9dcl; 0x76f988dal; 0x983e5152l;
-     0xa831c66dl; 0xb00327c8l; 0xbf597fc7l; 0xc6e00bf3l; 0xd5a79147l;
-     0x06ca6351l; 0x14292967l; 0x27b70a85l; 0x2e1b2138l; 0x4d2c6dfcl;
-     0x53380d13l; 0x650a7354l; 0x766a0abbl; 0x81c2c92el; 0x92722c85l;
-     0xa2bfe8a1l; 0xa81a664bl; 0xc24b8b70l; 0xc76c51a3l; 0xd192e819l;
-     0xd6990624l; 0xf40e3585l; 0x106aa070l; 0x19a4c116l; 0x1e376c08l;
-     0x2748774cl; 0x34b0bcb5l; 0x391c0cb3l; 0x4ed8aa4al; 0x5b9cca4fl;
-     0x682e6ff3l; 0x748f82eel; 0x78a5636fl; 0x84c87814l; 0x8cc70208l;
-     0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l ];
-
-
-}
-pub fn sha256(data: RtAny) {
-  let len = String::length data;
-  let mut pad_len =
-    let mut rem = (len + 1) % 64;
-    if rem <= 56 { 56 - rem } else { 120 - rem
-  let mut total = len + 1 + pad_len + 8;
-  let mut msg = Vec<u8>::make total '\000';
-  Vec<u8>::blit_string data 0 msg 0 len;
-  Vec<u8>::set msg len '\128';
-  let mut bitlen = i64::mul (i64::of_int len) 8i64;
-  for i = 0 to 7 {
-    Vec<u8>::set msg (total - 8 + i)
-      (u8::chr
-         (i64::to_int
-            (i64::logand
-               (i64::shift_right_logical bitlen (8 * (7 - i)))
-               0xffL)))
-  };
-  let mut h = 
-    vec![ 0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl;
-       0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l ];
-  let mut w = array::make 64 0i32;
-  let be32 = |i| {  };
-    i32::of_int
-      ((u8::code (Vec<u8>::get msg i) << 24)
-       (u8::code (Vec<u8>::get msg (i + 1)) << 16)
-       (u8::code (Vec<u8>::get msg (i + 2)) << 8)
-       u8::code (Vec<u8>::get msg (i + 3)))
-  let mut off = ref 0;
-  while *off < total {
-    for t = 0 to 15 { w[t] <- be32 /*off + (t * 4)) };
-    for t = 16 to 63 {
-      let mut x = w.(t - 15) and y = w.(t - 2);
-      let mut s0 = 
-        i32::logxor
-          (i32::logxor (rotr32 x 7) (rotr32 x 18))
-          (i32::shift_right_logical x 3)
-      let mut s1 = 
-        i32::logxor
-          (i32::logxor (rotr32 y 17) (rotr32 y 19))
-          (i32::shift_right_logical y 10)
-      w.(t) <- i32::add (i32::add (i32::add w.(t - 16) s0) w.(t - 7)) s1
-    };
-    let mut a = ref h.(0) and b = ref h.(1) and c = ref h.(2) and d = ref h.(3)
-    and e = ref h.(4) and f = ref h.(5) and g = ref h.(6) and hh = ref h.(7) in
-    for t = 0 to 63 {
-      let mut s1 = 
-        i32::logxor
-          (i32::logxor (rotr32 *e 6) (rotr32 *e 11))
-          (rotr32 *e 25)
-      let mut ch = 
-        i32::logxor (i32::logand *e *f)
-          (i32::logand (i32::lognot *e) *g)
-      let mut t1 = 
-        i32::add
-          (i32::add (i32::add (i32::add *hh s1) ch) sha256_k.(t))
-          w.(t)
-      let mut s0 = 
-        i32::logxor
-          (i32::logxor (rotr32 *a 2) (rotr32 *a 13))
-          (rotr32 *a 22)
-      let mut maj = 
-        i32::logxor
-          (i32::logxor (i32::logand *a *b) (i32::logand *a *c))
-          (i32::logand *b *c)
-      let mut t2 = i32::add s0 maj;
-      hh = *g; g = *f; f = *e;
-      e = i32::add *d t1;
-      d = *c; c = *b; b = *a;
-      a = i32::add t1 t2
-    };
-    let mut vals = [| *a; *b; *c; *d; *e; *f; *g; *hh |];
-    for i = 0 to 7 { h.(i) <- i32::add h.(i) vals.(i) };
-    off = *off + 64
-  };
-  String::init 32 (|i|
-      u8::chr
-        (i32::to_int
-           (i32::logand
-              (i32::shift_right_logical h.(i / 4) (8 * (3 - (i % 4))))
-              0xffl)))
-
-}
-pub fn rotr64(x: RtAny, n: RtAny) {
-  i64::logor (i64::shift_right_logical x n) (i64::shift_left x (64 - n))
-
-}
-pub fn sha512_k() {
-  [| 0x428a2f98d728ae22L; 0x7137449123ef65cdL; 0xb5c0fbcfec4d3b2fL;
-     0xe9b5dba58189dbbcL; 0x3956c25bf348b538L; 0x59f111f1b605d019L;
-     0x923f82a4af194f9bL; 0xab1c5ed5da6d8118L; 0xd807aa98a3030242L;
-     0x12835b0145706fbeL; 0x243185be4ee4b28cL; 0x550c7dc3d5ffb4e2L;
-     0x72be5d74f27b896fL; 0x80deb1fe3b1696b1L; 0x9bdc06a725c71235L;
-     0xc19bf174cf692694L; 0xe49b69c19ef14ad2L; 0xefbe4786384f25e3L;
-     0x0fc19dc68b8cd5b5L; 0x240ca1cc77ac9c65L; 0x2de92c6f592b0275L;
-     0x4a7484aa6ea6e483L; 0x5cb0a9dcbd41fbd4L; 0x76f988da831153b5L;
-     0x983e5152ee66dfabL; 0xa831c66d2db43210L; 0xb00327c898fb213fL;
-     0xbf597fc7beef0ee4L; 0xc6e00bf33da88fc2L; 0xd5a79147930aa725L;
-     0x06ca6351e003826fL; 0x142929670a0e6e70L; 0x27b70a8546d22ffcL;
-     0x2e1b21385c26c926L; 0x4d2c6dfc5ac42aedL; 0x53380d139d95b3dfL;
-     0x650a73548baf63deL; 0x766a0abb3c77b2a8L; 0x81c2c92e47edaee6L;
-     0x92722c851482353bL; 0xa2bfe8a14cf10364L; 0xa81a664bbc423001L;
-     0xc24b8b70d0f89791L; 0xc76c51a30654be30L; 0xd192e819d6ef5218L;
-     0xd69906245565a910L; 0xf40e35855771202aL; 0x106aa07032bbd1b8L;
-     0x19a4c116b8d2d0c8L; 0x1e376c085141ab53L; 0x2748774cdf8eeb99L;
-     0x34b0bcb5e19b48a8L; 0x391c0cb3c5c95a63L; 0x4ed8aa4ae3418acbL;
-     0x5b9cca4f7763e373L; 0x682e6ff3d6b2b8a3L; 0x748f82ee5defb2fcL;
-     0x78a5636f43172f60L; 0x84c87814a1f0ab72L; 0x8cc702081a6439ecL;
-     0x90befffa23631e28L; 0xa4506cebde82bde9L; 0xbef9a3f7b2c67915L;
-     0xc67178f2e372532bL; 0xca273eceea26619cL; 0xd186b8c721c0c207L;
-     0xeada7dd6cde0eb1eL; 0xf57d4f7fee6ed178L; 0x06f067aa72176fbaL;
-     0x0a637dc5a2c898a6L; 0x113f9804bef90daeL; 0x1b710b35131c471bL;
-     0x28db77f523047d84L; 0x32caab7b40c72493L; 0x3c9ebe0a15c9bebcL;
-     0x431d67c49c100d4cL; 0x4cc5d4becb3e42b6L; 0x597f299cfc657e2aL;
-     0x5fcb6fab3ad6faecL; 0x6c44198c4a475817L |]
-
-}
-pub fn sha512_gen(h0: RtAny, out_words: RtAny, data: RtAny) {
-  let mut len = String::length data;
-  let mut pad_len = 
-    let mut rem = (len + 1) % 128;
-    if rem <= 112 { 112 - rem } else { 240 - rem
-  let mut total = len + 1 + pad_len + 16;
-  let mut msg = Vec<u8>::make total '\000';
-  Vec<u8>::blit_string data 0 msg 0 len;
-  Vec<u8>::set msg len '\128';
-  let mut bitlen = i64::mul (i64::of_int len) 8i64;
-  for i = 0 to 7 {
-    Vec<u8>::set msg (total - 8 + i)
-      (u8::chr
-         (i64::to_int
-            (i64::logand
-               (i64::shift_right_logical bitlen (8 * (7 - i)))
-               0xffL)))
-  };
-  let mut h = array::copy h0;
-  let mut w = array::make 80 0i64;
-  let mut off = ref 0;
-  while *off < total {
-    for t = 0 to 15 {
-      let mut v = ref 0i64;
-      for j = 0 to 7 {
-        v =
-          i64::logor (i64::shift_left *v 8)
-            (i64::of_int (u8::code (Vec<u8>::get msg /*off + (t * 8) + j))))
-      };
-      w.(t) <- *v
-    };
-    for t = 16 to 79 {
-      let mut x = w.(t - 15) and y = w.(t - 2);
-      let mut s0 = 
-        i64::logxor
-          (i64::logxor (rotr64 x 1) (rotr64 x 8))
-          (i64::shift_right_logical x 7)
-      let mut s1 = 
-        i64::logxor
-          (i64::logxor (rotr64 y 19) (rotr64 y 61))
-          (i64::shift_right_logical y 6)
-      w.(t) <- i64::add (i64::add (i64::add w.(t - 16) s0) w.(t - 7)) s1
-    };
-    let mut a = ref h.(0) and b = ref h.(1) and c = ref h.(2) and d = ref h.(3)
-    and e = ref h.(4) and f = ref h.(5) and g = ref h.(6) and hh = ref h.(7) in
-    for t = 0 to 79 {
-      let mut s1 = 
-        i64::logxor
-          (i64::logxor (rotr64 *e 14) (rotr64 *e 18))
-          (rotr64 *e 41)
-      let mut ch = 
-        i64::logxor (i64::logand *e *f)
-          (i64::logand (i64::lognot *e) *g)
-      let mut t1 = 
-        i64::add
-          (i64::add (i64::add (i64::add *hh s1) ch) sha512_k.(t))
-          w.(t)
-      let mut s0 = 
-        i64::logxor
-          (i64::logxor (rotr64 *a 28) (rotr64 *a 34))
-          (rotr64 *a 39)
-      let mut maj = 
-        i64::logxor
-          (i64::logxor (i64::logand *a *b) (i64::logand *a *c))
-          (i64::logand *b *c)
-      let mut t2 = i64::add s0 maj;
-      hh = *g; g = *f; f = *e;
-      e = i64::add *d t1;
-      d = *c; c = *b; b = *a;
-      a = i64::add t1 t2
-    };
-    let mut vals = [| *a; *b; *c; *d; *e; *f; *g; *hh |];
-    for i = 0 to 7 { h.(i) <- i64::add h.(i) vals.(i) };
-    off = *off + 128
-  };
-  String::init (out_words * 8) (|i|
-      u8::chr
-        (i64::to_int
-           (i64::logand
-              (i64::shift_right_logical h.(i / 8) (8 * (7 - (i % 8))))
-              0xffL)))
-
-}
-pub fn sha512() {
-  sha512_gen
-    [| 0x6a09e667f3bcc908L; 0xbb67ae8584caa73bL; 0x3c6ef372fe94f82bL;
-       0xa54ff53a5f1d36f1L; 0x510e527fade682d1L; 0x9b05688c2b3e6c1fL;
-       0x1f83d9abfb41bd6bL; 0x5be0cd19137e2179L |]
-    8
-
-}
-pub fn sha384() {
-  sha512_gen
-    [| 0xcbbb9d5dc1059ed8L; 0x629a292a367cd507L; 0x9159015a3070dd17L;
-       0x152fecd8f70e5939L; 0x67332667ffc00b31L; 0x8eb44a8768581511L;
-       0xdb0c2e0d64f98fa7L; 0x47b5481dbefa4fa4L |]
-    6
-
-/* hash selector: 0 = SHA-256, 1 = SHA-384, 2 = SHA-512 */
-}
-pub fn hash_of_code() {
-    function
-  0 => sha256
-  1 => sha384
-  _ => sha512
-
-}
-pub fn hash_len_of_code() {
-    function 0 -> 32 | 1 -> 48 | _ -> 64
-}
-pub fn hash_block_of_code() {
-    function 0 -> 64 | _ -> 128
-
-}
-pub fn hmac(code: RtAny, key: RtAny, msg: RtAny) {
-  let mut digest = hash_of_code code;
-  let mut block = hash_block_of_code code;
-  let mut key = 
-    if String::length key > block { digest key } else { key
-  let mut kpad = Vec<u8>::make block '\000';
-  Vec<u8>::blit_string key 0 kpad 0 (String::length key);
-  let mut ipad = Vec<u8>::map (|ch| u8::chr (u8::code ch ^ 0x36)) kpad;
-  let mut opad = Vec<u8>::map (|ch| u8::chr (u8::code ch ^ 0x5c)) kpad;
-  digest (Vec<u8>::to_string opad + digest (Vec<u8>::to_string ipad + msg))
-
-}
-pub fn mgf1(code: RtAny, seed: RtAny, len: RtAny) {
-  let mut digest = hash_of_code code;
-  let mut buf = buffer::create len;
-  let mut counter = ref 0;
-  while buffer::length buf < len {
-    let mut c = 
-      String::init 4 (|i|
-          u8::chr (/*counter >> (8 * (3 - i))) & 0xff))
-    pub buffer: :add_string buf (digest (seed + c)),
-    counter += 1
-  };
-  String::sub (buffer::contents buf) 0 len
-
-/* ---- AES-GCM (encrypt block only; GCM uses it both ways) ---- */
-
-}
-pub fn aes_sbox() {
-  /* generated: GF(2^8) inverse + AES affine transform */
-  let gf_mul = |a, b| {  };
-    let mut r = ref 0 and a = ref a and b = ref b;
-    while *b > 0 {
-      if *b & 1 = 1 { r = *r ^ *a;
-      a = if *a & 0x80 != 0 { (/*a << 1) ^ 0x11b) & 0xff
-           } else { /*a << 1) & 0xff;
-      b = *b >> 1
-    };
-    *Vec<r>::init 256 (|i|
-      let mut inv = 
-        if i = 0 { 0
-        } else { {
-          let mut r = ref 1;
-          for _ = 1 to 254 { r = gf_mul *r i };
-          *r
-}
-      let rot = |x, n| { ((x << n) | (x >> (8 - n))) & 0xff in };
-      inv ^ rot inv 1 ^ rot inv 2 ^ rot inv 3 ^ rot inv 4
-      ^ 0x63)
-
-pub fn aes_xtime(x: RtAny) {
-  let mut x = x << 1;
-  if x & 0x100 != 0 { (x ^ 0x11b) & 0xff } else { x & 0xff
-
-}
-pub fn aes_expand_key(key: RtAny) {
-  let mut nk = String::length key / 4;
-  let mut nr = nk + 6;
-  let mut w = Vec<u8>::make (16 * (nr + 1)) '\000';
-  Vec<u8>::blit_string key 0 w 0 (String::length key);
-  let mut rcon = ref 1;
-  for i = nk to (4 * (nr + 1)) - 1 {
-    let mut t = array::init 4 (|j| u8::code (Vec<u8>::get w ((4 * (i - 1)) + j)));
-    if i % nk = 0 { {
-      let mut t0 = t.(0);
-      t.(0) <- aes_sbox.(t.(1)) ^ *rcon;
-      t.(1) <- aes_sbox.(t.(2));
-      t.(2) <- aes_sbox.(t.(3));
-      t.(3) <- aes_sbox.(t0);
-      rcon = aes_xtime *rcon
-    } } else { if nk > 6 && i % nk = 4 { {
-      for j = 0 to 3 { t.(j) <- aes_sbox.(t.(j)) }
-    };
-    for j = 0 to 3 {
-      Vec<u8>::set w ((4 * i) + j)
-        (u8::chr
-           (u8::code (Vec<u8>::get w ((4 * (i - nk)) + j)) ^ t.(j)))
+pub fn hex_upper(colon: bool, s: &[u8]) -> String {
+    let digits = b"0123456789ABCDEF";
+    let mut buf = String::new();
+    for (i, &b) in s.iter().enumerate() {
+        if colon && i > 0 {
+            buf.push(':');
+        }
+        buf.push(digits[(b >> 4) as usize] as char);
+        buf.push(digits[(b & 15) as usize] as char);
     }
-  };
-  w
-
+    buf
 }
-pub fn aes_encrypt_block(expanded: RtAny, block: RtAny) {
-  let mut nr = (Vec<u8>::length expanded / 16) - 1;
-  let mut s = array::init 16 (|i| u8::code block[i]);
-  let add_rk = |round| {  };
-    for i = 0 to 15 {
-      s.(i) <- s.(i) ^ u8::code (Vec<u8>::get expanded ((16 * round) + i))
+
+pub fn json_escape(s: &str) -> String {
+    let mut buf = String::new();
+    for &ch in s.as_bytes() {
+        match ch {
+            b'"' => buf.push_str("\\\""),
+            b'\\' => buf.push_str("\\\\"),
+            b'\n' => buf.push_str("\\n"),
+            b'\r' => buf.push_str("\\r"),
+            b'\t' => buf.push_str("\\t"),
+            c if c < 0x20 => buf.push_str(&format!("\\u{:04x}", c)),
+            c => buf.push(c as char),
+        }
     }
-  add_rk 0;
-  for round = 1 to nr {
-    for i = 0 to 15 { s.(i) <- aes_sbox.(s.(i)) };
-    /* ShiftRows: state is column-major, index = col*4+row */
-    let mut t = array::copy s;
-    for row = 0 to 3 {
-      for col = 0 to 3 {
-        s.((col * 4) + row) <- t.((((col + row) % 4) * 4) + row)
-      }
-    };
-    if round < nr { {
-      for col = 0 to 3 {
-        let mut a0 = s.(col * 4) and a1 = s.((col * 4) + 1)
-        and a2 = s.((col * 4) + 2) and a3 = s.((col * 4) + 3) in
-        let mut x0 = aes_xtime a0 and x1 = aes_xtime a1
-        and x2 = aes_xtime a2 and x3 = aes_xtime a3 in
-        s.(col * 4) <- x0 ^ (x1 ^ a1) ^ a2 ^ a3;
-        s.((col * 4) + 1) <- a0 ^ x1 ^ (x2 ^ a2) ^ a3;
-        s.((col * 4) + 2) <- a0 ^ a1 ^ x2 ^ (x3 ^ a3);
-        s.((col * 4) + 3) <- (x0 ^ a0) ^ a1 ^ a2 ^ x3
-      }
-    };
-    add_rk round
-  };
-  String::init 16 (|i| u8::chr s.(i))
-
+    buf
 }
-pub fn ghash_mul(x: RtAny, h: RtAny) {
-  let mut z = Vec<u8>::make 16 '\000';
-  let mut v = Vec<u8>::of_string h;
-  for i = 0 to 127 {
-    if (u8::code x[i / 8] >> (7 - (i % 8))) & 1 = 1 {
-      for j = 0 to 15 {
-        Vec<u8>::set z j
-          (u8::chr (u8::code (Vec<u8>::get z j) ^ u8::code (Vec<u8>::get v j)))
-      };
-    let mut lsb = u8::code (Vec<u8>::get v 15) & 1;
-    for j = 15 downto 1 {
-      Vec<u8>::set v j
-        (u8::chr
-           ((u8::code (Vec<u8>::get v j) >> 1)
-            ((u8::code (Vec<u8>::get v (j - 1)) & 1) << 7)))
-    };
-    Vec<u8>::set v 0 (u8::chr (u8::code (Vec<u8>::get v 0) >> 1));
-    if lsb = 1 {
-      Vec<u8>::set v 0 (u8::chr (u8::code (Vec<u8>::get v 0) ^ 0xe1))
-  };
-  Vec<u8>::to_string z
 
+pub fn negotiated_json_of(version: &str, cipher: &str, alpn: &str) -> String {
+    format!(
+        "{{\"version\":\"{}\",\"cipher\":\"{}\",\"alpn\":\"{}\"}}",
+        json_escape(version),
+        json_escape(cipher),
+        json_escape(alpn)
+    )
 }
-pub fn ghash(h: RtAny, aad: RtAny, ct: RtAny) {
-  let mut y = ref (String::make 16 '\000');
-  let feed = |data| {  };
-    let mut len = String::length data;
-    for b = 0 to ((len + 15) / 16) - 1 {
-      let mut blk = Vec<u8>::make 16 '\000';
-      let mut n = min 16 (len - (16 * b));
-      Vec<u8>::blit_string data (16 * b) blk 0 n;
-      y =
-        ghash_mul
-          (String::init 16 (|i|
-               u8::chr (u8::code *y[i] ^ u8::code (Vec<u8>::get blk i))))
-          h
+
+// ---- SHA-256 / SHA-512 family ----
+
+pub fn rotr32(x: i32, n: i32) -> i32 {
+    ((x as u32 >> n as u32) | ((x as u32) << (32 - n) as u32)) as i32
+}
+
+pub const sha256_k: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
+    0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+    0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+    0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+    0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
+    0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+pub fn sha256(data: &[u8]) -> Vec<u8> {
+    let len = data.len();
+    let rem = (len + 1) % 64;
+    let pad_len = if rem <= 56 { 56 - rem } else { 120 - rem };
+    let total = len + 1 + pad_len + 8;
+    let mut msg = vec![0u8; total];
+    msg[..len].copy_from_slice(data);
+    msg[len] = 0x80;
+    let bitlen = (len as i64).wrapping_mul(8);
+    for i in 0..8usize {
+        msg[total - 8 + i] = ((bitlen >> (8 * (7 - i as i64))) & 0xff) as u8;
     }
-  feed aad;
-  feed ct;
-  let mut lens = Vec<u8>::make 16 '\000';
-  let put64 = |off, v| {  };
-    for i = 0 to 7 {
-      Vec<u8>::set lens (off + i)
-        (u8::chr ((v >> (8 * (7 - i))) & 0xff))
+    let mut h: [i32; 8] = [
+        0x6a09e667u32 as i32, 0xbb67ae85u32 as i32, 0x3c6ef372u32 as i32,
+        0xa54ff53au32 as i32, 0x510e527fu32 as i32, 0x9b05688cu32 as i32,
+        0x1f83d9abu32 as i32, 0x5be0cd19u32 as i32,
+    ];
+    let mut w = [0i32; 64];
+    let mut off = 0usize;
+    while off < total {
+        for t in 0..16usize {
+            let i = off + t * 4;
+            w[t] = ((msg[i] as i32) << 24)
+                | ((msg[i + 1] as i32) << 16)
+                | ((msg[i + 2] as i32) << 8)
+                | (msg[i + 3] as i32);
+        }
+        for t in 16..64usize {
+            let x = w[t - 15];
+            let y = w[t - 2];
+            let s0 = rotr32(x, 7) ^ rotr32(x, 18) ^ ((x as u32 >> 3) as i32);
+            let s1 = rotr32(y, 17) ^ rotr32(y, 19) ^ ((y as u32 >> 10) as i32);
+            w[t] = w[t - 16].wrapping_add(s0).wrapping_add(w[t - 7]).wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d) = (h[0], h[1], h[2], h[3]);
+        let (mut e, mut f, mut g, mut hh) = (h[4], h[5], h[6], h[7]);
+        for t in 0..64usize {
+            let s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch)
+                .wrapping_add(sha256_k[t] as i32).wrapping_add(w[t]);
+            let s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e;
+            e = d.wrapping_add(t1);
+            d = c; c = b; b = a;
+            a = t1.wrapping_add(t2);
+        }
+        let vals = [a, b, c, d, e, f, g, hh];
+        for i in 0..8usize {
+            h[i] = h[i].wrapping_add(vals[i]);
+        }
+        off += 64;
     }
-  put64 0 (String::length aad * 8);
-  put64 8 (String::length ct * 8);
-  ghash_mul
-    (String::init 16 (|i|
-         u8::chr (u8::code *y[i] ^ u8::code (Vec<u8>::get lens i))))
-    h
-
+    (0..32usize)
+        .map(|i| ((h[i / 4] as u32 >> (8 * (3 - (i % 4)))) & 0xff) as u8)
+        .collect()
 }
-pub fn aes_gcm_crypt(key: RtAny, nonce: RtAny, aad: RtAny, data: RtAny, encrypt: RtAny) {
-  let mut expanded = aes_expand_key key;
-  let mut h = aes_encrypt_block expanded (String::make 16 '\000');
-  let mut j0 = nonce + "\000\000\000\001";
-  let mut out = Vec<u8>::make (String::length data) '\000';
-  let mut blocks = (String::length data + 15) / 16;
-  for b = 0 to blocks - 1 {
-    let mut ctr = Vec<u8>::of_string j0;
-    let mut counter = b + 2;
-    for i = 0 to 3 {
-      Vec<u8>::set ctr (15 - i) (u8::chr ((counter >> (8 * i)) & 0xff))
-    };
-    let mut ks = aes_encrypt_block expanded (Vec<u8>::to_string ctr);
-    let mut n = min 16 (String::length data - (16 * b));
-    for i = 0 to n - 1 {
-      Vec<u8>::set out ((16 * b) + i)
-        (u8::chr (u8::code data[(16 * b) + i] ^ u8::code ks[i]))
+
+pub fn rotr64(x: i64, n: i64) -> i64 {
+    ((x as u64 >> n as u64) | ((x as u64) << (64 - n) as u64)) as i64
+}
+
+pub const sha512_k: [u64; 80] = [
+    0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
+    0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
+    0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2,
+    0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694,
+    0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
+    0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5,
+    0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4,
+    0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70,
+    0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df,
+    0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
+    0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30,
+    0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8,
+    0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8,
+    0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3,
+    0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
+    0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b,
+    0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178,
+    0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b,
+    0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
+    0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
+];
+
+pub fn sha512_gen(h0: [i64; 8], out_words: i64, data: &[u8]) -> Vec<u8> {
+    let len = data.len();
+    let rem = (len + 1) % 128;
+    let pad_len = if rem <= 112 { 112 - rem } else { 240 - rem };
+    let total = len + 1 + pad_len + 16;
+    let mut msg = vec![0u8; total];
+    msg[..len].copy_from_slice(data);
+    msg[len] = 0x80;
+    let bitlen = (len as i64).wrapping_mul(8);
+    for i in 0..8usize {
+        msg[total - 8 + i] = ((bitlen >> (8 * (7 - i as i64))) & 0xff) as u8;
     }
-  };
-  let mut ct = if encrypt { Vec<u8>::to_string out } else { data;
-  let mut s = ghash h aad ct;
-  let mut ej0 = aes_encrypt_block expanded j0;
-  (Vec<u8>::to_string out, xor_bytes s ej0)
-
-/* AES-CTR (128-bit big-endian counter) for OpenSSH aes256-ctr
-   private-key decryption; encrypt and decrypt are the same. */
+    let mut h = h0;
+    let mut w = [0i64; 80];
+    let mut off = 0usize;
+    while off < total {
+        for t in 0..16usize {
+            let mut v: i64 = 0;
+            for j in 0..8usize {
+                v = (v << 8) | (msg[off + t * 8 + j] as i64);
+            }
+            w[t] = v;
+        }
+        for t in 16..80usize {
+            let x = w[t - 15];
+            let y = w[t - 2];
+            let s0 = rotr64(x, 1) ^ rotr64(x, 8) ^ ((x as u64 >> 7) as i64);
+            let s1 = rotr64(y, 19) ^ rotr64(y, 61) ^ ((y as u64 >> 6) as i64);
+            w[t] = w[t - 16].wrapping_add(s0).wrapping_add(w[t - 7]).wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d) = (h[0], h[1], h[2], h[3]);
+        let (mut e, mut f, mut g, mut hh) = (h[4], h[5], h[6], h[7]);
+        for t in 0..80usize {
+            let s1 = rotr64(e, 14) ^ rotr64(e, 18) ^ rotr64(e, 41);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch)
+                .wrapping_add(sha512_k[t] as i64).wrapping_add(w[t]);
+            let s0 = rotr64(a, 28) ^ rotr64(a, 34) ^ rotr64(a, 39);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e;
+            e = d.wrapping_add(t1);
+            d = c; c = b; b = a;
+            a = t1.wrapping_add(t2);
+        }
+        let vals = [a, b, c, d, e, f, g, hh];
+        for i in 0..8usize {
+            h[i] = h[i].wrapping_add(vals[i]);
+        }
+        off += 128;
+    }
+    (0..(out_words as usize) * 8)
+        .map(|i| ((h[i / 8] as u64 >> (8 * (7 - (i % 8)))) & 0xff) as u8)
+        .collect()
 }
-pub fn aes_ctr_crypt(key: RtAny, iv: RtAny, data: RtAny) {
-  let mut expanded = aes_expand_key key;
-  let mut out = Vec<u8>::make (String::length data) '\000';
-  let mut ctr = Vec<u8>::of_string iv;
-  let mut blocks = (String::length data + 15) / 16;
-  for b = 0 to blocks - 1 {
-    let mut ks = aes_encrypt_block expanded (Vec<u8>::to_string ctr);
-    let mut n = min 16 (String::length data - (16 * b));
-    for i = 0 to n - 1 {
-      Vec<u8>::set out ((16 * b) + i)
-        (u8::chr (u8::code data[(16 * b) + i] ^ u8::code ks[i]))
+
+pub fn sha512(data: &[u8]) -> Vec<u8> {
+    sha512_gen(
+        [
+            0x6a09e667f3bcc908u64 as i64, 0xbb67ae8584caa73bu64 as i64,
+            0x3c6ef372fe94f82bu64 as i64, 0xa54ff53a5f1d36f1u64 as i64,
+            0x510e527fade682d1u64 as i64, 0x9b05688c2b3e6c1fu64 as i64,
+            0x1f83d9abfb41bd6bu64 as i64, 0x5be0cd19137e2179u64 as i64,
+        ],
+        8,
+        data,
+    )
+}
+
+pub fn sha384(data: &[u8]) -> Vec<u8> {
+    sha512_gen(
+        [
+            0xcbbb9d5dc1059ed8u64 as i64, 0x629a292a367cd507u64 as i64,
+            0x9159015a3070dd17u64 as i64, 0x152fecd8f70e5939u64 as i64,
+            0x67332667ffc00b31u64 as i64, 0x8eb44a8768581511u64 as i64,
+            0xdb0c2e0d64f98fa7u64 as i64, 0x47b5481dbefa4fa4u64 as i64,
+        ],
+        6,
+        data,
+    )
+}
+
+// hash selector: 0 = SHA-256, 1 = SHA-384, 2 = SHA-512.
+// OCaml [hash_of_code] returning the digest function; renamed
+// because part 4 defines hash_of_code(code, msg) -> Vec<u8> and
+// both glob-imported into p05/p06 would be ambiguous.
+pub fn hash_fn_of_code(code: i64) -> fn(&[u8]) -> Vec<u8> {
+    match code {
+        0 => sha256,
+        1 => sha384,
+        _ => sha512,
+    }
+}
+
+pub fn hash_len_of_code(code: i64) -> i64 {
+    match code {
+        0 => 32,
+        1 => 48,
+        _ => 64,
+    }
+}
+
+pub fn hash_block_of_code(code: i64) -> i64 {
+    if code == 0 { 64 } else { 128 }
+}
+
+pub fn hmac(code: i64, key: &[u8], msg: &[u8]) -> Vec<u8> {
+    let digest = hash_fn_of_code(code);
+    let block = hash_block_of_code(code) as usize;
+    let hashed;
+    let key: &[u8] = if key.len() > block {
+        hashed = digest(key);
+        &hashed
+    } else {
+        key
     };
-    let inc = |i| {  };
-      if i >= 0 { {
-        let mut v = (u8::code (Vec<u8>::get ctr i) + 1) & 0xff;
-        Vec<u8>::set ctr i (u8::chr v);
-        if v = 0 { inc (i - 1)
+    let mut kpad = vec![0u8; block];
+    kpad[..key.len()].copy_from_slice(key);
+    let mut inner: Vec<u8> = kpad.iter().map(|c| c ^ 0x36).collect();
+    inner.extend_from_slice(msg);
+    let inner_hash = digest(&inner);
+    let mut outer: Vec<u8> = kpad.iter().map(|c| c ^ 0x5c).collect();
+    outer.extend_from_slice(&inner_hash);
+    digest(&outer)
 }
-    inc 15
-  };
-  Vec<u8>::to_string out
 
-pub fn aes_gcm_encrypt(key: RtAny, nonce: RtAny, aad: RtAny, data: RtAny) {
-  aes_gcm_crypt key nonce aad data true
-
-/* Constant-time equality for MAC/tag/Finished values: xor-fold
-   every byte; length mismatch still scans the longer input. */
+pub fn mgf1(code: i64, seed: &[u8], len: i64) -> Vec<u8> {
+    let digest = hash_fn_of_code(code);
+    let mut buf: Vec<u8> = Vec::new();
+    let mut counter: i64 = 0;
+    while (buf.len() as i64) < len {
+        let mut input = seed.to_vec();
+        input.extend_from_slice(&[
+            ((counter >> 24) & 0xff) as u8,
+            ((counter >> 16) & 0xff) as u8,
+            ((counter >> 8) & 0xff) as u8,
+            (counter & 0xff) as u8,
+        ]);
+        buf.extend_from_slice(&digest(&input));
+        counter += 1;
+    }
+    buf[..len as usize].to_vec()
 }
-pub fn ct_equal(a: RtAny, b: RtAny) {
-  let mut la = String::length a and lb = String::length b;
-  let mut diff = ref (la ^ lb);
-  for i = 0 to max la lb - 1 {
-    let mut ca = if i < la { u8::code a[i] } else { 0;
-    let mut cb = if i < lb { u8::code b[i] } else { 0;
-    diff = *diff | (ca ^ cb)
-  };
-  *diff = 0
 
+// ---- AES-GCM (encrypt block only; GCM uses it both ways) ----
+
+// generated: GF(2^8) inverse + AES affine transform (as in OCaml)
+pub const aes_sbox: [u8; 256] = [
+    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5,
+    0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0,
+    0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc,
+    0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a,
+    0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0,
+    0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b,
+    0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85,
+    0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5,
+    0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17,
+    0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88,
+    0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c,
+    0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9,
+    0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6,
+    0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e,
+    0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94,
+    0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68,
+    0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
+];
+
+pub fn aes_xtime(x: i64) -> i64 {
+    let x = x << 1;
+    if x & 0x100 != 0 { (x ^ 0x11b) & 0xff } else { x & 0xff }
 }
-pub fn aes_gcm_decrypt(key: RtAny, nonce: RtAny, aad: RtAny, ciphertext: RtAny, tag: RtAny) {
-  let plain = |__arg0, want| { aes_gcm_crypt key nonce aad ciphertext false in };
-  if ct_equal want tag { Some(plain) } else { None
 
-/* ---- bignum: base 2^30 limbs, Montgomery multiplication ----
-   Fixed limb length per modulus; values are always reduced (< n)
-   except where a function says otherwise. */
-
+pub fn aes_expand_key(key: &[u8]) -> Vec<u8> {
+    let nk = key.len() / 4;
+    let nr = nk + 6;
+    let mut w = vec![0u8; 16 * (nr + 1)];
+    w[..key.len()].copy_from_slice(key);
+    let mut rcon: i64 = 1;
+    for i in nk..4 * (nr + 1) {
+        let mut t: [i64; 4] = [
+            w[4 * (i - 1)] as i64,
+            w[4 * (i - 1) + 1] as i64,
+            w[4 * (i - 1) + 2] as i64,
+            w[4 * (i - 1) + 3] as i64,
+        ];
+        if i % nk == 0 {
+            let t0 = t[0];
+            t[0] = (aes_sbox[t[1] as usize] as i64) ^ rcon;
+            t[1] = aes_sbox[t[2] as usize] as i64;
+            t[2] = aes_sbox[t[3] as usize] as i64;
+            t[3] = aes_sbox[t0 as usize] as i64;
+            rcon = aes_xtime(rcon);
+        } else if nk > 6 && i % nk == 4 {
+            for j in 0..4usize {
+                t[j] = aes_sbox[t[j] as usize] as i64;
+            }
+        }
+        for j in 0..4usize {
+            w[4 * i + j] = ((w[4 * (i - nk) + j] as i64) ^ t[j]) as u8;
+        }
+    }
+    w
 }
+
+pub fn aes_encrypt_block(expanded: &[u8], block: &[u8]) -> Vec<u8> {
+    let nr = expanded.len() / 16 - 1;
+    let mut s: [i64; 16] = [0; 16];
+    for i in 0..16usize {
+        s[i] = block[i] as i64;
+    }
+    for i in 0..16usize {
+        s[i] ^= expanded[i] as i64;
+    }
+    for round in 1..=nr {
+        for i in 0..16usize {
+            s[i] = aes_sbox[s[i] as usize] as i64;
+        }
+        // ShiftRows: state is column-major, index = col*4+row
+        let t = s;
+        for row in 0..4usize {
+            for col in 0..4usize {
+                s[col * 4 + row] = t[((col + row) % 4) * 4 + row];
+            }
+        }
+        if round < nr {
+            for col in 0..4usize {
+                let (a0, a1, a2, a3) =
+                    (s[col * 4], s[col * 4 + 1], s[col * 4 + 2], s[col * 4 + 3]);
+                let (x0, x1, x2, x3) =
+                    (aes_xtime(a0), aes_xtime(a1), aes_xtime(a2), aes_xtime(a3));
+                s[col * 4] = x0 ^ (x1 ^ a1) ^ a2 ^ a3;
+                s[col * 4 + 1] = a0 ^ x1 ^ (x2 ^ a2) ^ a3;
+                s[col * 4 + 2] = a0 ^ a1 ^ x2 ^ (x3 ^ a3);
+                s[col * 4 + 3] = (x0 ^ a0) ^ a1 ^ a2 ^ x3;
+            }
+        }
+        for i in 0..16usize {
+            s[i] ^= expanded[16 * round + i] as i64;
+        }
+    }
+    s.iter().map(|&v| v as u8).collect()
+}
+
+pub fn ghash_mul(x: &[u8], h: &[u8]) -> Vec<u8> {
+    let mut z = vec![0u8; 16];
+    let mut v = h.to_vec();
+    for i in 0..128usize {
+        if ((x[i / 8] >> (7 - (i % 8))) & 1) == 1 {
+            for j in 0..16usize {
+                z[j] ^= v[j];
+            }
+        }
+        let lsb = v[15] & 1;
+        for j in (1..16usize).rev() {
+            v[j] = (v[j] >> 1) | ((v[j - 1] & 1) << 7);
+        }
+        v[0] >>= 1;
+        if lsb == 1 {
+            v[0] ^= 0xe1;
+        }
+    }
+    z
+}
+
+pub fn ghash(h: &[u8], aad: &[u8], ct: &[u8]) -> Vec<u8> {
+    let mut y = vec![0u8; 16];
+    for data in [aad, ct] {
+        let len = data.len();
+        for b in 0..(len + 15) / 16 {
+            let mut blk = vec![0u8; 16];
+            let n = std::cmp::min(16, len - 16 * b);
+            blk[..n].copy_from_slice(&data[16 * b..16 * b + n]);
+            y = ghash_mul(&xor_bytes(&y, &blk), h);
+        }
+    }
+    let mut lens = vec![0u8; 16];
+    for (off, v) in [(0usize, aad.len() * 8), (8usize, ct.len() * 8)] {
+        for i in 0..8usize {
+            lens[off + i] = ((v >> (8 * (7 - i))) & 0xff) as u8;
+        }
+    }
+    ghash_mul(&xor_bytes(&y, &lens), h)
+}
+
+pub fn aes_gcm_crypt(
+    key: &[u8],
+    nonce: &[u8],
+    aad: &[u8],
+    data: &[u8],
+    encrypt: bool,
+) -> (Vec<u8>, Vec<u8>) {
+    let expanded = aes_expand_key(key);
+    let h = aes_encrypt_block(&expanded, &[0u8; 16]);
+    let mut j0 = nonce.to_vec();
+    j0.extend_from_slice(&[0, 0, 0, 1]);
+    let mut out = vec![0u8; data.len()];
+    for b in 0..(data.len() + 15) / 16 {
+        let mut ctr = j0.clone();
+        let counter = b + 2;
+        for i in 0..4usize {
+            ctr[15 - i] = ((counter >> (8 * i)) & 0xff) as u8;
+        }
+        let ks = aes_encrypt_block(&expanded, &ctr);
+        let n = std::cmp::min(16, data.len() - 16 * b);
+        for i in 0..n {
+            out[16 * b + i] = data[16 * b + i] ^ ks[i];
+        }
+    }
+    let ct: &[u8] = if encrypt { &out } else { data };
+    let s = ghash(&h, aad, ct);
+    let ej0 = aes_encrypt_block(&expanded, &j0);
+    let tag = xor_bytes(&s, &ej0);
+    (out, tag)
+}
+
+// AES-CTR (128-bit big-endian counter) for OpenSSH aes256-ctr
+// private-key decryption; encrypt and decrypt are the same.
+pub fn aes_ctr_crypt(key: &[u8], iv: &[u8], data: &[u8]) -> Vec<u8> {
+    let expanded = aes_expand_key(key);
+    let mut out = vec![0u8; data.len()];
+    let mut ctr = iv.to_vec();
+    for b in 0..(data.len() + 15) / 16 {
+        let ks = aes_encrypt_block(&expanded, &ctr);
+        let n = std::cmp::min(16, data.len() - 16 * b);
+        for i in 0..n {
+            out[16 * b + i] = data[16 * b + i] ^ ks[i];
+        }
+        let mut i: i64 = 15;
+        while i >= 0 {
+            let v = ctr[i as usize].wrapping_add(1);
+            ctr[i as usize] = v;
+            if v != 0 {
+                break;
+            }
+            i -= 1;
+        }
+    }
+    out
+}
+
+pub fn aes_gcm_encrypt(
+    key: &[u8],
+    nonce: &[u8],
+    aad: &[u8],
+    data: &[u8],
+) -> (Vec<u8>, Vec<u8>) {
+    aes_gcm_crypt(key, nonce, aad, data, true)
+}
+
+// Constant-time equality for MAC/tag/Finished values: xor-fold
+// every byte; length mismatch still scans the longer input.
+pub fn ct_equal(a: &[u8], b: &[u8]) -> bool {
+    let (la, lb) = (a.len(), b.len());
+    let mut diff = (la ^ lb) as i64;
+    for i in 0..std::cmp::max(la, lb) {
+        let ca = if i < la { a[i] as i64 } else { 0 };
+        let cb = if i < lb { b[i] as i64 } else { 0 };
+        diff |= ca ^ cb;
+    }
+    diff == 0
+}
+
+pub fn aes_gcm_decrypt(
+    key: &[u8],
+    nonce: &[u8],
+    aad: &[u8],
+    ciphertext: &[u8],
+    tag: &[u8],
+) -> Option<Vec<u8>> {
+    let (plain, want) = aes_gcm_crypt(key, nonce, aad, ciphertext, false);
+    if ct_equal(&want, tag) {
+        Some(plain)
+    } else {
+        None
+    }
+}
+
+// ---- bignum: base 2^30 limbs, Montgomery multiplication ----
+// Fixed limb length per modulus; values are always reduced (< n)
+// except where a function says otherwise.
+
 pub type Bn = Vec<i64>;
 
-pub fn limb_mask() {
-    0x3fffffff
+pub const limb_mask: i64 = 0x3fffffff;
 
+pub fn bn_of_bytes_be(bytes: &[u8], l: i64) -> Bn {
+    let mut limbs = vec![0i64; l as usize];
+    let n = bytes.len();
+    for i in 0..n {
+        let byte = bytes[n - 1 - i] as i64;
+        let limb = (i * 8) / 30;
+        let off = (i * 8) % 30;
+        if limb < l as usize {
+            limbs[limb] |= (byte << off) & limb_mask;
+            if off > 22 && limb + 1 < l as usize {
+                limbs[limb + 1] |= byte >> (30 - off);
+            }
+        }
+    }
+    limbs
 }
-pub fn bn_of_bytes_be(bytes: String, l: i64, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  let mut limbs = array::make l 0;
-  let mut n = String::length Vec<u8>;
-  for i = 0 to n - 1 {
-    let mut byte = u8::code Vec<u8>[n - 1 - i];
-    let mut bit = i * 8;
-    let mut limb = bit / 30;
-    let mut off = bit % 30;
-    if limb < l { {
-      limbs.(limb) <- limbs.(limb) | ((byte << off) & limb_mask);
-      if off > 22 && limb + 1 < l {
-        limbs.(limb + 1) <- limbs.(limb + 1) | (byte >> (30 - off))
-}
-  };
-  limbs
 
-pub fn bn_to_bytes_be(limbs: bn, k: i64, __arg2: RtAny /*RT-TODO: pattern :*/, string: RtAny) {
-  String::init k (|idx|
-      let mut i = k - 1 - idx;
-      let mut bit = i * 8;
-      let mut limb = bit / 30;
-      let mut off = bit % 30;
-      let mut lo = if limb < array::length limbs { limbs.(limb) >> off } else { 0;
-      let mut hi = 
-        if off > 0 && limb + 1 < array::length limbs {
-          limbs.(limb + 1) << (30 - off)
-        } else { 0
-      u8::chr ((lo | hi) & 0xff))
-
+pub fn bn_to_bytes_be(limbs: &[i64], k: i64) -> Vec<u8> {
+    (0..k as usize)
+        .map(|idx| {
+            let i = k as usize - 1 - idx;
+            let limb = (i * 8) / 30;
+            let off = (i * 8) % 30;
+            let lo = if limb < limbs.len() { limbs[limb] >> off } else { 0 };
+            let hi = if off > 0 && limb + 1 < limbs.len() {
+                limbs[limb + 1] << (30 - off)
+            } else {
+                0
+            };
+            ((lo | hi) & 0xff) as u8
+        })
+        .collect()
 }
-pub fn bn_of_bytes_le(bytes: String, l: i64, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  let mut n = String::length Vec<u8>;
-  bn_of_bytes_be (String::init n (|i| Vec<u8>[n - 1 - i])) l
 
+pub fn bn_of_bytes_le(bytes: &[u8], l: i64) -> Bn {
+    let rev: Vec<u8> = bytes.iter().rev().cloned().collect();
+    bn_of_bytes_be(&rev, l)
 }
-pub fn bn_to_bytes_le(limbs: bn, k: i64, __arg2: RtAny /*RT-TODO: pattern :*/, string: RtAny) {
-  let mut be = bn_to_bytes_be limbs k;
-  String::init k (|i| be[k - 1 - i])
 
+pub fn bn_to_bytes_le(limbs: &[i64], k: i64) -> Vec<u8> {
+    bn_to_bytes_be(limbs, k).iter().rev().cloned().collect()
 }
-pub fn bn_cmp(a: bn, b: bn, __arg2: RtAny /*RT-TODO: pattern :*/, int: RtAny) {
-  let mut la = array::length a and lb = array::length b;
-  let go = |i| {  };
-    if i < 0 { 0
+
+pub fn bn_cmp(a: &[i64], b: &[i64]) -> i64 {
+    let mut i = std::cmp::max(a.len(), b.len()) as i64 - 1;
+    while i >= 0 {
+        let av = if (i as usize) < a.len() { a[i as usize] } else { 0 };
+        let bv = if (i as usize) < b.len() { b[i as usize] } else { 0 };
+        if av != bv {
+            return if av < bv { -1 } else { 1 };
+        }
+        i -= 1;
+    }
+    0
+}
+
+pub fn bn_is_zero(a: &[i64]) -> bool {
+    a.iter().all(|&x| x == 0)
+}
+
+pub fn bn_of_int(v: i64, l: i64) -> Bn {
+    let mut a = vec![0i64; l as usize];
+    a[0] = v & limb_mask;
+    if l > 1 {
+        a[1] = (v >> 30) & limb_mask;
+    }
+    a
+}
+
+pub fn bn_bit(a: &[i64], i: i64) -> i64 {
+    let limb = (i / 30) as usize;
+    if limb >= a.len() {
+        0
     } else {
-      let mut av = if i < la { a.(i) } else { 0;
-      let mut bv = if i < lb { b.(i) } else { 0;
-      if av != bv { compare av bv } else { go (i - 1)
-  go (max la lb - 1)
-
+        (a[limb] >> (i % 30)) & 1
+    }
 }
-pub fn bn_is_zero(a: RtAny) {
-    array::for_all (fun x -> x = 0) a
-
-}
-pub fn bn_of_int(v: RtAny, l: RtAny) {
-  let mut a = array::make l 0;
-  a.(0) <- v & limb_mask;
-  if l > 1 { a.(1) <- (v >> 30) & limb_mask;
-  a
-
-}
-pub fn bn_bit(a: RtAny, i: RtAny) {
-  let mut limb = i / 30;
-  if limb >= array::length a { 0 } else { (a.(limb) >> (i % 30)) & 1
-
-}
-
-}}}}
-}}}}}
-}}}}}
-}}}}
-}}}}
-}}}}
-}}}}
-}}}}

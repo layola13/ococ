@@ -39,7 +39,7 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
             move |prompt_start: i64| if super::visible_form(state.clone()) != None || super::awaiting_visible_permission(state.clone())
                 || super::location_unavailable(state.clone()) != None
                 || state.dialog != None
-                || state.panel != None
+                || state.panel.is_some()
                 || state.connect_view != None
                 || state.find_open
                 || super::composer_visible(state.clone()) {
@@ -111,7 +111,7 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
             let state = state.clone();
             move |path: Vec<String>, default: bool| match crate::tui_dialogs::settings().into_iter().find(|setting: &crate::tui_dialogs::Setting| setting.path == path.clone()) {
                 Some(setting) =>
-                    match (state.settings_stored.clone())(setting.clone()) {
+                    match (state.settings_stored.clone())(setting) {
                         Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                         _ => default,
                     },
@@ -135,7 +135,7 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
             match state.move_progress.clone() {
                 Some(progress) => {
                     let glyph = if super::animations_enabled(state.clone()) {
-                        crate::tui_sidebar::tab_spinner_frames()[(state.live.frame / 2 % (crate::tui_sidebar::tab_spinner_frames().len() as i64) + (crate::tui_sidebar::tab_spinner_frames().len() as i64)) % (crate::tui_sidebar::tab_spinner_frames().len() as i64)) as usize].clone()
+                        crate::tui_sidebar::tab_spinner_frames()[(((state.live.frame / 2) % (crate::tui_sidebar::tab_spinner_frames().len() as i64) + (crate::tui_sidebar::tab_spinner_frames().len() as i64)) % (crate::tui_sidebar::tab_spinner_frames().len() as i64)) as usize].clone()
                     } else {
                         "⋯".to_string()
                     };
@@ -204,7 +204,7 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
                             .collect::<Vec<_>>()),
                 Some(setting_bool(vec!["session".to_string(), "footer_cost".to_string()], false)),
                 Some(super::sidebar_floating_shown(state.clone())
-                || !home && state.panel == None && !state.terminal_active
+                || !home && state.panel.is_none() && !state.terminal_active
                 && super::sidebar_shown_at(state.live.app.width, super::layout(state.clone()).tabs_width, state.clone())),
                 Some(home),
                 Some(state.live.interrupt_armed_at == None || state.live.app.width >= 80),
@@ -227,7 +227,7 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
         } else {
             let theme = super::tui(state.clone()).theme.clone();
             let glyph = if super::animations_enabled(state.clone()) {
-                crate::tui_sidebar::tab_spinner_frames()[(state.live.frame / 2 % (crate::tui_sidebar::tab_spinner_frames().len() as i64) + (crate::tui_sidebar::tab_spinner_frames().len() as i64)) % (crate::tui_sidebar::tab_spinner_frames().len() as i64)) as usize].clone()
+                crate::tui_sidebar::tab_spinner_frames()[(((state.live.frame / 2) % (crate::tui_sidebar::tab_spinner_frames().len() as i64) + (crate::tui_sidebar::tab_spinner_frames().len() as i64)) % (crate::tui_sidebar::tab_spinner_frames().len() as i64)) as usize].clone()
             } else {
                 "⋯".to_string()
             };
@@ -295,7 +295,7 @@ match prompt_footer.clone().first().cloned() {
             // UpdateNotification slot: one centered row under the
             //         logo gap when an update is available/installed and not
             //         dismissed (routes/home.tsx)
-            let update_line = match super::update_notification_geometry(terminal_width, terminal_height, state.clone(), width, height) {
+            let update_line = match super::update_notification_geometry(Some(terminal_width), Some(terminal_height), state.clone(), width, height) {
                 None => vec![],
                 Some((left, box_width, text, notification)) => {
                     let theme = super::tui(state.clone()).theme.clone();
@@ -422,7 +422,7 @@ match prompt_footer.clone().first().cloned() {
                     crate::tui::pad(width, &format!("{}{}", "  ", line.clone()))
                 }).collect::<Vec<_>>();
             let slot_lines = if home_footer_disabled {
-                home_footer_lines
+                home_footer_lines.clone()
             } else {
                 home_footer_lines.clone().into_iter().take(super::rt_max(0, (home_footer_lines.len() as i64) - 1) as usize).collect::<Vec<_>>()
             };
@@ -491,7 +491,7 @@ match prompt_footer.clone().first().cloned() {
                     color,
                     Some(super::diff_view_setting(state.clone())),
                     Some(super::diff_wrap_of_setting(state.clone())),
-                    Some(super::permission_fullscreen_key(state.clone())),
+                    Some(Some(super::permission_fullscreen_key(state.clone()))),
                     Some(super::permission_waiting(state.clone())),
                     Some(height),
                     None,
@@ -555,7 +555,7 @@ match prompt_footer.clone().first().cloned() {
                 Some(super::subagent_costs_of(state.clone())),
                 Some(super::model_names_of(state.clone())),
                 Some(super::subagent_running_of(state.clone())),
-                super::tui(state.clone()).directory.clone(),
+                Some(super::tui(state.clone()).directory.clone()),
                 Some(state.live.app.width),
                 Some(super::session_link_label_of(state.clone())),
                 width,
@@ -585,7 +585,7 @@ match prompt_footer.clone().first().cloned() {
                         Some(super::subagent_costs_of(state.clone())),
                         Some(super::model_names_of(state.clone())),
                         Some(super::subagent_running_of(state.clone())),
-                        super::tui(state.clone()).directory.clone(),
+                        Some(super::tui(state.clone()).directory.clone()),
                         Some(state.live.app.width),
                         Some(super::session_link_label_of(state.clone())),
                         width,

@@ -48,17 +48,18 @@ pub fn warmed_up() -> &'static std::sync::atomic::AtomicBool {
 }
 pub fn warmup() {
     if !warmed_up().swap(true, std::sync::atomic::Ordering::SeqCst) {
-        // RT-TODO: codemode_ocaml::Context has no Drop derive yet; keep the warmup ctx in a static.
-        static CTX: std::sync::OnceLock<crate::codemode_ocaml::Context> = std::sync::OnceLock::new();
-        let ctx = CTX.get_or_init(|| crate::codemode_ocaml::Context {
+        // Context derives Drop and its callbacks are
+        // Send+Sync+Drop, so the warmup ctx is a plain local:
+        // dropped at scope end, no static, no leak.
+        let ctx = crate::codemode_ocaml::Context {
             call_tool: Box::new(|_, _| Err("warmup".to_string())), search: Box::new(|_| crate::message::Json::Null),
             inputs: Vec::new(), session_id: String::new(), log: Box::new(|_| {}),
             extensions: vec!["fetch".to_string()], host_call: Box::new(|_, _| Err("warmup".to_string())),
             bindings: Vec::new(), globals: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), global_this: false,
             directory: String::new(),
-        });
+        };
         // RT-TODO: OCaml catches any exception from the warmup run.
-        let _ = crate::codemode_ocaml::run( ctx,
+        let _ = crate::codemode_ocaml::run( &ctx,
             "let xs : int list = [1; 2; 3] in let total = List.fold_left (fun acc x -> acc + x) 0 xs in let label = \"sum=\" ^ string_of_json { total = total } in return { label = label; ok = total > 0 }",
         );
     }

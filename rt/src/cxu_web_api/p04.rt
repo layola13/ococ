@@ -189,11 +189,28 @@ pub fn http_stats(dispatch: &Dispatch, path: &str,
                             text[5..7].parse::<i64>(),
                             text[8..10].parse::<i64>());
                         match parsed {
-                            (Ok(_year), Ok(_month), Ok(_day)) => {
-                                // Unix.mktime: no std local
-                                // broken-down time and no
-                                // crate::cshim localtime yet
-                                panic!("RT-STUB: Unix.mktime (crate::cshim localtime missing)")
+                            (Ok(year), Ok(month), Ok(day)) => {
+                                // Unix.mktime via crate::cshim;
+                                // tm_isdst = false as in the
+                                // original record.
+                                let tm = crate::cshim::Tm {
+                                    tm_sec: if _end_of_day { 59 } else { 0 },
+                                    tm_min: if _end_of_day { 59 } else { 0 },
+                                    tm_hour: if _end_of_day { 23 } else { 0 },
+                                    tm_mday: day,
+                                    tm_mon: month - 1,
+                                    tm_year: year - 1900,
+                                    tm_wday: 0,
+                                    tm_yday: 0,
+                                    tm_isdst: false,
+                                };
+                                match crate::cshim::mktime(&tm) {
+                                    Ok(t) => t * 1000.0
+                                        + if _end_of_day { 999.0 } else { 0.0 },
+                                    Err(error) => panic!(
+                                        "Unix.mktime: {}",
+                                        error.message()),
+                                }
                             }
                             _ => now_s() * 1000.0,
                         }

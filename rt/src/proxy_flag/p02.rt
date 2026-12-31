@@ -69,7 +69,11 @@ pub fn tcp_connectable(host: &str, port: i64) -> bool {
         }
         Err(_) => false,
     };
-    let _ = std::panic::catch_unwind(|| rt_unix_close_fd(sock));
+    // RT-TODO: OCaml swallowed a close failure here; Rattle
+    // panic is abort and rt_unix_close_fd is a loud RT-STUB, so
+    // it now aborts instead of being swallowed (unreachable
+    // until the socket stub above lands, see rt/C-SHIM.md).
+    rt_unix_close_fd(sock);
     result
 }
 
@@ -148,27 +152,24 @@ pub fn prompt_node(skip_label: &str) -> Option<String> {
     flush(stderr());
     // Windows: console echo off (line input kept); POSIX: the
     // exact echo-off termios, absent on a non-tty stdin.
-    // RT-STUB: terminal create/apply/restore are C-shim
-    // territory; the stub panic is caught like the OCaml
-    // Unix_error -> None shape.
-    let term_mode = std::panic::catch_unwind(|| {
-        crate::platform::terminal::create(
-            crate::unix::stdin,
-            crate::platform::terminal::WindowsMode::Echo_off,
-            |term: &[u8]| term.to_vec())
-    }).ok();
+    // RT-TODO: OCaml caught terminal create's Unix_error as
+    // None (plain echoed input) and swallowed apply/restore
+    // failures. Rattle panic is abort and terminal
+    // create/apply/restore are loud RT-STUBs with no Result
+    // form (C shim, rt/C-SHIM.md), so prompt_node now aborts
+    // at create until the shim lands or create gains a Result
+    // form; the lost catches are the create -> None default
+    // and the apply/restore swallows.
+    let term_mode = Some(crate::platform::terminal::create(
+        crate::unix::stdin,
+        crate::platform::terminal::WindowsMode::Echo_off,
+        |term: &[u8]| term.to_vec()));
     if let Some(mode) = &term_mode {
-        let _ = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| {
-                crate::platform::terminal::apply(mode);
-            }));
+        crate::platform::terminal::apply(mode);
     }
     let line = input_line_stdin();
     if let Some(mode) = &term_mode {
-        let _ = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| {
-                crate::platform::terminal::restore(mode);
-            }));
+        crate::platform::terminal::restore(mode);
         prerr_endline("");
     }
     // RT-TODO: platform::terminal::Terminal has no Drop derive

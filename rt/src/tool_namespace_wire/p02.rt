@@ -4,88 +4,84 @@ use super::p01::*;
 use super::p03::*;
 use super::p04::*;
 
-pub fn session_read(mut env: Env, mut input: String /* RT-TODO: param type */) {
-    let mut session_id = option_value((string_field(input, "sessionID")), "");
-    match crate::session_store::get(env.store, session_id) {
+pub fn session_read(mut env: Env, mut input: crate::message::Json) -> Outcome {
+    let mut session_id = option_value((string_field(&input, "sessionID")), "".to_string());
+    match crate::session_store::get(&env.store, &session_id) {
         None => { fail((session_not_found(session_id))) },
-        Some(session) => {
-            let mut full = option_value((bool_field(input, "full")), false);
-            let mut visible = list_filter(|mut message: String| {
-                match crate::message::type_name(message) {
+        Some(mut session) => {
+            let mut full = option_value((bool_field(&input, "full")), false);
+            let mut visible = list_filter(|mut message: crate::message::Message| {
+                match crate::message::type_name(&message).as_str() {
                     "user" | "assistant" | "compaction" | "shell" | "synthetic" | "skill" => { true },
                     "system" => { full },
                     _ => { false }
                 }
-            }, crate::session::history(session));
+            }, crate::session::history(&mut session));
             let mut limit = {
-                let mut limit = option_value((int_field(input, "limit")), 7);
+                let mut limit = option_value((int_field(&input, "limit")), 7);
                 max_generic(1, (min_generic(50, limit)))
             };
-            let mut direction = option_value((string_field(input, "direction")), "around");
-            let mut anchor = string_field(input, "messageID");
-            let mut index_of = |mut id: String| {
-                fn go(mut i: i64) {
-                    (|__arg: String /* RT-TODO: param type */| match __arg {
-                        [] => { None },
-                        /* RT-TODO: cons pattern */ [message, rest @ ..] => {
-                            if (message_id(message) == id) { Some(i) }
-                            else { go(((i + 1)), rest) }
-                        }
-                    })
+            let mut direction = option_value((string_field(&input, "direction")), "around".to_string());
+            let mut anchor = string_field(&input, "messageID");
+            let mut index_of = |mut id: String, visible: &Vec<crate::message::Message>| {
+                let mut found = None;
+                let mut i = 0;
+                for message in visible {
+                    if message_id(message) == id { found = Some(i); break; }
+                    i += 1;
                 }
-                /* RT-TODO: local rec captures */;
-                go(0, visible)
+                found
             };
-            (match anchor {
-                Some(id) if (index_of(id) == None) => { fail((format!("Message {} not found in session {}", id, session_id))) },
+            (match &anchor {
+                Some(id) if (index_of(id.clone(), &visible) == None) => { fail((format!("Message {} not found in session {}", id, session_id))) },
                 _ => {
-                    let mut total = list_length(visible);
-                    let mut (start, count) = match (anchor, direction) {
+                    let mut total = list_length(visible.clone());
+                    let (mut start, mut count) = match (&anchor, direction.as_str()) {
                         (None, "after") => { (0, min_generic(limit, total)) },
                         (None, _) => { (max_generic(0, ((total - limit))), min_generic(limit, total)) },
                         (Some(id), "before") => {
-                            let mut index = option_value((index_of(id)), 0);
+                            let mut index = option_value((index_of(id.clone(), &visible)), 0);
                             (max_generic(0, ((index - limit))), min_generic(limit, index))
                         },
                         (Some(id), "after") => {
-                            let mut index = option_value((index_of(id)), 0);
+                            let mut index = option_value((index_of(id.clone(), &visible)), 0);
                             ((index + 1), min_generic(limit, (((total - index) - 1))))
                         },
                         (Some(id), _) => {
-                            let mut index = option_value((index_of(id)), 0);
+                            let mut index = option_value((index_of(id.clone(), &visible)), 0);
                             let mut start = max_generic(0, ((index - ((limit / 2)))));
                             let mut start = min_generic(start, (max_generic(0, ((total - limit)))));
                             (start, min_generic(limit, ((total - start))))
                         }
                     };
-                    let mut page = list_filteri(|mut i: i64, _: String /* RT-TODO: param type */| {
+                    let mut page = list_filteri(|mut i: i64, _: crate::message::Message| {
                         ((i >= start) && (i < (start + count)))
-                    }, visible);
-                    let mut older = if (start > 0) { Some((message_id((list_nth(visible, ((start - 1))))))) }
+                    }, visible.clone());
+                    let mut older = if (start > 0) { Some((message_id(&(list_nth(visible.clone(), ((start - 1))))))) }
                     else { None };
-                    let mut newer = if ((start + count) < total) { Some((message_id((list_nth(visible, ((start + count))))))) }
+                    let mut newer = if ((start + count) < total) { Some((message_id(&(list_nth(visible.clone(), ((start + count))))))) }
                     else { None };
-                    let mut render = |mut message: String| {
-                        let mut text = message_text(message);
-                        let mut calls = match message {
-                            crate::message::Message::Assistant { content, _ }
-                            => { list_filter_map((call_summary(full)), content) },
+                    let mut render = |mut message: crate::message::Message| {
+                        let mut text = message_text(&message);
+                        let mut calls = match &message {
+                            crate::message::Message::Assistant { content, .. }
+                            => { list_filter_map(|mut part: crate::message::AssistantContent| call_summary(full, part), content.clone()) },
                             _ => { Vec::new() }
                         };
-                                                Json::Object((list_append(vec![("messageID", Json::String((message_id(message)))), ("type", Json::String((crate::message::type_name(message)))), ("time", Json::String((iso_of_ms((message_time(message))))))],
+                                                Json::Object((list_append(vec![("messageID".to_string(), Json::String((message_id(&message)))), ("type".to_string(), Json::String((crate::message::type_name(&message)))), ("time".to_string(), Json::String((iso_of_ms((message_time(&message))))))],
                             list_append((if (text == "") {
                             Vec::new()
                         }
-                        else { vec![("text", Json::String(text))] }),
+                        else { vec![("text".to_string(), Json::String(text))] }),
                         if (calls == Vec::new()) { Vec::new() }
-                        else { vec![("calls", Json::Array(calls))] }))))
+                        else { vec![("calls".to_string(), Json::Array(calls))] }))))
                     };
-                    output_only((Json::Object((list_append(vec![("session", session_summary(session))], list_append((match older {
-                        Some(id) => { vec![("older", Json::String(id))] },
+                    output_only((Json::Object((list_append(vec![("session".to_string(), session_summary(session))], list_append((match older {
+                        Some(id) => { vec![("older".to_string(), Json::String(id))] },
                         None => { Vec::new() }
                     }),
-                    list_append((match newer { Some(id) => { vec![("newer", Json::String(id))] }, None => { Vec::new() } }),
-                    vec![("messages", Json::Array((list_map(render, page))))])))))))
+                    list_append((match newer { Some(id) => { vec![("newer".to_string(), Json::String(id))] }, None => { Vec::new() } }),
+                    vec![("messages".to_string(), Json::Array((list_map(render, page))))])))))))
                 }
             })
         }
@@ -93,34 +89,37 @@ pub fn session_read(mut env: Env, mut input: String /* RT-TODO: param type */) {
 }
 
 // ---------- opencode.session.interrupt ----------
-pub fn session_interrupt(mut env: Env, mut input: String /* RT-TODO: param type */) {
-    let mut session_id = option_value((string_field(input, "sessionID")), "");
-    match crate::session_store::get(env.store, session_id) {
+pub fn session_interrupt(mut env: Env, mut input: crate::message::Json) -> Outcome {
+    let mut session_id = option_value((string_field(&input, "sessionID")), "".to_string());
+    match crate::session_store::get(&env.store, &session_id) {
         None => { fail((format!("Unable to interrupt session {}", session_id))) },
         Some(_) => {
-            fn ancestor(mut id: String) {
-                if (id == session_id) { true }
-                else {
-                    match crate::session_store::get(env.store, id) {
-                        Some(session) => { (match session.parentID { Some(parent) => { ancestor(parent) }, None => { false } }) },
-                        None => { false }
-                    }
+            // ancestor: walk parents of the calling session
+            let mut ancestor = false;
+            let mut current = env.session_id.clone();
+            loop {
+                if current == session_id { ancestor = true; break; }
+                match crate::session_store::get(&env.store, &current) {
+                    Some(session) => match session.parentID {
+                        Some(parent) => { current = parent; },
+                        None => break,
+                    },
+                    None => break,
                 }
             }
-            /* RT-TODO: local rec captures */;
-            if ancestor(env.session_id) { fail(crate::tool_namespace::interrupt_self_error) }
+            if ancestor { fail(crate::tool_namespace::interrupt_self_error.to_string()) }
             else {
-                fn stop(mut id: String) {
-                    env.interrupt_session(id);
-                    list_iter(|mut child: crate::session::Session| {
-                        stop(child.id)
-                    }, crate::session_store::children(env.store, id))
+                // stop: interrupt session and, recursively, children
+                let mut stack = vec![session_id.clone()];
+                while let Some(id) = stack.pop() {
+                    (env.interrupt_session)(id.clone());
+                    for child in crate::session_store::children(&env.store, &id) {
+                        stack.push(child.id);
+                    }
                 }
-                /* RT-TODO: local rec captures */;
-                stop(session_id);
                 {
-                    let mut content = crate::tool_namespace::interrupted_content(session_id);
-                    ok((crate::message::Message::String(content)), content)
+                    let mut content = crate::tool_namespace::interrupted_content(&session_id);
+                    ok((crate::message::Json::String(content.clone())), content)
                 }
             }
         }
@@ -128,44 +127,43 @@ pub fn session_interrupt(mut env: Env, mut input: String /* RT-TODO: param type 
 }
 
 // ---------- server-gap backed groups (artifact / automation) ----------
-pub fn ensure_server_flags(mut env: Env) {
-    let mut state = env.server_state;
-    let mut existing = match state.flags { Json::Object(fields) => { fields }, _ => { Vec::new() } };
-    let mut set = |mut name: String, mut value: String /* RT-TODO: param type */, mut fields: String /* RT-TODO: param type */| {
-        cons((name, Json::Bool(value)), list_remove_assoc(name, fields))
+pub fn ensure_server_flags(mut env: &mut Env) {
+    let mut existing = match &env.server_state.flags { Json::Object(fields) => { fields.clone() }, _ => { Vec::new() } };
+    let mut set = |mut name: String, mut value: bool, mut fields: Vec<(String, Json)>| {
+        cons((name.clone(), Json::Bool(value)), list_remove_assoc(name, fields))
     };
-    state.flags = Json::Object((set("machines", env.gates.machines, set("automations", env.gates.automations, set("artifacts", env.gates.artifacts, existing)))));
-    state.machines_enabled = env.gates.machines;
-    state.directory = env.directory;
-    state.project_id = env.project_id
+    env.server_state.flags = Json::Object((set("machines".to_string(), env.gates.machines, set("automations".to_string(), env.gates.automations, set("artifacts".to_string(), env.gates.artifacts, existing)))));
+    env.server_state.machines_enabled = env.gates.machines;
+    env.server_state.directory = env.directory.clone();
+    env.server_state.project_id = env.project_id.clone();
 }
 
-pub fn server_call(mut env: Env, mut operation: String, mut params: Option<String> /* RT-TODO: param type */, mut body: Option<String>, mut handler: String /* RT-TODO: param type */) {
+pub fn server_call(mut env: &mut Env, mut operation: String, mut params: Option<Vec<(String, String)>>, mut body: Option<Json>, mut handler: fn(&mut crate::server_gap::State, &crate::http_server::Request, String, &Vec<(String, String)>) -> Option<crate::http_server::Response>) -> Result<Json, String> {
     let mut params = params.unwrap_or(Vec::new());
     let mut body = body.unwrap_or(Json::Object(Vec::new()));
     ensure_server_flags(env);
     {
-        let mut request = /* RT-TODO: record type */ RtRecord {
-            method_: "POST", path: "/", query: Vec::new(), headers: Vec::new(), body: crate::json::to_string(body)
+        let mut request = crate::http_server::Request {
+            method_: "POST".to_string(), path: "/".to_string(), query: Vec::new(), headers: Vec::new(), body: crate::json::to_string(&body)
         };
-        match handler(env.server_state, request, operation, params) {
-            None => { Error("No handler") },
+        match handler(&mut env.server_state, &request, operation, &params) {
+            None => { Err("No handler".to_string()) },
             Some(response) => {
-                (match crate::json::parse(response.body) {
+                (match crate::json::parse(&response.body) {
                     Ok(json) if ((response.status >= 200) && (response.status < 300)) => {
-                        let mut data = match crate::json::find("data", json) { Some(data) => { data }, None => { json } };
+                        let mut data = match crate::json::find("data", &json) { Some(data) => { data }, None => { json } };
                         Ok(data)
                     },
                     Ok(json) => {
-                        Error((option_value((match crate::json::find("message", json) {
+                        Err((option_value((match crate::json::find("message", &json) {
                             Some(Json::String(message)) => { Some(message) },
                             _ => { None }
                         }),
-                        response.body)))
+                        response.body.clone())))
                     },
-                    Error(_) => {
+                    Err(_) => {
                         if ((response.status >= 200) && (response.status < 300)) { Ok(Json::Null) }
-                        else { Error(response.body) }
+                        else { Err(response.body.clone()) }
                     }
                 })
             }
@@ -175,220 +173,203 @@ pub fn server_call(mut env: Env, mut operation: String, mut params: Option<Strin
 
 // artifact source: files map, or a folder read whole (dotfiles and
 // node_modules skipped, symlinks refused, 25/100 MiB limits).
-pub fn read_folder(mut env: Env, mut directory: String) {
-    let mut folder = resolve_path(env.directory, directory);
-    let mut resource_of = |mut absolute: String| {
-        if crate::tool_read::contains(env.directory, absolute) {
-            let mut root = env.directory;
-            if (absolute == root) { "." }
-            else { string_sub(absolute, ((string_length(root) + 1)), (((string_length(absolute) - string_length(root)) - 1))) }
+pub fn read_folder(mut env: &Env, mut directory: String) -> Result<Vec<(String, String)>, String> {
+    let mut folder = resolve_path(env.directory.clone(), directory.clone());
+    let resource_of = |mut absolute: String| {
+        if crate::tool_read::contains(&env.directory, &absolute) {
+            let mut root = env.directory.clone();
+            if (absolute == root) { ".".to_string() }
+            else { string_sub(absolute.clone(), ((string_length(root.clone()) + 1)), (((string_length(absolute) - string_length(root.clone())) - 1))) }
         }
         else { absolute }
     };
-    let mut authorize_read = |mut targets: String /* RT-TODO: param type */| {
-        crate::permission::assert_leaf(/* RT-TODO: record type */ RtRecord {
-            action: "read", resources: list_map(resource_of, targets), save: Some(vec!["*"]), metadata: Vec::new()
+    let authorize_read = |mut targets: Vec<String>| {
+        crate::permission::assert_leaf(&crate::permission::LeafRequest {
+            action: "read".to_string(), resources: list_map(|mut t: String| resource_of(t), targets), save: Some(vec!["*".to_string()]), metadata: Vec::new()
         })
     };
-    match unix_lstat(folder) {
-        _ /* RT-TODO: exception pattern _ */ => { Error((format!("Unable to read {}", directory))) },
-        stat if ((stat.st_kind != "S_DIR".to_string() /* Unix.S_DIR */) && (stat.st_kind != "S_LNK".to_string() /* Unix.S_LNK */)) => {
-            Error((format!("{} is not a folder", (resource_of(folder)))))
+    match unix_lstat(folder.clone()) {
+        Err(_) => { Err((format!("Unable to read {}", directory))) },
+        Ok(stat) if ((stat.st_kind != "S_DIR") && (stat.st_kind != "S_LNK")) => {
+            Err((format!("{} is not a folder", (resource_of(folder)))))
         },
-        _ => {
-            let mut root = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                unix_realpath(folder)
-            })) { Ok(__v) => __v, Err(_) => { folder }
-            }
-            /* RT-TODO: try/with arms: _ -> folder */;
-            if (!(is_dir(root))) { Error((format!("{} is not a folder", (resource_of(folder))))) }
+        Ok(_) => {
+            // A folder is read where it really is; a symlinked folder
+            // or parent landing outside the working directory needs
+            // its own read approval.
+            // OCaml: try Unix.realpath folder with _ -> folder;
+            // unix_realpath already falls back to its input on error.
+            let mut root = unix_realpath(folder.clone());
+            if (!(is_dir(root.clone()))) { Err((format!("{} is not a folder", (resource_of(folder))))) }
             else {
-                (if crate::tool_read::contains(env.directory, folder) {
-                    let mut target = crate::tool_read::resolve_target(env.directory, crate::file_access::FileAccess::Directory, root);
-                    match target.external_directory {
-                        None => { () },
-                        Some(external_) => {
-                            (match crate::permission::assert_leaf(/* RT-TODO: record type */ RtRecord {
-                                                                action: "external_directory", resources: vec![external_.resource],
-                                    save: Some(vec![option_value(external_.save, external_.resource)]), metadata: Vec::new()
-                            }) { Ok(()) => { () },
-                                Error(message) => { panic!("{}", message)) /* RT-TODO: exception->Result */ }
-                            })
-                        }
-                    };
-                });
-                (if ((root != folder) && (!(crate::tool_read::contains(env.directory, root)))) {
-                    match authorize_read(vec![root]) {
-                        Ok(()) => { () },
-                        Error(message) => { panic!("{}", message)) /* RT-TODO: exception->Result */ }
-                    };
-                });
-                {
-                    let mut manifest_path = filename_concat(root, "artifact.json");
-                    let mut manifest_stat = match unix_lstat(manifest_path) {
-                        stat => { Some(stat) },
-                        _ /* RT-TODO: exception pattern _ */ => { None }
-                    };
-                    match manifest_stat {
-                        Some(stat) if (stat.st_kind != "S_REG".to_string() /* Unix.S_REG */) => {
-                            Error("Can't publish artifact.json: symlinks and special files aren't published")
-                        },
-                        _ => {
-                            let mut read_bytes = |mut absolute: String| {
-                                let mut ic = open_in_bin_stub(absolute);
-                                fun_protect(((|| {
-                                    close_in_stub(ic)
-                                })), ((|| { really_input_string_stub(ic, (in_channel_length_stub(ic)))
-                                })))
-                            };
-                            let mut manifest_raw = match manifest_stat {
-                                None => { None },
-                                Some(_) => {
-                                    (match authorize_read(vec![manifest_path]) {
-                                        Error(message) => { panic!("{}", message)) /* RT-TODO: exception->Result */ },
-                                        Ok(()) => { Some((read_bytes(manifest_path))) }
-                                    })
-                                }
-                            };
-                            let mut declared = match manifest_raw {
-                                None => { None },
-                                Some(raw) => {
-                                    (match crate::json::parse(raw) {
-                                        Ok(Json::Object(fields)) => {
-                                            let mut path = |mut name: String| {
-                                                match list_assoc_opt(name, fields) {
-                                                    Some(Json::String(value)) => { Some(value) },
-                                                    _ => { None }
-                                                }
-                                            };
-                                            let mut migrations = match list_assoc_opt("bindings", fields) {
-                                                Some(Json::Array(bindings)) => {
-                                                    list_concat_map(|__arg: String /* RT-TODO: param type */| match __arg {
-                                                        Json::Object(binding) => {
-                                                            (match list_assoc_opt("migrations", binding) {
-                                                                Some(Json::Array(paths)) => {
-                                                                    list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
-                                                                        Json::String(path) => { Some(path) },
-                                                                        _ => { None }
-                                                                    }, paths)
-                                                                },
-                                                                _ => { Vec::new() }
-                                                            })
-                                                        },
-                                                        _ => { Vec::new() }
-                                                    }, bindings)
-                                                },
-                                                _ => { Vec::new() }
-                                            };
-                                            let mut normalize_declared = |mut raw: String| {
-                                                let mut trimmed = string_map(|mut c: String /* RT-TODO: param type */| {
-                                                    if (c == '\\') { '/' }
-                                                    else { c }
-                                                }, raw);
-                                                fn strip(mut value: String /* RT-TODO: param type */) {
-                                                    if string_starts_with("./", value) {
-                                                        strip((string_sub(value, 2, ((string_length(value) - 2)))))
-                                                    }
-                                                    else {
-                                                        if string_starts_with("/", value) {
-                                                            strip((string_sub(value, 1, ((string_length(value) - 1)))))
-                                                        }
-                                                        else { value }
-                                                    }
-                                                }
-                                                /* RT-TODO: local rec captures */;
-                                                let mut trimmed = strip(trimmed);
-                                                if ((trimmed == "") || string_contains(trimmed, '\x00')) {
-                                                                                                        panic!("{}",
-                                                        (format!("Invalid artifact file path: {}", raw)))) /* RT-TODO: exception->Result */;
-                                                };
-                                                {
-                                                    let mut segments = string_split_on_char('/', trimmed);
-                                                    if list_exists(|mut part: String| {
-                                                        (((part == "") || (part == ".")) || (part == ".."))
-                                                    }, segments) {
-                                                                                                                panic!("{}",
-                                                            (format!("Artifact file path must stay relative: {}",
-                                                            raw)))) /* RT-TODO: exception->Result */;
-                                                    };
-                                                    string_concat("/", segments)
-                                                }
-                                            };
-                                                                                        Some((list_map(normalize_declared,
-                                                (list_append(list_filter_map(fun_id, vec![path("assets"), path("server")]), migrations)))))
-                                        },
-                                        _ => { Some(Vec::new()) }
-                                    })
-                                }
-                            };
-                            let mut pending = (match declared { Some(paths) => { paths }, None => { vec![""] } });
-                            let mut found = Vec::new();
-                            let mut failure = None;
-                            {
-                                while (((pending).clone() /* deref */ != Vec::new()) && ((failure).clone() /* deref */ == None)) {
-                                    let mut relative = list_hd((pending).clone() /* deref */);
-                                    pending = list_tl((pending).clone() /* deref */);
-                                    {
-                                        let mut absolute = if (relative == "") { root }
-                                        else { filename_concat(root, relative) };
-                                        match unix_lstat(absolute) {
-                                            _ /* RT-TODO: exception pattern _ */ => { () },
-                                            stat => {
-                                                (match stat.st_kind {
-                                                    "S_DIR" => {
-                                                        list_iter(|mut name: String| {
-                                                            if (((!(string_starts_with(".", name)))) && (name != "node_modules")) {
-                                                                pending = list_append((pending).clone() /* deref */, vec![(if (relative == "") {
-                                                                    name
-                                                                }
-                                                                else { string_cat(relative, string_cat("/", name)) })]);
-                                                            }
-                                                        }, list_sort(string_compare, array_to_list(sys_readdir(absolute))))
+                // The folder approval in Tool_namespace.permission_requests
+                // is lexical on the written directory; a symlinked folder
+                // landing outside also needs the external_directory
+                // approval the file tools ask for (artifact.ts realFolder
+                // authorizeRead), not only a read assert on the real root.
+                if crate::tool_read::contains(&env.directory, &folder) {
+                    let mut target = crate::tool_read::resolve_target(&env.directory, None, None, Some(crate::file_access::Kind::Directory), &root);
+                    if let Some(external_) = target.external_directory {
+                        // OCaml raises Failure message; artifact_source
+                        // turns it into Err(message) -- propagate directly.
+                        crate::permission::assert_leaf(&crate::permission::LeafRequest {
+                            action: "external_directory".to_string(), resources: vec![external_.resource.clone()],
+                            save: Some(vec![option_value(external_.save.clone(), external_.resource.clone())]), metadata: Vec::new()
+                        })?;
+                    }
+                }
+                if ((root != folder) && (!(crate::tool_read::contains(&env.directory, &root)))) {
+                    authorize_read(vec![root.clone()])?;
+                }
+                let mut manifest_path = filename_concat(root.clone(), "artifact.json");
+                let mut manifest_stat = match unix_lstat(manifest_path.clone()) {
+                    Ok(stat) => { Some(stat) },
+                    Err(_) => { None }
+                };
+                if let Some(stat) = &manifest_stat {
+                    if stat.st_kind != "S_REG" {
+                        return Err("Can't publish artifact.json: symlinks and special files aren't published".to_string());
+                    }
+                }
+                let read_bytes = |mut absolute: String| {
+                    let mut ic: String = open_in_bin_stub(absolute);
+                    match fun_protect((|| {
+                        let _: () = close_in_stub(ic.clone());
+                    }), (|| -> Result<String, String> { Ok(really_input_string_stub(ic.clone(), { let len: i64 = in_channel_length_stub(ic.clone()); len }))
+                    })) { Ok(bytes) => bytes, Err(message) => panic!("{}", message) }
+                };
+                let mut manifest_raw = match &manifest_stat {
+                    None => { None },
+                    Some(_) => {
+                        authorize_read(vec![manifest_path.clone()])?;
+                        Some(read_bytes(manifest_path.clone()))
+                    }
+                };
+                // artifact.ts normalizePath: a declared path
+                // must stay relative inside the folder; a
+                // ../ segment would otherwise publish files
+                // outside it (symlinks are refused below, but
+                // a declared traversal is not a symlink).
+                let normalize_declared = |mut raw: String| -> Result<String, String> {
+                    let mut trimmed = string_map(|mut c: u8| {
+                        if (c == b'\\') { b'/' }
+                        else { c }
+                    }, raw.clone());
+                    loop {
+                        if string_starts_with("./", trimmed.clone()) {
+                            trimmed = string_sub(trimmed.clone(), 2, ((string_length(trimmed.clone()) - 2)));
+                        } else if string_starts_with("/", trimmed.clone()) {
+                            trimmed = string_sub(trimmed.clone(), 1, ((string_length(trimmed.clone()) - 1)));
+                        } else { break; }
+                    }
+                    if ((trimmed == "") || string_contains(trimmed.clone(), 0)) {
+                        return Err(format!("Invalid artifact file path: {}", raw));
+                    }
+                    let mut segments = string_split_on_char(b'/', trimmed);
+                    if list_exists(|mut part: String| {
+                        (((part == "") || (part == ".")) || (part == ".."))
+                    }, segments.clone()) {
+                        return Err(format!("Artifact file path must stay relative: {}", raw));
+                    }
+                    Ok(string_concat("/", segments))
+                };
+                let mut declared = match &manifest_raw {
+                    None => { None },
+                    Some(raw) => {
+                        (match crate::json::parse(raw) {
+                            Ok(Json::Object(fields)) => {
+                                let path = |mut name: &str| {
+                                    match list_assoc_opt(name.to_string(), fields.clone()) {
+                                        Some(Json::String(value)) => { Some(value) },
+                                        _ => { None }
+                                    }
+                                };
+                                let mut migrations = match list_assoc_opt("bindings".to_string(), fields.clone()) {
+                                    Some(Json::Array(bindings)) => {
+                                        list_concat_map(|__arg: Json| match __arg {
+                                            Json::Object(binding) => {
+                                                (match list_assoc_opt("migrations".to_string(), binding) {
+                                                    Some(Json::Array(paths)) => {
+                                                        list_filter_map(|__arg: Json| match __arg {
+                                                            Json::String(path) => { Some(path) },
+                                                            _ => { None }
+                                                        }, paths)
                                                     },
-                                                    "S_REG" => {
-                                                        if (stat.st_size > ((25 * 1024) * 1024)) {
-                                                            failure = Some((format!("{} is over the 25 MiB limit for one file", relative)))
-                                                        }
-                                                        else { found = cons((relative, stat.st_size), (found).clone() /* deref */) }
-                                                    },
-                                                    _ => {
-                                                                                                                failure = Some((format!("Can't publish {}: symlinks and special files aren't published",
-                                                            relative)))
-                                                    }
+                                                    _ => { Vec::new() }
                                                 })
-                                            }
-                                        }
-                                    };
+                                            },
+                                            _ => { Vec::new() }
+                                        }, bindings)
+                                    },
+                                    _ => { Vec::new() }
+                                };
+                                let mut declared_paths = Vec::new();
+                                for raw_path in list_append(list_filter_map(fun_id, vec![path("assets"), path("server")]), migrations) {
+                                    declared_paths.push(normalize_declared(raw_path)?);
                                 }
-                            };
-                            match (failure).clone() /* deref */ {
-                                Some(message) => { Error(message) },
-                                None => {
-                                    let mut found = list_rev((found).clone() /* deref */);
-                                    let mut total = list_fold_left(|mut sum: String /* RT-TODO: param type */, (_, size): String /* RT-TODO: param type */| {
-                                        (sum + size)
-                                    }, 0, found);
-                                    if (total > ((100 * 1024) * 1024)) { Error("The folder is over the 100 MiB limit") }
-                                    else {
-                                        (if (found != Vec::new()) {
-                                            match authorize_read((list_map(|(relative, _): String /* RT-TODO: param type */| {
-                                                filename_concat(root, relative)
-                                            }, found))) { Ok(()) => { () },
-                                                Error(message) => { panic!("{}", message)) /* RT-TODO: exception->Result */ }
-                                            };
-                                        });
-                                        {
-                                            let mut files = list_map(|(relative, _): String /* RT-TODO: param type */| {
-                                                (relative, read_bytes((filename_concat(root, relative))))
-                                            }, found);
-                                            Ok((match manifest_raw {
-                                                Some(raw) => { cons(("artifact.json", raw), files) },
-                                                None => { files }
-                                            }))
+                                Some(declared_paths)
+                            },
+                            _ => { Some(Vec::new()) }
+                        })
+                    }
+                };
+                // Collect first (declared paths only with a manifest),
+                // authorize every file, then read bytes.
+                let mut pending = (match declared { Some(paths) => { paths }, None => { vec!["".to_string()] } });
+                let mut found: Vec<(String, i64)> = Vec::new();
+                let mut failure: Option<String> = None;
+                while ((!pending.is_empty()) && (failure == None)) {
+                    let mut relative = list_hd(pending.clone());
+                    pending = list_tl(pending.clone());
+                    let mut absolute = if (relative == "") { root.clone() }
+                    else { filename_concat(root.clone(), relative.clone()) };
+                    if let Ok(stat) = unix_lstat(absolute.clone()) {
+                        match stat.st_kind.as_str() {
+                            "S_DIR" => {
+                                let mut names = list_sort(string_compare, array_to_list(sys_readdir(absolute.clone())));
+                                for name in names {
+                                    if (((!(string_starts_with(".", name.clone())))) && (name != "node_modules")) {
+                                        pending.push(if (relative == "") {
+                                            name
                                         }
+                                        else { string_cat(relative.clone(), string_cat("/", name)) });
                                     }
                                 }
+                            },
+                            "S_REG" => {
+                                if (stat.st_size > ((25 * 1024) * 1024)) {
+                                    failure = Some((format!("{} is over the 25 MiB limit for one file", relative)))
+                                }
+                                else { found = cons((relative, stat.st_size), found.clone()) }
+                            },
+                            _ => {
+                                failure = Some((format!("Can't publish {}: symlinks and special files aren't published",
+                                    relative)))
                             }
+                        }
+                    }
+                }
+                match failure {
+                    Some(message) => { Err(message) },
+                    None => {
+                        let mut found = list_rev(found);
+                        let mut total = list_fold_left(|mut sum: i64, (_, size): (String, i64)| {
+                            (sum + size)
+                        }, 0, found.clone());
+                        if (total > ((100 * 1024) * 1024)) { Err("The folder is over the 100 MiB limit".to_string()) }
+                        else {
+                            if (found != Vec::new()) {
+                                authorize_read((list_map(|(relative, _): (String, i64)| {
+                                    filename_concat(root.clone(), relative)
+                                }, found.clone())))?;
+                            }
+                            let mut files = list_map(|(relative, _): (String, i64)| {
+                                (relative.clone(), read_bytes((filename_concat(root.clone(), relative))))
+                            }, found);
+                            Ok((match manifest_raw {
+                                Some(raw) => { cons(("artifact.json".to_string(), raw), files) },
+                                None => { files }
+                            }))
                         }
                     }
                 }
@@ -400,26 +381,14 @@ pub fn read_folder(mut env: Env, mut directory: String) {
 // A folder is read where it really is; a symlinked folder
 // or parent landing outside the working directory needs
 // its own read approval.
-// The folder approval in Tool_namespace.permission_requests
-// is lexical on the written directory; a symlinked folder
-// landing outside also needs the external_directory
-// approval the file tools ask for (artifact.ts realFolder
-// authorizeRead), not only a read assert on the real root.
-// artifact.ts normalizePath: a declared path
-// must stay relative inside the folder; a
-// ../ segment would otherwise publish files
-// outside it (symlinks are refused below, but
-// a declared traversal is not a symlink).
-// Collect first (declared paths only with a manifest),
-// authorize every file, then read bytes.
-pub fn artifact_source(mut env: Env, mut input: String /* RT-TODO: param type */) {
+pub fn artifact_source(mut env: &Env, mut input: &crate::message::Json) -> Result<(Vec<(String, String)>, bool), String> {
     match crate::tool_namespace::artifact_source(input) {
-        Error(message) => { Error(message) },
-        Ok(Files) => {
-            let mut files = match list_assoc_opt("files", (fields(input))) {
-                Some(crate::message::Message::Object(fields)) => {
-                    list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
-                        (path, crate::message::Message::String(content)) => { Some((path, content)) },
+        Err(message) => { Err(message) },
+        Ok(crate::tool_namespace::ArtifactSource::Files) => {
+            let mut files = match list_assoc_opt("files".to_string(), (fields(input))) {
+                Some(crate::message::Json::Object(fields)) => {
+                    list_filter_map(|__arg: (String, crate::message::Json)| match __arg {
+                        (path, crate::message::Json::String(content)) => { Some((path, content)) },
                         _ => { None }
                     }, fields)
                 },
@@ -427,37 +396,35 @@ pub fn artifact_source(mut env: Env, mut input: String /* RT-TODO: param type */
             };
             Ok((files, false))
         },
-        Ok(Directory(directory)) => {
-            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                result_map(|mut files: Vec<String>| { (files, true) }, (read_folder(env, directory)))
-            })) { Ok(__v) => __v, Err(_) => { Error(message) }
-            }
-            /* RT-TODO: try/with arms: Failure(message) -> Error(message) */)
+        Ok(crate::tool_namespace::ArtifactSource::Directory(directory)) => {
+            // OCaml: try Ok (read_folder ...) with Failure message ->
+            // Err message; read_folder now returns that Result.
+            result_map(|mut files: Vec<(String, String)>| { (files, true) }, (read_folder(env, directory)))
         }
     }
 }
 
-pub fn artifact_body(mut complete: Option<String> /* RT-TODO: param type */, mut env: Env, mut input: String /* RT-TODO: param type */, mut files: Vec<String>) {
+pub fn artifact_body(mut complete: Option<bool>, mut env: &Env, mut input: &crate::message::Json, mut files: Vec<(String, String)>) -> Json {
     let mut complete = complete.unwrap_or(false);
-    Json::Object((list_append(vec![("files", Json::Object((list_map(|(path, content): String /* RT-TODO: param type */| {
+    Json::Object((list_append(vec![("files".to_string(), Json::Object((list_map(|(path, content): (String, String)| {
         (path, Json::String(content))
-    }, files)))), ("sessionID", Json::String(env.session_id))], list_append((match string_field(input, "title") {
-        Some(title) => { vec![("title", Json::String(title))] },
+    }, files)))), ("sessionID".to_string(), Json::String(env.session_id.clone()))], list_append((match string_field(input, "title") {
+        Some(title) => { vec![("title".to_string(), Json::String(title))] },
         None => { Vec::new() }
     }),
     list_append((match string_field(input, "entry") {
-        Some(entry) => { vec![("entry", Json::String(entry))] },
+        Some(entry) => { vec![("entry".to_string(), Json::String(entry))] },
         None => { Vec::new() }
     }),
     list_append((match string_field(input, "provider") {
-        Some(provider) => { vec![("provider", Json::String(provider))] },
+        Some(provider) => { vec![("provider".to_string(), Json::String(provider))] },
         None => { Vec::new() }
     }),
     list_append((match string_field(input, "visibility") {
-        Some(visibility) => { vec![("visibility", Json::String(visibility))] },
+        Some(visibility) => { vec![("visibility".to_string(), Json::String(visibility))] },
         None => { Vec::new() }
     }),
-    if complete { vec![("complete", Json::Bool(true))] }
+    if complete { vec![("complete".to_string(), Json::Bool(true))] }
     else { Vec::new() })))))))
 }
 
@@ -467,22 +434,87 @@ pub fn artifact_body(mut complete: Option<String> /* RT-TODO: param type */, mut
 // provider; local keeps the server-gap path below. Read/update/
 // delete route by the recorded provider for the id when known,
 // else the default provider.
-pub fn artifact_provider_for(mut input: String /* RT-TODO: param type */) {
-    match string_field(input, "provider") {
-        Some(id) => { crate::artifact_provider::get((artifact_providers).clone() /* deref */, id) },
-        None => { crate::artifact_provider::default_provider((artifact_providers).clone() /* deref */) }
+//
+// artifact_provider::Provider holds Box<dyn Fn> operations and is
+// not Clone, so callers carry this snapshot of its data fields and
+// invoke operations by id through the registry lock.
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ProviderSnapshot {
+    pub id: String,
+    pub name: String,
+    pub capabilities: Vec<String>,
+    pub audiences: Vec<String>,
+    pub default_audience: String,
+    pub prompt: String,
+}
+
+pub fn provider_snapshot(provider: &crate::artifact_provider::Provider) -> ProviderSnapshot {
+    ProviderSnapshot {
+        id: provider.id.clone(), name: provider.name.clone(),
+        capabilities: provider.capabilities.clone(), audiences: provider.audiences.clone(),
+        default_audience: provider.default_audience.clone(), prompt: provider.prompt.clone(),
     }
 }
 
-// RT-TODO: global value as accessor fn (call sites add ())
-pub fn artifact_recorded_provider() -> std::collections::HashMap<String, String> { hashtbl_create(16) }
+pub fn artifact_provider_for(mut input: &crate::message::Json) -> Option<ProviderSnapshot> {
+    let registry = artifact_providers().lock();
+    match string_field(input, "provider") {
+        Some(id) => { crate::artifact_provider::get(&registry, &id).map(provider_snapshot) },
+        None => { crate::artifact_provider::default_provider(&registry).map(provider_snapshot) }
+    }
+}
+
+pub fn provider_destination(mut provider: &ProviderSnapshot, mut target: &crate::artifact_provider::Target) -> Result<String, String> {
+    let registry = artifact_providers().lock();
+    match crate::artifact_provider::get(&registry, &provider.id) {
+        Some(found) => (found.destination)(target),
+        None => Err(format!("Artifact provider {} is no longer available", provider.id)),
+    }
+}
+
+pub fn provider_create(mut provider: &ProviderSnapshot, mut input: &crate::artifact_provider::PublishInput) -> Result<crate::artifact_provider::Published, String> {
+    let registry = artifact_providers().lock();
+    match crate::artifact_provider::get(&registry, &provider.id) {
+        Some(found) => (found.create)(input),
+        None => Err(format!("Artifact provider {} is no longer available", provider.id)),
+    }
+}
+
+pub fn provider_update(mut provider: &ProviderSnapshot, mut id: &str, mut input: &crate::artifact_provider::PublishInput) -> Result<crate::artifact_provider::Published, String> {
+    let registry = artifact_providers().lock();
+    match crate::artifact_provider::get(&registry, &provider.id) {
+        Some(found) => (found.update)(id, input),
+        None => Err(format!("Artifact provider {} is no longer available", provider.id)),
+    }
+}
+
+pub fn provider_read(mut provider: &ProviderSnapshot, mut id: &str, mut receipt: Option<&Json>) -> Result<Vec<(String, String)>, String> {
+    let registry = artifact_providers().lock();
+    match crate::artifact_provider::get(&registry, &provider.id) {
+        Some(found) => (found.read)(id, receipt),
+        None => Err(format!("Artifact provider {} is no longer available", provider.id)),
+    }
+}
+
+pub fn provider_delete(mut provider: &ProviderSnapshot, mut id: &str, mut receipt: Option<&Json>) -> Result<(), String> {
+    let registry = artifact_providers().lock();
+    match crate::artifact_provider::get(&registry, &provider.id) {
+        Some(found) => (found.delete)(id, receipt),
+        None => Err(format!("Artifact provider {} is no longer available", provider.id)),
+    }
+}
+
+pub fn artifact_recorded_provider() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
 
 // Artifact records (artifact.ts ArtifactTable row, as far as the
 // provider path needs it): provider, title, url, entry, visibility,
 // destination and times, persisted in the wired database's KV so
 // read/update/delete route and report the real info after a
 // restart, not just in this process.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ArtifactRecord {
     pub provider: String,
     pub title: String,
@@ -502,30 +534,31 @@ pub struct ArtifactRecord {
     pub receipt: Option<Json>,
 }
 
-// RT-TODO: global ref (OnceLock<Mutex<..>>)
 pub fn artifact_record_db() -> &'static std::sync::Mutex<Option<crate::sqlite_store::SqliteStore>> {
     static CELL: std::sync::OnceLock<std::sync::Mutex<Option<crate::sqlite_store::SqliteStore>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-// RT-TODO: global value as accessor fn (call sites add ())
-pub fn artifact_records() -> std::collections::HashMap<String, ArtifactRecord> { hashtbl_create(16) }
-
-pub fn artifact_record_key(mut id: String) { string_cat("artifact-record:", id) }
-
-pub fn artifact_record_json(mut record: String /* RT-TODO: param type */) {
-    Json::Object((list_append(vec![("provider", Json::String(record.provider)), ("title", Json::String(record.title)), ("url", Json::String(record.url)), ("entry", Json::String(record.entry)), ("visibility", Json::String(record.visibility)), ("destination", Json::String(record.destination)), ("timeCreated", Json::Number((int64_to_string(record.time_created)))), ("timeUpdated", Json::Number((int64_to_string(record.time_updated)))), ("files", Json::Object((list_map(|(path, content): String /* RT-TODO: param type */| {
-        (path, Json::String(content))
-    }, record.files)))), ("manifest", record.manifest)], list_append((match record.session_id {
-        Some(session_id) => { vec![("sessionID", Json::String(session_id))] },
-        None => { Vec::new() }
-    }),
-    match record.receipt { Some(receipt) => { vec![("receipt", receipt)] }, None => { Vec::new() } }))))
+pub fn artifact_records() -> &'static std::sync::Mutex<std::collections::HashMap<String, ArtifactRecord>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, ArtifactRecord>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
-pub fn artifact_record_of_json(mut json: String /* RT-TODO: param type */) {
-    let mut string = |mut name: String| { match crate::json::find(name, json) { Some(Json::String(v)) => { v }, _ => { "" } } };
-    let mut time = |mut name: String| {
+pub fn artifact_record_key(mut id: &str) -> String { string_cat("artifact-record:", id.to_string()) }
+
+pub fn artifact_record_json(mut record: &ArtifactRecord) -> Json {
+    Json::Object((list_append(vec![("provider".to_string(), Json::String(record.provider.clone())), ("title".to_string(), Json::String(record.title.clone())), ("url".to_string(), Json::String(record.url.clone())), ("entry".to_string(), Json::String(record.entry.clone())), ("visibility".to_string(), Json::String(record.visibility.clone())), ("destination".to_string(), Json::String(record.destination.clone())), ("timeCreated".to_string(), Json::Number((int64_to_string(record.time_created)))), ("timeUpdated".to_string(), Json::Number((int64_to_string(record.time_updated)))), ("files".to_string(), Json::Object((list_map(|(path, content): (String, String)| {
+        (path, Json::String(content))
+    }, record.files.clone())))), ("manifest".to_string(), record.manifest.clone())], list_append((match &record.session_id {
+        Some(session_id) => { vec![("sessionID".to_string(), Json::String(session_id.clone()))] },
+        None => { Vec::new() }
+    }),
+    match &record.receipt { Some(receipt) => { vec![("receipt".to_string(), receipt.clone())] }, None => { Vec::new() } }))))
+}
+
+pub fn artifact_record_of_json(mut json: &Json) -> Option<ArtifactRecord> {
+    let string = |mut name: &str| { match crate::json::find(name, json) { Some(Json::String(v)) => { v }, _ => { "".to_string() } } };
+    let time = |mut name: &str| {
         match crate::json::find(name, json) {
             Some(Json::Number(text)) => { option_value((int64_of_string_opt(text)), 0) },
             _ => { 0 }
@@ -542,7 +575,7 @@ pub fn artifact_record_of_json(mut json: String /* RT-TODO: param type */) {
             }),
             time_created: time("timeCreated"), time_updated: time("timeUpdated"), files: (match crate::json::find("files", json) {
                 Some(Json::Object(fields)) => {
-                    list_filter_map(|__arg: String /* RT-TODO: param type */| match __arg {
+                    list_filter_map(|__arg: (String, Json)| match __arg {
                         (path, Json::String(content)) => { Some((path, content)) },
                         _ => { None }
                     }, fields)
@@ -550,33 +583,33 @@ pub fn artifact_record_of_json(mut json: String /* RT-TODO: param type */) {
                 _ => { Vec::new() }
             }),
                         receipt: crate::json::find("receipt", json), manifest: option_value((crate::json::find("manifest",
-                json)), (Json::Object(vec![("spa", Json::Bool(false)), ("bindings", Json::Array(Vec::new())), ("crons", Json::Array(Vec::new()))])))
+                json)), (Json::Object(vec![("spa".to_string(), Json::Bool(false)), ("bindings".to_string(), Json::Array(Vec::new())), ("crons".to_string(), Json::Array(Vec::new()))])))
         })
     }
 }
 
-pub fn artifact_record_save(mut id: String, mut record: String /* RT-TODO: param type */) {
-    hashtbl_replace(artifact_records, id, record);
-    hashtbl_replace(artifact_recorded_provider, id, record.provider);
+pub fn artifact_record_save(mut id: &str, mut record: &ArtifactRecord) {
+    artifact_records().lock().insert(id.to_string(), record.clone());
+    artifact_recorded_provider().lock().insert(id.to_string(), record.provider.clone());
     match artifact_record_db().lock().clone() {
-        Some(db) => { crate::kv::set(db, (artifact_record_key(id)), (artifact_record_json(record))) },
+        Some(db) => { crate::kv::set(db, &artifact_record_key(id), artifact_record_json(record)) },
         None => { () }
     }
 }
 
-pub fn artifact_record_load(mut id: String) {
-    match hashtbl_find_opt(artifact_records, id) {
+pub fn artifact_record_load(mut id: &str) -> Option<ArtifactRecord> {
+    match artifact_records().lock().get(id).cloned() {
         Some(record) => { Some(record) },
         None => {
             (match artifact_record_db().lock().clone() {
                 None => { None },
                 Some(db) => {
-                    (match crate::kv::get(db, (artifact_record_key(id))) {
+                    (match crate::kv::get(db, &artifact_record_key(id)) {
                         Some(json) => {
-                            (match artifact_record_of_json(json) {
+                            (match artifact_record_of_json(&json) {
                                 Some(record) => {
-                                    hashtbl_replace(artifact_records, id, record);
-                                    hashtbl_replace(artifact_recorded_provider, id, record.provider);
+                                    artifact_records().lock().insert(id.to_string(), record.clone());
+                                    artifact_recorded_provider().lock().insert(id.to_string(), record.provider.clone());
                                     Some(record)
                                 },
                                 None => { None }
@@ -590,34 +623,35 @@ pub fn artifact_record_load(mut id: String) {
     }
 }
 
-pub fn artifact_record_remove(mut id: String) {
-    hashtbl_remove(artifact_records, id);
-    hashtbl_remove(artifact_recorded_provider, id);
+pub fn artifact_record_remove(mut id: &str) {
+    artifact_records().lock().remove(id);
+    artifact_recorded_provider().lock().remove(id);
     match artifact_record_db().lock().clone() {
-        Some(db) => { crate::kv::remove(db, (artifact_record_key(id))) },
+        Some(db) => { crate::kv::remove(db, &artifact_record_key(id)) },
         None => { () }
     }
 }
 
-pub fn artifact_provider_for_id(mut id: String) {
+pub fn artifact_provider_for_id(mut id: &str) -> Option<ProviderSnapshot> {
     let mut recorded = match artifact_record_load(id) {
         Some(record) => { Some(record.provider) },
-        None => { hashtbl_find_opt(artifact_recorded_provider, id) }
+        None => { artifact_recorded_provider().lock().get(id).cloned() }
     };
+    let registry = artifact_providers().lock();
     match recorded {
-        Some(provider_id) => { crate::artifact_provider::get((artifact_providers).clone() /* deref */, provider_id) },
-        None => { crate::artifact_provider::default_provider((artifact_providers).clone() /* deref */) }
+        Some(provider_id) => { crate::artifact_provider::get(&registry, &provider_id).map(provider_snapshot) },
+        None => { crate::artifact_provider::default_provider(&registry).map(provider_snapshot) }
     }
 }
 
 // artifact.ts destinationOf: where publishing goes; a wildcard
 // would approve more than itself as a saved rule.
-pub fn destination_of(mut provider: crate::artifact_provider::Provider, mut target: crate::artifact_provider::Target) {
-    match provider.destination(target) {
-        Error(message) => { Error((format!("Artifact provider {} failed: {}", provider.id, message))) },
+pub fn destination_of(mut provider: &ProviderSnapshot, mut target: crate::artifact_provider::Target) -> Result<String, String> {
+    match provider_destination(provider, &target) {
+        Err(message) => { Err((format!("Artifact provider {} failed: {}", provider.id, message))) },
         Ok(destination) => {
-            if (string_contains(destination, '*') || string_contains(destination, '?')) {
-                Error((format!("Artifact provider {} failed: Destination {} must not contain * or ?", provider.id, destination)))
+            if (string_contains(destination.clone(), b'*') || string_contains(destination.clone(), b'?')) {
+                Err((format!("Artifact provider {} failed: Destination {} must not contain * or ?", provider.id, destination)))
             }
             else { Ok(destination) }
         }
@@ -628,24 +662,24 @@ pub fn destination_of(mut provider: crate::artifact_provider::Provider, mut targ
 // is never changed or forgotten from here; one published before
 // destinations were pinned takes the current one only once the
 // provider reads it there.
-pub fn require_destination(mut provider: crate::artifact_provider::Provider, mut id: String, mut record: String /* RT-TODO: param type */, mut destination: String) {
+pub fn require_destination(mut provider: &ProviderSnapshot, mut id: &str, mut record: Option<&ArtifactRecord>, mut destination: String) -> Result<String, String> {
     match record {
         None => { Ok(destination) },
         Some(record) => {
             if (record.destination == destination) { Ok(destination) }
             else {
-                if ((record.destination == "") && (match provider.read(id, record.receipt) {
+                if ((record.destination == "") && (match provider_read(provider, id, record.receipt.as_ref()) {
                     Ok(_) => { true },
-                    Error(_) => { false }
+                    Err(_) => { false }
                 })) { Ok(destination)
                 }
                 else {
                     if (record.destination == "") {
-                                                Error((format!("Provider {} couldn't confirm artifact {} at {}, so it isn't changed or deleted there.",
+                                                Err((format!("Provider {} couldn't confirm artifact {} at {}, so it isn't changed or deleted there.",
                             provider.id, id, destination)))
                     }
                     else {
-                                                Error((format!("Artifact {} was published to {}, but provider {} now publishes to {}. Switch back to change or delete it.",
+                                                Err((format!("Artifact {} was published to {}, but provider {} now publishes to {}. Switch back to change or delete it.",
                             id, record.destination, provider.id, destination)))
                     }
                 }
@@ -660,12 +694,13 @@ pub fn require_destination(mut provider: crate::artifact_provider::Provider, mut
 // authorizer for the call (policy + ask); it raises the loop's
 // blocked/corrected/declined settlement. Without one there is no
 // caller to ask, so the publish is refused.
-pub fn authorize_publish(mut provider: crate::artifact_provider::Provider, mut destination: String, mut visibility: String,
-    mut title: String) {
-    match (crate::permission::publish_authorizer).clone() /* deref */ {
-        None => { Error("Publishing an artifact past this server needs approval, and no permission prompt is available") },
+pub fn authorize_publish(mut provider: &ProviderSnapshot, mut destination: String, mut visibility: String,
+    mut title: String) -> Result<(), String> {
+    let authorizer = crate::permission::publish_authorizer().lock();
+    match &*authorizer {
+        None => { Err("Publishing an artifact past this server needs approval, and no permission prompt is available".to_string()) },
         Some(authorize) => {
-            authorize(ArtifactRecord { provider: provider.id, destination: destination, visibility: visibility, title: title })
+            authorize(&crate::permission::PublishTarget { provider: provider.id.clone(), destination: destination, visibility: visibility, title: title })
         }
     }
 }
@@ -674,125 +709,89 @@ pub fn authorize_publish(mut provider: crate::artifact_provider::Provider, mut d
 // server handler's bundle reader: entry/manifest/published/needs.
 // The provider gets the public assets (assets folder stripped);
 // the snapshot keeps the published layout.
-pub fn artifact_bundle_of(mut files: Vec<String>, mut requested: String /* RT-TODO: param type */, mut previous: String /* RT-TODO: param type */) {
+pub fn artifact_bundle_of(mut files: Vec<(String, String)>, mut requested: Option<String>, mut previous: Option<String>) -> Result<crate::server_gap::ArtifactBundle, crate::http_server::Response> {
     match crate::server_gap::normalize_artifact_files(files) {
-        Error(response) => { Error(response) },
+        Err(response) => { Err(response) },
         Ok(files) => { crate::server_gap::read_artifact_bundle(files, requested, previous) }
     }
 }
 
-pub fn bundle_assets(mut bundle: crate::server_gap::ArtifactBundle) { bundle.assets }
+pub fn bundle_assets(mut bundle: &crate::server_gap::ArtifactBundle) -> Vec<(String, String)> { bundle.assets.clone() }
 
-pub fn bundle_error_message(mut response: String /* RT-TODO: param type */) {
-    match crate::json::parse(response.body) {
+pub fn bundle_error_message(mut response: &crate::http_server::Response) -> String {
+    match crate::json::parse(&response.body) {
         Ok(json) => {
-            (match crate::json::find("message", json) { Some(Json::String(message)) => { message }, _ => { response.body } })
+            (match crate::json::find("message", &json) { Some(Json::String(message)) => { message }, _ => { response.body.clone() } })
         },
-        Error(_) => { response.body }
+        Err(_) => { response.body.clone() }
     }
 }
 
 // artifact.ts requireSupport, checked before any prompt or
 // upload; the providers it suggests need the chosen audience
 // only when one was chosen.
-pub fn require_support(mut provider: crate::artifact_provider::Provider, mut needs: String /* RT-TODO: param type */, mut visibility: String, mut chosen: String /* RT-TODO: param type */) {
-    let mut fits = |mut item: crate::artifact_provider::Provider, mut audience: String /* RT-TODO: param type */| {
+pub fn require_support(mut provider: &ProviderSnapshot, mut needs: Vec<String>, mut visibility: String, mut chosen: Option<String>) -> Result<(), String> {
+    let fits = |mut item: &ProviderSnapshot, mut audience: &Option<String>| {
         ((match audience {
             None => { true },
-            Some(audience) => { list_mem(audience, item.audiences) }
-        }) && list_for_all(|mut need: String /* RT-TODO: param type */| { list_mem(need, item.capabilities)
-        }, needs))
+            Some(audience) => { list_mem(audience.clone(), item.audiences.clone()) }
+        }) && list_for_all(|mut need: String| { list_mem(need, item.capabilities.clone())
+        }, needs.clone()))
     };
-    if fits(provider, (Some(visibility))) { Ok(()) }
+    if fits(provider, &Some(visibility.clone())) { Ok(()) }
     else {
-        let mut lacks = list_append(list_filter(|mut need: String /* RT-TODO: param type */| {
-            (!(list_mem(need, provider.capabilities)))
-        }, needs), if list_mem(visibility, provider.audiences) { Vec::new()
+        let mut lacks = list_append(list_filter(|mut need: String| {
+            (!(list_mem(need, provider.capabilities.clone())))
+        }, needs.clone()), if list_mem(visibility.clone(), provider.audiences.clone()) { Vec::new()
         }
-        else { vec![string_cat(visibility, " artifacts")] });
-        let mut capable = list_filter(|mut item: String /* RT-TODO: param type */| {
-            fits(item, chosen)
-        }, (artifact_providers.providers).clone() /* deref */);
-                Error((format!("Provider {} can't publish this artifact: it doesn't support {}. {}", provider.id,
+        else { vec![string_cat(visibility.clone(), " artifacts")] });
+        let registry = artifact_providers().lock();
+        let mut capable = list_filter(|mut item: ProviderSnapshot| {
+            fits(&item, &chosen)
+        }, list_map(provider_snapshot_ref, registry.providers.iter().collect::<Vec<&crate::artifact_provider::Provider>>()));
+                Err((format!("Provider {} can't publish this artifact: it doesn't support {}. {}",
+            provider.id,
             (string_concat(", ", lacks)), (if (capable == Vec::new()) {
-            "No active provider can."
+            "No active provider can.".to_string()
         }
         else {
-            string_cat("Active providers that can: ", string_cat(string_concat(", ", (list_map(|mut item: crate::artifact_provider::Provider| {
+            string_cat("Active providers that can: ", string_cat(string_concat(", ", (list_map(|mut item: ProviderSnapshot| {
                 item.id
             }, capable))), "."))
         }))))
     }
 }
 
-pub fn bundle_server_files(mut bundle: crate::server_gap::ArtifactBundle) { bundle.server_files }
+pub fn provider_snapshot_ref(mut provider: &crate::artifact_provider::Provider) -> ProviderSnapshot {
+    provider_snapshot(provider)
+}
 
-pub fn artifact_publish_input(mut env: Env, mut bundle: String /* RT-TODO: param type */, mut visibility: String, mut destination: String, mut receipt: Option<String> /* RT-TODO: param type */, mut id: String, mut title: String) -> crate::artifact_provider::PublishInput {
-    /* RT-TODO: record type */ RtRecord {
-                id: id, title: title, entry: bundle.entry, visibility: visibility, destination: destination,
-            manifest: crate::server_gap::manifest_json(bundle.manifest), assets: bundle_assets(bundle), server_files: bundle_server_files(bundle),
-            receipt: receipt, session_id: Some(env.session_id)
+pub fn bundle_server_files(mut bundle: &crate::server_gap::ArtifactBundle) -> Vec<(String, String)> { bundle.server_files.clone() }
+
+pub fn artifact_publish_input(mut env: &Env, mut bundle: &crate::server_gap::ArtifactBundle, mut visibility: String, mut destination: String, mut receipt: Option<Json>, mut id: String, mut title: String) -> crate::artifact_provider::PublishInput {
+    crate::artifact_provider::PublishInput {
+                id: id, title: title, entry: bundle.entry.clone(), visibility: visibility, destination: destination,
+            manifest: crate::server_gap::manifest_json(&bundle.manifest), assets: bundle_assets(bundle), server_files: bundle_server_files(bundle),
+            receipt: receipt, session_id: Some(env.session_id.clone())
     }
 }
 
 // node:buffer isUtf8, for Content inlining.
-pub fn is_utf8(mut text: String) {
-    let mut n = string_length(text);
-    let mut cont = |mut i: i64| { ((i < n) && ((char_code(string_get(text, i)) & 0xc0) == 0x80)) };
-    fn go(mut i: i64) {
-        if (i >= n) { true }
-        else {
-            let mut c = char_code(string_get(text, i));
-            if (c < 0x80) { go(((i + 1))) }
-            else {
-                if ((c >= 0xc2) && (c <= 0xdf)) { (cont(((i + 1))) && go(((i + 2)))) }
-                else {
-                    if (c == 0xe0) {
-                        ((((((i + 1) < n) && (char_code(string_get(text, (i + 1))) >= 0xa0)) && (char_code(string_get(text, (i + 1))) <= 0xbf)) && cont(((i + 2)))) && go(((i + 3))))
-                    }
-                    else {
-                        if ((c >= 0xe1) && (c <= 0xec)) { ((cont(((i + 1))) && cont(((i + 2)))) && go(((i + 3)))) }
-                        else {
-                            if (c == 0xed) {
-                                ((((((i + 1) < n) && (char_code(string_get(text, (i + 1))) >= 0x80)) && (char_code(string_get(text, (i + 1))) <= 0x9f)) && cont(((i + 2)))) && go(((i + 3))))
-                            }
-                            else {
-                                if ((c >= 0xee) && (c <= 0xef)) { ((cont(((i + 1))) && cont(((i + 2)))) && go(((i + 3)))) }
-                                else {
-                                    if (c == 0xf0) {
-                                        (((((((i + 1) < n) && (char_code(string_get(text, (i + 1))) >= 0x90)) && (char_code(string_get(text, (i + 1))) <= 0xbf)) && cont(((i + 2)))) && cont(((i + 3)))) && go(((i + 4))))
-                                    }
-                                    else {
-                                        if ((c >= 0xf1) && (c <= 0xf3)) {
-                                            (((cont(((i + 1))) && cont(((i + 2)))) && cont(((i + 3)))) && go(((i + 4))))
-                                        }
-                                        else {
-                                            if (c == 0xf4) {
-                                                (((((((i + 1) < n) && (char_code(string_get(text, (i + 1))) >= 0x80)) && (char_code(string_get(text, (i + 1))) <= 0x8f)) && cont(((i + 2)))) && cont(((i + 3)))) && go(((i + 4))))
-                                            }
-                                            else { false }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    /* RT-TODO: local rec captures */;
-    go(0)
+pub fn is_utf8(mut text: String) -> bool {
+    // Rattle String is UTF-8 by construction, so every value is
+    // valid UTF-8; the OCaml byte scan cannot fail here.
+    let _ = text;
+    true
 }
 
 // Artifact.Info (schema/artifact.ts): id, provider, sessionID?,
 // title, entry, url, visibility?, time.
-pub fn artifact_info_json(mut id: String, mut record: ArtifactRecord) {
-        Json::Object((list_append(vec![("id", Json::String(id)), ("provider", Json::String(record.provider))],
-        list_append((match record.session_id {
-        Some(session_id) => { vec![("sessionID", Json::String(session_id))] },
+pub fn artifact_info_json(mut id: String, mut record: &ArtifactRecord) -> Json {
+        Json::Object((list_append(vec![("id".to_string(), Json::String(id)), ("provider".to_string(), Json::String(record.provider.clone()))],
+        list_append((match &record.session_id {
+        Some(session_id) => { vec![("sessionID".to_string(), Json::String(session_id.clone()))] },
         None => { Vec::new() }
     }),
-        vec![("title", Json::String(record.title)), ("entry", Json::String(record.entry)), ("url", Json::String(record.url)),
-        ("visibility", Json::String(record.visibility)), ("time", Json::Object(vec![("created", Json::Number((int64_to_string(record.time_created)))), ("updated", Json::Number((int64_to_string(record.time_updated))))]))]))))
+        vec![("title".to_string(), Json::String(record.title.clone())), ("entry".to_string(), Json::String(record.entry.clone())), ("url".to_string(), Json::String(record.url.clone())),
+        ("visibility".to_string(), Json::String(record.visibility.clone())), ("time".to_string(), Json::Object(vec![("created".to_string(), Json::Number((int64_to_string(record.time_created)))), ("updated".to_string(), Json::Number((int64_to_string(record.time_updated))))]))]))))
 }

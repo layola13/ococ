@@ -751,7 +751,7 @@ let directory = crate::http_server::query_param(request, "directory");
           let heap_total = (stat.heap_words * word);
           let heap_used = (stat.live_words * word);
       (match rt_try({ let directory = directory.clone(); let path = path.clone();
-                      move || {
+                      move || { Ok({ 
          mkdir_p(directory.clone());
              let fd =
            rt_unix_openfile(path.clone(), vec![RtUnixConst::OCloexec, RtUnixConst::OWronly, RtUnixConst::OCreat, RtUnixConst::OExcl], 0o600);
@@ -775,7 +775,7 @@ let directory = crate::http_server::query_param(request, "directory");
                       ("heapTotal".to_string(), crate::json::Json::Number(((heap_total).to_string()))),
                       ("heapUsed".to_string(), crate::json::Json::Number(((heap_used).to_string()))),
                       ("external".to_string(), crate::json::Json::Number("0".to_string())),
-                      ("arrayBuffers".to_string(), crate::json::Json::Number("0".to_string()))]))]))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
+                      ("arrayBuffers".to_string(), crate::json::Json::Number("0".to_string()))]))])))  }) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
          error(
                "UnknownError",
            vec![("ref".to_string(), crate::json::Json::String((unknown_error_ref(()))))],

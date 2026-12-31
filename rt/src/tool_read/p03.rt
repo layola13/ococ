@@ -736,14 +736,15 @@ pub fn execute(
                CLAUDE.md; discovery failures never fail the read. */
             if let (Ok(ok), Some(discover)) = (&result, discover) {
                 // OCaml catches every exception from discover.
+                // Rattle panic is abort (catch_unwind never
+                // catches), so discover runs directly: a panic
+                // there aborts instead of being swallowed.
                 let info = DiscoverInfo {
                     absolute: effective.absolute.clone(),
                     is_directory: matches!(ok.output, Output::Directory { .. }),
                     external_: effective.external_directory.is_some(),
                 };
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                    || discover(&info),
-                ));
+                discover(&info);
             }
             finish(result)
         }

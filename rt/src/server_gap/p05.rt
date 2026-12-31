@@ -480,7 +480,7 @@ if !((crate::pty_socket::origin_allowed(request))) { Err((ws_empty(403))) } else
               None => { Err((ws_empty(400))) } 
               Some(key) => { 
                 { use std::os::fd::AsRawFd; crate::http_server::write_all(fd.as_raw_fd(), &(crate::websocket::handshake_response(&key))); } 
-                    let mut conn_ref = std::sync::Arc::new(std::sync::Mutex::new(None)); 
+                    let mut conn_ref: std::sync::Arc<std::sync::Mutex<Option<RtSend<crate::pty_socket::Connection>>>> = std::sync::Arc::new(std::sync::Mutex::new(None)); 
                     let mut pending = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
                 // The mux sends from its own threads; the outbound
 // queue is single-writer.
@@ -488,7 +488,7 @@ let queue_mutex = std::sync::Arc::new(std::sync::Mutex::new(()));
                     let enqueue: std::sync::Arc<dyn Fn(String) + Drop> = { let queue_mutex = queue_mutex.clone(); let conn_ref = conn_ref.clone(); let pending = pending.clone(); std::sync::Arc::new(move |frame: String| { let _rt_guard1 = (
                              queue_mutex).lock(); 
                   (match (*conn_ref.lock()).clone() { 
-                    Some(conn) => { crate::pty_socket::queue(&conn, &frame) }
+                    Some(conn) => { crate::pty_socket::queue(&conn.inner, &frame) }
                     None => { *pending.lock() = rt_list_append((*pending.lock()).clone(), vec![frame]) }  }); drop(_rt_guard1); () }) }; 
 
                     let socket = 
@@ -502,7 +502,7 @@ let queue_mutex = std::sync::Arc::new(std::sync::Mutex::new(()));
                                 queue_mutex).lock(); 
                         (match (*conn_ref.lock()).clone() { 
                           Some(conn) => {
-                            crate::pty_socket::queue_close(&conn, code, &reason) }
+                            crate::pty_socket::queue_close(&conn.inner, code, &reason) }
                           None => {
                                 *pending.lock() =
                               rt_list_append((*pending.lock()).clone(), vec![crate::websocket::close_frame(&reason, code)]) }  }); drop(_rt_guard2); () })) }, 
@@ -513,7 +513,7 @@ let queue_mutex = std::sync::Arc::new(std::sync::Mutex::new(()));
 
                       buffered_amount: { let conn_ref = conn_ref.clone(); let pending = pending.clone(); (std::sync::Arc::new(move |_rt_unit: ()| { 
                               match (*conn_ref.lock()).clone() { 
-                          Some(conn) => { crate::pty_socket::buffered_amount(&conn) } 
+                          Some(conn) => { crate::pty_socket::buffered_amount(&conn.inner) } 
                           None => { 
                             rt_list_fold_left(
                               (move |acc, frame| { (acc + rt_string_length(frame)) }), 
@@ -522,12 +522,12 @@ let queue_mutex = std::sync::Arc::new(std::sync::Mutex::new(()));
                       ready_state: { let conn_ref = conn_ref.clone(); (std::sync::Arc::new(move |_rt_unit: ()| { 
                               match (*conn_ref.lock()).clone() { 
                           Some(conn) => { 
-                            if crate::pty_socket::is_closed(&conn) { 3 } else { 1 } } 
+                            if crate::pty_socket::is_closed(&conn.inner) { 3 } else { 1 } } 
                           None => { 1 }  } })) }, 
 
                       terminate: { let conn_ref = conn_ref.clone(); (std::sync::Arc::new(move |_rt_unit: ()| { 
                               match (*conn_ref.lock()).clone() { 
-                          Some(conn) => { crate::pty_socket::terminate(&conn) } 
+                          Some(conn) => { crate::pty_socket::terminate(&conn.inner) } 
                           None => { () }  } })) } }; 
 
                     let handlers = 
@@ -546,7 +546,7 @@ let queue_mutex = std::sync::Arc::new(std::sync::Mutex::new(()));
                 { let h = handlers.on_pong.clone();
                   crate::pty_socket::set_on_pong(&conn, Box::new(move || { h(()) })); } let _rt_guard3 = (
                            queue_mutex).lock(); 
-                         *conn_ref.lock() = Some(conn.clone()); 
+                         *conn_ref.lock() = Some(RtSend { inner: conn.clone() }); 
                 rt_list_iter(|frame: String| crate::pty_socket::queue(&conn, &frame), (*pending.lock()).clone()); 
                         *pending.lock() = vec![]; drop(_rt_guard3); 
 
@@ -643,16 +643,16 @@ name_error("Expected string\n  at [\"ticket\"]") } else {
         None => { Err((ws_empty(400))) } 
         Some(key) => { 
           { use std::os::fd::AsRawFd; crate::http_server::write_all(fd.as_raw_fd(), &(crate::websocket::handshake_response(&key))); } 
-              let mut conn_ref = std::sync::Arc::new(std::sync::Mutex::new(None)); 
+              let mut conn_ref: std::sync::Arc<std::sync::Mutex<Option<RtSend<crate::pty_socket::Connection>>>> = std::sync::Arc::new(std::sync::Mutex::new(None)); 
               let mut pending_frames = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
               let mut buffered = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
               let attach_ref: std::sync::Arc<std::sync::Mutex<Option<crate::mcp::SocketAttach>>> = std::sync::Arc::new(std::sync::Mutex::new(None)); 
               let deliver_ref: std::sync::Arc<std::sync::Mutex<Option<crate::mcp::DeliverFn>>> = std::sync::Arc::new(std::sync::Mutex::new(None)); 
               let mut disconnected = std::sync::Arc::new(std::sync::Mutex::new(false)); 
-              let enqueue: std::sync::Arc<dyn Fn(String) + Send + Sync + Drop> = std::sync::Arc::new(move |frame: String| { 
+              let enqueue: std::sync::Arc<dyn Fn(String) + Send + Sync + Drop> = { let conn_ref = conn_ref.clone(); let pending_frames = pending_frames.clone(); std::sync::Arc::new(move |frame: String| { 
                   match (*conn_ref.lock()).clone() { 
-              Some(conn) => { crate::pty_socket::queue(&conn, &frame) } 
-              None => { *pending_frames.lock() = rt_list_append((*pending_frames.lock()).clone(), vec![frame]) }  } }); 
+              Some(conn) => { crate::pty_socket::queue(&conn.inner, &frame) } 
+              None => { *pending_frames.lock() = rt_list_append((*pending_frames.lock()).clone(), vec![frame]) }  } }) }; 
 
               let stack = match
                   rt_hashtbl_find_opt(&(state.mcp_attached), name.clone()) {
@@ -662,7 +662,7 @@ name_error("Expected string\n  at [\"ticket\"]") } else {
                 rt_hashtbl_replace(&(state.mcp_attached), name.clone(), stack.clone());
                 stack }  }; 
 
-              let detach = { let stack = stack.clone();
+              let detach = { let stack = stack.clone(); let disconnected = disconnected.clone(); let attach_ref = attach_ref.clone();
                 Box::new(move || {
                          *disconnected.lock() = true;
                   match (*attach_ref.lock()).clone() {
@@ -677,15 +677,15 @@ name_error("Expected string\n  at [\"ticket\"]") } else {
 
               let conn =
             crate::pty_socket::make(fd, detach,
-                          Box::new(move |text: String| {
+                          { let deliver_ref = deliver_ref.clone(); let buffered = buffered.clone(); Box::new(move |text: String| {
                       match (*deliver_ref.lock()).clone() {
                   Some(deliver) => { deliver(&text) }
-                  None => { *buffered.lock() = rt_list_append((*buffered.lock()).clone(), vec![text]) }  } }),
+                  None => { *buffered.lock() = rt_list_append((*buffered.lock()).clone(), vec![text]) }  } }) },
                     Box::new(move || { () }), None); 
 
-                   *conn_ref.lock() = Some(conn.clone()); 
+                   *conn_ref.lock() = Some(RtSend { inner: conn.clone() }); 
           rt_list_iter(|frame: String| crate::pty_socket::queue(&conn, &frame), (*pending_frames.lock()).clone()); 
-          { let _ = 
+          { let conn_send = RtShared::new(conn.clone()); let _ = 
             (rt_thread_create(
                (move |_rt_unit: ()| { match
                    crate::mcp::attach_socket("", None, None, None,
@@ -706,7 +706,7 @@ name_error("Expected string\n  at [\"ticket\"]") } else {
 
                    Err(_) => { 
                      if !((*disconnected.lock()).clone()) { 
-                       crate::pty_socket::queue_close(&conn, 1011, "attach failed") } }  } }), 
+                       crate::pty_socket::queue_close(conn_send.get(), 1011, "attach failed") } }  } }), 
                ())); }; 
           Ok(conn) }  } } } } }  } } } }
 }

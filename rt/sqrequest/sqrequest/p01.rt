@@ -26,13 +26,15 @@ pub fn gc_compact() { panic!("RT-STUB: Gc.compact") }
 // RT-STUB: sq_decode_dl
 pub fn decode_dl(
     _kind: &str,
-    _read: Box<dyn FnMut(&mut [u8]) -> i64 + Send + Drop>,
-    _write: Box<dyn FnMut(String) + Send + Drop>,
-) {
-    panic!("RT-STUB: sq_decode_dl")
+    _read: Box<dyn FnMut(&mut [u8]) -> Result<i64, String> + Send + Drop>,
+    _write: Box<dyn FnMut(String) -> Result<(), String> + Send + Drop>,
+) -> Result<(), String> {
+    Err("RT-STUB: sq_decode_dl".to_string())
 }
 
-// OCaml exception Cancelled raises as panic!("Cancelled").
+// Rattle panic is abort and is never caught, so the
+// OCaml exception channel (incl. Cancelled) travels as
+// Result<_, String> with the same message text throughout.
 
 // ---------- minimal JSON (meta lines, order-preserving) ----------
 
@@ -397,13 +399,16 @@ pub fn parse_url(s: &str) -> Result<Url, String> {
 // ---------- transport channel ----------
 
 // OCaml channel record of closures; read/write raise Unix_error
-// there, here they panic with the io error text.
+// there, here they return Err with the io error text. close /
+// shutdown / set_read_timeout are best-effort and stay infallible
+// (the OCaml call sites ignored their exceptions).
 #[derive(Drop)]
 pub struct ChannelInner {
-    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Drop>,
+    pub read:
+        Box<dyn FnMut(&mut [u8], i64, i64) -> Result<i64, String> + Drop>,
     // Raw wire bytes: TLS records, SOCKS5 and WS frames are not
     // UTF-8, so the channel never carries String.
-    pub write_all: Box<dyn FnMut(&[u8]) + Drop>,
+    pub write_all: Box<dyn FnMut(&[u8]) -> Result<(), String> + Drop>,
     pub close: Box<dyn FnMut() + Drop>,
     pub shutdown: Box<dyn FnMut() + Drop>,
     pub set_read_timeout: Box<dyn FnMut(f64) + Drop>,
@@ -426,13 +431,18 @@ impl Channel {
             inner: std::sync::Arc::new(std::sync::Mutex::new(inner)),
         }
     }
-    pub fn read(&self, buf: &mut [u8], off: i64, len: i64) -> i64 {
+    pub fn read(
+        &self,
+        buf: &mut [u8],
+        off: i64,
+        len: i64,
+    ) -> Result<i64, String> {
         (self.inner.lock().read)(buf, off, len)
     }
-    pub fn write_all(&self, bytes: &[u8]) {
+    pub fn write_all(&self, bytes: &[u8]) -> Result<(), String> {
         (self.inner.lock().write_all)(bytes)
     }
-    pub fn write_str(&self, s: &str) {
+    pub fn write_str(&self, s: &str) -> Result<(), String> {
         self.write_all(s.as_bytes())
     }
     pub fn close(&self) {
@@ -446,23 +456,29 @@ impl Channel {
     }
 }
 
-pub fn connect_plain(host: &str, port: i64) -> Channel {
+pub fn connect_plain(
+    host: &str,
+    port: i64,
+) -> Result<Channel, String> {
     let addrs = match crate::sq_dns::getaddrinfo(host, port) {
         Ok(addrs) => addrs,
         Err(_) => {
-            panic!("ENOTFOUND: sqrequest: cannot resolve {}", host)
+            return Err(format!(
+                "ENOTFOUND: sqrequest: cannot resolve {}",
+                host
+            ))
         }
     };
     if addrs.is_empty() {
-        panic!("ENOTFOUND: sqrequest: cannot resolve {}", host);
+        return Err(format!(
+            "ENOTFOUND: sqrequest: cannot resolve {}",
+            host
+        ));
     }
     // Happy-Eyeballs race + bounded budget, and a phase read/write
     // timeout so a silent peer (proxy CONNECT, response head)
     // cannot block forever; see Sq_tls.race_connect.
-    let fd = match Tls::race_connect(host, &addrs) {
-        Ok(fd) => fd,
-        Err(e) => panic!("{}", e),
-    };
+    let fd = Tls::race_connect(host, &addrs)?;
     Tls::set_fd_timeouts(&fd, Tls::phase_timeout_s());
     let fd = std::sync::Arc::new(fd);
     let closed = std::sync::Arc::new(std::sync::Mutex::new(false));
@@ -472,22 +488,28 @@ pub fn connect_plain(host: &str, port: i64) -> Channel {
     let closed_close = closed.clone();
     let fd_shutdown = fd.clone();
     let fd_timeout = fd.clone();
-    Channel::new(ChannelInner {
-        read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
-            use std::io::Read;
-            let mut stream: &std::net::TcpStream = &fd_read;
-            match stream
-                .read(&mut buf[off as usize..(off + len) as usize])
-            {
-                Ok(n) => n as i64,
-                Err(e) => panic!("{}", e),
-            }
-        }),
+    Ok(Channel::new(ChannelInner {
+        read: Box::new(
+            move |buf: &mut [u8],
+                  off: i64,
+                  len: i64|
+                  -> Result<i64, String> {
+                use std::io::Read;
+                let mut stream: &std::net::TcpStream = &fd_read;
+                match stream
+                    .read(&mut buf[off as usize..(off + len) as usize])
+                {
+                    Ok(n) => Ok(n as i64),
+                    Err(e) => Err(format!("{}", e)),
+                }
+            },
+        ),
         write_all: Box::new(move |bytes: &[u8]| {
             use std::io::Write;
             let mut stream: &std::net::TcpStream = &fd_write;
-            if let Err(e) = stream.write_all(bytes) {
-                panic!("{}", e);
+            match stream.write_all(bytes) {
+                Ok(()) => Ok(()),
+                Err(e) => Err(format!("{}", e)),
             }
         }),
         close: Box::new(move || {
@@ -503,7 +525,7 @@ pub fn connect_plain(host: &str, port: i64) -> Channel {
         set_read_timeout: Box::new(move |secs: f64| {
             Tls::set_fd_timeouts(&fd_timeout, secs)
         }),
-    })
+    }))
 }
 
 pub fn channel_of_tls(c: Tls::Conn) -> Channel {
@@ -514,15 +536,21 @@ pub fn channel_of_tls(c: Tls::Conn) -> Channel {
     let c_shutdown = c.clone();
     let c_timeout = c.clone();
     Channel::new(ChannelInner {
-        read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
-            match (c_read.lock().read)(buf, off, len) {
-                Ok(n) => n,
-                Err(e) => panic!("{}", e),
-            }
-        }),
+        read: Box::new(
+            move |buf: &mut [u8],
+                  off: i64,
+                  len: i64|
+                  -> Result<i64, String> {
+                match (c_read.lock().read)(buf, off, len) {
+                    Ok(n) => Ok(n),
+                    Err(e) => Err(format!("{}", e)),
+                }
+            },
+        ),
         write_all: Box::new(move |bytes: &[u8]| {
-            if let Err(e) = (c_write.lock().write_all)(bytes) {
-                panic!("{}", e);
+            match (c_write.lock().write_all)(bytes) {
+                Ok(()) => Ok(()),
+                Err(e) => Err(format!("{}", e)),
             }
         }),
         close: Box::new(move || (c_close.lock().close)()),
@@ -540,7 +568,7 @@ pub fn connect(url: &Url) -> Result<Channel, String> {
             Err(e) => Err(e),
         }
     } else if url.scheme == "http" || url.scheme == "ws" {
-        Ok(connect_plain(&url.host, url.port))
+        connect_plain(&url.host, url.port)
     } else {
         Err(format!("sqrequest: unsupported scheme {}", url.scheme))
     }
@@ -716,25 +744,25 @@ pub fn make_reader(ch: Channel) -> Reader {
     Reader { ch, buf: vec![0u8; 65536], start: 0, len: 0, eof: false }
 }
 
-pub fn fill(r: &mut Reader) -> i64 {
+pub fn fill(r: &mut Reader) -> Result<i64, String> {
     if r.eof {
-        return 0;
+        return Ok(0);
     }
     if r.start > 0 {
         r.buf.copy_within(r.start..r.start + r.len, 0);
         r.start = 0;
     }
     if r.len == r.buf.len() {
-        return r.len as i64;
+        return Ok(r.len as i64);
     }
     let cap = (r.buf.len() - r.len) as i64;
     let off = r.len as i64;
-    let n = r.ch.read(&mut r.buf, off, cap);
+    let n = r.ch.read(&mut r.buf, off, cap)?;
     if n == 0 {
         r.eof = true;
     }
     r.len += n as usize;
-    n
+    Ok(n)
 }
 
 // Read up to [len] bytes into [out] at [off]; 0 at EOF. Drains
@@ -746,9 +774,9 @@ pub fn reader_read(
     out: &mut [u8],
     off: i64,
     len: i64,
-) -> i64 {
+) -> Result<i64, String> {
     if len == 0 {
-        return 0;
+        return Ok(0);
     }
     if r.len > 0 {
         let take = (len as usize).min(r.len);
@@ -759,19 +787,19 @@ pub fn reader_read(
         if r.len == 0 {
             r.start = 0;
         }
-        take as i64
+        Ok(take as i64)
     } else if r.eof {
-        0
+        Ok(0)
     } else {
-        let n = r.ch.read(out, off, len);
+        let n = r.ch.read(out, off, len)?;
         if n == 0 {
             r.eof = true;
         }
-        n
+        Ok(n)
     }
 }
 
-pub fn read_head(r: &mut Reader) -> String {
+pub fn read_head(r: &mut Reader) -> Result<String, String> {
     let mut acc: Vec<u8> = vec![];
     loop {
         let s = r.buf[r.start..r.start + r.len].to_vec();
@@ -786,7 +814,7 @@ pub fn read_head(r: &mut Reader) -> String {
                 if r.len == 0 {
                     r.start = 0;
                 }
-                return String::from_utf8_lossy(&acc).into_owned();
+                return Ok(String::from_utf8_lossy(&acc).into_owned());
             }
             None => {
                 let keep = 3.min(r.len);
@@ -794,24 +822,30 @@ pub fn read_head(r: &mut Reader) -> String {
                 r.start += r.len - keep;
                 r.len = keep;
                 if acc.len() > 262144 {
-                    panic!("sqrequest: response headers too large");
+                    return Err(
+                        "sqrequest: response headers too large"
+                            .to_string(),
+                    );
                 }
-                if fill(r) == 0 {
+                if fill(r)? == 0 {
                     // EOF before the header terminator: a truncated
                     // head is a transport error, not a response. An
                     // entirely empty reply keeps returning "" for
                     // the caller's message.
                     if acc.is_empty() && r.len == 0 {
-                        return String::new();
+                        return Ok(String::new());
                     }
-                    panic!("sqrequest: truncated response headers");
+                    return Err(
+                        "sqrequest: truncated response headers"
+                            .to_string(),
+                    );
                 }
             }
         }
     }
 }
 
-pub fn read_line(r: &mut Reader) -> String {
+pub fn read_line(r: &mut Reader) -> Result<String, String> {
     let mut acc: Vec<u8> = vec![];
     loop {
         let s = r.buf[r.start..r.start + r.len].to_vec();
@@ -826,14 +860,16 @@ pub fn read_line(r: &mut Reader) -> String {
                 if acc.last() == Some(&b'\r') {
                     acc.pop();
                 }
-                return String::from_utf8_lossy(&acc).into_owned();
+                return Ok(String::from_utf8_lossy(&acc).into_owned());
             }
             None => {
                 acc.extend_from_slice(&s);
                 r.start = 0;
                 r.len = 0;
-                if fill(r) == 0 {
-                    return String::from_utf8_lossy(&acc).into_owned();
+                if fill(r)? == 0 {
+                    return Ok(
+                        String::from_utf8_lossy(&acc).into_owned()
+                    );
                 }
             }
         }
@@ -842,11 +878,15 @@ pub fn read_line(r: &mut Reader) -> String {
 
 pub fn parse_head(
     head: &str,
-) -> (i64, String, Vec<(String, String)>) {
+) -> Result<(i64, String, Vec<(String, String)>), String> {
     let mut lines = head.split('\n');
     let status_line = match lines.next() {
         Some(line) => line,
-        None => panic!("sqrequest: missing response status line"),
+        None => {
+            return Err(
+                "sqrequest: missing response status line".to_string()
+            )
+        }
     };
     let strip_cr = |s: &str| -> String {
         s.strip_suffix('\r').unwrap_or(s).to_string()
@@ -866,10 +906,10 @@ pub fn parse_head(
             parts[2..].join(" "),
         )
     } else {
-        panic!(
+        return Err(format!(
             "sqrequest: invalid response status line: {}",
             status_text
-        )
+        ));
     };
     let headers = lines
         .filter_map(|line| {
@@ -883,5 +923,5 @@ pub fn parse_head(
             })
         })
         .collect();
-    (status, text, headers)
+    Ok((status, text, headers))
 }

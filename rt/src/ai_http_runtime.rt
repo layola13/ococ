@@ -295,16 +295,16 @@ pub fn tool_call( id: String, name: String, input: crate::json::Json, namespace:
    taken as-is. Execute may raise [Tool_failure] (the ToolFailure
    channel) or any other exception (a replaced execute function's
    sync throw / async reject, mapped by toToolFailure).  */
-/* RT-TODO: exception Tool_failure of String; raises panic with message */
+/* Tool_failure of String is the Err(String) channel of execute. */
 
 #[derive(Clone, Drop)] pub struct RuntimeTool { pub name: String, pub description: String, pub input_schema: crate::json::Json, pub output_schema: Option<crate::json::Json>,
     pub decode: fn(crate::json::Json) -> Result<crate::json::Json, String>, pub encode: fn(crate::json::Json) -> Result<crate::json::Json, String>, pub legacy_result: bool,
-    pub to_model_output: Option<fn(String, crate::json::Json, crate::json::Json) -> Vec<crate::json::Json>>, pub execute: Option<fn(crate::json::Json, ExecuteContext) -> crate::json::Json>,
+    pub to_model_output: Option<fn(String, crate::json::Json, crate::json::Json) -> Vec<crate::json::Json>>, pub execute: Option<fn(crate::json::Json, ExecuteContext) -> Result<crate::json::Json, String>>,
 }
 
 pub fn runtime_tool( name: String, description: String, input_schema: crate::json::Json, _unit: (), output_schema: Option<crate::json::Json>,
     decode: Option<fn(crate::json::Json) -> Result<crate::json::Json, String>>, encode: Option<fn(crate::json::Json) -> Result<crate::json::Json, String>>, legacy_result: Option<bool>,
-    to_model_output: Option< fn(String, crate::json::Json, crate::json::Json) -> Vec<crate::json::Json>, >, execute: Option<fn(crate::json::Json, ExecuteContext) -> crate::json::Json>,
+    to_model_output: Option< fn(String, crate::json::Json, crate::json::Json) -> Vec<crate::json::Json>, >, execute: Option<fn(crate::json::Json, ExecuteContext) -> Result<crate::json::Json, String>>,
 ) -> RuntimeTool { RuntimeTool { name, description, input_schema, output_schema, decode: decode.unwrap_or(|input| Ok(input)), encode: encode.unwrap_or(|value| Ok(value)),
         legacy_result: legacy_result.unwrap_or(false), to_model_output, execute, } }
 
@@ -337,10 +337,10 @@ pub fn dispatch( tools: Vec<RuntimeTool>, call: ToolCall, signal_aborted: Option
             None => Ok(error_result( call, format!("Tool has no execute handler: {}", qualified), )), Some(execute) => match (tool.decode)(call.input.clone()) {
                 Err(message) => Ok(error_result( call, format!("Invalid tool input: {}", message), )), Ok(decoded) => { let context = ExecuteContext { id: call.id.clone(),
                         name: call.name.clone(), namespace: call.namespace.clone(), signal_aborted, }; let decoded_for_project = decoded.clone();
-                    // RT-TODO: Tool_failure/Failure panic payload is the message.
-                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe( || execute(decoded, context), )) { Err(payload) => { let message = payload .downcast_ref::<String>()
-                                .cloned() .or_else(|| { payload .downcast_ref::<&str>() .map(|x| x.to_string()) }) .unwrap_or_else(|| "exception".to_string());
-                            Ok(error_result(call, message)) } Ok(value) => match (tool.encode)(value) { Err(message) => Err(crate::provider_error::make_reason( "InvalidOutput", format!(
+                    // OCaml try/with Tool_failure/Failure/exn -> error
+                    // result: execute returns Result, Err is that message
+                    // (rattle panic is abort, so no unwind catching).
+                    match execute(decoded, context) { Err(message) => Ok(error_result(call, message)), Ok(value) => match (tool.encode)(value) { Err(message) => Err(crate::provider_error::make_reason( "InvalidOutput", format!(
                                     "Tool {} returned a value that doesn't match its output schema: {}", tool.name, message ), )), Ok(encoded) => { let value = if tool.legacy_result
                                     && is_tool_result_value(encoded.clone()) { encoded } else { project( tool.to_model_output, call.id.clone(), decoded_for_project, encoded, ) };
                                 Ok(result_event(call, value)) } }, } } }, }, } }

@@ -542,18 +542,18 @@ pub fn async_tool_names_of_settings(settings: Option<&Json>) -> Vec<String> {
 // running results stay unanswered (their outputs are dropped
 // when a final output for the same call follows).
 pub fn mark_responses_body(async_names: &[String], running_ids: &[String], body: Json) -> Json {
-    fn mark(mut fields: Vec<(String, Json)>) -> Vec<(String, Json)> {
+    let mark = |mut fields: Vec<(String, Json)>| -> Vec<(String, Json)> {
         if !fields.iter().any(|(key, _)| key == "async") {
             fields.push(("async".to_string(), Json::Bool(true)));
         }
         fields
-    }
-    fn string_field(fields: &[(String, Json)], key: &str) -> String {
+    };
+    let string_field = |fields: &[(String, Json)], key: &str| -> String {
         match field(fields, key) {
             Some(Json::String(value)) => value.clone(),
             _ => String::new(),
         }
-    }
+    };
     match body {
         Json::Object(fields) => Json::Object(
             fields

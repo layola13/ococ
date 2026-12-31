@@ -668,7 +668,10 @@ pub fn stored_lookup(config: crate::json::Json,
 pub fn mkdir_p(dir: &str) {
     if dir != "" && dir != "." && !rt_sys_file_exists(dir) {
         mkdir_p(&rt_filename_dirname(dir));
-        let _ = rt_try(|| rt_unix_mkdir(dir.to_string(), 0o755));
+        // OCaml swallowed a Unix.mkdir failure here (already
+        // exists race); create_dir is its Result form, so the
+        // swallow is preserved without catching a panic.
+        let _ = std::fs::create_dir(dir);
     }
 }
 
@@ -803,7 +806,12 @@ pub fn update_config_result(path: &str, config: crate::json::Json,
                 std::fs::write(&tmp,
                     crate::json::to_string_pretty(written.clone()) + "\n")
                     .map_err(|e| e.to_string())?;
-                rt_try(|| rt_unix_rename(tmp.clone(), path.to_string()))
+                // std::fs::rename is the Result form of
+                // Unix.rename; rt_try propagates it, so a rename
+                // failure keeps the "rename failed" Err instead
+                // of aborting on rt_unix_rename's panic.
+                rt_try(|| std::fs::rename(&tmp, path)
+                    .map_err(|e| e.to_string()))
                     .map_err(|_| "rename failed".to_string())
             };
             match write() {

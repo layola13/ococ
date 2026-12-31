@@ -4,142 +4,142 @@
 // process::Command/Stdio; pipe ends are File over the shim's fds,
 // errors are loud io::Error carrying the shim's errno message.
 #[derive(Clone, Copy, Drop)]
-pub enum RtStubStdio { Piped, Null, Inherit }
-impl RtStubStdio {
-    pub fn piped() -> RtStubStdio { RtStubStdio::Piped }
-    pub fn null() -> RtStubStdio { RtStubStdio::Null }
-    pub fn inherit() -> RtStubStdio { RtStubStdio::Inherit }
+pub enum CshimStdio { Piped, Null, Inherit }
+impl CshimStdio {
+    pub fn piped() -> CshimStdio { CshimStdio::Piped }
+    pub fn null() -> CshimStdio { CshimStdio::Null }
+    pub fn inherit() -> CshimStdio { CshimStdio::Inherit }
     fn to_cshim(self) -> crate::cshim::Stdio {
         match self {
-            RtStubStdio::Piped => crate::cshim::Stdio::Pipe,
-            RtStubStdio::Null => crate::cshim::Stdio::Null,
-            RtStubStdio::Inherit => crate::cshim::Stdio::Inherit,
+            CshimStdio::Piped => crate::cshim::Stdio::Pipe,
+            CshimStdio::Null => crate::cshim::Stdio::Null,
+            CshimStdio::Inherit => crate::cshim::Stdio::Inherit,
         }
     }
 }
 #[derive(Drop)]
-pub struct RtStubPipe { pub file: std::fs::File }
-impl RtStubPipe {
-    fn from_fd(fd: i32) -> RtStubPipe {
+pub struct CshimPipe { pub file: std::fs::File }
+impl CshimPipe {
+    fn from_fd(fd: i32) -> CshimPipe {
         use std::os::unix::io::FromRawFd as _;
-        RtStubPipe { file: unsafe { std::fs::File::from_raw_fd(fd) } }
+        CshimPipe { file: unsafe { std::fs::File::from_raw_fd(fd) } }
     }
 }
-impl std::io::Read for RtStubPipe {
+impl std::io::Read for CshimPipe {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         self.file.read(buf)
     }
 }
-impl std::io::Write for RtStubPipe {
+impl std::io::Write for CshimPipe {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.file.write(buf)
     }
     fn flush(&mut self) -> std::io::Result<()> { self.file.flush() }
 }
 #[derive(Clone, Copy, Drop)]
-pub struct RtStubStatus { pub code: Option<i32> }
-impl RtStubStatus {
+pub struct CshimStatus { pub code: Option<i32> }
+impl CshimStatus {
     pub fn success(&self) -> bool { self.code == Some(0) }
-    fn of_cshim(status: crate::cshim::ExitStatus) -> RtStubStatus {
+    fn of_cshim(status: crate::cshim::ExitStatus) -> CshimStatus {
         match status {
             crate::cshim::ExitStatus::Exited(code) =>
-                RtStubStatus { code: Some(code) },
-            _ => RtStubStatus { code: None },
+                CshimStatus { code: Some(code) },
+            _ => CshimStatus { code: None },
         }
     }
 }
 #[derive(Drop)]
-pub struct RtStubOutput { pub stdout: Vec<u8>, pub status: RtStubStatus }
+pub struct CshimOutput { pub stdout: Vec<u8>, pub status: CshimStatus }
 #[derive(Drop)]
-pub struct RtStubChild {
-    pub stdin: Option<RtStubPipe>,
-    pub stdout: Option<RtStubPipe>,
-    pub stderr: Option<RtStubPipe>,
+pub struct CshimChild {
+    pub stdin: Option<CshimPipe>,
+    pub stdout: Option<CshimPipe>,
+    pub stderr: Option<CshimPipe>,
     pub pid: i32,
 }
 fn rt_cshim_io_error(error: crate::cshim::Error) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::Other, error.message())
 }
-impl RtStubChild {
+impl CshimChild {
     pub fn kill(&mut self) -> std::io::Result<()> {
         // Platform.Process.kill pid Kill is SIGKILL.
         crate::cshim::kill_pid(self.pid, 9).map_err(rt_cshim_io_error)
     }
-    pub fn wait(&mut self) -> std::io::Result<RtStubStatus> {
+    pub fn wait(&mut self) -> std::io::Result<CshimStatus> {
         match crate::cshim::wait_pid(self.pid, 0) {
-            Ok(Some(status)) => Ok(RtStubStatus::of_cshim(status)),
+            Ok(Some(status)) => Ok(CshimStatus::of_cshim(status)),
             Ok(None) => Err(std::io::Error::new(
                 std::io::ErrorKind::Other, "blocking wait returned no status")),
             Err(error) => Err(rt_cshim_io_error(error)),
         }
     }
-    pub fn try_wait(&mut self) -> std::io::Result<Option<RtStubStatus>> {
+    pub fn try_wait(&mut self) -> std::io::Result<Option<CshimStatus>> {
         match crate::cshim::wait_pid(self.pid, 1) {
-            Ok(status) => Ok(status.map(RtStubStatus::of_cshim)),
+            Ok(status) => Ok(status.map(CshimStatus::of_cshim)),
             Err(error) => Err(rt_cshim_io_error(error)),
         }
     }
 }
 #[derive(Drop)]
-pub struct RtStubCommand {
+pub struct CshimCommand {
     pub argv: Vec<String>,
-    pub stdin_cfg: Option<RtStubStdio>,
-    pub stdout_cfg: Option<RtStubStdio>,
-    pub stderr_cfg: Option<RtStubStdio>,
+    pub stdin_cfg: Option<CshimStdio>,
+    pub stdout_cfg: Option<CshimStdio>,
+    pub stderr_cfg: Option<CshimStdio>,
 }
-impl RtStubCommand {
-    pub fn new<S: AsRef<std::ffi::OsStr> + Drop>(program: S) -> RtStubCommand {
-        RtStubCommand {
+impl CshimCommand {
+    pub fn new<S: AsRef<std::ffi::OsStr> + Drop>(program: S) -> CshimCommand {
+        CshimCommand {
             argv: vec![program.as_ref().to_string_lossy().into_owned()],
             stdin_cfg: None, stdout_cfg: None, stderr_cfg: None,
         }
     }
     pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, arg: S)
-            -> &mut RtStubCommand {
+            -> &mut CshimCommand {
         self.argv.push(arg.as_ref().to_string_lossy().into_owned());
         self
     }
     pub fn args<S: AsRef<std::ffi::OsStr>>(&mut self, args: &[S])
-            -> &mut RtStubCommand {
+            -> &mut CshimCommand {
         for arg in args {
             self.argv.push(arg.as_ref().to_string_lossy().into_owned());
         }
         self
     }
-    pub fn stdin(&mut self, cfg: RtStubStdio) -> &mut RtStubCommand {
+    pub fn stdin(&mut self, cfg: CshimStdio) -> &mut CshimCommand {
         self.stdin_cfg = Some(cfg); self
     }
-    pub fn stdout(&mut self, cfg: RtStubStdio) -> &mut RtStubCommand {
+    pub fn stdout(&mut self, cfg: CshimStdio) -> &mut CshimCommand {
         self.stdout_cfg = Some(cfg); self
     }
-    pub fn stderr(&mut self, cfg: RtStubStdio) -> &mut RtStubCommand {
+    pub fn stderr(&mut self, cfg: CshimStdio) -> &mut CshimCommand {
         self.stderr_cfg = Some(cfg); self
     }
-    pub fn spawn(&mut self) -> std::io::Result<RtStubChild> {
+    pub fn spawn(&mut self) -> std::io::Result<CshimChild> {
         let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
             argv: self.argv.clone(), env: None, cwd: None,
-            stdin: self.stdin_cfg.unwrap_or(RtStubStdio::Inherit).to_cshim(),
-            stdout: self.stdout_cfg.unwrap_or(RtStubStdio::Inherit).to_cshim(),
-            stderr: self.stderr_cfg.unwrap_or(RtStubStdio::Inherit).to_cshim(),
+            stdin: self.stdin_cfg.unwrap_or(CshimStdio::Inherit).to_cshim(),
+            stdout: self.stdout_cfg.unwrap_or(CshimStdio::Inherit).to_cshim(),
+            stderr: self.stderr_cfg.unwrap_or(CshimStdio::Inherit).to_cshim(),
         }).map_err(rt_cshim_io_error)?;
-        Ok(RtStubChild {
-            stdin: child.stdin.map(RtStubPipe::from_fd),
-            stdout: child.stdout.map(RtStubPipe::from_fd),
-            stderr: child.stderr.map(RtStubPipe::from_fd),
+        Ok(CshimChild {
+            stdin: child.stdin.map(CshimPipe::from_fd),
+            stdout: child.stdout.map(CshimPipe::from_fd),
+            stderr: child.stderr.map(CshimPipe::from_fd),
             pid: child.pid,
         })
     }
-    pub fn output(&mut self) -> std::io::Result<RtStubOutput> {
+    pub fn output(&mut self) -> std::io::Result<CshimOutput> {
         use std::io::Read as _;
-        if self.stdout_cfg.is_none() { self.stdout_cfg = Some(RtStubStdio::Piped); }
-        if self.stderr_cfg.is_none() { self.stderr_cfg = Some(RtStubStdio::Piped); }
+        if self.stdout_cfg.is_none() { self.stdout_cfg = Some(CshimStdio::Piped); }
+        if self.stderr_cfg.is_none() { self.stderr_cfg = Some(CshimStdio::Piped); }
         let mut child = self.spawn()?;
         let mut stdout: Vec<u8> = Vec::new();
         if let Some(mut pipe) = child.stdout.take() {
             pipe.read_to_end(&mut stdout)?;
         }
         let status = child.wait()?;
-        Ok(RtStubOutput { stdout, status })
+        Ok(CshimOutput { stdout, status })
     }
 }
 
@@ -551,11 +551,11 @@ pub fn run_ffmpeg(args: &[String], input: &[u8]) -> Option<Vec<u8>> {
         "error".to_string(),
     ];
     argv.extend(args.iter().cloned());
-    let mut child = RtStubCommand::new(&ffmpeg)
+    let mut child = CshimCommand::new(&ffmpeg)
         .args(&argv)
-        .stdin(RtStubStdio::piped())
-        .stdout(RtStubStdio::piped())
-        .stderr(RtStubStdio::null())
+        .stdin(CshimStdio::piped())
+        .stdout(CshimStdio::piped())
+        .stderr(CshimStdio::null())
         .spawn()
         .ok()?;
     let mut stdin = child.stdin.take()?;

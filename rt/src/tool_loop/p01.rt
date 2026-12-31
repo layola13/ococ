@@ -298,14 +298,14 @@ pub struct Context {
     pub saved: std::sync::Mutex<Vec<(String, String)>>,
     pub permission_scope: Option<String>,
     // Persist a newly saved always rule (permission/saved.ts).
-    pub on_save: Box<dyn Fn(&str, &str) + Drop>,
+    pub on_save: Box<dyn Fn(&str, &str) + Send + Sync + Drop>,
     pub unattended: Option<crate::permission::Ruleset>,
     // Managed config policies (managed-policy.ts), earliest
     // first. A thunk so config reload is seen on the next
     // evaluation, as permission.ts re-reads config.entries() per
     // ask.
     pub managed:
-        Box<dyn Fn() -> Vec<crate::permission::ManagedStatement> + Drop>,
+        Box<dyn Fn() -> Vec<crate::permission::ManagedStatement> + Send + Sync + Drop>,
     // Asked only when policy evaluation says ask. The reply
     // carries optional feedback: reject with feedback is
     // Corrected (the model continues), reject without is
@@ -314,7 +314,7 @@ pub struct Context {
         dyn Fn(
                 &crate::permission::Request,
             ) -> (crate::permission::Reply, Option<String>)
-            + Drop,
+            + Send + Sync + Drop,
     >,
     pub last_step: bool,
     pub ends_turn_tool: Option<String>,
@@ -328,7 +328,7 @@ pub struct Context {
     pub todo_enabled: Option<bool>,
     pub full_codemode: bool,
     pub structured_output:
-        Option<Box<dyn Fn(&crate::message::Json) -> Result<String, String> + Drop>>,
+        Option<Box<dyn Fn(&crate::message::Json) -> Result<String, String> + Send + Sync + Drop>>,
     // Session todo state (todowrite replaces the full list).
     pub todo_state: std::sync::Mutex<crate::tool_task::todo::State>,
     // Host services for the direct built-ins whose leaf needs
@@ -340,25 +340,25 @@ pub struct Context {
             dyn Fn(
                     &crate::tool_task::question::FormRequest,
                 ) -> crate::tool_task::question::FormState
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub subagent_handler: Option<
         Box<
             dyn Fn(
                     &crate::message::Json,
-                    &dyn Fn(Vec<(String, crate::message::Json)>),
+                    &dyn Fn(Vec<(String, crate::message::Json)>) + Sync,
                 ) -> HostedResult
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub websearch_handler: Option<
         Box<
             dyn Fn(
                     &crate::message::Json,
-                    &dyn Fn(Vec<(String, crate::message::Json)>),
+                    &dyn Fn(Vec<(String, crate::message::Json)>) + Sync,
                 ) -> HostedResult
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub namespace_handler: Option<
@@ -373,7 +373,7 @@ pub struct Context {
                         Option<Vec<(String, crate::message::Json)>>,
                     ),
                     String,
-                > + Drop,
+                > + Send + Sync + Drop,
         >,
     >,
     pub skill_resolve: Option<
@@ -382,27 +382,27 @@ pub struct Context {
                     &str,
                 )
                     -> Result<Option<crate::instructions::Skill>, String>
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub instruction_discover:
-        Option<Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Drop>>,
+        Option<Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Send + Sync + Drop>>,
     pub wait_handler:
-        Option<Box<dyn Fn() -> Result<String, String> + Drop>>,
+        Option<Box<dyn Fn() -> Result<String, String> + Send + Sync + Drop>>,
     pub cancel_handler:
-        Option<Box<dyn Fn(Vec<String>) -> Result<String, String> + Drop>>,
+        Option<Box<dyn Fn(Vec<String>) -> Result<String, String> + Send + Sync + Drop>>,
     pub env_secret_handler: Option<
         Box<
             dyn Fn(
                     &crate::tool_hooks::env_secret::Input,
                 ) -> Result<crate::tool_hooks::env_secret::EnvSecretResult, String>
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
     pub shell_env:
-        Option<Box<dyn Fn() -> Vec<(String, String)> + Drop>>,
+        Option<Box<dyn Fn() -> Vec<(String, String)> + Send + Sync + Drop>>,
     pub redactor: Option<
-        Box<dyn Fn() -> crate::tool_hooks::env_secret::Redactor + Drop>,
+        Box<dyn Fn() -> crate::tool_hooks::env_secret::Redactor + Send + Sync + Drop>,
     >,
     pub media_handler: Option<
         Box<
@@ -418,7 +418,7 @@ pub struct Context {
                         Option<Vec<(String, crate::message::Json)>>,
                     ),
                     String,
-                > + Drop,
+                > + Send + Sync + Drop,
         >,
     >,
     pub cd_handler: Option<
@@ -433,7 +433,7 @@ pub struct Context {
                         Option<Vec<(String, crate::message::Json)>>,
                     ),
                     String,
-                > + Drop,
+                > + Send + Sync + Drop,
         >,
     >,
     pub automation: bool,
@@ -451,7 +451,7 @@ pub struct Context {
                         Option<Vec<(String, crate::message::Json)>>,
                     ),
                     String,
-                > + Drop,
+                > + Send + Sync + Drop,
         >,
     >,
     // ToolOutput service (tool-output.ts): settled outcomes are
@@ -462,7 +462,7 @@ pub struct Context {
     // config shell observer; None keeps the environment default.
     pub shell_select: Option<crate::platform::shell::Shell>,
     pub progress: Option<
-        Box<dyn Fn(&str, Vec<(String, crate::message::Json)>) + Drop>,
+        Box<dyn Fn(&str, Vec<(String, crate::message::Json)>) + Send + Sync + Drop>,
     >,
     pub agent_id: Option<String>,
     pub home: Option<String>,
@@ -479,7 +479,7 @@ pub struct Context {
                         Option<Vec<(String, crate::message::Json)>>,
                     ),
                     String,
-                > + Drop,
+                > + Send + Sync + Drop,
         >,
     >,
     pub extra_tools: Vec<String>,
@@ -489,7 +489,7 @@ pub struct Context {
                     &str,
                     &crate::message::Json,
                 ) -> Result<String, String>
-                + Drop,
+                + Send + Sync + Drop,
         >,
     >,
 }

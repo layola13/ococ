@@ -15,7 +15,14 @@ pub type RtAny = String;
    from the turn thread; the cursor parks at the input insertion
    point after every paint. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application, object
-pub fn mini_live_terminal(_layout: RtAny, _renderer: RtAny, _ctx: &mut Context, _options: RtAny, _session: RtAny) -> i64 {
+pub fn mini_live_terminal(
+    _plugin_frontend: bool,
+    _layout: Option<String>,
+    _renderer: Option<crate::frontend_plugin::FrontendPlugin>,
+    _ctx: std::sync::Arc<Context>,
+    _options: crate::mini::Options,
+    _session: crate::session::Session,
+) -> i64 {
     panic!("RT-STUB: mini_live_terminal body stitch (continuation locals)")
 }
 // RT-STUB-BODY: pub fn mini_live_terminal(arg0: RtAny /* pattern: plugin_frontend = false */, layout: RtAny, renderer: RtAny, ctx: RtAny, options: RtAny, session: RtAny) -> RtAny {

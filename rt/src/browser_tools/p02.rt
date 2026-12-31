@@ -409,7 +409,7 @@ pub fn remove_tree(path: &str) { let info = match std::fs::symlink_metadata(path
     session, no revoke), forget its owner record, and remove the
     session's browser exports. */
 pub fn on_session_deleted(session_id: String) { crate::browser_connection::session_deleted( &(*super::connection().lock()).clone(), &session_id);
-    let hook = (*super::grant_forget_hook().lock()).clone(); if let Some(forget) = hook { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| forget(session_id.clone()))); }
+    let hook = (*super::grant_forget_hook().lock()).clone(); if let Some(forget) = hook { let _ = forget(session_id.clone()); } // OCaml try/with _ -> ()
     remove_tree(&super::export_root(&session_id)); }
 
 /** session.moved: the attachment belongs to the old location; close
@@ -417,6 +417,6 @@ pub fn on_session_deleted(session_id: String) { crate::browser_connection::sessi
 pub fn on_session_moved(session_id: String) { crate::browser_connection::session_moved( &(*super::connection().lock()).clone(), &session_id); }
 
 /** session.prompt: child grant revoke (see [prompt_hook]). */ pub fn on_prompt(session_id: String) { let hook = (*super::prompt_hook().lock()).clone(); if let Some(hook) = hook {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(session_id))); } }
+        let _ = hook(session_id); } } // OCaml try/with _ -> ()
 
 pub fn has_session(session_id: String) -> bool { crate::browser_connection::has_session( &(*super::connection().lock()).clone(), &session_id) }

@@ -13,7 +13,7 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Drop)]
 pub enum PanelMouseAction { Export_row(String), Export(String), Workspace_footer(String), Workspace(String), Go(String), Key(u8), Char(u8) }
 pub fn p36_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, strip_layout: super::Layout, tabs: Vec<crate::tui_sidebar::Tab>, plain_click: bool, press_cell: Option<(i64, i64)>) -> (super::State, super::Action) {
 if true { // stitch: vertical tab rail arm continued from p35 tail
@@ -24,7 +24,7 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
            };
            match kind {
                super::TermMouseKind::Press(super::PressKind::Left) => {
-                   match hit {
+                   match hit.clone() {
                        Some((_, tab)) => {
                        (
                        State {
@@ -41,24 +41,24 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                }
                super::TermMouseKind::Drag => {
                    match state.tab_dragging.clone() {
-                       Some(source) if (tabs).iter().any(|__x| ((|tab: crate::tui_sidebar::Tab| tab.session_id == source && tab.draft))(__x.clone())) => {
+                       Some(source) if (tabs).iter().any(|__x| ((|tab: crate::tui_sidebar::Tab| tab.session_id == source.clone() && tab.draft))(__x.clone())) => {
 /* the promoted new-session slot does not drag */
                        (state.clone(), Continue)
                        }
                        Some(source) => {
                        let target = (crate::tui_sidebar::drag_target_vertical(/*height=*/ h, /*width=*/ strip_layout.tabs_width, /*state=*/ state.tabs.clone(), /*y=*/ y)).unwrap_or(0);
                        let ordered = match state.tab_preview.clone() {
-                       Some((id, at)) => crate::tui_sidebar::move_tab(tabs, id, at),
-                       None => tabs,
+                       Some((id, at)) => crate::tui_sidebar::move_tab(tabs.clone(), id, at),
+                       None => tabs.clone(),
                        };
                        let source_index = ordered.iter().position(|t| t.session_id == source).map(|i| i as i64);
                        (
                        State {
                        tab_did_drag: true,
                        tab_preview: if source_index == Some(target) {
-                       state.tab_preview
+                       state.tab_preview.clone()
                        } else {
-                       Some((source, target))
+                       Some((source.clone(), target))
                        },
                        ..state.clone()
                        },
@@ -66,7 +66,7 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                        )
                        }
                        None => {
-                       let hovered = (hit).map(|__x| ((|(_, tab)| tab.session_id))(__x));
+                       let hovered: Option<String> = (hit).map(|__x| ((|(_, tab): (i64, crate::tui_sidebar::Tab)| tab.session_id))(__x));
                        (tab_marquee_enter(/*now=*/ now, /*state=*/ state.clone(), /*hovered=*/ hovered), Continue)
                        }
                    }
@@ -79,10 +79,10 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                    let close_hit = if state.tab_did_drag {
                        None
                    } else {
-                       match hit {
+                       match hit.clone() {
                        Some((index, tab)) if 
-                       tab.session_id == source
-                       && state.tab_hovered == Some(source)
+                       tab.session_id == source.clone()
+                       && state.tab_hovered == Some(source.clone())
                        && x == strip_layout.tabs_width - 2
                        && strip_layout.tabs_width
                        >= crate::tui_sidebar::TABS_COMPACT_BREAKPOINT
@@ -98,7 +98,7 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                    };
                    match close_hit {
                        Some(tab) => {
-                       let (tabs_state, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), tab.session_id);
+                       let (tabs_state, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), tab.session_id.clone());
                        after_tab_close(
                        State {
                        tabs: tabs_state,
@@ -108,7 +108,7 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                        tab_did_drag: false,
                        ..state.clone()
                        },
-                       tab.session_id,
+                       tab.session_id.clone(),
                        )
                        }
                        None => {
@@ -119,9 +119,9 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                        ..state.tabs.clone()
                        }
                        }
-                       _ => state.tabs,
+                       _ => state.tabs.clone(),
                        };
-                       let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, source);
+                       let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, source.clone());
                        (
                        sync_tab_window(
                        State {
@@ -132,7 +132,7 @@ if true { // stitch: vertical tab rail arm continued from p35 tail
                        ..state.clone()
                        },
                        ),
-                       Activate_session(source),
+                       Activate_session(source.clone()),
                        )
                        }
                    }
@@ -169,7 +169,7 @@ click activates (session-tabs.tsx) */
            } else {
                None
            };
-           let hovered_tab = (hit).map(|__x| ((|(_, tab, _)| tab))(__x));
+           let hovered_tab = (hit.clone()).map(|__x| ((|(_, tab, _)| tab))(__x));
            match kind {
                super::TermMouseKind::Press(super::PressKind::Left) if y == 0 => {
 /* session-tabs.tsx onMouseDown: begin potential drag
@@ -178,14 +178,14 @@ click activates (session-tabs.tsx) */
       releases (it closes on release, chaining the hold).
       A close column that is not hovered is a plain tab
       press: drag begins and the release selects. */
-                   match hit {
-                       Some((_, tab, close_x)) if x == close_x && state.tab_hovered == Some(tab.session_id) => {
+                   match hit.clone() {
+                       Some((_, tab, close_x)) if x == close_x && state.tab_hovered == Some(tab.session_id.clone()) => {
                        (state.clone(), Continue)
                        }
                        Some((_, tab, _)) => {
                        (
                        State {
-                       tab_dragging: Some(tab.session_id),
+                       tab_dragging: Some(tab.session_id.clone()),
                        tab_did_drag: false,
                        tab_preview: None,
                        tab_close_hold: None,
@@ -207,7 +207,7 @@ click activates (session-tabs.tsx) */
                }
                super::TermMouseKind::Drag => {
                    match state.tab_dragging.clone() {
-                       Some(source) if (tabs).iter().any(|__x| ((|tab: crate::tui_sidebar::Tab| tab.session_id == source && tab.draft))(__x.clone())) => {
+                       Some(source) if (tabs).iter().any(|__x| ((|tab: crate::tui_sidebar::Tab| tab.session_id == source.clone() && tab.draft))(__x.clone())) => {
 /* drag(): the new-session tab does not drag */
                        (state.clone(), Continue)
                        }
@@ -215,17 +215,17 @@ click activates (session-tabs.tsx) */
 /* drag(): target index clamped, preview reorder */
                        let target = (crate::tui_sidebar::drag_target_horizontal(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*x=*/ x)).unwrap_or(0);
                        let ordered = match state.tab_preview.clone() {
-                       Some((id, at)) => crate::tui_sidebar::move_tab(tabs, id, at),
-                       None => tabs,
+                       Some((id, at)) => crate::tui_sidebar::move_tab(tabs.clone(), id, at),
+                       None => tabs.clone(),
                        };
                        let source_index = ordered.iter().position(|t| t.session_id == source).map(|i| i as i64);
                        (
                        State {
                        tab_did_drag: true,
                        tab_preview: if source_index == Some(target) {
-                       state.tab_preview
+                       state.tab_preview.clone()
                        } else {
-                       Some((source, target))
+                       Some((source.clone(), target))
                        },
                        ..state.clone()
                        },
@@ -233,7 +233,7 @@ click activates (session-tabs.tsx) */
                        )
                        }
                        None => {
-                       let hovered = (hovered_tab).map(|__x| ((|t| t.session_id))(__x));
+                       let hovered: Option<String> = (hovered_tab).map(|__x| ((|t: crate::tui_sidebar::Tab| t.session_id))(__x));
                        (tab_marquee_enter(/*now=*/ now, /*state=*/ state.clone(), /*hovered=*/ hovered), Continue)
                        }
                    }
@@ -249,9 +249,9 @@ click activates (session-tabs.tsx) */
                        ..state.tabs.clone()
                        }
                        }
-                       _ => state.tabs,
+                       _ => state.tabs.clone(),
                    };
-                   let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, source);
+                   let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, source.clone());
                    (
                        sync_tab_window(
                        State {
@@ -262,11 +262,11 @@ click activates (session-tabs.tsx) */
                        ..state.clone()
                        },
                        ),
-                       Activate_session(source),
+                       Activate_session(source.clone()),
                    )
                }
                super::TermMouseKind::Release if plain_click && y == 0 => {
-                   match hit {
+                   match hit.clone() {
                        None if 
                        crate::tui_sidebar::add_at_horizontal(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*x=*/ x)
                         => {
@@ -280,13 +280,13 @@ click activates (session-tabs.tsx) */
 /* the close mark only renders while hovered;
           without motion events a click there selects
           instead of closing invisibly */
-                       if x == close_x && state.tab_hovered == Some(tab.session_id) {
+                       if x == close_x && state.tab_hovered == Some(tab.session_id.clone()) {
 /* holdCloseCell before tabs.close: snapshot the
             visible window (the held layout on a chained
             close) so the neighbour's close glyph stays
             under the pointer for MOUSE_CLOSE_HOLD_MS */
-                       let hold = crate::tui_sidebar::make_mouse_close_hold(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*session_id=*/ tab.session_id, /*x=*/ x);
-                       let (tabs_state, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), tab.session_id);
+                       let hold = crate::tui_sidebar::make_mouse_close_hold(/*hold=*/ tab_close_hold_at(/*width=*/ w, /*state=*/ state.clone()), /*previous_start=*/ state.tab_window_start.clone(), /*width=*/ w, /*state=*/ state.tabs.clone(), /*session_id=*/ tab.session_id.clone(), /*x=*/ x);
+                       let (tabs_state, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), tab.session_id.clone());
                        let (next, action) = after_tab_close(
                        State {
                        tabs: tabs_state,
@@ -296,12 +296,12 @@ click activates (session-tabs.tsx) */
                        tab_close_hold: None,
                        ..state.clone()
                        },
-                       tab.session_id,
+                       tab.session_id.clone(),
                        );
                        match hold {
-                       Some(hold) if (next.tabs.tabs).iter().any(|__x| ((|t| t.session_id == hold.hold_target))(__x.clone())) => {
+                       Some(hold) if (next.tabs.tabs).iter().any(|__x| ((|t: crate::tui_sidebar::Tab| t.session_id == hold.hold_target))(__x.clone())) => {
                        match
-                       crate::tui_sidebar::held_tab_layout(hold, next.tabs.tabs)
+                       crate::tui_sidebar::held_tab_layout(hold.clone(), next.tabs.tabs.clone())
                        {
                        Some(layout) => {
 /* the neighbour slides under the pointer:
@@ -309,7 +309,7 @@ click activates (session-tabs.tsx) */
                      without waiting for a motion event */
                        (
                        tab_marquee_enter(/*now=*/ now, /*state=*/ State {
-                       tab_close_hold: Some((hold, now + 5.0, w)),
+                       tab_close_hold: Some((hold.clone(), now + 5.0, w)),
                        tab_window_start: layout.hl_start,
                        ..next.clone()
                        }, /*hovered=*/ Some(hold.hold_target)),
@@ -322,7 +322,7 @@ click activates (session-tabs.tsx) */
                        _ => (next, action),
                        }
                        } else {
-                       let (tabs_state, _) = crate::tui_sidebar::activate(state.tabs.clone(), tab.session_id);
+                       let (tabs_state, _) = crate::tui_sidebar::activate(state.tabs.clone(), tab.session_id.clone());
                        (
                        sync_tab_window(
                        State {
@@ -332,7 +332,7 @@ click activates (session-tabs.tsx) */
                        ..state.clone()
                        },
                        ),
-                       Activate_session(tab.session_id),
+                       Activate_session(tab.session_id.clone()),
                        )
                        }
                        }
@@ -354,22 +354,22 @@ click activates (session-tabs.tsx) */
                        && x >= lay.prompt_button_x
                        && x < lay.prompt_button_x + lay.prompt_button_width
                         {
-                       match crate::tui_effects::rename_submit(state.rename_text.clone()) {
+                       match crate::tui_effects::rename_submit(state.rename_text.as_str()) {
                        crate::tui_effects::RenameResult::Rename_noop => (state.clone(), Continue),
                        crate::tui_effects::RenameResult::Rename_submit(title) => {
 /* same target/list update as the keyboard
                confirm: renaming from the session list
                targets that row, not the current session */
-                       let session_id = (state.rename_target.clone()).unwrap_or(crate::session::id(tui(state.clone()).session));
+                       let session_id = (state.rename_target.clone()).unwrap_or(crate::session::id(&tui(state.clone()).session));
                        (
                        close_dialog(
                        State {
                        rename_target: None,
                        rename_text: "".to_string(),
-                       ..rename_optimistic(state.clone(), session_id, title).clone()
+                       ..rename_optimistic(state.clone(), session_id.clone(), title.clone()).clone()
                        },
                        ),
-                       Rename_submit(session_id, title),
+                       Rename_submit(session_id.clone(), title.clone()),
                        )
                        }
                        }
@@ -415,7 +415,7 @@ click activates (session-tabs.tsx) */
 /* padded scrollbox total (rendered markdown
                rows + top/bottom fills), matching the
                offset scroll_image clamps to */
-                       crate::tui_pixel::btw_scroll_total(/*theme=*/ tui(state.clone()).theme, /*width=*/ w, /*session_label=*/ Some(session_link_label_of(state.clone())), /*answer=*/ state.btw_answer.clone())
+                       crate::tui_pixel::btw_scroll_total(/*theme=*/ tui(state.clone()).theme, /*width=*/ w, /*session_label=*/ Some(session_label_arc(state.clone())), /*answer=*/ state.btw_answer.clone())
                        }
                        Workspace_changes => {
                        (state.workspace_changes.clone()).len() as i64
@@ -460,9 +460,9 @@ click activates (session-tabs.tsx) */
                        let (dialog, action) = crate::tui_dialog::mouse_step(/*width=*/ w, /*height=*/ h, /*state=*/ dialog, /*kind=*/ mouse_kind, /*x=*/ x, /*y=*/ y);
                        match action {
                        crate::tui_dialog::MouseAction::Mouse_continue => {
-                       let row = match crate::tui_dialog::selected_option(dialog) {
+                       let row = match crate::tui_dialog::selected_option(dialog.clone()) {
                        Some(item) => item.value,
-                       None => state.export_row,
+                       None => state.export_row.clone(),
                        };
                        (
                        open_panel(
@@ -473,8 +473,8 @@ click activates (session-tabs.tsx) */
                        )
                        }
                        crate::tui_dialog::MouseAction::Mouse_select(row) => {
-                       let options = export_change(state.export_options.clone(), row);
-                       let row = if (export_rows(options)).contains(&(row)) {
+                       let options = export_change(state.export_options.clone(), row.clone());
+                       let row = if (export_rows(options.clone())).contains(&(row)) {
                        row
                        } else {
                        "format".to_string()
@@ -482,7 +482,7 @@ click activates (session-tabs.tsx) */
                        (
                        open_panel(
                        State {
-                       export_options: options,
+                       export_options: options.clone(),
                        export_row: row,
                        ..state.clone()
                        },
@@ -537,7 +537,7 @@ click activates (session-tabs.tsx) */
                        && state.text_selection.is_none()
                        && !((mods).iter().any(|__x| ((|m| m == crate::tui_app::notty::Mod::Ctrl || m == crate::tui_app::notty::Mod::Meta || m == crate::tui_app::notty::Mod::Shift))(__x.clone())))
                         {
-                       session_link_click(/*plain_click=*/ true, /*dialog_open=*/ true, /*target=*/ crate::tui_pixel::btw_link_at(/*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ tui(state.clone()).theme, /*width=*/ w, /*height=*/ h, /*offset=*/ Some(state.screen_scroll.clone()), /*session_label=*/ Some(session_link_label_of(state.clone())), /*question=*/ state.btw_question.clone(), /*answer=*/ state.btw_answer.clone(), /*x=*/ x, /*y=*/ y))
+                       session_link_click(/*plain_click=*/ true, /*dialog_open=*/ true, /*target=*/ crate::tui_pixel::btw_link_at(/*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ tui(state.clone()).theme, /*width=*/ w, /*height=*/ h, /*offset=*/ Some(state.screen_scroll.clone()), /*session_label=*/ Some(session_label_arc(state.clone())), /*question=*/ state.btw_question.clone(), /*answer=*/ state.btw_answer.clone(), /*x=*/ x, /*y=*/ y))
                        } else {
                        None
                        };
@@ -555,7 +555,7 @@ click activates (session-tabs.tsx) */
                        None => {
                        let lines = feature_panel_lines(state.clone(), pkind);
                        let link = if plain_click {
-                       crate::tui_notty::link_at_lines(/*lines=*/ lines, /*x=*/ x, /*y=*/ y)
+                       crate::tui_notty::link_at_lines(/*lines=*/ lines.clone(), /*x=*/ x, /*y=*/ y)
                        } else {
                        None
                        };
@@ -565,7 +565,7 @@ click activates (session-tabs.tsx) */
 /* button label -> key it triggers */
                        let buttons = match pkind {
                        Go_upsell => {
-                       (crate::tui_screens::go_upsell_actions()).iter().map(|__x| ((|action| (action, super::PanelMouseAction::Go(action))))(__x.clone())).collect::<Vec<_>>()
+                       (crate::tui_screens::go_upsell_actions()).iter().map(|__x| ((|action: String| (action.clone(), super::PanelMouseAction::Go(action))))(__x.clone())).collect::<Vec<_>>()
                        }
                        Workspace_changes if !(new_designs(state.clone())) => {
                        vec![
@@ -635,13 +635,13 @@ click activates (session-tabs.tsx) */
                        ),
                        (
                        crate::i18n::tr(
-                       "Copy".to_string(),
+                       "Copy",
                        ),
                        super::PanelMouseAction::Export("copy".to_string()),
                        ),
                        (
                        crate::i18n::tr(
-                       "Export".to_string(),
+                       "Export",
                        ),
                        super::PanelMouseAction::Export("export".to_string()),
                        ),
@@ -673,11 +673,11 @@ click activates (session-tabs.tsx) */
                        let label = ((state.execute_given.clone()).map(|__x| (snd)(__x))).unwrap_or("Code".to_string());
                        vec![
                        (
-                       (crate::tui_screens::execute_copy_action(/*label=*/ label, /*copied=*/ state.execute_copied.clone(), /*kind=*/ crate::tui_screens::ExecuteCopy::Execute_copy_code)).0,
+                       (crate::tui_screens::execute_copy_action(/*label=*/ label.clone(), /*copied=*/ state.execute_copied.clone(), /*kind=*/ crate::tui_screens::ExecuteCopy::Execute_copy_code)).0,
                        super::PanelMouseAction::Char(b'c'),
                        ),
                        (
-                       (crate::tui_screens::execute_copy_action(/*label=*/ label, /*copied=*/ state.execute_copied.clone(), /*kind=*/ crate::tui_screens::ExecuteCopy::Execute_copy_output)).0,
+                       (crate::tui_screens::execute_copy_action(/*label=*/ label.clone(), /*copied=*/ state.execute_copied.clone(), /*kind=*/ crate::tui_screens::ExecuteCopy::Execute_copy_output)).0,
                        super::PanelMouseAction::Char(b'o'),
                        ),
                        ]
@@ -698,7 +698,7 @@ click activates (session-tabs.tsx) */
                        }
                        _ => Vec::new(),
                        };
-                       let hit = (buttons).iter().find(|__x| ((|(label, _)| label_at(/*lines=*/ lines, /*label=*/ label, /*x=*/ x, /*y=*/ y)))((*__x).clone())).cloned();
+                       let hit = (buttons.clone()).iter().find(|__x| ((|(label, _): (String, super::PanelMouseAction)| label_at(/*lines=*/ lines.clone(), /*label=*/ label.clone(), /*x=*/ x, /*y=*/ y)))((*__x).clone())).cloned();
                        match (kind, hit) {
                        (super::TermMouseKind::Drag, Some((_, super::PanelMouseAction::Go(action)))) => {
 /* onMouseOver selects */
@@ -728,7 +728,7 @@ click activates (session-tabs.tsx) */
                        (super::TermMouseKind::Release, Some((_, super::PanelMouseAction::Go(action)))) if plain_click => {
                        go_upsell_run(
                        State {
-                       go_selected: action,
+                       go_selected: action.clone(),
                        ..state.clone()
                        },
                        action,
@@ -751,9 +751,9 @@ click activates (session-tabs.tsx) */
                        let options = match row.as_str() {
                        "markdown" | "json" => {
                        crate::tui_screens::ExportOptions {
-                       export_active: row,
+                       export_active: row.clone(),
                        export_format: if 
-                       row
+                       row.clone()
                        == "markdown".to_string()
                         {
                        crate::tui_screens::ExportFormat::Export_markdown
@@ -765,15 +765,15 @@ click activates (session-tabs.tsx) */
                        }
                        _ => {
                        crate::tui_screens::ExportOptions {
-                       export_active: row,
-                       ..export_change(options, row).clone()
+                       export_active: row.clone(),
+                       ..export_change(options.clone(), row.clone()).clone()
                        }
                        }
                        };
                        (
                        open_panel(
                        State {
-                       export_options: options,
+                       export_options: options.clone(),
                        ..state.clone()
                        },
                        Export_options,
@@ -829,7 +829,7 @@ click activates (session-tabs.tsx) */
                        || y
                        >= box_y
                        + 3
-                       + (lines).len() as i64
+                       + (lines.clone()).len() as i64
                        + 3
                        && !(state.dialog_dismiss_blocked.clone())
                         {
@@ -855,14 +855,17 @@ click activates (session-tabs.tsx) */
                        (state.clone(), Continue)
                        }
                        }
+                        _ => (state.clone(), Continue),
 }
 }
 }
 }
 }
 }
+                        _ => (state.clone(), Continue),
 }
 }
+                        _ => (state.clone(), Continue),
 }
 }
 }

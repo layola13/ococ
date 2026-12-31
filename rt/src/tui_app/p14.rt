@@ -333,28 +333,28 @@ pub fn fork_settled(restored_entry: Option<crate::tui_input::HistoryEntry>, stat
         (_, Some(text)) =>
             State {
                 input: crate::tui_input::State {
-                    text: text,
                     cursor: (text.len() as i64),
+                    text: text,
                     ..crate::tui_input::fresh(&state.input)
                 },
                 ..state
             },
         _ => state,
     };
-    show_toast(None, state, crate::tui_screens::toast_make(None, Some(4000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_success, "Forked session".to_string()))
+    show_toast(None, state, crate::tui_screens::toast_make(None, 4000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_success, "Forked session".to_string()))
 }
 
 pub fn fork_failed(state: State, message: String) -> State {
     // dialog-fork.tsx: a failed restore/fork clears the dialog,
     //     it does not return to the fork list
-    show_toast(None, close_dialog(State { fork_pending: false, ..state }), crate::tui_screens::toast_make(None, Some(5000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_error, message))
+    show_toast(None, close_dialog(State { fork_pending: false, ..state }), crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, message))
 }
 
 // restore.ts: a restored prompt whose stored image is gone
 //   leaves the file out and warns, so it cannot block the rewind
 pub fn warn_missing_restored_media(state: State, message: crate::message::Message) -> State {
     match crate::prompt_attach::missing_media_warning((crate::prompt_attach::restored_media_missing(None, None, &message).len() as i64)) {
-        Some(warning) => show_toast(None, state, crate::tui_screens::toast_make(None, None, None, None, None, None, crate::tui_screens::ToastVariant::Toast_warning, warning)),
+        Some(warning) => show_toast(None, state, crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, warning)),
         None => state,
     }
 }

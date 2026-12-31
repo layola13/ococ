@@ -651,9 +651,9 @@ pub fn lower_message_cached(state: &mut Media_state,
 // Consecutive user turns merge, as in lowerMessages. Hoisted tool
 // media flushes into the previous user turn before the next
 // non-tool message and at the end.
-pub fn lower_messages_gen<F>(model: &str, lower: F, messages: &[Message])
+pub fn lower_messages_gen<Lower>(model: &str, lower: Lower, messages: &[Message])
         -> Result<Vec<Json>, String>
-where F: Fn(&mut Media_state, i64, &Message) -> Result<Option<Json>, String> + Drop {
+where Lower: Fn(&mut Media_state, i64, &Message) -> Result<Option<Json>, String> + Drop {
     let mut state = make_media_state(model);
     fn role_of(json: &Json) -> String {
         match json {

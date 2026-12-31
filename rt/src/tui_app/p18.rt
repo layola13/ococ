@@ -12,14 +12,14 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             if state.media_viewer || !super::tabs_toggle_available(state.clone()) {
                 (state, super::Action::Continue)
             } else {
-                let (state, action) = super::set_rail_hidden(super::close_dialog(state), !super::rail_hidden(state.clone()));
+                let (state, action) = super::set_rail_hidden(super::close_dialog(state.clone()), !super::rail_hidden(state.clone()));
                 (state, action)
             },
         "session.sidebar.toggle" if super::is_home(state.clone()) => (state, super::Action::Continue),
         "session.sidebar.toggle" if state.sidebar.locked =>
             (
                 super::show_toast(None, state,
-                    crate::tui_screens::toast_make(None, Some(5000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, "Sidebar locked — click the lock in the sidebar to unlock".to_string()),
+                    crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_info, "Sidebar locked — click the lock in the sidebar to unlock".to_string()),
                 ),
                 super::Action::Continue,
             ),
@@ -31,7 +31,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 && (layout.sidebar_width > 0 || layout.sidebar_overlay);
             let next = if shown { "hide".to_string() } else { "auto".to_string() };
             let state = super::State {
-                layout_sidebar: Some(next),
+                layout_sidebar: Some(next.clone()),
                 sidebar_floating: false,
                 screens: crate::tui_screens::Data { plugin_panel: None, ..state.screens.clone() },
                 plugin_panel_focused: false,
@@ -106,7 +106,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             ),
         "agent.cycle" => super::cycle_agent(state),
         "agent.cycle.reverse" => super::cycle_agent_dir(state, -1),
-        "prompt.editor" => (state, super::Action::Open_editor(crate::tui_input::expanded_text(&state.input))),
+        "prompt.editor" => (state.clone(), super::Action::Open_editor(crate::tui_input::expanded_text(&state.input))),
         "prompt.editor_context.clear" => {
             (*super::editor_clear_hook().lock())(());
             (
@@ -192,13 +192,13 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 live: crate::tui_live::State {
                     app: crate::tui_notty::App { tui: tui, ..app },
                     expanded_reasoning_groups: super::retranslate_group_choices(super::verbosity_high(next.clone()), state.live.expanded_reasoning_groups.clone()),
-                    ..state.live
+                    ..state.live.clone()
                 },
-                ..state
+                ..state.clone()
             },
             );
             (
-                super::anchor_after_auto_fold(state, after, None),
+                super::anchor_after_auto_fold(state.clone(), after.clone(), None),
                 super::Action::Setting_changed("session.verbosity".to_string(), crate::tui_dialogs::SettingValue::SString(next)),
             )
         }
@@ -213,7 +213,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                         && span.span_key[0 as usize..(0 + 11) as usize].to_string() == "compaction:"
                         && span.span_offset + 1 < offset + view
                         && span.span_offset + span.span_height + 1 > offset)
-            .collect::<Vec<_>>().into_iter().fold(None, |best, span: crate::tui_message::SummarySpan| match best { Some(best_span) if best_span.span_offset >= span.span_offset => best, _ => Some(span) });
+            .collect::<Vec<_>>().into_iter().fold(None::<crate::tui_message::SummarySpan>, |best, span: crate::tui_message::SummarySpan| match best.clone() { Some(best_span) if best_span.span_offset >= span.span_offset => best, _ => Some(span) });
                 match shown {
                     None => (super::close_dialog(state), super::Action::Continue),
                     Some(span) =>
@@ -315,7 +315,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
         Some(item) =>
             match item.value.parse::<i64>().ok() {
                 Some(index) if index >= 0 && index < (crate::tui_dialogs::settings().len() as i64) => {
-                    let setting = crate::tui_dialogs::settings()[index as usize].clone();
+                    let setting = crate::tui_dialogs::settings().into_iter().nth(index as usize).unwrap();
                     if setting.opens_picker && direction == 0 && super::new_designs(state.clone()) {
                         (
                             super::open_dialog(None, None,
@@ -337,7 +337,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                         let stored = if crate::tui_dialogs::setting_id(&setting) == "theme.name" {
                             Some(crate::tui_dialogs::SettingValue::SString(state.theme_name.clone()))
                         } else {
-                            (state.settings_stored)(setting.clone())
+                            crate::tui_dialogs::settings().into_iter().find(|s| crate::tui_dialogs::setting_id(s) == crate::tui_dialogs::setting_id(&setting)).and_then(|s| (state.settings_stored)(s))
                         };
                         match crate::tui_dialogs::setting_change(
                             theme_names.as_deref(),
@@ -349,8 +349,8 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                             None => (state, super::Action::Continue),
                             Some(next) => {
                                 let previous = state.settings_stored.clone();
-                                let (setting_c, next_c) = (setting.clone(), next.clone());
-                                let settings_stored = move |candidate: crate::tui_dialogs::Setting| if crate::tui_dialogs::setting_id(&candidate) == crate::tui_dialogs::setting_id(&setting_c) {
+                                let (setting_id_c, next_c) = (crate::tui_dialogs::setting_id(&setting), next.clone());
+                                let settings_stored = move |candidate: crate::tui_dialogs::Setting| if crate::tui_dialogs::setting_id(&candidate) == setting_id_c {
                                         Some(next_c.clone())
                                     } else {
                                         (previous)(candidate)
@@ -462,7 +462,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                     _ => state,
                                 };
                                 let tui = super::tui(state.clone());
-                                let stored_fn = |candidate: &crate::tui_dialogs::Setting| (settings_stored)((*candidate).clone());
+                                let stored_fn = |candidate: &crate::tui_dialogs::Setting| crate::tui_dialogs::settings().into_iter().find(|s| crate::tui_dialogs::setting_id(s) == crate::tui_dialogs::setting_id(candidate)).and_then(|s| (settings_stored)(s));
                                 let fresh = crate::tui_dialogs::config_dialog(
                                     Some(tui.theme.clone()),
                                     Some(tui.color_enabled),
@@ -760,7 +760,7 @@ pub fn open_connect_method(state: super::State, choice: crate::connect::Choice) 
                 cf_scroll: None,
             },
             );
-            if super::connect_form_current_of(form.clone()) != None {
+            if super::connect_form_current_of(form.clone()).is_some() {
                 (super::set_connect_view(state, Some(super::ConnectView::Connect_form(form))), super::Action::Continue)
             } else {
                 // Hidden-only form (the OpenCode account server field), and

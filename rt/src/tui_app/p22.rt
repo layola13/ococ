@@ -14,12 +14,21 @@ pub fn rt_ref<T: Drop>(value: T) -> RtRef<T> {
     std::sync::Arc::new(std::sync::Mutex::new(value))
 }
 
-// OCaml exception propagation: stubs and stdlib equivalents panic loud;
-// rt_try turns a panic back into the Result<_, String> the contract pins
-// for try/with sites.
+// OCaml exception propagation: Rattle panic is abort, catch_unwind never
+// catches, so try/with sites cannot recover from a panic. Sites whose
+// body can fail must propagate Result (rt_try_result, or a callee that
+// already returns Result) and handle Err as the OCaml handler did.
+// rt_try keeps its name/signature for callers outside p16-p30 (p15)
+// whose callee returns a plain value: the Err arm there is unreachable
+// and a panic aborts, exactly as an uncaught OCaml exception would.
+// RT-TODO: convert remaining plain-value rt_try callers to Result
+// propagation as their callees gain Result signatures.
 pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-        .map_err(|_| "OCaml exception".to_string())
+    Ok(f())
+}
+
+pub fn rt_try_result<T: Drop, F: FnOnce() -> Result<T, String> + Drop>(f: F) -> Result<T, String> {
+    f()
 }
 
 pub fn rt_cons<T: Drop>(head: T, mut tail: Vec<T>) -> Vec<T> {
@@ -78,9 +87,11 @@ pub fn rt_unix_lseek(file: &mut std::fs::File, off: i64) -> i64 {
     }
 }
 
-// RT-STUB: Sys.set_signal (SIGUSR1 handler install; no std equivalent)
-pub fn rt_stub_sys_set_signal<F: Fn(i64)>(_handler: F) {
-    panic!("RT-STUB: Sys.set_signal not implemented");
+// RT-STUB: Sys.set_signal (SIGUSR1 handler install; no std equivalent).
+// Returns Err instead of panicking so the caller's OCaml try/with
+// handler propagates as Result (panic is abort, uncatchable).
+pub fn rt_stub_sys_set_signal<F: Fn(i64) + Drop>(_handler: F) -> Result<(), String> {
+    Err("RT-STUB: Sys.set_signal not implemented".to_string())
 }
 
 pub fn drive<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_state: Option<super::RtRef<super::State>>, on_render: impl Fn(super::State) + Send + Sync + Drop + 'static, ask: Option<Ask>, poll_interrupt: Option<PollInterrupt>, poll_event: Option<PollEvent>, on_pending_action: Option<OnPending>, on_settle: Option<OnSettle>, transport: crate::tui_live::Transport, state: super::State, prompt: String) -> (super::State, Result<(), String>) where Ask: Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>) + Send + Sync + Drop + 'static, PollInterrupt: Fn(crate::tui_live::State) -> bool + Send + Sync + Drop + 'static, PollEvent: Fn(super::State) -> (super::State, super::Action) + Send + Sync + Drop + 'static, OnPending: Fn(super::Action, super::State) -> super::State + Send + Sync + Drop + 'static, OnSettle: Fn(crate::session::Session) + Send + Sync + Drop + 'static {
@@ -89,7 +100,7 @@ pub fn drive<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_state: O
         || (super::tui((*shared_state.lock()).clone()).session.clone(), ((*shared_state.lock()).clone()).live.clone()),
     );
     let result = super::drive_impl(
-        shared_state,
+        shared_state.clone(),
         on_render,
         ask,
         poll_interrupt,
@@ -619,7 +630,7 @@ pub fn form_navigation_key(state: super::State, event: crate::tui_app::notty::Ev
 //   bind:false never binds. Conflicts resolve by layer priority,
 //   then registration order.
 pub fn current_input_mode(state: super::State) -> String {
-    if state.dialog != None || state.panel != None || state.connect_view != None {
+    if state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some() {
         "modal".to_string()
     } else if state.input.autocomplete != None { "autocomplete".to_string() } else { "base".to_string() }
 }
@@ -717,7 +728,7 @@ pub fn run_tab_menu_action(state: super::State, index: i64) -> (super::State, su
                         2 =>
                             (
                                 super::show_toast(None, state.clone(),
-                                    crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, "Session ID copied to clipboard".to_string()),
+                                    crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_info, "Session ID copied to clipboard".to_string()),
                                 ),
                                 super::Action::Copy_selection(id.clone()),
                             ),

@@ -161,22 +161,21 @@ pub fn serve_tui(plugin: TuiPlugin) {
                                 while *beating.lock() {
                                     rt_thread_delay(30.0);
                                     if *beating.lock() {
-                                        let _ = std::panic::catch_unwind(|| {
-                                            emit(Json::Object(vec![(
-                                                "type".to_string(),
-                                                Json::String("heartbeat".to_string()),
-                                            )]))
-                                        });
+                                        // Direct emit; a failure
+                                        // is loud, not swallowed.
+                                        emit(Json::Object(vec![(
+                                            "type".to_string(),
+                                            Json::String("heartbeat".to_string()),
+                                        )]));
                                     }
                                 }
                             });
                         }
-                        let result = std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| (command.run)(input.clone())),
-                        )
-                        .unwrap_or_else(|_| {
-                            Err("plugin command failed: OCaml exception".to_string())
-                        });
+                        // RT-TODO: panic is abort in Rattle; a
+                        // panicking command cannot be caught
+                        // into the Err arm. command.run's
+                        // Result is matched directly below.
+                        let result = (command.run)(input.clone());
                         *beating.lock() = false;
                         match result {
                             Ok(toasts) => {
@@ -202,20 +201,16 @@ pub fn serve_tui(plugin: TuiPlugin) {
                                     ("slotTexts".to_string(), slot_texts_json(&plugin)),
                                     ("commands".to_string(), commands_json(&plugin)),
                                 ];
+                                // RT-TODO: panicking option
+                                // hooks cannot be caught to
+                                // None; panic is abort. Their
+                                // Option is taken directly.
                                 let opt_json = |f: &dyn Fn(Option<String>) -> Option<Json>| {
-                                    std::panic::catch_unwind(
-                                        std::panic::AssertUnwindSafe(|| f(input.clone())),
-                                    )
-                                    .unwrap_or(None)
+                                    f(input.clone())
                                 };
                                 let opt_string =
                                     |f: &dyn Fn(Option<String>) -> Option<String>| {
-                                        std::panic::catch_unwind(
-                                            std::panic::AssertUnwindSafe(|| {
-                                                f(input.clone())
-                                            }),
-                                        )
-                                        .unwrap_or(None)
+                                        f(input.clone())
                                     };
                                 if let Some(theme) = opt_json(&*command.run_theme) {
                                     fields.push(("theme".to_string(), theme));
@@ -279,12 +274,12 @@ pub fn serve_tui(plugin: TuiPlugin) {
                 *OPEN_SESSION_REQUEST.lock() = None;
             }
             Some("cleanup") => {
-                // a raising cleanup must still answer: the host
-                // deactivate waits on cleanup_result, then on
-                // waitpid -- no reply wedged toggle-off
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    (plugin.on_cleanup)(())
-                }));
+                // RT-TODO: a raising cleanup must still
+                // answer in OCaml (the host deactivate waits
+                // on cleanup_result, then on waitpid), but
+                // panic is abort in Rattle and cannot be
+                // caught; direct call, then the reply below.
+                (plugin.on_cleanup)(());
                 let mut fields = vec![(
                     "type".to_string(),
                     Json::String("cleanup_result".to_string()),

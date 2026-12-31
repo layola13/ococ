@@ -29,7 +29,7 @@ pub fn attach(
     let handle = make_handle(session_id, connection_id);
     let stream_enabled = {
         let enabled = t.inner.stream_enabled.clone();
-        std::panic::catch_unwind(move || enabled()).unwrap_or(false)
+        enabled()
     };
     let policy = if stream_enabled {
         let reserved = t.inner.reserved_local_ports.clone();
@@ -94,8 +94,7 @@ pub fn attach(
         let grant = t.inner.grant.clone();
         let session = session_id.to_string();
         let connection = connection_id.to_string();
-        std::panic::catch_unwind(move || grant(session, connection))
-            .unwrap_or(false)
+        grant(session, connection)
     };
     enum Outcome {
         Attached,
@@ -126,7 +125,7 @@ pub fn attach(
             let publish = t.inner.publish.clone();
             let session = session_id.to_string();
             let control = control_attached(capabilities, connection_id);
-            let _ = std::panic::catch_unwind(move || publish(session, control));
+            publish(session, control);
         }
         flipped
     } else {

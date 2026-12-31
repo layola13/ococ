@@ -25,15 +25,12 @@ pub fn set_rail_hidden(mut state: State, hide: bool) -> (State, Action) {
             None,
             state,
             crate::tui_screens::toast_make(
-                None,
-                None,
+                None, 5000,
                 Some("Show tabs".to_string()),
                 Some("session.tabs.toggle".to_string()),
-                None,
-                None,
+                None, false,
                 crate::tui_screens::ToastVariant::Toast_info,
-                "Tabs hidden \u{00b7} ctrl+x v".to_string(),
-            ),
+                "Tabs hidden \u{00b7} ctrl+x v".to_string()),
         );
         writes.push((
             "tabsHiddenHinted".to_string(),
@@ -91,15 +88,12 @@ pub fn setting_save_failed(
         None,
         state,
         crate::tui_screens::toast_make(
+            None, 5000,
             None,
             None,
-            None,
-            None,
-            None,
-            None,
+            None, false,
             crate::tui_screens::ToastVariant::Toast_error,
-            message,
-        ),
+            message),
     )
 }
 
@@ -110,15 +104,12 @@ pub fn debug_copy_failed(mut state: State) -> State {
         None,
         state,
         crate::tui_screens::toast_make(
+            None, 5000,
             None,
             None,
-            None,
-            None,
-            None,
-            None,
+            None, false,
             crate::tui_screens::ToastVariant::Toast_error,
-            crate::tui_dialogs::copy_failed_toast.to_string(),
-        ),
+            crate::tui_dialogs::copy_failed_toast.to_string()),
     )
 }
 
@@ -137,15 +128,12 @@ pub fn set_toast(mut state: State, toast: Option<String>) -> State {
             None,
             state,
             crate::tui_screens::toast_make(
+                None, 5000,
                 None,
                 None,
-                None,
-                None,
-                None,
-                None,
+                None, false,
                 crate::tui_screens::ToastVariant::Toast_info,
-                message,
-            ),
+                message),
         ),
     }
 }
@@ -560,11 +548,11 @@ pub fn switch_session(mut state: State, mut session: crate::session::T) -> State
             tabs.tabs.clone(),
             vec![crate::tui_sidebar::make_tab(
                 Some(crate::tui_sidebar::new_session_tab_title()),
+                "".to_string(),
                 None,
+                false,
                 None,
-                None,
-                None,
-                None,
+                false,
                 session_id.clone(),
             )],
         );
@@ -585,11 +573,11 @@ pub fn switch_session(mut state: State, mut session: crate::session::T) -> State
             tabs.tabs.clone(),
             vec![crate::tui_sidebar::make_tab(
                 title,
+                "".to_string(),
                 None,
+                false,
                 None,
-                None,
-                None,
-                None,
+                false,
                 tab_id.clone(),
             )],
         );

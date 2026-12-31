@@ -242,19 +242,16 @@ macro_rules! tui_wiring_run_p08 {
                                         }, _ => { crate::tui_screens::ToastVariant::Toast_info
                                         }
                                         }; { let mut root_of = | mut session_id: String /* RT-TODO: param type */ | {
-                                        { fn go(mut seen: String /* RT-TODO: param type */, mut id: String /* RT-TODO: param type */) {
+                                        { fn go(mut seen: String /* RT-TODO: param type */, mut id: String /* RT-TODO: param type */, mut hooks: String /* RT-TODO: param type */) {
                                         if (list_mem(id, seen) || (list_length(seen) >= 64)) {
                                         id
-                                        }  else { match match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        }  else { match {
                                             hooks.on_session_lookup(id)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                        None
-                                        }
-                                        }
-                                        /* RT-TODO: try/with arms: _ -> None */ {
+                                            }
+                                        /* RT-TODO: try/with direct-call arm: _ -> None */ {
                                         Some(entry) => { (match entry.parent_id {
                                             Some(parent) if (parent != "") => {
-                                            go((cons(id, seen)), parent)
+                                            go((cons(id, seen)), parent, hooks)
                                             }, _ => { id
                                             }
                                             })
@@ -263,8 +260,8 @@ macro_rules! tui_wiring_run_p08 {
                                         }
                                         }
                                         }
-                                        /* RT-TODO: local rec captures */;
-                                        go(Vec::new(), session_id)
+                                        
+                                        go(Vec::new(), session_id, hooks)
                                         }
                                         }; { let mut (title, action_label, action_session) = match toast.session_id {
                                         None => { (toast.title, None, None)
@@ -275,13 +272,10 @@ macro_rules! tui_wiring_run_p08 {
                                         }  else { { let mut title = match toast.title {
                                         title @ Some(_) => {
                                         title
-                                        }, None => { (match match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        }, None => { (match {
                                             $hooks.on_session_lookup(session_id)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            None
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> None */ {
+                                            /* RT-TODO: try/with direct-call arm: _ -> None */ {
                                             Some(entry) if (entry.title != "") => {
                                             Some(entry.title)
                                             }, _ => { None
@@ -405,18 +399,18 @@ macro_rules! tui_wiring_run_p08 {
                                             let mut selected = match request.current_index {
                                             None => { 0
                                             }, Some(current) => {
-                                            { fn find(mut index: String /* RT-TODO: param type */) {
-                                            (| __arg | match __arg {
+                                            { fn find(mut index: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut current: String /* RT-TODO: param type */) {
+                                            match __arg {
                                             [] => { 0
                                             }, /* RT-TODO: cons pattern */ [item, rest @ ..] => {
                                             if (item.value == string_of_int(current)) {
                                             index
-                                            }  else { find(((index + 1)), rest)
+                                            }  else { find(((index + 1)), rest, current)
                                             }
                                             }
-                                            })
                                             }
-                                            /* RT-TODO: local rec captures */; find(0, visible)
+                                            }
+                                             find(0, visible, current)
                                             }
                                             }
                                             }; crate::mini_service::MenuState /* RT-TODO: record type inferred (ambiguous) */ {
@@ -500,7 +494,7 @@ macro_rules! tui_wiring_run_p08 {
                                             }
                                             }
                                             }; { let mut shown_dialog = None; {
-                                            fn wait(mut dialog: String /* RT-TODO: param type */) {
+                                            let mut wait = |mut dialog: String /* RT-TODO: param type */| { /* RT-TODO: recursive closure self-call needs slot/loop at body layer */
                                             { (
                                             /* Rebuilding state every poll defeated draw's unchanged-state
                                                skip: a full frame render every 100ms (and per hover event)
@@ -558,11 +552,11 @@ macro_rules! tui_wiring_run_p08 {
                                             }; { let mut animated = list_map(((| mut item: crate::tui_dialog::Item | {
                                             { let mut base = strip_spinner(item.title); if {
                                             let mut needle = "[running]"; {
-                                            fn contains(mut i: String /* RT-TODO: param type */) {
+                                            fn contains(mut i: String /* RT-TODO: param type */, mut needle: String /* RT-TODO: param type */, mut base: String /* RT-TODO: param type */) {
                                             (((i + string_length(needle)) <= string_length(base)) && (((string_sub(base,
-                                            i, (string_length(needle))) == needle) || contains(((i + 1))))))
+                                            i, (string_length(needle))) == needle) || contains(((i + 1)), needle, base))))
                                             }
-                                            /* RT-TODO: local rec captures */; contains(0)
+                                             contains(0, needle, base)
                                             }
                                             }
                                             { crate::plugin_sdk::DialogActionSpec /* RT-TODO: record type inferred (ambiguous) */ {
@@ -820,9 +814,9 @@ macro_rules! tui_wiring_run_p08 {
                                             }
                                             }
                                             }
-                                            }
-                                            /* RT-TODO: local rec captures */; fn trigger_action(mut dialog: String /* RT-TODO: param type */,
-                                            mut index: String /* RT-TODO: param type */) {
+                                            };
+                                            let mut trigger_action = |mut dialog: String /* RT-TODO: param type */,
+                                            mut index: String /* RT-TODO: param type */| {
                                             match (list_nth_opt(request.actions, index), request.action_fn) {
                                             (Some(action), Some(trigger)) => {
                                             if ((action.action_selection == "none") || (selected_index(dialog) != None)) {
@@ -831,9 +825,9 @@ macro_rules! tui_wiring_run_p08 {
                                             }, _ => { ()
                                             }
                                             }
-                                            }
-                                            /* RT-TODO: local rec captures */; fn answer(mut _dialog: String /* RT-TODO: param type */,
-                                            mut value: String /* RT-TODO: param type */) {
+                                            };
+                                             let mut answer = |mut _dialog: String /* RT-TODO: param type */,
+                                            mut value: String /* RT-TODO: param type */| {
                                             match request.kind {
                                             "select" if request.return_filter => {
                                             Json::Object(vec![("index", Json::Number((string_of_int((option_value(,
@@ -845,21 +839,17 @@ macro_rules! tui_wiring_run_p08 {
                                             }, _ => { Json::Null
                                             }
                                             }
-                                            }
-                                            /* RT-TODO: local rec captures */; {
+                                            };
+                                             {
                                             let mut close_shown = | (): () | {
                                             crate::tui_app::with_state_lock(((| (): () | {
                                             $state = crate::tui_app::close_plugin_dialog_if(($state).clone() /* deref */,
                                             (shown_dialog).clone() /* deref */)
                                             })))
-                                            }; { let mut answer = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            }; { let mut answer = {
                                             wait(dialog)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            { close_shown(()); panic!("{:?}", $exn) /* RT-TODO: exception->Result */
                                             }
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> { close_shown(());
+                                            /* RT-TODO: try/with direct-call arm: exn -> { close_shown(());
                                                panic!("{:?}", exn) / * RT-TODO: exception->Result * / } */
                                             ; { close_shown(());
                                             /* Close before the ask is released (outer protect), so the

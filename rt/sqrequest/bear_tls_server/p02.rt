@@ -1,727 +1,829 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn bn_bitlen(a: RtAny) {
-  pub fn go(i: RtAny) {  };
-    if i < 0 { 0
-    } else { if a[i] != 0 { {
-      let mut v = ref a[i] and bits = ref 0;
-      while *v > 0 {
-        bits += 1;
-        v = *v >> 1
-      };
-      (i * 30) + *bits
-    } } else { go (i - 1)
-  go (array::length a - 1)
+// Ported from sqrequest/bear_tls_server.ml (ococ 0.1.249), part 2:
+// bignum arithmetic, Montgomery multiplication, field arithmetic,
+// X25519, P-256/P-384 EC + ECDSA signing, Ed25519 points.
+// OCaml [lazy] values (p25519_mont, curve_p256, ed_d, ...) are
+// constructor functions here: same value, recomputed per call
+// (Montgomery setup is ~60*l limb additions); callers that loop
+// bind the result once, as the OCaml code binds Lazy.force.
+use super::p01::*;
 
-/* a - b in place; requires a >= b, same length */
+pub fn bn_bitlen(a: &[i64]) -> i64 {
+    let mut i = a.len() as i64 - 1;
+    while i >= 0 {
+        if a[i as usize] != 0 {
+            let mut v = a[i as usize];
+            let mut bits = 0i64;
+            while v > 0 {
+                bits += 1;
+                v >>= 1;
+            }
+            return i * 30 + bits;
+        }
+        i -= 1;
+    }
+    0
+}
 
+// a - b in place; requires a >= b, same length
+pub fn bn_sub_inplace(a: &mut Bn, b: &[i64]) {
+    let mut borrow = 0i64;
+    for i in 0..a.len() {
+        let bv = if i < b.len() { b[i] } else { 0 };
+        let v = a[i] - bv - borrow;
+        if v < 0 {
+            a[i] = v + (limb_mask + 1);
+            borrow = 1;
+        } else {
+            a[i] = v;
+            borrow = 0;
+        }
+    }
+}
 
-}}}
-pub fn bn_sub_inplace(a: RtAny, b: RtAny) {
-  let borrow = ref 0;
-  for i = 0 Vec<To>::length a - 1 {
-    let mut bv = if i < array::length b { b[i] } else { 0;
-    let mut v = a[i] - bv - *borrow;
-    if v < 0 { {
-      a[i] <- v + (limb_mask + 1);
-      borrow = 1
-    } } else { {
-      a[i] <- v;
-      borrow = 0
+// (a + b) mod n, a,b < n
+pub fn bn_addmod(a: &[i64], b: &[i64], n: &[i64]) -> Bn {
+    let l = n.len();
+    let mut out = vec![0i64; l + 1];
+    let mut carry = 0i64;
+    for i in 0..l {
+        let v = a[i] + b[i] + carry;
+        out[i] = v & limb_mask;
+        carry = v >> 30;
+    }
+    out[l] = carry;
+    if bn_cmp(&out, n) >= 0 {
+        bn_sub_inplace(&mut out, n);
+    }
+    out[..l].to_vec()
+}
 
-  }
+// (a - b) mod n, a,b < n
+pub fn bn_submod(a: &[i64], b: &[i64], n: &[i64]) -> Bn {
+    if bn_cmp(a, b) >= 0 {
+        let mut t = a.to_vec();
+        bn_sub_inplace(&mut t, b);
+        t
+    } else {
+        let l = n.len();
+        let mut raw = vec![0i64; l];
+        let mut carry = 0i64;
+        for i in 0..l {
+            let v = a[i] + n[i] + carry;
+            raw[i] = v & limb_mask;
+            carry = v >> 30;
+        }
+        bn_sub_inplace(&mut raw, b);
+        raw
+    }
+}
 
-/* (a + b) mod n, a,b < n */
-
-}}}}
-pub fn bn_addmod(a: RtAny, b: RtAny, n: RtAny) {
-  let l = array::length n;
-  let out = array::make (l + 1) 0;
-  let carry = ref 0;
-  for i = 0 to l - 1 {
-    let mut v = a[i] + b[i] + *carry;
-    out[i] <- v & limb_mask;
-    carry = v >> 30
-  };
-  out[l] <- *carry;
-  if bn_cmp out n >= 0 { bn_sub_inplace out n;
-  array::sub out 0 l
-
-/* (a - b) mod n, a,b < n */
-
-
-}}
-pub fn bn_submod(a: RtAny, b: RtAny, n: RtAny) {
-  if bn_cmp a b >= 0 { {
-    let mut t = array::copy a;
-    bn_sub_inplace t b;
-    t
-  } } else { {
-    let mut l = array::length n;
-    let mut raw = array::make l 0;
-    let mut carry = ref 0;
-    for i = 0 to l - 1 {
-      let mut v = a[i] + n[i] + *carry;
-      raw[i] <- v & limb_mask;
-      carry = v >> 30
-    };
-    bn_sub_inplace raw b;
-    raw
-
-
-}}}
+#[derive(Clone, PartialEq, Drop)]
 pub struct Mont {
     pub mn: Bn,
     pub ml: i64,
-    pub mnprime: i64, /* -n^{-1} mod 2^30 */
-    pub mr2: Bn, /* R^2 mod n, R = 2^(30*l) */
+    pub mnprime: i64, // -n^{-1} mod 2^30
+    pub mr2: Bn,      // R^2 mod n, R = 2^(30*l)
+}
 
-}
-pub fn mont_create(n: Bn, __arg1: RtAny /*RT-TODO: pattern :*/, mont: RtAny) {
-  /* trim to the modulus length */
-  let l = ref (array::length n);
-  while *l > 1 && n./*l - 1) = 0 { l -= 1 };
-  let mut n = array::sub n 0 *l;
-  let mut l = *l;
-  /* Newton iteration for the inverse of n0 modulo 2^30 */
-  let mut inv = ref 1i64;
-  let mut n0 = i64::of_int n.(0);
-  for _ = 1 to 5 {
-    inv =
-      i64::logand
-        (i64::mul *inv (i64::sub 2i64 (i64::mul n0 *inv)))
-        0x3fffffffL
-  };
-  let mut nprime = 
-    i64::to_int (i64::logand (i64::neg *inv) 0x3fffffffL)
-  /* R^2 mod n by repeated doubling */
-  let mut r2 = ref (bn_of_int 1 l);
-  for _ = 1 to 60 * l {
-    r2 = bn_addmod *r2 *r2 n
-  };
-  { mn = n; ml = l; mnprime = nprime; mr2 = *r2 }
-
-}
-pub fn mont_of_bytes_be(bytes: RtAny) {
-  let mut l = (String::length Vec<u8> * 8 + 29) / 30;
-  mont_create (bn_of_bytes_be Vec<u8> (max l 1))
-
-/* Montgomery product a*b*R^{-1} mod n, a,b < n (CIOS). */
-}
-pub fn mont_mul(m: mont, a: bn, b: bn, __arg3: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  let mut l = m.ml;
-  let mut t = array::make (l + 2) 0;
-  for i = 0 to l - 1 {
-    let mut bi = i64::of_int b.(i);
-    let mut carry = ref 0i64;
-    for j = 0 to l - 1 {
-      let mut cur = 
-        i64::add
-          (i64::add (i64::of_int t.(j))
-             (i64::mul (i64::of_int a.(j)) bi))
-          *carry
-      t.(j) <- i64::to_int (i64::logand cur 0x3fffffffL);
-      carry = i64::shift_right_logical cur 30
-    };
-    let mut cur = i64::add (i64::of_int t.(l)) *carry;
-    t.(l) <- i64::to_int (i64::logand cur 0x3fffffffL);
-    t.(l + 1) <- t.(l + 1) + i64::to_int (i64::shift_right_logical cur 30);
-    /* reduction step */
-    let mut mm = 
-      i64::to_int
-        (i64::logand
-           (i64::mul (i64::of_int t.(0)) (i64::of_int m.mnprime))
-           0x3fffffffL)
-    let mut mm64 = i64::of_int mm;
-    let mut cur = 
-      i64::add (i64::of_int t.(0))
-        (i64::mul mm64 (i64::of_int m.mn.(0)))
-    let mut carry = ref (i64::shift_right_logical cur 30);
-    for j = 1 to l - 1 {
-      let mut cur = 
-        i64::add
-          (i64::add (i64::of_int t.(j))
-             (i64::mul mm64 (i64::of_int m.mn.(j))))
-          *carry
-      t.(j - 1) <- i64::to_int (i64::logand cur 0x3fffffffL);
-      carry = i64::shift_right_logical cur 30
-    };
-    let mut cur = i64::add (i64::of_int t.(l)) *carry;
-    t.(l - 1) <- i64::to_int (i64::logand cur 0x3fffffffL);
-    t.(l) <- t.(l + 1) + i64::to_int (i64::shift_right_logical cur 30);
-    t.(l + 1) <- 0
-  };
-  let mut out = array::sub t 0 (l + 1);
-  if bn_cmp out m.mn >= 0 { bn_sub_inplace out m.mn;
-  array::sub out 0 l
-
-}
-pub fn mont_to(m: mont, a: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-    mont_mul m a m.mr2
-}
-pub fn mont_from(m: mont, a: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-    mont_mul m a (bn_of_int 1 m.ml)
-
-/* plain (a*b) mod n via Montgomery */
-}
-pub fn bn_mulmod(m: mont, a: bn, b: bn, __arg3: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  mont_from m (mont_mul m (mont_to m a) (mont_to m b))
-
-/* base^exp mod n; exp big-endian bytes, base < n */
-}
-pub fn bn_modexp(m: mont, base: bn, exp: String, __arg3: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  let mut result = ref (mont_to m (bn_of_int 1 m.ml));
-  let mut b = mont_to m base;
-  let mut started = ref false;
-  for i = 0 to String::length exp - 1 {
-    let mut byte = u8::code exp[i];
-    for bit = 7 downto 0 {
-      if *started { result = mont_mul m *result *result;
-      if byte >> bit & 1 = 1 { {
-        started = true;
-        result = mont_mul m *result b
-}
+pub fn mont_create(n: &[i64]) -> Mont {
+    // trim to the modulus length
+    let mut l = n.len();
+    while l > 1 && n[l - 1] == 0 {
+        l -= 1;
     }
-  };
-  mont_from m *result
-
-/* a^{-1} mod prime p via Fermat */
-pub fn bn_inv_prime(m: mont, a: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  let mut p_minus_2 = array::copy m.mn;
-  bn_sub_inplace p_minus_2 (bn_of_int 2 m.ml);
-  let mut k = (bn_bitlen m.mn + 7) / 8;
-  bn_modexp m a (bn_to_bytes_be p_minus_2 k)
-
-/* plain a*b (no reduction), for RSA CRT recombination */
+    let n = n[..l].to_vec();
+    // Newton iteration for the inverse of n0 modulo 2^30
+    let mut inv: i64 = 1;
+    let n0 = n[0];
+    for _ in 0..5 {
+        inv = inv.wrapping_mul(2i64.wrapping_sub(n0.wrapping_mul(inv))) & limb_mask;
+    }
+    let nprime = (-inv) & limb_mask;
+    // R^2 mod n by repeated doubling
+    let mut r2 = bn_of_int(1, l as i64);
+    for _ in 0..60 * l {
+        r2 = bn_addmod(&r2, &r2, &n);
+    }
+    Mont {
+        mn: n,
+        ml: l as i64,
+        mnprime: nprime,
+        mr2: r2,
+    }
 }
-pub fn bn_mul_plain(a: bn, b: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  let mut la = array::length a and lb = array::length b;
-  let mut out = array::make (la + lb) 0;
-  for i = 0 to la - 1 {
-    if a.(i) != 0 { {
-      let mut carry = ref 0i64;
-      for j = 0 to lb - 1 {
-        let mut cur = 
-          i64::add
-            (i64::add (i64::of_int out.(i + j))
-               (i64::mul (i64::of_int a.(i)) (i64::of_int b.(j))))
-            *carry
-        out.(i + j) <- i64::to_int (i64::logand cur 0x3fffffffL);
-        carry = i64::shift_right_logical cur 30
-      };
-      out.(i + lb) <-
-        out.(i + lb) + i64::to_int *carry
-}
-  };
-  out
 
-pub fn bn_add_plain(a: bn, b: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  let mut l = max (array::length a) (array::length b) + 1;
-  let mut out = array::make l 0;
-  let mut carry = ref 0;
-  for i = 0 to l - 1 {
-    let mut av = if i < array::length a { a.(i) } else { 0;
-    let mut bv = if i < array::length b { b.(i) } else { 0;
-    let mut v = av + bv + *carry;
-    out.(i) <- v & limb_mask;
-    carry = v >> 30
-  };
-  out
-
-/* reduce a (any length) modulo m (plain arrays), bitwise */
+pub fn mont_of_bytes_be(bytes: &[u8]) -> Mont {
+    let l = ((bytes.len() * 8 + 29) / 30) as i64;
+    mont_create(&bn_of_bytes_be(bytes, std::cmp::max(l, 1)))
 }
-pub fn bn_reduce(a: bn, m: bn, __arg2: RtAny /*RT-TODO: pattern :*/, bn: RtAny) {
-  let mut l = array::length m;
-  let mut rem = array::make (l + 1) 0;
-  let mut m_ext = array::make (l + 1) 0;
-  pub array: :blit m 0 m_ext 0 l,
-  for bit = bn_bitlen a - 1 downto 0 {
-    let mut carry = ref 0;
-    for i = 0 to l {
-      let mut v = (rem.(i) << 1) | *carry;
-      rem.(i) <- v & limb_mask;
-      carry = v >> 30
+
+// Montgomery product a*b*R^{-1} mod n, a,b < n (CIOS).
+pub fn mont_mul(m: &Mont, a: &[i64], b: &[i64]) -> Bn {
+    let l = m.ml as usize;
+    let mut t = vec![0i64; l + 2];
+    for i in 0..l {
+        let bi = b[i];
+        let mut carry: i64 = 0;
+        for j in 0..l {
+            let cur = t[j] + a[j] * bi + carry;
+            t[j] = cur & limb_mask;
+            carry = (cur as u64 >> 30) as i64;
+        }
+        let cur = t[l] + carry;
+        t[l] = cur & limb_mask;
+        t[l + 1] += (cur as u64 >> 30) as i64;
+        // reduction step
+        let mm = (t[0] * m.mnprime) & limb_mask;
+        let cur = t[0] + mm * m.mn[0];
+        let mut carry = (cur as u64 >> 30) as i64;
+        for j in 1..l {
+            let cur = t[j] + mm * m.mn[j] + carry;
+            t[j - 1] = cur & limb_mask;
+            carry = (cur as u64 >> 30) as i64;
+        }
+        let cur = t[l] + carry;
+        t[l - 1] = cur & limb_mask;
+        t[l] = t[l + 1] + ((cur as u64 >> 30) as i64);
+        t[l + 1] = 0;
+    }
+    let mut out = t[..l + 1].to_vec();
+    if bn_cmp(&out, &m.mn) >= 0 {
+        bn_sub_inplace(&mut out, &m.mn);
+    }
+    out[..l].to_vec()
+}
+
+pub fn mont_to(m: &Mont, a: &[i64]) -> Bn {
+    mont_mul(m, a, &m.mr2)
+}
+
+pub fn mont_from(m: &Mont, a: &[i64]) -> Bn {
+    mont_mul(m, a, &bn_of_int(1, m.ml))
+}
+
+// plain (a*b) mod n via Montgomery
+pub fn bn_mulmod(m: &Mont, a: &[i64], b: &[i64]) -> Bn {
+    mont_from(m, &mont_mul(m, &mont_to(m, a), &mont_to(m, b)))
+}
+
+// base^exp mod n; exp big-endian bytes, base < n
+pub fn bn_modexp(m: &Mont, base: &[i64], exp: &[u8]) -> Bn {
+    let mut result = mont_to(m, &bn_of_int(1, m.ml));
+    let b = mont_to(m, base);
+    let mut started = false;
+    for &byte in exp {
+        for bit in (0..8i64).rev() {
+            if started {
+                result = mont_mul(m, &result, &result);
+            }
+            if (byte >> bit) & 1 == 1 {
+                started = true;
+                result = mont_mul(m, &result, &b);
+            }
+        }
+    }
+    mont_from(m, &result)
+}
+
+// a^{-1} mod prime p via Fermat
+pub fn bn_inv_prime(m: &Mont, a: &[i64]) -> Bn {
+    let mut p_minus_2 = m.mn.clone();
+    bn_sub_inplace(&mut p_minus_2, &bn_of_int(2, m.ml));
+    let k = (bn_bitlen(&m.mn) + 7) / 8;
+    bn_modexp(m, a, &bn_to_bytes_be(&p_minus_2, k))
+}
+
+// plain a*b (no reduction), for RSA CRT recombination
+pub fn bn_mul_plain(a: &[i64], b: &[i64]) -> Bn {
+    let (la, lb) = (a.len(), b.len());
+    let mut out = vec![0i64; la + lb];
+    for i in 0..la {
+        if a[i] != 0 {
+            let mut carry: i64 = 0;
+            for j in 0..lb {
+                let cur = out[i + j] + a[i] * b[j] + carry;
+                out[i + j] = cur & limb_mask;
+                carry = (cur as u64 >> 30) as i64;
+            }
+            out[i + lb] += carry;
+        }
+    }
+    out
+}
+
+pub fn bn_add_plain(a: &[i64], b: &[i64]) -> Bn {
+    let l = std::cmp::max(a.len(), b.len()) + 1;
+    let mut out = vec![0i64; l];
+    let mut carry = 0i64;
+    for i in 0..l {
+        let av = if i < a.len() { a[i] } else { 0 };
+        let bv = if i < b.len() { b[i] } else { 0 };
+        let v = av + bv + carry;
+        out[i] = v & limb_mask;
+        carry = v >> 30;
+    }
+    out
+}
+
+// reduce a (any length) modulo m (plain arrays), bitwise
+pub fn bn_reduce(a: &[i64], m: &[i64]) -> Bn {
+    let l = m.len();
+    let mut rem = vec![0i64; l + 1];
+    let mut m_ext = vec![0i64; l + 1];
+    m_ext[..l].copy_from_slice(m);
+    let mut bit = bn_bitlen(a) - 1;
+    while bit >= 0 {
+        let mut carry = 0i64;
+        for i in 0..=l {
+            let v = (rem[i] << 1) | carry;
+            rem[i] = v & limb_mask;
+            carry = v >> 30;
+        }
+        if bn_bit(a, bit) == 1 {
+            rem[0] |= 1;
+        }
+        if bn_cmp(&rem, &m_ext) >= 0 {
+            bn_sub_inplace(&mut rem, &m_ext);
+        }
+        bit -= 1;
+    }
+    rem[..l].to_vec()
+}
+
+pub fn bytes_of_hex(hex: &str) -> Vec<u8> {
+    let hb = hex.as_bytes();
+    let digit = |c: u8| -> i64 {
+        match c {
+            b'0'..=b'9' => (c - b'0') as i64,
+            b'a'..=b'f' => (c - b'a') as i64 + 10,
+            b'A'..=b'F' => (c - b'A') as i64 + 10,
+            _ => panic!("Invalid_argument(\"bytes_of_hex\")"),
+        }
     };
-    if bn_bit a bit = 1 { rem.(0) <- rem.(0) | 1;
-    if bn_cmp rem m_ext >= 0 { bn_sub_inplace rem m_ext
-  };
-  array::sub rem 0 l
+    (0..hb.len() / 2)
+        .map(|i| ((digit(hb[2 * i]) << 4) | digit(hb[2 * i + 1])) as u8)
+        .collect()
+}
 
+// field arithmetic in Montgomery form over a prime modulus
+pub fn f_add(m: &Mont, a: &[i64], b: &[i64]) -> Bn {
+    bn_addmod(a, b, &m.mn)
 }
-pub fn bytes_of_hex(hex: RtAny) {
-  let mut n = String::length hex / 2;
-  let digit = |c| {  };
-    match c {
-    b'0' .. b'9' => u8::code c - u8::code b'0'
-    b'a' .. b'f' => u8::code c - u8::code b'a' + 10
-    b'A' .. b'F' => u8::code c - u8::code b'A' + 10
-    _ => return Err(String::from "bytes_of_hex"
-  String::init n (|i| u8::chr ((digit hex[2 * i] << 4) | digit hex[2 * i + 1]))
 
-/* field arithmetic in Montgomery form over a prime modulus */
+pub fn f_sub(m: &Mont, a: &[i64], b: &[i64]) -> Bn {
+    bn_submod(a, b, &m.mn)
 }
-pub fn f_add(m: RtAny, a: RtAny, b: RtAny) {
-    bn_addmod a b m.mn
-}
-pub fn f_sub(m: RtAny, a: RtAny, b: RtAny) {
-    bn_submod a b m.mn
-}
-pub fn f_mul(m: RtAny, a: RtAny, b: RtAny) {
-    mont_mul m a b
-}
-pub fn f_sqr(m: RtAny, a: RtAny) {
-    mont_mul m a a
-}
-pub fn f_one(m: RtAny) {
-    mont_to m (bn_of_int 1 m.ml)
-}
-pub fn f_zero(m: RtAny) {
-    array::make m.ml 0
-}
-pub fn f_of_int(m: RtAny, v: RtAny) {
-    mont_to m (bn_of_int v m.ml)
-}
-pub fn f_of_bytes_be(m: RtAny, bytes: RtAny) {
-    mont_to m (bn_of_bytes_be Vec<u8> m.ml)
 
+pub fn f_mul(m: &Mont, a: &[i64], b: &[i64]) -> Bn {
+    mont_mul(m, a, b)
 }
-pub fn f_inv(m: RtAny, a: RtAny) {
-    mont_to m (bn_inv_prime m (mont_from m a))
 
+pub fn f_sqr(m: &Mont, a: &[i64]) -> Bn {
+    mont_mul(m, a, a)
 }
-pub fn f_pow(m: RtAny, a: RtAny, exp_bytes: RtAny) {
-  mont_to m (bn_modexp m (mont_from m a) exp_bytes)
 
+pub fn f_one(m: &Mont) -> Bn {
+    mont_to(m, &bn_of_int(1, m.ml))
 }
-pub fn p25519_bytes() {
-    bytes_of_hex
-    "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed"
 
+pub fn f_zero(m: &Mont) -> Bn {
+    vec![0i64; m.ml as usize]
 }
-pub fn p25519_mont() {
-    lazy (mont_of_bytes_be p25519_bytes)
 
-/* ---- X25519 (RFC 7748) ---- */
-
+pub fn f_of_int(m: &Mont, v: i64) -> Bn {
+    mont_to(m, &bn_of_int(v, m.ml))
 }
-pub fn x25519(scalar: RtAny, u: RtAny) {
-  let mut m = lazy_mod::force p25519_mont;
-  let mut kb = Vec<u8>::of_string scalar;
-  Vec<u8>::set kb 0 (u8::chr (u8::code (Vec<u8>::get kb 0) & 248));
-  Vec<u8>::set kb 31 (u8::chr ((u8::code (Vec<u8>::get kb 31) & 127) | 64));
-  let mut k = Vec<u8>::to_string kb;
-  let mut ub = Vec<u8>::of_string u;
-  Vec<u8>::set ub 31 (u8::chr (u8::code (Vec<u8>::get ub 31) & 127));
-  let mut u_plain = bn_of_bytes_le (Vec<u8>::to_string ub) m.ml;
-  let mut u_plain = 
-    if bn_cmp u_plain m.mn >= 0 { bn_submod u_plain m.mn m.mn
-    } else { u_plain
-  let mut x1 = mont_to m u_plain;
-  let mut a24 = f_of_int m 121665;
-  let mut x2 = ref (f_one m) and z2 = ref (f_zero m);
-  let mut x3 = ref x1 and z3 = ref (f_one m);
-  let mut swap = ref 0;
-  let cswap = |s, a, b| { if s = 1 { (b, a) } else { (a, b) in };
-  for t = 254 downto 0 {
-    let mut kt = (u8::code k[t / 8] >> (t % 8)) & 1;
-    swap = *swap ^ kt;
-    let a = |__arg0, b| { cswap *swap *x2 *x3 in };
-    x2 = a; x3 = b;
-    let a = |__arg0, b| { cswap *swap *z2 *z3 in };
-    z2 = a; z3 = b;
-    swap = kt;
-    let mut a_ = f_add m *x2 *z2;
-    let mut aa = f_sqr m a_;
-    let mut b_ = f_sub m *x2 *z2;
-    let mut bb = f_sqr m b_;
-    let mut e = f_sub m aa bb;
-    let mut c_ = f_add m *x3 *z3;
-    let mut d_ = f_sub m *x3 *z3;
-    let mut da = f_mul m d_ a_;
-    let mut cb = f_mul m c_ b_;
-    let mut da_cb = f_add m da cb;
-    x3 = f_sqr m da_cb;
-    let mut da_m_cb = f_sub m da cb;
-    z3 = f_mul m x1 (f_sqr m da_m_cb);
-    x2 = f_mul m aa bb;
-    z2 = f_mul m e (f_add m aa (f_mul m a24 e))
-  };
-  let a = |__arg0, _| { cswap *swap *x2 *x3 in };
-  x2 = a;
-  let a = |__arg0, _| { cswap *swap *z2 *z3 in };
-  z2 = a;
-  let mut result = f_mul m *x2 (f_inv m *z2);
-  bn_to_bytes_le (mont_from m result) 32
 
-/* ---- elliptic curves P-256 / P-384 (Jacobian, a = -3) ---- */
-
+pub fn f_of_bytes_be(m: &Mont, bytes: &[u8]) -> Bn {
+    mont_to(m, &bn_of_bytes_be(bytes, m.ml))
 }
+
+pub fn f_inv(m: &Mont, a: &[i64]) -> Bn {
+    mont_to(m, &bn_inv_prime(m, &mont_from(m, a)))
+}
+
+pub fn f_pow(m: &Mont, a: &[i64], exp_bytes: &[u8]) -> Bn {
+    mont_to(m, &bn_modexp(m, &mont_from(m, a), exp_bytes))
+}
+
+pub fn p25519_bytes() -> Vec<u8> {
+    bytes_of_hex("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed")
+}
+
+pub fn p25519_mont() -> Mont {
+    mont_of_bytes_be(&p25519_bytes())
+}
+
+// ---- X25519 (RFC 7748) ----
+
+pub fn x25519(scalar: &[u8], u: &[u8]) -> Vec<u8> {
+    let m = p25519_mont();
+    let mut kb = scalar.to_vec();
+    kb[0] &= 248;
+    kb[31] = (kb[31] & 127) | 64;
+    let mut ub = u.to_vec();
+    ub[31] &= 127;
+    let u_plain = bn_of_bytes_le(&ub, m.ml);
+    let u_plain = if bn_cmp(&u_plain, &m.mn) >= 0 {
+        bn_submod(&u_plain, &m.mn, &m.mn)
+    } else {
+        u_plain
+    };
+    let x1 = mont_to(&m, &u_plain);
+    let a24 = f_of_int(&m, 121665);
+    let mut x2 = f_one(&m);
+    let mut z2 = f_zero(&m);
+    let mut x3 = x1.clone();
+    let mut z3 = f_one(&m);
+    let mut swap = 0i64;
+    for t in (0..=254i64).rev() {
+        let kt = ((kb[(t / 8) as usize] >> (t % 8)) & 1) as i64;
+        swap ^= kt;
+        if swap == 1 {
+            std::mem::swap(&mut x2, &mut x3);
+            std::mem::swap(&mut z2, &mut z3);
+        }
+        swap = kt;
+        let a_ = f_add(&m, &x2, &z2);
+        let aa = f_sqr(&m, &a_);
+        let b_ = f_sub(&m, &x2, &z2);
+        let bb = f_sqr(&m, &b_);
+        let e = f_sub(&m, &aa, &bb);
+        let c_ = f_add(&m, &x3, &z3);
+        let d_ = f_sub(&m, &x3, &z3);
+        let da = f_mul(&m, &d_, &a_);
+        let cb = f_mul(&m, &c_, &b_);
+        let da_cb = f_add(&m, &da, &cb);
+        x3 = f_sqr(&m, &da_cb);
+        let da_m_cb = f_sub(&m, &da, &cb);
+        z3 = f_mul(&m, &x1, &f_sqr(&m, &da_m_cb));
+        x2 = f_mul(&m, &aa, &bb);
+        z2 = f_mul(&m, &e, &f_add(&m, &aa, &f_mul(&m, &a24, &e)));
+    }
+    if swap == 1 {
+        std::mem::swap(&mut x2, &mut x3);
+        std::mem::swap(&mut z2, &mut z3);
+    }
+    let result = f_mul(&m, &x2, &f_inv(&m, &z2));
+    bn_to_bytes_le(&mont_from(&m, &result), 32)
+}
+
+// ---- elliptic curves P-256 / P-384 (Jacobian, a = -3) ----
+
+#[derive(Clone, PartialEq, Drop)]
 pub struct Curve {
     pub cname: String,
-    pub cp: mont,
-    pub cb: bn, /* Montgomery form */
-    pub cgx: bn,
-    pub cgy: bn,
-    pub cn: mont, /* group order */
+    pub cp: Mont,
+    pub cb: Bn, // Montgomery form
+    pub cgx: Bn,
+    pub cgy: Bn,
+    pub cn: Mont, // group order
     pub cbytes: i64,
 }
 
-pub fn make_curve(cname: RtAny, p_hex: RtAny, b_hex: RtAny, gx_hex: RtAny, gy_hex: RtAny, n_hex: RtAny, cbytes: RtAny) {
-  let mut cp = mont_of_bytes_be (bytes_of_hex p_hex);
-  { cname;
-    cp;
-    cb = f_of_bytes_be cp (bytes_of_hex b_hex);
-    cgx = f_of_bytes_be cp (bytes_of_hex gx_hex);
-    cgy = f_of_bytes_be cp (bytes_of_hex gy_hex);
-    cn = mont_of_bytes_be (bytes_of_hex n_hex);
-    cbytes }
-
-}
-pub fn curve_p256() {
-  lazy
-    (make_curve "P-256"
-       "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
-       "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b"
-       "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
-       "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
-       "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
-       32)
-
-}
-pub fn curve_p384() {
-  lazy
-    (make_curve "P-384"
-       "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff"
-       "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef"
-       "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7"
-       "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f"
-       "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
-       48)
-
-}
-pub type EcPoint = bn * bn * bn /* Jacobian, Montgomery form */;
-
-pub fn ec_infinity(c: RtAny, __arg1: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
-    (f_one c.cp, f_one c.cp, f_zero c.cp)
-}
-pub fn ec_is_infinity(__arg0: RtAny /*RT-TODO: pattern (_, _, z)*/) {
-    bn_is_zero z
-
-}
-pub fn ec_double(c: RtAny, __arg1: RtAny /*RT-TODO: pattern ((x, y, z) : ec_point)*/, __arg2: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
-  if ec_is_infinity (x, y, z) || bn_is_zero y { ec_infinity c
-  } else { {
-    let mut m = c.cp;
-    let mut delta = f_sqr m z;
-    let mut gamma = f_sqr m y;
-    let mut beta = f_mul m x gamma;
-    let mut alpha = 
-      let mut t = f_mul m (f_sub m x delta) (f_add m x delta);
-      f_add m (f_add m t t) t
-    let mut beta4 = f_add m (f_add m beta beta) (f_add m beta beta);
-    let mut beta8 = f_add m beta4 beta4;
-    let mut x' = f_sub m (f_sqr m alpha) beta8;
-    let mut z' = 
-      f_sub m (f_sub m (f_sqr m (f_add m y z)) gamma) delta
-    let mut gamma2 = f_sqr m gamma;
-    let mut gamma2_8 = 
-      let mut g2 = f_add m gamma2 gamma2;
-      let mut g4 = f_add m g2 g2;
-      f_add m g4 g4
-    let mut y' = f_sub m (f_mul m alpha (f_sub m beta4 x')) gamma2_8;
-    (x', y', z')
+pub fn make_curve(
+    cname: &str,
+    p_hex: &str,
+    b_hex: &str,
+    gx_hex: &str,
+    gy_hex: &str,
+    n_hex: &str,
+    cbytes: i64,
+) -> Curve {
+    let cp = mont_of_bytes_be(&bytes_of_hex(p_hex));
+    Curve {
+        cname: cname.into(),
+        cb: f_of_bytes_be(&cp, &bytes_of_hex(b_hex)),
+        cgx: f_of_bytes_be(&cp, &bytes_of_hex(gx_hex)),
+        cgy: f_of_bytes_be(&cp, &bytes_of_hex(gy_hex)),
+        cn: mont_of_bytes_be(&bytes_of_hex(n_hex)),
+        cp,
+        cbytes,
+    }
 }
 
-pub fn ec_add(c: RtAny, __arg1: RtAny /*RT-TODO: pattern ((x1, y1, z1) : ec_point)*/, __arg2: RtAny /*RT-TODO: pattern ((x2, y2, z2) : ec_point)*/, __arg3: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
-  if ec_is_infinity (x1, y1, z1) { (x2, y2, z2)
-  } else { if ec_is_infinity (x2, y2, z2) { (x1, y1, z1)
-  } else { {
-    let mut m = c.cp;
-    let mut z1z1 = f_sqr m z1;
-    let mut z2z2 = f_sqr m z2;
-    let mut u1 = f_mul m x1 z2z2;
-    let mut u2 = f_mul m x2 z1z1;
-    let mut s1 = f_mul m y1 (f_mul m z2 z2z2);
-    let mut s2 = f_mul m y2 (f_mul m z1 z1z1);
-    if bn_cmp u1 u2 = 0 {
-      if bn_cmp s1 s2 != 0 { ec_infinity c
-      } else { ec_double c (x1, y1, z1)
-    } else { {
-      let mut h = f_sub m u2 u1;
-      let mut h2 = f_add m h h;
-      let mut i = f_sqr m h2;
-      let mut j = f_mul m h i;
-      let mut r = f_add m (f_sub m s2 s1) (f_sub m s2 s1);
-      let mut v = f_mul m u1 i;
-      let mut x3 = f_sub m (f_sub m (f_sqr m r) j) (f_add m v v);
-      let mut y3 = 
-        f_sub m (f_mul m r (f_sub m v x3))
-          (f_add m (f_mul m s1 j) (f_mul m s1 j))
-      let mut z3 = 
-        f_mul m
-          (f_sub m (f_sub m (f_sqr m (f_add m z1 z2)) z1z1) z2z2)
-          h
-      (x3, y3, z3)
-}
-  }
-
-pub fn ec_mul(c: RtAny, scalar: bn, pt: ec_point, __arg3: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
-  let mut result = ref (ec_infinity c);
-  for i = bn_bitlen scalar - 1 downto 0 {
-    result = ec_double c *result;
-    if bn_bit scalar i = 1 { result = ec_add c *result pt
-  };
-  *result
-
-}
-pub fn ec_to_affine(c: RtAny, __arg1: RtAny /*RT-TODO: pattern ((x, y, z) : ec_point)*/, __arg2: RtAny /*RT-TODO: pattern :*/, __arg3: RtAny /*RT-TODO: pattern (bn * bn)*/, option: RtAny) {
-  if ec_is_infinity (x, y, z) { None
-  } else { {
-    let mut m = c.cp;
-    let mut zinv = f_inv m z;
-    let mut zinv2 = f_sqr m zinv;
-    let mut ax = mont_from m (f_mul m x zinv2);
-    let mut ay = mont_from m (f_mul m y (f_mul m zinv2 zinv));
-    Some (ax, ay)
+pub fn curve_p256() -> Curve {
+    make_curve(
+        "P-256",
+        "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+        "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b",
+        "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
+        "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+        32,
+    )
 }
 
-pub fn ec_generator(c: RtAny, __arg1: RtAny /*RT-TODO: pattern :*/, ec_point: RtAny) {
-    (c.cgx, c.cgy, f_one c.cp)
+pub fn curve_p384() -> Curve {
+    make_curve(
+        "P-384",
+        "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff",
+        "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef",
+        "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7",
+        "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f",
+        "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973",
+        48,
+    )
+}
 
-}
-pub fn ec_pub_of_priv(c: RtAny, d_bytes: RtAny) {
-  let mut d = bn_of_bytes_be d_bytes c.cn.ml;
-  match ec_to_affine c (ec_mul c d (ec_generator c)) {
-  None => None
-  Some (x, y) => 
-      Some
-        ("\x04" + bn_to_bytes_be x c.cbytes + bn_to_bytes_be y c.cbytes)
+pub type EcPoint = (Bn, Bn, Bn); // Jacobian, Montgomery form
 
+pub fn ec_infinity(c: &Curve) -> EcPoint {
+    (f_one(&c.cp), f_one(&c.cp), f_zero(&c.cp))
 }
-pub fn ec_parse_pub(c: RtAny, point: RtAny) {
-  if String::length point != (2 * c.cbytes) + 1 || point[0] != '\x04' {
-    None
-  } else { {
-    let mut x_bytes = String::sub point 1 c.cbytes;
-    let mut y_bytes = String::sub point (1 + c.cbytes) c.cbytes;
-    let mut x_plain = bn_of_bytes_be x_bytes c.cp.ml;
-    let mut y_plain = bn_of_bytes_be y_bytes c.cp.ml;
-    if bn_cmp x_plain c.cp.mn >= 0 || bn_cmp y_plain c.cp.mn >= 0 { None
-    } else { {
-      let mut m = c.cp;
-      let mut x = mont_to m x_plain and y = mont_to m y_plain;
-      let mut lhs = f_sqr m y;
-      let mut rhs = 
-        f_add m
-          (f_sub m (f_mul m (f_sqr m x) x)
-             (f_add m (f_add m x x) x))
-          c.cb
-      if bn_cmp lhs rhs != 0 { None
-      } else { Some (x, y, f_one m)
-}
-  }
 
-pub fn ec_z_of_hash(c: RtAny, hash: RtAny) {
-  /* leftmost bitlen(n) bits of the hash */
-  let mut nbits = bn_bitlen c.cn.mn;
-  let mut hbits = String::length hash * 8;
-  if hbits <= nbits { bn_of_bytes_be hash c.cn.ml
-  } else { {
-    let mut nbytes = (nbits + 7) / 8;
-    let mut v = bn_of_bytes_be (String::sub hash 0 nbytes) c.cn.ml;
-    let mut excess = (nbytes * 8) - nbits;
-    if excess = 0 { v
-    } else { {
-      /* shift right by excess (< 8) */
-      let mut out = array::make c.cn.ml 0;
-      for i = 0 to c.cn.ml - 1 {
-        let mut lo = v.(i) >> excess;
-        let mut hi = 
-          if i + 1 < c.cn.ml {
-            (v.(i + 1) << (30 - excess)) & limb_mask
-          } else { 0
-        out.(i) <- lo | hi
-      };
-      out
+pub fn ec_is_infinity(pt: &EcPoint) -> bool {
+    bn_is_zero(&pt.2)
 }
-  }
 
-pub fn der_encode_int(bytes: RtAny) {
-  let strip = |i| {  };
-    if i < String::length Vec<u8> - 1 && Vec<u8>[i] = '\000' { strip (i + 1)
-    } else { i
-  let mut body = String::sub Vec<u8> (strip 0) (String::length Vec<u8> - strip 0);
-  let mut body = 
-    if body != "" && u8::code body[0] >= 0x80 { "\000" + body } else { body
-  "\x02" + String::make 1 (u8::chr (String::length body)) + body
+pub fn ec_double(c: &Curve, pt: EcPoint) -> EcPoint {
+    let (x, y, z) = &pt;
+    if ec_is_infinity(&pt) || bn_is_zero(y) {
+        return ec_infinity(c);
+    }
+    let m = &c.cp;
+    let delta = f_sqr(m, z);
+    let gamma = f_sqr(m, y);
+    let beta = f_mul(m, x, &gamma);
+    let alpha = {
+        let t = f_mul(m, &f_sub(m, x, &delta), &f_add(m, x, &delta));
+        f_add(m, &f_add(m, &t, &t), &t)
+    };
+    let beta4 = f_add(m, &f_add(m, &beta, &beta), &f_add(m, &beta, &beta));
+    let beta8 = f_add(m, &beta4, &beta4);
+    let x_ = f_sub(m, &f_sqr(m, &alpha), &beta8);
+    let z_ = f_sub(m, &f_sub(m, &f_sqr(m, &f_add(m, y, z)), &gamma), &delta);
+    let gamma2 = f_sqr(m, &gamma);
+    let gamma2_8 = {
+        let g2 = f_add(m, &gamma2, &gamma2);
+        let g4 = f_add(m, &g2, &g2);
+        f_add(m, &g4, &g4)
+    };
+    let y_ = f_sub(m, &f_mul(m, &alpha, &f_sub(m, &beta4, &x_)), &gamma2_8);
+    (x_, y_, z_)
+}
 
+pub fn ec_add(c: &Curve, p1: EcPoint, p2: EcPoint) -> EcPoint {
+    if ec_is_infinity(&p1) {
+        return p2;
+    }
+    if ec_is_infinity(&p2) {
+        return p1;
+    }
+    let (x1, y1, z1) = &p1;
+    let (x2, y2, z2) = &p2;
+    let m = &c.cp;
+    let z1z1 = f_sqr(m, z1);
+    let z2z2 = f_sqr(m, z2);
+    let u1 = f_mul(m, x1, &z2z2);
+    let u2 = f_mul(m, x2, &z1z1);
+    let s1 = f_mul(m, y1, &f_mul(m, z2, &z2z2));
+    let s2 = f_mul(m, y2, &f_mul(m, z1, &z1z1));
+    if bn_cmp(&u1, &u2) == 0 {
+        if bn_cmp(&s1, &s2) != 0 {
+            ec_infinity(c)
+        } else {
+            ec_double(c, p1)
+        }
+    } else {
+        let h = f_sub(m, &u2, &u1);
+        let h2 = f_add(m, &h, &h);
+        let i = f_sqr(m, &h2);
+        let j = f_mul(m, &h, &i);
+        let r = f_add(m, &f_sub(m, &s2, &s1), &f_sub(m, &s2, &s1));
+        let v = f_mul(m, &u1, &i);
+        let x3 = f_sub(m, &f_sub(m, &f_sqr(m, &r), &j), &f_add(m, &v, &v));
+        let y3 = f_sub(
+            m,
+            &f_mul(m, &r, &f_sub(m, &v, &x3)),
+            &f_add(m, &f_mul(m, &s1, &j), &f_mul(m, &s1, &j)),
+        );
+        let z3 = f_mul(
+            m,
+            &f_sub(m, &f_sub(m, &f_sqr(m, &f_add(m, z1, z2)), &z1z1), &z2z2),
+            &h,
+        );
+        (x3, y3, z3)
+    }
 }
-pub fn ecdsa_sign(c: RtAny, d_bytes: RtAny, hash_code: RtAny, msg: RtAny, rng: RtAny) {
-  let mut hash = (hash_of_code hash_code) msg;
-  let mut z = ec_z_of_hash c hash;
-  let mut d = bn_of_bytes_be d_bytes c.cn.ml;
-  let attempt = |tries| {  };
-    if tries <= 0 { None
-    } else { {
-      let mut k_bytes = rng c.cbytes;
-      let mut k = bn_of_bytes_be k_bytes c.cn.ml;
-      if bn_is_zero k || bn_cmp k c.cn.mn >= 0 { attempt (tries - 1)
-      } else {
-        match ec_to_affine c (ec_mul c k (ec_generator c)) {
-        None => attempt (tries - 1)
-        Some (x, _) => 
-            let mut r = bn_reduce x c.cn.mn;
-            if bn_is_zero r { attempt (tries - 1)
-            } else { {
-              let mut kinv = bn_inv_prime c.cn k;
-              let mut s = 
-                bn_mulmod c.cn kinv
-                  (bn_addmod z (bn_mulmod c.cn r d) c.cn.mn)
-              if bn_is_zero s { attempt (tries - 1)
-              } else { {
-                let mut half = array::copy c.cn.mn;
-                /* s > n/2  <=>  2s > n */
-                let mut s2 = bn_add_plain s s;
-                let mut s = 
-                  if bn_cmp s2 half > 0 { bn_submod c.cn.mn s c.cn.mn
-                  } else { s
-                let mut body = 
-                  der_encode_int (bn_to_bytes_be r c.cbytes)
-                  + der_encode_int (bn_to_bytes_be s c.cbytes)
-                Some ("\x30" + String::make 1 (u8::chr (String::length body)) + body)
+
+pub fn ec_mul(c: &Curve, scalar: &[i64], pt: EcPoint) -> EcPoint {
+    let mut result = ec_infinity(c);
+    let mut i = bn_bitlen(scalar) - 1;
+    while i >= 0 {
+        result = ec_double(c, result);
+        if bn_bit(scalar, i) == 1 {
+            result = ec_add(c, result, pt.clone());
+        }
+        i -= 1;
+    }
+    result
 }
+
+pub fn ec_to_affine(c: &Curve, pt: EcPoint) -> Option<(Bn, Bn)> {
+    if ec_is_infinity(&pt) {
+        return None;
+    }
+    let (x, y, z) = &pt;
+    let m = &c.cp;
+    let zinv = f_inv(m, z);
+    let zinv2 = f_sqr(m, &zinv);
+    let ax = mont_from(m, &f_mul(m, x, &zinv2));
+    let ay = mont_from(m, &f_mul(m, y, &f_mul(m, &zinv2, &zinv)));
+    Some((ax, ay))
+}
+
+pub fn ec_generator(c: &Curve) -> EcPoint {
+    (c.cgx.clone(), c.cgy.clone(), f_one(&c.cp))
+}
+
+pub fn ec_pub_of_priv(c: &Curve, d_bytes: &[u8]) -> Option<Vec<u8>> {
+    let d = bn_of_bytes_be(d_bytes, c.cn.ml);
+    match ec_to_affine(c, ec_mul(c, &d, ec_generator(c))) {
+        None => None,
+        Some((x, y)) => {
+            let mut out = vec![0x04u8];
+            out.extend_from_slice(&bn_to_bytes_be(&x, c.cbytes));
+            out.extend_from_slice(&bn_to_bytes_be(&y, c.cbytes));
+            Some(out)
+        }
+    }
+}
+
+pub fn ec_parse_pub(c: &Curve, point: &[u8]) -> Option<EcPoint> {
+    if point.len() as i64 != 2 * c.cbytes + 1 || point[0] != 0x04 {
+        return None;
+    }
+    let cb = c.cbytes as usize;
+    let x_plain = bn_of_bytes_be(&point[1..1 + cb], c.cp.ml);
+    let y_plain = bn_of_bytes_be(&point[1 + cb..1 + 2 * cb], c.cp.ml);
+    if bn_cmp(&x_plain, &c.cp.mn) >= 0 || bn_cmp(&y_plain, &c.cp.mn) >= 0 {
+        return None;
+    }
+    let m = &c.cp;
+    let x = mont_to(m, &x_plain);
+    let y = mont_to(m, &y_plain);
+    let lhs = f_sqr(m, &y);
+    let rhs = f_add(
+        m,
+        &f_sub(m, &f_mul(m, &f_sqr(m, &x), &x), &f_add(m, &f_add(m, &x, &x), &x)),
+        &c.cb,
+    );
+    if bn_cmp(&lhs, &rhs) != 0 {
+        None
+    } else {
+        Some((x, y, f_one(m)))
+    }
+}
+
+pub fn ec_z_of_hash(c: &Curve, hash: &[u8]) -> Bn {
+    // leftmost bitlen(n) bits of the hash
+    let nbits = bn_bitlen(&c.cn.mn);
+    let hbits = hash.len() as i64 * 8;
+    if hbits <= nbits {
+        bn_of_bytes_be(hash, c.cn.ml)
+    } else {
+        let nbytes = ((nbits + 7) / 8) as usize;
+        let v = bn_of_bytes_be(&hash[..nbytes], c.cn.ml);
+        let excess = nbytes as i64 * 8 - nbits;
+        if excess == 0 {
+            v
+        } else {
+            // shift right by excess (< 8)
+            let mut out = vec![0i64; c.cn.ml as usize];
+            for i in 0..c.cn.ml as usize {
+                let lo = v[i] >> excess;
+                let hi = if i + 1 < c.cn.ml as usize {
+                    (v[i + 1] << (30 - excess)) & limb_mask
+                } else {
+                    0
+                };
+                out[i] = lo | hi;
             }
+            out
+        }
     }
-  attempt 100
-
-/* DER parse is defined below; ecdsa_verify is after it. */
-
-/* ---- Ed25519 (RFC 8032), extended coordinates ---- */
-
-pub fn ed_l_mont() {
-  lazy
-    (mont_of_bytes_be
-       (bytes_of_hex
-          "1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed"))
-
 }
-pub fn ed_d() {
-  lazy
-    (let m = lazy_mod::force p25519_mont in
-     f_of_bytes_be m
-       (bytes_of_hex
-          "52036cee2b6ffe738cc740797779e89800700a4d4141d8ab75eb4dca135978a3"))
 
-}
-pub fn ed_i() {
-  lazy
-    (let m = lazy_mod::force p25519_mont in
-     f_of_bytes_be m
-       (bytes_of_hex
-          "2b8324804fc1df0b2b4d00993dfbd7a72f431806ad2fe478c4ee1b274a0ea0b0"))
-
-}
-pub type EdPoint = bn * bn * bn * bn /* x, y, z, t in Montgomery form */;
-
-pub fn ed_base(__arg0: RtAny /*RT-TODO: pattern :*/, ed_point: RtAny) {
-  let mut m = lazy_mod::force p25519_mont;
-  let mut x = 
-    f_of_bytes_be m
-      (bytes_of_hex
-         "216936d3cd6e53fec0a4e231fdd6dc5c692cc7609525a7b2c9562d608f25d51a")
-  let mut y = 
-    f_of_bytes_be m
-      (bytes_of_hex
-         "6666666666666666666666666666666666666666666666666666666666666658")
-  (x, y, f_one m, f_mul m x y)
-
-}
-pub fn ed_add(__arg0: RtAny /*RT-TODO: pattern ((x1, y1, z1, t1) : ed_point)*/, __arg1: RtAny /*RT-TODO: pattern ((x2, y2, z2, t2) : ed_point)*/, __arg2: RtAny /*RT-TODO: pattern :*/, ed_point: RtAny) {
-  let mut m = lazy_mod::force p25519_mont;
-  let mut d = lazy_mod::force ed_d;
-  let mut a_ = f_mul m (f_sub m y1 x1) (f_sub m y2 x2);
-  let mut b_ = f_mul m (f_add m y1 x1) (f_add m y2 x2);
-  let mut c_ = 
-    let mut dt = f_mul m d (f_mul m t1 t2);
-    f_add m dt dt
-  let mut d_ = 
-    let mut zz = f_mul m z1 z2;
-    f_add m zz zz
-  let mut e = f_sub m b_ a_;
-  let mut f = f_sub m d_ c_;
-  let mut g = f_add m d_ c_;
-  let mut h = f_add m b_ a_;
-  (f_mul m e f, f_mul m g h, f_mul m f g, f_mul m e h)
-
-}
-pub fn ed_mul(scalar: bn, pt: ed_point, __arg2: RtAny /*RT-TODO: pattern :*/, ed_point: RtAny) {
-  let mut m = lazy_mod::force p25519_mont;
-  let mut result = 
-    ref (f_zero m, f_one m, f_one m, f_zero m)
-  for i = 255 downto 0 {
-    result = ed_add *result *result;
-    if bn_bit scalar i = 1 { result = ed_add *result pt
-  };
-  *result
-
-}
-pub fn ed_encode(__arg0: RtAny /*RT-TODO: pattern ((x, y, z, _) : ed_point)*/, __arg1: RtAny /*RT-TODO: pattern :*/, string: RtAny) {
-  let mut m = lazy_mod::force p25519_mont;
-  let mut zinv = f_inv m z;
-  let mut xa = mont_from m (f_mul m x zinv);
-  let mut ya = mont_from m (f_mul m y zinv);
-  let mut b = Vec<u8>::of_string (bn_to_bytes_le ya 32);
-  if xa.(0) & 1 = 1 {
-    Vec<u8>::set b 31 (u8::chr (u8::code (Vec<u8>::get b 31) | 0x80));
-  Vec<u8>::to_string b
-
-}
-pub fn ed_decode(bytes: String, __arg1: RtAny /*RT-TODO: pattern :*/, ed_point: RtAny, option: RtAny) {
-  if String::length Vec<u8> != 32 { None
-  } else { {
-    let mut m = lazy_mod::force p25519_mont;
-    let mut sign = u8::code Vec<u8>[31] >> 7;
-    let mut yb = Vec<u8>::of_string Vec<u8>;
-    Vec<u8>::set yb 31 (u8::chr (u8::code (Vec<u8>::get yb 31) & 0x7f));
-    let mut y_plain = bn_of_bytes_le (Vec<u8>::to_string yb) m.ml;
-    if bn_cmp y_plain m.mn >= 0 { None
-    } else { {
-      let mut y = mont_to m y_plain;
-      let mut d = lazy_mod::force ed_d;
-      let mut y2 = f_sqr m y;
-      let mut u = f_sub m y2 (f_one m);
-      let mut v = f_add m (f_mul m d y2) (f_one m);
-      let mut xx = f_mul m u (f_inv m v);
-      /* x = xx^((p+3)/8) */
-      let mut exp = 
-        bytes_of_hex
-          "0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe"
-      let mut x0 = f_pow m xx exp;
-      let mut x = 
-        if bn_cmp (f_sqr m x0) xx = 0 { Some(x0)
-        } else { {
-          let mut x1 = f_mul m x0 (lazy_mod::force ed_i);
-          if bn_cmp (f_sqr m x1) xx = 0 { Some(x1) } else { None
-}
-      match x {
-      None => None
-      Some(x) => 
-          let mut x_plain = mont_from m x;
-          if bn_is_zero x_plain && sign = 1 { None
-          } else { {
-            let mut x = 
-              if x_plain.(0) & 1 != sign { f_sub m (f_zero m) x
-              } else { x
-            Some (x, y, f_one m, f_mul m x y)
-          }
+pub fn der_encode_int(bytes: &[u8]) -> Vec<u8> {
+    let mut i = 0usize;
+    while i + 1 < bytes.len() && bytes[i] == 0 {
+        i += 1;
     }
-  }
+    let mut body = bytes[i..].to_vec();
+    if !body.is_empty() && body[0] >= 0x80 {
+        let mut b = vec![0u8];
+        b.extend_from_slice(&body);
+        body = b;
+    }
+    let mut out = vec![0x02u8, body.len() as u8];
+    out.extend_from_slice(&body);
+    out
+}
 
+pub fn ecdsa_sign(
+    c: &Curve,
+    d_bytes: &[u8],
+    hash_code: i64,
+    msg: &[u8],
+    rng: fn(i64) -> Vec<u8>,
+) -> Option<Vec<u8>> {
+    let hash = hash_fn_of_code(hash_code)(msg);
+    let z = ec_z_of_hash(c, &hash);
+    let d = bn_of_bytes_be(d_bytes, c.cn.ml);
+    let mut tries = 100i64;
+    loop {
+        if tries <= 0 {
+            return None;
+        }
+        tries -= 1;
+        let k_bytes = rng(c.cbytes);
+        let k = bn_of_bytes_be(&k_bytes, c.cn.ml);
+        if bn_is_zero(&k) || bn_cmp(&k, &c.cn.mn) >= 0 {
+            continue;
+        }
+        let x = match ec_to_affine(c, ec_mul(c, &k, ec_generator(c))) {
+            None => continue,
+            Some((x, _)) => x,
+        };
+        let r = bn_reduce(&x, &c.cn.mn);
+        if bn_is_zero(&r) {
+            continue;
+        }
+        let kinv = bn_inv_prime(&c.cn, &k);
+        let s = bn_mulmod(
+            &c.cn,
+            &kinv,
+            &bn_addmod(&z, &bn_mulmod(&c.cn, &r, &d), &c.cn.mn),
+        );
+        if bn_is_zero(&s) {
+            continue;
+        }
+        // s > n/2  <=>  2s > n: use low-s form
+        let s2 = bn_add_plain(&s, &s);
+        let s = if bn_cmp(&s2, &c.cn.mn) > 0 {
+            bn_submod(&c.cn.mn, &s, &c.cn.mn)
+        } else {
+            s
+        };
+        let mut body = der_encode_int(&bn_to_bytes_be(&r, c.cbytes));
+        body.extend_from_slice(&der_encode_int(&bn_to_bytes_be(&s, c.cbytes)));
+        let mut out = vec![0x30u8, body.len() as u8];
+        out.extend_from_slice(&body);
+        return Some(out);
+    }
+}
 
+// DER parse is in part 3; ecdsa_verify is after it (part 4).
+
+// ---- Ed25519 (RFC 8032), extended coordinates ----
+
+pub fn ed_l_mont() -> Mont {
+    mont_of_bytes_be(&bytes_of_hex(
+        "1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed",
+    ))
 }
+
+pub fn ed_d() -> Bn {
+    let m = p25519_mont();
+    f_of_bytes_be(
+        &m,
+        &bytes_of_hex(
+            "52036cee2b6ffe738cc740797779e89800700a4d4141d8ab75eb4dca135978a3",
+        ),
+    )
 }
+
+pub fn ed_i() -> Bn {
+    let m = p25519_mont();
+    f_of_bytes_be(
+        &m,
+        &bytes_of_hex(
+            "2b8324804fc1df0b2b4d00993dfbd7a72f431806ad2fe478c4ee1b274a0ea0b0",
+        ),
+    )
 }
+
+pub type EdPoint = (Bn, Bn, Bn, Bn); // x, y, z, t in Montgomery form
+
+pub fn ed_base() -> EdPoint {
+    let m = p25519_mont();
+    let x = f_of_bytes_be(
+        &m,
+        &bytes_of_hex(
+            "216936d3cd6e53fec0a4e231fdd6dc5c692cc7609525a7b2c9562d608f25d51a",
+        ),
+    );
+    let y = f_of_bytes_be(
+        &m,
+        &bytes_of_hex(
+            "6666666666666666666666666666666666666666666666666666666666666658",
+        ),
+    );
+    let t = f_mul(&m, &x, &y);
+    (x, y, f_one(&m), t)
 }
+
+pub fn ed_add(p1: &EdPoint, p2: &EdPoint) -> EdPoint {
+    let (x1, y1, z1, t1) = p1;
+    let (x2, y2, z2, t2) = p2;
+    let m = p25519_mont();
+    let d = ed_d();
+    let a_ = f_mul(&m, &f_sub(&m, y1, x1), &f_sub(&m, y2, x2));
+    let b_ = f_mul(&m, &f_add(&m, y1, x1), &f_add(&m, y2, x2));
+    let c_ = {
+        let dt = f_mul(&m, &d, &f_mul(&m, t1, t2));
+        f_add(&m, &dt, &dt)
+    };
+    let d_ = {
+        let zz = f_mul(&m, z1, z2);
+        f_add(&m, &zz, &zz)
+    };
+    let e = f_sub(&m, &b_, &a_);
+    let f = f_sub(&m, &d_, &c_);
+    let g = f_add(&m, &d_, &c_);
+    let h = f_add(&m, &b_, &a_);
+    (
+        f_mul(&m, &e, &f),
+        f_mul(&m, &g, &h),
+        f_mul(&m, &f, &g),
+        f_mul(&m, &e, &h),
+    )
 }
+
+pub fn ed_mul(scalar: &[i64], pt: &EdPoint) -> EdPoint {
+    let m = p25519_mont();
+    let mut result: EdPoint = (f_zero(&m), f_one(&m), f_one(&m), f_zero(&m));
+    for i in (0..=255i64).rev() {
+        result = ed_add(&result, &result);
+        if bn_bit(scalar, i) == 1 {
+            result = ed_add(&result, pt);
+        }
+    }
+    result
 }
+
+pub fn ed_encode(pt: &EdPoint) -> Vec<u8> {
+    let (x, y, z, _) = pt;
+    let m = p25519_mont();
+    let zinv = f_inv(&m, z);
+    let xa = mont_from(&m, &f_mul(&m, x, &zinv));
+    let ya = mont_from(&m, &f_mul(&m, y, &zinv));
+    let mut b = bn_to_bytes_le(&ya, 32);
+    if xa[0] & 1 == 1 {
+        b[31] |= 0x80;
+    }
+    b
 }
+
+pub fn ed_decode(bytes: &[u8]) -> Option<EdPoint> {
+    if bytes.len() != 32 {
+        return None;
+    }
+    let m = p25519_mont();
+    let sign = (bytes[31] >> 7) as i64;
+    let mut yb = bytes.to_vec();
+    yb[31] &= 0x7f;
+    let y_plain = bn_of_bytes_le(&yb, m.ml);
+    if bn_cmp(&y_plain, &m.mn) >= 0 {
+        return None;
+    }
+    let y = mont_to(&m, &y_plain);
+    let d = ed_d();
+    let y2 = f_sqr(&m, &y);
+    let u = f_sub(&m, &y2, &f_one(&m));
+    let v = f_add(&m, &f_mul(&m, &d, &y2), &f_one(&m));
+    let xx = f_mul(&m, &u, &f_inv(&m, &v));
+    // x = xx^((p+3)/8)
+    let exp = bytes_of_hex(
+        "0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe",
+    );
+    let x0 = f_pow(&m, &xx, &exp);
+    let x = if bn_cmp(&f_sqr(&m, &x0), &xx) == 0 {
+        Some(x0)
+    } else {
+        let x1 = f_mul(&m, &x0, &ed_i());
+        if bn_cmp(&f_sqr(&m, &x1), &xx) == 0 {
+            Some(x1)
+        } else {
+            None
+        }
+    };
+    match x {
+        None => None,
+        Some(x) => {
+            let x_plain = mont_from(&m, &x);
+            if bn_is_zero(&x_plain) && sign == 1 {
+                None
+            } else {
+                let x = if x_plain[0] & 1 != sign {
+                    f_sub(&m, &f_zero(&m), &x)
+                } else {
+                    x
+                };
+                let t = f_mul(&m, &x, &y);
+                Some((x, y, f_one(&m), t))
+            }
+        }
+    }
 }

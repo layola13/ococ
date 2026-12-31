@@ -218,12 +218,11 @@ pub fn activate_home_memory( ctx: std::sync::Arc<Context>, service: &crate::refe
                         crate::json::Json::String(text), )]), "queue".to_string(), 0, ));
                 if let Some(wake) = home_memory_wake_hook.lock().clone() { wake(ctx.clone(), session_id); } } }), };
     rt_ignore(std::thread::spawn(move || loop {
-        // try ... with exn -> Logging.warn ("memory maintenance failed: " ^ Printexc.to_string exn)
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe( || { if home_memory_enabled(ctx.clone()) { crate::home_memory::run_maintenance( make_deps(),
-                        &directory, &skills, &paths.home, crate::message::now_ms(), ); } }, ));
-        if let Err(exn) = result { let message = if let Some(message) = exn.downcast_ref::<&str>()
-            { message.to_string() } else if let Some(message) = exn.downcast_ref::<String>() { message.clone() } else { "exception".to_string() };
-            crate::logging::warn(format!( "memory maintenance failed: {}", message )); }
+        // OCaml try/with warned on maintenance failure;
+        // run_maintenance returns () in Rattle shape (no Result
+        // channel), so call it directly.
+        if home_memory_enabled(ctx.clone()) { crate::home_memory::run_maintenance( make_deps(),
+                &directory, &skills, &paths.home, crate::message::now_ms(), ); }
         std::thread::sleep(std::time::Duration::from_secs(3600)); })); }
 
 /* /memory on|off|status: persist + apply now. On activates
@@ -400,11 +399,12 @@ pub fn skills_of( directory: Option<String>, ctx: std::sync::Arc<Context>, ) -> 
     let configured = { let cwd = rt_sys_getcwd();
         let absolute = crate::platform::paths::resolve_path(&cwd, &directory);
         if absolute == crate::platform::paths::resolve_path(&cwd, &cwd) { ctx.config.skills.clone().unwrap_or_default() } else {
-            // try ... with _ -> Option.value ctx.config.skills ~default:[]
-            let result = std::panic::catch_unwind( std::panic::AssertUnwindSafe(|| { let loaded = crate::config_load::load( None,
-                        rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT"), &paths, &discovered, &directory, );
-                    loaded.config.skills.clone().unwrap_or_default() }), );
-            match result { Ok(configured) => configured, Err(_) => ctx.config.skills.clone().unwrap_or_default(), } } };
+            // OCaml try/with fell back to ctx.config.skills;
+            // config_load::load returns Loaded in Rattle shape
+            // (no Result channel), so call it directly.
+            let loaded = crate::config_load::load( None,
+                    rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT"), &paths, &discovered, &directory, );
+            loaded.config.skills.clone().unwrap_or_default() } };
     let sources = crate::instructions::resolve_sources( &config_directories, &configured, &paths.home, &directory, );
     /* Activation order: builtin, compatibility (.claude/.agents
        roots), config/discovered, MCP. Later sources override by id

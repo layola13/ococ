@@ -2,8 +2,8 @@
 // Restored prompt entries (prompt/restore.ts + codec.ts) and
 // frecency (prompt/frecency.tsx) helpers.
 //
-// RT-TODO: crate::message shape (Message::User{..} plus its JSON
-// value type Value) is pinned by that module's port.
+// crate::message shape verified against the owner:
+// Message::User{..} plus its JSON value type Value.
 
 use crate::json::Json;
 use crate::message::{T as Message, Json as Value};

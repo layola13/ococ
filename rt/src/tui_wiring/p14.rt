@@ -45,44 +45,26 @@ macro_rules! tui_wiring_run_p14 {
                                                surface refresh) must not sit between a queued key and its
                                                frame. When input is already pending, skip straight to the
                                                event wait; the skipped work runs on the next idle turn. */
-                                            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            {
                                             crate::tui_notty::reader_pending((reader).clone() /* deref */)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            false
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> false */; if (!input_pending) {
-                                            { { { apply_editor_transport(()); (/* OSC 7501 sync + stash watch poll: both ride the idle loop cadence (<=1s idle, faster while animating) */ match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            /* RT-TODO: try/with direct-call arm: _ -> false */; if (!input_pending) {
+                                            { { { apply_editor_transport(()); (/* OSC 7501 sync + stash watch poll: both ride the idle loop cadence (<=1s idle, faster while animating) */ {
                                             sync_tab_attention(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */); ({
                                             sync_program_status(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */); ({
                                             sync_status_overlays(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */); ({
                                             sync_session_view(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */); ({
                                             sync_window_title(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */); {
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */); {
                                             let mut watch_now = unix_gettimeofday(); if ((watch_now -(stash_watch_last).clone() /* deref */) >= 0.5) {
                                             { { { stash_watch_last = watch_now; match hooks.on_stash_reload((state.screens.stash_entries).clone() /* deref */) {
                                             Some(entries) => {
@@ -179,13 +161,10 @@ macro_rules! tui_wiring_run_p14 {
                                             }
                                             }; (match if ((hashtbl_mem(resume_attempted, current_id) || crate::tui_app::drive_running(current_id)) || crate::session_claim::foreign_active(current_id)) {
                                             None
-                                            }  else { match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            }  else { {
                                             hooks.on_resume_prompt(current_session)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            None
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> None */
+                                            /* RT-TODO: try/with direct-call arm: _ -> None */
                                             }
                                             { Some(prompt) => {
                                             { hashtbl_replace(resume_attempted, current_id, ()); draw(true,
@@ -352,7 +331,7 @@ macro_rules! tui_wiring_run_p14 {
                                             }); match raw {
                                             Some(event) if (motion_kind(event) != None) => {
                                             { let mut kind = motion_kind(event); {
-                                            fn drain(mut latest: String /* RT-TODO: param type */) {
+                                            let mut drain = |mut latest: String /* RT-TODO: param type */| {
                                             match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
                                             Some(next) if (motion_kind(next) == kind) => {
@@ -363,8 +342,8 @@ macro_rules! tui_wiring_run_p14 {
                                             }, None => { latest
                                             }
                                             }
-                                            }
-                                            /* RT-TODO: local rec captures */; Some((drain(event)))
+                                            };
+                                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */; Some((drain(event)))
                                             }
                                             }
                                             }, other => { other
@@ -372,13 +351,10 @@ macro_rules! tui_wiring_run_p14 {
                                             }
                                             }
                                             }; match event {
-                                            None if (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            None if ({
                                             crate::tui_notty::reader_pending((reader).clone() /* deref */)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            false
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> false */) => {
+                                            /* RT-TODO: try/with direct-call arm: _ -> false */) => {
                                             $loop_(())
                                             }, None => { { let mut tick_started = unix_gettimeofday(); {
                                             let mut before_tick = (state).clone() /* deref */; {
@@ -717,37 +693,19 @@ macro_rules! tui_wiring_run_p14 {
                                             error: Some(e), _
                                             }, _ @ ..] if list_mem(e.type_, vec!["provider.free-limit", "provider.go-limit",
                                             "provider.go-access"]) => {
-                                            { let mut path = filename_concat((match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            sys_getenv("HOME")
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            "."
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: Not_found -> "." */), ".local/state/opencode/go-upsell.json"); {
-                                            let mut (store_json, store) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            { let mut ic = open_in_stub(path); {
-                                            let mut text = really_input_string_stub(ic, (in_channel_length_stub(ic))); {
-                                            close_in_stub(ic); (match crate::json::parse(text) {
-                                            Ok(json) => { (json, crate::tui_screens::go_upsell_store_of_json(json))
-                                            }, Error(_) => {
-                                            (Json::Object(Vec::new()), crate::tui_screens::GoUpsellStore {
+                                            { let mut path = filename_concat(({ sys_getenv_opt("HOME".to_string()).unwrap_or(".".to_string()) }
+                                            /* RT-TODO: try/with direct-call arm: Not_found -> "." */), ".local/state/opencode/go-upsell.json"); {
+                                            let mut (store_json, store) = match std::fs::read_to_string(&path) {
+                                            Ok(text) => match crate::json::parse(&text) {
+                                            Ok(json) => (json.clone(), crate::tui_screens::go_upsell_store_of_json(json)),
+                                            Err(_) => (Json::Object(Vec::new()), crate::tui_screens::GoUpsellStore {
                                             last_seen_at: None, dont_show: false
-                                            })
-                                            }
-                                            })
-                                            }
-                                            }
-                                            }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            (Json::Object(Vec::new()), crate::tui_screens::GoUpsellStore {
+                                            }),
+                                            },
+                                            Err(_) => (Json::Object(Vec::new()), crate::tui_screens::GoUpsellStore {
                                             last_seen_at: None, dont_show: false
-                                            })
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> (Json::Object(Vec::new()),
-                                               crate::tui_screens::GoUpsellStore { last_seen_at: None,
-                                               dont_show: false }) */
-                                            ; { let mut now_ms = (unix_gettimeofday() *1000.0); {
+                                            }),
+                                            }; { let mut now_ms = (unix_gettimeofday() *1000.0); {
                                             let mut input = (state.input).clone() /* deref */; {
                                             let mut decision = crate::tui_screens::limit_restore_decision(e.type_,
                                             ((((string_trim(input.text) == "") && (input.pasted == Vec::new())) && (input.mentions == Vec::new()))),
@@ -763,7 +721,7 @@ macro_rules! tui_wiring_run_p14 {
                                             /* RT-TODO: record update */, .. (/* restorePrompt: recalled user text back into the empty prompt */ (state).clone() /* deref */).clone()
                                             }
                                             /* RT-TODO: record update */; if (decision == Restore_and_offer) {
-                                            { { (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            { { ({
                                             { { let _ = (sys_command((string_cat("mkdir -p ", filename_quote((filename_dirname(path)))))));
                                             }; { let mut oc = open_out_stub(path); {
                                             output_string_stub(oc, (/* dialogs/go_upsell.rs claim: only lastSeenAt is set on the stored object */ crate::json::to_string((crate::tui_screens::go_upsell_claim_json(now_ms,
@@ -771,11 +729,8 @@ macro_rules! tui_wiring_run_p14 {
                                             }
                                             }
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */); state = crate::tui_app::open_go_upsell((option_map(((| mut retry: String /* RT-TODO: param type */ | {
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */); state = crate::tui_app::open_go_upsell((option_map(((| mut retry: String /* RT-TODO: param type */ | {
                                             crate::tui_screens::format_reset_time(((now_ms + float_of_int(retry))))
                                             })), e.retryAfterMs)), (state).clone() /* deref */)
                                             }

@@ -18,10 +18,25 @@ fn concat(dir: &str, name: &str) -> String {
 }
 
 pub fn timestamp() -> String {
-    // RT-STUB: Unix.localtime has no std equivalent and crate::cshim
-    // has no localtime entry yet (rt/C-SHIM.md); loud panic rather
-    // than a UTC stamp masquerading as local time.
-    panic!("RT-STUB: Unix.localtime (crate::cshim localtime missing)")
+    // Unix.localtime (Unix.gettimeofday ()) via crate::cshim;
+    // failure is loud, never a UTC stamp masquerading as local
+    // time.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    match crate::cshim::localtime(now) {
+        Ok(t) => format!(
+            "{:04}{:02}{:02}-{:02}{:02}{:02}",
+            t.tm_year + 1900,
+            t.tm_mon + 1,
+            t.tm_mday,
+            t.tm_hour,
+            t.tm_min,
+            t.tm_sec
+        ),
+        Err(error) => panic!("Unix.localtime: {}", error.message()),
+    }
 }
 
 pub fn backup_path(path: &str, stamp: &str) -> String {

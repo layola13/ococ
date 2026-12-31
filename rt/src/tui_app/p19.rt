@@ -302,19 +302,19 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                     let entry =
                         state.models.clone()
                                         .into_iter()
-                                            .find(|e: &crate::tui_dialog::ModelEntry| e.provider_id == provider && e.model_id == model);
-                    let variants = match entry {
+                                            .find(|e: &crate::tui_dialog::ModelEntry| e.provider_id == provider.clone() && e.model_id == model.clone());
+                    let variants = match entry.clone() {
                         Some(entry) if entry.variants != vec![] => entry.variants.clone(),
                         _ => state.model_variants.iter()
                                                 .find(|(__k, _)| *__k == value)
                                                     .map(|(_, __v)| __v.clone()).unwrap_or(vec![]),
                     };
                     let picked = match prior_item.clone() { Some(item) => item.picked_variant.clone(), None => None };
-                    let variant = match picked {
+                    let variant = match picked.clone() {
                         picked @ Some(_) => picked,
                         None => {
                             let tui = super::tui(state.clone());
-                            if tui.provider == provider && tui.model == model {
+                            if tui.provider == provider.clone() && tui.model == model.clone() {
                                 match crate::model_preference::normalize_variant(state.variant_current.clone()) {
                                     Some(v) if variants.contains(&v) => Some(v),
                                     _ => None,
@@ -332,7 +332,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                         model_label: match entry.clone() {
                             Some(e) => e.name.clone(),
                             None =>
-                                if app.tui.provider == provider && app.tui.model == model {
+                                if app.tui.provider == provider.clone() && app.tui.model == model.clone() {
                                     app.tui.model_label.clone()
                                 } else {
                                     "".to_string()
@@ -340,7 +340,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                         },
                         provider_label: match entry.clone() {
                             Some(e) => e.provider_name.clone(),
-                            None => if app.tui.provider == provider { app.tui.provider_label.clone() } else { "".to_string() },
+                            None => if app.tui.provider == provider.clone() { app.tui.provider_label.clone() } else { "".to_string() },
                         },
                         ..app.tui.clone()
                     };
@@ -350,7 +350,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                         live: crate::tui_live::State { app: crate::tui_notty::App { tui: tui, ..app }, ..state.live.clone() },
                         ..state
                     };
-                    let state = if variant == None && variants != vec![] {
+                    let state = if variant.clone() == None && variants != vec![] {
                         super::open_dialog(None, None, state, super::DialogKind::Variants)
                     } else {
                         state
@@ -566,24 +566,26 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
         super::DialogKind::Experiments =>
             match crate::tui_screens::experiments().into_iter().find(|__rt_x| { let experiment = __rt_x.clone(); experiment.experiment_id == value }) {
                 None => (state, super::Action::Continue),
-                Some(experiment) =>
+                Some(experiment) => {
+                    let flag_enabled_ref = state.screens.experiments_flag_enabled.clone();
+                    let flag_source_ref = state.screens.experiments_flag_source_env.clone();
                     match crate::tui_screens::experiment_change(
                         state.screens.experiments_config.clone(),
-                        state.screens.experiments_flag_enabled.clone(),
-                        state.screens.experiments_flag_source_env.clone(),
+                        &move |flag: String| (flag_enabled_ref)(flag),
+                        &move |flag: String| (flag_source_ref)(flag),
                         state.experiments_saving,
                         experiment.clone(),
                     ) {
                         crate::tui_screens::ExperimentChange::Experiment_toggle(id, next) => {
                             let config =
-                                super::rt_cons((id.clone(), next), state.screens.experiments_config.iter().filter(|(__k, _)| *__k != id).collect::<Vec<_>>());
+                                super::rt_cons((id.clone(), next), state.screens.experiments_config.clone().into_iter().filter(|(__k, _)| *__k != id).collect::<Vec<_>>());
                             let flag_enabled = state.screens.experiments_flag_enabled.clone();
                             let (id_c, next_c) = (id.clone(), next);
                             let state = super::State {
                                 screens: crate::tui_screens::Data {
                                     experiments_config: config,
-                                    experiments_flag_enabled: Box::new(move |flag| if flag == id_c { next_c } else { (flag_enabled)(flag) }),
-                                    ..state.screens
+                                    experiments_flag_enabled: std::sync::Arc::new(move |flag| if flag == id_c { next_c } else { (flag_enabled)(flag) }),
+                                    ..state.screens.clone()
                                 },
                                 ..state
                             };
@@ -609,14 +611,15 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                             (
                                 super::open_dialog(None, None,
                                     super::show_toast(None, state,
-                                    crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, message),
+                                    crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, message),
                                 ),
                                     super::DialogKind::Experiments,
                                 ),
                                 super::Action::Continue,
                             ),
                         crate::tui_screens::ExperimentChange::Experiment_saving => (super::reopen_dialog(state, super::DialogKind::Experiments), super::Action::Continue),
-                    },
+                    }
+                }
             },
         super::DialogKind::Stash => (state, super::Action::Stash_selected(value)),
         super::DialogKind::Usage_select =>
@@ -658,7 +661,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
         super::DialogKind::Settings =>
             match value.parse::<i64>().ok() {
                 Some(index) if index >= 0 && index < (crate::tui_dialogs::settings().len() as i64) => {
-                    let _setting = crate::tui_dialogs::settings()[index as usize].clone();
+                    let _setting = crate::tui_dialogs::settings().into_iter().nth(index as usize).unwrap();
                     let state = match prior_dialog.clone() {
                         Some((super::DialogKind::Settings, dialog)) => super::State { dialog: Some((super::DialogKind::Settings, dialog)), ..state },
                         _ => super::open_dialog(None, None, state, super::DialogKind::Settings),
@@ -777,7 +780,8 @@ pub fn submit_prompt_inner(files: Vec<crate::tui_input::FileChip>, mentions: Vec
                 super::commit_model_selection(state.clone());
                 if admit {
                     super::admit_user(None, Some(files.clone()), None, state.clone(), text.clone());
-                    let app = state.live.app.clone();
+                }
+                let app = state.live.app.clone();
                     let tui = if home {
                         crate::tui::State { placeholder_index: crate::tui::random_placeholder_index(), ..app.tui.clone() }
                     } else {
@@ -800,7 +804,6 @@ pub fn submit_prompt_inner(files: Vec<crate::tui_input::FileChip>, mentions: Vec
                         },
                         super::Action::Submit(text),
                     )
-                }
             },
     }
 }

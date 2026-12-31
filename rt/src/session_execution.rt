@@ -44,8 +44,11 @@ pub fn state() -> &'static (Mutex<State>, Condvar) {
 
 fn notify(hooks: Vec<Hook>, session_id: &str) {
     for hook in hooks {
-        // OCaml: try hook session_id with _ -> ()
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(session_id)));
+        // OCaml: try hook session_id with _ -> (). Rattle panic
+        // is abort (catch_unwind never catches), so hooks run
+        // directly: a panicking hook aborts instead of being
+        // swallowed.
+        hook(session_id);
     }
 }
 

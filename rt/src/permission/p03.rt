@@ -298,12 +298,11 @@ pub fn set_event_hook(hook: EventHook) {
 
 pub fn emit_event(event: &Event) {
     // try !event_hook event with _ -> ()
+    // RT-TODO: Rattle panic is abort, so a panicking hook now
+    // aborts loudly instead of being swallowed as in OCaml.
     let guard = EVENT_HOOK.lock();
     if let Some(hook) = &*guard {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-            || hook(event),
-        ));
-        let _ = result;
+        hook(event);
     }
 }
 

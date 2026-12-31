@@ -13,10 +13,11 @@ pub use p04::*;
 // RtTodo marks signature types not yet pinned to real types.
 pub type RtTodo = String;
 pub fn rt_ignore<T: Drop>(_x: T) {}
-pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-        .map_err(|_| "OCaml exception".to_string())
-}
+// Rattle panic is abort (no unwind), so rt_try cannot catch an
+// OCaml-style exception; it only propagates a Result the closure
+// already returns. Callers whose body can panic call it directly
+// and abort loudly (see RT-TODO notes at those sites).
+pub fn rt_try<T: Drop, F: FnOnce() -> Result<T, String> + Drop>(f: F) -> Result<T, String> { f() }
 pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
 pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
 pub fn rt_compare<T: Ord + Drop>(a: T, b: T) -> i64 {
@@ -341,9 +342,11 @@ pub fn rt_json_find<S: AsRef<str> + Drop>(key: S, value: &crate::json::Json) -> 
     }
 }
 pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A + Drop, G: FnOnce() + Drop>(finally: G, f: F) -> A {
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    // Rattle panic is abort (no unwind): finally runs after f
+    // returns, but cannot run if f panics.
+    let r = f();
     finally();
-    match r { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) }
+    r
 }
 pub fn rt_lazy_force<A: Drop>(x: A) -> A { x }
 pub fn rt_queue_create<T: Drop>() -> std::collections::VecDeque<T> { std::collections::VecDeque::new() }

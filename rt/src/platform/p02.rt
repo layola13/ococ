@@ -29,12 +29,60 @@ pub mod process {
     // and character devices (NUL) are always readable, as POSIX
     // select reports them.
     //
-    // RT-STUB: rattle std has no process::Command/Child, no fork,
-    // no select. Subprocess/pty/termios route is the C shim
-    // (rt/C-SHIM.md); until it lands spawn/kill/select/fork panic
-    // loudly naming the stub. Never fake success.
+    // Rattle std has no process::Command/Child and no fork:
+    // spawn/kill/waitpid/pipe/set_nonblock route through the C
+    // shim (crate::cshim, rt/C-SHIM.md), select/fd classification
+    // through libc directly below. fork_child/fork_detached stay
+    // loud RT-STUBs (no faithful route for an arbitrary closure),
+    // as do the Windows ConPTY/console shapes. Never fake
+    // success.
 
     pub type Fd = i32;
+
+    unsafe extern "C" {
+        #[link_name = "__errno_location"]
+        fn errno_location() -> *mut i32;
+        #[link_name = "write"]
+        fn libc_write(fd: i32, buf: *const u8, count: usize) -> isize;
+        #[link_name = "execv"]
+        fn libc_execv(
+            path: *const std::ffi::c_char,
+            argv: *const *const std::ffi::c_char,
+        ) -> i32;
+    }
+
+    fn errno() -> i32 {
+        unsafe { *errno_location() }
+    }
+
+    // Readiness surface (select/fd classification/wait_handles/
+    // sockopt timeout) lives in p05 to keep this file under the
+    // line cap; the process:: paths are unchanged.
+    pub use super::super::p05::process_io::{
+        console_available, console_event_kind, fd_is_pipe, fd_kind,
+        pipe_available, select, set_sockopt_timeout, unix_select,
+        wait_handles,
+    };
+
+    fn write_all_fd(fd: Fd, text: &str) {
+        let bytes = text.as_bytes();
+        let mut offset = 0usize;
+        while offset < bytes.len() {
+            let written = unsafe {
+                libc_write(fd, bytes[offset..].as_ptr(), bytes.len() - offset)
+            };
+            if written > 0 {
+                offset += written as usize;
+            } else if written < 0 && errno() == 4 {
+                // EINTR: retry, the message must not be lost.
+                continue;
+            } else {
+                // Best effort like the OCaml child-side report
+                // (try write with _ -> ()).
+                return;
+            }
+        }
+    }
 
     pub fn is_windows() -> bool { crate::platform::is_windows() }
     pub fn devnull_path() -> &'static str { crate::platform::devnull_path() }
@@ -104,43 +152,32 @@ pub mod process {
         buf
     }
 
-    // external fd_is_pipe / fd_kind / pipe_available /
-    // console_available / console_event_kind /
-    // console_take_focus_in / process_alive / real_pid
-    // (spawn_stubs.c). RT-STUB: C shim not landed.
-    pub fn fd_is_pipe(_fd: Fd) -> bool {
-        panic!("RT-STUB: fd_is_pipe, C shim not landed (rt/C-SHIM.md)")
-    }
-    // 0 other/socket, 1 pipe, 2 console, 3 always-ready (disk/char)
-    pub fn fd_kind(_fd: Fd) -> i64 {
-        panic!("RT-STUB: fd_kind, C shim not landed (rt/C-SHIM.md)")
-    }
-    pub fn pipe_available(_fd: Fd) -> bool {
-        panic!("RT-STUB: pipe_available, C shim not landed (rt/C-SHIM.md)")
-    }
-    pub fn console_available(_fd: Fd) -> bool {
-        panic!("RT-STUB: console_available, C shim not landed (rt/C-SHIM.md)")
-    }
-    pub fn console_event_kind(_fd: Fd) -> i64 {
-        panic!("RT-STUB: console_event_kind, C shim not landed (rt/C-SHIM.md)")
-    }
     // True once after a discarded console FOCUS_EVENT_RECORD
     // reported focus-in. Always false on POSIX.
     pub fn console_take_focus_in() -> bool {
         if crate::platform::is_windows() {
             panic!(
-                "RT-STUB: console_take_focus_in, C shim not landed (rt/C-SHIM.md)"
+                "RT-STUB: console_take_focus_in (PeekConsoleInput), Windows spawn_stubs not landed"
             )
         } else {
             false
         }
     }
-    pub fn process_alive(_pid: i64) -> bool {
-        panic!("RT-STUB: process_alive, C shim not landed (rt/C-SHIM.md)")
+    pub fn process_alive(pid: i64) -> bool {
+        // POSIX stub: kill(pid, 0), EPERM still means alive.
+        // (Windows OpenProcess shape is not reachable here: the
+        // cshim kill is POSIX kill, and pid<=0 is never alive.)
+        if pid <= 0 {
+            return false;
+        }
+        match crate::cshim::kill_pid(pid as i32, 0) {
+            Ok(()) => true,
+            Err(error) => error.errno == 1, // EPERM
+        }
     }
     pub fn real_pid(pid: i64) -> i64 {
         if crate::platform::is_windows() {
-            panic!("RT-STUB: real_pid, C shim not landed (rt/C-SHIM.md)")
+            panic!("RT-STUB: real_pid (process handle to pid), Windows spawn_stubs not landed")
         } else {
             pid
         }
@@ -441,19 +478,147 @@ pub mod process {
         }
     }
 
-    // RT-STUB: fork/exec/dup2 via C shim (rt/C-SHIM.md).
-    pub fn spawn(
-        _options: &SpawnOptions,
+    // Unix spawn via the C shim: fork+dup2+execvp in the child
+    // (setsid/chdir per options). Two shape differences from the
+    // OCaml fork, both handled to keep the observable contract:
+    // - exec/chdir failure: OCaml's child reports
+    //   exec_fail_message on its stderr and exits 127, the parent
+    //   still gets a pid. The shim reports the errno to the
+    //   parent instead, so on error we write the message to the
+    //   stderr fd ourselves and return a stand-in child that
+    //   exits 127 (same fds, same setsid) for waitpid/kill_tree
+    //   to act on. If even that cannot fork, panic loudly with
+    //   both errnos.
+    // - argv[0]: the shim execs argv[0], it cannot separate the
+    //   file from argv[0], so argv[0] is replaced by the file
+    //   being execed (every current caller already passes
+    //   argv[0] == prog). A deliberate argv[0] alias (login
+    //   shell "-bash") would not survive; RT-TODO if one appears.
+    // search_path=false with a bare prog name execs ./prog
+    // (execv shape); argv[0] then reads ./prog.
+    // cwd_optional: a cwd that is not a directory is dropped
+    // before spawning (OCaml ignores the chdir failure and execs
+    // in the current directory); a directory that exists but
+    // cannot be entered still takes the 127 path above.
+    // setsid failure: OCaml ignores it, the shim fails the
+    // spawn; that lands on the same 127 path.
+    fn spawn_via_cshim(
+        options: &SpawnOptions,
         prog: &str,
-        _argv: &[String],
-        _stdin: Fd,
-        _stdout: Fd,
-        _stderr: Fd,
+        argv: &[String],
+        stdin: Fd,
+        stdout: Fd,
+        stderr: Fd,
+        raise_on_error: bool,
     ) -> i64 {
-        panic!(
-            "RT-STUB: process::spawn({}), C shim not landed (rt/C-SHIM.md)",
-            prog
-        )
+        if crate::platform::is_windows() {
+            panic!(
+                "RT-STUB: process::spawn({}) (CreateProcess), Windows spawn not landed",
+                prog
+            );
+        }
+        // Termux exec rewrite, as in lib/platform.ml spawn.
+        let (prog, argv, env, search_path) = match crate::platform::termux_prefix() {
+            Some(prefix)
+                if crate::platform::is_real_android()
+                    && std::path::Path::new(termux_linker64()).exists() =>
+            {
+                let (prog, argv, env) =
+                    termux_exec_plan(&prefix, prog, argv, options.env.clone());
+                let search_path = prog != termux_linker64() && options.search_path;
+                (prog, argv, env, search_path)
+            }
+            _ => (
+                prog.to_string(),
+                argv.to_vec(),
+                options.env.clone(),
+                options.search_path,
+            ),
+        };
+        let file = if !search_path && !prog.contains('/') {
+            format!("./{}", prog)
+        } else {
+            prog.clone()
+        };
+        let mut full_argv = vec![file];
+        if argv.len() > 1 {
+            full_argv.extend(argv[1..].iter().cloned());
+        }
+        let cwd = match &options.cwd {
+            Some(dir)
+                if options.cwd_optional
+                    && !std::path::Path::new(dir).is_dir() =>
+            {
+                None
+            }
+            other => other.clone(),
+        };
+        let shim_options = crate::cshim::SpawnOptions {
+            argv: full_argv,
+            env,
+            cwd,
+            stdin: crate::cshim::Stdio::Fd(stdin),
+            stdout: crate::cshim::Stdio::Fd(stdout),
+            stderr: crate::cshim::Stdio::Fd(stderr),
+        };
+        let result = if options.setsid {
+            crate::cshim::spawn_setsid(&shim_options)
+        } else {
+            crate::cshim::spawn(&shim_options)
+        };
+        match result {
+            Ok(child) => child.pid as i64,
+            Err(error) if raise_on_error => {
+                // Unix.create_process[_env] shape: exec failure
+                // raises in the parent.
+                panic!(
+                    "Unix_error(errno {}, \"create_process\", \"{}\")",
+                    error.errno, prog
+                );
+            }
+            Err(error) => {
+                if let Some(make) = &options.exec_fail_message {
+                    write_all_fd(stderr, &format!("{}\n", make(&error.message())));
+                }
+                let stand_in = crate::cshim::SpawnOptions {
+                    argv: vec![
+                        "/bin/sh".to_string(),
+                        "-c".to_string(),
+                        "exit 127".to_string(),
+                    ],
+                    env: None,
+                    cwd: None,
+                    stdin: crate::cshim::Stdio::Fd(stdin),
+                    stdout: crate::cshim::Stdio::Fd(stdout),
+                    stderr: crate::cshim::Stdio::Fd(stderr),
+                };
+                let stand_in_result = if options.setsid {
+                    crate::cshim::spawn_setsid(&stand_in)
+                } else {
+                    crate::cshim::spawn(&stand_in)
+                };
+                match stand_in_result {
+                    Ok(child) => child.pid as i64,
+                    Err(stand_in_error) => panic!(
+                        "process::spawn({}): {}; exit-127 stand-in also failed: {}",
+                        prog,
+                        error.message(),
+                        stand_in_error.message()
+                    ),
+                }
+            }
+        }
+    }
+
+    pub fn spawn(
+        options: &SpawnOptions,
+        prog: &str,
+        argv: &[String],
+        stdin: Fd,
+        stdout: Fd,
+        stderr: Fd,
+    ) -> i64 {
+        spawn_via_cshim(options, prog, argv, stdin, stdout, stderr, false)
     }
 
     // Double-fork detached work (migration).
@@ -461,15 +626,25 @@ pub mod process {
         if crate::platform::is_windows() {
             std::thread::spawn(f);
         } else {
-            // RT-STUB: double-fork via C shim; thread stand-in would
-            // change semantics (shared state), so stay loud.
+            // RT-STUB: double-fork of an arbitrary closure has no
+            // faithful route here: the C shim has no fork binding,
+            // a thread would share process state (the OCaml
+            // grandchild is reparented and cannot corrupt the
+            // parent, and its exit cannot reap the parent's other
+            // children), and re-execing self cannot carry the
+            // closure. Stay loud until the shim grows fork or the
+            // caller gets a self re-exec entry protocol.
             let _ = f;
             panic!(
-                "RT-STUB: process::fork_detached, C shim not landed (rt/C-SHIM.md)"
+                "RT-STUB: process::fork_detached (double-fork closure), no fork in C shim"
             )
         }
     }
 
+    // Unix.create_process[_env] drop-ins: exec failure raises
+    // in the parent (raise_on_error), except on real
+    // Android/Termux where they route through spawn's linker64
+    // rewrite and its 127 shape, exactly as lib/platform.ml.
     pub fn create_process_env(
         prog: &str,
         argv: &[String],
@@ -482,7 +657,9 @@ pub mod process {
             env: Some(env.to_vec()),
             ..Default::default()
         };
-        spawn(&options, prog, argv, stdin, stdout, stderr)
+        let termux = crate::platform::termux_prefix().is_some()
+            && crate::platform::is_real_android();
+        spawn_via_cshim(&options, prog, argv, stdin, stdout, stderr, !termux)
     }
 
     pub fn create_process(
@@ -492,15 +669,105 @@ pub mod process {
         stdout: Fd,
         stderr: Fd,
     ) -> i64 {
-        spawn(&SpawnOptions::default(), prog, argv, stdin, stdout, stderr)
+        let termux = crate::platform::termux_prefix().is_some()
+            && crate::platform::is_real_android();
+        spawn_via_cshim(
+            &SpawnOptions::default(),
+            prog,
+            argv,
+            stdin,
+            stdout,
+            stderr,
+            !termux,
+        )
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq, Drop)]
+    pub enum WaitStatus {
+        WEXITED(i64),
+        WSIGNALED(i64),
+        WSTOPPED(i64),
+    }
+
+    // Unix.waitpid: blocking, or WNOHANG with [nohang] (None =
+    // still running, the OCaml (0, _) shape). Raises the
+    // Unix_error shape on failure (ECHILD included).
+    pub fn waitpid(pid: i64, nohang: bool) -> Option<(i64, WaitStatus)> {
+        match crate::cshim::wait_pid(pid as i32, if nohang { 1 } else { 0 }) {
+            Ok(None) => None,
+            Ok(Some(crate::cshim::ExitStatus::Exited(code))) => {
+                Some((pid, WaitStatus::WEXITED(code as i64)))
+            }
+            Ok(Some(crate::cshim::ExitStatus::Signaled(signal))) => {
+                Some((pid, WaitStatus::WSIGNALED(signal as i64)))
+            }
+            Ok(Some(crate::cshim::ExitStatus::Stopped(signal))) => {
+                Some((pid, WaitStatus::WSTOPPED(signal as i64)))
+            }
+            Ok(Some(crate::cshim::ExitStatus::Continued)) => {
+                panic!("waitpid({}): WCONTINUED without WCONTINUED flag", pid)
+            }
+            Err(error) => panic!(
+                "Unix_error(errno {}, \"waitpid\", \"{}\")",
+                error.errno, pid
+            ),
+        }
+    }
+
+    // Unix.pipe via the shim. RT-TODO: the shim sets FD_CLOEXEC
+    // on both ends; dup2 onto 0/1/2 (the spawn shape) clears it,
+    // but a pipe end meant to be inherited as-is would close on
+    // exec where OCaml's would not.
+    pub fn pipe() -> (Fd, Fd) {
+        match crate::cshim::pipe() {
+            Ok((read_fd, write_fd)) => (read_fd, write_fd),
+            Err(error) => {
+                panic!("Unix_error(errno {}, \"pipe\", \"\")", error.errno)
+            }
+        }
     }
 
     // Re-exec this binary with [argv]. Never returns on the
-    // execv path.
-    pub fn exec_self(_argv: &[String]) -> i64 {
+    // execv path. Real Android: spawn (linker64 rewrite), wait,
+    // mirror the exit code (128+signal), as lib/platform.ml.
+    pub fn exec_self(argv: &[String]) -> i64 {
+        if crate::platform::is_windows() {
+            panic!("RT-STUB: process::exec_self (execv), Windows not landed");
+        }
+        let executable = std::env::current_exe()
+            .unwrap_or_else(|error| panic!("exec_self: current_exe: {}", error))
+            .to_string_lossy()
+            .into_owned();
+        if crate::platform::is_real_android() {
+            let pid = create_process(&executable, argv, 0, 1, 2);
+            return match waitpid(pid, false) {
+                Some((_, WaitStatus::WEXITED(code))) => code,
+                Some((_, WaitStatus::WSIGNALED(signal))) => 128 + signal,
+                Some((_, WaitStatus::WSTOPPED(signal))) => 128 + signal,
+                None => panic!("exec_self: blocking waitpid returned no status"),
+            };
+        }
+        let path = std::ffi::CString::new(executable.as_str())
+            .unwrap_or_else(|_| panic!("exec_self: executable path has a NUL"));
+        let mut args: Vec<std::ffi::CString> = Vec::new();
+        for arg in argv {
+            args.push(
+                std::ffi::CString::new(arg.as_str())
+                    .unwrap_or_else(|_| panic!("exec_self: argv has a NUL")),
+            );
+        }
+        if args.is_empty() {
+            args.push(path.clone());
+        }
+        let mut ptrs: Vec<*const std::ffi::c_char> =
+            args.iter().map(|arg| arg.as_c_str().as_ptr()).collect();
+        ptrs.push(std::ptr::null());
+        unsafe { libc_execv(path.as_c_str().as_ptr(), ptrs.as_ptr()) };
         panic!(
-            "RT-STUB: process::exec_self, C shim not landed (rt/C-SHIM.md)"
-        )
+            "Unix_error(errno {}, \"execv\", \"{}\")",
+            errno(),
+            executable
+        );
     }
 
     // Fork a child running [f] (daemon-in-process): Unix only.
@@ -510,8 +777,14 @@ pub mod process {
         if crate::platform::is_windows() {
             panic!("Unix.fork not implemented")
         } else {
+            // RT-STUB: same blocker as fork_detached: the C shim
+            // has no fork binding and re-execing self cannot
+            // carry an arbitrary closure (the pty daemon caller
+            // needs its in-process state). The Windows re-exec
+            // path in lib/pty.ml is the model if this grows a
+            // self-entry protocol.
             panic!(
-                "RT-STUB: process::fork_child, C shim not landed (rt/C-SHIM.md)"
+                "RT-STUB: process::fork_child (fork closure), no fork in C shim"
             )
         }
     }
@@ -604,7 +877,13 @@ pub mod process {
         }
     }
 
-    // RT-STUB: Unix.kill via C shim (rt/C-SHIM.md).
+    // Unix.kill verbatim on POSIX (negative pid = process
+    // group, pid 0 = own group, signal 0 = existence probe),
+    // raising the Unix_error shape. The Windows mapping
+    // (windows_kill_action/taskkill above) stays a loud RT-STUB:
+    // it needs CreateProcess/taskkill spawn, which is not
+    // landed, and silently POSIX-killing a handle-shaped pid
+    // would be wrong.
     pub fn kill(pid: i64, signal: Signal) {
         crate::platform::log_line(&format!(
             "spawn kill pid={} signal={} own={}",
@@ -612,11 +891,21 @@ pub mod process {
             signal_number(signal),
             std::process::id()
         ));
-        panic!(
-            "RT-STUB: process::kill({}, {}), C shim not landed (rt/C-SHIM.md)",
-            pid,
-            signal_number(signal)
-        )
+        if crate::platform::is_windows() {
+            panic!(
+                "RT-STUB: process::kill({}, {}) (Windows signal mapping/taskkill), not landed",
+                pid,
+                signal_number(signal)
+            );
+        }
+        if let Err(error) =
+            crate::cshim::kill_pid(pid as i32, signal_number(signal) as i32)
+        {
+            panic!(
+                "Unix_error(errno {}, \"kill\", \"{}\")",
+                error.errno, pid
+            );
+        }
     }
 
     // Process-group/tree kill for a setsid child. [pid] must be
@@ -632,51 +921,31 @@ pub mod process {
         if pid <= 0 {
             panic!("kill {}: Invalid argument", pid);
         }
-        panic!(
-            "RT-STUB: process::kill_tree({}, {}), C shim not landed (rt/C-SHIM.md)",
-            pid,
-            signal_number(signal)
-        )
-    }
-
-    // Blocking wait stub: console handles + high-resolution timer
-    // (spawn_stubs.c). Returns signaled index, -1 timeout, -2
-    // error. Empty array = precise slice sleep.
-    pub fn wait_handles(_fds: &[Fd], _timeout_ms: i64) -> i64 {
-        panic!(
-            "RT-STUB: process::wait_handles, C shim not landed (rt/C-SHIM.md)"
-        )
-    }
-
-    // Pipe/console-safe select. Returns (readable, writable,
-    // exceptional) like [Unix.select]. RT-STUB: select via C shim.
-    pub fn select(
-        _readers: &[Fd],
-        _writers: &[Fd],
-        _except: &[Fd],
-        _timeout: f64,
-    ) -> (Vec<Fd>, Vec<Fd>, Vec<Fd>) {
-        panic!(
-            "RT-STUB: process::select, C shim not landed (rt/C-SHIM.md)"
-        )
-    }
-
-    pub fn unix_select(
-        readers: &[Fd],
-        writers: &[Fd],
-        except: &[Fd],
-        timeout: f64,
-    ) -> (Vec<Fd>, Vec<Fd>, Vec<Fd>) {
-        select(readers, writers, except, timeout)
+        if crate::platform::is_windows() {
+            panic!(
+                "RT-STUB: process::kill_tree({}, {}) (taskkill /T), Windows not landed",
+                pid,
+                signal_number(signal)
+            );
+        }
+        // Unix: signal the group then the leader, each
+        // best-effort (an already-dead tree is not an error).
+        // Probe is the exception in lib/platform.ml only on
+        // Windows; on Unix it signals 0 the same best-effort way.
+        let _ = crate::cshim::kill_pid(-(pid as i32), signal_number(signal) as i32);
+        let _ = crate::cshim::kill_pid(pid as i32, signal_number(signal) as i32);
     }
 
     // [Unix.set_nonblock] on a Windows pipe is not supported; the
     // pipe-safe [select] above is the readiness mechanism there.
-    pub fn set_nonblock(_fd: Fd) {
+    pub fn set_nonblock(fd: Fd) {
         if !crate::platform::is_windows() {
-            panic!(
-                "RT-STUB: process::set_nonblock, C shim not landed (rt/C-SHIM.md)"
-            )
+            if let Err(error) = crate::cshim::set_nonblock(fd, true) {
+                panic!(
+                    "Unix_error(errno {}, \"set_nonblock\", \"{}\")",
+                    error.errno, fd
+                );
+            }
         }
     }
 
@@ -689,11 +958,5 @@ pub mod process {
         } else {
             secs
         }
-    }
-
-    pub fn set_sockopt_timeout(_fd: Fd, _option: i64, _secs: f64) {
-        panic!(
-            "RT-STUB: process::set_sockopt_timeout, C shim not landed (rt/C-SHIM.md)"
-        )
     }
 }

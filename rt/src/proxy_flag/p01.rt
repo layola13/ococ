@@ -126,10 +126,10 @@ pub fn extract(args: Vec<String>)
 }
 
 pub fn unset_env(name: &str) {
-    let _ = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| {
-            crate::pty::unsetenv(name);
-        }));
+    // RT-TODO: OCaml swallowed an unsetenv failure here; Rattle
+    // panic is abort and unsetenv has no Result form, so a
+    // failure now aborts loudly instead of being swallowed.
+    crate::pty::unsetenv(name);
 }
 
 pub fn set_proxy_env(url: &str) {
@@ -779,7 +779,11 @@ pub fn port_listening(port: i64) -> bool {
         }
         Err(_) => false,
     };
-    let _ = std::panic::catch_unwind(|| rt_unix_close_fd(sock));
+    // RT-TODO: OCaml swallowed a close failure here; Rattle
+    // panic is abort and rt_unix_close_fd is a loud RT-STUB, so
+    // it now aborts instead of being swallowed (unreachable
+    // until the socket stub above lands, see rt/C-SHIM.md).
+    rt_unix_close_fd(sock);
     result
 }
 
@@ -802,22 +806,25 @@ pub fn start_sing_box(bin: &str, config: &str, port: i64)
     }
     let log_path = rt_filename_concat(
         &crate::platform::paths::current().state, "sing-box.log");
-    let result = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| -> Result<(), String> {
-            let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    crate::platform::paths::mkdir_p(
-                        &rt_filename_dirname(&log_path));
-                }));
+    // Rattle panic is abort (no unwind to catch), so the attempt
+    // propagates a Result and an open failure becomes the same
+    // "--proxy: cannot start sing-box: Unix_error: ..." Err the
+    // OCaml exception produced. The spawn/waitpid/port stubs
+    // below still abort loudly (rt/C-SHIM.md).
+    let result = (|| -> Result<(), String> {
+            // mkdir_p is best-effort (its create_dir failure is
+            // already ignored inside), so no catch is lost here.
+            crate::platform::paths::mkdir_p(
+                &rt_filename_dirname(&log_path));
             use std::os::unix::io::AsRawFd;
-            let log_fd = rt_unix_openfile(
-                &log_path,
-                vec![rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_r_e_a_t,
-                     rt_unix_o__a_p_p_e_n_d],
-                0o600);
-            let devnull = rt_unix_openfile(
-                crate::platform::process::devnull_path(),
-                vec![rt_unix_o__r_d_o_n_l_y], 0);
+            let log_fd = std::fs::OpenOptions::new()
+                .write(true).create(true).append(true)
+                .open(&log_path)
+                .map_err(|e| format!("Unix_error: {}", e))?;
+            let devnull = std::fs::OpenOptions::new()
+                .read(true)
+                .open(crate::platform::process::devnull_path())
+                .map_err(|e| format!("Unix_error: {}", e))?;
             let pid = crate::platform::process::create_process(
                 bin,
                 &[bin.to_string(), "run".to_string(),
@@ -849,18 +856,10 @@ pub fn start_sing_box(bin: &str, config: &str, port: i64)
                     }
                 }
             }
-        }));
+        })();
     match result {
-        Ok(r) => r,
-        Err(payload) => {
-            let message = if let Some(s) =
-                payload.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = payload.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "Unix_error".to_string()
-            };
+        Ok(()) => Ok(()),
+        Err(message) => {
             Err(format!("--proxy: cannot start sing-box: {}", message))
         }
     }
@@ -868,39 +867,37 @@ pub fn start_sing_box(bin: &str, config: &str, port: i64)
 
 pub fn write_config(path: &str, config: &crate::json::Json)
     -> Result<(), String> {
-    let result = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| {
+    // Rattle panic is abort (no unwind to catch), so the attempt
+    // propagates a Result and an open/write failure becomes the
+    // same "--proxy: cannot write sing-box config: Unix_error:
+    // ..." Err the OCaml exception produced. The fchmod failure
+    // stays swallowed, as in OCaml.
+    let result = (|| -> Result<(), String> {
             crate::platform::paths::mkdir_p(&rt_filename_dirname(path));
-            let mut fd = rt_unix_openfile(
-                path,
-                vec![rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_r_e_a_t,
-                     rt_unix_o__t_r_u_n_c],
-                0o600);
-            let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    rt_unix_fchmod(&fd, 0o600);
-                }));
+            let mut fd = std::fs::OpenOptions::new()
+                .write(true).create(true).truncate(true)
+                .open(path)
+                .map_err(|e| format!("Unix_error: {}", e))?;
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fd.set_permissions(
+                    std::fs::Permissions::from_mode(0o600));
+            }
+            use std::io::Write;
             let text = format!("{}\n",
                 crate::json::to_string_pretty(config));
-            let mut off = 0i64;
-            while off < text.len() as i64 {
-                let n = rt_unix_write_substring(
-                    &mut fd, &text, off, text.len() as i64 - off);
+            let mut off = 0usize;
+            while off < text.len() {
+                let n = fd.write(&text.as_bytes()[off..])
+                    .map_err(|e| format!("Unix_error: {}", e))?;
                 off += n;
             }
             drop(fd);
-        }));
+            Ok(())
+        })();
     match result {
         Ok(()) => Ok(()),
-        Err(payload) => {
-            let message = if let Some(s) =
-                payload.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = payload.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "Unix_error".to_string()
-            };
+        Err(message) => {
             Err(format!(
                 "--proxy: cannot write sing-box config: {}", message))
         }

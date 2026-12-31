@@ -13,15 +13,15 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Drop)]
 pub enum OnboardingClick { Dismiss, Connect }
-pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, onboarding_click: Option<super::OnboardingClick>, sidebar_x: i64, sidebar_w: i64, find_row: Box<dyn Fn(String) -> Option<i64>>, revert_click: bool, user_click: Option<String>, press_cell: Option<(i64, i64)>) -> (super::State, super::Action) {
+pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, onboarding_click: Option<super::OnboardingClick>, sidebar_x: i64, sidebar_w: i64, find_row: Box<dyn Fn(String) -> Option<i64> + Drop>, revert_click: bool, user_click: Option<String>, press_cell: Option<(i64, i64)>) -> (super::State, super::Action) {
 {{{{{{{{{{{{{{{{ // stitch: nested arms continued from p37
 {
                         match
                         find_row(
                         crate::i18n::tr(
-                        "Connect provider".to_string(),
+                        "Connect provider",
                         ),
                         )
                         {
@@ -34,7 +34,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         }
                         };
-                        let __stitch = match onboarding_click {
+                        return match onboarding_click {
                         Some(super::OnboardingClick::Dismiss) => {
                         (
                         State {
@@ -58,7 +58,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
           dismisses, installed exits, available opens
           the update dialog */
                         let home = crate::session::history(
-                        tui(state.clone()).session,
+                        &mut tui(state.clone()).session.clone(),
                         )
                         == Vec::new()
                         && !(is_running(state.clone()));
@@ -73,7 +73,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         Some(notification) => {
                         match
                         crate::tui_feature::update_notification_text(
-                        notification,
+                        notification.clone(),
                         )
                         {
                         None => None,
@@ -256,7 +256,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         };
 /* sticky header copy on the first transcript
               line: the whole line closes its group */
-                        let __stitch = match stuck_header_of(state.clone()) {
+                        match stuck_header_of(state.clone()) {
                         Some(span) if y == strip && x >= layout.tabs_width && x < layout.tabs_width + layout.content_width => {
                         Some((span.span_key, true))
                         }
@@ -265,14 +265,14 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         let history_row = offset + (y - strip) - 1;
                         ((group_summary_rows_of(state.clone())).iter().find(|__x| ((|(_, row)| row == history_row))((*__x).clone())).cloned()).map(|__x| ((|(key, _)| (key, false)))(__x))
                         }
+                        }
                         };
-                        };
-                        let __stitch = match (home_footer_click, copy_click) {
+                        return match (home_footer_click, copy_click) {
                         (Some(command), _) => {
                         dispatch_command(state.clone(), command)
                         }
                         (None, Some((message, Reply))) => {
-                        let text = message_reply_text(message);
+                        let text = message_reply_text(message.clone());
                         if text == "".to_string() {
                         (
                         show_toast(/*now=*/ None, 
@@ -292,7 +292,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         }
                         (None, Some((message, super::CopyIconAction::Copy))) => {
-                        let text = message_reply_text(message);
+                        let text = message_reply_text(message.clone());
                         if text == "".to_string() {
                         (
                         show_toast(/*now=*/ None, 
@@ -307,7 +307,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         copy_icon_copied: Some(
                         (
                         crate::message::id(
-                        message,
+                        &message,
                         ),
                         now + 2.0,
                         ),
@@ -335,7 +335,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         }
                         (None, None) => {
-                        let __stitch = match thought_click {
+                        return match thought_click {
                         Some((key, stuck)) => {
 /* header click: setGroupExpanded with the
               header as anchor; a compaction toggle also
@@ -446,7 +446,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         }
                         None => {
-                        let __stitch = match user_click {
+                        return match user_click {
                         Some(message_id) => {
                         (
                         open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State {
@@ -464,7 +464,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         {
                         Some(notification) => {
                         if 
-                        notification.notice_remote
+                        notification.remote
                          {
                         (
                         State {
@@ -476,7 +476,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         ),
                         )
                         } else if 
-                        notification.notice_kind == crate::tui_screens::NoticeKind::Installed
+                        notification.kind == "Installed".to_string()
                          {
                         (
                         state.clone(),
@@ -530,7 +530,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
 /* ui/toast.tsx activate(): dismiss first,
                   then run the action (usage alerts dispatch
                   model.list / usage.show) */
-                        let command = (state.toast_queue.current.clone()).and_then(|__x| ((|toast| toast.action_command))(__x));
+                        let command = (state.toast_queue.current.clone()).and_then(|__x| ((|toast: crate::tui_screens::Toast| toast.action_command))(__x));
                         let (queue, action, session) = crate::tui_screens::toast_activate(/*now_ms=*/ now
                         * 1000.0, /*state=*/ state.toast_queue.clone());
                         let state = State {
@@ -599,7 +599,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         };
                         };
-                        let __stitch = match () { _ => { // stitch: outer arm continued from p37
+                        return match () { _ => { // stitch: outer arm continued from p37
 /* toast hover pauses, click activates (ui/toast.tsx) */
                         match
                         crate::tui_pixel::toast_box(/*theme=*/ tui(state.clone()).theme, /*width=*/ w, /*state=*/ state.toast_queue.clone())
@@ -612,7 +612,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         };
                         match kind {
                         super::TermMouseKind::Release => {
-                        let command = (state.toast_queue.current.clone()).and_then(|__x| ((|toast| toast.action_command))(__x));
+                        let command = (state.toast_queue.current.clone()).and_then(|__x| ((|toast: crate::tui_screens::Toast| toast.action_command))(__x));
                         let (queue, action, session) = crate::tui_screens::toast_activate(/*now_ms=*/ (now * 1000.0), /*state=*/ state.toast_queue.clone());
                         let state = State {
                         toast_queue: queue,
@@ -655,7 +655,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
         }
     }
 }
-match key { // stitch: key arms continued
+match key.clone() { crate::tui_input::Key::Paste(_) => return match key { // stitch: key arms continued
 crate::tui_input::Key::Paste(__paste) if __paste == "Start" => {
     let app = state.live.app.clone();
     (
@@ -696,7 +696,7 @@ crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
 /* prompt is replaced by the footer: paste lands in
    the reject message, never the hidden composer */
         (
-            State { live: crate::tui_live::permission_paste(state.live.clone(), text), ..state.clone() },
+            State { live: crate::tui_live::permission_paste(state.live.clone(), text.as_str()), ..state.clone() },
             Continue,
         )
     } else if visible_form(state.clone()).is_some() {
@@ -758,8 +758,8 @@ crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
             (None, None, None) if state.terminal_active && state.terminal_focused && state.connect_view.is_none() => {
                 match state.terminal_screen.clone() {
                     Some(screen) => {
-                        crate::tui_feature::vt_scroll_to_bottom(screen);
-                        let payload = if crate::tui_feature::vt_bracketed_paste(screen) {
+                        let mut screen = screen; crate::tui_feature::vt_scroll_to_bottom(&mut screen);
+                        let payload = if crate::tui_feature::vt_bracketed_paste(&screen) {
                         format!("{}{}",
                         "\u{1b}[200~".to_string(),
                         format!("{}{}", text, "\u{1b}[201~".to_string()),
@@ -767,7 +767,7 @@ crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
                         } else {
                         text
                         };
-                        (state.clone(), Terminal_input(payload))
+                        (State { terminal_screen: Some(screen), ..state.clone() }, Terminal_input(payload))
                     }
                     None => (state.clone(), Continue),
                 }
@@ -775,12 +775,19 @@ crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
             (None, None, None) => step_input(state.clone(), crate::tui_input::Key::Paste(text)),
         }
     }
+    }
+_ => (state.clone(), Continue),
+        },
+        _ => {}
+    }
+}
+match event.clone() { // stitch: key arm continued
 super::TermEvent::Key(_) => {
     if 
         (state.tab_menu.is_some() || state.reply_menu.is_some())
-            && match event {
+            && match event.clone() {
                 super::TermEvent::Key((crate::tui_app::notty::Key::Escape, _)) => true,
-                super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl),
+                super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) => crate::tui_notty::has_mod(mods.clone(), crate::tui_app::notty::Mod::Ctrl),
                 _ => false,
             }
      {
@@ -797,7 +804,7 @@ super::TermEvent::Key(_) => {
 /* location-missing.tsx replaces the prompt: Enter /
    Choose directory is the only action, typing never
    reaches the composer */
-        if crate::tui_notty::is_return(event) {
+        if crate::tui_notty::is_return(super::term_event_to_tui_notty(event.clone())) {
             (
                 open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ State {
                         workspace_recovery: true,
@@ -821,18 +828,18 @@ super::TermEvent::Key(_) => {
    clears and is consumed only with selection text; any
    other key clears a non-editor selection and runs. */
         let text = selection_copy_text(state.clone(), (state.text_selection.clone()).unwrap());
-        let editing = crate::tui_input::selected_text(state.input.clone()) != "".to_string();
+        let editing = crate::tui_input::selected_text(&state.input) != "".to_string();
         let cleared = State { text_selection: None, sel_autoscroll: None, ..state.clone() };
-        match event {
+        match event.clone() {
             super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) if 
-                crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
+                crate::tui_notty::has_mod(mods.clone(), crate::tui_app::notty::Mod::Ctrl)
                     && text != "".to_string()
                     && (editing || !(copy_on_select_enabled(state.clone())))
              => {
                 (
                     show_toast(/*now=*/ None, 
                         state.clone(),
-                        crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard".to_string())),
+                        crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard")),
                     ),
                     Copy_selection(text),
                 )
@@ -841,8 +848,8 @@ super::TermEvent::Key(_) => {
             _ if editing => {
 /* the composer selection owns the key; a Ctrl+C above
        already copied, other keys edit/extend it */
-                match event {
-                    super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) => {
+                match event.clone() {
+                    super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) if crate::tui_notty::has_mod(mods.clone(), crate::tui_app::notty::Mod::Ctrl) => {
                         step_term_event(/*now=*/ now, /*hover=*/ false, /*state=*/ cleared, /*event=*/ event)
                     }
                     _ => step_term_event(/*now=*/ now, /*hover=*/ false, /*state=*/ state.clone(), /*event=*/ event),
@@ -855,23 +862,23 @@ super::TermEvent::Key(_) => {
    it in both copy modes (selection.ts editing), pasted
    chips fully inside the selection expanded at their
    tracked offsets (prompt/index.tsx getClipboardText) */
-        (match event { super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })
+        (match event.clone() { super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c'), mods)) => crate::tui_notty::has_mod(mods.clone(), crate::tui_app::notty::Mod::Ctrl), _ => false })
             && state.dialog.is_none()
             && state.panel.is_none()
             && state.connect_view.is_none()
             && !(state.terminal_active.clone())
-            && crate::tui_input::selected_text(state.input.clone()) != "".to_string()
+            && crate::tui_input::selected_text(&state.input) != "".to_string()
      {
         (
             show_toast(/*now=*/ None, 
                 state.clone(),
-                crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard".to_string())),
+                crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard")),
             ),
-            Copy_selection(crate::tui_input::selected_text_expanded(state.input.clone())),
+            Copy_selection(crate::tui_input::selected_text_expanded(&state.input)),
         )
 }
+ else { (state.clone(), Continue) }
 }
-}
-}
+            _ => (state.clone(), Continue),
 }
 }

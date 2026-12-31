@@ -48,7 +48,7 @@ pub fn stream_turn(
                 }
         }),
     ));
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let result = {
         /* Identity: id-keyed lookups during the turn must resolve
            to this live object, not a store copy reloaded from DB. */
         match crate::session_store::get(&ctx.store, &session.id) {
@@ -204,17 +204,14 @@ pub fn stream_turn(
             ),
         }
         result
-    }));
+    };
     crate::provider_transport::set_interrupt_check(
         previous_interrupt_check,
     );
     if owned {
         crate::session_execution::finish_drain(&session_id);
     }
-    match result {
-        Ok(result) => result,
-        Err(payload) => std::panic::resume_unwind(payload),
-    }
+    result
 }
 
 pub fn wake_session(
@@ -257,8 +254,7 @@ pub fn wake_session_ids(
        boundary error until Context gains those bounds. */
     rt_thread_create(move || {
         let mut drain_continue = false;
-        let body = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| {
+        let body = (|| {
                 let mut session = match crate::session_store::get(
                     &ctx.store,
                     &session_id,
@@ -534,11 +530,8 @@ pub fn wake_session_ids(
                 }
                 persist_session(ctx.clone(), session.clone());
                 false
-            }),
-        );
-        if let Ok(continue_drain) = body {
-            drain_continue = continue_drain;
-        }
+        })();
+        drain_continue = body;
         crate::session_execution::finish_drain(&session_id);
         let pending = {
             let _guard = wake_mutex.lock();

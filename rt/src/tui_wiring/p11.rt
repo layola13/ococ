@@ -161,17 +161,14 @@ macro_rules! tui_wiring_run_p11 {
                                                the drive poller via terminal-ask. Duplicate opens while
                                                one panel runs are dropped, not queued behind settle. */
                                             $plugin_command_try_acquire(()) {
-                                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            ({
                                             { let _ = (thread_create(((| (): () | {
                                             fun_protect($plugin_command_release, ((| (): () | {
-                                            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            {
                                             { let _ = (($execute_action_ref(true, $action)).clone() /* deref */);
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: Exit_loop -> (); exn -> { / *
+                                            /* RT-TODO: try/with direct-call arm: Exit_loop -> (); exn -> { / *
                                                frontend-mode request: pending_mode is set; the idle loop
                                                exits on it once this thread releases (below), instead of
                                                the request being lost or firing stale on a later quit * /
@@ -183,13 +180,8 @@ macro_rules! tui_wiring_run_p11 {
                                             })))
                                             })), ()));
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            { $plugin_command_release(()); /* spawn failed: never leave busy stuck -- the idle loop now waits on it */ panic!("{:?}",
-                                            $exn) /* RT-TODO: exception->Result */
                                             }
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> {
+                                            /* RT-TODO: try/with direct-call arm: exn -> {
                                                plugin_command_release(()); / * spawn failed: never leave
                                                busy stuck -- the idle loop now waits on it * /
                                                panic!("{:?}", exn) / * RT-TODO: exception->Result * / } */
@@ -342,15 +334,12 @@ macro_rules! tui_wiring_run_p11 {
                                             /* RT-TODO: record update */; $state = crate::tui_app::open_panel(($state).clone() /* deref */,
                                             crate::tui_app::PanelKind::Diff); {
                                             let _ = (thread_create(((| (): () | {
-                                            { let mut (files, detail) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            { let mut (files, detail) = {
                                             if is_base { $hooks.on_diff_base(snapshot, value)
                                             }  else { $hooks.on_diff_source(snapshot, value)
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            (Vec::new(), Some("Diff unavailable"))
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> (Vec::new(), Some("Diff unavailable")) */; $diff_load_slot = Some((generation,
+                                            /* RT-TODO: try/with direct-call arm: _ -> (Vec::new(), Some("Diff unavailable")) */; $diff_load_slot = Some((generation,
                                             files, detail))
                                             }
                                             })), ()));
@@ -622,13 +611,10 @@ macro_rules! tui_wiring_run_p11 {
                                                session that must already exist (a swarm worker), so check
                                                existence first or a deleted worker opens as a blank
                                                session instead of the not-found toast */
-                                            ((session_id == (crate::tui_app::tui(($state).clone() /* deref */)).session.id) || ((match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            ((session_id == (crate::tui_app::tui(($state).clone() /* deref */)).session.id) || (({
                                             $hooks.on_session_lookup(session_id)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            None
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> None */) != None)); match if exists {
+                                            /* RT-TODO: try/with direct-call arm: _ -> None */) != None)); match if exists {
                                             $hooks.on_activate_session(($state).clone() /* deref */, session_id)
                                             }  else { None
                                             }
@@ -670,13 +656,10 @@ macro_rules! tui_wiring_run_p11 {
                                             /* app.tsx terminal.suspend (ctrl+z, non-Windows):
                                                renderer.suspend, SIGTSTP the process group, resume on
                                                SIGCONT */
-                                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            ({
                                             crate::platform::process::kill(0, crate::platform::process::Process::Tstp)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: crate::unix::Unix::Unix_error(_) -> () */); $resume_term(()); $draw(true,
+                                            /* RT-TODO: try/with direct-call arm: crate::unix::Unix::Unix_error(_) -> () */); $resume_term(()); $draw(true,
                                             ()); true
                                             }
                                             }
@@ -820,11 +803,11 @@ macro_rules! tui_wiring_run_p11 {
                                             }
                                             }
                                             }
-                                            }; { fn $loop_(_unit: ()) {
+                                            }; { let mut $loop_ = | _unit: () | {
         $($rest)*
 
                                             }
-                                            /* RT-TODO: local rec captures */; $loop_(())
+                                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */; $loop_(())
                                             }
                                             }
                                             };

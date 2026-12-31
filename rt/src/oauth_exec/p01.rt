@@ -716,24 +716,14 @@ where
         return Err(format!( "Filename.temp_file: cannot create {}", path
         ));
     }
-    // try f path with exn -> Error (Printexc.to_string exn); an
-    // An RT-STUB panic (e.g. machine_link::run_openssl) stays
-    // loud rather than becoming an Error.
-    let result = std::panic::catch_unwind( std::panic::AssertUnwindSafe(|| f(&path)), );
+    // OCaml: try f path with exn -> Error (Printexc.to_string exn).
+    // Here f already returns Result, so propagate it directly;
+    // Rattle panic aborts, so an RT-STUB panic (e.g.
+    // machine_link::run_openssl) stays loud rather than becoming
+    // an Error -- no fake recovery.
+    let result = f(&path);
     let _ = std::fs::remove_file(&path);
-    match result {
-        Ok(result) => result, Err(payload) => {
-            let message = match payload.downcast_ref::<&str>() {
-                Some(message) => message.to_string(), None => match payload.downcast_ref::<String>() {
-                    Some(message) => message.clone(), None => "exception".to_string(),
-                },
-            };
-            if contains("RT-STUB", &message) {
-                std::panic::resume_unwind(payload);
-            }
-            Err(message)
-        }
-    }
+    result
 }
 
 // DPoP device key as JWK (oauth/dpop.ts Key), via openssl.

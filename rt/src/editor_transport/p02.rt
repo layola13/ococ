@@ -420,17 +420,13 @@ pub fn poll_loop(
             }
             Some(connection) => {
                 emit(handle.clone(), Event::Status(Status::Connecting));
-                let outcome = {
-                    let session_handle = handle.clone();
-                    match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| {
-                            run_session(session_handle, connection)
-                        }),
-                    ) {
-                        Ok(outcome) => outcome,
-                        Err(_) => SessionOutcome::Failed,
-                    }
-                };
+                // OCaml: try run_session handle connection
+                // with _ -> `Failed. run_session already maps its
+                // failures to SessionOutcome::Failed; Rattle panic
+                // is abort, so an unexpected panic cannot be
+                // turned into Failed here. RT-TODO: panic aborts
+                // instead of yielding Failed.
+                let outcome = run_session(handle.clone(), connection);
                 // attempt resets when the socket opens
                 if outcome == SessionOutcome::Opened {
                     attempt = 0;
@@ -470,9 +466,11 @@ where
     let thread_handle = handle.clone();
     std::thread::spawn(move || {
         let getenv = |name: &str| getenv(name.to_string());
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            poll_loop(thread_handle, &getenv, &home);
-        }));
+        // OCaml: try poll_loop handle ~getenv ~home with _ -> ().
+        // poll_loop returns (); Rattle panic is abort, so no
+        // catch is possible: call directly. RT-TODO: a panic in
+        // poll_loop aborts instead of ending only this thread.
+        poll_loop(thread_handle, &getenv, &home);
     });
     handle
 }

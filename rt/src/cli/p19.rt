@@ -698,18 +698,9 @@ pub fn save_limit_turn_boundary(ctx: std::sync::Arc<Context>, session: &mut crat
     /* RT-TODO boundary: forced-model insert into
        ctx.save_limit_forced_model cannot land (see above). */
     let executor = compaction_executor(ctx.clone());
-    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        executor.compact_for_limit(&session_id, summary_model.clone(), save_label)
-    })) {
-        Ok(outcome) => outcome,
-        Err(payload) => crate::compaction_exec::Outcome::Failed(crate::message::Error {
-            type_: "compaction.failed".to_string(),
-            message: format!("{:?}", payload),
-            status: None,
-            retryAfterMs: None,
-            response_body: None,
-        }),
-    };
+    // compact_for_limit reports failure as Outcome::Failed,
+    // matched below; no separate error channel to map.
+    let outcome = executor.compact_for_limit(&session_id, summary_model.clone(), save_label);
     /* RT-TODO boundary: forced-model remove cannot land. */
     match outcome {
         crate::compaction_exec::Outcome::Completed { .. } => {
@@ -777,20 +768,18 @@ pub fn compact_session_now(ctx: std::sync::Arc<Context>, session_id: &str) {
 pub fn compact_session_tui(ctx: std::sync::Arc<Context>, session_id: &str) {
     let session_id = session_id.to_string();
     rt_ignore(rt_thread_create(move || {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::subscription_models::copilot_auto::mark_reroute(&session_id);
-            rt_ignore(crate::cli_wire::compact_admission(&ctx.deep, &ctx.store, &session_id));
-            if crate::session_deep::is_active(&ctx.deep, &session_id)
-                || crate::session_execution::is_active(&session_id)
-            {
-                /* busy: the running drain consumes at the steer
-                   boundary */
-            } else {
-                compaction_executor(ctx.clone()).wake(&session_id, crate::session_runner::PromotableKind::PromotableInput);
-            }
-        }));
-        if let Err(payload) = result {
-            append_log_line(format!("compact_session_tui failed session={} error={:?}", session_id, payload));
+        // OCaml try/with logged "compact_session_tui failed";
+        // mark_reroute/compact_admission/wake return no Result
+        // in Rattle shape, so call them directly.
+        crate::subscription_models::copilot_auto::mark_reroute(&session_id);
+        rt_ignore(crate::cli_wire::compact_admission(&ctx.deep, &ctx.store, &session_id));
+        if crate::session_deep::is_active(&ctx.deep, &session_id)
+            || crate::session_execution::is_active(&session_id)
+        {
+            /* busy: the running drain consumes at the steer
+               boundary */
+        } else {
+            compaction_executor(ctx.clone()).wake(&session_id, crate::session_runner::PromotableKind::PromotableInput);
         }
     }));
 }

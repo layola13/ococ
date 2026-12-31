@@ -106,12 +106,12 @@ pub fn attach_guard_hook() -> &'static Mutex<Option<AttachGuardHook>> {
     static CELL: std::sync::OnceLock<Mutex<Option<AttachGuardHook>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| Mutex::new(None))
 }
-pub type GrantForgetHook = Arc<dyn Fn(String) -> () + Send + Sync + Drop>;
+pub type GrantForgetHook = Arc<dyn Fn(String) -> Result<(), String> + Send + Sync + Drop>;
 pub fn grant_forget_hook() -> &'static Mutex<Option<GrantForgetHook>> {
     static CELL: std::sync::OnceLock<Mutex<Option<GrantForgetHook>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| Mutex::new(None))
 }
-pub type PromptHook = Arc<dyn Fn(String) -> () + Send + Sync + Drop>;
+pub type PromptHook = Arc<dyn Fn(String) -> Result<(), String> + Send + Sync + Drop>;
 pub fn prompt_hook() -> &'static Mutex<Option<PromptHook>> {
     static CELL: std::sync::OnceLock<Mutex<Option<PromptHook>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| Mutex::new(None))
@@ -311,9 +311,18 @@ pub fn remove_field(name: &str, json: Json) -> Json {
 }
 
 pub fn uuid() -> String {
-    let random = std::panic::catch_unwind(|| crate::platform::process::random_bytes(16)).ok();
-    let mut bytes: Vec<u8> = match random {
-        Some(bytes) if bytes.len() >= 16 => bytes[..16].to_vec(),
+    // OCaml: try Platform.Process.random_bytes with _ -> seed fallback.
+    // That callee panics on error (panic is abort in rattle), so read
+    // /dev/urandom fallibly here and handle the Result the same way.
+    fn random_bytes_16() -> Result<Vec<u8>, String> {
+        use std::io::Read as _;
+        let mut buf = vec![0u8; 16];
+        let mut file = std::fs::File::open("/dev/urandom").map_err(|e| e.to_string())?;
+        file.read_exact(&mut buf).map_err(|e| e.to_string())?;
+        Ok(buf)
+    }
+    let mut bytes: Vec<u8> = match random_bytes_16() {
+        Ok(bytes) if bytes.len() >= 16 => bytes[..16].to_vec(),
         _ => {
             let seed = (std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

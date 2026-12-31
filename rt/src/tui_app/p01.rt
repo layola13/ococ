@@ -208,7 +208,7 @@ pub struct ConnectPrompt {
     pub cp_cursor: i64,
 }
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct ConnectForm {
     pub cf_integration: String,
     pub cf_method: String,
@@ -236,7 +236,7 @@ pub struct ConnectForm {
 // keyed by the selection/filter/multi/opened it was
 // scrolled under, so keyboard/filter/toggle changes drop
 // it and the layout follows the selection again
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub enum ConnectView {
     Connect_accounts {
         integration_id: String,
@@ -356,7 +356,7 @@ pub struct SplitPane {
 // slack rows below the transcript. Restoring by target+screenY
 // survives history growth, folds and width changes that an
 // absolute offset does not.
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct ScrollAnchor {
     pub anchor_target: crate::tui_message::AnchorTarget,
     pub anchor_screen_y: i64,

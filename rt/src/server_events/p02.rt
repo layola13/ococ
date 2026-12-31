@@ -601,10 +601,9 @@ pub fn turn_fork_start_snapshot_locked(inner: &mut TurnInner) {
     inner.start_snapshot_thread = inner.capture_snapshot.clone().map(|capture| {
         let result = inner.start_snapshot_result.clone();
         std::thread::spawn(move || {
-            let captured = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| capture()))
-                .unwrap_or(None);
-            *result.lock() = captured;
+            // capture already returns Option; Rattle panic aborts,
+            // so no fake panic-to-None recovery.
+            *result.lock() = capture();
         })
     });
 }
@@ -728,9 +727,10 @@ pub fn turn_end_snapshot_locked(inner: &mut TurnInner)
     -> (Option<String>, Option<Vec<String>>)
 {
     let start = turn_join_start_snapshot_locked(inner);
+    // capture/files already return Option (None = missing/failed
+    // capture); Rattle panic aborts, no fake panic-to-None.
     let snapshot = match &inner.capture_snapshot {
-        Some(capture) => std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| capture())).unwrap_or(None),
+        Some(capture) => capture(),
         None => None,
     };
     let files = match (&start, &snapshot, &inner.snapshot_files) {
@@ -738,9 +738,7 @@ pub fn turn_end_snapshot_locked(inner: &mut TurnInner)
             if from == to_ {
                 Some(Vec::new())
             } else {
-                std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| files(from, to_)))
-                    .unwrap_or(None)
+                files(from, to_)
             }
         }
         _ => None,

@@ -41,6 +41,22 @@ int ocsh_spawn(const char *const *argv, const char *const *envp,
                int stderr_fd, int *out_pid, int *parent_stdin,
                int *parent_stdout, int *parent_stderr);
 
+/* ocsh_spawn_ex flags. OCSH_SPAWN_SETSID: the child calls setsid()
+ * before stdio setup/exec, so it leads its own session/process
+ * group (kill_tree signals -pid); a setsid failure is reported
+ * over the error pipe like an exec failure. */
+#define OCSH_SPAWN_SETSID 1
+int ocsh_spawn_ex(const char *const *argv, const char *const *envp,
+                  const char *cwd, int stdin_mode, int stdout_mode,
+                  int stderr_mode, int stdin_fd, int stdout_fd,
+                  int stderr_fd, int flags, int *out_pid,
+                  int *parent_stdin, int *parent_stdout,
+                  int *parent_stderr);
+
+/* setsid() for the calling process; *out_sid is the new session
+ * id (= pid). Fails with -EPERM for a process-group leader. */
+int ocsh_setsid(int *out_sid);
+
 /* waitpid wrapper. options is passed through (0, WNOHANG=1, ...).
  * On reap: *kind 0 = exited (*code = exit status), 1 = signaled
  * (*code = signal), 2 = stopped (*code = signal), 3 = continued.
@@ -87,6 +103,22 @@ int ocsh_term_restore_set_active(int active);
 
 /* strerror into a caller buffer; returns 0 or -errno. */
 int ocsh_strerror(int err, char *buf, size_t cap);
+
+/* Broken-down local time (Unix.localtime / Unix.mktime shape).
+ * fields[9] = sec, min, hour, mday, mon (0-11), year (since
+ * 1900), wday (0=Sunday), yday, isdst. ocsh_localtime truncates
+ * t toward zero like OCaml's time_t_of_float and rejects
+ * non-finite / out-of-range input with -EINVAL/-EOVERFLOW.
+ * ocsh_mktime interprets fields as local time (isdst >0 / =0 /
+ * <0 passed through), normalizing out-of-range fields the way
+ * mktime does; -1 is a valid result (1969-12-31 23:59:59 local
+ * in some zones), so failure is decided by errno, not value. */
+int ocsh_localtime(double t, long long *fields);
+int ocsh_mktime(const long long *fields, double *out_t);
+
+/* setenv(name, value, 1) + tzset(), so a following
+ * ocsh_localtime sees a changed TZ (Unix.putenv shape). */
+int ocsh_putenv(const char *name, const char *value);
 
 #ifdef __cplusplus
 }

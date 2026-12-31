@@ -136,7 +136,7 @@ macro_rules! tui_wiring_run_p09 {
                                         }; { let mut edit_amount = | mut title: String /* RT-TODO: param type */,
                                         mut description: String /* RT-TODO: param type */, mut value: String /* RT-TODO: param type */,
                                         mut allow_empty: String /* RT-TODO: param type */, mut apply: String /* RT-TODO: param type */ | {
-                                        { fn ask(mut value: String /* RT-TODO: param type */, mut error: String /* RT-TODO: param type */) {
+                                        { let mut ask = |mut value: String /* RT-TODO: param type */, mut error: String /* RT-TODO: param type */| {
                                         { let mut description = match error {
                                         None => { description
                                         }, Some(error) => {
@@ -157,11 +157,11 @@ macro_rules! tui_wiring_run_p09 {
                                         }
                                         }
                                         }
-                                        }
-                                        /* RT-TODO: local rec captures */;
+                                        };
+                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
                                         ask(value, None)
                                         }
-                                        }; { fn loop_(mut selected: String /* RT-TODO: param type */) {
+                                        }; { let mut loop_ = |mut selected: String /* RT-TODO: param type */| {
                                         { let mut model = (current).clone() /* deref */;
                                         { let mut price = draft_of(model);
                                         { let mut symbol = crate::token_price::currency_symbol(price.currency);
@@ -264,17 +264,17 @@ macro_rules! tui_wiring_run_p09 {
                                             })))
                                         }; (match index { 0 => {
                                             { (match select((crate::i18n::tr("Model")), (Some(({
-                                            fn find(mut i: String /* RT-TODO: param type */) {
-                                            (| __arg | match __arg {
+                                            fn find(mut i: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut model: String /* RT-TODO: param type */) {
+                                            match __arg {
                                             [] => { 0
                                             }, /* RT-TODO: cons pattern */ [name, _ @ ..] if (name == model) =>
                                             { i
                                             }, /* RT-TODO: cons pattern */ [_, rest @ ..] => {
-                                            find(((i + 1)), rest)
+                                            find(((i + 1)), rest, model)
                                             }
-                                            })
                                             }
-                                            /* RT-TODO: local rec captures */; find(0, models)
+                                            }
+                                             find(0, models, model)
                                             }))), (list_map(((| mut name: String /* RT-TODO: param type */ | {
                                             option(name, (if (crate::token_price::find((store).clone() /* deref */,
                                             name) != None) {
@@ -288,7 +288,7 @@ macro_rules! tui_wiring_run_p09 {
                                             }
                                             }); loop_(0)
                                             }
-                                            }, 1 => { { update(crate::token_price::Source {
+                                            }, 1 => { { update(crate::token_price::Price {
                                             currency: (match price.currency {
                                             crate::token_price::Currency::CNY => {
                                             crate::token_price::Currency::USD
@@ -300,8 +300,8 @@ macro_rules! tui_wiring_run_p09 {
                                             /* RT-TODO: record update */); loop_(index)
                                             }
                                             }, 2 => { { edit_rate("Input price", price.base.input, ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::models_catalog::CompiledSnapshot /* RT-TODO: record type inferred (ambiguous) */ {
-                                            base: crate::ai_freeform::Parsed /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Price {
+                                            base: crate::token_price::Rates {
                                             input: v, .. (price.base).clone()
                                             }
                                             /* RT-TODO: record update */, .. (price).clone()
@@ -310,8 +310,8 @@ macro_rules! tui_wiring_run_p09 {
                                             }))); loop_(index)
                                             }
                                             }, 3 => { { edit_rate("Output price", price.base.output, ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::models_catalog::CompiledSnapshot /* RT-TODO: record type inferred (ambiguous) */ {
-                                            base: crate::ai_loop::Meter /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Price {
+                                            base: crate::token_price::Rates {
                                             output: v, .. (price.base).clone()
                                             }
                                             /* RT-TODO: record update */, .. (price).clone()
@@ -321,8 +321,8 @@ macro_rules! tui_wiring_run_p09 {
                                             }
                                             }, 4 => { { edit_rate("Cache read price", price.base.cache_read,
                                             ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::models_catalog::CompiledSnapshot /* RT-TODO: record type inferred (ambiguous) */ {
-                                            base: crate::token_price::Rates /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Price {
+                                            base: crate::token_price::Rates {
                                             cache_read: v, .. (price.base).clone()
                                             }
                                             /* RT-TODO: record update */, .. (price).clone()
@@ -332,8 +332,8 @@ macro_rules! tui_wiring_run_p09 {
                                             }
                                             }, 5 => { { edit_rate("Cache write price", price.base.cache_write,
                                             ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::models_catalog::CompiledSnapshot /* RT-TODO: record type inferred (ambiguous) */ {
-                                            base: crate::token_price::Rates /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Price {
+                                            base: crate::token_price::Rates {
                                             cache_write: v, .. (price.base).clone()
                                             }
                                             /* RT-TODO: record update */, .. (price).clone()
@@ -348,12 +348,12 @@ macro_rules! tui_wiring_run_p09 {
                                             amount(threshold)
                                             }
                                             }), true, ((| __arg | match __arg {
-                                            None => { update(crate::token_price::Source /* RT-TODO: record type inferred (ambiguous) */ {
+                                            None => { update(crate::token_price::Price {
                                             tier: None, .. (price).clone()
                                             }
                                             /* RT-TODO: record update */)
                                             }, Some(threshold) => {
-                                            update(crate::token_price::Source /* RT-TODO: record type inferred (ambiguous) */ {
+                                            update(crate::token_price::Price {
                                             tier: Some((threshold, tier_rates)), .. (price).clone()
                                             }
                                             /* RT-TODO: record update */)
@@ -363,32 +363,32 @@ macro_rules! tui_wiring_run_p09 {
                                             }, 7 | 8 | 9 | 10 => {
                                             { let mut (title, value, set) = match index {
                                             7 => { ("Tier input price", tier_rates.input, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::ai_freeform::Parsed /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Rates {
                                             input: v, .. (tier_rates).clone()
                                             }
                                             /* RT-TODO: record update */
                                             }))
                                             }, 8 => { ("Tier output price", tier_rates.output, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::ai_loop::Meter /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Rates {
                                             output: v, .. (tier_rates).clone()
                                             }
                                             /* RT-TODO: record update */
                                             }))
                                             }, 9 => { ("Tier cache read price", tier_rates.cache_read, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Rates /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Rates {
                                             cache_read: v, .. (tier_rates).clone()
                                             }
                                             /* RT-TODO: record update */
                                             }))
                                             }, _ => { ("Tier cache write price", tier_rates.cache_write, (| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Rates /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Rates {
                                             cache_write: v, .. (tier_rates).clone()
                                             }
                                             /* RT-TODO: record update */
                                             }))
                                             }
                                             }; { edit_rate(title, value, ((| mut v: String /* RT-TODO: param type */ | {
-                                            crate::token_price::Source /* RT-TODO: record type inferred (ambiguous) */ {
+                                            crate::token_price::Price {
                                             tier: Some((option_value(tier_threshold, 272000.0), set(v))),
                                             .. (price).clone()
                                             }
@@ -402,13 +402,7 @@ macro_rules! tui_wiring_run_p09 {
                                                is then discarded, nothing is written) */
                                             ref_new(None); {
                                             let mut _thread = thread_create(((| (): () | {
-                                            result = Some((match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            crate::token_price::fetch_openrouter(())
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            Error((printexc_to_string(exn)))
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> Error((printexc_to_string(exn))) */))
+                                            result = Some(crate::token_price::fetch_openrouter(None))
                                             })), ()); { let mut _ = plugin_dialog_answer(crate::tui_plugin_js::DialogRequest {
                                             description: Some("Fetching https://openrouter.ai/api/v1/models ... Esc cancels."),
                                             options: vec![option("[running] Fetching OpenRouter prices", None)],
@@ -436,7 +430,7 @@ macro_rules! tui_wiring_run_p09 {
                                             }, Some(Ok((total, fetched_at, entries))) => {
                                             ({ or_entries = Some((fetched_at, entries)); {
                                             let mut (merged, added, skipped) = crate::token_price::merge_openrouter((store).clone() /* deref */,
-                                            entries); { store = merged; (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            entries); { store = merged; ({
                                             { crate::token_price::save((store).clone() /* deref */); crate::token_price::save_openrouter_cache(fetched_at,
                                             entries); crate::token_price::invalidate_cache(()); hashtbl_iter((/* unedited drafts follow the fresh prices at once */ (| mut name: String /* RT-TODO: param type */,
                                             _: String /* RT-TODO: param type */ | {
@@ -449,13 +443,8 @@ macro_rules! tui_wiring_run_p09 {
                                             (format!("OpenRouter prices fetched: {} of {} models set ({} manual kept)",
                                             added, total, skipped)))))
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            (string_cat("Failed to save OpenRouter prices: ", printexc_to_string(exn))))))
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> state =
+                                            /* RT-TODO: try/with direct-call arm: exn -> state =
                                                crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                (string_cat("Failed to save OpenRouter prices: ",
@@ -502,25 +491,20 @@ macro_rules! tui_wiring_run_p09 {
                                             }
                                             }, 13 => { { hashtbl_iter((/* save every edited model, then recompute */ (| mut name: String /* RT-TODO: param type */,
                                             (): () | { store = crate::token_price::set((store).clone() /* deref */,
-                                            name, crate::token_price::Source {
+                                            name, crate::token_price::Price {
                                             source: crate::token_price::Source::Manual, fetched_at: None,
                                             .. (/* saving an edited/fetched price makes it hand-set: later fetches keep it */ (draft_of(name))).clone()
                                             }
                                             /* RT-TODO: record update */)
-                                            })), edited); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            })), edited); ({
                                             { crate::token_price::save((store).clone() /* deref */); crate::token_price::invalidate_cache(()); state = refresh_sidebar_usage((state).clone() /* deref */,
                                             data); state = crate::tui_app::show_toast((state).clone() /* deref */,
                                             (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
                                             (string_cat("Token prices saved for ", string_cat(model, string_cat(" · session cost ",
                                             preview(model, (draft_of(model))))))))))
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            (string_cat("Failed to save token prices: ", printexc_to_string(exn))))))
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> state =
+                                            /* RT-TODO: try/with direct-call arm: exn -> state =
                                                crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                (string_cat("Failed to save token prices: ",
@@ -528,19 +512,14 @@ macro_rules! tui_wiring_run_p09 {
                                             )
                                             }
                                             }, 14 => { { store = crate::token_price::remove((store).clone() /* deref */,
-                                            model); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            model); ({
                                             { crate::token_price::save((store).clone() /* deref */); crate::token_price::invalidate_cache(()); state = refresh_sidebar_usage((state).clone() /* deref */,
                                             data); state = crate::tui_app::show_toast((state).clone() /* deref */,
                                             (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
                                             (string_cat("Hand-set price cleared for ", string_cat(model, "; catalog cost restored"))))))
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            (string_cat("Failed to clear token price: ", printexc_to_string(exn))))))
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> state =
+                                            /* RT-TODO: try/with direct-call arm: exn -> state =
                                                crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                (string_cat("Failed to clear token price: ",
@@ -564,8 +543,8 @@ macro_rules! tui_wiring_run_p09 {
                                         }
                                         }
                                         }
-                                        }
-                                        /* RT-TODO: local rec captures */;
+                                        };
+                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
                                         loop_(2)
                                         }
                                         }

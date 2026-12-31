@@ -617,8 +617,8 @@ pub fn legacy_entry(
 // original also treats a create conflict as skipped); the exported
 // active selection is adopted only for integrations new to the
 // destination. Returns the stderr summary line.
-pub fn import_text<Store: Clone + Drop>(
-    store: Store,
+pub fn import_text(
+    store: &mut crate::credential::Store,
     text: String,
 ) -> Result<String, String> {
     let json = match crate::json::parse(&text) {
@@ -630,7 +630,7 @@ pub fn import_text<Store: Clone + Drop>(
         _ => return Err("Expected array".to_string()),
     };
     let credentials = legacy_import_entries(items)?;
-    let existing = crate::credential::all(store.clone());
+    let existing = crate::credential::all(&*store);
     let existing_integrations: Vec<String> = existing
         .iter()
         .map(|entry| entry.integration_id.clone())
@@ -643,10 +643,10 @@ pub fn import_text<Store: Clone + Drop>(
             let activate =
                 entry.active && !existing_integrations.contains(&entry.integration_id);
             let _ = crate::credential::create(
-                store.clone(),
-                entry.id.clone(),
-                entry.label.clone(),
-                activate,
+                store,
+                Some(entry.id.clone()),
+                Some(entry.label.clone()),
+                Some(activate),
                 entry.integration_id.clone(),
                 entry.value.clone(),
             );

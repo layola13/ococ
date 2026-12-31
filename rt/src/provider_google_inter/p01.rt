@@ -29,7 +29,9 @@ pub fn rt_sort<T: Clone + Drop, F: FnMut(T, T) -> i64 + Drop>(mut cmp: F, mut xs
 pub fn rt_string_map<F: FnMut(u8) -> u8 + Drop>(
     mut f: F, s: String
 ) -> String { String::from_utf8_lossy(&s.bytes().map(|b| f(b)).collect::<Vec<u8>>()).into_owned() }
-pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "OCaml exception".to_string()) }
+// No rt_try helper here: Rattle panic is abort, so a
+// catch-based try cannot exist, and this module has no
+// try/with callers left to convert to Result propagation.
 
 // Google Interactions + xAI Responses protocol adapters, aligned with
 // opencode packages/ai/src/protocols/google-interactions.ts (adapter

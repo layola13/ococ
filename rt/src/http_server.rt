@@ -16,9 +16,12 @@ pub use p05::*;
 // RT helpers: OCaml stdlib shapes mapped to std equivalents.
 // RtTodo marks signature types not yet pinned to real types.
 pub type RtTodo = String;
-pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-        .map_err(|_| "OCaml exception".to_string())
+// RT-TODO: Rattle panic is abort, so the OCaml try/with shape
+// cannot catch a panic here; rt_try is Result propagation only.
+// Callers pass a closure already returning Result<T, String>
+// (the ported exception channel) and match on it directly.
+pub fn rt_try<T: Drop, F: FnOnce() -> Result<T, String> + Drop>(f: F) -> Result<T, String> {
+    f()
 }
 pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
 pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
@@ -180,8 +183,9 @@ pub fn rt_random_int(n: i64) -> i64 {
 pub fn rt_printexc_to_string<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_string() }
 pub fn rt_printexc_get_backtrace() -> String { String::new() }
 pub fn rt_str_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String { let mut s = a.as_ref().to_string(); s.push_str(b.as_ref()); s }
-// Unix shapes: real std equivalents where they exist; socket/pty/fork
-// routes are RT-STUB loud panics (C shim, rt/C-SHIM.md) until landed.
+// Unix shapes: real std equivalents where they exist; the
+// socket layer below is real libc, pipe/close/waitpid ride
+// crate::cshim (rt/C-SHIM.md).
 pub const rt_unix_o__w_r_o_n_l_y: i64 = 1;
 pub const rt_unix_o__r_d_w_r: i64 = 2;
 pub const rt_unix_o__c_r_e_a_t: i64 = 64;
@@ -195,6 +199,20 @@ pub const rt_unix_s__l_n_k: i64 = 3;
 pub const rt_unix_e_t_i_m_e_d_o_u_t: i64 = 110;
 pub const rt_unix_s_o_c_k__s_t_r_e_a_m: i64 = 1;
 pub const rt_unix_a_i__s_o_c_k_t_y_p_e: i64 = 1;
+// Socket family/type/opt/wait tags carry the libc values
+// (x86-64 Linux): PF_UNIX=1, PF_INET=2, PF_INET6=10,
+// SOCK_DGRAM=2; setsockopt tags are the libc optnames
+// SO_REUSEADDR=2 (level SOL_SOCKET) and IPV6_V6ONLY=26
+// (level IPPROTO_IPV6), the level is derived in
+// rt_unix_setsockopt. WNOHANG=1, WUNTRACED=2.
+pub const rt_unix_p_f__u_n_i_x: i64 = 1;
+pub const rt_unix_p_f__i_n_e_t: i64 = 2;
+pub const rt_unix_p_f__i_n_e_t6: i64 = 10;
+pub const rt_unix_s_o_c_k__d_g_r_a_m: i64 = 2;
+pub const rt_unix_s_o__r_e_u_s_e_a_d_d_r: i64 = 2;
+pub const rt_unix_i_p_v6__o_n_l_y: i64 = 26;
+pub const rt_unix_w_n_o_h_a_n_g: i64 = 1;
+pub const rt_unix_w_u_n_t_r_a_c_e_d: i64 = 2;
 pub struct RtStat {
     pub st_kind: i64,
     pub st_uid: i64,
@@ -258,50 +276,471 @@ pub fn rt_unix_write(fd: &mut std::fs::File, buf: &Vec<u8>, off: i64, len: i64) 
     fd.write(&buf[start..end]).map(|n| n as i64)
         .unwrap_or_else(|e| panic!("Unix_error: {}", e))
 }
-// RT-STUB: socket/bind/listen/accept/read/write/close on raw
-// fds are C-shim territory (rt/C-SHIM.md); loud panics, never
-// fake success.
-pub fn rt_unix_socket_fd(_family: i64, _type_: i64, _proto: i64) -> i32 {
-    panic!("RT-STUB: Unix.socket, C shim / std::net rewrite pending")
+// Socket layer: real libc via extern "C" (the image links
+// libc; crate::cshim has no socket/select surface,
+// rt/C-SHIM.md). pipe / close / set_close_on_exec / waitpid
+// go through crate::cshim where it exists. Every failure
+// panics with OCaml Unix_error text carrying the real errno;
+// nothing fakes success. EINTR is retried inside
+// read/write/accept: with panic=abort an interrupted syscall
+// must not kill the server (OCaml raised
+// Unix_error(EINTR, ...) and callers dropped the client).
+#[repr(C)]
+#[derive(Drop)]
+struct HsSockaddrIn {
+    sin_family: u16,
+    sin_port: u16,
+    sin_addr: [u8; 4],
+    sin_zero: [u8; 8],
 }
-pub fn rt_unix_bind_fd(_fd: i32, _addr: &str) {
-    panic!("RT-STUB: Unix.bind, std::net rewrite pending");
+#[repr(C)]
+#[derive(Drop)]
+struct HsSockaddrIn6 {
+    sin6_family: u16,
+    sin6_port: u16,
+    sin6_flowinfo: u32,
+    sin6_addr: [u8; 16],
+    sin6_scope_id: u32,
 }
-pub fn rt_unix_listen_fd(_fd: i32, _backlog: i64) {
-    panic!("RT-STUB: Unix.listen, std::net rewrite pending");
+// glibc addrinfo layout (x86-64): addrlen is socklen_t.
+#[repr(C)]
+#[derive(Drop)]
+struct HsAddrinfo {
+    ai_flags: i32,
+    ai_family: i32,
+    ai_socktype: i32,
+    ai_protocol: i32,
+    ai_addrlen: u32,
+    ai_addr: *mut u8,
+    ai_canonname: *mut std::ffi::c_char,
+    ai_next: *mut HsAddrinfo,
 }
-pub fn rt_unix_accept(_fd: i32) -> (i32, RtSockaddr) {
-    panic!("RT-STUB: Unix.accept, std::net rewrite pending");
+unsafe extern "C" {
+    #[link_name = "socket"]
+    fn hs_socket(domain: i32, ty: i32, protocol: i32) -> i32;
+    #[link_name = "bind"]
+    fn hs_bind(fd: i32, addr: *const u8, len: u32) -> i32;
+    #[link_name = "listen"]
+    fn hs_listen(fd: i32, backlog: i32) -> i32;
+    #[link_name = "accept4"]
+    fn hs_accept4(fd: i32, addr: *mut u8, len: *mut u32, flags: i32) -> i32;
+    #[link_name = "setsockopt"]
+    fn hs_setsockopt(fd: i32, level: i32, optname: i32,
+                     value: *const u8, len: u32) -> i32;
+    #[link_name = "getsockname"]
+    fn hs_getsockname(fd: i32, addr: *mut u8, len: *mut u32) -> i32;
+    #[link_name = "getpeername"]
+    fn hs_getpeername(fd: i32, addr: *mut u8, len: *mut u32) -> i32;
+    #[link_name = "read"]
+    fn hs_read(fd: i32, buf: *mut u8, count: usize) -> isize;
+    #[link_name = "write"]
+    fn hs_write(fd: i32, buf: *const u8, count: usize) -> isize;
+    #[link_name = "getaddrinfo"]
+    fn hs_getaddrinfo(node: *const std::ffi::c_char,
+                      service: *const std::ffi::c_char,
+                      hints: *const HsAddrinfo,
+                      res: *mut *mut HsAddrinfo) -> i32;
+    #[link_name = "freeaddrinfo"]
+    fn hs_freeaddrinfo(res: *mut HsAddrinfo);
+    #[link_name = "gai_strerror"]
+    fn hs_gai_strerror(code: i32) -> *const std::ffi::c_char;
+    #[link_name = "inet_pton"]
+    fn hs_inet_pton(family: i32, src: *const std::ffi::c_char,
+                    dst: *mut u8) -> i32;
+    #[link_name = "inet_ntop"]
+    fn hs_inet_ntop(family: i32, src: *const u8, dst: *mut u8,
+                    size: u32) -> *const std::ffi::c_char;
+    #[link_name = "strerror"]
+    fn hs_strerror(err: i32) -> *const std::ffi::c_char;
+    #[link_name = "strlen"]
+    fn hs_strlen(s: *const std::ffi::c_char) -> usize;
+    #[link_name = "memcpy"]
+    fn hs_memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8;
+    #[link_name = "__errno_location"]
+    fn hs_errno_location() -> *mut i32;
 }
-pub fn rt_unix_setsockopt(_fd: i32, _opt: i64, _value: bool) {
-    panic!("RT-STUB: Unix.setsockopt, std::net rewrite pending");
+fn hs_errno() -> i32 { unsafe { *hs_errno_location() } }
+fn hs_cstr_text(p: *const std::ffi::c_char) -> String {
+    if p.is_null() { return String::new(); }
+    let len = unsafe { hs_strlen(p) };
+    let mut buf = vec![0u8; len];
+    if len > 0 {
+        unsafe { hs_memcpy(buf.as_mut_ptr(), p as *const u8, len); }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
 }
-pub fn rt_unix_getsockname(_fd: i32) -> RtSockaddr {
-    panic!("RT-STUB: Unix.getsockname, std::net rewrite pending");
+fn hs_errno_name(e: i32) -> String {
+    let name = match e {
+        1 => "EPERM", 2 => "ENOENT", 4 => "EINTR", 5 => "EIO",
+        9 => "EBADF", 10 => "ECHILD", 11 => "EAGAIN",
+        13 => "EACCES", 14 => "EFAULT", 22 => "EINVAL",
+        24 => "EMFILE", 32 => "EPIPE", 95 => "EOPNOTSUPP",
+        97 => "EAFNOSUPPORT", 98 => "EADDRINUSE",
+        99 => "EADDRNOTAVAIL", 100 => "ENETDOWN",
+        101 => "ENETUNREACH", 103 => "ECONNABORTED",
+        104 => "ECONNRESET", 110 => "ETIMEDOUT",
+        111 => "ECONNREFUSED",
+        _ => return format!("EUNKNOWNERR({})", e),
+    };
+    name.to_string()
 }
-pub fn rt_unix_getpeername(_fd: i32) -> RtSockaddr {
-    panic!("RT-STUB: Unix.getpeername, std::net rewrite pending");
+// OCaml shape: Unix_error(EADDRINUSE, "bind", "") plus the
+// strerror text and numeric errno, loud, never swallowed.
+fn hs_unix_panic(op: &str, e: i32) -> ! {
+    panic!("Unix_error({}, \"{}\", \"\"): {} (errno {})",
+           hs_errno_name(e), op,
+           hs_cstr_text(unsafe { hs_strerror(e) }), e)
 }
-pub fn rt_unix_set_close_on_exec(_fd: i32) {
-    panic!("RT-STUB: Unix.set_close_on_exec, C shim not landed");
+fn hs_check(op: &str, rc: i32) {
+    if rc != 0 { hs_unix_panic(op, hs_errno()); }
 }
-pub fn rt_unix_read_fd(_fd: i32, _buf: &mut Vec<u8>) -> i64 {
-    panic!("RT-STUB: Unix.read on socket fd, C shim not landed");
+pub fn rt_unix_socket_fd(family: i64, type_: i64, proto: i64) -> i32 {
+    if family != rt_unix_p_f__u_n_i_x && family != rt_unix_p_f__i_n_e_t
+        && family != rt_unix_p_f__i_n_e_t6 {
+        panic!("Unix_error(EINVAL, \"socket\", \"\"): unknown family tag {}",
+               family);
+    }
+    if type_ != rt_unix_s_o_c_k__s_t_r_e_a_m
+        && type_ != rt_unix_s_o_c_k__d_g_r_a_m {
+        panic!("Unix_error(EINVAL, \"socket\", \"\"): unknown type tag {}",
+               type_);
+    }
+    let fd = unsafe { hs_socket(family as i32, type_ as i32, proto as i32) };
+    if fd < 0 { hs_unix_panic("socket", hs_errno()); }
+    fd
 }
-pub fn rt_unix_write_fd(_fd: i32, _buf: &[u8]) -> i64 {
-    panic!("RT-STUB: Unix.write on socket fd, C shim not landed");
+// addr is a socket-address literal "ip:port" or
+// "[ipv6]:port" (listen() builds it from getaddrinfo's IP
+// literal plus the port; the fd's family must match the
+// literal's family, checked against getsockname so a v6
+// literal on a v4 socket panics loudly instead of binding
+// the wrong family).
+pub fn rt_unix_bind_fd(fd: i32, addr: &str) {
+    let (ip, port) = if addr.starts_with('[') {
+        match addr.find("]:") {
+            Some(i) => (&addr[1..i], &addr[i + 2..]),
+            None => panic!("Unix_error(EINVAL, \"bind\", \"\"): \
+                            malformed socket address {:?}", addr),
+        }
+    } else {
+        match addr.rfind(':') {
+            Some(i) => (&addr[..i], &addr[i + 1..]),
+            None => panic!("Unix_error(EINVAL, \"bind\", \"\"): \
+                            socket address {:?} has no port", addr),
+        }
+    };
+    let port: i64 = match port.parse() {
+        Ok(p) if (0..=65535).contains(&p) => p,
+        _ => panic!("Unix_error(EINVAL, \"bind\", \"\"): \
+                     bad port in socket address {:?}", addr),
+    };
+    let family = if ip.contains(':') {
+        rt_unix_p_f__i_n_e_t6
+    } else {
+        rt_unix_p_f__i_n_e_t
+    };
+    // Family guard: an unbound socket still reports its family.
+    let mut storage = [0u8; 128];
+    let mut len = storage.len() as u32;
+    let rc = unsafe {
+        hs_getsockname(fd, storage.as_mut_ptr(), &mut len)
+    };
+    hs_check("getsockname", rc);
+    let fd_family = (storage[0] as i64) | ((storage[1] as i64) << 8);
+    if fd_family != family {
+        panic!("Unix_error(EAFNOSUPPORT, \"bind\", \"\"): address {} \
+                is family {} but fd {} is family {}",
+               addr, family, fd, fd_family);
+    }
+    let ip_c = match std::ffi::CString::new(ip) {
+        Ok(c) => c,
+        Err(_) => panic!("Unix_error(EINVAL, \"bind\", \"\"): \
+                          bad address {:?}", addr),
+    };
+    if family == rt_unix_p_f__i_n_e_t {
+        let mut sa = HsSockaddrIn {
+            sin_family: family as u16,
+            sin_port: (port as u16).to_be(),
+            sin_addr: [0u8; 4],
+            sin_zero: [0u8; 8],
+        };
+        let rc = unsafe {
+            hs_inet_pton(family as i32, ip_c.as_c_str().as_ptr(),
+                         sa.sin_addr.as_mut_ptr())
+        };
+        if rc != 1 {
+            panic!("Unix_error(EINVAL, \"bind\", \"\"): \
+                    not an IPv4 literal {:?}", ip);
+        }
+        let rc = unsafe {
+            hs_bind(fd, &sa as *const HsSockaddrIn as *const u8,
+                    std::mem::size_of::<HsSockaddrIn>() as u32)
+        };
+        hs_check("bind", rc);
+    } else {
+        let mut sa = HsSockaddrIn6 {
+            sin6_family: family as u16,
+            sin6_port: (port as u16).to_be(),
+            sin6_flowinfo: 0,
+            sin6_addr: [0u8; 16],
+            sin6_scope_id: 0,
+        };
+        let rc = unsafe {
+            hs_inet_pton(family as i32, ip_c.as_c_str().as_ptr(),
+                         sa.sin6_addr.as_mut_ptr())
+        };
+        if rc != 1 {
+            panic!("Unix_error(EINVAL, \"bind\", \"\"): \
+                    not an IPv6 literal {:?}", ip);
+        }
+        let rc = unsafe {
+            hs_bind(fd, &sa as *const HsSockaddrIn6 as *const u8,
+                    std::mem::size_of::<HsSockaddrIn6>() as u32)
+        };
+        hs_check("bind", rc);
+    }
 }
-pub fn rt_unix_close_fd(_fd: i32) {
-    panic!("RT-STUB: Unix.close on socket fd, C shim not landed");
+pub fn rt_unix_listen_fd(fd: i32, backlog: i64) {
+    let rc = unsafe { hs_listen(fd, backlog as i32) };
+    hs_check("listen", rc);
+}
+// Parse a sockaddr_storage byte buffer (family is host-order
+// u16 at offset 0, port network-order at offset 2; IPv4 addr
+// at 4, IPv6 addr at 8 after flowinfo, unix path at 2).
+fn hs_sockaddr_of(op: &str, storage: &[u8; 128]) -> RtSockaddr {
+    let family = (storage[0] as i64) | ((storage[1] as i64) << 8);
+    let port = ((storage[2] as i64) << 8) | (storage[3] as i64);
+    if family == rt_unix_p_f__i_n_e_t {
+        RtSockaddr::AddrInet(
+            format!("{}.{}.{}.{}", storage[4], storage[5],
+                    storage[6], storage[7]),
+            port)
+    } else if family == rt_unix_p_f__i_n_e_t6 {
+        let mut text = [0u8; 64];
+        let rc = unsafe {
+            hs_inet_ntop(family as i32, storage[8..].as_ptr(),
+                         text.as_mut_ptr(), text.len() as u32)
+        };
+        if rc.is_null() { hs_unix_panic(op, hs_errno()); }
+        let end = text.iter().position(|b| *b == 0)
+            .unwrap_or(text.len());
+        RtSockaddr::AddrInet(
+            String::from_utf8_lossy(&text[..end]).into_owned(), port)
+    } else if family == rt_unix_p_f__u_n_i_x {
+        let end = storage[2..].iter().position(|b| *b == 0)
+            .map(|i| i + 2).unwrap_or(storage.len());
+        RtSockaddr::AddrUnix(
+            String::from_utf8_lossy(&storage[2..end]).into_owned())
+    } else {
+        panic!("Unix_error(EAFNOSUPPORT, \"{}\", \"\"): \
+                unknown sockaddr family {}", op, family)
+    }
+}
+pub fn rt_unix_accept(fd: i32) -> (i32, RtSockaddr) {
+    // OCaml accept ~cloexec:true: SOCK_CLOEXEC = 0o2000000.
+    loop {
+        let mut storage = [0u8; 128];
+        let mut len = storage.len() as u32;
+        let client = unsafe {
+            hs_accept4(fd, storage.as_mut_ptr(), &mut len, 524288)
+        };
+        if client >= 0 {
+            return (client, hs_sockaddr_of("accept", &storage));
+        }
+        let e = hs_errno();
+        if e != 4 { hs_unix_panic("accept", e); }
+    }
+}
+pub fn rt_unix_setsockopt(fd: i32, opt: i64, value: bool) {
+    // Tag is the libc optname; level derived (see constants).
+    let level = if opt == rt_unix_s_o__r_e_u_s_e_a_d_d_r {
+        1 // SOL_SOCKET
+    } else if opt == rt_unix_i_p_v6__o_n_l_y {
+        41 // IPPROTO_IPV6
+    } else {
+        panic!("Unix_error(EINVAL, \"setsockopt\", \"\"): \
+                unknown opt tag {}", opt);
+    };
+    let v: i32 = if value { 1 } else { 0 };
+    let rc = unsafe {
+        hs_setsockopt(fd, level, opt as i32,
+                      &v as *const i32 as *const u8, 4)
+    };
+    hs_check("setsockopt", rc);
+}
+fn hs_sockname(op: &str, fd: i32) -> Result<RtSockaddr, i32> {
+    let mut storage = [0u8; 128];
+    let mut len = storage.len() as u32;
+    let rc = unsafe {
+        if op == "getsockname" {
+            hs_getsockname(fd, storage.as_mut_ptr(), &mut len)
+        } else {
+            hs_getpeername(fd, storage.as_mut_ptr(), &mut len)
+        }
+    };
+    if rc != 0 {
+        Err(hs_errno())
+    } else {
+        Ok(hs_sockaddr_of(op, &storage))
+    }
+}
+pub fn rt_unix_getsockname(fd: i32) -> RtSockaddr {
+    match hs_sockname("getsockname", fd) {
+        Ok(a) => a,
+        Err(e) => hs_unix_panic("getsockname", e),
+    }
+}
+pub fn rt_unix_getpeername(fd: i32) -> RtSockaddr {
+    match hs_sockname("getpeername", fd) {
+        Ok(a) => a,
+        Err(e) => hs_unix_panic("getpeername", e),
+    }
+}
+// Non-panicking getpeername for peer_is_loopback, whose OCaml
+// shape is try getpeername with _ -> false; None on any errno
+// (the Result/Option channel replacing the panic catch).
+pub fn rt_unix_getpeername_opt(fd: i32) -> Option<RtSockaddr> {
+    hs_sockname("getpeername", fd).ok()
+}
+pub fn rt_unix_set_close_on_exec(fd: i32) {
+    if let Err(e) = crate::cshim::set_cloexec(fd, true) {
+        hs_unix_panic("set_close_on_exec", e.errno);
+    }
+}
+pub fn rt_unix_read_fd(fd: i32, buf: &mut Vec<u8>) -> i64 {
+    loop {
+        let n = unsafe { hs_read(fd, buf.as_mut_ptr(), buf.len()) };
+        if n >= 0 { return n as i64; }
+        let e = hs_errno();
+        if e != 4 { hs_unix_panic("read", e); }
+    }
+}
+pub fn rt_unix_write_fd(fd: i32, buf: &[u8]) -> i64 {
+    loop {
+        let n = unsafe { hs_write(fd, buf.as_ptr(), buf.len()) };
+        if n > 0 { return n as i64; }
+        if n == 0 {
+            // Zero progress on a nonzero write would spin
+            // write_all forever; loud EIO instead.
+            if buf.is_empty() { return 0; }
+            hs_unix_panic("write", 5);
+        }
+        let e = hs_errno();
+        if e != 4 { hs_unix_panic("write", e); }
+    }
+}
+pub fn rt_unix_close_fd(fd: i32) {
+    if let Err(e) = crate::cshim::close(fd) {
+        hs_unix_panic("close", e.errno);
+    }
 }
 pub fn rt_unix_pipe() -> (i32, i32) {
-    panic!("RT-STUB: Unix.pipe, C shim not landed");
+    // Original call sites are Unix.pipe ~cloexec:true.
+    match crate::cshim::pipe() {
+        Ok((read_fd, write_fd)) => {
+            rt_unix_set_close_on_exec(read_fd);
+            rt_unix_set_close_on_exec(write_fd);
+            (read_fd, write_fd)
+        }
+        Err(e) => hs_unix_panic("pipe", e.errno),
+    }
 }
-pub fn rt_unix_waitpid(_flags: Vec<i64>, _pid: i64) -> (i64, RtTodo) {
-    panic!("RT-STUB: Unix.waitpid, C shim not landed");
+// Status text is the OCaml process_status constructor shape:
+// "WEXITED n" / "WSIGNALED n" / "WSTOPPED n" ("WCONTINUED"
+// has no OCaml constructor; only reachable if the child was
+// continued and WUNTRACED-style reporting surfaces it).
+// WNOHANG with no state change is OCaml's (0, WEXITED 0).
+// RT-TODO: crate::cshim::wait_pid does not report the reaped
+// pid, so for pid <= 0 (any child) the returned pid is the
+// pid argument, not the exact reaped pid.
+pub fn rt_unix_waitpid(flags: Vec<i64>, pid: i64) -> (i64, RtTodo) {
+    let mut options: i32 = 0;
+    for flag in &flags {
+        if *flag == rt_unix_w_n_o_h_a_n_g {
+            options |= 1; // WNOHANG
+        } else if *flag == rt_unix_w_u_n_t_r_a_c_e_d {
+            options |= 2; // WUNTRACED
+        } else {
+            panic!("Unix_error(EINVAL, \"waitpid\", \"\"): \
+                    unknown flag tag {}", flag);
+        }
+    }
+    match crate::cshim::wait_pid(pid as i32, options) {
+        Ok(None) => (0, "WEXITED 0".to_string()),
+        Ok(Some(crate::cshim::ExitStatus::Exited(code))) =>
+            (pid, format!("WEXITED {}", code)),
+        Ok(Some(crate::cshim::ExitStatus::Signaled(sig))) =>
+            (pid, format!("WSIGNALED {}", sig)),
+        Ok(Some(crate::cshim::ExitStatus::Stopped(sig))) =>
+            (pid, format!("WSTOPPED {}", sig)),
+        Ok(Some(crate::cshim::ExitStatus::Continued)) =>
+            (pid, "WCONTINUED".to_string()),
+        Err(e) => hs_unix_panic("waitpid", e.errno),
+    }
 }
-pub fn rt_unix_getaddrinfo(_host: &str, _service: &str) -> Vec<String> {
-    panic!("RT-STUB: Unix.getaddrinfo, std::net rewrite pending");
+// Resolved IP literals in getaddrinfo order (IPv4 dotted,
+// IPv6 canonical text), hints AI_SOCKTYPE SOCK_STREAM as in
+// the OCaml call. Unknown host/service is the OCaml empty
+// list (listen() then panics "cannot resolve host"); other
+// resolver failures panic with gai_strerror text.
+pub fn rt_unix_getaddrinfo(host: &str, service: &str) -> Vec<String> {
+    let host_c = match std::ffi::CString::new(host) {
+        Ok(c) => c,
+        Err(_) => panic!("Unix_error(EINVAL, \"getaddrinfo\", \"\"): \
+                          bad host {:?}", host),
+    };
+    let service_c = match std::ffi::CString::new(service) {
+        Ok(c) => c,
+        Err(_) => panic!("Unix_error(EINVAL, \"getaddrinfo\", \"\"): \
+                          bad service {:?}", service),
+    };
+    let hints = HsAddrinfo {
+        ai_flags: 0,
+        ai_family: 0, // AF_UNSPEC
+        ai_socktype: rt_unix_s_o_c_k__s_t_r_e_a_m as i32,
+        ai_protocol: 0,
+        ai_addrlen: 0,
+        ai_addr: std::ptr::null_mut(),
+        ai_canonname: std::ptr::null_mut(),
+        ai_next: std::ptr::null_mut(),
+    };
+    let mut res: *mut HsAddrinfo = std::ptr::null_mut();
+    let rc = unsafe {
+        hs_getaddrinfo(host_c.as_c_str().as_ptr(),
+                       service_c.as_c_str().as_ptr(),
+                       &hints, &mut res)
+    };
+    if rc != 0 {
+        // EAI_NONAME=-2, EAI_NODATA=-5: OCaml empty list.
+        if rc == -2 || rc == -5 { return Vec::new(); }
+        panic!("Unix_error(EINVAL, \"getaddrinfo\", \"{}\"): {} (gai {})",
+               host, hs_cstr_text(unsafe { hs_gai_strerror(rc) }), rc);
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = res;
+    while !cur.is_null() {
+        let family = unsafe { (*cur).ai_family } as i64;
+        let addr = unsafe { (*cur).ai_addr };
+        if !addr.is_null()
+            && (family == rt_unix_p_f__i_n_e_t
+                || family == rt_unix_p_f__i_n_e_t6) {
+            // Copy the sockaddr into owned storage and reuse
+            // the sockaddr parser for the literal text.
+            let mut storage = [0u8; 128];
+            let addrlen = (unsafe { (*cur).ai_addrlen } as usize)
+                .min(storage.len());
+            unsafe {
+                hs_memcpy(storage.as_mut_ptr(), addr, addrlen);
+            }
+            if let RtSockaddr::AddrInet(ip, _) =
+                hs_sockaddr_of("getaddrinfo", &storage) {
+                if !out.contains(&ip) { out.push(ip); }
+            }
+        }
+        cur = unsafe { (*cur).ai_next };
+    }
+    unsafe { hs_freeaddrinfo(res); }
+    out
 }
 pub fn rt_unix_string_of_inet_addr<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_string() }
 #[derive(Clone, Drop, Debug, PartialEq)]

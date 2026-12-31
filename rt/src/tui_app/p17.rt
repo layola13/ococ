@@ -93,11 +93,9 @@ pub fn dispatch_command_a(state: super::State, command: String) -> (super::State
                 {
             let mut session = super::tui(state.clone()).session;
             if crate::session_claim::foreign_active(crate::session::id(&session)) {
-                { let _ = match super::rt_try(|| (*super::reload_session_hook().lock())(crate::session::id(&session))) {
-                    Ok(__rt_v) => __rt_v,
-                    Err(_) => None,
-                }; }
-                let pending = if session.revert != None {
+                let _ = (*super::reload_session_hook().lock())(crate::session::id(&session));
+            }
+            let pending = if session.revert != None {
                     None
                 } else {
                     (|__rt_arg: Vec<super::PendingPrompt>| __rt_arg.clone().first().cloned())(
@@ -134,7 +132,7 @@ pub fn dispatch_command_a(state: super::State, command: String) -> (super::State
                             None =>
                                 (
                                     super::show_toast(None, state,
-                                        crate::tui_screens::toast_make(None, Some(3000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, "Nothing to undo".to_string()),
+                                        crate::tui_screens::toast_make(None, 3000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, "Nothing to undo".to_string()),
                                     ),
                                     super::Action::Continue,
                                 ),
@@ -163,7 +161,7 @@ pub fn dispatch_command_a(state: super::State, command: String) -> (super::State
                                             crate::prompt_attach::restored_prompt_entry(None, None, &message),
                                             false,
                                             state,
-                                            crate::tui_feature::restored_prompt_text(message.clone()),
+                                            crate::tui_feature::restored_prompt_text(&message),
                                         ),
                                             message.clone(),
                                         ),
@@ -173,7 +171,6 @@ pub fn dispatch_command_a(state: super::State, command: String) -> (super::State
                         }
                     }
                 }
-            }
         }
             ) { (__s, __a) => (__s, Some(__a)) }),
         "session.redo" =>
@@ -317,7 +314,7 @@ match session.messages_rev.clone().as_slice() {
             let forward = command == "session.message.next" || command == "session.message.user.next";
             let history = crate::session::history(&mut super::tui(state.clone()).session);
             let anchors = super::timeline_anchors_of(state.clone());
-            let boundary = |message| {
+            let boundary = |message: crate::message::T| {
                 let eligible = match message.clone() {
                     crate::message::T::User { .. } => crate::fuzzy::trim_js(crate::message::text_of(&message)) != "",
                     crate::message::T::Assistant { content, .. } =>
@@ -428,7 +425,7 @@ match session.messages_rev.clone().as_slice() {
             } else if super::is_home(state.clone()) {
                 (
                     super::show_toast(None, state,
-                        crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
+                        crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
                     ),
                     super::Action::Continue,
                 )
@@ -461,14 +458,14 @@ match session.messages_rev.clone().as_slice() {
                     || super::argument_slash(state.clone(), raw.clone()) {
                     (
                         super::show_toast(None, state,
-                            crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, "This prompt cannot be queued".to_string()),
+                            crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, "This prompt cannot be queued".to_string()),
                         ),
                         super::Action::Continue,
                     )
                 } else if super::editor_pending_selection(state.clone()) != None {
                     (
                         super::show_toast(None, state,
-                            crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, "Editor context cannot be queued".to_string()),
+                            crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, "Editor context cannot be queued".to_string()),
                         ),
                         super::Action::Continue,
                     )
@@ -512,7 +509,7 @@ match session.messages_rev.clone().as_slice() {
                         super::PasteOutcome::Error(message) =>
                             (
                                 super::show_toast(None, state,
-                                    crate::tui_screens::toast_make(Some(crate::i18n::tr("Failed to run command")), None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, message),
+                                    crate::tui_screens::toast_make(Some(crate::i18n::tr("Failed to run command")), 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, message),
                                 ),
                                 super::Action::Continue,
                             ),
@@ -597,7 +594,7 @@ match session.messages_rev.clone().as_slice() {
                 if state.variants == vec![] {
                 (
                     super::show_toast(None, state,
-                        crate::tui_screens::toast_make(Some("No variants available".to_string()), None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, "The current model does not support any variants.".to_string()),
+                        crate::tui_screens::toast_make(Some("No variants available".to_string()), 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_info, "The current model does not support any variants.".to_string()),
                     ),
                     super::Action::Continue,
                 )
@@ -612,7 +609,7 @@ match session.messages_rev.clone().as_slice() {
                 if state.input.text == "" {
                 (state, super::Action::Continue)
             } else {
-                (super::close_dialog(state), super::Action::Stash_push(super::composer_history_entry(state.clone())))
+                (super::close_dialog(state.clone()), super::Action::Stash_push(super::composer_history_entry(state.clone())))
             }
             ) { (__s, __a) => (__s, Some(__a)) }),
         "prompt.stash.pop" =>
@@ -729,14 +726,14 @@ match session.messages_rev.clone().as_slice() {
                 None =>
                     (
                         super::show_toast(None, state,
-                            crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, "No assistant messages found".to_string()),
+                            crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, "No assistant messages found".to_string()),
                         ),
                         super::Action::Continue,
                     ),
                 Some(text) if text == "" =>
                     (
                         super::show_toast(None, state,
-                            crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, "No text content found in last assistant message".to_string()),
+                            crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, "No text content found in last assistant message".to_string()),
                         ),
                         super::Action::Continue,
                     ),
@@ -760,7 +757,7 @@ match session.messages_rev.clone().as_slice() {
                 None =>
                     (
                         super::show_toast(None, state,
-                            crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, "No assistant messages found".to_string()),
+                            crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, "No assistant messages found".to_string()),
                         ),
                         super::Action::Continue,
                     ),
@@ -772,12 +769,12 @@ match session.messages_rev.clone().as_slice() {
         "session.copy.id" =>
             (match (
                 (
-                state,
-                super::Action::Copy_with_toast((
+                state.clone(),
+                super::Action::Copy_with_toast(
                     crate::session::id(&super::tui(state.clone()).session),
                     "Session ID copied to clipboard!".to_string(),
                     "Failed to copy session ID".to_string(),
-                )),
+                ),
             )
             ) { (__s, __a) => (__s, Some(__a)) }),
         "session.copy" =>
@@ -801,7 +798,7 @@ match session.messages_rev.clone().as_slice() {
             (match (
                 (
                 super::show_toast(None, state,
-                    crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
+                    crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
                 ),
                 super::Action::Continue,
             )

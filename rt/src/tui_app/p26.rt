@@ -286,9 +286,9 @@ pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super:
                     &crate::tui::truncate(inner, &format!("{}{}", "│ ", preview)),
                     super::styled(
                     color,
-                    state,
-                    theme.text_muted,
-                    bg,
+                    state.clone(),
+                    theme.text_muted.clone(),
+                    bg.clone(),
                     crate::tui::truncate(inner, &format!("{}{}", "│ ", preview)),
                 ),
                 ),
@@ -500,19 +500,20 @@ pub fn sidebar_plugin_order() -> Vec<String> {
         (*super::sidebar_order_last.lock()).clone()
     } else {
         *super::sidebar_order_checked.lock() = now;
-        match super::rt_try(|| {
+        match super::rt_try_result(|| -> Result<Vec<String>, String> {
             let path =
                 std::path::Path::new(&crate::i18n::config_dir()).join("sidebar.json").to_string_lossy().into_owned();
-            let stat = std::fs::metadata(path.clone()).unwrap();
-            match (*super::sidebar_order_cache.lock()).clone() {
+            let stat = std::fs::metadata(path.clone()).map_err(|e| e.to_string())?;
+            let stat_mtime = stat.modified().map_err(|e| e.to_string())?.duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs_f64();
+            Ok(match (*super::sidebar_order_cache.lock()).clone() {
                 Some((cached_path, mtime, size, order)) if cached_path == path.clone()
-                    && mtime == (stat.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64())
+                    && mtime == stat_mtime
                     && size == (stat.len() as i64) => {
                     *super::sidebar_order_last.lock() = order.clone();
                     order.clone()
                 }
                 _ => {
-                    let text = std::fs::read_to_string(path.clone()).unwrap();
+                    let text = std::fs::read_to_string(path.clone()).map_err(|e| e.to_string())?;
                     let order = match crate::json::parse(&text) {
                         Ok(crate::json::Json::Object(fields)) =>
                             match fields.iter()
@@ -527,7 +528,7 @@ pub fn sidebar_plugin_order() -> Vec<String> {
                     *super::sidebar_order_cache.lock() = Some(
                         (
                         path,
-                        (stat.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()),
+                        stat_mtime,
                         (stat.len() as i64),
                         order.clone(),
                     ),
@@ -535,7 +536,7 @@ pub fn sidebar_plugin_order() -> Vec<String> {
                     *super::sidebar_order_last.lock() = order.clone();
                     order.clone()
                 }
-            }
+            })
         }) {
             Ok(__rt_v) => __rt_v,
             Err(_) => {
@@ -720,7 +721,7 @@ pub fn apply_plugin_slots(state: super::State, texts: Vec<(String, String, Strin
                 if super::width(state.clone()) - rail < crate::tui_sidebar::panel_split_min_width() {
                     state
                 } else {
-                    match state.screens.plugin_panel {
+                    match state.screens.plugin_panel.clone() {
                         Some((plugin, name, _)) =>
                             super::State {
                                 screens: crate::tui_screens::Data {

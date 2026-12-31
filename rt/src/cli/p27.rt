@@ -358,20 +358,165 @@ pub fn automation_request(
 }
 
 pub fn generate_for_session(
-    _ctx: &mut Context,
-    _session_id: &str,
-    _prompt: &str,
+    ctx: std::sync::Arc<Context>,
+    session_id: &str,
+    prompt: &str,
     _payload: crate::json::Json,
 ) -> Result<crate::json::Json, String> {
     /* handlers/session.ts session.generate: the v2.5.1 payload is
        {prompt} only; excess keys (model/history/system/output/files/
        skills) are stripped by decode, never read here. Errors map to
        ServiceUnavailableError with error.message verbatim, so the
-       raw provider message wins over session-error wording.
-       RT-TODO: body stitch (runner_routing::stream wiring); the
-       original text is preserved in git history / lib/cli.ml
-       generate_for_session. Loud stub, never fake success. */
-    panic!("RT-STUB: generate_for_session body stitch")
+       raw provider message wins over session-error wording. */
+    let mut session = match crate::session_store::get(&ctx.store, session_id)
+    {
+        None => {
+            return Err(format!("Session not found: {}", session_id));
+        }
+        Some(session) => session,
+    };
+    let agent_id = session
+        .agent
+        .clone()
+        .unwrap_or_else(|| default_agent_id(ctx.clone()));
+    let agent = match crate::agent::resolve(&ctx.agents, Some(&agent_id)) {
+        None => {
+            return Err(format!("Agent not found: {:?}", agent_id));
+        }
+        Some(agent) => agent,
+    };
+    let model = match session.model.clone() {
+        Some(model) => model,
+        None => server_default_model_ref(&ctx).unwrap_or(
+            crate::message::ModelRef {
+                id: String::new(),
+                providerID: String::new(),
+                variant: None,
+            },
+        ),
+    };
+    let directory = {
+        let directory = session.location.directory.clone();
+        if !directory.is_empty() && rt_sys_file_exists(&directory) {
+            directory
+        } else {
+            rt_sys_getcwd()
+        }
+    };
+    let mut history =
+        crate::compaction::window_history(&crate::session::history(
+            &mut session,
+        ));
+    history.push(crate::message::user(
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        prompt.to_string(),
+    ));
+    let request = crate::session_runner::Request {
+        session_id: session_id.to_string(),
+        agent: agent.clone(),
+        model,
+        step: 1,
+        attempt: 1,
+        last_step: false,
+        system: system_parts_for(
+            Some(directory),
+            Some(session.clone()),
+            ctx.clone(),
+            &agent,
+        ),
+        history,
+    };
+    let text = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let usage: std::sync::Arc<
+        std::sync::Mutex<Option<crate::turn::Usage>>,
+    > = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let on_event = {
+        let text = text.clone();
+        let usage = usage.clone();
+        move |event: crate::turn::Event| match event {
+            crate::turn::Event::Text_delta { text: delta, .. } => {
+                text.lock().push_str(&delta);
+            }
+            crate::turn::Event::Step_finish {
+                usage: step_usage, ..
+            }
+            | crate::turn::Event::Finish {
+                usage: step_usage, ..
+            } => {
+                if step_usage.is_some() {
+                    *usage.lock() = step_usage;
+                }
+            }
+            _ => {}
+        }
+    };
+    let config = runner_config(
+        Some(session),
+        Some(Vec::new()),
+        None,
+        Some("generate".to_string()),
+        None,
+        None,
+        None,
+        ctx,
+    );
+    match crate::runner_routing::stream(
+        Some(&on_event),
+        false,
+        &config,
+        &request,
+    ) {
+        Err(error) => Err(error
+            .raw_message
+            .clone()
+            .unwrap_or_else(|| error.error.message.clone())),
+        Ok(_) => {
+            let tokens =
+                crate::turn::tokens_of_usage(&usage.lock().clone());
+            let number = |value: f64| {
+                crate::json::Json::Number(format!("{}", value))
+            };
+            Ok(crate::json::Json::Object(vec![
+                (
+                    "text".to_string(),
+                    crate::json::Json::String(text.lock().clone()),
+                ),
+                (
+                    "tokens".to_string(),
+                    crate::json::Json::Object(vec![
+                        ("input".to_string(), number(tokens.input)),
+                        ("output".to_string(), number(tokens.output)),
+                        (
+                            "reasoning".to_string(),
+                            number(tokens.reasoning),
+                        ),
+                        (
+                            "cache".to_string(),
+                            crate::json::Json::Object(vec![
+                                (
+                                    "read".to_string(),
+                                    number(tokens.cache_read),
+                                ),
+                                (
+                                    "write".to_string(),
+                                    number(tokens.cache_write),
+                                ),
+                            ]),
+                        ),
+                    ]),
+                ),
+                (
+                    "cost".to_string(),
+                    crate::json::Json::Number("0".to_string()),
+                ),
+            ]))
+        }
+    }
 }
 
 // RT-TODO: moved from p31.rt for the <1000-line file limit.

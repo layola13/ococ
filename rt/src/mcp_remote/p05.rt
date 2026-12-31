@@ -881,7 +881,7 @@ pub fn close(client: &Client) {
     client.listen_generation.with_mut(|g| *g += 1);
     client.listen_kinds.set(Vec::new());
     for pid in client.stream_pids.get() {
-        let _ = std::panic::catch_unwind(|| platform_process_kill(pid));
+        let _ = try_platform_process_kill(pid);
     }
     client.stream_pids.set(Vec::new());
     if client.session_id.get().is_some() && !client.session_reported.get() {

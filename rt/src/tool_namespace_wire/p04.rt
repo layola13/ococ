@@ -4,14 +4,11 @@ use super::p01::*;
 use super::p02::*;
 use super::p03::*;
 
-pub fn remove_side(mut env: Env, mut machine: String, mut absolute: String) {
+pub fn remove_side(mut env: &mut Env, mut machine: Option<String>, mut absolute: String) {
     match machine {
         None => {
-            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                sys_remove(absolute)
-            })) { Ok(__v) => __v, Err(_) => { () }
-            }
-            /* RT-TODO: try/with arms: _ -> () */)
+            // OCaml: try Sys.remove absolute with _ -> ()
+            (match sys_remove(absolute) { Ok(()) => { () }, Err(_) => { () } })
         },
         Some(name) => {
             ( {
@@ -19,8 +16,8 @@ pub fn remove_side(mut env: Env, mut machine: String, mut absolute: String) {
                 match crate::machine_link::connection_of(registry, name) {
                     None => { () },
                     Some(connection) => {
-                                                let _ = (crate::machine_link::fs_call(connection, vec![("type", Json::String("fs.remove")),
-                            ("path", Json::String(absolute))]));
+                                                let _ = (crate::machine_link::fs_call(connection, vec![("type".to_string(), Json::String("fs.remove".to_string())),
+                            ("path".to_string(), Json::String(absolute))]));
                     }
                 }
             })
@@ -28,29 +25,29 @@ pub fn remove_side(mut env: Env, mut machine: String, mut absolute: String) {
     }
 }
 
-pub fn machine_transfer(mut env: Env, mut move_: String /* RT-TODO: param type */, mut input: String /* RT-TODO: param type */) {
-    let mut from = option_value((string_field(input, "from")), "");
-    let mut to_ = option_value((string_field(input, "to")), "");
-    match crate::tool_namespace::transfer_check(from, to_) {
-        Error(message) => { fail(message) },
+pub fn machine_transfer(mut env: &mut Env, mut move_: bool, mut input: &crate::message::Json) -> Outcome {
+    let mut from = option_value((string_field(input, "from")), "".to_string());
+    let mut to_ = option_value((string_field(input, "to")), "".to_string());
+    match crate::tool_namespace::transfer_check(&from, &to_) {
+        Err(message) => { fail(message) },
         Ok(()) => {
             ( {
-                let mut (source_machine, source_path) = split_machine_path(from);
-                let mut (target_machine, target_path) = split_machine_path(to_);
+                let (mut source_machine, mut source_path) = split_machine_path(&from);
+                let (mut target_machine, mut target_path) = split_machine_path(&to_);
                 let mut wrapper = format!("Unable to {} {} to {}", (if move_ { "move" }
                 else { "copy" }),
                 from, to_);
-                match read_side(env, source_machine, source_path) {
-                    Error((true, message)) => { fail(message) },
-                    Error((false, _)) => { fail(wrapper) },
+                match read_side(env, source_machine.clone(), source_path) {
+                    Err((true, message)) => { fail(message) },
+                    Err((false, _)) => { fail(wrapper) },
                     Ok((source_absolute, source_resource, content)) => {
                         (match write_side(env, target_machine, target_path, content) {
-                            Error((true, message)) => { fail(message) },
-                            Error((false, _)) => { fail(wrapper) },
+                            Err((true, message)) => { fail(message) },
+                            Err((false, _)) => { fail(wrapper) },
                             Ok((_, target_resource)) => {
                                 if move_ { remove_side(env, source_machine, source_absolute); };
-                                                                ok((crate::message::Message::Object(vec![("from", crate::message::Message::String(source_resource)), ("to", crate::message::Message::String(target_resource))])),
-                                    (crate::tool_namespace::transfer_content(move, source_resource, target_resource)))
+                                                                ok((crate::message::Json::Object(vec![("from".to_string(), crate::message::Json::String(source_resource.clone())), ("to".to_string(), crate::message::Json::String(target_resource.clone()))])),
+                                    (crate::tool_namespace::transfer_content(move_, &source_resource, &target_resource)))
                             }
                         })
                     }
@@ -60,59 +57,59 @@ pub fn machine_transfer(mut env: Env, mut move_: String /* RT-TODO: param type *
     }
 }
 
-pub fn machine(mut env: Env, mut path: String, mut input: String /* RT-TODO: param type */) {
+pub fn machine(mut env: &mut Env, mut path: &str, mut input: &crate::message::Json) -> Outcome {
     match path {
         "machine.list" => {
             let mut registry = machine_registry(env);
-            output_only((Json::Object(vec![("machines", crate::machine_link::list_json(registry))])))
+            output_only((Json::Object(vec![("machines".to_string(), crate::machine_link::list_json(registry))])))
         },
         "machine.copy" => { machine_transfer(env, false, input) },
         "machine.move" => { machine_transfer(env, true, input) },
         "machine.forward" => {
             ( {
-                let mut port = |mut side: String /* RT-TODO: param type */| {
-                    match list_assoc_opt(side, (fields(input))) {
-                        Some(value) => { (string_field(value, "machine"), int_field(value, "port")) },
+                let port = |mut side: &str| {
+                    match list_assoc_opt(side.to_string(), (fields(input))) {
+                        Some(value) => { (string_field(&value, "machine"), int_field(&value, "port")) },
                         None => { (None, None) }
                     }
                 };
                 match (port("from"), port("to")) {
                     ((Some(from_machine), Some(from_port)), (Some(to_machine), Some(to_port))) => {
                         let mut registry = machine_registry(env);
-                        if (!((crate::machine_link::known(registry, from_machine) && crate::machine_link::known(registry, to_machine)))) {
-                            fail("Unable to forward the port")
+                        if (!((crate::machine_link::known(registry.clone(), from_machine.clone()) && crate::machine_link::known(registry.clone(), to_machine.clone())))) {
+                            fail("Unable to forward the port".to_string())
                         }
                         else {
-                            (match crate::machine_link::forward(registry, (from_machine, from_port), (to_machine, to_port)) {
+                            (match crate::machine_link::forward(registry, (from_machine.clone(), from_port), (to_machine.clone(), to_port)) {
                                 Ok(id) => {
-                                                                        ok((crate::message::Message::Object(vec![("id", crate::message::Message::String(id))])),
-                                        (crate::tool_namespace::forward_content(from_machine, from_port,
-                                        to_machine, to_port, id)))
+                                                                        ok((crate::message::Json::Object(vec![("id".to_string(), crate::message::Json::String(id.clone()))])),
+                                        (crate::tool_namespace::forward_content(&from_machine, from_port,
+                                        &to_machine, to_port, &id)))
                                 },
-                                Error(_) => { fail("Unable to forward the port") }
+                                Err(_) => { fail("Unable to forward the port".to_string()) }
                             })
                         }
                     },
-                    _ => { fail("Unable to forward the port") }
+                    _ => { fail("Unable to forward the port".to_string()) }
                 }
             })
         },
         "machine.unforward" => {
-            let mut id = option_value((string_field(input, "id")), "");
+            let mut id = option_value((string_field(input, "id")), "".to_string());
             let mut removed = crate::machine_link::unforward((machine_registry(env)), id);
-                        ok((crate::message::Message::Object(vec![("removed", crate::message::Message::Bool(removed))])),
-                (crate::json::to_string((Json::Object(vec![("removed", Json::Bool(removed))])))))
+                        ok((crate::message::Json::Object(vec![("removed".to_string(), crate::message::Json::Bool(removed))])),
+                (crate::json::to_string(&(Json::Object(vec![("removed".to_string(), Json::Bool(removed))])))))
         },
-        _ => { fail((string_cat("Unknown machine tool: ", path))) }
+        _ => { fail((string_cat("Unknown machine tool: ", path.to_string()))) }
     }
 }
 
 // ---------- MCP resources / events ----------
-pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param type */) {
-    let mut registry = env.mcp();
-    let mut assert_leaf = |mut action: String, mut resources: Vec<String>, mut save: Vec<String>, mut metadata: String| {
-        crate::permission::assert_leaf(/* RT-TODO: record type */ RtRecord {
-            action: action, resources: resources, save: save, metadata: metadata
+pub fn mcp(mut env: &mut Env, mut path: &str, mut input: &crate::message::Json) -> Outcome {
+    let mut registry = (env.mcp)(());
+    let assert_leaf = |mut action: &str, mut resources: Vec<String>, mut save: Option<Vec<String>>, mut metadata: Vec<(String, crate::message::Json)>| {
+        crate::permission::assert_leaf(&crate::permission::LeafRequest {
+            action: action.to_string(), resources: resources, save: save, metadata: metadata
         })
     };
     match path {
@@ -120,37 +117,41 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
             ( {
                 let mut servers = match string_field(input, "server") {
                     Some(server) => { vec![server] },
-                    None => { list_map(|mut state: crate::mcp_wiring::ServerState| { state.name }, registry.servers) }
+                    None => { registry.inner.servers.lock().iter().map(|state| state.name.clone()).collect() }
                 };
-                match assert_leaf("opencode_list_mcp_resources", servers, (Some(servers)), Vec::new()) {
-                    Error(message) => { fail(message) },
+                match assert_leaf("opencode_list_mcp_resources", servers.clone(), (Some(servers)), Vec::new()) {
+                    Err(message) => { fail(message) },
                     Ok(()) => {
                         (match string_field(input, "server") {
                             None => {
-                                let mut catalog = crate::mcp_wiring::resource_catalog(registry);
-                                let mut catalog = /* RT-TODO: record type */ RtRecord {
-                                    resources: list_filter(|mut resource: crate::mcp::Resource| {
-                                        crate::tool_namespace::mcp_visible(resource.uri)
-                                    }, catalog.resources), templates: list_filter(|mut template: crate::mcp::ResourceTemplate| {
-                                        crate::tool_namespace::mcp_visible(template.uri_template)
-                                    }, catalog.templates)
-                                };
-                                output_only((crate::mcp_wiring::catalog_json(catalog)))
+                                let mut catalog = crate::mcp_wiring::resources(&registry);
+                                catalog.resources = list_filter(|mut resource: crate::mcp::Resource| {
+                                    crate::tool_namespace::mcp_visible(&resource.uri)
+                                }, catalog.resources.clone());
+                                catalog.templates = list_filter(|mut template: crate::mcp::ResourceTemplate| {
+                                    crate::tool_namespace::mcp_visible(&template.uri_template)
+                                }, catalog.templates.clone());
+                                let output = output_only((crate::mcp_wiring::catalog_json(&catalog)));
+                                // ResourceCatalog has no Drop derive;
+                                // destructure so its fields drop.
+                                let crate::mcp_wiring::ResourceCatalog { resources, templates, unavailable } = catalog;
+                                let _ = (resources, templates, unavailable);
+                                output
                             },
                             Some(server) => {
-                                (match crate::mcp_wiring::resources(registry, server) {
-                                    Error(message) => { fail(message) },
-                                    Ok(catalog) => {
-                                        let mut catalog = /* RT-TODO: record type */ RtRecord {
-                                            resources: list_filter(|mut resource: crate::mcp::Resource| {
-                                                crate::tool_namespace::mcp_visible(resource.uri)
-                                            }, catalog.resources), templates: list_filter(|mut template: crate::mcp::ResourceTemplate| {
-                                                crate::tool_namespace::mcp_visible(template.uri_template)
-                                            }, catalog.templates)
-                                        };
-                                        output_only((crate::mcp_wiring::catalog_json(catalog)))
-                                    }
-                                })
+                                let mut catalog = crate::mcp_wiring::resource_catalog(&registry, &server);
+                                catalog.resources = list_filter(|mut resource: crate::mcp::Resource| {
+                                    crate::tool_namespace::mcp_visible(&resource.uri)
+                                }, catalog.resources.clone());
+                                catalog.templates = list_filter(|mut template: crate::mcp::ResourceTemplate| {
+                                    crate::tool_namespace::mcp_visible(&template.uri_template)
+                                }, catalog.templates.clone());
+                                let output = output_only((crate::mcp_wiring::catalog_json(&catalog)));
+                                // ResourceCatalog has no Drop derive;
+                                // destructure so its fields drop.
+                                let crate::mcp_wiring::ResourceCatalog { resources, templates, unavailable } = catalog;
+                                let _ = (resources, templates, unavailable);
+                                output
                             }
                         })
                     }
@@ -159,14 +160,14 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
         },
         "opencode.read_mcp_resource" => {
             ( {
-                let mut server = option_value((string_field(input, "server")), "");
-                let mut uri = option_value((string_field(input, "uri")), "");
-                let mut skill_guard = if string_starts_with("skill://", uri) {
-                    let mut rest = string_sub(uri, 8, ((string_length(uri) - 8)));
-                    match string_index_opt(rest, '/') {
+                let mut server = option_value((string_field(input, "server")), "".to_string());
+                let mut uri = option_value((string_field(input, "uri")), "".to_string());
+                let mut skill_guard = if string_starts_with("skill://", uri.clone()) {
+                    let mut rest = string_sub(uri.clone(), 8, ((string_length(uri.clone()) - 8)));
+                    match string_index_opt(rest.clone(), b'/') {
                         Some(slash) if (slash > 0) => {
                             let mut id = string_sub(rest, 0, slash);
-                            if (skill_virtual(id)).clone() /* deref */ {
+                            if (skill_virtual().lock())(id.clone()) {
                                                                 Some((format!("{} is a file of skill {}, not an MCP resource. Read it with the read tool at that exact path.",
                                     uri, id)))
                             }
@@ -179,31 +180,33 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
                 match skill_guard {
                     Some(message) => { fail(message) },
                     None => {
-                                                (match assert_leaf("opencode_read_mcp_resource", vec![string_cat(server, string_cat(":", uri))],
-                            (Some(vec![string_cat(server, ":*")])), vec![("server", crate::message::Message::String(server)),
-                            ("uri", crate::message::Message::String(uri))]) {
-                            Error(message) => { fail(message) },
+                                                (match assert_leaf("opencode_read_mcp_resource", vec![string_cat(server.clone(), string_cat(":", uri.clone()))],
+                            (Some(vec![string_cat(server.clone(), ":*")])), vec![("server".to_string(), crate::message::Json::String(server.clone())),
+                            ("uri".to_string(), crate::message::Json::String(uri.clone()))]) {
+                            Err(message) => { fail(message) },
                             Ok(()) => {
-                                (match crate::mcp_wiring::read_resource(registry, server, uri) {
-                                    Error(message) => {
+                                (match crate::mcp_wiring::find(&registry, &server) {
+                                    None => { fail((crate::tool_namespace::mcp_not_connected(&server))) },
+                                    Some(_) => {
+                                (match crate::mcp_wiring::read_resource(&registry, &uri) {
+                                    Err(message) => {
                                         fail((format!("Unable to read MCP resource {}:{}: {}", server, uri, message)))
                                     },
-                                    Ok(None) => { fail((crate::tool_namespace::mcp_not_connected(server))) },
-                                    Ok(Some(content)) => {
-                                        let mut json = crate::mcp_wiring::resource_content_json(content);
-                                        let mut strip_meta = |mut json: String /* RT-TODO: param type */| {
-                                            match crate::json::find("contents", json) {
+                                    Ok(content) => {
+                                        let mut json = crate::mcp_wiring::resource_content_json(&content);
+                                        let strip_meta = |mut json: Json| {
+                                            match crate::json::find("contents", &json) {
                                                 Some(Json::Array(parts)) => {
-                                                    let mut parts = list_map(|__arg: String /* RT-TODO: param type */| match __arg {
+                                                    let mut parts = list_map(|__arg: Json| match __arg {
                                                         Json::Object(fields) => {
-                                                            Json::Object((list_remove_assoc("_meta", fields)))
+                                                            Json::Object((list_remove_assoc("_meta".to_string(), fields)))
                                                         },
                                                         other => { other }
                                                     }, parts);
                                                     (match json {
                                                         Json::Object(fields) => {
-                                                            Json::Object((list_map(|(key, value): String /* RT-TODO: param type */| {
-                                                                if (key == "contents") { (key, Json::Array(parts)) }
+                                                            Json::Object((list_map(|(key, value): (String, Json)| {
+                                                                if (key == "contents") { (key, Json::Array(parts.clone())) }
                                                                 else { (key, value) }
                                                             }, fields)))
                                                         },
@@ -214,44 +217,45 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
                                             }
                                         };
                                         let mut output = strip_meta(json);
-                                        let mut parts = list_concat_map(|__arg: String /* RT-TODO: param type */| match __arg {
-                                            crate::mcp::Mcp::Resource_text { uri, text, _ }
+                                        let mut parts = list_concat_map(|__arg: crate::mcp::ResourceContentPart| match __arg {
+                                            crate::mcp::ResourceContentPart::Resource_text { uri, text, .. }
                                             => {
-                                                vec![crate::message::Message::ToolText(Env {
+                                                vec![crate::message::ToolContent::ToolText {
                                                     text: format!("[Resource {}]\n{}", uri, text)
-                                                })]
+                                                }]
                                             },
-                                            crate::mcp::Mcp::Resource_blob { uri, blob, mime_type, _ }
+                                            crate::mcp::ResourceContentPart::Resource_blob { uri, blob, mime_type, .. }
                                             => {
                                                 (match mime_type {
-                                                    Some(mime) if list_mem((string_trim((match string_index_opt(mime, ';') {
-                                                        Some(i) => { string_sub(mime, 0, i) },
-                                                        None => { mime }
+                                                    Some(mime) if list_mem((string_trim((match string_index_opt(mime.clone(), b';') {
+                                                        Some(i) => { string_sub(mime.clone(), 0, i) },
+                                                        None => { mime.clone() }
                                                                                                         }))),
-                                                        vec!["image/png", "image/jpeg", "image/gif", "image/webp",
-                                                        "application/pdf"]) => {
-                                                        vec![crate::message::Message::ToolText(Env {
+                                                        vec!["image/png".to_string(), "image/jpeg".to_string(), "image/gif".to_string(), "image/webp".to_string(), "application/pdf".to_string()]) => {
+                                                        vec![crate::message::ToolContent::ToolText {
                                                             text: format!("[Resource {} ({})]", uri, mime)
-                                                        }),
-                                                        crate::message::Message::ToolFile(/* RT-TODO: record type */ RtRecord {
+                                                        },
+                                                        crate::message::ToolContent::ToolFile {
                                                                                                                         uri: string_cat("data:",
-                                                                string_cat(mime, string_cat(";base64,", blob))),
+                                                                string_cat(mime.clone(), string_cat(";base64,", blob))),
                                                                 mime: mime, name: None
-                                                        })]
+                                                        }]
                                                     },
                                                     _ => { Vec::new() }
                                                 })
                                             }
-                                        }, content.contents);
-                                        let mut has_file = list_exists(|__arg: String /* RT-TODO: param type */| match __arg {
-                                            crate::message::Message::ToolFile(_) => { true },
+                                        }, content.contents.clone());
+                                        let mut has_file = list_exists(|__arg: crate::message::ToolContent| match __arg {
+                                            crate::message::ToolContent::ToolFile { .. } => { true },
                                             _ => { false }
-                                        }, parts);
+                                        }, parts.clone());
                                         if has_file {
-                                            crate::permission::pending_tool_content = Some(parts);
-                                            ok((message_of_json(output)), "")
+                                            *crate::permission::pending_tool_content().lock() = Some(parts);
+                                            ok((message_of_json(output)), "".to_string())
                                         }
                                         else { output_only(output) }
+                                    }
+                                })
                                     }
                                 })
                             }
@@ -261,21 +265,26 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
             })
         },
         "opencode.list_mcp_events" => {
-            let mut server = option_value((string_field(input, "server")), "");
-            (match assert_leaf("opencode_list_mcp_events", vec![server], (Some(vec![server])), Vec::new()) {
-                Error(message) => { fail(message) },
+            let mut server = option_value((string_field(input, "server")), "".to_string());
+            (match assert_leaf("opencode_list_mcp_events", vec![server.clone()], (Some(vec![server.clone()])), Vec::new()) {
+                Err(message) => { fail(message) },
                 Ok(()) => {
-                    (match crate::mcp_wiring::find(registry, server) {
-                        None => { fail((crate::tool_namespace::mcp_events_not_connected(server))) },
+                    (match crate::mcp_wiring::find(&registry, &server) {
+                        None => { fail((crate::tool_namespace::mcp_events_not_connected(&server))) },
                         Some(entry) => {
-                            if (entry.connection == None) { fail((crate::tool_namespace::mcp_events_not_connected(server))) }
-                            else { output_only((Json::Object(vec![("events", Json::Array(Vec::new()))]))) }
+                            let connected = entry.fields.lock().connection.is_some();
+                            // ServerState's Drop derive is blocked
+                            // by ServerFields; destructure instead.
+                            let crate::mcp_wiring::ServerState { name, integration_id, fields, lock } = entry;
+                            let _ = (name, integration_id, fields, lock);
+                            if (!connected) { fail((crate::tool_namespace::mcp_events_not_connected(&server))) }
+                            else { output_only((Json::Object(vec![("events".to_string(), Json::Array(Vec::new()))]))) }
                         }
                     })
                 }
             })
         },
-        _ => { fail((string_cat("Unknown MCP tool: ", path))) }
+        _ => { fail((string_cat("Unknown MCP tool: ", path.to_string()))) }
     }
 }
 
@@ -290,14 +299,32 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
 // the original refusal, a connected one an empty
 // push list.
 // ---------- dispatch ----------
-pub fn handler(mut env: Env, mut path: String, mut input: String /* RT-TODO: param type */) -> Outcome {
-    match crate::tool_namespace::find_path(path) {
-                Some(definition) if (!(crate::tool_namespace::enabled((fst_pair(local_environment().lock().clone())),
-            (snd_pair(local_environment().lock().clone())), env.gates, definition))) => {
-            fail((crate::tool_namespace::unavailable(definition)))
+pub fn handler(mut env: Env, mut path: String, mut input: String) -> Outcome {
+    // Boundary: cli passes the JSON text; parse to Message.json here.
+    let input = match crate::json::parse(&input) {
+        Ok(value) => message_of_json(value),
+        Err(_) => crate::message::Json::Object(Vec::new()),
+    };
+    // tool_namespace::Definition has no Drop derive; destructure
+    // it so its fields drop normally instead of leaking.
+    let blocked = match crate::tool_namespace::find_path(&path) {
+        Some(definition) => {
+            let message = if crate::tool_namespace::enabled(Some(fst_pair(local_environment().lock().clone())),
+                Some(snd_pair(local_environment().lock().clone())), &env.gates, &definition) {
+                None
+            } else {
+                Some(crate::tool_namespace::unavailable(&definition))
+            };
+            let crate::tool_namespace::Definition { namespace, name, id, description, permission_action, idempotent, pinned, async_, native } = definition;
+            let _ = (namespace, name, id, description, permission_action, idempotent, pinned, async_, native);
+            message
         },
-        _ => {
-            (match path {
+        None => None,
+    };
+    match blocked {
+        Some(message) => { fail(message) },
+        None => {
+            (match path.as_str() {
                 "opencode.session.rename" => { rename(env, input) },
                 "opencode.session.move" => { move_(env, input) },
                 "opencode.worktree_create" => { worktree_create(env, input) },
@@ -307,7 +334,7 @@ pub fn handler(mut env: Env, mut path: String, mut input: String /* RT-TODO: par
                 "opencode.session.create" => { session_create(env, input) },
                 "opencode.session.prompt" => { session_prompt(env, input) },
                 "opencode.session.search" => {
-                    (match session_search_fts(env, input) {
+                    (match session_search_fts(env.clone(), input.clone()) {
                         Some(outcome) => { outcome },
                         None => { session_search_memory(env, input) }
                     })
@@ -315,25 +342,33 @@ pub fn handler(mut env: Env, mut path: String, mut input: String /* RT-TODO: par
                 "opencode.session.read" => { session_read(env, input) },
                 "opencode.session.interrupt" => { session_interrupt(env, input) },
                 "opencode.artifact_create" | "opencode.artifact_read" | "opencode.artifact_update" | "opencode.artifact_delete" => {
-                    artifact(env, path, input)
+                    artifact(&mut env, &path.clone(), &input)
                 },
                 "opencode.list_mcp_resources" | "opencode.read_mcp_resource" | "opencode.list_mcp_events" => {
-                    mcp(env, path, input)
+                    mcp(&mut env, &path.clone(), &input)
                 },
-                _ if string_starts_with("browser.", path) => {
-                    (match crate::browser_tools::execute(env.session_id, env.directory, path, input) {
-                        Ok((content, output, metadata)) => { Ok((content, output, Some(metadata))) },
-                        Error(message) => { Error(message) }
+                _ if string_starts_with("browser.", path.clone()) => {
+                    (match crate::browser_tools::execute(env.session_id.clone(), env.directory.clone(), path.clone(), input.clone()) {
+                        Ok((content, output, parts)) => {
+                            // browser_tools returns ToolContent parts
+                            // where OCaml metadata was a field list;
+                            // hand them over like read_mcp_resource.
+                            if !parts.is_empty() {
+                                *crate::permission::pending_tool_content().lock() = Some(parts);
+                            }
+                            Ok((content, output, None))
+                        },
+                        Err(message) => { Err(message) }
                     })
                 },
-                _ if string_starts_with("console_watch.", path) => {
-                    (match crate::console_watch::execute(env.session_id, path, input) {
+                _ if string_starts_with("console_watch.", path.clone()) => {
+                    (match crate::console_watch::execute(env.session_id.clone(), path.clone(), input.clone()) {
                         Ok((content, output)) => { Ok((content, output, None)) },
-                        Error(message) => { Error(message) }
+                        Err(message) => { Err(message) }
                     })
                 },
-                _ if string_starts_with("machine.", path) => { machine(env, path, input) },
-                _ if string_starts_with("automation.", path) => { automation(env, path, input) },
+                _ if string_starts_with("machine.", path.clone()) => { machine(&mut env, &path.clone(), &input) },
+                _ if string_starts_with("automation.", path.clone()) => { automation(&mut env, &path.clone(), &input) },
                 _ => { fail((string_cat("Unknown namespace tool: ", path))) }
             })
         }

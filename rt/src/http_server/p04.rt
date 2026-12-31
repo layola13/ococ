@@ -501,9 +501,8 @@ pub fn read_request(password: Option<&str>, fd: i32)
             return Err(ReadRequestError::UnixError(
                 "ETIMEDOUT read".to_string()));
         }
-        // RT-STUB: select/read on a socket fd is C-shim
-        // territory (rt/C-SHIM.md); platform select panics
-        // loudly until it lands. Never fake success.
+        // select via platform; read on the socket fd is the
+        // real libc read in http_server.rt.
         let (readable, _, _) = crate::platform::process::select(
             &[fd], &[], &[], remaining);
         if readable.is_empty() {
@@ -664,10 +663,10 @@ pub fn read_request(password: Option<&str>, fd: i32)
         };
         if reads_body && version == "HTTP/1.1" {
             let interim = "HTTP/1.1 100 Continue\r\n\r\n";
-            let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    write_all(fd, interim);
-                }));
+            // Direct write: a failed interim response is a
+            // real Unix_error panic, not swallowed (panic is
+            // abort in Rattle; no catch to hide behind).
+            write_all(fd, interim);
         } else if !reads_body {
             expect_unread = true;
         }
@@ -785,8 +784,7 @@ fn strip_head_terminator(head: &str) -> String {
 }
 
 pub fn write_all(fd: i32, s: &str) {
-    // RT-STUB: Unix.write on a socket fd is C-shim territory
-    // (rt/C-SHIM.md); loud panic, never fake success.
+    // Real libc write loop; Unix_error panic on failure.
     let bytes = s.as_bytes();
     let mut offset = 0usize;
     while offset < bytes.len() {
@@ -804,20 +802,36 @@ pub fn listen(host: Option<&str>, port: i64) -> i32 {
     } else {
         host
     };
-    // RT-STUB: getaddrinfo/socket/bind/listen are C-shim
-    // territory (rt/C-SHIM.md); loud panic, never fake success.
+    // Real getaddrinfo/socket/bind/listen (http_server.rt).
+    // Family comes from the resolved literal, as ai_family
+    // did in OCaml: an IPv6 literal/host gets a PF_INET6
+    // socket, never a silently wrong-family bind.
     let infos = rt_unix_getaddrinfo(host, &port.to_string());
     if infos.is_empty() {
         panic!("cannot resolve host: {}", host);
     }
-    let fd = rt_unix_socket_fd(crate::unix::p_f__i_n_e_t,
-                               crate::unix::s_o_c_k__s_t_r_e_a_m, 0);
+    let ip = &infos[0];
+    let is_v6 = ip.contains(':');
+    let family = if is_v6 {
+        rt_unix_p_f__i_n_e_t6
+    } else {
+        rt_unix_p_f__i_n_e_t
+    };
+    let fd = rt_unix_socket_fd(family, rt_unix_s_o_c_k__s_t_r_e_a_m, 0);
     rt_unix_set_close_on_exec(fd);
-    rt_unix_setsockopt(fd, crate::unix::s_o__r_e_u_s_e_a_d_d_r, true);
-    let _ = std::panic::catch_unwind(|| {
-        rt_unix_setsockopt(fd, crate::unix::i_p_v6__o_n_l_y, false);
-    });
-    rt_unix_bind_fd(fd, &infos[0]);
+    rt_unix_setsockopt(fd, rt_unix_s_o__r_e_u_s_e_a_d_d_r, true);
+    if is_v6 {
+        // Dual-stack, as the OCaml try setsockopt IPV6_ONLY
+        // false; on a v6 socket this is a direct call and a
+        // real failure panics with Unix_error.
+        rt_unix_setsockopt(fd, rt_unix_i_p_v6__o_n_l_y, false);
+    }
+    let addr = if is_v6 {
+        format!("[{}]:{}", ip, port)
+    } else {
+        format!("{}:{}", ip, port)
+    };
+    rt_unix_bind_fd(fd, &addr);
     rt_unix_listen_fd(fd, 128);
     fd
 }
@@ -847,15 +861,17 @@ pub fn upgrade_hook(request: Request, fd: i32) -> bool {
 // closes or asks to close. Parse failures are Node's bare 400,
 // oversized headers its bare 431.
 pub fn peer_is_loopback(client: i32) -> bool {
-    match std::panic::catch_unwind(|| rt_unix_getpeername(client)) {
-        Ok(RtSockaddr::AddrInet(addr, _)) => {
+    // OCaml try getpeername with _ -> false, via the Option
+    // channel (panic is abort; nothing to catch).
+    match rt_unix_getpeername_opt(client) {
+        Some(RtSockaddr::AddrInet(addr, _)) => {
             let text = rt_unix_string_of_inet_addr(&addr);
             text == "::1" || text == "::ffff:127.0.0.1"
                 || text.starts_with("127.")
                 || text.starts_with("::ffff:127.")
         }
-        Ok(RtSockaddr::AddrUnix(_)) => true,
-        Err(_) => false,
+        Some(RtSockaddr::AddrUnix(_)) => true,
+        None => false,
     }
 }
 

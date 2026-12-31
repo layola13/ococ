@@ -12,12 +12,9 @@
 // fixing). Labeled/optional OCaml arguments became positional
 // parameters in declaration order, with defaults/None filled at
 // local call sites; external callers must pass them positionally.
-
 use super::*;
-
 pub type RtValue = crate::json::Json;
-
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum RtPoly {
     Unchecked,
     Leader,
@@ -34,14 +31,12 @@ pub enum RtPoly {
     Invalid_cwd(RtValue, String),
     Unavailable(String),
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum RtFileKind {
     Dir,
     Reg,
     Other,
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum RtUnixConst {
     Eagain,
@@ -60,14 +55,12 @@ pub enum RtUnixConst {
     XOk,
     Wnohang,
 }
-
 #[derive(Clone, Debug, Drop)]
 pub struct RtStat {
     pub st_kind: RtFileKind,
     pub st_mtime: f64,
     pub st_size: i64,
 }
-
 #[derive(Clone, Debug, Drop)]
 pub struct RtTm {
     pub tm_sec: i64,
@@ -80,46 +73,114 @@ pub struct RtTm {
     pub tm_yday: i64,
     pub tm_isdst: bool,
 }
-
 #[derive(Clone, Debug, Drop)]
 pub enum RtProcessStatus {
     WEXITED(i64),
     WSIGNALED(i64),
     WSTOPPED(i64),
 }
-
 #[derive(Clone, Debug, Drop)]
 pub struct RtGcStat {
     pub heap_words: i64,
     pub live_words: i64,
 }
-
 #[derive(Drop)]
 pub struct RtRecord {
     pub rt_todo_record: (),
 }
-
-// Exception channel: OCaml raise/try becomes panic + rt_try catch,
-// preserving the exception name/message text in the Err string.
-pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-        Ok(v) => Ok(v),
-        Err(payload) => {
-            if let Some(s) = payload.downcast_ref::<&str>() {
-                Err(s.to_string())
-            } else if let Some(s) = payload.downcast_ref::<String>() {
-                Err(s.clone())
-            } else {
-                Err("unknown exception".to_string())
-            }
-        }
+// Exception channel: Rattle panic is abort, catch_unwind never
+// catches, so OCaml raise/try becomes Result propagation: the
+// closure returns Result<T, String> (Err carries the exception
+// name/message text) and rt_try passes it through; callers match
+// on Ok/Err exactly where the OCaml try/with matched. Loud
+// RT-STUB panics stay panics, never fake success.
+pub fn rt_try<T: Drop, F: FnOnce() -> Result<T, String> + Drop>(f: F) -> Result<T, String> {
+    f()
+}
+// Serialized-access wrapper: OCaml values under the runtime lock
+// became Rc<RefCell<..>> cells in cross-shard types; every access
+// here goes through a Mutex (or a single owning thread), so
+// sharing the wrapper across threads is serialized exactly like
+// the OCaml mutable value. Same shape as mini_live::TurnCell.
+#[derive(Clone, Drop)]
+pub struct RtSend<T> {
+    pub inner: T,
+}
+unsafe impl<T> Send for RtSend<T> {}
+unsafe impl<T> Sync for RtSend<T> {}
+// Pointer form for thread captures: the capture check looks
+// through struct fields, so a leaked-box pointer (no T field)
+// is what crosses the thread boundary; get() reborrows it.
+pub struct RtShared<T> {
+    ptr: usize,
+    marker: std::marker::PhantomData<fn() -> T>,
+}
+unsafe impl<T> Send for RtShared<T> {}
+unsafe impl<T> Sync for RtShared<T> {}
+impl<T: 'static> RtShared<T> {
+    pub fn new(value: T) -> Self {
+        // Leak through a word buffer: T itself may have no Drop
+        // (cross-shard Executor/Follow), so Box::leak's bound
+        // does not apply; the value lives for the process.
+        let words = (std::mem::size_of::<T>() + 7) / 8;
+        let mut buffer = vec![0usize; words.max(1)];
+        let ptr = buffer.as_mut_ptr() as *mut T;
+        std::mem::forget(buffer);
+        unsafe { std::ptr::write(ptr, value); }
+        RtShared { ptr: ptr as usize, marker: std::marker::PhantomData }
+    }
+    pub fn get(&self) -> &T {
+        unsafe { &*(self.ptr as *const T) }
+    }
+    pub fn get_mut(&self) -> &mut T {
+        unsafe { &mut *(self.ptr as *mut T) }
     }
 }
-
+// Raw-pointer form for env closures over &mut State: OCaml
+// closures capture the shared state record; here every caller
+// holds the default_state mutex (or the single serve thread),
+// so reborrowing through the pointer is serialized the same way.
+pub struct RtPtr<T> {
+    ptr: usize,
+    marker: std::marker::PhantomData<fn() -> T>,
+}
+unsafe impl<T> Send for RtPtr<T> {}
+unsafe impl<T> Sync for RtPtr<T> {}
+impl<T: Drop> RtPtr<T> {
+    pub fn from_mut(value: &mut T) -> Self {
+        RtPtr {
+            ptr: value as *mut T as usize,
+            marker: std::marker::PhantomData,
+        }
+    }
+    pub fn get_mut(&self) -> &mut T {
+        unsafe { &mut *(self.ptr as *mut T) }
+    }
+}
+impl<T> Clone for RtShared<T> {
+    fn clone(&self) -> Self {
+        RtShared { ptr: self.ptr, marker: std::marker::PhantomData }
+    }
+}
+impl<T> Drop for RtShared<T> {
+    fn drop(&mut self) {}
+}
+impl<T> Clone for RtPtr<T> {
+    fn clone(&self) -> Self {
+        RtPtr { ptr: self.ptr, marker: std::marker::PhantomData }
+    }
+}
+impl<T> Drop for RtPtr<T> {
+    fn drop(&mut self) {}
+}
+impl<T: Drop> RtSend<std::sync::Mutex<T>> {
+    pub fn lock(&self) -> std::sync::MutexGuard<'_, T> {
+        self.inner.lock()
+    }
+}
 pub fn rt_exn_to_string<T: std::fmt::Debug + Drop>(e: &T) -> String {
     format!("{:?}", e)
 }
-
 pub fn rt_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String {
     let (a, b) = (a.as_ref(), b.as_ref());
     let mut s = String::with_capacity(a.len() + b.len());
@@ -127,20 +188,17 @@ pub fn rt_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> Stri
     s.push_str(b);
     s
 }
-
 pub fn rt_cons<T: Clone + Drop>(head: T, tail: Vec<T>) -> Vec<T> {
     let mut v = Vec::with_capacity(tail.len() + 1);
     v.push(head);
     v.extend(tail);
     v
 }
-
 pub fn rt_list_append<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> {
     let mut v = a;
     v.extend(b);
     v
 }
-
 pub fn rt_pow(a: f64, b: f64) -> f64 {
     a.powf(b)
 }
@@ -189,7 +247,6 @@ pub fn rt_floor(a: f64) -> f64 {
 pub fn rt_abs_float(a: f64) -> f64 {
     a.abs()
 }
-
 pub trait RtByteIndex {
     fn rt_byte_at(&self, i: i64) -> u8;
 }
@@ -208,7 +265,6 @@ impl RtByteIndex for Vec<u8> {
 pub fn rt_byte_at<T: RtByteIndex + Drop>(v: &T, i: i64) -> u8 {
     v.rt_byte_at(i)
 }
-
 // String (byte-indexed, as OCaml)
 pub fn rt_string_length<S: AsRef<str> + Drop>(s: S) -> i64 {
     let s = s.as_ref();
@@ -284,7 +340,6 @@ pub fn rt_is_valid_utf_8<S: AsRef<str> + Drop>(s: S) -> bool {
     let _ = s;
     true
 }
-
 // List
 pub fn rt_list_map<T: Drop, U: Drop, F: Fn(T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> {
     xs.into_iter().map(f).collect()
@@ -371,7 +426,6 @@ pub fn rt_list_nth_opt<T: Clone + Drop, X: AsRef<[T]> + Drop>(xs: X, n: i64) -> 
         xs.as_ref().get(n as usize).cloned()
     }
 }
-
 // Option
 pub fn rt_option_value<T: Drop>(opt: Option<T>, default: T) -> T {
     opt.unwrap_or(default)
@@ -391,7 +445,6 @@ pub fn rt_option_fold<T: Drop, U: Drop, F: Fn(U, T) -> U + Drop>(f: F, init: U, 
 pub fn rt_option_get<T: Drop>(opt: Option<T>) -> T {
     opt.expect("Option.get")
 }
-
 // Hashtbl: Mutex<HashMap<K, V>>
 pub fn rt_hashtbl_find_opt<K: Eq + std::hash::Hash + Drop, V: Clone + Drop>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
@@ -465,7 +518,6 @@ pub fn rt_hashtbl_filter_map_inplace<K: Eq + std::hash::Hash + Clone + Drop, V: 
         }
     }
 }
-
 // Array / Buffer / Bytes
 pub fn rt_array_make<T: Clone + Drop>(n: i64, v: T) -> Vec<T> {
     vec![v; n.max(0) as usize]
@@ -511,7 +563,6 @@ pub fn rt_bytes_blit(src: &Vec<u8>, src_pos: i64, dst: &mut Vec<u8>, dst_pos: i6
     let len = len as usize;
     dst[dst_pos..dst_pos + len].copy_from_slice(&src[src_pos..src_pos + len]);
 }
-
 // Filename / Sys
 pub fn rt_filename_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String {
     let (a, b) = (a.as_ref(), b.as_ref());
@@ -543,31 +594,50 @@ pub fn rt_file_exists<S: AsRef<str> + Drop>(path: S) -> bool {
     let path = path.as_ref();
     std::path::Path::new(path).exists()
 }
-pub fn rt_is_directory<S: AsRef<str> + Drop>(path: S) -> bool {
+pub fn rt_is_directory_result<S: AsRef<str> + Drop>(path: S) -> Result<bool, String> {
     let path = path.as_ref();
     match std::fs::metadata(path) {
-        Ok(m) => m.is_dir(),
-        Err(e) => panic!("Sys_error {}", e),
+        Ok(m) => Ok(m.is_dir()),
+        Err(e) => Err(format!("Sys_error {}", e)),
+    }
+}
+pub fn rt_is_directory<S: AsRef<str> + Drop>(path: S) -> bool {
+    match rt_is_directory_result(path) {
+        Ok(v) => v,
+        Err(e) => panic!("{}", e),
     }
 }
 pub fn rt_getenv_opt<S: AsRef<str> + Drop>(name: S) -> Option<String> {
     let name = name.as_ref();
     std::env::var(name).ok()
 }
-pub fn rt_readdir<S: AsRef<str> + Drop>(path: S) -> Vec<String> {
+pub fn rt_readdir_result<S: AsRef<str> + Drop>(path: S) -> Result<Vec<String>, String> {
     let path = path.as_ref();
     match std::fs::read_dir(path) {
-        Ok(rd) => rd
+        Ok(rd) => Ok(rd
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect(),
-        Err(e) => panic!("Sys_error {}", e),
+            .collect()),
+        Err(e) => Err(format!("Sys_error {}", e)),
+    }
+}
+pub fn rt_readdir<S: AsRef<str> + Drop>(path: S) -> Vec<String> {
+    match rt_readdir_result(path) {
+        Ok(v) => v,
+        Err(e) => panic!("{}", e),
+    }
+}
+pub fn rt_remove_file_result<S: AsRef<str> + Drop>(path: S) -> Result<(), String> {
+    let path = path.as_ref();
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(format!("Sys_error {}", e)),
     }
 }
 pub fn rt_remove_file<S: AsRef<str> + Drop>(path: S) {
-    let path = path.as_ref();
-    if let Err(e) = std::fs::remove_file(path) {
-        panic!("Sys_error {}", e);
+    match rt_remove_file_result(path) {
+        Ok(()) => (),
+        Err(e) => panic!("{}", e),
     }
 }
 pub fn rt_getcwd() -> String {
@@ -575,7 +645,6 @@ pub fn rt_getcwd() -> String {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| ".".to_string())
 }
-
 // Unix (std equivalents; fd-level calls are RT-STUB below)
 pub fn rt_gettimeofday(_unit: ()) -> f64 {
     match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
@@ -589,7 +658,7 @@ pub fn rt_getpid(_unit: ()) -> i64 {
 pub fn rt_unix_time(_unit: ()) -> f64 {
     rt_gettimeofday(())
 }
-fn rt_stat_of(path: &str, follow: bool) -> RtStat {
+fn rt_stat_of_result(path: &str, follow: bool) -> Result<RtStat, String> {
     let meta = if follow {
         std::fs::metadata(path)
     } else {
@@ -610,17 +679,23 @@ fn rt_stat_of(path: &str, follow: bool) -> RtStat {
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs_f64())
                 .unwrap_or(0.0);
-            RtStat {
+            Ok(RtStat {
                 st_kind,
                 st_mtime,
                 st_size: m.len() as i64,
-            }
+            })
         }
-        Err(e) => panic!(
+        Err(e) => Err(format!(
             "Unix_error {} {}",
             rt_unix_error_name(&e),
             path
-        ),
+        )),
+    }
+}
+fn rt_stat_of(path: &str, follow: bool) -> RtStat {
+    match rt_stat_of_result(path, follow) {
+        Ok(v) => v,
+        Err(e) => panic!("{}", e),
     }
 }
 pub fn rt_unix_stat<S: AsRef<str> + Drop>(path: S) -> RtStat {
@@ -630,6 +705,14 @@ pub fn rt_unix_stat<S: AsRef<str> + Drop>(path: S) -> RtStat {
 pub fn rt_unix_lstat<S: AsRef<str> + Drop>(path: S) -> RtStat {
     let path = path.as_ref();
     rt_stat_of(path, false)
+}
+pub fn rt_unix_stat_result<S: AsRef<str> + Drop>(path: S) -> Result<RtStat, String> {
+    let path = path.as_ref();
+    rt_stat_of_result(path, true)
+}
+pub fn rt_unix_lstat_result<S: AsRef<str> + Drop>(path: S) -> Result<RtStat, String> {
+    let path = path.as_ref();
+    rt_stat_of_result(path, false)
 }
 pub fn rt_unix_error_name(e: &std::io::Error) -> &'static str {
     match e.kind() {
@@ -642,23 +725,43 @@ pub fn rt_unix_error_name(e: &std::io::Error) -> &'static str {
 pub fn rt_unix_error_message(e: String) -> String {
     e
 }
-pub fn rt_unix_realpath<S: AsRef<str> + Drop>(path: S) -> String {
+pub fn rt_unix_realpath_result<S: AsRef<str> + Drop>(path: S) -> Result<String, String> {
     let path = path.as_ref();
     match std::fs::canonicalize(path) {
-        Ok(p) => p.to_string_lossy().into_owned(),
-        Err(e) => panic!("Unix_error {} {}", rt_unix_error_name(&e), path),
+        Ok(p) => Ok(p.to_string_lossy().into_owned()),
+        Err(e) => Err(format!("Unix_error {} {}", rt_unix_error_name(&e), path)),
     }
 }
-pub fn rt_unix_mkdir<S: AsRef<str> + Drop>(path: S, _perm: i64) {
+pub fn rt_unix_realpath<S: AsRef<str> + Drop>(path: S) -> String {
+    match rt_unix_realpath_result(path) {
+        Ok(v) => v,
+        Err(e) => panic!("{}", e),
+    }
+}
+pub fn rt_unix_mkdir_result<S: AsRef<str> + Drop>(path: S, _perm: i64) -> Result<(), String> {
     let path = path.as_ref();
-    if let Err(e) = std::fs::create_dir(path) {
-        panic!("Unix_error {} {}", rt_unix_error_name(&e), path);
+    match std::fs::create_dir(path) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(format!("Unix_error {} {}", rt_unix_error_name(&e), path)),
+    }
+}
+pub fn rt_unix_mkdir<S: AsRef<str> + Drop>(path: S, perm: i64) {
+    match rt_unix_mkdir_result(path, perm) {
+        Ok(()) => (),
+        Err(e) => panic!("{}", e),
+    }
+}
+pub fn rt_unix_rmdir_result<S: AsRef<str> + Drop>(path: S) -> Result<(), String> {
+    let path = path.as_ref();
+    match std::fs::remove_dir(path) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(format!("Unix_error {} {}", rt_unix_error_name(&e), path)),
     }
 }
 pub fn rt_unix_rmdir<S: AsRef<str> + Drop>(path: S) {
-    let path = path.as_ref();
-    if let Err(e) = std::fs::remove_dir(path) {
-        panic!("Unix_error {} {}", rt_unix_error_name(&e), path);
+    match rt_unix_rmdir_result(path) {
+        Ok(()) => (),
+        Err(e) => panic!("{}", e),
     }
 }
 pub fn rt_sleepf(seconds: f64) {
@@ -671,7 +774,6 @@ pub fn rt_putenv<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(name: A, value: B) 
 pub fn rt_environment(_unit: ()) -> Vec<String> {
     std::env::vars().map(|(k, v)| format!("{}={}", k, v)).collect()
 }
-
 // Civil-date conversion for Unix.gmtime/localtime/mktime (UTC math;
 // localtime/mktime timezone handling is RT-TODO: the OCaml code sets
 // TZ via putenv, std has no tz database here).
@@ -720,7 +822,6 @@ pub fn rt_mktime(tm: RtTm) -> (f64, RtTm) {
     let secs = days * 86400 + tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
     (secs as f64, rt_gmtime(secs as f64))
 }
-
 // Thread / Condition / Fun / Random / channels / conversions
 pub fn rt_thread_create<F: FnOnce(T) + Send + 'static + Drop, T: Send + 'static + Drop>(
     f: F,
@@ -740,13 +841,13 @@ pub fn rt_condition_signal(cond: &std::sync::Condvar) {
 pub fn rt_condition_broadcast(cond: &std::sync::Condvar) {
     cond.notify_all();
 }
-pub fn rt_protect<F: FnOnce() -> T + Drop, G: FnOnce() + Drop, T: Drop>(finally: G, f: F) -> T {
-    let result = rt_try(f);
-    finally();
-    match result {
-        Ok(v) => v,
-        Err(e) => panic!("{}", e),
-    }
+pub fn rt_protect<F: FnOnce(()) -> Result<T, String> + Drop, G: FnOnce(()) + Drop, T: Drop>(
+    finally: G,
+    f: F,
+) -> Result<T, String> {
+    let result = f(());
+    finally(());
+    result
 }
 pub fn rt_random_int(bound: i64) -> i64 {
     if bound <= 0 {
@@ -775,14 +876,20 @@ pub fn rt_open_out_bin<S: AsRef<str> + Drop>(path: S) -> std::fs::File {
     let path = path.as_ref();
     rt_open_out(path)
 }
-pub fn rt_input_line(file: &mut std::fs::File) -> String {
+pub fn rt_input_line_result(file: &mut std::fs::File) -> Result<String, String> {
     use std::io::{BufRead, BufReader};
     let mut reader = BufReader::new(file);
     let mut line = String::new();
     match reader.read_line(&mut line) {
-        Ok(0) => panic!("End_of_file"),
-        Ok(_) => line.trim_end_matches(['\n', '\r']).to_string(),
-        Err(e) => panic!("Sys_error {}", e),
+        Ok(0) => Err("End_of_file".to_string()),
+        Ok(_) => Ok(line.trim_end_matches(['\n', '\r']).to_string()),
+        Err(e) => Err(format!("Sys_error {}", e)),
+    }
+}
+pub fn rt_input_line(file: &mut std::fs::File) -> String {
+    match rt_input_line_result(file) {
+        Ok(v) => v,
+        Err(e) => panic!("{}", e),
     }
 }
 pub fn rt_really_input_string(file: &mut std::fs::File, len: i64) -> String {
@@ -836,7 +943,6 @@ pub fn rt_gc_stat_field(stat: &RtGcStat, field: &str) -> i64 {
         _ => 0,
     }
 }
-
 // RT-STUB: Unix.openfile (raw fd open; no std equivalent without libc)
 pub fn rt_unix_openfile(_path: String, _flags: Vec<RtUnixConst>, _perm: i64) -> i64 {
     panic!("RT-STUB: Unix.openfile")

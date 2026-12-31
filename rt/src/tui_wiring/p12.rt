@@ -40,13 +40,10 @@ Activate_session(session_id) => {
                                             }, Palette_session_lookup(session_id) => {
                                             { $draw(true, ()); {
                                             let _ = (thread_create(((| (): () | {
-                                            $palette_lookup_slot = Some((session_id, match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            $palette_lookup_slot = Some((session_id, {
                                             $hooks.on_session_lookup(session_id)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            None
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> None */))
+                                            /* RT-TODO: try/with direct-call arm: _ -> None */))
                                             })), ()));
                                             }; true
                                             }
@@ -416,13 +413,10 @@ Activate_session(session_id) => {
                                             let _ = (thread_create(((| (): () | {
                                             { let mut result = match update_apply_hook().lock().clone() {
                                             Some(apply) => {
-                                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            ({
                                             apply(version)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            Error((printexc_to_string($exn)))
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: exn -> Error((printexc_to_string(exn))) */)
+                                            /* RT-TODO: try/with direct-call arm: exn -> Error((printexc_to_string(exn))) */)
                                             }, None => { Error("Could not detect the installation method. Update with your package manager or download the latest release.")
                                             }
                                             }; match result {

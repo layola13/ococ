@@ -1,191 +1,583 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn load_anchors_pem(pem: RtAny) {
-  match pem_blocks /*~*/label: "CERTIFICATE" pem {
-  Error _ => Error "sqrequest: cannot parse CA bundle"
-  Ok [] => Error "sqrequest: CA bundle has no certificates"
-  Ok(ders) => 
-      let mut anchors = list::filter_map parse_cert ders;
-      if anchors = [] { Error "sqrequest: CA bundle unparseable"
-      } else { Ok(anchors)
+// Ported from sqrequest/bear_tls_server.ml (ococ 0.1.249), part 7:
+// host identity (IP parse, punycode, wildcard SAN matching),
+// server-chain verification, CertificateVerify and TLS 1.2
+// ServerKeyExchange signature verification, ECDHE P-384.
+// Binary = Vec<u8>/&[u8], ints i64, text String/&str.
 
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use super::p04::*;
+use super::p05::*;
+use super::p06::*;
 
+pub fn ecdhe_keypair_of_curve(
+    c: &Curve,
+    nbytes: i64,
+    rng: fn(i64) -> Vec<u8>,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    let mut tries = 100;
+    while tries > 0 {
+        let d_bytes = rng(nbytes);
+        let d = bn_of_bytes_be(&d_bytes, c.cn.ml);
+        if bn_is_zero(&d) || bn_cmp(&d, &c.cn.mn) >= 0 {
+            tries -= 1;
+            continue;
+        }
+        match ec_pub_of_priv(c, &d_bytes) {
+            None => tries -= 1,
+            Some(pub_point) => return Some((d_bytes, pub_point)),
+        }
+    }
+    None
+}
 
-}}}
-pub fn verify_server_chain(anchors_pem: RtAny, host: RtAny, ders: RtAny) {
-  let mut pem_result =
-    match anchors_pem {
-    Some(pem) => Ok(pem)
-    None => 
-        let mut try_paths = match __arg { // RT-TODO: function
-          [] => (
-              match sq_system_ca_pem () {
-              Some(pem) => Ok(pem)
-              None => 
-                  Error
-                    "sqrequest: no system CA bundle found (tried \
-                     /etc/ssl/certs/ca-certificates.crt etc.)")
-          | path /*RT-TODO: cons ::*/ , rest => (
-              match read_whole_file path {
-              Some(pem) => Ok(pem)
-              None => try_paths rest)
-        try_paths default_ca_paths
-  match pem_result {
-  Error _ as e => e
-  Ok(pem) => (
-      match load_anchors_pem pem {
-      Error _ as e => e
-      Ok(anchors) => (
-          match ders {
-          [] => Error "sqrequest: server sent no certificate"
-          | leaf_der /*RT-TODO: cons ::*/ , _ => (
-              match parse_cert leaf_der {
-              None => Error "sqrequest: unparseable leaf certificate"
-              Some(leaf) => 
-                  /* Chain/signature first; hostname identity only
-                     on a verified chain (audit S1), so an
-                     unauthenticated SAN never drives matching. */
-                  let mut code = 
-                    verify_chain_eku [ 1; 3; 6; 1; 5; 5; 7; 3; 1 ]
-                      anchors ders
-                  if code != 0 {
-                    Error
-                      (format!
-                         "sqrequest: certificate chain verification \
-                          failed (X509_V_ERR %d)"
-                         code)
-                  } else { if !(hostname_matches host leaf) {
-                    Error
-                      ("sqrequest: certificate does not match host "
-                      + host)
-                  } else { Ok ())))
+pub fn ecdhe_shared_of_curve(
+    c: &Curve,
+    nbytes: i64,
+    priv_key: &[u8],
+    peer_pub: &[u8],
+) -> Option<Vec<u8>> {
+    let q = ec_parse_pub(c, peer_pub)?;
+    let d = bn_of_bytes_be(priv_key, c.cn.ml);
+    if bn_is_zero(&d) || bn_cmp(&d, &c.cn.mn) >= 0 {
+        return None;
+    }
+    match ec_to_affine(c, ec_mul(c, &d, q)) {
+        None => None,
+        Some((x, _)) => Some(bn_to_bytes_be(&x, nbytes)),
+    }
+}
 
+pub fn ecdhe_p256_keypair(
+    rng: fn(i64) -> Vec<u8>,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    ecdhe_keypair_of_curve(&curve_p256(), 32, rng)
+}
 
+pub fn ecdhe_p256_shared(
+    priv_key: &[u8],
+    peer_pub: &[u8],
+) -> Option<Vec<u8>> {
+    ecdhe_shared_of_curve(&curve_p256(), 32, priv_key, peer_pub)
+}
 
+// Host identity, Bun/Node checkServerIdentity semantics (measured
+// against Bun 1.4.4): IP hosts match only SAN iPAddress (exact
+// bytes, v4-mapped is not v4), DNS hosts match only SAN dNSName,
+// no CN fallback, trailing dot ignored, IDN host converted to
+// punycode, wildcard only in the leftmost label (partial allowed,
+// e.g. f-star.example.com), wildcard patterns need >= 3 labels
+// (star-dot-com and star-dot-localhost never match).
+pub fn parse_ipv4(s: &str) -> Option<Vec<u8>> {
+    fn part(p: &str) -> Option<i64> {
+        let n = p.len();
+        if n == 0 || n > 3 {
+            None
+        } else if n > 1 && p.starts_with('0') {
+            None // no leading zeros
+        } else {
+            let mut v: i64 = 0;
+            for c in p.chars() {
+                if c.is_ascii_digit() {
+                    v = v * 10 + (c as i64 - '0' as i64);
+                } else {
+                    return None;
+                }
+            }
+            if v <= 255 {
+                Some(v)
+            } else {
+                None
+            }
+        }
+    }
+    let parts: Vec<&str> = s.split('.').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for p in parts {
+        out.push(part(p)? as u8);
+    }
+    Some(out)
+}
 
-}}}}}}}}}}}
-pub fn verify_certificate_verify(leaf_der: RtAny, sigalg: RtAny, transcript_hash: RtAny, signature: RtAny) {
-  match parse_cert leaf_der {
-  None => false
-  Some(leaf) => (
-      match public_key_of_cert leaf {
-      None => false
-      Some(pub) => 
-          let mut content = 
-            certificate_verify_content /*~*/client: false transcript_hash
-          (match (pub, Sigalg) {
-           Rsa_pub (n, e, False), 0x0804 => 
-               rsa_pss_verify n e 0 content signature
-           Rsa_pub (n, e, False), 0x0805 => 
-               rsa_pss_verify n e 1 content signature
-           Rsa_pub (n, e, False), 0x0806 => 
-               rsa_pss_verify n e 2 content signature
-           Rsa_pub (n, e, True), 0x0809 => 
-               rsa_pss_verify n e 0 content signature
-           Rsa_pub (n, e, True), 0x080a => 
-               rsa_pss_verify n e 1 content signature
-           Rsa_pub (n, e, True), 0x080b => 
-               rsa_pss_verify n e 2 content signature
-           Ec_pub (curve, Point), 0x0403 => 
-               ecdsa_verify curve point 0 content signature
-           Ec_pub (curve, Point), 0x0503 => 
-               ecdsa_verify curve point 1 content signature
-           Ec_pub (curve, Point), 0x0603 => 
-               ecdsa_verify curve point 2 content signature
-           Ed_pub pk, 0x0807 => ed_verify pk content signature
-           _ => false))
+pub fn parse_ipv6(s: &str) -> Option<Vec<u8>> {
+    // strip zone id, as Node does
+    let s = match s.find('%') {
+        Some(i) => &s[..i],
+        None => s,
+    };
+    fn group(g: &str) -> Option<i64> {
+        let n = g.len();
+        if n == 0 || n > 4 {
+            return None;
+        }
+        let mut v: i64 = 0;
+        for c in g.chars() {
+            let d = if c.is_ascii_digit() {
+                c as i64 - '0' as i64
+            } else if ('a'..='f').contains(&c) {
+                c as i64 - 'a' as i64 + 10
+            } else if ('A'..='F').contains(&c) {
+                c as i64 - 'A' as i64 + 10
+            } else {
+                return None;
+            };
+            v = (v << 4) | d;
+        }
+        Some(v)
+    }
+    // split off an embedded IPv4 tail, rewritten as two groups
+    fn expand_tail(parts: Vec<&str>) -> Option<Vec<String>> {
+        match parts.last() {
+            Some(last) if last.contains('.') => {
+                let raw = parse_ipv4(last)?;
+                let hi = ((raw[0] as i64) << 8) | raw[1] as i64;
+                let lo = ((raw[2] as i64) << 8) | raw[3] as i64;
+                let mut out: Vec<String> = parts[..parts.len() - 1]
+                    .iter()
+                    .map(|p| p.to_string())
+                    .collect();
+                out.push(format!("{:x}", hi));
+                out.push(format!("{:x}", lo));
+                Some(out)
+            }
+            _ => Some(parts.iter().map(|p| p.to_string()).collect()),
+        }
+    }
+    fn groups_of(parts: &[String]) -> Option<Vec<i64>> {
+        let mut acc = Vec::new();
+        for p in parts {
+            acc.push(group(p)?);
+        }
+        Some(acc)
+    }
+    fn to_bytes(groups: &[i64]) -> Option<Vec<u8>> {
+        if groups.len() != 8 {
+            None
+        } else {
+            Some(
+                (0..16)
+                    .map(|i| {
+                        let g = groups[i / 2];
+                        if i % 2 == 0 {
+                            (g >> 8) as u8
+                        } else {
+                            (g & 0xff) as u8
+                        }
+                    })
+                    .collect(),
+            )
+        }
+    }
+    // find "::" occurrences (non-overlapping, left to right)
+    let bytes = s.as_bytes();
+    let mut doubles: Vec<usize> = Vec::new();
+    let mut i = 0usize;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b':' && bytes[i + 1] == b':' {
+            doubles.push(i);
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    match doubles.len() {
+        0 => {
+            // no compression: exactly 8 groups (v4 tail counts as 2)
+            let parts = expand_tail(s.split(':').collect())?;
+            to_bytes(&groups_of(&parts)?)
+        }
+        1 => {
+            let i = doubles[0];
+            let left = &s[..i];
+            let right = &s[i + 2..];
+            let left_parts: Vec<String> = if left.is_empty() {
+                Vec::new()
+            } else {
+                left.split(':').map(|p| p.to_string()).collect()
+            };
+            let right_parts: Vec<&str> = if right.is_empty() {
+                Vec::new()
+            } else {
+                right.split(':').collect()
+            };
+            let right_parts = expand_tail(right_parts)?;
+            let lg = groups_of(&left_parts)?;
+            let rg = groups_of(&right_parts)?;
+            let zeros = 8 - lg.len() as i64 - rg.len() as i64;
+            if zeros < 1 {
+                return None;
+            }
+            let mut groups = lg;
+            groups.extend(vec![0i64; zeros as usize]);
+            groups.extend(rg);
+            to_bytes(&groups)
+        }
+        _ => None,
+    }
+}
 
-/* ---------- [sqrequest] TLS 1.2 client additions ----------
-   P-384 ECDHE (groups 29/23/24 are in the Bun ClientHello) and
-   ServerKeyExchange signature verification against the leaf key.
-   Same internals as the TLS 1.3 CertificateVerify path. */
+// UTF-8 decode; None on invalid sequences
+pub fn utf8_codepoints(s: &str) -> Option<Vec<i64>> {
+    // Input is already a Rust String (valid UTF-8 by construction);
+    // the OCaml byte-level validation is preserved in shape.
+    Some(s.chars().map(|c| c as i64).collect())
+}
 
+// RFC 3492 punycode for one label; basic lowercase folding for the
+// common scripts (full UTS46 mapping is out of scope: URL parsers
+// upstream normally hand us the A-label already).
+pub fn idna_label(label: &str) -> String {
+    let cps = match utf8_codepoints(label) {
+        None => return label.to_string(),
+        Some(cps) => cps,
+    };
+    if cps.iter().all(|cp| *cp < 0x80) {
+        return label.to_ascii_lowercase();
+    }
+    let lower = |cp: i64| -> i64 {
+        if (0x41..=0x5a).contains(&cp) {
+            cp + 32
+        } else if (0xc0..=0xde).contains(&cp) && cp != 0xd7 {
+            cp + 32
+        } else if (0x391..=0x3a1).contains(&cp) {
+            cp + 32
+        } else if (0x3a3..=0x3ab).contains(&cp) {
+            cp + 32
+        } else if (0x410..=0x42f).contains(&cp) {
+            cp + 32
+        } else {
+            cp
+        }
+    };
+    let cps: Vec<i64> = cps.into_iter().map(lower).collect();
+    let mut buf = String::from("xn--");
+    let basic: Vec<i64> =
+        cps.iter().cloned().filter(|cp| *cp < 0x80).collect();
+    for cp in &basic {
+        buf.push(*cp as u8 as char);
+    }
+    let b = basic.len() as i64;
+    if b > 0 {
+        buf.push('-');
+    }
+    fn adapt(delta: i64, numpoints: i64, first: bool) -> i64 {
+        let mut delta = if first { delta / 700 } else { delta / 2 };
+        delta += delta / numpoints;
+        let mut k: i64 = 0;
+        while delta > 455 {
+            delta /= 35;
+            k += 36;
+        }
+        k + (37 * delta / (delta + 38))
+    }
+    fn digit(d: i64) -> char {
+        if d < 26 {
+            (b'a' + d as u8) as char
+        } else {
+            (b'0' + (d - 26) as u8) as char
+        }
+    }
+    let mut n: i64 = 128;
+    let mut delta: i64 = 0;
+    let mut bias: i64 = 72;
+    let mut h: i64 = b;
+    let total = cps.len() as i64;
+    while h < total {
+        let m = cps
+            .iter()
+            .cloned()
+            .filter(|cp| *cp >= n)
+            .min()
+            .unwrap_or(i64::MAX);
+        delta += (m - n) * (h + 1);
+        n = m;
+        for cp in &cps {
+            if *cp < n {
+                delta += 1;
+            } else if *cp == n {
+                let mut q = delta;
+                let mut k: i64 = 36;
+                loop {
+                    let t = if k <= bias {
+                        1
+                    } else if k >= bias + 26 {
+                        26
+                    } else {
+                        k - bias
+                    };
+                    if q < t {
+                        break;
+                    }
+                    buf.push(digit(t + ((q - t) % (36 - t))));
+                    q = (q - t) / (36 - t);
+                    k += 36;
+                }
+                buf.push(digit(q));
+                bias = adapt(delta, h + 1, h == b);
+                delta = 0;
+                h += 1;
+            }
+        }
+        delta += 1;
+        n += 1;
+    }
+    buf
+}
 
-
-}}}}
-pub fn ecdhe_keypair_of_curve(c: RtAny, nbytes: RtAny, rng: RtAny) {
-  let attempt = |tries| {  };
-    if tries <= 0 { None
+pub fn hostname_matches(host: &str, leaf: &Cert) -> bool {
+    let h = host.trim();
+    let h = if h.len() >= 2 && h.starts_with('[') && h.ends_with(']') {
+        &h[1..h.len() - 1]
     } else {
-      let mut d_bytes = rng nbytes;
-      let mut d = bn_of_bytes_be d_bytes c.cn.ml;
-      if bn_is_zero d || bn_cmp d c.cn.mn >= 0 { attempt (tries - 1)
-      } else {
-        match ec_pub_of_priv c d_bytes {
-        None => attempt (tries - 1)
-        Some(pub) => Some (d_bytes, Pub)
-  attempt 100
-
-
-
-}}}}
-pub fn ecdhe_shared_of_curve(c: RtAny, nbytes: RtAny, priv: RtAny, peer_pub: RtAny) {
-  match ec_parse_pub c peer_pub {
-  None => None
-  Some(q) => (
-      let mut d = bn_of_bytes_be priv c.cn.ml;
-      if bn_is_zero d || bn_cmp d c.cn.mn >= 0 { None
-      } else {
-        match ec_to_affine c (ec_mul c d q) {
-        None => None
-        Some (x, _) => Some (bn_to_bytes_be x nbytes))
-
-
-
-}}}}
-pub fn ecdhe_p384_keypair(rng: RtAny) {
-  ecdhe_keypair_of_curve (lazy_mod::force curve_p384) 48 rng
-
-
+        h
+    };
+    let host: &str = if h.len() > 1 && h.ends_with('.') {
+        &h[..h.len() - 1]
+    } else {
+        h
+    };
+    let ip = if host.contains(':') {
+        parse_ipv6(host)
+    } else {
+        parse_ipv4(host)
+    };
+    match ip {
+        Some(raw) => leaf.cert_san_ip.iter().any(|san| *san == raw),
+        None => {
+            if host.contains(':') {
+                return false;
+            }
+            let host = host
+                .split('.')
+                .map(idna_label)
+                .collect::<Vec<String>>()
+                .join(".");
+            let host_labels: Vec<&str> = host.split('.').collect();
+            if host_labels.iter().any(|l| l.is_empty()) {
+                return false;
+            }
+            leaf.cert_san_dns.iter().any(|pat| {
+                let pat = pat.to_ascii_lowercase();
+                let pat: &str = if pat.len() > 1 && pat.ends_with('.') {
+                    &pat[..pat.len() - 1]
+                } else {
+                    &pat
+                };
+                let labels: Vec<&str> = pat.split('.').collect();
+                if labels.iter().any(|l| l.is_empty()) {
+                    false
+                } else if !pat.contains('*') {
+                    pat == host.as_str()
+                } else {
+                    // wildcard: leftmost label only, >= 3 labels,
+                    // same label count, '*' glob within the label
+                    if labels.len() >= 3
+                        && labels.len() == host_labels.len()
+                        && labels[1..] == host_labels[1..]
+                        && labels[1..].iter().all(|l| !l.contains('*'))
+                    {
+                        // Linear greedy glob: remember the last '*'
+                        // and retry from there; no exponential
+                        // backtracking on many-star SAN patterns
+                        // (audit S1).
+                        let pat_b = labels[0].as_bytes();
+                        let s_b = host_labels[0].as_bytes();
+                        let (lp, ls) = (pat_b.len(), s_b.len());
+                        let (mut pi, mut si) = (0usize, 0usize);
+                        let (mut star, mut mark) = (-1i64, 0usize);
+                        let mut ok = true;
+                        while ok && si < ls {
+                            if pi < lp && pat_b[pi] == s_b[si] {
+                                pi += 1;
+                                si += 1;
+                            } else if pi < lp && pat_b[pi] == b'*' {
+                                star = pi as i64;
+                                mark = si;
+                                pi += 1;
+                            } else if star >= 0 {
+                                pi = (star + 1) as usize;
+                                mark += 1;
+                                si = mark;
+                            } else {
+                                ok = false;
+                            }
+                        }
+                        while pi < lp && pat_b[pi] == b'*' {
+                            pi += 1;
+                        }
+                        ok && pi == lp
+                    } else {
+                        false
+                    }
+                }
+            })
+        }
+    }
 }
-pub fn ecdhe_p384_shared(priv: RtAny, peer_pub: RtAny) {
-  ecdhe_shared_of_curve (lazy_mod::force curve_p384) 48 priv peer_pub
 
-/* Verify a TLS 1.2 ServerKeyExchange signature: [msg] is
-   client_random || server_random || ECParameters. Sigalgs are the
-   ones the Bun ClientHello offers (rsa_pkcs1_sha256/384/512,
-   rsa_pss_rsae_sha256/384/512, ecdsa_secp256r1_sha256,
-   ecdsa_secp384r1_sha384, ed25519); rsa_pkcs1_sha1 (0x0201) is
-   deliberately not verified (no SHA-1 in this stack) and returns
-   [false]. */
-
+pub fn load_anchors_pem(pem: &str) -> Result<Vec<Cert>, String> {
+    match pem_blocks("CERTIFICATE", pem) {
+        Err(_) => Err("sqrequest: cannot parse CA bundle".to_string()),
+        Ok(ders) if ders.is_empty() => {
+            Err("sqrequest: CA bundle has no certificates".to_string())
+        }
+        Ok(ders) => {
+            let anchors: Vec<Cert> =
+                ders.iter().filter_map(|d| parse_cert(d)).collect();
+            if anchors.is_empty() {
+                Err("sqrequest: CA bundle unparseable".to_string())
+            } else {
+                Ok(anchors)
+            }
+        }
+    }
 }
-pub fn verify_tls12_signature(leaf_der: RtAny, sigalg: RtAny, msg: RtAny, signature: RtAny) {
-  match parse_cert leaf_der {
-  None => false
-  Some(leaf) => (
-      match public_key_of_cert leaf {
-      None => false
-      Some(pub) => 
-          (match (pub, Sigalg) {
-           Rsa_pub (n, e, False), 0x0401 => 
-               rsa_pkcs1_verify n e 0 msg signature
-           Rsa_pub (n, e, False), 0x0501 => 
-               rsa_pkcs1_verify n e 1 msg signature
-           Rsa_pub (n, e, False), 0x0601 => 
-               rsa_pkcs1_verify n e 2 msg signature
-           Rsa_pub (n, e, False), 0x0804 => 
-               rsa_pss_verify n e 0 msg signature
-           Rsa_pub (n, e, False), 0x0805 => 
-               rsa_pss_verify n e 1 msg signature
-           Rsa_pub (n, e, False), 0x0806 => 
-               rsa_pss_verify n e 2 msg signature
-           Rsa_pub (n, e, True), 0x0809 => 
-               rsa_pss_verify n e 0 msg signature
-           Rsa_pub (n, e, True), 0x080a => 
-               rsa_pss_verify n e 1 msg signature
-           Rsa_pub (n, e, True), 0x080b => 
-               rsa_pss_verify n e 2 msg signature
-           /* TLS 1.2 sigalg names bind hash only in practice:
-              a P-384 leaf may sign ecdsa_secp256r1_sha256 */
-           Ec_pub (curve, Point), 0x0403 => 
-               ecdsa_verify curve point 0 msg signature
-           Ec_pub (curve, Point), 0x0503 => 
-               ecdsa_verify curve point 1 msg signature
-           Ec_pub (curve, Point), 0x0603 => 
-               ecdsa_verify curve point 2 msg signature
-           Ed_pub pk, 0x0807 => ed_verify pk msg signature
-           _ => false))
 
+pub fn verify_server_chain(
+    anchors_pem: Option<String>,
+    host: &str,
+    ders: &[Vec<u8>],
+) -> Result<(), String> {
+    let pem = match anchors_pem {
+        Some(pem) => pem,
+        None => {
+            let mut found = None;
+            for path in default_ca_paths() {
+                if let Some(pem) = read_whole_file(&path) {
+                    found = Some(pem);
+                    break;
+                }
+            }
+            match found {
+                Some(pem) => pem,
+                None => match sq_system_ca_pem() {
+                    Some(pem) => pem,
+                    None => {
+                        return Err(
+                            "sqrequest: no system CA bundle found (tried /etc/ssl/certs/ca-certificates.crt etc.)"
+                                .to_string(),
+                        )
+                    }
+                },
+            }
+        }
+    };
+    let anchors = load_anchors_pem(&pem)?;
+    if ders.is_empty() {
+        return Err("sqrequest: server sent no certificate".to_string());
+    }
+    let leaf = match parse_cert(&ders[0]) {
+        None => {
+            return Err(
+                "sqrequest: unparseable leaf certificate".to_string()
+            )
+        }
+        Some(leaf) => leaf,
+    };
+    // Chain/signature first; hostname identity only on a verified
+    // chain (audit S1), so an unauthenticated SAN never drives
+    // matching.
+    let code =
+        verify_chain_eku(&[1, 3, 6, 1, 5, 5, 7, 3, 1], &anchors, ders);
+    if code != 0 {
+        Err(format!(
+            "sqrequest: certificate chain verification failed (X509_V_ERR {})",
+            code
+        ))
+    } else if !hostname_matches(host, &leaf) {
+        Err(format!("sqrequest: certificate does not match host {}", host))
+    } else {
+        Ok(())
+    }
+}
 
+pub fn verify_certificate_verify(
+    leaf_der: &[u8],
+    sigalg: i64,
+    transcript_hash: &[u8],
+    signature: &[u8],
+) -> bool {
+    let leaf = match parse_cert(leaf_der) {
+        None => return false,
+        Some(leaf) => leaf,
+    };
+    let pub_key = match public_key_of_cert(&leaf) {
+        None => return false,
+        Some(pub_key) => pub_key,
+    };
+    let content = certificate_verify_content(false, transcript_hash);
+    verify_cv_signature(&pub_key, sigalg, &content, signature, false)
+}
 
-}}}}
+// ---------- [sqrequest] TLS 1.2 client additions ----------
+// P-384 ECDHE (groups 29/23/24 are in the Bun ClientHello) and
+// ServerKeyExchange signature verification against the leaf key.
+// Same internals as the TLS 1.3 CertificateVerify path.
+
+pub fn ecdhe_p384_keypair(
+    rng: fn(i64) -> Vec<u8>,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    ecdhe_keypair_of_curve(&curve_p384(), 48, rng)
+}
+
+pub fn ecdhe_p384_shared(
+    priv_key: &[u8],
+    peer_pub: &[u8],
+) -> Option<Vec<u8>> {
+    ecdhe_shared_of_curve(&curve_p384(), 48, priv_key, peer_pub)
+}
+
+// Verify a TLS 1.2 ServerKeyExchange signature: [msg] is
+// client_random || server_random || ECParameters. Sigalgs are the
+// ones the Bun ClientHello offers (rsa_pkcs1_sha256/384/512,
+// rsa_pss_rsae_sha256/384/512, ecdsa_secp256r1_sha256,
+// ecdsa_secp384r1_sha384, ed25519); rsa_pkcs1_sha1 (0x0201) is
+// deliberately not verified (no SHA-1 in this stack) and returns
+// [false].
+pub fn verify_tls12_signature(
+    leaf_der: &[u8],
+    sigalg: i64,
+    msg: &[u8],
+    signature: &[u8],
+) -> bool {
+    let leaf = match parse_cert(leaf_der) {
+        None => return false,
+        Some(leaf) => leaf,
+    };
+    let pub_key = match public_key_of_cert(&leaf) {
+        None => return false,
+        Some(pub_key) => pub_key,
+    };
+    match &pub_key {
+        PublicKey::RsaPub(n, e, false) => match sigalg {
+            0x0401 => rsa_pkcs1_verify(n, e, 0, msg, signature),
+            0x0501 => rsa_pkcs1_verify(n, e, 1, msg, signature),
+            0x0601 => rsa_pkcs1_verify(n, e, 2, msg, signature),
+            0x0804 => rsa_pss_verify(n, e, 0, msg, signature),
+            0x0805 => rsa_pss_verify(n, e, 1, msg, signature),
+            0x0806 => rsa_pss_verify(n, e, 2, msg, signature),
+            _ => false,
+        },
+        PublicKey::RsaPub(n, e, true) => match sigalg {
+            0x0809 => rsa_pss_verify(n, e, 0, msg, signature),
+            0x080a => rsa_pss_verify(n, e, 1, msg, signature),
+            0x080b => rsa_pss_verify(n, e, 2, msg, signature),
+            _ => false,
+        },
+        // TLS 1.2 sigalg names bind hash only in practice:
+        // a P-384 leaf may sign ecdsa_secp256r1_sha256
+        PublicKey::EcPub(curve, point) => match sigalg {
+            0x0403 => ecdsa_verify(curve, point, 0, msg, signature),
+            0x0503 => ecdsa_verify(curve, point, 1, msg, signature),
+            0x0603 => ecdsa_verify(curve, point, 2, msg, signature),
+            _ => false,
+        },
+        PublicKey::EdPub(pk) => {
+            sigalg == 0x0807 && ed_verify(pk, msg, signature)
+        }
+    }
+}

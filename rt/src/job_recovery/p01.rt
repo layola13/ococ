@@ -718,23 +718,10 @@ pub fn track(
                 }
             }
         };
-        if let Err(payload) =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut db)))
-        {
-            let message = payload
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_else(|| "panic".to_string());
-            finish(
-                &mut db,
-                &record,
-                resume,
-                &ops,
-                Status::Error_status,
-                failed_output(&record.recovery.path, &message),
-            );
-        }
+        // wait/authorize/copy_blob failures already arrive as
+        // Result and finish as Error_status inside run; Rattle
+        // panic aborts, so no fake panic-to-Error_status recovery.
+        run(&mut db);
     });
     job
 }
@@ -779,15 +766,16 @@ pub fn sweep(db: &mut Db, ops: &SweepOps) {
                 );
             }
             Status::Running => {
-                let session = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    (ops.session)(&record.recovery.session_id)
-                }));
-                match session {
-                    Ok(None) => {
+                // OCaml turned a raised session/track into a
+                // "cancelled" (Failure::Unexpected) notice; Rattle
+                // panic aborts, so call both directly -- no fake
+                // panic-to-cancelled recovery.
+                match (ops.session)(&record.recovery.session_id) {
+                    None => {
                         // The owner is gone; the notice is owed to nobody.
                         delete(db, &record.notification_id);
                     }
-                    Ok(Some((session_agent, directory))) => {
+                    Some((session_agent, directory)) => {
                         if !(ops.directory_exists)(&directory) {
                             deliver_and_ack(
                                 db,
@@ -801,28 +789,8 @@ pub fn sweep(db: &mut Db, ops: &SweepOps) {
                                 Some(Target { agent: Some(agent), .. }) => agent.clone(),
                                 _ => session_agent.unwrap_or_else(default_agent),
                             };
-                            let tracked = std::panic::catch_unwind(
-                                std::panic::AssertUnwindSafe(|| (ops.track)(&record, &agent)),
-                            );
-                            if tracked.is_err() {
-                                deliver_and_ack(
-                                    db,
-                                    ops,
-                                    &record,
-                                    "cancelled",
-                                    &body_of_record(Some(Failure::Unexpected), &record),
-                                );
-                            }
+                            (ops.track)(&record, &agent);
                         }
-                    }
-                    Err(_) => {
-                        deliver_and_ack(
-                            db,
-                            ops,
-                            &record,
-                            "cancelled",
-                            &body_of_record(Some(Failure::Unexpected), &record),
-                        );
                     }
                 }
             }

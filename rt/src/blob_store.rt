@@ -64,20 +64,21 @@ pub fn concat(dir: &str, name: &str) -> String {
     else { format!("{}/{}", dir, name) }
 }
 
-pub fn mkdir_p(dir: &str) {
-    fn go(path: &str) {
+// OCaml re-raises Unix_errors other than EEXIST; callers catch
+// them as Unavailable. panic=abort: propagate as Result instead
+// of the former panic!/unwind catching pair.
+pub fn mkdir_p(dir: &str) -> Result<(), String> {
+    fn go(path: &str) -> Result<(), String> {
         if path != "/" && path != "." && path != ""
             && !std::path::Path::new(path).exists() {
-            go(dirname(path));
+            go(dirname(path))?;
             match std::fs::create_dir(path) {
                 Ok(()) => { let _ = std::fs::set_permissions(path,
-                    std::fs::Permissions::from_mode(0o700)); }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                // OCaml re-raises other Unix_errors; mkdir_p callers
-                // catch them. RT-TODO: propagate as Result in fix phase.
-                Err(e) => panic!("{}", e),
+                    std::fs::Permissions::from_mode(0o700)); Ok(()) }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+                Err(e) => Err(e.to_string()),
             }
-        }
+        } else { Ok(()) }
     }
     go(dir)
 }
@@ -139,7 +140,7 @@ pub fn unavailable(id: &str, cause: &str) -> Error {
 pub fn stage(dir: &str, bytes: &str) -> Result<String, Error> {
     let hash = crate::provider_bedrock::sha256_hex(bytes);
     let run = |hash: &str| -> Result<String, String> {
-        mkdir_p(dir);
+        mkdir_p(dir)?;
         let target = path(dir, hash);
         if std::path::Path::new(&target).exists() {
             // Files stored before they were made read-only become so
@@ -155,15 +156,13 @@ pub fn stage(dir: &str, bytes: &str) -> Result<String, Error> {
             }
         }
     };
-    // OCaml catches Unix_error/Sys_error around the whole body.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&hash))) {
-        Ok(Ok(h)) => Ok(h),
-        Ok(Err(message)) => Err(Error::Unavailable(
+    // OCaml catches Unix_error/Sys_error around the whole body;
+    // every fallible step above already returns Result, so map
+    // the error directly (panic=abort: no unwind catching).
+    match run(&hash) {
+        Ok(h) => Ok(h),
+        Err(message) => Err(Error::Unavailable(
             format!("Could not store blob bytes {}: {}", hash, message))),
-        Err(payload) => Err(Error::Unavailable(format!(
-            "Could not store blob bytes {}: {}",
-            hash, payload.downcast_ref::<String>().cloned()
-                .unwrap_or_else(|| "error".to_string())))),
     }
 }
 
@@ -282,12 +281,15 @@ pub fn write(db: &mut Db, dir: &str, session_id: Option<&str>,
     let part = concat(dir, &format!("{}.part", id));
     let cleanup = |part: &str| unlink(part);
     let mut run = |db: &mut Db, id: &str, part: &str| -> Result<Json, Error> {
-        mkdir_p(dir);
+        if let Err(message) = mkdir_p(dir) {
+            cleanup(part);
+            return Err(unavailable(id, &message));
+        }
         write_part(part, bytes).map_err(|m| unavailable(id, &m))?;
         let hash = crate::provider_bedrock::sha256_hex(bytes);
         let head = &bytes[..std::cmp::min(64, bytes.len())];
         // The type read from the first bytes wins over the claimed.
-        let mime = match crate::mime::detect_media_type(head) {
+        let mime = match crate::mime::detect_media_type(head.as_bytes()) {
             Some(detected) => detected.to_string(),
             None => mime.unwrap_or("application/octet-stream").to_string(),
         };
@@ -329,15 +331,11 @@ pub fn write(db: &mut Db, dir: &str, session_id: Option<&str>,
                 Err(unavailable(id, &sqlite_store::error_to_string(error.clone()))) }
         }
     };
-    // OCaml catches Unix_error/Sys_error around the whole body.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(db, &id, &part))) {
-        Ok(result) => result,
-        Err(payload) => {
-            cleanup(&part);
-            Err(unavailable(&id, payload.downcast_ref::<String>()
-                .map(|s| s.as_str()).unwrap_or("error")))
-        }
-    }
+    // OCaml catches Unix_error/Sys_error around the whole body;
+    // mkdir/write/publish/transaction failures already return
+    // Err(unavailable(..)) with part cleanup (panic=abort: no
+    // unwind catching).
+    run(db, &id, &part)
 }
 
 // --- list with anchor cursors ---
@@ -656,8 +654,10 @@ pub fn release(db: Arc<Mutex<Db>>, dir: String, hashes: &[String]) {
     if start {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs_f64(5.0));
-            let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| reclaim(&mut db.lock(), &dir)));
+            // OCaml swallows reclaim errors (retried next pass);
+            // reclaim itself re-queues hashes on transaction Err.
+            // panic=abort: a panic here is loud, not swallowed.
+            reclaim(&mut db.lock(), &dir);
         });
     }
 }

@@ -1,25 +1,15 @@
 // Ported from lib/cli.ml (ococ 0.1.249), part 04.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+use super::*; pub type RtAny = String;
 
-pub fn claude_prompt_enabled(_unit: ()) -> RtAny {
-      not
-        (truthy_env("OPENCODE_DISABLE_CLAUDE_CODE")
-        || truthy_env("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT"))
-}
+pub fn claude_prompt_enabled() -> bool { !(truthy_env("OPENCODE_DISABLE_CLAUDE_CODE")
+        || truthy_env("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT")) }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn env_nonempty(name: &str) -> RtAny {
-      match rt_sys_getenv_opt(name) {
-       Some(value) if value != "" => ( Some(value)
-      ),  _ => ( None
-) } }
+pub fn env_nonempty(name: &str) -> Option<String> { match rt_sys_getenv_opt(name) {
+        Some(value) if !value.is_empty() => Some(value), _ => None, } }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn discover_sources(paths: RtAny, start: RtAny) -> RtAny {
-      crate::config_discovery::discover(paths, start, (project_config_enabled()), (claude_skills_enabled()), (env_nonempty("OPENCODE_CONFIG")), ())
-}
+pub fn discover_sources( paths: &crate::platform::paths::Paths, start: &str, ) -> crate::config_discovery::Sources {
+    crate::config_discovery::discover( paths, start, project_config_enabled(), claude_skills_enabled(),
+        env_nonempty("OPENCODE_CONFIG"), (), ) }
 
 /* Models catalog through Catalog_fetch, wired as server-process.ts
    wires ModelsDev options: OPENCODE_MODELS_URL source,
@@ -37,185 +27,116 @@ pub fn discover_sources(paths: RtAny, start: RtAny) -> RtAny {
    become model tools for the step; calls invoke over the Drive
    socket with the registration generation captured here, so a
    replaced registration fails the call instead of running stale. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn simulated_tools_snapshot(_unit: ()) -> RtAny {
-      if not (simulation_enabled()) { (None, vec![])
-      } else {
-        match crate::simulated_provider::current_opt() {
-         None => ( (None, vec![])
-        ),  Some(provider) => (
-            let (generation, registrations ) =
-              crate::simulated_provider::registrations_snapshot(provider)
-            ;
-            let tools =
-              rt_list_map((|registration|
-                  let name = crate::simulated_provider::exposed_tool_name(registration) ;
-                  let description =
-                    rt_option_value((rt_option_bind(( crate::json::find("description", registration)), crate::json::as_string)), "")
-                  ;
-                  let input_schema =
-                    crate::tool_loop::message_json_of_json((rt_option_value(( crate::json::find("inputSchema", registration)), (crate::json::Object(vec![])))))
-                  ;
-                  let output_schema =
-                    rt_option_map(crate::tool_loop::message_json_of_json, ( crate::json::find("outputSchema", registration)))
-                  ;
-                  let permission =
-                    rt_option_value((rt_option_bind(( crate::json::find("permission", registration)), crate::json::as_string)), name)
-                  ;
-                  let codemode =
-                    match crate::json::find("options", registration) {
-                     Some(options) => (
-                        crate::json::find("codemode", options) != Some(crate::json::Bool false)
-                    ),  None => ( true
-                  ) } ;
-                  /* Registry catalog path (simulated-provider.ts
-                     draft.add keeps name + options.namespace): the
-                     Code Mode catalog lists ns.leaf, while the
-                     provider-facing direct name is the exposed
-                     ns_leaf. */
-                  let catalog_path =
-                    match crate::json::find("options", registration) {
-                     Some(options) => ( (
-                        match
-                          ( rt_option_bind(( crate::json::find("namespace", options)), crate::json::as_string),
-                            rt_option_bind(( crate::json::find("name", registration)), crate::json::as_string) )
-                        {
-                         Some(namespace), Some(leaf) => ( rt_cat(namespace, "."), + leaf
-                        ),  _ => ( name) } )
-                    ),  None => ( name
-                  ) } ;
-                  ( name,
-                    description,
-                    input_schema,
-                    output_schema,
-                    permission,
-                    codemode,
-                    catalog_path )), registrations)
-            ;
-            (Some((provider, generation)), tools)
-) } }
+// (name, description, input_schema, output_schema, permission,
+// codemode, catalog_path)
+pub type SimulatedTool = ( String, String, crate::message::Json, Option<crate::message::Json>, String, bool, String,
+); pub type SimulatedHandler = Box< dyn Fn( &str, &crate::message::Json, ) -> Result< (
+                Vec<crate::message::ToolContent>, Option<crate::message::Json>,
+                Option<Vec<(String, crate::message::Json)>>, ), String, > + Send + Sync + Drop, >;
+pub type SimulatedProgress = std::sync::Arc<dyn Fn(Vec<(String, crate::message::Json)>) + Send + Sync + Drop>;
 
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-}
-pub fn simulated_handler_of(snapshot: RtAny, session_id: &str, agent_id: &str, message_id: &str, progress: RtAny) -> RtAny {
-      match snapshot {
-       None => ( None
-      ),  Some((provider, generation)) => (
-          Some((|name, input|
-              try
-                match
-                  crate::simulated_provider::invoke_tool(provider, name, ( crate::tool_loop::json_of_message_json(input)), session_id, agent_id, message_id, name, (|update|
-                      match update {
-                       crate::json::Object(fields) => (
-                          progress
-                            (rt_list_map((|(key, value)|
-                                 (key, crate::tool_loop::message_json_of_json(value))), fields))
-                      )  _ => ( ()) } ), (Some(generation)), ())
-                {
-                 Err(message) => ( Err(message)
-                ),  Ok((structured, content)) => (
-                    let content =
-                      rt_list_filter_map((|part|
-                          match
-                            rt_option_bind(( crate::json::find("type", part)), crate::json::as_string)
-                          {
-                           Some("text") => (
-                              Some((crate::message::ToolText
-                                   {
-                                     text =
-                                       rt_option_value((rt_option_bind(( crate::json::find("text", part)), crate::json::as_string)), "");
-                                   }))
-                          ),  Some("file") => (
-                              Some((crate::message::ToolFile
-                                   {
-                                     uri =
-                                       rt_option_value((rt_option_bind(( crate::json::find("uri", part)), crate::json::as_string)), "");
-                                     mime =
-                                       rt_option_value((rt_option_bind(( crate::json::find("mime", part)), crate::json::as_string)), "");
-                                     name =
-                                       rt_option_bind(( crate::json::find("name", part)), crate::json::as_string);
-                                   }))
-                          ),  _ => ( None) } ), content)
-                    ;
-                    let content =
-                      if content == vec![] {
-                        vec![
-                          crate::message::ToolText
-                            { text = crate::json::to_string(structured) }
-                        ]
-                      } else { content
-                     } ;
-                    Ok(( content,
-                        Some( crate::tool_loop::message_json_of_json(structured)),
-                        None ))
-              with Failure message -> Err(message)) } ))
-) } }
+pub fn simulated_tools_snapshot() -> ( Option<(std::sync::Arc<crate::simulated_provider::SimulatedProvider>, i64)>,
+    Vec<SimulatedTool>, ) { if !simulation_enabled() { return (None, Vec::new()); }
+    match crate::simulated_provider::current_opt() { None => (None, Vec::new()), Some(provider) => {
+            let (generation, registrations) = crate::simulated_provider::registrations_snapshot(&provider);
+            let tools = rt_list_map( |registration| { let name =
+                        crate::simulated_provider::exposed_tool_name(&registration);
+                    let description = crate::json::find("description", &registration)
+                        .and_then(|value| crate::json::as_string(&value)) .unwrap_or_default();
+                    let input_schema = crate::tool_loop::message_json_of_json(
+                        &crate::json::find("inputSchema", &registration)
+                            .unwrap_or_else(|| crate::json::Json::Object(Vec::new())), );
+                    let output_schema = crate::json::find("outputSchema", &registration)
+                        .map(|value| crate::tool_loop::message_json_of_json(&value));
+                    let permission = crate::json::find("permission", &registration)
+                        .and_then(|value| crate::json::as_string(&value)) .unwrap_or_else(|| name.clone());
+                    let codemode = match crate::json::find("options", &registration) { Some(options) => {
+                            crate::json::find("codemode", &options) != Some(crate::json::Json::Bool(false)) }
+                        None => true, };
+                    /* Registry catalog path (simulated-provider.ts
+                       draft.add keeps name + options.namespace): the
+                       Code Mode catalog lists ns.leaf, while the
+                       provider-facing direct name is the exposed
+                       ns_leaf. */
+                    let catalog_path = match crate::json::find("options", &registration) { Some(options) => { match (
+                                    crate::json::find("namespace", &options)
+                                        .and_then(|v| crate::json::as_string(&v)),
+                                    crate::json::find("name", &registration)
+                                        .and_then(|v| crate::json::as_string(&v)), ) {
+                                    (Some(namespace), Some(leaf)) => { format!("{}.{}", namespace, leaf) }
+                                    _ => name.clone(), } } None => name.clone(), }; ( name, description, input_schema,
+                        output_schema, permission, codemode, catalog_path, ) }, registrations, );
+            (Some((provider, generation)), tools) } } }
+
+pub fn simulated_handler_of( snapshot: Option<( std::sync::Arc<crate::simulated_provider::SimulatedProvider>, i64, )>,
+    session_id: &str, agent_id: &str, message_id: &str, progress: SimulatedProgress, ) -> Option<SimulatedHandler> {
+    match snapshot { None => None, Some((provider, generation)) => { let session_id = session_id.to_string();
+            let agent_id = agent_id.to_string(); let message_id = message_id.to_string();
+            Some(Box::new(move |name: &str, input: &crate::message::Json| {
+                // OCaml catches Failure here; invoke_tool reports
+                // that channel as its outer Err, flattened below.
+                let progress = progress.clone(); let outcome = crate::simulated_provider::invoke_tool( &provider,
+                    name, crate::tool_loop::json_of_message_json(input), &session_id, &agent_id, &message_id, name,
+                    std::sync::Arc::new(move |update| { if let crate::json::Json::Object(fields) = update { progress(
+                                fields .into_iter() .map(|(key, value)| { ( key,
+                                            crate::tool_loop::message_json_of_json( &value, ), ) }) .collect(), ); }
+                    }), Some(generation), ); match outcome { Err(message) => Err(message),
+                    Ok(Err(message)) => Err(message), Ok(Ok((structured, content))) => {
+                        let content: Vec<crate::message::ToolContent> = content .into_iter() .filter_map(|part| {
+                                match crate::json::find("type", &part) .and_then(|v| crate::json::as_string(&v))
+                                    .as_deref() { Some("text") => { Some(crate::message::ToolContent::ToolText {
+                                            text: crate::json::find("text", &part) .and_then(|v| {
+                                                    crate::json::as_string(&v) }) .unwrap_or_default(), }) }
+                                    Some("file") => { Some(crate::message::ToolContent::ToolFile {
+                                            uri: crate::json::find("uri", &part) .and_then(|v| {
+                                                    crate::json::as_string(&v) }) .unwrap_or_default(),
+                                            mime: crate::json::find("mime", &part) .and_then(|v| {
+                                                    crate::json::as_string(&v) }) .unwrap_or_default(),
+                                            name: crate::json::find("name", &part) .and_then(|v| {
+                                                    crate::json::as_string(&v) }), }) } _ => None, } }) .collect();
+                        let content = if content.is_empty() { vec![crate::message::ToolContent::ToolText {
+                                text: crate::json::to_string(&structured), }] } else { content }; Ok(( content,
+                            Some(crate::tool_loop::message_json_of_json(&structured)), None, )) } } })) } } }
 
 /* Code Mode inner calls resolve registrations at call time: the
-   cached host context outlives a single stepRtAny snapshot. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn simulated_dynamic_handler(session_id: &str, agent_id: &str, message_id: &str, progress: RtAny) -> RtAny {
-      if not (simulation_enabled()) { None
-      } else {
-        Some
-          (|name, input|
-            let (snapshot, tools ) = simulated_tools_snapshot() ;
-            let exposed =
-              rt_list_find_map((|(tool_name, _, _, _, _, _, catalog_path)|
-                  if tool_name == name || catalog_path == name { Some(tool_name)
-                  } else { None } ), tools)
-            ;
-            match exposed {
-             None => (
-              Err((format!
-                   "No tool named \"%s\" is currently available. Please use a \
-                    tool from the available Vec<tool>."
-                   name)
-            | Some exposed -> (
-                match
-                  simulated_handler_of snapshot ~session_id ~agent_id ~message_id
-                    ~progress
-                with
-                | Some handler -> handler exposed input
-                | None -> Error "Drive tool controller is not attached"))
-}
+   cached host context outlives a single step's snapshot. */
+pub fn simulated_dynamic_handler( session_id: &str, agent_id: &str, message_id: &str, progress: SimulatedProgress,
+) -> Option<SimulatedHandler> { if !simulation_enabled() { return None; } let session_id = session_id.to_string();
+    let agent_id = agent_id.to_string(); let message_id = message_id.to_string();
+    Some(Box::new(move |name: &str, input: &crate::message::Json| {
+        let (snapshot, tools) = simulated_tools_snapshot(); let exposed = tools.into_iter().find_map(
+            |(tool_name, _, _, _, _, _, catalog_path)| { if tool_name == name || catalog_path == name {
+                    Some(tool_name) } else { None } }, ); match exposed { None => Err(format!(
+                "No tool named \"{}\" is currently available. Please use a tool from the available tool list.", name
+            )), Some(exposed) => { match simulated_handler_of( snapshot, &session_id, &agent_id, &message_id,
+                    progress.clone(), ) { Some(handler) => handler(&exposed, input),
+                    None => Err("Drive tool controller is not attached".to_string()), } } } })) }
 
-// RT-TODO: compile-loop fix: closure
-pub fn simulated_permission_list(tools: RtAny) -> RtAny {
-      rt_list_concat_map
-        (fun (name, _, _, _, permission, _, catalog_path) ->
-          if catalog_path = name then [ (name, permission) ]
-          else [ (name, permission); (catalog_path, permission) ])
-        tools
-}
+pub fn simulated_permission_list( tools: Vec<SimulatedTool>, ) -> Vec<(String, String)> { rt_list_concat_map(
+        |(name, _, _, _, permission, _, catalog_path)| { if catalog_path == name { vec![(name, permission)] } else {
+                vec![(name, permission.clone()), (catalog_path, permission)] } }, tools, ) }
 
 /* Generic plugin-frontend context hook: while a plugin
    frontend renderer is live, it may inject dialogue tools
-   (and an optional instruction layer) into its own sessionRtAny
+   (and an optional instruction layer) into its own session's
    turns through the frontend context protocol
    (Plugin_sdk.serve_frontend on_context/on_tool). Registered
-   by mini_live_terminal for the rendererRtAny current session
+   by mini_live_terminal for the renderer's current session
    only; [None] on every occ surface and for subagent
    children, keeping the occ tool surface 1:1. All tool
    definitions, validation and receipts are plugin-side; the
    host only executes generic core actions the plugin
    delegates. */
-pub struct FrontendContext {
-    pub definitions: Vec<crate::provider_openai::Tool>,
-    pub instruction: Option<String>,
-    pub handler: fn(String, crate::message::Json) -> Result<String, String>,
-}
+#[derive(Clone, Drop)] pub struct FrontendContext { pub definitions: Vec<crate::provider_openai::Tool>,
+    pub instruction: Option<String>, pub handler: std::sync::Arc<
+        dyn Fn(String, crate::message::Json) -> Result<String, String> + Send + Sync + Drop, >, }
 
-pub fn frontend_context_host(arg0: RtAny /* hook type: RtAny /* pattern: String -> Option<frontend_context> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      rt_ref(None)
-}
+pub static frontend_context_host: std::sync::Mutex< Option< std::sync::Arc<
+            dyn Fn(String) -> Option<FrontendContext> + Send + Sync + Drop, >, >, > = std::sync::Mutex::new(None);
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn frontend_context_of(session_id: &str) -> RtAny {
-      match *frontend_context_host with
-      | Some host -> host session_id
-      | None -> None
-}
+pub fn frontend_context_of(session_id: &str) -> Option<FrontendContext> {
+    let host = frontend_context_host.lock().clone(); match host { Some(host) => host(session_id.to_string()),
+        None => None, } }
 
 /* Frontend mode switch (plugin dispatch_result mode, or a
    mode-switch action from a plugin frontend): (mode,
@@ -223,9 +144,8 @@ pub fn frontend_context_of(session_id: &str) -> RtAny {
    the requested frontend on the SAME session -- one global
    conversation, context preserved across frontends and
    plugin layout modes. */
-pub fn pending_frontend(arg0: RtAny /* pattern: String * string * Option<Json> */, option_: RtAny, ref_: RtAny) -> RtAny {
-      rt_ref(None)
-}
+pub static pending_frontend: std::sync::Mutex<Option<(String, String, Option<crate::json::Json>)>> =
+    std::sync::Mutex::new(None);
 
 /* Process-wide catalog fetch singleton (memory red line): every
    load_context / config reload used to build a fresh
@@ -236,580 +156,337 @@ pub fn pending_frontend(arg0: RtAny /* pattern: String * string * Option<Json> *
    One fetch object + one refresh thread per (cache, source, file)
    key; refresh callbacks accumulate so every live context still
    re-finalizes on a refreshed catalog. */
-pub struct CatalogSingleton {
-    pub fetch: crate::catalog_fetch::CatalogFetch,
-    pub options: crate::catalog_fetch::Options,
-    pub callbacks: RtRef<Vec<RtAny>>, // RT-TODO was (catalog -> ()) ref list
-    pub thread_started: bool,
+#[derive(Clone, Drop)] pub struct CatalogSingleton { pub fetch: std::sync::Arc<crate::catalog_fetch::CatalogFetch>,
+    pub options: crate::catalog_fetch::Options, pub callbacks: RtRef< Vec< std::sync::Arc<
+                dyn Fn(crate::models_catalog::Catalog) + Send + Sync + Drop, >, >, >, pub thread_started: RtRef<bool>,
 }
 
-pub fn catalog_singletons(arg0: RtAny /* pattern: String, catalog_singleton */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 4
-}
+pub static catalog_singletons: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, CatalogSingleton>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
-pub fn catalog_singleton_mutex() -> RtAny {
-     rt_mutex_create()
-}
+pub fn catalog_fetch_of( paths: &crate::platform::paths::Paths, ) -> CatalogSingleton {
+    let mut options = crate::catalog_fetch::default_options( version(), user_agent(), paths.cache.clone(), );
+    options.source = env_nonempty("OPENCODE_MODELS_URL")
+        .unwrap_or_else(|| crate::models_catalog::default_source().to_string());
+    options.file = env_nonempty("OPENCODE_MODELS_PATH");
+    /* --mem 64 and below: no models.dev download (a refresh is
+       an 11 MB body plus its decode, +40 MB transient) unless
+       OPENCODE_MODELS_FETCH=1; the bundled snapshot / existing
+       cache serve the catalog */
+    options.fetch_enabled = !truthy_env("OPENCODE_DISABLE_MODELS_FETCH")
+        && (!crate::gc_policy::tight() || truthy_env("OPENCODE_MODELS_FETCH")); let key = rt_string_concat( "\n",
+        vec![ options.cache_dir.clone(), options.source.clone(), options.file.clone().unwrap_or_default(),
+            rt_string_of_bool(options.fetch_enabled), ], ); let mut singletons = catalog_singletons.lock();
+    match singletons.get(&key) { Some(singleton) => singleton.clone(), None => { let singleton = CatalogSingleton {
+                fetch: std::sync::Arc::new(crate::catalog_fetch::create( options.clone(), )), options,
+                callbacks: rt_ref(Vec::new()), thread_started: rt_ref(false), };
+            singletons.insert(key, singleton.clone()); singleton } } }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn catalog_fetch_of(paths: crate::platform::Paths) -> RtAny {
-      let options =
-        {
-          ( crate::catalog_fetch::default_options app_version: version
-             user_agent: (user_agent()) cache_dir: paths.cache) with
-          crate::catalog_fetch::source =
-            rt_option_value (env_nonempty "OPENCODE_MODELS_URL")
-              default: crate::models_catalog::default_source;
-          file = env_nonempty "OPENCODE_MODELS_PATH";
-          /* --mem 64 and below: no models.dev download (a refresh is
-             an 11 MB body plus its decode, +40 MB transient) unless
-             OPENCODE_MODELS_FETCH=1; the bundled snapshot / existing
-             cache serve the catalog */
-          fetch_enabled =
-            (not (truthy_env "OPENCODE_DISABLE_MODELS_FETCH"))
-            && ((not ( crate::gc_policy::tight())) || truthy_env "OPENCODE_MODELS_FETCH");
-        }
-      ;
-      let key =
-        rt_string_concat "\n"
-          [
-            options.cache_dir;
-            options.source;
-            rt_option_value options.file default: "";
-            rt_string_of_bool options.fetch_enabled;
-          ]
-      ;
-      rt_mutex_lock catalog_singleton_mutex;
-      crate::fun::protect
-        finally: (fun () -> rt_mutex_unlock catalog_singleton_mutex)
-        (fun () ->
-          match rt_hashtbl_find_opt catalog_singletons key with
-          | Some singleton -> singleton
-          | None ->
-              let singleton =
-                {
-                  fetch = crate::catalog_fetch::create options;
-                  options;
-                  callbacks = ref [];
-                  thread_started = false;
-                }
-              ;
-              rt_hashtbl_replace catalog_singletons key singleton;
-              singleton)
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn load_catalog(on_refresh: RtAny, paths: crate::platform::Paths) -> RtAny {
-      /* Simulation backend (simulation/src/backend): the models route
-         answers an empty catalog; providers come from seeded config. */
-      if simulation_enabled() then {
-        /* OPENCODE_DRIVE set: crate::drivemanifest::Resolve runs at backend
+pub fn load_catalog( on_refresh: Option< std::sync::Arc<dyn Fn(crate::models_catalog::Catalog) + Send + Sync + Drop>,
+    >, paths: &crate::platform::paths::Paths, ) -> crate::models_catalog::Catalog {
+    /* Simulation backend (simulation/src/backend): the models route
+       answers an empty catalog; providers come from seeded config. */
+    if simulation_enabled() {
+        /* OPENCODE_DRIVE set: DriveManifest.resolve runs at backend
            startup; an invalid manifest aborts with its message. */
-        (match rt_sys_getenv_opt "OPENCODE_DRIVE" with
-        | Some _ ->
+        if rt_sys_getenv_opt("OPENCODE_DRIVE").is_some() {
             /* layerDrive: start the backend control websocket; a
                failed driver installation aborts startup (orDie). */
-            ignore ( crate::simulated_provider::ensure_started ~version())
-        | None -> ());
-        []
-      }
-      else
-      let singleton = catalog_fetch_of paths ;
-      let options = singleton.options and fetch = singleton.fetch ;
-      (match on_refresh with
-       | Some apply -> singleton.callbacks = apply :: !(singleton.callbacks)
-       | None -> ());
-      match crate::catalog_fetch::get fetch with
-      | Error error ->
-          /* no cache/bundled and the fetch failed: the catalog is
-             empty (configured providers still apply) and the picker
-             keeps whatever rows it already had; say why in the log
-             instead of swallowing it */
-          crate::logging::error
-            ("Failed to load models.dev catalog: " + error.message);
-          []
-      | Ok base ->
-          if
-            options.file = None && options.fetch_enabled && base != []
-            && not singleton.thread_started
-          then {
-            singleton.thread_started <- true;
-            /* Original refreshes in the background (TTL); doing it
-               inline blocked TUI startup for the full curl timeout on
-               a fresh machine. The refreshed catalog lands in the
-               cache for the next start. */
-            ignore
-              (rt_thread_create
-                 (fun () ->
-                   /* models-dev.ts: background refresh repeats on the
-                      TTL and publishes Refreshed; the plugin reloads
-                      providers from the new catalog in-process, so a
-                      model added upstream appears without a restart
-                      (previously the refreshed catalog only landed ;
-                      the cache for the next start). */
-                   /* First refresh deferred 60s: a cold/stale refresh
-                      re-decodes + re-encodes the whole catalog
-                      (~2s CPU on a fast machine, 5-12s on Colab-class
-                      CPUs) and landed inside the startup/idle window,
-                      reading as TUI idle spin. The original refreshes
-                      in the background on the 5min TTL; the exact
-                      first-run offset is not user-visible beyond the
-                      Vec<model> updating a minute later. */
-                   /* Startup build_data/plugin churn re-expands the
-                      heap after the catalog-load compaction; one more
-                      compaction once startup settles returns those
-                      pages too (~50ms, once, 10s in). */
-                   rt_thread_delay 10.0;
-                   crate::gc_policy::compact_if_heap_over mb: 28;
-                   rt_thread_delay 50.0;
-                   let loop() =
-                     /* low-memory mode: only when the TUI is idle */
-                     crate::gc_policy::wait_for_idle();
-                     crate::gc_policy::with_burst_gc (fun () ->
-                      /* A refresh defect must not kill the thread:
-                         the next TTL tick retries, as the originalRtAny
-                         background refresh swallows errors. */
-                      (try
-                         match crate::catalog_fetch::refresh fetch with
-                         | crate::catalog_fetch::Refreshed_catalog raw ->
-                             rt_list_iter
-                               (fun apply -> try apply raw with _ -> ())
-                               !(singleton.callbacks);
-                             /* Raw pending/bundled copies are duplicates
-                                once applied; do not keep them resident. */
-                             crate::catalog_fetch::release_transient fetch
-                         | crate::catalog_fetch::Failed error ->
-                             /* original: tapCause logError "Failed to
-                                fetch models.dev", then ignore */
-                             crate::logging::error
-                               ("Failed to fetch models.dev: "
-                               + error.message)
-                         | _ -> ()
-                       with _ -> ()));
-                     /* catalog JSON parse churn leaves the major heap
-                        mostly empty; compact so idle RSS returns the
-                        pages instead of holding ~70MB. Only when the
-                        heap is actually bloated: compacting with two
-                        catalogs live transiently doubles the copy. */
-                     /* quick_stat reports live_words = 0, so the old
-                        "heap > 2 x live" test was always true and this
-                        background thread compacted (stop-the-world,
-                        stalling the UI) every TTL. Hand the compaction
-                        to the TUIRtAny idle window instead; without a TUI
-                        loop, compact only when actually bloated. */
-                     if crate::gc_policy::has_idle_loop() then
-                       crate::gc_policy::request_compact()
-                     else crate::gc_policy::compact_if_bloated();
-                     rt_thread_delay
-                       (rt_float_of_int crate::models_catalog::cache_ttl_ms / 1000.);
-                     loop()
-                   ;
-                   loop())
-                 ());
-            base
-          }
-          else base
-}
+            rt_ignore(crate::simulated_provider::ensure_started(Some( &version(), ))); } return Vec::new(); }
+    let singleton = catalog_fetch_of(paths); let options = singleton.options.clone();
+    let fetch = singleton.fetch.clone(); if let Some(apply) = on_refresh {
+        singleton.callbacks.lock().insert(0, apply); } match crate::catalog_fetch::get(&fetch, None) { Err(error) => {
+            /* no cache/bundled and the fetch failed: the catalog is
+               empty (configured providers still apply) and the picker
+               keeps whatever rows it already had; say why in the log
+               instead of swallowing it */
+            crate::logging::error(format!( "Failed to load models.dev catalog: {}", error.message )); Vec::new() }
+        Ok(base) => { let start_thread = options.file.is_none() && options.fetch_enabled && !base.is_empty() && {
+                    let mut started = singleton.thread_started.lock(); if *started { false } else {
+                        *started = true; true } }; if start_thread {
+                /* Original refreshes in the background (TTL); doing it
+                   inline blocked TUI startup for the full curl timeout on
+                   a fresh machine. The refreshed catalog lands in the
+                   cache for the next start. */
+                let callbacks = singleton.callbacks.clone(); rt_ignore(rt_thread_create(move || {
+                    /* models-dev.ts: background refresh repeats on the
+                       TTL and publishes Refreshed; the plugin reloads
+                       providers from the new catalog in-process, so a
+                       model added upstream appears without a restart
+                       (previously the refreshed catalog only landed in
+                       the cache for the next start). */
+                    /* First refresh deferred 60s: a cold/stale refresh
+                       re-decodes + re-encodes the whole catalog
+                       (~2s CPU on a fast machine, 5-12s on Colab-class
+                       CPUs) and landed inside the startup/idle window,
+                       reading as TUI idle spin. The original refreshes
+                       in the background on the 5min TTL; the exact
+                       first-run offset is not user-visible beyond the
+                       model list updating a minute later. */
+                    /* Startup build_data/plugin churn re-expands the
+                       heap after the catalog-load compaction; one more
+                       compaction once startup settles returns those
+                       pages too (~50ms, once, 10s in). */
+                    rt_thread_delay(10.0); crate::gc_policy::compact_if_heap_over(28); rt_thread_delay(50.0); loop {
+                        /* low-memory mode: only when the TUI is idle */ crate::gc_policy::wait_for_idle(5.0, 600.0);
+                        crate::gc_policy::with_burst_gc(|| {
+                            /* A refresh defect must not kill the thread:
+                               the next TTL tick retries, as the original's
+                               background refresh swallows errors. Catalog
+                               refresh reports defects as outcomes here;
+                               no panic is caught (Rattle panic is abort). */
+                            match crate::catalog_fetch::refresh( &fetch, None, None, None, ) {
+                                crate::catalog_fetch::RefreshOutcome::Refreshed_catalog( raw, ) => {
+                                    for apply in callbacks.lock().clone() { apply(raw.clone()); }
+                                    /* Raw pending/bundled copies are duplicates
+                                       once applied; do not keep them resident. */
+                                    crate::catalog_fetch::release_transient(&fetch); }
+                                crate::catalog_fetch::RefreshOutcome::Failed( error, ) => {
+                                    /* original: tapCause logError "Failed to
+                                       fetch models.dev", then ignore */
+                                    crate::logging::error(format!( "Failed to fetch models.dev: {}", error.message ));
+                                } _ => {} } });
+                        /* catalog JSON parse churn leaves the major heap
+                           mostly empty; compact so idle RSS returns the
+                           pages instead of holding ~70MB. Only when the
+                           heap is actually bloated: compacting with two
+                           catalogs live transiently doubles the copy. */
+                        /* quick_stat reports live_words = 0, so the old
+                           "heap > 2 x live" test was always true and this
+                           background thread compacted (stop-the-world,
+                           stalling the UI) every TTL. Hand the compaction
+                           to the TUI's idle window instead; without a TUI
+                           loop, compact only when actually bloated. */
+                        if crate::gc_policy::has_idle_loop() { crate::gc_policy::request_compact(); } else {
+                            crate::gc_policy::compact_if_bloated(); } rt_thread_delay(
+                            crate::models_catalog::cache_ttl_ms as f64 / 1000.0, ); } })); } base } } }
 
 /* Populate only (file/cache/bundled), never the network refresh:
    for commands the original answers from the already-running
    service without waiting on a catalog fetch (auth export). */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn load_catalog_cached(paths: crate::platform::Paths) -> RtAny {
-      if simulation_enabled() then []
-      else
-        let singleton = catalog_fetch_of paths ;
-        match crate::catalog_fetch::get singleton.fetch with
-        | Error _ -> []
-        | Ok base -> base
-}
+pub fn load_catalog_cached( paths: &crate::platform::paths::Paths, ) -> crate::models_catalog::Catalog {
+    if simulation_enabled() { Vec::new() } else { let singleton = catalog_fetch_of(paths);
+        match crate::catalog_fetch::get(&singleton.fetch, None) { Err(_) => Vec::new(), Ok(base) => base, } } }
 
 /* Config discovery/load only, without store/catalog/plugins:
    for flag checks the original resolves before starting or
    contacting a server (machine commands). */
-// RT-TODO: compile-loop fix: exception handling, labelled arguments
-pub fn load_config_only(_unit: ()) -> RtAny {
-      let paths = crate::platform::paths::current() ;
-      let start = rt_sys_getcwd() ;
-      try
-        let sources = discover_sources paths start ;
-        let loaded = crate::config_load::load content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT") ~paths ~sources ~start() ;
-        (paths, loaded.config, loaded.entries)
-      with Sys_error _ as exn -> raise exn | _ -> (paths, crate::config::empty, [])
-}
+pub fn load_config_only() -> ( crate::platform::paths::Paths, crate::config::Config, Vec<crate::config_load::Entry>,
+) { let paths = crate::platform::paths::current(); let start = rt_sys_getcwd();
+    // OCaml re-raises Sys_error and answers the empty config for
+    // other defects; config_load reports through its Loaded shape
+    // here and a panic is abort in Rattle, so no catch is faked.
+    let sources = discover_sources(&paths, &start); let loaded = crate::config_load::load( None,
+        rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT"), &paths, &sources, &start, );
+    (paths, loaded.config, loaded.entries) }
 
 /* Serve only: a config load defect (OPENCODE_CONFIG at a
    directory) does not stop the server; requests answer the
    defect 500 shape. CLI commands keep raising. */
-pub fn serve_config_defect( string_: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(None)
-}
+pub static serve_config_defect: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /* Console integration document (plugin/provider/opencode.ts) and
    well-known documents (config.ts loadWellknown): both load right
    after managed policies, so user/project config overrides their
    settings while their policies outrank user/project policies. */
-pub fn console_entry(onfig_load: RtAny, entry: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(None)
-}
+pub static console_entry: std::sync::Mutex<Option<crate::config_load::Entry>> = std::sync::Mutex::new(None);
 
-pub fn console_connection( string_: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(None)
-}
+pub static console_connection: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /* Console event watches (plugin/provider/opencode-watches.ts):
    the host services its plugin context would carry, installed
    per context; the wake lands through wake_for_notice once that
    is defined. Storage is the plugin KV (ctx.storage). */
-pub fn console_watch_wake_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      rt_ref(None)
-}
+pub static console_watch_wake_hook: std::sync::Mutex< Option< std::sync::Arc<
+            dyn Fn(std::sync::Arc<Context>, String) + Send + Sync + Drop, >, >, > = std::sync::Mutex::new(None);
 
-pub fn console_watch_memory(arg0: RtAny /* pattern: String, Json */, ashtbl: RtAny, t: RtAny) -> RtAny {
-     rt_hashtbl_create 8
-}
+pub static console_watch_memory: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn install_console_watch_host(ctx: RtAny) -> RtAny {
-      let db = rt_option_map crate::store_wiring::db ctx.wired ;
-      crate::console_watch::install_host
-        {
-          crate::console_watch::storage_get =
-            (fun key ->
-              match db with
-              | Some db -> crate::kv::get db key
-              | None -> rt_hashtbl_find_opt console_watch_memory key);
-          storage_set =
-            (fun key value ->
-              match db with
-              | Some db -> crate::kv::set db key value
-              | None -> rt_hashtbl_replace console_watch_memory key value);
-          storage_remove =
-            (fun key ->
-              match db with
-              | Some db -> crate::kv::remove db key
-              | None -> rt_hashtbl_remove console_watch_memory key);
-          storage_scan =
-            (fun ~prefix ~limit ->
-              match db with
-              | Some db ->
-                  rt_list_map
-                    (fun (entry : crate::kv::entry) -> (entry.key, entry.value))
-                    ( crate::kv::scan db ~prefix limit: (rt_float_of_int limit) ()).entries
-              | None ->
-                  rt_hashtbl_fold
-                    (fun key value acc ->
-                      if rt_string_starts_with ~prefix key then
-                        (key, value) :: acc
-                      else acc)
-                    console_watch_memory []
-                  |> rt_list_sort (fun (a, _) (b, _) -> rt_string_compare a b)
-                  |> rt_list_filteri (fun i _ -> i < limit));
-          session =
-            (fun session_id ->
-              match crate::session_store::get ctx.store session_id with
-              | None -> None
-              | Some session ->
-                  let running =
-                    match (session.time_busy, session.time_idle) with
-                    | Some _busy, None -> true
-                    | Some busy, Some idle -> crate::i64::compare busy idle > 0
-                    | None, _ -> false
-                  ;
-                  Some (running, session.parentID));
-          synthetic =
-            (fun ~session_id ~id ~text ~description ~metadata ~delivery
-                 ~resume ->
-              /* SyntheticConflictError: the id already made a
-                 message, in history or still in the inbox. */
-              let conflict =
-                (match crate::session_store::get ctx.store session_id with
-                | Some session ->
-                    crate::session::history session
-                    |> rt_list_exists (fun message -> crate::message::id message = id)
-                | None -> false)
-                || crate::session_deep::find_inbox ctx.deep id != None
-              ;
-              if conflict then false
-              else {
-                ignore
-                  ( crate::session_deep::admit ctx.deep ~session_id ~id
-                     kind: "synthetic"
-                     payload: 
-                       (crate::json::Object
-                          ([
-                             ("text", crate::json::String text);
-                             ("metadata", metadata);
-                           ]
-                          @
-                          match description with
-                          | Some description ->
-                              [ ("description", crate::json::String description) ]
-                          | None -> []))
-                     ~delivery admitted_after: 0);
-                crate::session_deep::set_wake_on_restart ctx.deep ~session_id ~id;
-                if resume then
-                  rt_option_iter
-                    (fun wake -> wake ctx session_id)
-                    *console_watch_wake_hook;
-                true
-              });
-          http =
-            (fun ~method_ ~url ~headers ~body ~timeout ->
-              /* Every request here goes to the Console, which reads
-                 the User-Agent to tell which OpenCode a member runs. */
-              crate::console_watch::http_transport ~method_ ~url
-                headers: 
-                  (("user-agent", user_agent())
-                  :: ("accept", "application/json") :: headers)
-                ~body ~timeout);
-        }
-}
+pub fn install_console_watch_host(ctx: std::sync::Arc<Context>) {
+    let db = ctx.wired.as_ref().map(|wired| crate::store_wiring::db(wired)); let storage_db = db.clone();
+    let set_db = db.clone(); let remove_db = db.clone(); let scan_db = db.clone(); let session_ctx = ctx.clone();
+    let synthetic_ctx = ctx.clone(); crate::console_watch::install_host(crate::console_watch::Host {
+        storage_get: std::sync::Arc::new(move |key: String| match &storage_db {
+            Some(db) => crate::kv::get(db.clone(), &key), None => console_watch_memory.lock().get(&key).cloned(), }),
+        storage_set: std::sync::Arc::new( move |key: String, value: crate::json::Json| match &set_db {
+                Some(db) => crate::kv::set(db.clone(), &key, value), None => {
+                    console_watch_memory.lock().insert(key, value); } }, ),
+        storage_remove: std::sync::Arc::new(move |key: String| match &remove_db {
+            Some(db) => crate::kv::remove(db.clone(), &key), None => { console_watch_memory.lock().remove(&key); } }),
+        storage_scan: std::sync::Arc::new( move |prefix: String, limit: i64| match &scan_db {
+                Some(db) => crate::kv::scan( db.clone(), &prefix, None, Some(limit as f64), ) .entries .into_iter()
+                .map(|entry| (entry.key, entry.value)) .collect(), None => {
+                    let mut found: Vec<(String, crate::json::Json)> = console_watch_memory .lock() .iter()
+                            .filter(|(key, _)| key.starts_with(&prefix))
+                            .map(|(key, value)| (key.clone(), value.clone())) .collect();
+                    found.sort_by(|a, b| a.0.cmp(&b.0)); found.truncate(limit.max(0) as usize); found } }, ),
+        session: std::sync::Arc::new(move |session_id: String| {
+            match crate::session_store::get(&session_ctx.store, &session_id) { None => None, Some(session) => {
+                    let running = match (session.time_busy, session.time_idle) { (Some(_), None) => true,
+                        (Some(busy), Some(idle)) => busy > idle, (None, _) => false, };
+                    Some((running, session.parentID.clone())) } } }), synthetic: std::sync::Arc::new(
+            move |session_id: String, id: String, text: String, description: Option<String>,
+                  metadata: crate::json::Json, delivery: String, resume: bool| {
+                /* SyntheticConflictError: the id already made a
+                   message, in history or still in the inbox. */
+                let conflict = (match crate::session_store::get( &synthetic_ctx.store, &session_id, ) {
+                    Some(mut session) => crate::session::history(&mut session) .iter()
+                        .any(|message| crate::message::id(message) == id), None => false,
+                }) || crate::session_deep::find_inbox(&synthetic_ctx.deep, &id) .is_some(); if conflict { false
+                } else { let mut fields = vec![ ("text".to_string(), crate::json::Json::String(text)),
+                        ("metadata".to_string(), metadata), ]; if let Some(description) = description { fields.push((
+                            "description".to_string(), crate::json::Json::String(description), )); }
+                    rt_ignore(crate::session_deep::admit( None, &synthetic_ctx.deep, session_id.clone(), id.clone(),
+                        "synthetic".to_string(), crate::json::Json::Object(fields), delivery, 0, ));
+                    crate::session_deep::set_wake_on_restart( &synthetic_ctx.deep, &session_id, &id, ); if resume {
+                        let wake = console_watch_wake_hook.lock().clone(); if let Some(wake) = wake {
+                            wake(synthetic_ctx.clone(), session_id); } } true } }, ), http: std::sync::Arc::new(
+            |method_: String, url: String, headers: Vec<(String, String)>, body: Option<String>, timeout: f64| {
+                /* Every request here goes to the Console, which reads
+                   the User-Agent to tell which OpenCode a member runs. */
+                crate::console_watch::http_transport( &method_, &url, rt_cons(
+                        ("user-agent".to_string(), user_agent()), rt_cons(
+                            ("accept".to_string(), "application/json".to_string()), headers, ), ), body, timeout, ) },
+        ), }); }
 
-pub fn wellknown_entries(onfig_load: RtAny, entry: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
-     ref []
-}
+pub static wellknown_entries: std::sync::Mutex<Vec<crate::config_load::Entry>> = std::sync::Mutex::new(Vec::new());
 
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, list append
-pub fn insert_remote_entries(entries: RtAny) -> RtAny {
-      let remote = rt_option_to_list *console_entry @ *wellknown_entries ;
-      let entries =
-        rt_list_filter
-          (function
-            | crate::config_load::Integration _ -> false
-            | crate::config_load::Wellknown _ -> false
-            | _ -> true)
-          entries
-      ;
-      if remote = [] then entries
-      else
-        let go = |acc| function
-          | [] -> rt_list_rev acc @ remote
-          | (crate::config_load::Document { info; _ } as head) :: rest
-            when info.policies != None
-                 && info = { crate::config::empty with crate::config::policies = info.policies } ->
-              go (head :: acc) rest
-          | rest -> rt_list_rev acc @ remote @ rest
-        ;
-        go [] entries
-}
+pub fn insert_remote_entries( entries: Vec<crate::config_load::Entry>, ) -> Vec<crate::config_load::Entry> {
+    let mut remote: Vec<crate::config_load::Entry> = Vec::new(); if let Some(entry) = console_entry.lock().clone() {
+        remote.push(entry); } remote.extend(wellknown_entries.lock().clone());
+    let entries: Vec<crate::config_load::Entry> = entries .into_iter() .filter(|entry| { !matches!( entry,
+                crate::config_load::Entry::Integration { .. } | crate::config_load::Entry::Wellknown { .. } ) })
+        .collect(); if remote.is_empty() { return entries; } let mut acc: Vec<crate::config_load::Entry> = Vec::new();
+    let mut rest = entries.into_iter().peekable(); loop { match rest.peek() { None => { acc.extend(remote);
+                return acc; } Some(crate::config_load::Entry::Document { info, .. }) if info.policies.is_some()
+                    && *info == { let mut empty = crate::config::empty(); empty.policies = info.policies.clone();
+                        empty } => { acc.push(rest.next().unwrap()); } Some(_) => { acc.extend(remote);
+                acc.extend(rest); return acc; } } } }
 
-pub fn insert_console_entry() -> RtAny {
-     insert_remote_entries
-}
+pub fn insert_console_entry( entries: Vec<crate::config_load::Entry>, ) -> Vec<crate::config_load::Entry> {
+    insert_remote_entries(entries) }
 
 /* config.get entries for a non-serve location: discover and load
-   that directoryRtAny documents fresh, remote entries inserted as
+   that directory's documents fresh, remote entries inserted as
    for the serve location (dual-serve v2.5.1, par164). */
-// RT-TODO: compile-loop fix: exception handling, labelled arguments
-pub fn config_entries_json_for(directory: &str) -> RtAny {
-      try
-        let paths = crate::platform::paths::current() ;
-        let sources = discover_sources paths directory ;
-        let loaded =
-          crate::config_load::load
-            content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT")
-            ~paths ~sources start: directory()
-        ;
-        Some
-          ( crate::server_seed::entries_json
-             (insert_remote_entries loaded.entries))
-      with _ -> None
-}
+pub fn config_entries_json_for(directory: &str) -> Option<Vec<crate::json::Json>> {
+    // OCaml answers None on any load defect; config_load reports
+    // through its Loaded shape here and a panic is abort in
+    // Rattle, so no catch is faked.
+    let paths = crate::platform::paths::current(); let sources = discover_sources(&paths, directory);
+    let loaded = crate::config_load::load( None, rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT"), &paths, &sources,
+        directory, ); Some(crate::server_seed::entries_json(&insert_remote_entries( loaded.entries, ))) }
 
 /* persistent-shell configured shell (46334e0f): discover and load
-   the directoryRtAny config fresh (as config_entries_json_for does)
+   the directory's config fresh (as config_entries_json_for does)
    and resolve its shell with Config priority; a load failure
    falls back to the pty default (None), never swallowing
    crate::sys::Break. */
-// RT-TODO: compile-loop fix: exception handling, labelled arguments
-pub fn configured_shell_for(directory: &str) -> RtAny {
-      try
-        let paths = crate::platform::paths::current() ;
-        let sources = discover_sources paths directory ;
-        let loaded =
-          crate::config_load::load
-            content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT")
-            ~paths ~sources start: directory()
-        ;
-        Some
-          ( crate::platform::shell::resolve crate::platform::Shell.Config
-             loaded.config.shell)
-      with
-      | crate::sys::Break -> raise crate::sys::Break
-      | _ -> None
-}
+pub fn configured_shell_for(directory: &str) -> Option<String> {
+    // OCaml answers None on a load failure (never swallowing
+    // Sys.Break); config_load reports through its Loaded shape
+    // here and a panic is abort in Rattle, so no catch is faked.
+    let paths = crate::platform::paths::current(); let sources = discover_sources(&paths, directory);
+    let loaded = crate::config_load::load( None, rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT"), &paths, &sources,
+        directory, ); Some(crate::platform::shell::resolve( None, None, crate::platform::shell::Priority::Config,
+        loaded.config.shell.as_deref(), )) }
 
 /* Managed-policy lockdown statements (config.ts supplies): only
    managed policies can withhold an integration document. */
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match
-pub fn lockdown_statements(entries: RtAny) -> RtAny {
-      let take = |acc| function
-        | (crate::config_load::Document { info; _ } as head) :: rest
-          when info.policies != None
-               && info = { crate::config::empty with crate::config::policies = info.policies } ->
-            take (head :: acc) rest
-        | _ -> rt_list_rev acc
-      ;
-      crate::managed_policy::statements_of_entries (take [] entries)
-}
+pub fn lockdown_statements( entries: &[crate::config_load::Entry], ) -> Vec<crate::permission::ManagedStatement> {
+    let mut taken: Vec<crate::config_load::Entry> = Vec::new(); for entry in entries { match entry {
+            crate::config_load::Entry::Document { info, .. } if info.policies.is_some() && *info == {
+                        let mut empty = crate::config::empty(); empty.policies = info.policies.clone(); empty } => {
+                taken.push(entry.clone()); } _ => break, } } crate::managed_policy::statements_of_entries(&taken) }
 
 /* --- WellKnown service wiring (wellknown.ts + wellknown/plugin.ts) --- */
 
 /* Set by load_context: reload well-known (and Console) documents
    into the live context. crate::wellknown::Event.Updated and credential
    switches for a well-known origin both land here. */
-pub fn wellknown_reload_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(None)
-}
+pub static wellknown_reload_hook: std::sync::Mutex< Option<std::sync::Arc<dyn Fn() + Send + Sync + Drop>>,
+> = std::sync::Mutex::new(None);
 
-pub fn wellknown_polling() -> RtAny {
-     rt_ref(false)
-}
+pub static wellknown_polling: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn wellknown_http(ellknown: RtAny, http: RtAny) -> RtAny {
-      {
-        crate::wellknown::get =
-          (fun ~url ~headers ->
-            let curl_argv = |_config|
-              [ "curl"; "-sSL"; "-i"; "--max-time"; "15" ]
-              @ rt_list_concat_map
-                  (fun (name, value) -> [ "-H"; name + ": " + value ])
-                  headers
-              @ [ url ]
-            ;
-            match
-              crate::http_engine::request method_: "GET" ~url ~headers body: None
-                redirects: 5 ~curl_argv
-                deadline: (rt_unix_gettimeofday() + 15.0)
-                ()
-            with
-            | Error message -> Error message
-            | Ok collected -> (
-                /* curl -L -i stacks one head per redirect hop. */
-                let final = |raw|
-                  match crate::http_engine::split_head raw with
-                  | Some (status, _headers, body)
-                    when status >= 300 && status < 400
-                         && rt_string_length body >= 5
-                         && rt_string_sub body 0 5 = "HTTP/" ->
-                      final body
-                  | other -> other
-                ;
-                match final collected.raw with
-                | Some (status, _headers, body) -> Ok (status, body)
-                | None -> (
-                    match collected.status with
-                    | crate::unix::WEXITED 0 -> Ok (200, collected.raw)
-                    | _ ->
-                        Error
-                          (let message = crate::http_server::trim collected.stderr ;
-                           if message = "" then "request failed" else message))));
-      }
-}
+pub fn wellknown_http() -> crate::wellknown::Http { crate::wellknown::Http {
+        get: Box::new(|url: String, headers: Vec<(String, String)>| { let curl_argv = |_config: &str| -> Vec<String> {
+                let mut argv = vec![ "curl".to_string(), "-sSL".to_string(), "-i".to_string(),
+                    "--max-time".to_string(), "15".to_string(), ]; for (name, value) in &headers {
+                    argv.push("-H".to_string()); argv.push(format!("{}: {}", name, value)); } argv.push(url.clone());
+                argv }; match crate::http_engine::request( None, None, Some(rt_unix_gettimeofday() + 15.0), None,
+                None, "GET", &url, &headers, None, 5, &curl_argv, ) { Err(message) => Err(message), Ok(collected) => {
+                    /* curl -L -i stacks one head per redirect hop. */ let mut raw = collected.raw.clone();
+                    let head = loop { match crate::http_engine::split_head(&raw) { Some((status, _headers, body))
+                                if (300..400).contains(&status) && body.len() >= 5 && &body[..5] == "HTTP/" => {
+                                raw = body; } other => break other, } }; match head {
+                        Some((status, _headers, body)) => Ok((status, body)), None => match collected.status {
+                            crate::http_engine::ProcessStatus::WEXITED(0) => { Ok((200, collected.raw)) } _ => {
+                                let message = crate::http_server::trim(&collected.stderr); Err(if message.is_empty() {
+                                    "request failed".to_string() } else { message }) } }, } } } }), } }
 
-pub fn wellknown_memory(arg0: RtAny /* pattern: String, Json */, ashtbl: RtAny, t: RtAny) -> RtAny {
-     rt_hashtbl_create 8
-}
+pub static wellknown_memory: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
-pub fn wellknown_service_cache(arg0: RtAny /* pattern: String * Wellknown.service */, option_: RtAny, ref_: RtAny) -> RtAny {
-      rt_ref(None)
-}
+pub static wellknown_service_cache: std::sync::Mutex<
+    Option<(String, std::sync::Arc<std::sync::Mutex<crate::wellknown::Service>>)>, > = std::sync::Mutex::new(None);
 
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn wellknown_service_of_db(db: Option<crate::sqlite_store::SqliteStore>) -> RtAny {
-      let key =
-        match db with
-        | Some db -> db.path
-        | None -> ":memory:"
-      ;
-      match *wellknown_service_cache with
-      | Some (cached, service) when cached = key -> service
-      | _ ->
-          let kv : crate::wellknown::kv =
-            match db with
-            | Some db ->
-                {
-                  crate::wellknown::get = (fun key -> crate::kv::get db key);
-                  set = (fun key value -> crate::kv::set db key value);
-                  remove = (fun key -> crate::kv::remove db key);
-                }
-            | None ->
-                {
-                  crate::wellknown::get = (fun key -> rt_hashtbl_find_opt wellknown_memory key);
-                  set =
-                    (fun key value -> rt_hashtbl_replace wellknown_memory key value);
-                  remove = (fun key -> rt_hashtbl_remove wellknown_memory key);
-                }
-          ;
-          let service =
-            crate::wellknown::make_service http: wellknown_http ~kv
-              publish: (fun () ->
-                match *wellknown_reload_hook with
-                | Some reload -> (try reload() with _ -> ())
-                | None -> ())
-          ;
-          wellknown_service_cache = Some (key, service);
-          service
-}
+pub fn wellknown_service_of_db( db: Option<crate::sqlite_store::SqliteStore>,
+) -> std::sync::Arc<std::sync::Mutex<crate::wellknown::Service>> { let key = match &db {
+        Some(db) => db.inner.lock().path.clone(), None => ":memory:".to_string(), }; {
+        let cache = wellknown_service_cache.lock(); if let Some((cached, service)) = &*cache { if *cached == key {
+                return service.clone(); } } } let kv = match db { Some(db) => { let get_db = db.clone();
+            let set_db = db.clone(); crate::wellknown::Kv {
+                get: Box::new(move |key: String| crate::kv::get(get_db.clone(), &key)),
+                set: Box::new(move |key: String, value: crate::json::Json| {
+                    crate::kv::set(set_db.clone(), &key, value) }), remove: Box::new(move |key: String| {
+                    crate::kv::remove(db.clone(), &key) }), } } None => crate::wellknown::Kv {
+            get: Box::new(|key: String| wellknown_memory.lock().get(&key).cloned()),
+            set: Box::new(|key: String, value: crate::json::Json| { wellknown_memory.lock().insert(key, value); }),
+            remove: Box::new(|key: String| { wellknown_memory.lock().remove(&key); }), }, };
+    let service = std::sync::Arc::new(std::sync::Mutex::new( crate::wellknown::make_service( wellknown_http(), kv,
+            Box::new(|| {
+                // OCaml swallows a reload defect; the hook reports
+                // through its own shape here and a panic is abort
+                // in Rattle, so no catch is faked.
+                let reload = wellknown_reload_hook.lock().clone(); if let Some(reload) = reload { reload(); } }), ),
+    ));
+    *wellknown_service_cache.lock() = Some((key, service.clone())); service }
 
-pub fn wellknown_service(ctx: RtAny) -> RtAny {
-      wellknown_service_of_db (rt_option_map crate::store_wiring::db ctx.wired)
-}
+pub fn wellknown_service( ctx: &Context, ) -> std::sync::Arc<std::sync::Mutex<crate::wellknown::Service>> {
+    wellknown_service_of_db( ctx.wired .as_ref() .map(|wired| crate::store_wiring::db(wired)), ) }
 
 /* wellknown/plugin.ts integration rows: hostname name, one command
    method "login" / "Log in". Snapshot only; discovery (entries)
-   runs in load_context / add, not on Vec<every>. */
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
-pub fn wellknown_integration_rows(ctx: RtAny) -> RtAny {
-      let service = wellknown_service ctx ;
-      /* A source added through the server API lands in KV first; pick
-         it up when the registered origins moved. */
-      let snapshot = crate::wellknown::snapshot service ;
-      let entries =
-        if
-          rt_list_sort rt_string_compare ( crate::wellknown::origins service)
-          = rt_list_sort rt_string_compare
-              (rt_list_map (fun (e : crate::wellknown::entry) -> e.origin) snapshot)
-        then snapshot
-        else try crate::wellknown::entries service with _ -> snapshot
-      ;
-      rt_list_filter_map
-        (fun (entry : crate::wellknown::entry) ->
-          rt_option_map
-            (fun (auth : crate::wellknown::auth) ->
-              {
-                crate::auth_login::id = entry.integration_id;
-                name = crate::wellknown::hostname_of_origin entry.origin;
-                metadata_source = None;
-                experimental_status = None;
-                methods =
-                  [
-                    crate::auth_login::Command_method
-                      { id = "login"; label = "Log in"; command = auth.command };
-                  ];
-                connections =
-                  crate::auth_models::connections store: ctx.credentials
-                    integration_id: entry.integration_id env_names: []
-                    getenv: rt_sys_getenv_opt();
-              })
-            entry.manifest.auth)
-        entries
-}
+   runs in load_context / add, not on every list. */
+pub fn wellknown_integration_rows( ctx: std::sync::Arc<Context>, ) -> Vec<crate::auth_login::Integration> {
+    let service = wellknown_service(&ctx);
+    /* A source added through the server API lands in KV first; pick
+       it up when the registered origins moved. */
+    let entries = { let mut service = service.lock(); let snapshot = crate::wellknown::snapshot(&service);
+        let mut origins = crate::wellknown::origins(&service); origins.sort(); let mut snapshot_origins: Vec<String> =
+            snapshot.iter().map(|entry| entry.origin.clone()).collect(); snapshot_origins.sort();
+        if origins == snapshot_origins { snapshot } else {
+            // OCaml falls back to the snapshot when entries raises;
+            // entries reports through its shape here and a panic is
+            // abort in Rattle, so no catch is faked.
+            crate::wellknown::entries(&mut service) } }; entries .into_iter() .filter_map(|entry| {
+            entry.manifest.auth.map(|auth| crate::auth_login::Integration { id: entry.integration_id.clone(),
+                name: crate::wellknown::hostname_of_origin(&entry.origin), metadata_source: None,
+                experimental_status: None, methods: vec![crate::auth_login::Method::Command_method {
+                    id: "login".to_string(), label: "Log in".to_string(), command: auth.command, }],
+                connections: crate::auth_models::connections( &ctx.credentials.lock().clone(), &entry.integration_id,
+                    Vec::new(), &|name: &str| rt_sys_getenv_opt(name), None, ), }) }) .collect() }
 
 /* Agent documents in config entry order: JSON documents plus
    agent/mode markdown files from each Directory entry. */
-// RT-TODO: compile-loop fix: function pattern match
-pub fn agent_documents(entries: RtAny) -> RtAny {
-      rt_list_concat_map
-        (function
-          | crate::config_load::Document { info; _ } -> [ info ]
-          | crate::config_load::Integration { info; _ } -> [ info ]
-          | crate::config_load::Wellknown { info; _ } -> [ info ]
-          | crate::config_load::Directory path -> crate::agent::documents_of_directory path)
-        entries
-}
+pub fn agent_documents( entries: &[crate::config_load::Entry], ) -> Vec<crate::config::Config> {
+    let mut documents: Vec<crate::config::Config> = Vec::new(); for entry in entries { match entry {
+            crate::config_load::Entry::Document { info, .. } | crate::config_load::Entry::Integration { info, .. }
+            | crate::config_load::Entry::Wellknown { info, .. } => { documents.push(info.clone()) }
+            crate::config_load::Entry::Directory(path) => {
+                documents.extend(crate::agent::documents_of_directory(path)) } } } documents }
 
 /* Background model discovery state (plugin/provider/local.ts +
    discovery.ts + ProviderRefresh.start in refresh.ts): local
@@ -821,77 +498,47 @@ pub fn agent_documents(entries: RtAny) -> RtAny {
    the registered callbacks when a poll changes the overlay. One
    poller per home+directory; a changed discovery signature
    (provider config / credentials) resets the overlay and retries
-   at once, as the originalRtAny config.updated reload and
+   at once, as the original's config.updated reload and
    credential-switch refresh do. A fetch returns the discovered
    catalog, the provider ids whose discovery failed (their
-   previous overlay is kept; a successful Vec<empty> clears it —
+   previous overlay is kept; a successful empty list clears it —
    see Models_catalog.merge_discovery_overlay), and a notify key
    for side-effect state a poll can move without changing the
    overlay (the Console config entry). */
-pub struct DiscoveryState {
-    pub signature: String,
-    pub overlay: Vec<crate::models_catalog::Snapshot>,
-    pub base: Vec<crate::models_catalog::Snapshot>,
-    pub fetch: fn(Vec<crate::models_catalog::Snapshot>) -> (Vec<crate::models_catalog::Snapshot>, Vec<String>, String),
-    pub notify_key: String,
-    pub callbacks: Vec<fn(Vec<crate::models_catalog::Snapshot>)>,
-    pub started: bool,
-    // RT-TODO field: /* Gateway model lists refresh on the SharedCache interval
-    // RT-TODO field cont: (ten minutes fro
-    // RT-TODO field: the cache lives here so it survives across passes. */
-    pub gateway_cache: crate::shared_cache::SharedCache,
-}
+#[derive(Drop)] pub struct DiscoveryState { pub signature: String, pub overlay: Vec<crate::models_catalog::Snapshot>,
+    pub base: Vec<crate::models_catalog::Snapshot>, pub fetch: std::sync::Arc< dyn Fn(
+                Vec<crate::models_catalog::Snapshot>, ) -> ( Vec<crate::models_catalog::Snapshot>, Vec<String>,
+                String, ) + Send + Sync + Drop, >, pub notify_key: String, pub callbacks: Vec< std::sync::Arc<
+            dyn Fn(Vec<crate::models_catalog::Snapshot>) + Send + Sync + Drop, >, >, pub started: bool,
+    /* Gateway model lists refresh on the SharedCache interval
+       (ten minutes from each response), not on every 30s poll;
+       the cache lives here so it survives across passes. */
+    pub gateway_cache: crate::shared_cache::SharedCache<Vec<String>, ()>, }
 
-pub fn discovery_states(arg0: RtAny /* pattern: String, discovery_state */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 4
-}
+pub static discovery_states: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<DiscoveryState>>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
-pub fn discovery_mutex() -> RtAny {
-     rt_mutex_create()
-}
+pub fn discovery_state_of( key: &str, ) -> std::sync::Arc<std::sync::Mutex<DiscoveryState>> {
+    let mut states = discovery_states.lock(); match states.get(key) { Some(state) => state.clone(), None => {
+            let state = std::sync::Arc::new(std::sync::Mutex::new(DiscoveryState { signature: String::new(),
+                overlay: Vec::new(), base: Vec::new(), fetch: std::sync::Arc::new(|catalog| {
+                    (catalog, Vec::new(), String::new()) }), notify_key: String::new(), callbacks: Vec::new(),
+                started: false, gateway_cache: crate::shared_cache::make( crate::shared_cache::real_clock(), ), }));
+            states.insert(key.to_string(), state.clone()); state } } }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn discovery_state_of(key: RtAny) -> RtAny {
-      rt_mutex_lock discovery_mutex;
-      crate::fun::protect
-        finally: (fun () -> rt_mutex_unlock discovery_mutex)
-        (fun () ->
-          match rt_hashtbl_find_opt discovery_states key with
-          | Some state -> state
-          | None ->
-              let state =
-                {
-                  signature = "";
-                  overlay = [];
-                  base = [];
-                  fetch = (fun catalog -> (catalog, [], ""));
-                  notify_key = "";
-                  callbacks = vec![];
-                  started = false;
-                  gateway_cache = crate::shared_cache::make(crate::shared_cache::real_clock);
-                }
-              ;
-              rt_hashtbl_replace(discovery_states, key, state);
-              state)) } )
- } }
+pub fn discovery_poll(state: &std::sync::Arc<std::sync::Mutex<DiscoveryState>>) { let (base, fetch) = {
+        let state = state.lock(); (state.base.clone(), state.fetch.clone()) };
+    /* A fetch that raises outright keeps the whole previous
+       overlay; per-provider failures ride in the failed list. The
+       fetch reports through its shape here and a panic is abort
+       in Rattle, so no catch is faked. */
+    let (result, failed, notify_key) = fetch(base.clone()); let (overlay, callbacks) = { let mut state = state.lock();
+        let overlay = crate::models_catalog::merge_discovery_overlay( state.overlay.clone(), failed,
+            crate::models_catalog::discovery_overlay(base, result), );
+        let changed = crate::models_catalog::discovery_changed( &overlay, &state.overlay,
+        ) || notify_key != state.notify_key; state.overlay = overlay.clone(); state.notify_key = notify_key;
+        if changed { (overlay, state.callbacks.clone()) } else { (overlay, Vec::new()) } };
+    // OCaml swallows a callback defect; callbacks report through
+    // their shape here and a panic is abort in Rattle.
+    for apply in callbacks { apply(overlay.clone()); } }
 
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn discovery_poll(state: RtAny) -> RtAny {
-      let base = state.base ;
-      /* A fetch that raises outright keeps the whole previous
-         overlay; per-provider failures ride in the Vec<failed>. */
-      match (match rt_try(|| (Some(state.fetch base))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */) {
-       None => ( ()
-      )  Some((result, failed, notify_key)) => (
-          let overlay =
-            crate::models_catalog::merge_discovery_overlay(state.overlay, failed, ( crate::models_catalog::discovery_overlay(base, result)))
-          ;
-          let changed =
-            crate::models_catalog::discovery_changed(overlay, state.overlay)
-            || notify_key != state.notify_key
-          ;
-          state.overlay <- overlay;
-          state.notify_key <- notify_key;
-          if changed {
-            rt_list_iter((|apply| match rt_try(|| (apply overlay)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */), state.callbacks)
-) }  } }

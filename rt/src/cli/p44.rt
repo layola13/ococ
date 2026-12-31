@@ -3,57 +3,55 @@
 use super::*;
 pub type RtAny = String;
 
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn machine_update_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: machine_update_command body stitch")
+pub fn machine_update_command(args: Vec<String>) -> i64 {
+    match machine_parse( &machine_update_help(), "opencode machine update",
+        vec![("--to", "--to")], vec!["--all", "--force", "--wait"], 1, None, args, ) {
+        Err(code) => code, Ok(parsed) => {
+            let name = parsed.positionals.first().cloned();
+            /* ensureMachineClient refuses --standalone before the
+               name/--all validation (verified against the binary). */
+            if rt_has_bool(&parsed, "--standalone") {
+                machine_report_error(None, &crate::machine::plain_error(
+                    "--standalone starts a server for this command only; a machine needs one that keeps running.".to_string()))
+            } else if name.is_some() && rt_has_bool(&parsed, "--all") {
+                prerr_endline("Pass a machine name or --all, not both.");
+                1
+            } else if name.is_none() && !rt_has_bool(&parsed, "--all") {
+                prerr_endline( "Pass a machine name, or --all to update every online machine.");
+                1
+            } else {
+                match machine_client(&parsed) {
+                    Err(error) => {
+                        machine_report_error(name.as_deref(), &error)
+                    }
+                    Ok(client) => {
+                        let output = crate::machine::Output {
+                            stdout: std::sync::Arc::new(|line: String| {
+                                print_endline(&line)
+                            }), stderr: std::sync::Arc::new(|line: String| {
+                                prerr_endline(&line)
+                            }),
+                        };
+                        match crate::machine::run_update( &client, name.clone(),
+                            rt_has_bool(&parsed, "--all"), rt_value_of(&parsed, "--to"),
+                            rt_has_bool(&parsed, "--force"), rt_has_bool(&parsed, "--wait"),
+                            &output, None, None, None, ) {
+                            Err(error) => machine_report_error( name.as_deref(), &error),
+                            Ok(failed) => if failed { 1 } else { 0 },
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
-// RT-STUB-BODY: pub fn machine_update_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       match
-// RT-STUB-BODY:         machine_parse(machine_update_help(), "opencode machine update", [ ("--to", "--to") ], vec![ "--all", "--force", "--wait" ], 1, args)
-// RT-STUB-BODY:       {
-// RT-STUB-BODY:        Err(code) => ( code
-// RT-STUB-BODY:       ),  Ok(parsed) => ( (
-// RT-STUB-BODY:           let name =
-// RT-STUB-BODY:             match parsed.positionals { vec![] -> None  [name, _ @ ..] => ( Some(name)
-// RT-STUB-BODY:           ) } ;
-// RT-STUB-BODY:           /* ensureMachineClient refuses --standalone before the
-// RT-STUB-BODY:              name/--all validation (verified against the binary). */
-// RT-STUB-BODY:           if has_bool(parsed, "--standalone") {
-// RT-STUB-BODY:             machine_report_error(( crate::machine::plain_error("--standalone starts a server for this command only; a machine needs one that keeps running.")))
-// RT-STUB-BODY:           } else { if name != None && has_bool(parsed, "--all") { {
-// RT-STUB-BODY:             prerr_endline("Pass a machine name or --all, not both.");
-// RT-STUB-BODY:             1
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:           } else { if name == None && !(has_bool(parsed, "--all")) { {
-// RT-STUB-BODY:             prerr_endline("Pass a machine name, or --all to update every online machine.");
-// RT-STUB-BODY:             1
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:           } else {
-// RT-STUB-BODY:           match machine_client(parsed) {
-// RT-STUB-BODY:            }  }  }  Err(error) => ( machine_report_error(Some(name), error)
-// RT-STUB-BODY:           ),  Ok(client) => ( (
-// RT-STUB-BODY:               let output =
-// RT-STUB-BODY:                 {
-// RT-STUB-BODY:                   crate::machine::stdout = print_endline;
-// RT-STUB-BODY:                   stderr = prerr_endline;
-// RT-STUB-BODY:                 }
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               match
-// RT-STUB-BODY:                 crate::machine::run_update(client, name, (has_bool(parsed, "--all")), (value_of(parsed, "--to")), (has_bool(parsed, "--force")), (has_bool(parsed, "--wait")), output, ())
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                Err(error) => ( machine_report_error(Some(name), error)
-// RT-STUB-BODY:               ),  Ok(failed) => ( if failed { 1 } else { 0) }  } )) } )
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments
 
 pub fn machine_command(args: Vec<String>) -> i64 {
     match args.first().map(|arg| arg.as_str()) {
         Some("add") => machine_add_command(args[1..].to_vec()),
         Some("list") => machine_list_command(args[1..].to_vec()),
         Some("remove") => machine_remove_command(args[1..].to_vec()),
-        Some("update") => machine_update_command(args[1..].to_vec()),
-        _ => {
+        Some("update") => machine_update_command(args[1..].to_vec()), _ => {
             if has_help(args) {
                 print_string(&machine_help());
                 0
@@ -64,275 +62,317 @@ pub fn machine_command(args: Vec<String>) -> i64 {
     }
 }
 
-pub fn completions_help_for(_args: Vec<String>) -> Option<String> {
-    panic!("RT-STUB: completions_help_for body stitch")
+pub fn completions_help_for(args: Vec<String>) -> String {
+    /* scan_leading_flags sibling is RtAny; inline its rest
+       computation for value_flags=[--server,--log-level,
+       --completions], bool_flags=[] (leading/unknowns unused). */
+    fn flag_like(token: &str) -> bool {
+        let bytes = token.as_bytes();
+        bytes.len() > 1 && bytes[0] == b'-' && (bytes[1] == b'-' || bytes[1].is_ascii_alphabetic())
+    }
+    fn negative_numeric(token: &str) -> bool {
+        let bytes = token.as_bytes();
+        if bytes.len() < 2 || bytes[0] != b'-' {
+            return false;
+        }
+        let mut i = 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        let (mantissa_end, ok) = if i > 1 {
+            if i < bytes.len() && bytes[i] == b'.' {
+                let mut j = i + 1;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                (j, true)
+            } else {
+                (i, true)
+            }
+        } else if i < bytes.len() && bytes[i] == b'.' {
+            let mut j = i + 1;
+            let start = j;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            (j, j > start)
+        } else {
+            (i, false)
+        };
+        if !ok {
+            return false;
+        }
+        let mut i = mantissa_end;
+        if i < bytes.len() && (bytes[i] == b'e' || bytes[i] == b'E') {
+            i += 1;
+            if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
+                i += 1;
+            }
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i == start {
+                return false;
+            }
+        }
+        i == bytes.len()
+    }
+    let args = match args.first().map(|arg| arg.as_str()) {
+        Some(parent) if [ "auth", "session", "service", "mcp", "plugin", "debug", "machine", ] .contains(&parent) => {
+            let parent = parent.to_string();
+            let rest = &args[1..];
+            let mut index = 0;
+            while index < rest.len() {
+                let arg = &rest[index];
+                if arg == "--" {
+                    break;
+                }
+                if !(arg.len() > 1 && arg.starts_with('-') && arg != "-" && !negative_numeric(arg)) {
+                    break;
+                }
+                let (name, inline) = match arg.find('=') {
+                    Some(pos) if pos > 0 => {
+                        (&arg[..pos], Some(&arg[pos + 1..]))
+                    }
+                    _ => (arg.as_str(), None),
+                };
+                index += 1;
+                if ["--server", "--log-level", "--completions"] .contains(&name)
+                    && inline.is_none() && index < rest.len() && !flag_like(&rest[index]) {
+                    index += 1;
+                }
+            }
+            let mut scanned = vec![parent];
+            scanned.extend(rest[index..].iter().cloned());
+            scanned
+        }
+        _ => args,
+    };
+    let first = args.first().map(|arg| arg.as_str());
+    let second = args.get(1).map(|arg| arg.as_str());
+    match (first, second) {
+        (Some("run"), _) => run_help(), (Some("mini"), _) => mini_help(),
+        (Some("auth"), Some("list")) => auth_list_help(), (Some("auth"), Some("login")) => auth_login_help(),
+        (Some("login"), _) => login_help(), (Some("auth"), Some("logout")) => auth_logout_help(),
+        (Some("auth"), Some("export")) => auth_export_help(), (Some("auth"), Some("import")) => auth_import_help(),
+        (Some("auth"), Some("switch")) => auth_switch_help(), (Some("auth"), _) => auth_help(),
+        (Some("models"), _) => models_help(), (Some("session"), Some("list")) => session_list_help(),
+        (Some("session"), Some("delete")) => session_delete_help(),
+        (Some("session"), Some("export")) => session_export_help(),
+        (Some("session"), Some("import")) => session_import_help(), (Some("session"), _) => session_help(),
+        (Some("debug"), Some("paths")) => debug_paths_help(), (Some("debug"), Some("agents")) => debug_agents_help(),
+        (Some("debug"), Some("config")) => debug_config_help(),
+        (Some("debug"), Some("heap-dump")) => debug_heap_dump_help(), (Some("debug"), _) => debug_help(),
+        (Some("acp"), _) => acp_help(), (Some("stats"), _) => stats_help(), (Some("service"), Some("start")) => {
+            service_simple_help("Start the background server", "start")
+        }
+        (Some("service"), Some("restart")) => {
+            service_simple_help("Restart the background server", "restart")
+        }
+        (Some("service"), Some("status")) => {
+            service_simple_help("Show background server status", "status")
+        }
+        (Some("service"), Some("stop")) => {
+            service_simple_help("Stop the background server", "stop")
+        }
+        (Some("service"), Some("get")) => service_get_help(), (Some("service"), Some("set")) => service_set_help(),
+        (Some("service"), Some("unset")) => service_unset_help(), (Some("service"), _) => service_help(),
+        (Some("serve"), _) => serve_help(), (Some("mcp"), Some("list")) => mcp_list_help(),
+        (Some("mcp"), Some("add")) => mcp_add_help(), (Some("mcp"), Some("auth")) => mcp_auth_help(),
+        (Some("mcp"), Some("logout")) => mcp_logout_help(), (Some("mcp"), _) => mcp_help(),
+        (Some("plugin"), Some("list")) => plugin_list_help(), (Some("plugin"), Some("add")) => plugin_add_help(),
+        (Some("plugin"), Some("check")) => plugin_check_help(),
+        (Some("plugin"), Some("update")) => plugin_update_help(),
+        (Some("plugin"), Some("remove")) => plugin_remove_help(), (Some("plugin"), _) => plugin_help(),
+        (Some("upgrade"), _) | (Some("update"), _) => upgrade_help(), (Some("uninstall"), _) => uninstall_help(),
+        (Some("api"), _) => api_help(), (Some("reload"), _) => reload_help(),
+        (Some("machine"), Some("add")) => machine_add_help(), (Some("machine"), Some("list")) => machine_list_help(),
+        (Some("machine"), Some("remove")) => machine_remove_help(),
+        (Some("machine"), Some("update")) => machine_update_help(), (Some("machine"), _) => machine_help(),
+        (Some("pair"), _) => pair_help(), _ => root_help(),
+    }
 }
-// RT-STUB-BODY: pub fn completions_help_for(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       let args =
-// RT-STUB-BODY:         match args {
-// RT-STUB-BODY:          rt_cons(parent, rest)
-// RT-STUB-BODY:           if rt_list_mem(parent, vec![ "auth", "session", "service", "mcp", "plugin", "debug",
-// RT-STUB-BODY:                    "machine" ]) => (
-// RT-STUB-BODY:             let (_, _, rest ) =
-// RT-STUB-BODY:               scan_leading_flags(vec![ "--server", "--log-level", "--completions" ], vec![], rest)
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             rt_cons(parent, rest)
-// RT-STUB-BODY:         ),  _ => ( args
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       match args {
-// RT-STUB-BODY:        ["run", _ @ ..] => ( run_help()
-// RT-STUB-BODY:       ),  ["mini", _ @ ..] => ( mini_help()
-// RT-STUB-BODY:       ),  ["auth", "list", _ @ ..] => ( auth_list_help()
-// RT-STUB-BODY:       ),  ["auth", "login", _ @ ..] => ( auth_login_help()
-// RT-STUB-BODY:       ),  ["login", _ @ ..] => ( login_help()
-// RT-STUB-BODY:       ),  ["auth", "logout", _ @ ..] => ( auth_logout_help()
-// RT-STUB-BODY:       ),  ["auth", "export", _ @ ..] => ( auth_export_help()
-// RT-STUB-BODY:       ),  ["auth", "import", _ @ ..] => ( auth_import_help()
-// RT-STUB-BODY:       ),  ["auth", "switch", _ @ ..] => ( auth_switch_help()
-// RT-STUB-BODY:       ),  ["auth", _ @ ..] => ( auth_help()
-// RT-STUB-BODY:       ),  ["models", _ @ ..] => ( models_help()
-// RT-STUB-BODY:       ),  ["session", "list", _ @ ..] => ( session_list_help()
-// RT-STUB-BODY:       ),  ["session", "delete", _ @ ..] => ( session_delete_help()
-// RT-STUB-BODY:       ),  ["session", "export", _ @ ..] => ( session_export_help()
-// RT-STUB-BODY:       ),  ["session", "import", _ @ ..] => ( session_import_help()
-// RT-STUB-BODY:       ),  ["session", _ @ ..] => ( session_help()
-// RT-STUB-BODY:       ),  ["debug", "paths", _ @ ..] => ( debug_paths_help()
-// RT-STUB-BODY:       ),  ["debug", "agents", _ @ ..] => ( debug_agents_help()
-// RT-STUB-BODY:       ),  ["debug", "config", _ @ ..] => ( debug_config_help()
-// RT-STUB-BODY:       ),  ["debug", "heap-dump", _ @ ..] => ( debug_heap_dump_help()
-// RT-STUB-BODY:       ),  ["debug", _ @ ..] => ( debug_help()
-// RT-STUB-BODY:       ),  ["acp", _ @ ..] => ( acp_help()
-// RT-STUB-BODY:       ),  ["stats", _ @ ..] => ( stats_help()
-// RT-STUB-BODY:       ),  ["service", "start", _ @ ..] => (
-// RT-STUB-BODY:           service_simple_help("Start the background server", "start")
-// RT-STUB-BODY:       ),  ["service", "restart", _ @ ..] => (
-// RT-STUB-BODY:           service_simple_help("Restart the background server", "restart")
-// RT-STUB-BODY:       ),  ["service", "status", _ @ ..] => (
-// RT-STUB-BODY:           service_simple_help("Show background server status", "status")
-// RT-STUB-BODY:       ),  ["service", "stop", _ @ ..] => (
-// RT-STUB-BODY:           service_simple_help("Stop the background server", "stop")
-// RT-STUB-BODY:       ),  ["service", "get", _ @ ..] => ( service_get_help()
-// RT-STUB-BODY:       ),  ["service", "set", _ @ ..] => ( service_set_help()
-// RT-STUB-BODY:       ),  ["service", "unset", _ @ ..] => ( service_unset_help()
-// RT-STUB-BODY:       ),  ["service", _ @ ..] => ( service_help()
-// RT-STUB-BODY:       ),  ["serve", _ @ ..] => ( serve_help()
-// RT-STUB-BODY:       ),  ["mcp", "list", _ @ ..] => ( mcp_list_help()
-// RT-STUB-BODY:       ),  ["mcp", "add", _ @ ..] => ( mcp_add_help()
-// RT-STUB-BODY:       ),  ["mcp", "auth", _ @ ..] => ( mcp_auth_help()
-// RT-STUB-BODY:       ),  ["mcp", "logout", _ @ ..] => ( mcp_logout_help()
-// RT-STUB-BODY:       ),  ["mcp", _ @ ..] => ( mcp_help()
-// RT-STUB-BODY:       ),  ["plugin", "list", _ @ ..] => ( plugin_list_help()
-// RT-STUB-BODY:       ),  ["plugin", "add", _ @ ..] => ( plugin_add_help()
-// RT-STUB-BODY:       ),  ["plugin", "check", _ @ ..] => ( plugin_check_help()
-// RT-STUB-BODY:       ),  ["plugin", "update", _ @ ..] => ( plugin_update_help()
-// RT-STUB-BODY:       ),  ["plugin", "remove", _ @ ..] => ( plugin_remove_help()
-// RT-STUB-BODY:       ),  ["plugin", _ @ ..] => ( plugin_help()
-// RT-STUB-BODY:       )  ("upgrade" | "update"), :: _ => ( upgrade_help()
-// RT-STUB-BODY:       ),  ["uninstall", _ @ ..] => ( uninstall_help()
-// RT-STUB-BODY:       ),  ["api", _ @ ..] => ( api_help()
-// RT-STUB-BODY:       ),  ["reload", _ @ ..] => ( reload_help()
-// RT-STUB-BODY:       ),  ["machine", "add", _ @ ..] => ( machine_add_help()
-// RT-STUB-BODY:       ),  ["machine", "list", _ @ ..] => ( machine_list_help()
-// RT-STUB-BODY:       ),  ["machine", "remove", _ @ ..] => ( machine_remove_help()
-// RT-STUB-BODY:       ),  ["machine", "update", _ @ ..] => ( machine_update_help()
-// RT-STUB-BODY:       ),  ["machine", _ @ ..] => ( machine_help()
-// RT-STUB-BODY:       ),  ["pair", _ @ ..] => ( pair_help()
-// RT-STUB-BODY:       ),  _ => ( root_help()
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* Returns [Some exit_code] when --completions decides the
-// RT-STUB-BODY:    invocation, [None] to dispatch normally. */
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application
 
-pub fn completions_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: completions_command body stitch")
+/* Returns [Some exit_code] when --completions decides the
+   invocation, [None] to dispatch normally. */
+pub fn completions_command(args: Vec<String>) -> Option<i64> {
+    let mut occurrences: Vec<Option<String>> = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--" {
+            break;
+        } else if arg == "--completions" {
+            index += 1;
+            let value = match args.get(index) {
+                Some(value) if value == "-" || value == "" || !(value.len() > 1 && value.starts_with('-')) => {
+                    index += 1;
+                    Some(value.clone())
+                }
+                _ => None,
+            };
+            occurrences.push(value);
+        } else if let Some(value) = arg.strip_prefix("--completions=") {
+            occurrences.push(Some(value.to_string()));
+            index += 1;
+        } else {
+            index += 1;
+        }
+    }
+    if occurrences.is_empty() {
+        return None;
+    }
+    /* --help wins, unless it is the token right after a bare
+       --completions (then the value is simply missing). */
+    let help_is_value_slot = args.windows(2).any(|pair| {
+        pair[0] == "--completions" && (pair[1] == "--help" || pair[1] == "-h")
+    });
+    if has_help(args.clone()) && !help_is_value_slot {
+        return None;
+    }
+    let help = completions_help_for(args.clone());
+    if occurrences.len() >= 2 {
+        Some(rt_error_exit( &help,
+            &format!( "Invalid value for flag --completions: \"{} occurrences\". Expected: at most 1 value",
+                occurrences.len() ), ))
+    } else {
+        match &occurrences[0] {
+            None => Some(rt_error_exit( &help, crate::completions::missing_message(), )),
+            Some(value) if value == "" => Some(rt_error_exit( &help,
+                "Missing value for flag --completions. Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\"",
+            )), Some(value) => match crate::completions::script(value) {
+                Some(script) => {
+                    if has_version(args) {
+                        None
+                    } else {
+                        print_string(script);
+                        use std::io::Write;
+                        let _ = std::io::stdout().flush();
+                        Some(0)
+                    }
+                }
+                None => Some(rt_error_exit( &help, &crate::completions::invalid_message(value), )),
+            },
+        }
+    }
 }
-// RT-STUB-BODY: pub fn completions_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       let scan = |occurrences| |__rt_match| match __rt_match {  vec![] | ["--", _ @ ..] => ( rt_list_rev(occurrences)
-// RT-STUB-BODY:         ),  ["--completions", rest @ ..] => (
-// RT-STUB-BODY:             let (value, rest ) =
-// RT-STUB-BODY:               match rest {
-// RT-STUB-BODY:               )  rt_cons(value, rest)'
-// RT-STUB-BODY:                 if value == "-" || value == ""
-// RT-STUB-BODY:                      || !(rt_string_length(value) > 1 && value[0] = b'-') => (
-// RT-STUB-BODY:                   (Some(value), rest')
-// RT-STUB-BODY:               ) ),  _ => ( (None, rest)
-// RT-STUB-BODY:             ) } ) } ;
-// RT-STUB-BODY:             scan (rt_cons(value, occurrences)) rest
-// RT-STUB-BODY:         | rt_cons(arg, rest) ->
-// RT-STUB-BODY:             let prefix = "--completions=" ;
-// RT-STUB-BODY:             if
-// RT-STUB-BODY:               rt_string_length(arg) >= rt_string_length(prefix)
-// RT-STUB-BODY:               && rt_string_sub(arg, 0, (rt_string_length(prefix))) == prefix
-// RT-STUB-BODY:             {
-// RT-STUB-BODY:               let value =
-// RT-STUB-BODY:                 rt_string_sub(arg, (rt_string_length(prefix)), (rt_string_length(arg, - rt_string_length, prefix)))
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               scan (rt_cons(Some(value), occurrences)) rest
-// RT-STUB-BODY:             } else { scan occurrences rest
-// RT-STUB-BODY:        } ;
-// RT-STUB-BODY:       match scan vec![] args {
-// RT-STUB-BODY:        vec![] => ( None
-// RT-STUB-BODY:       ),  occurrences => (
-// RT-STUB-BODY:           /* --help wins, unless it is the token right after a bare
-// RT-STUB-BODY:              --completions (then the value is simply missing). */
-// RT-STUB-BODY:           let help_is_value_slot =
-// RT-STUB-BODY:             let go = |__rt_match| match __rt_match { )  "--completions" :: ("--help" | "-h"), :: _ => ( true
-// RT-STUB-BODY:               ) ),  [_, rest @ ..] => ( go rest
-// RT-STUB-BODY:               ) ),  vec![] => ( false
-// RT-STUB-BODY:             ) } ;
-// RT-STUB-BODY:             go args
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           if has_help(args) && !help_is_value_slot { None
-// RT-STUB-BODY:           } else {
-// RT-STUB-BODY:             let help = completions_help_for(args) ;
-// RT-STUB-BODY:             (match occurrences {
-// RT-STUB-BODY:               [_, _, _ @ ..] => (
-// RT-STUB-BODY:                  Some((error_exit(help, (format!
-// RT-STUB-BODY:                          "Invalid value for flag --completions: \"%d \
-// RT-STUB-BODY:                           occurrences\". Expected: at most 1 value"
-// RT-STUB-BODY:                          (rt_list_length(occurrences))))))
-// RT-STUB-BODY:              ),  [ None ] => ( Some(error_exit(help, crate::completions::missing_message))
-// RT-STUB-BODY:              ),  [ Some("") ] => (
-// RT-STUB-BODY:                  Some((error_exit(help)
-// RT-STUB-BODY:                       "Missing value for flag --completions. Expected: \
-// RT-STUB-BODY:                        \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \
-// RT-STUB-BODY:                        \"pwsh\""))
-// RT-STUB-BODY:              ),  [ Some(value) ] => ( (
-// RT-STUB-BODY:                  match crate::completions::script(value) {
-// RT-STUB-BODY:                   Some(script) => (
-// RT-STUB-BODY:                      if has_version(args) { None
-// RT-STUB-BODY:                      } else { {
-// RT-STUB-BODY:                        print_string(script);
-// RT-STUB-BODY:                        flush stdout;
-// RT-STUB-BODY:                        Some(0)
-// RT-STUB-BODY:                      }
-// RT-STUB-BODY:                  )  }  None => (
-// RT-STUB-BODY:                      Some((error_exit(help, ( crate::completions::invalid_message(value)))))) } )
-// RT-STUB-BODY:              ),  vec![] => ( None) } )
-// RT-STUB-BODY: ) }  } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
 
-pub fn root_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: root_command body stitch")
+pub fn root_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&root_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec( vec![ ("--session", "--session"), ("-s", "--session"),
+            ("--prompt", "--prompt"), ("-p", "--prompt"), ], vec![
+            "--auto", "--yolo", "--dangerously-skip-permissions", "--continue", "-c", ], args, ) {
+        Err(message) => return rt_error_exit(&root_help(), &message), Ok(parsed) => parsed,
+    };
+    /* Session ID schema (starts with "ses") is checked after
+       positional validation, before the TUI starts; an empty id
+       reaches the server and fails there. */
+    let session_error = match rt_value_of(&parsed, "--session") {
+        Some(id) if id == "" => {
+            Some("Error: UnexpectedStatus: 500".to_string())
+        }
+        Some(id) if id.len() < 3 || &id[..3] != "ses" => Some(
+            "Error: Expected a string starting with \"ses\"\n  at [\"sessionID\"]" .to_string(), ), _ => None,
+    };
+    let start = |directory: &str| -> i64 {
+        /* --server connects (and fails) before the session schema
+           check and the TUI, like the original root handler; the
+           TUI then reads/drives that server. */
+        let server_endpoint = match rt_value_of(&parsed, "--server") {
+            None => None, Some(url) => {
+                if rt_has_bool(&parsed, "--standalone") {
+                    let pretty = server_connection_error( false, "root", "chunk-2j4be997.js",
+                        "3:6726", "2:471", "--server and --standalone cannot be combined", );
+                    prerr_endline(&pretty.0.1);
+                    return 1;
+                }
+                let inferred = crate::service::infer_server_url(&url).unwrap_or(url);
+                let paths = crate::platform::paths::current();
+                let version = version();
+                match crate::service::resolve_connection( &rt_sys_getenv_opt, Some(&inferred), false,
+                    true, crate::service::Mismatch::Ignore, Some(&version), None, &[], &[], &paths, ) {
+                    Ok(connection) => Some( crate::service::connection_endpoint(&connection), ), Err(message) => {
+                        let pretty = server_connection_error( false, "root", "chunk-2j4be997.js",
+                            "3:6726", "2:471", &message, );
+                        prerr_endline(&pretty.0.1);
+                        return 1;
+                    }
+                }
+            }
+        };
+        /* default.ts storageKey: explicit --server TUI storage
+           (tabs/terminals) is per-server unless it names the
+           registered service. Channel follows
+           OPENCODE_TUI_CHANNEL. */
+        match rt_value_of(&parsed, "--server") {
+            None => {}
+            Some(url) => {
+                let channel = rt_sys_getenv_opt("OPENCODE_TUI_CHANNEL") .unwrap_or_else(|| app_channel());
+                let inferred = crate::service::infer_server_url(&url).unwrap_or(url);
+                crate::tui_sidebar::set_server_storage_key( crate::service::storage_key(
+                        &crate::platform::paths::current(), &channel, &inferred, ), );
+            }
+        }
+        match &session_error {
+            Some(message) => {
+                prerr_endline(message);
+                1
+            }
+            None => {
+                flush_deps_gate(());
+                root_tui( server_endpoint, rt_has_bool(&parsed, "--auto") || rt_has_bool(&parsed, "--yolo")
+                        || rt_has_bool( &parsed, "--dangerously-skip-permissions", ),
+                    directory, rt_value_of(&parsed, "--prompt"),
+                    &rt_value_of(&parsed, "--session") .unwrap_or_default(),
+                    rt_has_bool(&parsed, "--continue") || rt_has_bool(&parsed, "-c"), )
+            }
+        }
+    };
+    match parsed.positionals.as_slice() {
+        [] => start(&rt_sys_getcwd()), [directory] if is_directory(directory) => {
+            rt_sys_chdir(directory);
+            start(&rt_sys_getcwd())
+        }
+        [arg] => rt_error_exit( &root_help(), &format!("No directory or command named {:?}", arg), ),
+        [_, extras @ ..] => {
+            let extras: Vec<String> = extras.to_vec();
+            let message = if extras.len() == 1 {
+                format!("Unexpected positional argument: {:?}", extras[0])
+            } else {
+                format!( "Unexpected positional arguments: {}", extras .iter()
+                        .map(|extra| format!("{:?}", extra)) .collect::<Vec<_>>() .join(", ") )
+            };
+            rt_error_exit(&root_help(), &message)
+        }
+    }
 }
-// RT-STUB-BODY: pub fn root_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(root_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec("opencode", vec![
-// RT-STUB-BODY:                 ("--session", "--session"), ("-s", "--session"),
-// RT-STUB-BODY:                 ("--prompt", "--prompt"), ("-p", "--prompt")
-// RT-STUB-BODY:               ], vec![ "--auto", "--yolo", "--dangerously-skip-permissions",
-// RT-STUB-BODY:                 "--continue", "-c" ], args)
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(root_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => ( (
-// RT-STUB-BODY:             /* Session ID schema (starts with "ses") is checked after
-// RT-STUB-BODY:                positional validation, before the TUI starts; an empty
-// RT-STUB-BODY:                id reaches the server and fails there. */
-// RT-STUB-BODY:             let session_error =
-// RT-STUB-BODY:               match value_of(parsed, "--session") {
-// RT-STUB-BODY:                Some("") => ( Some("Error: UnexpectedStatus: 500")
-// RT-STUB-BODY:               )  Some(id)
-// RT-STUB-BODY:                 if rt_string_length(id) < 3 || rt_string_sub(id, 0, 3) != "ses" => (
-// RT-STUB-BODY:                   Some
-// RT-STUB-BODY:                     "Error: Expected a string starting with \"ses\"\n  at \
-// RT-STUB-BODY:                      [\"sessionID\"]"
-// RT-STUB-BODY:               | _ -> None
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             let start = |directory|
-// RT-STUB-BODY:               /* --server connects (and fails) before the session
-// RT-STUB-BODY:                  schema check and the TUI, like the original root
-// RT-STUB-BODY:                  handler; the TUI then reads/drives that server. */
-// RT-STUB-BODY:               let server_endpoint =
-// RT-STUB-BODY:               (match value_of(parsed, "--server") {
-// RT-STUB-BODY:                 None => ( None
-// RT-STUB-BODY:                ),  Some(url) => (
-// RT-STUB-BODY:                    if has_bool(parsed, "--standalone") {
-// RT-STUB-BODY:                      raise((server_connection_error handler_frames: false
-// RT-STUB-BODY:                           handler: "root" chunk: "chunk-2j4be997.js"
-// RT-STUB-BODY:                           resolve_at: "3:6726" definition_at: "2:471"
-// RT-STUB-BODY:                           "--server and --standalone cannot be combined"))
-// RT-STUB-BODY:                    } else {
-// RT-STUB-BODY:                      match
-// RT-STUB-BODY:                        crate::service::resolve_connection(( crate::platform::paths::current()), (match crate::service::infer_server_url(url) {
-// RT-STUB-BODY:                              Ok(inferred) => ( inferred
-// RT-STUB-BODY:                             )  Err(_) => ( url) } ))
-// RT-STUB-BODY:                          standalone: false mismatch: Poly::Ignore(version(), ())
-// RT-STUB-BODY:                      {
-// RT-STUB-BODY:                      )  }  Ok(connection) => (
-// RT-STUB-BODY:                          Some( crate::service::connection_endpoint(connection))
-// RT-STUB-BODY:                      ) ),  Err(message) => (
-// RT-STUB-BODY:                          raise((server_connection_error handler_frames: false
-// RT-STUB-BODY:                               handler: "root" chunk: "chunk-2j4be997.js"
-// RT-STUB-BODY:                               resolve_at: "3:6726" definition_at: "2:471"
-// RT-STUB-BODY:                               message))) } ) } )
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               /* default.ts storageKey: explicit --server TUI storage
-// RT-STUB-BODY:                  (tabs/terminals) is per-server unless it names the
-// RT-STUB-BODY:                  registered service. Channel follows
-// RT-STUB-BODY:                  OPENCODE_TUI_CHANNEL. */
-// RT-STUB-BODY:               (match value_of(parsed, "--server") {
-// RT-STUB-BODY:                 None => ( ()
-// RT-STUB-BODY:                ),  Some(url) => (
-// RT-STUB-BODY:                    let channel =
-// RT-STUB-BODY:                      rt_option_value((rt_sys_getenv_opt("OPENCODE_TUI_CHANNEL")), app_channel())
-// RT-STUB-BODY:                    ;
-// RT-STUB-BODY:                    crate::tui_sidebar::set_server_storage_key(( crate::service::storage_key(( crate::platform::paths::current()), channel, (match crate::service::infer_server_url(url) {
-// RT-STUB-BODY:                             Ok(inferred) => ( inferred
-// RT-STUB-BODY:                            ),  Err(_) => ( url) } ))))) } );
-// RT-STUB-BODY:               match session_error({
-// RT-STUB-BODY:                Some(message) => (
-// RT-STUB-BODY:                   prerr_endline(message);
-// RT-STUB-BODY:                   1
-// RT-STUB-BODY:               ),  None => (
-// RT-STUB-BODY:                   flush_deps_gate();
-// RT-STUB-BODY:                   root_tui(server_endpoint, (has_bool(parsed, "--auto") || has_bool(parsed, "--yolo")
-// RT-STUB-BODY:                       || has_bool(parsed, "--dangerously-skip-permissions")), directory, (value_of(parsed, "--prompt")), (value_of(parsed, "--session")), (has_bool(parsed, "--continue") || has_bool(parsed, "-c")))
-// RT-STUB-BODY:             ) }) ;
-// RT-STUB-BODY:             match parsed.positionals {
-// RT-STUB-BODY:              vec![] => ( start (rt_sys_getcwd())
-// RT-STUB-BODY:             )  [ directory ] if is_directory(directory) => (
-// RT-STUB-BODY:                 rt_sys_chdir(directory);
-// RT-STUB-BODY:                 start (rt_sys_getcwd())
-// RT-STUB-BODY:             ),  [ arg ] => (
-// RT-STUB-BODY:                 error_exit handler_log: true root_help((format!("No directory or command named \"{}\"", arg)))
-// RT-STUB-BODY:             ),  [_, extras @ ..] => (
-// RT-STUB-BODY:                 error_exit(root_help(), (unexpected_positionals(extras)))) } )
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: ) } pub fn known_commands() -> RtAny {
-// RT-STUB-BODY:       vec![ "run", "mini", "auth", "login", "models", "session", "debug", "acp", "stats",
-// RT-STUB-BODY:         "service", "serve", "mcp", "plugin", "upgrade", "update", "uninstall",
-// RT-STUB-BODY:         "api", "reload", "machine", "pair" ]
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* Help/version precedence and global missing-value slots,
-// RT-STUB-BODY:    verified against the original binary: invalid/duplicate help
-// RT-STUB-BODY:    beats version, valid help beats invalid version and unknown
-// RT-STUB-BODY:    flags, valid version beats unknown flags/extra positionals,
-// RT-STUB-BODY:    but a bare --log-level/--completions (and --server inside a
-// RT-STUB-BODY:    subcommand) followed by a help/version token reports the
-// RT-STUB-BODY:    missing value instead. Flags before a known command are
-// RT-STUB-BODY:    hoisted into it (--log-level info run, --prompt x run). */
-// RT-STUB-BODY: /* --wizard: interactive command builder (wizard.rs semantics).
-// RT-STUB-BODY:    Spec is derived from the commandRtAny help text: FLAGS/ARGUMENTS are
-// RT-STUB-BODY:    prompted (optional ones behind a Set? confirm), SUBCOMMANDS via
-// RT-STUB-BODY:    a select, then "Run this command?" and exec of the built line.
-// RT-STUB-BODY:    EOF/Ctrl-C cancels with exit 0. */
 
-pub struct Wizard_quit(pub()); // RT-STUB: OCaml exception
+/* OCaml exception Wizard_quit, propagated as Result: panic is
+   abort in Rattle and catch_unwind never catches. */
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct WizardQuit;
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn wizard_read_char(_unit: ()) -> u8 {
-    // RT-STUB: raw stdin byte via C shim.
-    panic!("RT-STUB: wizard_read_char stdin (C shim)")
+pub enum WizardKey {
+    WUp, WDown, WLeft, WRight, WHome, WEnd, WDelete, WEnter,
+    WTab, WBackspace, WCtrlA, WCtrlE, WCtrlU, WChar(String), WOther,
+}
+
+pub fn wizard_read_char() -> Result<u8, WizardQuit> {
+    use std::io::Read;
+    let mut buf = [0u8; 1];
+    match std::io::stdin().lock().read(&mut buf) {
+        Ok(0) => Err(WizardQuit), Ok(_) => Ok(buf[0]),
+        /* OCaml: EINTR raises Wizard_quit; other Unix_errors
+           propagate there, here they also end the prompt. */
+        Err(_) => Err(WizardQuit),
+    }
 }
 
 /* Arrow-key prompt rendering, following wizard/prompt.rs
@@ -343,10 +383,8 @@ pub fn wizard_read_char(_unit: ()) -> u8 {
    or empty. Keys are read even from a pipe (no line-input
    fallback), as in the original. */
 pub fn wizard_colors(_unit: ()) -> bool {
-    rt_unix_isatty(rt_unix_stdout)
-        && match rt_sys_getenv_opt("NO_COLOR") {
-            None => true,
-            Some(value) => value.is_empty(),
+    std::io::IsTerminal::is_terminal(&std::io::stdout()) && match rt_sys_getenv_opt("NO_COLOR") {
+            None => true, Some(value) => value.is_empty(),
         }
 }
 
@@ -399,35 +437,28 @@ pub fn wizard_write(text: &str) {
 }
 
 pub fn wizard_columns(_unit: ()) -> i64 {
-    match rt_notty_winsize(rt_unix_stdout) {
-        Some((width, _)) => width,
-        None => 0,
+    /* Notty_unix.winsize: None off a terminal; on a terminal the
+       ioctl is a C-shim site. */
+    if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        panic!("RT-STUB: wizard_columns winsize ioctl (C shim)")
+    } else {
+        0
     }
 }
 
-/* JavaScript string length, in UTF-16 units. */
-pub fn wizard_utf16_length(text: &str) -> i64 {
+/* JavaScript string length, in UTF-16 units. */ pub fn wizard_utf16_length(text: &str) -> i64 {
     text.encode_utf16().count() as i64
 }
 
-pub fn wizard_render_prompt(
-    value: &str,
-    message: &str,
-    leading: &str,
-    trailing: &str,
-    plain: bool,
-) -> String {
-    let lines: Vec<String> = message
-        .split('\n')
-        .map(|line| {
+pub fn wizard_render_prompt( value: &str, message: &str, leading: &str, trailing: &str, plain: bool, ) -> String {
+    let lines: Vec<String> = message .split('\n') .map(|line| {
             let line = line.strip_suffix('\r').unwrap_or(line);
             if plain {
                 line.to_string()
             } else {
                 wizard_annotate(line, vec![wizard_bold()])
             }
-        })
-        .collect();
+        }) .collect();
     let mut output = if leading.is_empty() {
         String::new()
     } else {
@@ -454,17 +485,11 @@ pub fn wizard_symbol(symbol: &str, styles: Vec<String>) -> String {
 }
 
 pub fn wizard_active_symbols(_unit: ()) -> (String, String) {
-    (
-        wizard_symbol("?", vec![wizard_primary()]),
-        wizard_symbol("\u{203a}", vec![wizard_muted()]),
-    )
+    ( wizard_symbol("?", vec![wizard_primary()]), wizard_symbol("\u{203a}", vec![wizard_muted()]), )
 }
 
 pub fn wizard_submitted_symbols(_unit: ()) -> (String, String) {
-    (
-        wizard_symbol("\u{2714}", vec![wizard_green()]),
-        wizard_symbol("\u{2026}", vec![wizard_muted()]),
-    )
+    ( wizard_symbol("\u{2714}", vec![wizard_green()]), wizard_symbol("\u{2026}", vec![wizard_muted()]), )
 }
 
 pub fn wizard_erase_lines(rows: i64) -> String {
@@ -485,154 +510,91 @@ pub fn wizard_erase_text(text: &str, columns: i64) -> String {
     if columns == 0 {
         "\x1b[2K\x1b[1G".to_string()
     } else {
-        let rows: i64 = text
-            .split('\n')
-            .map(|line| {
+        let rows: i64 = text .split('\n') .map(|line| {
                 1 + (wizard_utf16_length(line) - 1).max(0) / columns
-            })
-            .sum();
+            }) .sum();
         wizard_erase_lines(rows)
     }
 }
 
-pub fn wizard_entries_to_display(
-    cursor: i64,
-    total: i64,
-    max_per_page: i64,
-) -> (i64, i64) {
-    let start = (total - max_per_page)
-        .min((cursor - max_per_page / 2).max(0))
-        .max(0);
+pub fn wizard_entries_to_display( cursor: i64, total: i64, max_per_page: i64, ) -> (i64, i64) {
+    let start = (total - max_per_page) .min((cursor - max_per_page / 2).max(0)) .max(0);
     (start, (start + max_per_page).min(total))
 }
 
-pub fn wizard_read_key(_unit: ()) -> RtAny {
-    panic!("RT-STUB: wizard_read_key body stitch")
+pub fn wizard_read_key() -> Result<WizardKey, WizardQuit> {
+    match wizard_read_char()? {
+        0x03 | 0x04 => Err(WizardQuit), b'\r' | b'\n' => Ok(WizardKey::WEnter),
+        b'\t' => Ok(WizardKey::WTab), 0x7f | 0x08 => Ok(WizardKey::WBackspace),
+        0x01 => Ok(WizardKey::WCtrlA), 0x05 => Ok(WizardKey::WCtrlE), 0x15 => Ok(WizardKey::WCtrlU), 0x1b => {
+            /* Esc alone quits; an escape sequence is an arrow etc.
+               Sequences arrive in one read on a tty, so a short
+               select separates them: that select is a C-shim site. */
+            panic!("RT-STUB: wizard_read_key escape select (C shim)")
+        }
+        c if c < 0x20 => Ok(WizardKey::WOther), c => {
+            let size = if c >= 0xf0 {
+                3
+            } else if c >= 0xe0 {
+                2
+            } else if c >= 0xc0 {
+                1
+            } else {
+                0
+            };
+            let mut buf = vec![c];
+            for _ in 0..size {
+                buf.push(wizard_read_char()?);
+            }
+            Ok(WizardKey::WChar( String::from_utf8_lossy(&buf).to_string(), ))
+        }
+    }
 }
-// RT-STUB-BODY: pub fn wizard_read_key(_unit: ()) -> RtAny {
-// RT-STUB-BODY:       match wizard_read_char() {
-// RT-STUB-BODY:        '\003' | '\004' => ( raise(Wizard_quit)
-// RT-STUB-BODY:       ),  b'\r' | b'\n' => ( WEnter
-// RT-STUB-BODY:       ),  b'\t' => ( WTab
-// RT-STUB-BODY:       )  '\127' | '\008' => ( WBackspace
-// RT-STUB-BODY:       ),  '\001' => ( WCtrl_a
-// RT-STUB-BODY:       ),  '\005' => ( WCtrl_e
-// RT-STUB-BODY:       ),  '\021' => ( WCtrl_u
-// RT-STUB-BODY:       ),  '\027' => ( (
-// RT-STUB-BODY:           /* Esc alone quits; an escape sequence is an arrow etc.
-// RT-STUB-BODY:              Sequences arrive in one read on a tty, so a short
-// RT-STUB-BODY:              select separates them. */
-// RT-STUB-BODY:           match crate::platform::process::select([ rt_unix_stdin ], vec![], vec![], 0.05) {
-// RT-STUB-BODY:            vec![], _, _ => ( raise(Wizard_quit)
-// RT-STUB-BODY:           ),  _ => ( (
-// RT-STUB-BODY:               match wizard_read_char() {
-// RT-STUB-BODY:                b'[' => ( (
-// RT-STUB-BODY:                   let params = |acc|
-// RT-STUB-BODY:                     match wizard_read_char() {
-// RT-STUB-BODY:                      (b'A' | b'B' | b'C' | b'D' | b'H' | b'F' | b'~'), as final => (
-// RT-STUB-BODY:                         (acc, final)
-// RT-STUB-BODY:                     ),  c => ( params (acc + rt_string_make(1, c))
-// RT-STUB-BODY:                   ) } ;
-// RT-STUB-BODY:                   match params "" {
-// RT-STUB-BODY:                    _, b'A' => ( WUp
-// RT-STUB-BODY:                   ),  _, b'B' => ( WDown
-// RT-STUB-BODY:                   ),  _, b'C' => ( WRight
-// RT-STUB-BODY:                   ),  _, b'D' => ( WLeft
-// RT-STUB-BODY:                   ),  _, b'H' => ( WHome
-// RT-STUB-BODY:                   ),  _, b'F' => ( WEnd
-// RT-STUB-BODY:                   ),  ("1" | "7"), b'~' => ( WHome
-// RT-STUB-BODY:                   ),  ("4" | "8"), b'~' => ( WEnd
-// RT-STUB-BODY:                   ),  "3", b'~' => ( WDelete
-// RT-STUB-BODY:                   ),  _ => ( WOther) } )
-// RT-STUB-BODY:               ),  b'O' => ( (
-// RT-STUB-BODY:                   match wizard_read_char() {
-// RT-STUB-BODY:                    b'A' => ( WUp
-// RT-STUB-BODY:                   ),  b'B' => ( WDown
-// RT-STUB-BODY:                   ),  b'C' => ( WRight
-// RT-STUB-BODY:                   ),  b'D' => ( WLeft
-// RT-STUB-BODY:                   ),  b'H' => ( WHome
-// RT-STUB-BODY:                   ),  b'F' => ( WEnd
-// RT-STUB-BODY:                   ),  _ => ( WOther) } )
-// RT-STUB-BODY:               ),  _ => ( WOther) } )
-// RT-STUB-BODY:           ),  exception Unix_error(_) => ( raise(Wizard_quit)) } )
-// RT-STUB-BODY:       )  c if rt_char_code(c) < 0x20 => ( WOther
-// RT-STUB-BODY:       ),  c => (
-// RT-STUB-BODY:           let lead = rt_char_code(c) ;
-// RT-STUB-BODY:           let size =
-// RT-STUB-BODY:             if lead >= 0xF0 { 3
-// RT-STUB-BODY:             } else { if lead >= 0xE0 { 2
-// RT-STUB-BODY:             } else { if lead >= 0xC0 { 1
-// RT-STUB-BODY:             } else { 0
-// RT-STUB-BODY:            }  }  } ;
-// RT-STUB-BODY:           let buf = rt_buffer_create(4) ;
-// RT-STUB-BODY:           rt_buffer_add_char(buf, c);
-// RT-STUB-BODY:           for _ = 1 to size do
-// RT-STUB-BODY:             rt_buffer_add_char(buf, (wizard_read_char()), done);
-// RT-STUB-BODY:           WChar (rt_buffer_contents(buf))
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* Raw mode as Node setRawMode: no echo/canon/signals, CR kept. */
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
 
-pub fn wizard_with_raw(_f: fn() -> RtAny) -> RtAny {
-    panic!("RT-STUB: wizard_with_raw body stitch")
+/* Raw mode as Node setRawMode: no echo/canon/signals, CR kept.
+   Off a tty only the show-cursor finally runs; termios raw mode
+   on a tty is a C-shim site. */
+pub fn wizard_with_raw<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> T {
+    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        panic!("RT-STUB: wizard_with_raw termios raw mode (C shim)")
+    }
+    let result = f();
+    wizard_write("\x1b[?25h");
+    result
 }
-// RT-STUB-BODY: pub fn wizard_with_raw(f: RtAny) -> RtAny {
-// RT-STUB-BODY:       if !(rt_unix_isatty(rt_unix_stdin)) {
-// RT-STUB-BODY:         rt_fun_protect((|| wizard_write("\027[?25h")), f)
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         let term_mode =
-// RT-STUB-BODY:           crate::platform::terminal::create(rt_unix_stdin, crate::platform::terminal::WindowsMode::Raw_no_isig, (|saved|
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                 saved with
-// RT-STUB-BODY:                 rt_unix_c_icanon = false;
-// RT-STUB-BODY:                 c_echo = false;
-// RT-STUB-BODY:                 c_isig = false;
-// RT-STUB-BODY:                 c_icrnl = false;
-// RT-STUB-BODY:                 c_inlcr = false;
-// RT-STUB-BODY:                 c_igncr = false;
-// RT-STUB-BODY:                 c_ixon = false;
-// RT-STUB-BODY:               }))
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         crate::platform::terminal::apply(term_mode);
-// RT-STUB-BODY:         rt_fun_protect((||
-// RT-STUB-BODY:             (match rt_try(|| (crate::platform::terminal::restore(term_mode))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
-// RT-STUB-BODY:             wizard_write("\027[?25h")), f)
-// RT-STUB-BODY:  } }
 
-pub enum WizardAction {
-    WBeep,
-    WNext(RtAny),
-    WSubmit(RtAny),
+pub enum WizardAction<S, O> {
+    WBeep, WNext(S), WSubmit(O),
 }
 
 /* runLoop: draw, read a key, clear + redraw, submit line. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn wizard_run_prompt(_initial: RtAny, _frame: RtAny, _submitted: RtAny, _clear: RtAny, _process: RtAny) -> RtAny {
-    panic!("RT-STUB: wizard_run_prompt body stitch")
+/* runLoop: draw, read a key, clear + redraw, submit line. */ pub fn wizard_run_prompt< S: Drop, O: Drop,
+    Frame: FnMut(&S) -> String + Drop, Submitted: FnMut(&S, &O) -> String + Drop,
+    Clear: FnMut(&S, i64) -> String + Drop, Process: FnMut(WizardKey, &S) -> WizardAction<S, O> + Drop, >( initial: S,
+    mut frame: Frame, mut submitted: Submitted, mut clear: Clear, mut process: Process, ) -> Result<O, WizardQuit> {
+    wizard_with_raw(move || {
+        let mut state = initial;
+        wizard_write(&frame(&state));
+        loop {
+            let key = wizard_read_key()?;
+            match process(key, &state) {
+                WizardAction::WBeep => {
+                    wizard_write("\x07");
+                }
+                WizardAction::WNext(next) => {
+                    let erase = clear(&state, wizard_columns(()));
+                    state = next;
+                    wizard_write(&format!("{}{}", erase, frame(&state)));
+                }
+                WizardAction::WSubmit(value) => {
+                    let erase = clear(&state, wizard_columns(()));
+                    wizard_write(&format!( "{}{}", erase, submitted(&state, &value) ));
+                    return Ok(value);
+                }
+            }
+        }
+    })
 }
-// RT-STUB-BODY: pub fn wizard_run_prompt(initial: RtAny, frame: RtAny, submitted: RtAny, clear: RtAny, process: RtAny) -> RtAny {
-// RT-STUB-BODY:       wizard_with_raw((||
-// RT-STUB-BODY:           let state = ref initial ;
-// RT-STUB-BODY:           wizard_write((frame *state));
-// RT-STUB-BODY:           let loop() =
-// RT-STUB-BODY:             let key = wizard_read_key() ;
-// RT-STUB-BODY:             match process key *state {
-// RT-STUB-BODY:              WBeep => (
-// RT-STUB-BODY:                 wizard_write("\007");
-// RT-STUB-BODY:                 loop()
-// RT-STUB-BODY:             ),  WNext next => (
-// RT-STUB-BODY:                 let erase = clear *state (wizard_columns()) ;
-// RT-STUB-BODY:                 state = next;
-// RT-STUB-BODY:                 wizard_write((erase + frame *state));
-// RT-STUB-BODY:                 loop()
-// RT-STUB-BODY:             ),  WSubmit value => (
-// RT-STUB-BODY:                 let erase = clear *state (wizard_columns()) ;
-// RT-STUB-BODY:                 wizard_write((erase + submitted *state value));
-// RT-STUB-BODY:                 value
-// RT-STUB-BODY:           ) } ;
-// RT-STUB-BODY:           loop()))
-// RT-STUB-BODY: }
 
 pub fn wizard_clear_of(plain_text: &str, columns: i64) -> String {
     format!("{}\x1b[2K\x1b[G", wizard_erase_text(plain_text, columns))
@@ -640,260 +602,291 @@ pub fn wizard_clear_of(plain_text: &str, columns: i64) -> String {
 
 /* --- Select --- */
 
-// RT-TODO: compile-loop fix: cons/list pattern, match arms/application
-pub fn wizard_select_choices(_choices: Vec<(String, Option<String>)>, _cursor: i64, _plain: bool) -> String {
-    panic!("RT-STUB: wizard_select_choices body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_select_choices(choices: RtAny, cursor: RtAny, plain: RtAny) -> RtAny {
-// RT-STUB-BODY:       let total = rt_list_length(choices) ;
-// RT-STUB-BODY:       let (start, stop ) = wizard_entries_to_display(cursor, total, 10) ;
-// RT-STUB-BODY:       let lines = rt_ref(vec![]) ;
-// RT-STUB-BODY:       for index = stop - 1 downto start do
-// RT-STUB-BODY:         let paging =
-// RT-STUB-BODY:           if index == start && start > 0 { "↑"
-// RT-STUB-BODY:           } else { if index + 1 == stop && stop < total { "↓"
-// RT-STUB-BODY:           } else { " "
-// RT-STUB-BODY:          }  } ;
-// RT-STUB-BODY:         let selected = index = cursor ;
-// RT-STUB-BODY:         let prefix =
-// RT-STUB-BODY:           if selected && plain { rt_cat("❯", paging)
-// RT-STUB-BODY:           } else { if selected { wizard_symbol("❯", [ wizard_primary() ]) + paging
-// RT-STUB-BODY:           } else { rt_cat(paging, " ")
-// RT-STUB-BODY:          }  } ;
-// RT-STUB-BODY:         let (title, description ) = rt_list_nth(choices, index) ;
-// RT-STUB-BODY:         let title =
-// RT-STUB-BODY:           if selected && !plain {
-// RT-STUB-BODY:             wizard_annotate(title, vec![ wizard_underline(), wizard_primary() ])
-// RT-STUB-BODY:           } else { title
-// RT-STUB-BODY:          } ;
-// RT-STUB-BODY:         let description =
-// RT-STUB-BODY:           match description {
-// RT-STUB-BODY:            Some(desc) if selected => (
-// RT-STUB-BODY:               let text = rt_cat("- ", desc) ;
-// RT-STUB-BODY:               if plain { text } else { wizard_annotate(text, [ wizard_muted() ])
-// RT-STUB-BODY:           )  }  _ => ( ""
-// RT-STUB-BODY:         ) } ;
-// RT-STUB-BODY:         lines = format!("{}{} {}", prefix, title, rt_cons(description, *lines))
-// RT-STUB-BODY:       done;
-// RT-STUB-BODY:       rt_string_concat("\n", *lines)
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments
-
-pub fn wizard_select_frame(_message: &str, _choices: Vec<(String, Option<String>)>, _cursor: i64) -> String {
-    panic!("RT-STUB: wizard_select_frame body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_select_frame(message: RtAny, choices: RtAny, cursor: RtAny) -> RtAny {
-// RT-STUB-BODY:       let (leading, trailing ) = wizard_active_symbols() ;
-// RT-STUB-BODY:       rt_cat("\027[?25l", wizard_render_prompt("", message, leading, trailing))
-// RT-STUB-BODY:           plain: rt_cat(false, "\n") + wizard_select_choices(choices, cursor) false
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-
-pub fn wizard_select(_message: &str, _choices: Vec<String>) -> Option<String> {
-    panic!("RT-STUB: wizard_select body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_select(message: RtAny, choices: RtAny) -> RtAny {
-// RT-STUB-BODY:       let total = rt_list_length(choices) ;
-// RT-STUB-BODY:       wizard_run_prompt(0, (wizard_select_frame(message, choices)), (|cursor, _|
-// RT-STUB-BODY:             let (leading, trailing ) = wizard_submitted_symbols() ;
-// RT-STUB-BODY:             wizard_render_prompt("", message, leading, trailing)
-// RT-STUB-BODY:               plain: rt_cat(false, " ")
-// RT-STUB-BODY:             + rt_cat(wizard_annotate((fst((rt_list_nth(choices, cursor)))), [ wizard_white() ]), "\n")), (|cursor, columns|
-// RT-STUB-BODY:             wizard_clear_of((wizard_render_prompt value: "" message leading: "?"
-// RT-STUB-BODY:                  trailing: "›" plain: rt_cat(true, "\n") + wizard_select_choices(choices, cursor) true), columns)), (|key, cursor|
-// RT-STUB-BODY:             match key {
-// RT-STUB-BODY:              WChar "k" | WUp => (
-// RT-STUB-BODY:                 WNext (if cursor == 0 { total - 1 } else { cursor - 1 } )
-// RT-STUB-BODY:             ),  WChar "j" | WDown => (
-// RT-STUB-BODY:                 WNext (if cursor + 1 == total { 0 } else { cursor + 1 } )
-// RT-STUB-BODY:             ),  WTab => ( WNext ((cursor + 1), % total)
-// RT-STUB-BODY:             ),  WEnter => ( WSubmit cursor
-// RT-STUB-BODY:             ),  _ => ( WBeep) } ))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* --- Confirm / Toggle --- */
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments
-
-pub fn wizard_confirm_frame(_message: &str, _placeholders: (String, String), _state: bool) -> String {
-    panic!("RT-STUB: wizard_confirm_frame body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_confirm_frame(message: RtAny, placeholders: RtAny, state: RtAny) -> RtAny {
-// RT-STUB-BODY:       let (leading, trailing ) = wizard_active_symbols() ;
-// RT-STUB-BODY:       let placeholder = if state { fst(placeholders) } else { snd(placeholders)  } ;
-// RT-STUB-BODY:       rt_cat("\027[?25l", wizard_render_prompt((wizard_annotate(placeholder, [ wizard_muted() ])), message, leading, trailing)) plain: false
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-
-pub fn wizard_confirm_gen(_message: &str, _labels: RtAny, _placeholders: RtAny) -> bool {
-    panic!("RT-STUB: wizard_confirm_gen body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_confirm_gen(message: RtAny, labels: RtAny, placeholders: RtAny) -> RtAny {
-// RT-STUB-BODY:       wizard_run_prompt initial: false
-// RT-STUB-BODY:           frame: (wizard_confirm_frame(message, placeholders))
-// RT-STUB-BODY:           submitted: (|_, value|
-// RT-STUB-BODY:             let (leading, trailing ) = wizard_submitted_symbols() ;
-// RT-STUB-BODY:             wizard_render_prompt((if value { fst(labels) } else { snd(labels) } ), message, leading, trailing) plain: rt_cat(false, "\n"))
-// RT-STUB-BODY:           clear: (|state, columns|
-// RT-STUB-BODY:             wizard_clear_of((wizard_render_prompt
-// RT-STUB-BODY:                  value: (if state { fst(placeholders) } else { snd(placeholders) } )
-// RT-STUB-BODY:                  message leading: "?" trailing: "›" plain: true), columns))
-// RT-STUB-BODY:           process: (|key, state|
-// RT-STUB-BODY:             match key {
-// RT-STUB-BODY:              WEnter => ( WSubmit state
-// RT-STUB-BODY:             ),  WChar text => (
-// RT-STUB-BODY:                 let value = rt_string_lowercase_ascii(text) ;
-// RT-STUB-BODY:                 let starts = |c|
-// RT-STUB-BODY:                   rt_string_length(value) > 0 && value[0] = c
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 let ends = |c|
-// RT-STUB-BODY:                   rt_string_length(value) > 0
-// RT-STUB-BODY:                   && value[rt_string_length(value) - 1] = c
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 if starts b'y' || ends b't' { WSubmit true
-// RT-STUB-BODY:                 } else { if starts b'n' || ends b'f' { WSubmit false
-// RT-STUB-BODY:                 } else { WBeep
-// RT-STUB-BODY:             )  }  }  _ => ( WBeep) } )
-// RT-STUB-BODY: }
-
-pub fn wizard_confirm(message: &str) -> bool {
-    wizard_confirm_gen(message, RtAny::new(), RtAny::new())
+pub fn wizard_select_choices( choices: &[(String, Option<String>)], cursor: i64, plain: bool, ) -> String {
+    let total = choices.len() as i64;
+    let (start, stop) = wizard_entries_to_display(cursor, total, 10);
+    let mut lines: Vec<String> = Vec::new();
+    for index in start..stop {
+        let paging = if index == start && start > 0 {
+            "\u{2191}"
+        } else if index + 1 == stop && stop < total {
+            "\u{2193}"
+        } else {
+            " "
+        };
+        let selected = index == cursor;
+        let prefix = if selected && plain {
+            format!("\u{276f}{}", paging)
+        } else if selected {
+            format!( "{}{}", wizard_symbol("\u{276f}", vec![wizard_primary()]), paging )
+        } else {
+            format!("{} ", paging)
+        };
+        let (title, description) = &choices[index as usize];
+        let title = if selected && !plain {
+            wizard_annotate(title, vec![wizard_underline(), wizard_primary()])
+        } else {
+            title.clone()
+        };
+        let description = match description {
+            Some(desc) if selected => {
+                let text = format!("- {}", desc);
+                if plain {
+                    text
+                } else {
+                    wizard_annotate(&text, vec![wizard_muted()])
+                }
+            }
+            _ => String::new(),
+        };
+        lines.push(format!("{}{} {}", prefix, title, description));
+    }
+    lines.join("\n")
 }
 
-pub fn wizard_confirm_bool(message: &str) -> bool {
-    wizard_confirm(message)
+pub fn wizard_select_frame( message: &str, choices: &[(String, Option<String>)], cursor: i64, ) -> String {
+    let (leading, trailing) = wizard_active_symbols(());
+    format!( "\x1b[?25l{}\n{}",
+        wizard_render_prompt("", message, &leading, &trailing, false), wizard_select_choices(choices, cursor, false) )
 }
 
-pub fn wizard_toggle_text(_active: &str, _inactive: &str, _value: bool, _submitted: bool) -> String {
-    panic!("RT-STUB: wizard_toggle_text body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_toggle_text(active: RtAny, inactive: RtAny, value: RtAny, submitted: RtAny) -> RtAny {
-// RT-STUB-BODY:       let separator = wizard_symbol("/", [ wizard_muted() ]) ;
-// RT-STUB-BODY:       let selected =
-// RT-STUB-BODY:         vec![ wizard_underline(), if submitted { wizard_white() } else { wizard_primary()  } ]
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let (active, inactive ) =
-// RT-STUB-BODY:         if value { (wizard_annotate(active, selected), inactive)
-// RT-STUB-BODY:         } else { (active, wizard_annotate(inactive, selected))
-// RT-STUB-BODY:        } ;
-// RT-STUB-BODY:       format!("{} {} {}", active, separator, inactive)
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments
-
-pub fn wizard_toggle_frame(_message: &str, _active: &str, _inactive: &str, _value: bool) -> String {
-    panic!("RT-STUB: wizard_toggle_frame body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_toggle_frame(message: RtAny, active: RtAny, inactive: RtAny, value: RtAny) -> RtAny {
-// RT-STUB-BODY:       let (leading, trailing ) = wizard_active_symbols() ;
-// RT-STUB-BODY:       rt_cat("\027[?25l", wizard_render_prompt((wizard_toggle_text(active, inactive, value) false), message, leading, trailing)) plain: false
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-
-pub fn wizard_toggle(_message: &str, _active: &str, _inactive: &str) -> bool {
-    panic!("RT-STUB: wizard_toggle body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_toggle(message: RtAny, active: RtAny, inactive: RtAny) -> RtAny {
-// RT-STUB-BODY:       wizard_run_prompt initial: true
-// RT-STUB-BODY:           frame: (wizard_toggle_frame(message, active, inactive))
-// RT-STUB-BODY:           submitted: (|state, _|
-// RT-STUB-BODY:             let (leading, trailing ) = wizard_submitted_symbols() ;
-// RT-STUB-BODY:             wizard_render_prompt((wizard_toggle_text(active, inactive, state) true), message, leading, trailing) plain: rt_cat(false, "\n"))
-// RT-STUB-BODY:           clear: (|_, columns|
-// RT-STUB-BODY:             wizard_clear_of((wizard_render_prompt
-// RT-STUB-BODY:                  value: (format!("{} / {}", active, inactive))
-// RT-STUB-BODY:                  message leading: "?" trailing: "›" plain: true), columns))
-// RT-STUB-BODY:           process: (|key, _state|
-// RT-STUB-BODY:             match key {
-// RT-STUB-BODY:              WChar ("0" | "j") | WDelete | WRight | WDown => ( WNext false
-// RT-STUB-BODY:             )  WChar ("1" | "k"), | WLeft | WUp => ( WNext true
-// RT-STUB-BODY:             ),  WTab => ( WNext (!_state)
-// RT-STUB-BODY:             ),  WEnter => ( WSubmit _state
-// RT-STUB-BODY:             ),  _ => ( WBeep) } )
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* --- Text / Int fields --- */
-
-pub struct WizardField {
-    pub wcursor: i64,
-    pub wvalue: Vec<String>,
-    pub werror: Option<String>,
+pub fn wizard_select( message: &str, choices: Vec<(String, Option<String>)>, ) -> Result<i64, WizardQuit> {
+    let total = choices.len() as i64;
+    let message = message.to_string();
+    wizard_run_prompt( 0i64, {
+            let message = message.clone();
+            let choices = choices.clone();
+            move |cursor: &i64| wizard_select_frame(&message, &choices, *cursor)
+        }, {
+            let message = message.clone();
+            let choices = choices.clone();
+            move |cursor: &i64, _value: &i64| {
+                let (leading, trailing) = wizard_submitted_symbols(());
+                format!( "{} {}\n", wizard_render_prompt( "", &message, &leading, &trailing, false
+                    ), wizard_annotate( &choices[*cursor as usize].0, vec![wizard_white()] ) )
+            }
+        }, {
+            let message = message.clone();
+            let choices = choices.clone();
+            move |cursor: &i64, columns: i64| {
+                wizard_clear_of( &format!( "{}\n{}", wizard_render_prompt( "", &message, "?", "\u{203a}",
+                            true ), wizard_select_choices(&choices, *cursor, true) ), columns, )
+            }
+        }, move |key, cursor: &i64| match key {
+            WizardKey::WChar(text) if text == "k" => WizardAction::WNext(
+                if *cursor == 0 { total - 1 } else { cursor - 1 }, ),
+            WizardKey::WUp => WizardAction::WNext( if *cursor == 0 { total - 1 } else { cursor - 1 },
+            ), WizardKey::WChar(text) if text == "j" => WizardAction::WNext(
+                if cursor + 1 == total { 0 } else { cursor + 1 }, ),
+            WizardKey::WDown => WizardAction::WNext( if cursor + 1 == total { 0 } else { cursor + 1 },
+            ), WizardKey::WTab => {
+                WizardAction::WNext((cursor + 1) % total)
+            }
+            WizardKey::WEnter => WizardAction::WSubmit(*cursor), _ => WizardAction::WBeep,
+        }, )
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern
-pub fn wizard_field_of_string(_value: &str) -> RtAny {
-    panic!("RT-STUB: wizard_field_of_string body stitch")
-}
-// RT-STUB-BODY: pub fn wizard_field_of_string(value: RtAny) -> RtAny {
-// RT-STUB-BODY:       let go = |i, acc|
-// RT-STUB-BODY:         if i >= rt_string_length(value) { rt_list_rev(acc)
-// RT-STUB-BODY:         } else {
-// RT-STUB-BODY:           let lead = rt_char_code(value, [i]) ;
-// RT-STUB-BODY:           let size =
-// RT-STUB-BODY:             if lead >= 0xF0 { 4
-// RT-STUB-BODY:             } else { if lead >= 0xE0 { 3
-// RT-STUB-BODY:             } else { if lead >= 0xC0 { 2
-// RT-STUB-BODY:             } else { 1
-// RT-STUB-BODY:            }  }  } ;
-// RT-STUB-BODY:           let size = std::cmp::min(size, (rt_string_length(value, - i))) ;
-// RT-STUB-BODY:           go (i + size) (rt_cons(rt_string_sub(value, i, size), acc))
-// RT-STUB-BODY:        } ;
-// RT-STUB-BODY:       let chars = go 0 vec![] ;
-// RT-STUB-BODY:       { wcursor = rt_list_length(chars); wvalue = chars; werror = None }
-// RT-STUB-BODY: }
-
-pub fn wizard_field_text(field: &str) -> String {
-    field.to_string()
+pub fn wizard_confirm_frame( message: &str, placeholders: &(String, String), state: bool, ) -> String {
+    let (leading, trailing) = wizard_active_symbols(());
+    let placeholder = if state {
+        &placeholders.0
+    } else {
+        &placeholders.1
+    };
+    format!( "\x1b[?25l{}", wizard_render_prompt( &wizard_annotate(placeholder, vec![wizard_muted()]),
+            message, &leading, &trailing, false ) )
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn wizard_render_error(_error: &str, _plain: bool) -> String {
-    panic!("RT-STUB: wizard_render_error body stitch")
+pub fn wizard_confirm_gen( message: &str, labels: (String, String), placeholders: (String, String),
+) -> Result<bool, WizardQuit> {
+    let message = message.to_string();
+    wizard_run_prompt( false, {
+            let message = message.clone();
+            let placeholders = placeholders.clone();
+            move |state: &bool| {
+                wizard_confirm_frame(&message, &placeholders, *state)
+            }
+        }, {
+            let message = message.clone();
+            move |_state: &bool, value: &bool| {
+                let (leading, trailing) = wizard_submitted_symbols(());
+                format!( "{}\n", wizard_render_prompt( if *value { &labels.0 } else { &labels.1 },
+                        &message, &leading, &trailing, false ) )
+            }
+        }, {
+            let message = message.clone();
+            move |state: &bool, columns: i64| {
+                wizard_clear_of( &wizard_render_prompt( if *state {
+                            &placeholders.0
+                        } else {
+                            &placeholders.1
+                        }, &message, "?", "\u{203a}", true, ), columns, )
+            }
+        }, |key, _state: &bool| match key {
+            WizardKey::WEnter => WizardAction::WSubmit(*_state), WizardKey::WChar(text) => {
+                let value = text.to_ascii_lowercase();
+                let starts = |c: u8| value.as_bytes().first() == Some(&c);
+                let ends = |c: u8| value.as_bytes().last() == Some(&c);
+                if starts(b'y') || ends(b't') {
+                    WizardAction::WSubmit(true)
+                } else if starts(b'n') || ends(b'f') {
+                    WizardAction::WSubmit(false)
+                } else {
+                    WizardAction::WBeep
+                }
+            }
+            _ => WizardAction::WBeep,
+        }, )
 }
-// RT-STUB-BODY: pub fn wizard_render_error(error: RtAny, plain: RtAny) -> RtAny {
-// RT-STUB-BODY:       match error {
-// RT-STUB-BODY:        None => ( ""
-// RT-STUB-BODY:       ),  Some(error) => (
-// RT-STUB-BODY:           if plain { rt_cat("› ", error)
-// RT-STUB-BODY:           } else {
-// RT-STUB-BODY:             rt_cat("\027[s\n", wizard_symbol("›", [ wizard_red() ]))
-// RT-STUB-BODY:             + rt_cat(rt_cat(" ", wizard_annotate(error, vec![ wizard_italic(), wizard_red() ])), "\027[u")
-// RT-STUB-BODY: ) }  } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments
 
-pub fn wizard_field_frame(_message: &str, _field: RtAny, _submitted: bool) -> String {
-    panic!("RT-STUB: wizard_field_frame body stitch")
+pub fn wizard_confirm(message: &str) -> Result<bool, WizardQuit> {
+    wizard_confirm_gen( message, ("yes".to_string(), "no".to_string()), ("(Y/n)".to_string(), "(y/N)".to_string()), )
 }
-// RT-STUB-BODY: pub fn wizard_field_frame(message: RtAny, field: RtAny, submitted: RtAny) -> RtAny {
-// RT-STUB-BODY:       let (leading, trailing ) =
-// RT-STUB-BODY:         if submitted { wizard_submitted_symbols()
-// RT-STUB-BODY:         } else { wizard_active_symbols()
-// RT-STUB-BODY:        } ;
-// RT-STUB-BODY:       let text = wizard_field_text(field) ;
-// RT-STUB-BODY:       let value =
-// RT-STUB-BODY:         if text == "" { ""
-// RT-STUB-BODY:         } else { if field.werror != None && !submitted {
-// RT-STUB-BODY:           wizard_annotate(text, [ wizard_red() ])
-// RT-STUB-BODY:         } else { if submitted { wizard_annotate(text, [ wizard_white() ])
-// RT-STUB-BODY:         } else { wizard_annotate(text, vec![ wizard_underline(), wizard_primary() ])
-// RT-STUB-BODY:        }  }  } ;
-// RT-STUB-BODY:       let output =
-// RT-STUB-BODY:         wizard_render_prompt(value, message, leading, trailing)
-// RT-STUB-BODY:           plain: false
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       if submitted { rt_cat(output, "\n")
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         let offset = field.wcursor - rt_list_length(field.wvalue) ;
-// RT-STUB-BODY:         let moved =
-// RT-STUB-BODY:           if offset == 0 { ""
-// RT-STUB-BODY:           } else { if offset > 0 { format!("\027[{}C", offset)
-// RT-STUB-BODY:           } else { format! "\027[%dD" (-offset)
-// RT-STUB-BODY:          }  } ;
-// RT-STUB-BODY:         output + wizard_render_error(field.werror) false + moved
-// RT-STUB-BODY:  } }
+
+pub fn wizard_confirm_bool(message: &str) -> Result<bool, WizardQuit> {
+    wizard_confirm_gen( message,
+        ("true".to_string(), "false".to_string()), ("(T/f)".to_string(), "(t/F)".to_string()), )
+}
+
+pub fn wizard_toggle_text( active: &str, inactive: &str, value: bool, submitted: bool, ) -> String {
+    let separator = wizard_symbol("/", vec![wizard_muted()]);
+    let selected = vec![ wizard_underline(), if submitted {
+            wizard_white()
+        } else {
+            wizard_primary()
+        }, ];
+    let (active, inactive) = if value {
+        (wizard_annotate(active, selected), inactive.to_string())
+    } else {
+        (active.to_string(), wizard_annotate(inactive, selected))
+    };
+    format!("{} {} {}", active, separator, inactive)
+}
+
+pub fn wizard_toggle_frame( message: &str, active: &str, inactive: &str, value: bool, ) -> String {
+    let (leading, trailing) = wizard_active_symbols(());
+    format!( "\x1b[?25l{}", wizard_render_prompt( &wizard_toggle_text(active, inactive, value, false),
+            message, &leading, &trailing, false ) )
+}
+
+pub fn wizard_toggle( message: &str, active: &str, inactive: &str, ) -> Result<bool, WizardQuit> {
+    let message = message.to_string();
+    let active = active.to_string();
+    let inactive = inactive.to_string();
+    wizard_run_prompt( true, {
+            let message = message.clone();
+            let active = active.clone();
+            let inactive = inactive.clone();
+            move |state: &bool| {
+                wizard_toggle_frame(&message, &active, &inactive, *state)
+            }
+        }, {
+            let message = message.clone();
+            let active = active.clone();
+            let inactive = inactive.clone();
+            move |state: &bool, _value: &bool| {
+                let (leading, trailing) = wizard_submitted_symbols(());
+                format!( "{}\n", wizard_render_prompt( &wizard_toggle_text(&active, &inactive, *state, true),
+                        &message, &leading, &trailing, false ) )
+            }
+        }, {
+            let message = message.clone();
+            let active = active.clone();
+            let inactive = inactive.clone();
+            move |_state: &bool, columns: i64| {
+                wizard_clear_of( &wizard_render_prompt( &format!("{} / {}", active, inactive), &message,
+                        "?", "\u{203a}", true, ), columns, )
+            }
+        }, |key, state: &bool| match key {
+            WizardKey::WChar(text) if text == "0" || text == "j" => {
+                WizardAction::WNext(false)
+            }
+            WizardKey::WDelete | WizardKey::WRight | WizardKey::WDown => {
+                WizardAction::WNext(false)
+            }
+            WizardKey::WChar(text) if text == "1" || text == "k" => {
+                WizardAction::WNext(true)
+            }
+            WizardKey::WLeft | WizardKey::WUp => WizardAction::WNext(true),
+            WizardKey::WTab => WizardAction::WNext(!state), WizardKey::WEnter => WizardAction::WSubmit(*state),
+            _ => WizardAction::WBeep,
+        }, )
+}
+
+#[derive(Clone)] pub struct WizardField {
+    pub wcursor: i64, pub wvalue: Vec<String>, pub werror: Option<String>,
+}
+
+pub fn wizard_field_of_string(value: &str) -> WizardField {
+    let bytes = value.as_bytes();
+    let mut chars: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let lead = bytes[i];
+        let size = if lead >= 0xf0 {
+            4
+        } else if lead >= 0xe0 {
+            3
+        } else if lead >= 0xc0 {
+            2
+        } else {
+            1
+        };
+        let size = size.min(bytes.len() - i);
+        chars.push( String::from_utf8_lossy(&bytes[i..i + size]).to_string(), );
+        i += size;
+    }
+    WizardField {
+        wcursor: chars.len() as i64, wvalue: chars, werror: None,
+    }
+}
+
+pub fn wizard_field_text(field: &WizardField) -> String {
+    field.wvalue.concat()
+}
+
+pub fn wizard_render_error(error: Option<&str>, plain: bool) -> String {
+    match error {
+        None => String::new(), Some(error) => {
+            if plain {
+                format!("\u{203a} {}", error)
+            } else {
+                format!( "\x1b[s\n{} {}\x1b[u", wizard_symbol("\u{203a}", vec![wizard_red()]), wizard_annotate(
+                        error, vec![wizard_italic(), wizard_red()] ) )
+            }
+        }
+    }
+}
+
+pub fn wizard_field_frame( message: &str, field: &WizardField, submitted: bool, ) -> String {
+    let (leading, trailing) = if submitted {
+        wizard_submitted_symbols(())
+    } else {
+        wizard_active_symbols(())
+    };
+    let text = wizard_field_text(field);
+    let value = if text == "" {
+        String::new()
+    } else if field.werror.is_some() && !submitted {
+        wizard_annotate(&text, vec![wizard_red()])
+    } else if submitted {
+        wizard_annotate(&text, vec![wizard_white()])
+    } else {
+        wizard_annotate(&text, vec![wizard_underline(), wizard_primary()])
+    };
+    let output = wizard_render_prompt(&value, message, &leading, &trailing, false);
+    if submitted {
+        format!("{}\n", output)
+    } else {
+        let offset = field.wcursor - field.wvalue.len() as i64;
+        let moved = if offset == 0 {
+            String::new()
+        } else if offset > 0 {
+            format!("\x1b[{}C", offset)
+        } else {
+            format!("\x1b[{}D", -offset)
+        };
+        format!( "{}{}{}", output, wizard_render_error(field.werror.as_deref(), false), moved )
+    }
+}
 

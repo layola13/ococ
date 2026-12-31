@@ -671,6 +671,6 @@ pub static subagent_updated_hook: std::sync::Mutex<Option<std::sync::Arc<dyn Fn(
 pub fn notify_subagent_updated(child_id: &str, job: &SubagentJob) {
     if let Some(hook) = subagent_updated_hook.lock().clone() {
         let json = subagent_job_json(child_id, job);
-        rt_ignore(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(json))));
+        hook(json);
     }
 }

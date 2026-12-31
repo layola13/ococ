@@ -15,6 +15,8 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <time.h>
+#include <math.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -101,12 +103,13 @@ static void child_stdio(struct stdio_plan *plan, int target, int is_stdin,
   }
 }
 
-int ocsh_spawn(const char *const *argv, const char *const *envp,
+static int spawn_impl(const char *const *argv, const char *const *envp,
                const char *cwd, int stdin_mode, int stdout_mode,
                int stderr_mode, int stdin_fd, int stdout_fd,
-               int stderr_fd, int *out_pid, int *parent_stdin,
+               int stderr_fd, int flags, int *out_pid, int *parent_stdin,
                int *parent_stdout, int *parent_stderr) {
   if (!argv || !argv[0] || !out_pid) return -EINVAL;
+  if (flags & ~OCSH_SPAWN_SETSID) return -EINVAL;
   struct stdio_plan plans[3];
   int modes[3] = {stdin_mode, stdout_mode, stderr_mode};
   int givens[3] = {stdin_fd, stdout_fd, stderr_fd};
@@ -146,6 +149,8 @@ int ocsh_spawn(const char *const *argv, const char *const *envp,
   if (pid == 0) {
     close(errpipe[0]);
     signal(SIGPIPE, SIG_DFL);
+    if ((flags & OCSH_SPAWN_SETSID) && setsid() < 0)
+      child_fail(errpipe[1], errno);
     for (int i = 0; i < 3; i++) {
       if (plans[i].parent_end >= 0) close(plans[i].parent_end);
       child_stdio(&plans[i], i, i == 0, errpipe[1]);
@@ -414,5 +419,87 @@ int ocsh_strerror(int err, char *buf, size_t cap) {
   if (len >= cap) len = cap - 1;
   memcpy(buf, msg, len);
   buf[len] = '\0';
+  return 0;
+}
+
+int ocsh_spawn(const char *const *argv, const char *const *envp,
+               const char *cwd, int stdin_mode, int stdout_mode,
+               int stderr_mode, int stdin_fd, int stdout_fd,
+               int stderr_fd, int *out_pid, int *parent_stdin,
+               int *parent_stdout, int *parent_stderr) {
+  return spawn_impl(argv, envp, cwd, stdin_mode, stdout_mode, stderr_mode,
+                    stdin_fd, stdout_fd, stderr_fd, 0, out_pid, parent_stdin,
+                    parent_stdout, parent_stderr);
+}
+
+int ocsh_spawn_ex(const char *const *argv, const char *const *envp,
+                  const char *cwd, int stdin_mode, int stdout_mode,
+                  int stderr_mode, int stdin_fd, int stdout_fd,
+                  int stderr_fd, int flags, int *out_pid,
+                  int *parent_stdin, int *parent_stdout,
+                  int *parent_stderr) {
+  return spawn_impl(argv, envp, cwd, stdin_mode, stdout_mode, stderr_mode,
+                    stdin_fd, stdout_fd, stderr_fd, flags, out_pid,
+                    parent_stdin, parent_stdout, parent_stderr);
+}
+
+int ocsh_setsid(int *out_sid) {
+  pid_t sid = setsid();
+  if (sid < 0) return neg_errno();
+  if (out_sid) *out_sid = (int)sid;
+  return 0;
+}
+
+int ocsh_localtime(double t, long long *fields) {
+  if (!fields) return -EINVAL;
+  if (!isfinite(t)) return -EINVAL;
+  /* time_t is 64-bit on the supported targets; reject values a
+   * cast would silently wrap. */
+  if (t > 9.0e18 || t < -9.0e18) return -EOVERFLOW;
+  time_t tt = (time_t)t; /* truncates toward zero, as OCaml */
+  struct tm tmv;
+  errno = 0;
+  if (!localtime_r(&tt, &tmv)) return errno ? -errno : -EOVERFLOW;
+  fields[0] = tmv.tm_sec;
+  fields[1] = tmv.tm_min;
+  fields[2] = tmv.tm_hour;
+  fields[3] = tmv.tm_mday;
+  fields[4] = tmv.tm_mon;
+  fields[5] = tmv.tm_year;
+  fields[6] = tmv.tm_wday;
+  fields[7] = tmv.tm_yday;
+  fields[8] = tmv.tm_isdst;
+  return 0;
+}
+
+int ocsh_mktime(const long long *fields, double *out_t) {
+  if (!fields || !out_t) return -EINVAL;
+  struct tm tmv;
+  memset(&tmv, 0, sizeof(tmv));
+  /* struct tm fields are int; reject what a cast would wrap.
+   * mktime itself normalizes merely out-of-range values. */
+  for (int i = 0; i < 9; i++)
+    if (fields[i] > 2000000000LL || fields[i] < -2000000000LL)
+      return -EOVERFLOW;
+  tmv.tm_sec = (int)fields[0];
+  tmv.tm_min = (int)fields[1];
+  tmv.tm_hour = (int)fields[2];
+  tmv.tm_mday = (int)fields[3];
+  tmv.tm_mon = (int)fields[4];
+  tmv.tm_year = (int)fields[5];
+  tmv.tm_wday = (int)fields[6];
+  tmv.tm_yday = (int)fields[7];
+  tmv.tm_isdst = fields[8] > 0 ? 1 : (fields[8] < 0 ? -1 : 0);
+  errno = 0;
+  time_t tt = mktime(&tmv);
+  if (tt == (time_t)-1 && errno != 0) return -errno;
+  *out_t = (double)tt;
+  return 0;
+}
+
+int ocsh_putenv(const char *name, const char *value) {
+  if (!name || !name[0] || strchr(name, '=') || !value) return -EINVAL;
+  if (setenv(name, value, 1) != 0) return neg_errno();
+  tzset(); /* a changed TZ must reach the next localtime */
   return 0;
 }

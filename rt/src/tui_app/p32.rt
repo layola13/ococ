@@ -36,7 +36,7 @@ pub fn diff_mouse_hit(state: super::State, kind: super::TermMouseKind, x: i64, y
         let tree_rows = if !show_tree {
             vec![]
         } else {
-            crate::tui_feature::flatten_file_tree(state.diff_expanded.clone(), crate::tui_feature::build_file_tree(files))
+            crate::tui_feature::flatten_file_tree(state.diff_expanded.clone(), crate::tui_feature::build_file_tree(files.clone()))
         };
         // tree pane rows sit below its top edge, header and margin
         //       rows (diff_panel_lines geometry)
@@ -298,7 +298,7 @@ pub fn prompt_mouse_geometry(state: super::State) -> Option<PromptMouseGeom> {
 pub fn prompt_offset_at(geom: PromptMouseGeom, state: super::State, x: i64, y: i64) -> i64 {
     let inner = super::input_width_of(super::width(state.clone()), geom.pm_width);
     let text = state.input.text.clone();
-    let ranges = crate::tui_util::wrap_rows(inner, text);
+    let ranges = crate::tui_util::wrap_rows(inner, text.as_str());
     let ranges = if ranges.is_empty() { vec![(0, 0)] } else { ranges };
     let row = ((ranges.len() as i64) - 1).min((0i64).max(geom.pm_visual.pv_start + y - geom.pm_text_y));
     let (row_lo, row_hi) = ranges[row as usize].clone();
@@ -449,7 +449,7 @@ match spans.clone()
                 }
             }
         }
-        "Cell" => None,
+        _ => None,
     }
 }
 
@@ -487,10 +487,10 @@ pub fn location_hit(state: super::State, x: i64, y: i64) -> bool {
         Some((sidebar_x, sidebar_w)) => {
             let strip = if layout.tabs_horizontal { 1 } else { 0 };
             crate::tui_sidebar::sidebar_hit(
-                h,
+                Some(h),
                 sidebar_w,
                 (1).max(h - strip),
-                crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled.clone(), ..state.sidebar.clone() },
+                &crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled.clone(), ..state.sidebar.clone() },
                 x - sidebar_x,
                 y - strip,
             ) == crate::tui_sidebar::SidebarHit::Hit_location
@@ -510,7 +510,7 @@ pub fn location_hit(state: super::State, x: i64, y: i64) -> bool {
         } else {
             super::tui(state.clone()).directory
         };
-        let label = crate::tui::footer_location_label(directory);
+        let label = crate::tui::footer_location_label(directory.as_str());
         if label == "" {
             false
         } else {
@@ -560,7 +560,7 @@ pub fn composer_mouse_hit(state: super::State, x: i64, y: i64) -> Option<(crate:
             None
         } else {
             let composer = super::composer_prepared(state.clone());
-            let rows = (crate::tui_sidebar::render_composer(/*color=*/ None, /*width=*/ inner_width, /*composer=*/ composer).len() as i64);
+            let rows = (crate::tui_sidebar::render_composer(/*color=*/ None, /*width=*/ inner_width, /*composer=*/ composer.clone()).len() as i64);
             let top = strip + body_h - 1 - rows;
             if y < top || y >= top + rows {
                 None
@@ -575,7 +575,7 @@ pub fn composer_mouse_hit(state: super::State, x: i64, y: i64) -> Option<(crate:
                     let mut room = labels_room;
                     let mut hit = None;
                     for tab in composer.registered.clone() {
-                        let label = crate::tui_sidebar::composer_tab_label(composer.jobs_mixed, tab);
+                        let label = crate::tui_sidebar::composer_tab_label(composer.jobs_mixed, tab.clone());
                         let shown = crate::tui::text_width(label.as_str()).min((0i64).max(room));
                         if x >= start && x < start + shown {
                             hit = Some((composer.clone(), super::ComposerMouseHit::Composer_tab_hit(tab)));
@@ -587,7 +587,7 @@ pub fn composer_mouse_hit(state: super::State, x: i64, y: i64) -> Option<(crate:
                     hit
                 }
             } else {
-                let entries = crate::tui_sidebar::composer_entries(composer);
+                let entries = crate::tui_sidebar::composer_entries(composer.clone());
                 let visible = (5).min((1).max((entries.len() as i64)));
                 let row = y - (top + 3);
                 if row < 0 || row >= visible {
@@ -595,7 +595,7 @@ pub fn composer_mouse_hit(state: super::State, x: i64, y: i64) -> Option<(crate:
                 } else if entries.is_empty() {
                     Some((composer, super::ComposerMouseHit::Composer_entries_hit))
                 } else {
-                    Some((composer, super::ComposerMouseHit::Composer_row_hit(composer.scroll + row)))
+                    Some((composer.clone(), super::ComposerMouseHit::Composer_row_hit(composer.scroll + row)))
                 }
             }
         }
@@ -633,7 +633,7 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
                     ..state.live.clone()
                 },
                 tab_close_hold: match state.tab_close_hold.clone() {
-                    Some((_, _, held_width)) if held_width == (1).max(width) => state.tab_close_hold,
+                    Some((_, _, held_width)) if held_width == (1).max(width) => state.tab_close_hold.clone(),
                     _ => None,
                 },
                 ..state.clone()
@@ -735,7 +735,7 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
             ),
             ),
         super::TermEvent::Key((crate::tui_app::notty::Key::End, _)) => Some((state.clone(), super::Action::Exit)),
-        super::TermEvent::ColorScheme(mode) => Some((super::apply_terminal_color_scheme(state.clone(), mode), super::Action::Continue)),
+        super::TermEvent::ColorScheme(mode) => Some((super::apply_terminal_color_scheme(state.clone(), if mode == "light" { crate::tui_notty::ColorScheme::Light } else { crate::tui_notty::ColorScheme::Dark }), super::Action::Continue)),
         super::TermEvent::Hover((x, y)) =>
             Some(
                 {
@@ -751,13 +751,13 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
                 perm_drag: None,
                 sel_autoscroll: None,
                 text_selecting: false,
-                text_selection: if state.text_selecting { None } else { state.text_selection },
+                text_selection: if state.text_selecting { None } else { state.text_selection.clone() },
                 ..state.clone()
             };
             let (next, action) = super::step_term_event(
                 now,
                 true,
-                sanitized,
+                sanitized.clone(),
                 super::TermEvent::Mouse((super::TermMouseKind::Drag, (x, y), vec![])),
             );
             let unchanged = action == super::Action::Continue && next.tab_hovered == state.tab_hovered

@@ -455,15 +455,13 @@ pub fn handle_inner_dispatch(password: Option<&str>, handler: &Handler,
                 return response;
             }
             let operation = route.operation.clone();
-            let request_clone = request.clone();
-            let handler_clone = handler.clone();
-            let result = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(move || {
-                    handler_clone(request_clone, route, params)
-                }));
-            match result {
-                Ok(Some(response)) => response,
-                Ok(None) => {
+            // RT-TODO: panic is abort in Rattle; a panicking
+            // handler cannot be caught into the defect
+            // response. The handler's Option is matched
+            // directly: None is the only defect path left.
+            match handler(request.clone(), route, params) {
+                Some(response) => response,
+                None => {
                     if operation == "event.subscribe" {
                         event_response(request)
                     } else {
@@ -471,18 +469,6 @@ pub fn handle_inner_dispatch(password: Option<&str>, handler: &Handler,
                             &format!("Failure(\"No handler for {}\")",
                                      operation))
                     }
-                }
-                Err(payload) => {
-                    let cause = if let Some(s) =
-                        payload.downcast_ref::<&str>() {
-                        s.to_string()
-                    } else if let Some(s) =
-                        payload.downcast_ref::<String>() {
-                        s.clone()
-                    } else {
-                        "OCaml exception".to_string()
-                    };
-                    defect_response(request, &cause)
                 }
             }
         }

@@ -2,588 +2,247 @@
 // RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
 use super::*;
 pub type RtAny = String;
-
 /* --- stats --- */
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
-pub fn stats_of_store(_store: &crate::session_store::SessionStore) -> RtAny {
-    panic!("RT-STUB: stats_of_store body stitch")
-}
-// RT-STUB-BODY: pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: RtAny, stats: RtAny) -> RtAny {
-// RT-STUB-BODY:       let in_range = |ms|
-// RT-STUB-BODY:         let ms = rt_i64_to_float(ms) ;
-// RT-STUB-BODY:         ms < range.to_ms
-// RT-STUB-BODY:         && (match range.from_ms { None -> true  Some(from) => ( ms >= from) } )
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let sessions =
-// RT-STUB-BODY:         rt_list_filter((|s: crate::session::t| in_range s.time_created), crate::session_store::list(store, 100000, ()))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let prompts = rt_ref(0) and steps = rt_ref(0) ;
-// RT-STUB-BODY:       let tokens = ref crate::stats_debug::zero_tokens ;
-// RT-STUB-BODY:       let cost = rt_ref(0). ;
-// RT-STUB-BODY:       let models = rt_hashtbl_create(16) ;
-// RT-STUB-BODY:       let tools = rt_hashtbl_create(16) ;
-// RT-STUB-BODY:       let activity = rt_hashtbl_create(64) ;
-// RT-STUB-BODY:       let add_tokens (t : crate::message::tokens) =
-// RT-STUB-BODY:         let cur = *tokens ;
-// RT-STUB-BODY:         tokens =
-// RT-STUB-BODY:           {
-// RT-STUB-BODY:             crate::stats_debug::input = cur.input + t.input;
-// RT-STUB-BODY:             output = cur.output + t.output;
-// RT-STUB-BODY:             reasoning = cur.reasoning + t.reasoning;
-// RT-STUB-BODY:             cache_read = cur.cache_read + t.cache_read;
-// RT-STUB-BODY:             cache_write = cur.cache_write + t.cache_write;
-// RT-STUB-BODY:           }
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       rt_list_iter((|listed: crate::session::t|
-// RT-STUB-BODY:           /* listed may be metadata; scan history uncached, one
-// RT-STUB-BODY:              session at a time, without pinning it in the store */
-// RT-STUB-BODY:           let session =
-// RT-STUB-BODY:             rt_option_value(( crate::session_store::load_uncached(store, listed.id)), listed)
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           rt_list_iter((|message|
-// RT-STUB-BODY:               if in_range ( crate::message::time_created(message)) {
-// RT-STUB-BODY:                 match message {
-// RT-STUB-BODY:                  }  crate::message::T::User(_) => ( incr prompts
-// RT-STUB-BODY:                 ),  crate::message::T::Assistant(m) => (
-// RT-STUB-BODY:                     incr steps;
-// RT-STUB-BODY:                     let day =
-// RT-STUB-BODY:                       let lt =
-// RT-STUB-BODY:                         rt_unix_localtime(( rt_i64_to_float(m.base.time_created) / 1000.))
-// RT-STUB-BODY:                       ;
-// RT-STUB-BODY:                       format! "%04d-%02d-%02d" (lt.tm_year + 1900)
-// RT-STUB-BODY:                         (lt.tm_mon + 1) lt.tm_mday
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     rt_hashtbl_replace(activity, day, (1 + rt_option_value((rt_hashtbl_find_opt(activity, day)), 0)));
-// RT-STUB-BODY:                     (match m.tokens { Some(t), -> add_tokens t  None => ( ()) } );
-// RT-STUB-BODY:                     let mcost = rt_option_value(m.cost, 0). ;
-// RT-STUB-BODY:                     cost = *cost + mcost;
-// RT-STUB-BODY:                     let key =
-// RT-STUB-BODY:                       (m.model.providerID, m.model.id, m.model.variant)
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     let usage =
-// RT-STUB-BODY:                       rt_option_value((rt_hashtbl_find_opt(models, key)), {
-// RT-STUB-BODY:                             crate::stats_debug::provider_id = m.model.providerID;
-// RT-STUB-BODY:                             model_id = m.model.id;
-// RT-STUB-BODY:                             variant = m.model.variant;
-// RT-STUB-BODY:                             steps = 0;
-// RT-STUB-BODY:                             tokens = crate::stats_debug::zero_tokens;
-// RT-STUB-BODY:                             cost = 0.;
-// RT-STUB-BODY:                           })
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     let mtokens =
-// RT-STUB-BODY:                       match m.tokens {
-// RT-STUB-BODY:                       ),  None => ( usage.tokens
-// RT-STUB-BODY:                       ) ),  Some(t) => (
-// RT-STUB-BODY:                           {
-// RT-STUB-BODY:                             crate::stats_debug::input = usage.tokens.input + t.input;
-// RT-STUB-BODY:                             output = usage.tokens.output + t.output;
-// RT-STUB-BODY:                             reasoning = usage.tokens.reasoning + t.reasoning;
-// RT-STUB-BODY:                             cache_read =
-// RT-STUB-BODY:                               usage.tokens.cache_read + t.cache_read;
-// RT-STUB-BODY:                             cache_write =
-// RT-STUB-BODY:                               usage.tokens.cache_write + t.cache_write;
-// RT-STUB-BODY:                           }
-// RT-STUB-BODY:                     ) } ;
-// RT-STUB-BODY:                     rt_hashtbl_replace(models, key, {
-// RT-STUB-BODY:                         usage with
-// RT-STUB-BODY:                         steps = usage.steps + 1;
-// RT-STUB-BODY:                         tokens = mtokens;
-// RT-STUB-BODY:                         cost = usage.cost + mcost;
-// RT-STUB-BODY:                       });
-// RT-STUB-BODY:                     rt_list_iter((|__rt_match| match __rt_match {  crate::message::AssistantContent::Tool { name; state; _ } => (
-// RT-STUB-BODY:                             let usage =
-// RT-STUB-BODY:                               rt_option_value((rt_hashtbl_find_opt(tools, name)), {
-// RT-STUB-BODY:                                     crate::stats_debug::name;
-// RT-STUB-BODY:                                     calls = 0;
-// RT-STUB-BODY:                                     succeeded = 0;
-// RT-STUB-BODY:                                     failed = 0;
-// RT-STUB-BODY:                                     unfinished = 0;
-// RT-STUB-BODY:                                     duration_p50 = None;
-// RT-STUB-BODY:                                   })
-// RT-STUB-BODY:                             ) } ;
-// RT-STUB-BODY:                             let usage =
-// RT-STUB-BODY:                               match state {
-// RT-STUB-BODY:                                crate::message::ToolState::Completed(_) => (
-// RT-STUB-BODY:                                   {
-// RT-STUB-BODY:                                     usage with
-// RT-STUB-BODY:                                     calls = usage.calls + 1;
-// RT-STUB-BODY:                                     succeeded = usage.succeeded + 1;
-// RT-STUB-BODY:                                   }
-// RT-STUB-BODY:                               ),  crate::message::Error(_) => (
-// RT-STUB-BODY:                                   {
-// RT-STUB-BODY:                                     usage with
-// RT-STUB-BODY:                                     calls = usage.calls + 1;
-// RT-STUB-BODY:                                     failed = usage.failed + 1;
-// RT-STUB-BODY:                                   }
-// RT-STUB-BODY:                               )  crate::message::ToolState::Streaming(_), | crate::message::ToolState::Running(_) => (
-// RT-STUB-BODY:                                   {
-// RT-STUB-BODY:                                     usage with
-// RT-STUB-BODY:                                     calls = usage.calls + 1;
-// RT-STUB-BODY:                                     unfinished = usage.unfinished + 1;
-// RT-STUB-BODY:                                   }
-// RT-STUB-BODY:                             ) } ;
-// RT-STUB-BODY:                             rt_hashtbl_replace(tools, name, usage)
-// RT-STUB-BODY:                         | crate::message::AssistantContent::Text(_) | crate::message::AssistantContent::Reasoning(_) | crate::message::AssistantContent::Compaction_part(_) -> ()), m.content)
-// RT-STUB-BODY:                 ),  _ => ( ()) } ), ( crate::session::history(session)))), sessions);
-// RT-STUB-BODY:       let tool_list =
-// RT-STUB-BODY:         rt_list_sort((|a, b| compare b.calls a.calls), rt_hashtbl_fold((|_, usage, acc| rt_cons(usage, acc)), tools, vec![]))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let totals =
-// RT-STUB-BODY:         rt_list_fold_left((|acc, u: crate::stats_debug::tool_usage|
-// RT-STUB-BODY:             {
-// RT-STUB-BODY:               crate::stats_debug::t_calls = acc.t_calls + u.calls;
-// RT-STUB-BODY:               t_succeeded = acc.t_succeeded + u.succeeded;
-// RT-STUB-BODY:               t_failed = acc.t_failed + u.failed;
-// RT-STUB-BODY:               t_unfinished = acc.t_unfinished + u.unfinished;
-// RT-STUB-BODY:             }), {
-// RT-STUB-BODY:             crate::stats_debug::t_calls = 0;
-// RT-STUB-BODY:             t_succeeded = 0;
-// RT-STUB-BODY:             t_failed = 0;
-// RT-STUB-BODY:             t_unfinished = 0;
-// RT-STUB-BODY:           }, tool_list)
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let activity_list =
-// RT-STUB-BODY:         rt_list_sort((|a, b| rt_string_compare(a.date, b.date)), rt_hashtbl_fold((|date, steps, acc| rt_cons({ crate::stats_debug::date; steps }, acc)), activity, vec![]))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let streak =
-// RT-STUB-BODY:         let today =
-// RT-STUB-BODY:           let lt = rt_unix_localtime((rt_unix_gettimeofday())) ;
-// RT-STUB-BODY:           crate::stats_debug::days_from_civil((lt.tm_year + 1900), (lt.tm_mon + 1), lt.tm_mday)
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         let active =
-// RT-STUB-BODY:           rt_list_map((|a: crate::stats_debug::activity|
-// RT-STUB-BODY:               match rt_string_split_on_char(b'-', a.date) {
-// RT-STUB-BODY:                [ y, m, d ] => (
-// RT-STUB-BODY:                   crate::stats_debug::days_from_civil((rt_int_of_string(y)), (rt_int_of_string(m)), (rt_int_of_string(d)))
-// RT-STUB-BODY:               ),  _ => ( -1) } ), activity_list)
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         let go = |day, count|
-// RT-STUB-BODY:           if rt_list_mem(day, active) { go (day - 1) (count + 1) } else { count
-// RT-STUB-BODY:          } ;
-// RT-STUB-BODY:         if rt_list_mem(today, active) { go today 0 } else { go (today - 1) 0
-// RT-STUB-BODY:        } ;
-// RT-STUB-BODY:       {
-// RT-STUB-BODY:         crate::stats_debug::range_from_ms =
-// RT-STUB-BODY:           rt_option_value(range.from_ms, 0).;
-// RT-STUB-BODY:         range_to_ms = range.to_ms;
-// RT-STUB-BODY:         sessions =
-// RT-STUB-BODY:           rt_list_length((rt_list_filter((|s: crate::session::t| s.parentID = None), sessions)));
-// RT-STUB-BODY:         subagents =
-// RT-STUB-BODY:           rt_list_length((rt_list_filter((|s: crate::session::t| s.parentID != None), sessions)));
-// RT-STUB-BODY:         prompts = *prompts;
-// RT-STUB-BODY:         steps = *steps;
-// RT-STUB-BODY:         tokens = *tokens;
-// RT-STUB-BODY:         cost = *cost;
-// RT-STUB-BODY:         tools =
-// RT-STUB-BODY:           (match crate::stats_debug::requested_tool_mode(options) {
-// RT-STUB-BODY:             [crate, stats_debug, Mode_none @ ..] => ( crate::stats_debug::Tools::Tools_none
-// RT-STUB-BODY:            ),  Mode_summary => ( Tools_summary totals
-// RT-STUB-BODY:            ),  Mode_detail => ( Tools_detail (totals, tool_list)) } );
-// RT-STUB-BODY:         active_days = rt_list_length(activity_list);
-// RT-STUB-BODY:         streak;
-// RT-STUB-BODY:         activity = activity_list;
-// RT-STUB-BODY:         models =
-// RT-STUB-BODY:           rt_list_sort((|a: crate::stats_debug::model_usage, b: crate::stats_debug::model_usage|
-// RT-STUB-BODY:                  compare b.steps a.steps), rt_hashtbl_fold((|_, usage, acc| rt_cons(usage, acc)), models, vec![]));
-// RT-STUB-BODY:       }
-// RT-STUB-BODY: }
-
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn stats_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: stats_command body stitch")
-}
-// RT-STUB-BODY: pub fn stats_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(stats_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec("opencode stats", vec![
-// RT-STUB-BODY:                 ("--days", "--days"), ("--year", "--year"),
-// RT-STUB-BODY:                 ("--project", "--project"), ("--limit", "--limit")
-// RT-STUB-BODY:               ], vec![ "--all", "--models", "--tools", "--cost", "--full", "--json" ], args)
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(stats_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => ( (
-// RT-STUB-BODY:             let int_flag = |name|
-// RT-STUB-BODY:               match value_of(parsed, name) {
-// RT-STUB-BODY:                None => ( Ok(None)
-// RT-STUB-BODY:               ),  Some(text) => ( rt_result_map(rt_option_some, (parse_int_flag(name, text)))
-// RT-STUB-BODY:             ) } ;
-// RT-STUB-BODY:             match (int_flag "--days", int_flag "--year", int_flag "--limit") {
-// RT-STUB-BODY:              Err(message), _, _ | _, Err(message), _ | _, _, Err(message) => (
-// RT-STUB-BODY:                 error_exit(stats_help(), message)
-// RT-STUB-BODY:             )  Ok(days), Ok(year), Ok(limit) => ( (
-// RT-STUB-BODY:                 let options =
-// RT-STUB-BODY:                   {
-// RT-STUB-BODY:                     crate::stats_debug::days;
-// RT-STUB-BODY:                     year;
-// RT-STUB-BODY:                     all = has_bool(parsed, "--all");
-// RT-STUB-BODY:                     project = value_of(parsed, "--project");
-// RT-STUB-BODY:                     models = has_bool(parsed, "--models");
-// RT-STUB-BODY:                     tools = has_bool(parsed, "--tools");
-// RT-STUB-BODY:                     cost = has_bool(parsed, "--cost");
-// RT-STUB-BODY:                     full = has_bool(parsed, "--full");
-// RT-STUB-BODY:                     limit = rt_option_value(limit, 5);
-// RT-STUB-BODY:                     json = has_bool(parsed, "--json");
-// RT-STUB-BODY:                   }
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 match crate::stats_debug::validate_stats_options(options) {
-// RT-STUB-BODY:                  Err(message) => (
-// RT-STUB-BODY:                     /* handlers/stats.ts catches its own failure: bare
-// RT-STUB-BODY:                        message on stderr, exitCode 1, no failed log. */
-// RT-STUB-BODY:                     prerr_endline(message);
-// RT-STUB-BODY:                     1
-// RT-STUB-BODY:                 ),  Ok(options) => (
-// RT-STUB-BODY:                     require_positionals(stats_help(), 0, parsed);
-// RT-STUB-BODY:                     let now_ms = rt_unix_gettimeofday() * 1000. ;
-// RT-STUB-BODY:                     let range = crate::stats_debug::stats_range(now_ms, options) ;
-// RT-STUB-BODY:                     let remote_stats =
-// RT-STUB-BODY:                       match explicit_server_endpoint(parsed) {
-// RT-STUB-BODY:                       ),  Err(message) => ( Poly::Error(message)
-// RT-STUB-BODY:                       ) ),  Ok(None) => ( Poly::Local
-// RT-STUB-BODY:                       ) ),  Ok(Some(endpoint)) => (
-// RT-STUB-BODY:                           let tools_mode =
-// RT-STUB-BODY:                             if options.tools || options.full { "detail"
-// RT-STUB-BODY:                             } else { "summary"
-// RT-STUB-BODY:                            } ;
-// RT-STUB-BODY:                           let path =
-// RT-STUB-BODY:                             format!
-// RT-STUB-BODY:                               "/api/experimental/session/stats?tools=%s&to=%.0f%s"
-// RT-STUB-BODY:                               tools_mode range.to_ms
-// RT-STUB-BODY:                               (match range.from_ms {
-// RT-STUB-BODY:                                 Some(from_ms) => ( format!("&from={:.0}", from_ms)
-// RT-STUB-BODY:                                ),  None => ( "") } )
-// RT-STUB-BODY:                           ;
-// RT-STUB-BODY:                           (match remote_data(endpoint, "GET", path) None {
-// RT-STUB-BODY:                             Ok(data) => ( Poly::Remote(( crate::stats_debug::stats_of_json(data)))
-// RT-STUB-BODY:                            ),  Err(message) => ( Poly::Error(message)) } )
-// RT-STUB-BODY:                     ) } ;
-// RT-STUB-BODY:                     match remote_stats {
-// RT-STUB-BODY:                     ),  Poly::Error(message) => ( prerr_endline(message); 1
-// RT-STUB-BODY:                     ) )  (Poly::Local | Poly::Remote(_)), as source => (
-// RT-STUB-BODY:                     let ctx =
-// RT-STUB-BODY:                       match source { Poly::Local -> Some(load_context()) ) ),  _ => ( None
-// RT-STUB-BODY:                     ) } ) } ;
-// RT-STUB-BODY:                     let stats =
-// RT-STUB-BODY:                       match (source, ctx) {
-// RT-STUB-BODY:                       ),  Poly::Remote(stats), _ => ( stats
-// RT-STUB-BODY:                       ) ),  _, Some(ctx) => ( stats_of_store(ctx.store, options, range)
-// RT-STUB-BODY:                       ) ),  _ => ( assert false
-// RT-STUB-BODY:                     ) } ;
-// RT-STUB-BODY:                     let width =
-// RT-STUB-BODY:                       match rt_sys_getenv_opt("COLUMNS") {
-// RT-STUB-BODY:                       ),  Some(text) => (
-// RT-STUB-BODY:                           rt_option_value((rt_int_of_string_opt(text)), 80)
-// RT-STUB-BODY:                       ) ),  None => ( 80
-// RT-STUB-BODY:                     ) } ;
-// RT-STUB-BODY:                     let color =
-// RT-STUB-BODY:                       rt_unix_isatty(rt_unix_stdout) && rt_sys_getenv_opt("NO_COLOR") = None
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     print_endline(( crate::stats_debug::stats_output(stats, options, range.label, color, width, (rt_sys_getenv_opt("COLORFGBG")))));
-// RT-STUB-BODY:                     rt_option_iter(close_context, ctx);
-// RT-STUB-BODY:                     0) } )) } )
-// RT-STUB-BODY: ) } }
-
-
+pub fn stats_of_store( store: &crate::session_store::SessionStore, options: &crate::stats_debug::StatsOptions,
+    range: &crate::stats_debug::StatsRange, ) -> crate::stats_debug::Stats { let in_range = |ms: i64| {
+        let ms = ms as f64;
+        ms < range.to_ms && match range.from_ms { None => true, Some(from) => ms >= from, } };
+    let sessions: Vec<crate::session::Session> = crate::session_store::list_all(store, 100000) .into_iter()
+            .filter(|session| in_range(session.time_created)) .collect();
+    let mut prompts: i64 = 0;
+    let mut steps: i64 = 0;
+    let mut tokens = crate::stats_debug::zero_tokens();
+    let mut cost: f64 = 0.0;
+    let mut models: std::collections::HashMap<
+        (String, String, Option<String>), crate::stats_debug::ModelUsage, > = std::collections::HashMap::new();
+    let mut tools: std::collections::HashMap<
+        String, crate::stats_debug::ToolUsage, > = std::collections::HashMap::new();
+    let mut activity: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for listed in &sessions {
+        /* listed may be metadata; scan history uncached, one
+           session at a time, without pinning it in the store */
+        let mut session = crate::session_store::load_uncached(store, &listed.id) .unwrap_or_else(|| listed.clone());
+        for message in crate::session::history(&mut session) { if !in_range(crate::message::time_created(&message)) {
+                continue; }
+            match message { crate::message::T::User { .. } => { prompts += 1; }
+                crate::message::T::Assistant { base, model, content, cost: message_cost, tokens: message_tokens, ..
+                } => { steps += 1;
+                    let day = match crate::cshim::localtime( base.time_created as f64 / 1000.0, ) { Ok(lt) => format!(
+                            "{:04}-{:02}-{:02}", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday ), Err(error) => {
+                            panic!("Unix.localtime: {}", error.message()) } };
+                    *activity.entry(day).or_insert(0) += 1;
+                    if let Some(t) = &message_tokens { tokens = crate::stats_debug::Tokens {
+                            input: tokens.input + t.input, output: tokens.output + t.output,
+                            reasoning: tokens.reasoning + t.reasoning, cache_read: tokens.cache_read + t.cache_read,
+                            cache_write: tokens.cache_write + t.cache_write, }; }
+                    let mcost = message_cost.unwrap_or(0.0);
+                    cost += mcost;
+                    let key = ( model.providerID.clone(), model.id.clone(), model.variant.clone(), );
+                    let usage = models.entry(key).or_insert( crate::stats_debug::ModelUsage {
+                            provider_id: model.providerID.clone(), model_id: model.id.clone(),
+                            variant: model.variant.clone(), steps: 0, tokens: crate::stats_debug::zero_tokens(),
+                            cost: 0.0, }, );
+                    if let Some(t) = &message_tokens { usage.tokens = crate::stats_debug::Tokens {
+                            input: usage.tokens.input + t.input, output: usage.tokens.output + t.output,
+                            reasoning: usage.tokens.reasoning + t.reasoning, cache_read: usage.tokens.cache_read
+                                + t.cache_read, cache_write: usage.tokens.cache_write
+                                + t.cache_write, }; }
+                    usage.steps += 1;
+                    usage.cost += mcost;
+                    for part in content { if let crate::message::AssistantContent::Tool { name, state, .. } = part
+                        { let usage = tools.entry(name.clone()).or_insert( crate::stats_debug::ToolUsage { name,
+                                        calls: 0, succeeded: 0, failed: 0, unfinished: 0, duration_p50: None, }, );
+                            usage.calls += 1;
+                            match state { crate::message::ToolState::Completed { .. } => { usage.succeeded += 1; }
+                                crate::message::ToolState::Error { .. } => { usage.failed += 1; }
+                                crate::message::ToolState::Streaming { .. }
+                                | crate::message::ToolState::Running { .. } => { usage.unfinished += 1; } } } } }
+                _ => {} } } }
+    let mut tool_list: Vec<crate::stats_debug::ToolUsage> = tools.into_values().collect();
+    tool_list.sort_by(|a, b| b.calls.cmp(&a.calls));
+    let mut totals = crate::stats_debug::ToolTotals { t_calls: 0, t_succeeded: 0, t_failed: 0, t_unfinished: 0, };
+    for usage in &tool_list { totals.t_calls += usage.calls;
+        totals.t_succeeded += usage.succeeded;
+        totals.t_failed += usage.failed;
+        totals.t_unfinished += usage.unfinished; }
+    let mut activity_list: Vec<crate::stats_debug::Activity> = activity .into_iter()
+        .map(|(date, steps)| crate::stats_debug::Activity { date, steps }) .collect();
+    activity_list.sort_by(|a, b| a.date.cmp(&b.date));
+    let streak = { let today = match crate::cshim::localtime(rt_unix_gettimeofday()) {
+            Ok(lt) => crate::stats_debug::days_from_civil( lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, ),
+            Err(error) => panic!("Unix.localtime: {}", error.message()), };
+        let active: Vec<i64> = activity_list .iter() .map(|entry| {
+                let parts: Vec<&str> = entry.date.split('-').collect();
+                if parts.len() == 3 { crate::stats_debug::days_from_civil( rt_int_of_string(parts[0]),
+                        rt_int_of_string(parts[1]), rt_int_of_string(parts[2]), ) } else { -1 } }) .collect();
+        let mut day = if active.contains(&today) { today } else { today - 1 };
+        let mut count: i64 = 0;
+        while active.contains(&day) { day -= 1;
+            count += 1; }
+        count };
+    let mut model_list: Vec<crate::stats_debug::ModelUsage> = models.into_values().collect();
+    model_list.sort_by(|a, b| b.steps.cmp(&a.steps));
+    crate::stats_debug::Stats { range_from_ms: range.from_ms.unwrap_or(0.0), range_to_ms: range.to_ms,
+        sessions: sessions .iter() .filter(|session| session.parentID.is_none()) .count() as i64, subagents: sessions
+            .iter() .filter(|session| session.parentID.is_some()) .count() as i64, prompts, steps, tokens, cost,
+        tools: match crate::stats_debug::requested_tool_mode(options) { crate::stats_debug::ToolMode::Mode_none => {
+                crate::stats_debug::Tools::Tools_none }
+            crate::stats_debug::ToolMode::Mode_summary => { crate::stats_debug::Tools::Tools_summary(totals) }
+            crate::stats_debug::ToolMode::Mode_detail => { crate::stats_debug::Tools::Tools_detail(totals, tool_list)
+            } }, active_days: activity_list.len() as i64, streak, activity: activity_list, models: model_list, } }
+pub fn stats_command(args: Vec<String>) -> i64 { if has_help(args.clone()) { print_string(&stats_help());
+        return 0; }
+    if has_version(args.clone()) { rt_ignore(print_version(()));
+        return 0; }
+    let parsed = match rt_parse_spec( vec![ ("--days", "--days"), ("--year", "--year"), ("--project", "--project"),
+            ("--limit", "--limit"), ], vec!["--all", "--models", "--tools", "--cost", "--full", "--json"], args, ) {
+        Err(message) => return rt_error_exit(&stats_help(), &message), Ok(parsed) => parsed, };
+    let int_flag = |name: &str| -> Result<Option<i64>, String> { match rt_value_of(&parsed, name) { None => Ok(None),
+            Some(text) => rt_parse_int_flag(name, &text).map(Some), } };
+    let (days, year, limit) = match (int_flag("--days"), int_flag("--year"), int_flag("--limit")) {
+            (Err(message), _, _)
+            | (_, Err(message), _)
+            | (_, _, Err(message)) => { return rt_error_exit(&stats_help(), &message) }
+            (Ok(days), Ok(year), Ok(limit)) => (days, year, limit), };
+    let options = crate::stats_debug::StatsOptions { days, year, all: rt_has_bool(&parsed, "--all"),
+        project: rt_value_of(&parsed, "--project"), models: rt_has_bool(&parsed, "--models"),
+        tools: rt_has_bool(&parsed, "--tools"), cost: rt_has_bool(&parsed, "--cost"),
+        full: rt_has_bool(&parsed, "--full"), limit: limit.unwrap_or(5), json: rt_has_bool(&parsed, "--json"), };
+    let options = match crate::stats_debug::validate_stats_options(options)
+    { Err(message) => {
+            /* handlers/stats.ts catches its own failure: bare
+               message on stderr, exitCode 1, no failed log. */
+            prerr_endline(&message);
+            return 1; }
+        Ok(options) => options, };
+    if let Some(message) = rt_positional_error(0, &parsed) { return rt_error_exit(&stats_help(), &message); }
+    let now_ms = rt_unix_gettimeofday() * 1000.0;
+    let range = crate::stats_debug::stats_range(now_ms, &options);
+    let stats = match explicit_server_endpoint(&parsed) { Err(message) => { prerr_endline(&message);
+            return 1; }
+        Ok(Some(endpoint)) => { let tools_mode = if options.tools || options.full { "detail" } else { "summary" };
+            let path = format!( "/api/experimental/session/stats?tools={}&to={:.0}{}", tools_mode, range.to_ms,
+                match range.from_ms { Some(from_ms) => format!("&from={:.0}", from_ms), None => String::new(), } );
+            match remote_data(&endpoint, "GET", &path, None) { Ok(data) => crate::stats_debug::stats_of_json(&data),
+                Err(message) => { prerr_endline(&message);
+                    return 1; } } }
+        Ok(None) => {
+            // Local store: the same wired store load_context opens
+            // (sibling load_context is still RtAny); stats only
+            // reads ctx.store.
+            let start = rt_sys_getcwd();
+            let wired = match crate::store_wiring::open_default( None, Some(crate::store_wiring::default_location(
+                    &version(), &start, )), None, ) { Ok(wired) => wired, Err(error) => { prerr_endline(
+                        &crate::store_wiring::error_to_string(&error), );
+                    return 1; } };
+            let stats = stats_of_store(&wired.sessions, &options, &range);
+            crate::store_wiring::close(&wired);
+            stats } };
+    let width = match rt_sys_getenv_opt("COLUMNS") { Some(text) => rt_int_of_string_opt(&text).unwrap_or(80),
+        None => 80, };
+    let color = rt_unix_isatty(rt_unix_stdout) && rt_sys_getenv_opt("NO_COLOR").is_none();
+    print_endline(&crate::stats_debug::stats_output( &stats, &options, &range.label, color, width,
+        rt_sys_getenv_opt("COLORFGBG"), ));
+    0 }
 /* --- service / serve --- */
-
-pub fn service_command_line(_unit: ()) -> Vec<String> {
-    vec![
-        self_executable(()),
-        "serve".to_string(),
-        "--service".to_string(),
-    ]
-}
-
-pub fn service_simple_command(
-    name: &str,
-    description: &str,
-    action: fn() -> i64,
-    args: Vec<String>,
-) -> i64 {
-    if has_help(args.clone()) {
-        print_string(&service_simple_help(
-            description.to_string(),
-            name,
-        ));
-        return 0;
-    }
-    if has_version(args.clone()) {
-        rt_ignore(print_version(()));
-        return 0;
-    }
-    match rt_parse_spec(Vec::new(), Vec::new(), args) {
-        Err(message) => rt_error_exit(
-            &service_simple_help(description.to_string(), name),
-            &message,
-        ),
-        Ok(parsed) => {
-            if !parsed.positionals.is_empty() {
-                rt_error_exit(
-                    &service_simple_help(description.to_string(), name),
-                    &format!(
-                        "Unexpected positional arguments: {}",
-                        parsed.positionals.join(", ")
-                    ),
-                )
-            } else {
-                action()
-            }
-        }
-    }
-}
-
-pub fn service_error_frames(operation: &str) -> Vec<String> {
-    let frames: &[&str] = match operation {
-        "get" => &[
-            "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)",
-            "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:781)",
+pub fn service_command_line(_unit: ()) -> Vec<String> { vec![ self_executable(()), "serve".to_string(),
+        "--service".to_string(), ] }
+pub fn service_simple_command( name: &str, description: &str, action: fn() -> i64, args: Vec<String>, ) -> i64 {
+    if has_help(args.clone()) { print_string(&service_simple_help( description.to_string(), name, ));
+        return 0; }
+    if has_version(args.clone()) { rt_ignore(print_version(()));
+        return 0; }
+    match rt_parse_spec(Vec::new(), Vec::new(), args) { Err(message) => rt_error_exit(
+            &service_simple_help(description.to_string(), name), &message, ), Ok(parsed) => {
+            if !parsed.positionals.is_empty() { rt_error_exit( &service_simple_help(description.to_string(), name),
+                    &format!( "Unexpected positional arguments: {}", parsed.positionals.join(", ") ), ) } else {
+                action() } } } }
+pub fn service_error_frames(operation: &str) -> Vec<String> { let frames: &[&str] = match operation { "get" => &[
+            "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)", "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:781)",
             "at cli.service-config.get (/$bunfs/root/chunk-sedvnsaa.js:2:904)",
             "at cli.service-config.get (definition) (/$bunfs/root/chunk-f5xmjx72.js:3:618)",
             "at cli.service.get (/$bunfs/root/chunk-q3t3fa98.js:7:24446)",
-            "at cli.service.get (definition) (/$bunfs/root/chunk-sedvnsaa.js:2:840)",
-        ],
-        "set" => &[
-            "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)",
-            "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:1342)",
+            "at cli.service.get (definition) (/$bunfs/root/chunk-sedvnsaa.js:2:840)", ], "set" => &[
+            "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)", "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:1342)",
             "at cli.service-config.set (/$bunfs/root/chunk-et713jd9.js:2:911)",
             "at cli.service-config.set (definition) (/$bunfs/root/chunk-f5xmjx72.js:3:1291)",
             "at cli.service.set (/$bunfs/root/chunk-q3t3fa98.js:7:24446)",
-            "at cli.service.set (definition) (/$bunfs/root/chunk-et713jd9.js:2:819)",
-        ],
-        _ => &[
-            "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)",
-            "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:2693)",
+            "at cli.service.set (definition) (/$bunfs/root/chunk-et713jd9.js:2:819)", ], _ => &[
+            "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)", "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:2693)",
             "at cli.service-config.unset (/$bunfs/root/chunk-8r7yc2z4.js:2:861)",
             "at cli.service-config.unset (definition) (/$bunfs/root/chunk-f5xmjx72.js:3:2642)",
             "at cli.service.unset (/$bunfs/root/chunk-q3t3fa98.js:7:24446)",
-            "at cli.service.unset (definition) (/$bunfs/root/chunk-8r7yc2z4.js:2:817)",
-        ],
-    };
-    frames.iter().map(|frame| frame.to_string()).collect()
-}
-
-pub fn service_result(
-    result: Result<crate::service::Endpoint, String>,
-) -> i64 {
-    match result {
-        Ok(endpoint) => {
+            "at cli.service.unset (definition) (/$bunfs/root/chunk-8r7yc2z4.js:2:817)", ], };
+    frames.iter().map(|frame| frame.to_string()).collect() }
+pub fn service_result( result: Result<crate::service::Endpoint, String>, ) -> i64 { match result { Ok(endpoint) => {
             println!("{}", endpoint.url);
-            0
-        }
-        Err(message) => {
-            prerr_endline(&message);
-            1
-        }
-    }
-}
-
-pub fn service_get_command(args: Vec<String>) -> i64 {
-    if has_help(args.clone()) {
-        print_string(&service_get_help());
-        return 0;
-    }
-    if has_version(args.clone()) {
-        rt_ignore(print_version(()));
-        return 0;
-    }
+            0 }
+        Err(message) => { prerr_endline(&message);
+            1 } } }
+pub fn service_get_command(args: Vec<String>) -> i64 { if has_help(args.clone()) { print_string(&service_get_help());
+        return 0; }
+    if has_version(args.clone()) { rt_ignore(print_version(()));
+        return 0; }
     let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
-        Err(message) => return rt_error_exit(&service_get_help(), &message),
-        Ok(parsed) => parsed,
-    };
-    if let Some(message) = rt_positional_error(2, &parsed) {
-        return rt_error_exit(&service_get_help(), &message);
-    }
+        Err(message) => return rt_error_exit(&service_get_help(), &message), Ok(parsed) => parsed, };
+    if let Some(message) = rt_positional_error(2, &parsed) { return rt_error_exit(&service_get_help(), &message); }
     let key = parsed.positionals.first().map(|value| value.as_str());
     let name = parsed.positionals.get(1).map(|value| value.as_str());
-    match crate::service::service_get(
-        &crate::platform::paths::current(),
-        crate::service::default_channel,
-        key,
-        name,
-    ) {
-        Ok(output) => {
-            println!("{}", output);
-            0
-        }
+    match crate::service::service_get( &crate::platform::paths::current(), crate::service::default_channel, key, name,
+    ) { Ok(output) => { println!("{}", output);
+            0 }
         Err(message) => {
             // RT-TODO: handler_die frames service_error_frames("get").
             prerr_endline(&message);
-            1
-        }
-    }
-}
-
-pub fn service_set_command(args: Vec<String>) -> i64 {
-    if has_help(args.clone()) {
-        print_string(&service_set_help());
-        return 0;
-    }
-    if has_version(args.clone()) {
-        rt_ignore(print_version(()));
-        return 0;
-    }
+            1 } } }
+pub fn service_set_command(args: Vec<String>) -> i64 { if has_help(args.clone()) { print_string(&service_set_help());
+        return 0; }
+    if has_version(args.clone()) { rt_ignore(print_version(()));
+        return 0; }
     let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
-        Err(message) => return rt_error_exit(&service_set_help(), &message),
-        Ok(parsed) => parsed,
-    };
-    if let Some(message) = rt_positional_error(3, &parsed) {
-        return rt_error_exit(&service_set_help(), &message);
-    }
-    match parsed.positionals.as_slice() {
-        [] => rt_error_exit(
-            &service_set_help(),
-            "Missing required argument: key",
-        ),
-        [_] => rt_error_exit(
-            &service_set_help(),
-            "Missing required argument: value",
-        ),
-        [key, value, rest @ ..] => {
-            let nested_value = rest.first().map(|value| value.as_str());
-            match crate::service::service_set(
-                &crate::platform::paths::current(),
-                crate::service::default_channel,
-                &|| {
-                    crate::service::stop(
-                        None,
-                        &crate::service::default_timing(),
-                    )
-                },
-                key,
-                value,
-                nested_value,
-            ) {
-                Ok(()) => 0,
-                Err(message) => {
-                    prerr_endline(&message);
-                    1
-                }
-            }
-        }
-    }
-}
-
-pub fn service_unset_command(args: Vec<String>) -> i64 {
-    if has_help(args.clone()) {
+        Err(message) => return rt_error_exit(&service_set_help(), &message), Ok(parsed) => parsed, };
+    if let Some(message) = rt_positional_error(3, &parsed) { return rt_error_exit(&service_set_help(), &message); }
+    match parsed.positionals.as_slice() { [] => rt_error_exit( &service_set_help(), "Missing required argument: key",
+        ), [_] => rt_error_exit( &service_set_help(), "Missing required argument: value", ),
+        [key, value, rest @ ..] => { let nested_value = rest.first().map(|value| value.as_str());
+            match crate::service::service_set( &crate::platform::paths::current(), crate::service::default_channel,
+                &|| { crate::service::stop( None, &crate::service::default_timing(), ) }, key, value, nested_value,
+            ) { Ok(()) => 0, Err(message) => { prerr_endline(&message);
+                    1 } } } } }
+pub fn service_unset_command(args: Vec<String>) -> i64 { if has_help(args.clone()) {
         print_string(&service_unset_help());
-        return 0;
-    }
-    if has_version(args.clone()) {
-        rt_ignore(print_version(()));
-        return 0;
-    }
-    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
-        Err(message) => {
-            return rt_error_exit(&service_unset_help(), &message)
-        }
-        Ok(parsed) => parsed,
-    };
-    if let Some(message) = rt_positional_error(2, &parsed) {
-        return rt_error_exit(&service_unset_help(), &message);
-    }
-    match parsed.positionals.as_slice() {
-        [] => rt_error_exit(
-            &service_unset_help(),
-            "Missing required argument: key",
-        ),
-        [key, rest @ ..] => {
+        return 0; }
+    if has_version(args.clone()) { rt_ignore(print_version(()));
+        return 0; }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) { Err(message) => {
+            return rt_error_exit(&service_unset_help(), &message) }
+        Ok(parsed) => parsed, };
+    if let Some(message) = rt_positional_error(2, &parsed) { return rt_error_exit(&service_unset_help(), &message); }
+    match parsed.positionals.as_slice() { [] => rt_error_exit( &service_unset_help(),
+            "Missing required argument: key", ), [key, rest @ ..] => {
             let name = rest.first().map(|value| value.as_str());
-            match crate::service::service_unset(
-                &crate::platform::paths::current(),
-                crate::service::default_channel,
-                &|| {
-                    crate::service::stop(
-                        None,
-                        &crate::service::default_timing(),
-                    )
-                },
-                key,
-                name,
-            ) {
-                Ok(()) => 0,
-                Err(message) => {
-                    prerr_endline(&message);
-                    1
-                }
-            }
-        }
-    }
-}
-
+            match crate::service::service_unset( &crate::platform::paths::current(), crate::service::default_channel,
+                &|| { crate::service::stop( None, &crate::service::default_timing(), ) }, key, name, ) { Ok(()) => 0,
+                Err(message) => { prerr_endline(&message);
+                    1 } } } } }
 pub fn service_command(args: Vec<String>) -> i64 {
     // RT-TODO: parent_dispatch sibling signature is RtAny.
-    match args.first().map(|arg| arg.as_str()) {
-        Some("start") => service_simple_command(
-            "start",
-            "Start the background server",
-            || {
-                service_result(crate::service::start(
-                    None,
-                    Some(&version()),
-                    &service_command_line(()),
-                    &[],
-                    None::<&fn(&str, Option<&str>)>,
-                    &crate::service::default_timing(),
-                ))
-            },
-            args[1..].to_vec(),
-        ),
-        Some("restart") => service_simple_command(
-            "restart",
-            "Restart the background server",
-            || {
-                service_result(crate::service::restart(
-                    None,
-                    Some(&version()),
-                    &service_command_line(()),
-                    &[],
-                    None::<&fn(&str, Option<&str>)>,
-                    &crate::service::default_timing(),
-                ))
-            },
-            args[1..].to_vec(),
-        ),
-        Some("status") => service_simple_command(
-            "status",
-            "Show background server status",
-            || {
+    match args.first().map(|arg| arg.as_str()) { Some("start") => service_simple_command( "start",
+            "Start the background server", || { service_result(crate::service::start( None, Some(&version()),
+                    &service_command_line(()), &[], None::<&fn(&str, Option<&str>)>,
+                    &crate::service::default_timing(), )) }, args[1..].to_vec(), ),
+        Some("restart") => service_simple_command( "restart", "Restart the background server", || {
+                service_result(crate::service::restart( None, Some(&version()), &service_command_line(()), &[],
+                    None::<&fn(&str, Option<&str>)>, &crate::service::default_timing(), )) }, args[1..].to_vec(), ),
+        Some("status") => service_simple_command( "status", "Show background server status", || {
                 println!("{}", crate::service::status(None));
-                0
-            },
-            args[1..].to_vec(),
-        ),
-        Some("stop") => service_simple_command(
-            "stop",
-            "Stop the background server",
-            || {
-                crate::service::stop(
-                    None,
-                    &crate::service::default_timing(),
-                );
-                0
-            },
-            args[1..].to_vec(),
-        ),
-        Some("get") => service_get_command(args[1..].to_vec()),
+                0 }, args[1..].to_vec(), ), Some("stop") => service_simple_command( "stop",
+            "Stop the background server", || { crate::service::stop( None, &crate::service::default_timing(), );
+                0 }, args[1..].to_vec(), ), Some("get") => service_get_command(args[1..].to_vec()),
         Some("set") => service_set_command(args[1..].to_vec()),
-        Some("unset") => service_unset_command(args[1..].to_vec()),
-        _ => {
-            if has_help(args) {
+        Some("unset") => service_unset_command(args[1..].to_vec()), _ => { if has_help(args) {
                 print_string(&service_help());
-                0
-            } else {
-                rt_error_exit(&service_help(), "Unknown command")
-            }
-        }
-    }
-}
-
+                0 } else { rt_error_exit(&service_help(), "Unknown command") } } } }
 /* Serve lifecycle identical to Service.run_serve (registration,
    password, listening line), but the accept loop is
    Server_events.serve_fd so event.subscribe streams stay open and
@@ -594,174 +253,96 @@ pub fn service_command(args: Vec<String>) -> i64 {
    reload entries, reapply observers (Config_wire.reload) and
    publish config.updated. Polling stands in for the native
    watcher; plan/inputs semantics are the originalRtAny. */
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn reload_config_now(_ctx: &mut Context, _paths: &crate::platform::paths::Paths, _directory: &str) -> Result<(), String> {
-    panic!("RT-STUB: reload_config_now body stitch")
-}
-// RT-STUB-BODY: pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: &str) -> RtAny {
-// RT-STUB-BODY:       /* Config hot reload (config.ts reload + provider.reload):
-// RT-STUB-BODY:          rebuild config/catalog/agents over the reloaded entries so
-// RT-STUB-BODY:          a provider written while running (cxu sync) reaches
-// RT-STUB-BODY:          /model without a restart, like the original. Compute
-// RT-STUB-BODY:          everything before assigning: a failed reload keeps the
-// RT-STUB-BODY:          previous config/catalog live instead of half-applying.
-// RT-STUB-BODY:          Plugin transforms are !re-run. */
-// RT-STUB-BODY:       try
-// RT-STUB-BODY:         let next_sources = discover_sources paths directory ;
-// RT-STUB-BODY:         let loaded =
-// RT-STUB-BODY:           crate::config_load::load
-// RT-STUB-BODY:             content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT") ~paths
-// RT-STUB-BODY:             sources: next_sources start: directory()
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         /* A malformed/rejected document keeps the previous
-// RT-STUB-BODY:            config/catalog live (fail-closed): writing bad JSON must
-// RT-STUB-BODY:            !empty the Vec<model> or crash the session; fixing
-// RT-STUB-BODY:            the file reloads cleanly on the next watcher tick. */
-// RT-STUB-BODY:         (match
-// RT-STUB-BODY:            rt_list_find_opt
-// RT-STUB-BODY:              (|(item : crate::config_load::sourced_diagnostic)|
-// RT-STUB-BODY:                item.diagnostic.kind = crate::config::DiagnosticKind::Invalid
-// RT-STUB-BODY:                && item.diagnostic.path = [ "$" ])
-// RT-STUB-BODY:              loaded.diagnostics
-// RT-STUB-BODY:          with
-// RT-STUB-BODY:          | Some(item) ->
-// RT-STUB-BODY:              failwith
-// RT-STUB-BODY:                (format!("{}: {}", item.source)
-// RT-STUB-BODY:                   item.diagnostic.message)
-// RT-STUB-BODY:          | None -> ());
-// RT-STUB-BODY:         let config = loaded.config ;
-// RT-STUB-BODY:         let entries = insert_remote_entries loaded.entries ;
-// RT-STUB-BODY:         let base = crate::models_catalog::prepare (load_catalog paths) ;
-// RT-STUB-BODY:         let overlaid, _ = crate::models_catalog::apply_config base config ;
-// RT-STUB-BODY:         /* Assign config/entries before finalizing: the finalize
-// RT-STUB-BODY:            closure reads live entries for the policy filter. */
-// RT-STUB-BODY:         let previous_config = ctx.config ;
-// RT-STUB-BODY:         let previous_entries = ctx.config_entries ;
-// RT-STUB-BODY:         let previous_catalog = ctx.catalog ;
-// RT-STUB-BODY:         let previous_agents = ctx.agents ;
-// RT-STUB-BODY:         (try
-// RT-STUB-BODY:            ctx.config <- config;
-// RT-STUB-BODY:            ctx.config_entries <- entries;
-// RT-STUB-BODY:            let catalog =
-// RT-STUB-BODY:              match !(ctx.finalize_reloaded_catalog) with
-// RT-STUB-BODY:              | Some(finalize) -> finalize overlaid
-// RT-STUB-BODY:              | None ->
-// RT-STUB-BODY:                  let catalog =
-// RT-STUB-BODY:                    rt_list_fold_left
-// RT-STUB-BODY:                      (fun catalog
-// RT-STUB-BODY:                           (rule : crate::provider_plugins::attribution::rule) ->
-// RT-STUB-BODY:                        let configured =
-// RT-STUB-BODY:                          if rule.configured_only then Some(ctx.connected_ids)
-// RT-STUB-BODY:                          else None
-// RT-STUB-BODY:                        ;
-// RT-STUB-BODY:                        let providers =
-// RT-STUB-BODY:                          crate::provider_plugins::attribution::apply configured rule
-// RT-STUB-BODY:                            (rt_list_map
-// RT-STUB-BODY:                               (|(snap : crate::models_catalog::snapshot)|
-// RT-STUB-BODY:                                 snap.provider)
-// RT-STUB-BODY:                               catalog)
-// RT-STUB-BODY:                        ;
-// RT-STUB-BODY:                        rt_list_map2
-// RT-STUB-BODY:                          (fun (snap : crate::models_catalog::snapshot) provider ->
-// RT-STUB-BODY:                            { snap with provider })
-// RT-STUB-BODY:                          catalog providers)
-// RT-STUB-BODY:                      overlaid crate::provider_plugins::attribution::rules
-// RT-STUB-BODY:                  ;
-// RT-STUB-BODY:                  crate::free_models::prepare getenv: rt_sys_getenv_opt
-// RT-STUB-BODY:                    connected: ctx.connected catalog
-// RT-STUB-BODY:            ;
-// RT-STUB-BODY:            let agents =
-// RT-STUB-BODY:              crate::agent::apply_documents home: paths.home
-// RT-STUB-BODY:                ( crate::agent::registry_of
-// RT-STUB-BODY:                   ( crate::agent::builtins home: paths.home
-// RT-STUB-BODY:                      full_codemode: (flag_of ctx "full_codemode") ()))
-// RT-STUB-BODY:                (agent_documents entries)
-// RT-STUB-BODY:            ;
-// RT-STUB-BODY:            ctx.catalog <- catalog;
-// RT-STUB-BODY:            ctx.agents <- agents
-// RT-STUB-BODY:          with e ->
-// RT-STUB-BODY:            ctx.config <- previous_config;
-// RT-STUB-BODY:            ctx.config_entries <- previous_entries;
-// RT-STUB-BODY:            ctx.catalog <- previous_catalog;
-// RT-STUB-BODY:            ctx.agents <- previous_agents;
-// RT-STUB-BODY:            raise e);
-// RT-STUB-BODY:         crate::config_wire::reload ctx.config_wire ctx.config_entries;
-// RT-STUB-BODY:         rt_list_iter
-// RT-STUB-BODY:           (|(cached, directory, service)|
-// RT-STUB-BODY:             if cached == ctx then
-// RT-STUB-BODY:               register_reference_config directory ctx service)
-// RT-STUB-BODY:           *reference_services;
-// RT-STUB-BODY:         (match *goal_event_producer with
-// RT-STUB-BODY:          | Some(producer) ->
-// RT-STUB-BODY:              rt_list_iter
-// RT-STUB-BODY:                (|type_|
-// RT-STUB-BODY:                  crate::server_events::publish producer ~type_
-// RT-STUB-BODY:                    data: (crate::json::Json::Object []))
-// RT-STUB-BODY:                [ "config.updated"; "provider.updated"; "model.updated" ]
-// RT-STUB-BODY:          | None -> ());
-// RT-STUB-BODY:         (match *config_reloaded_hook with
-// RT-STUB-BODY:          | Some(sync) -> (try sync() with _ -> ())
-// RT-STUB-BODY:          | None -> ());
-// RT-STUB-BODY:         crate::debug_log::logf "config reload: providers=%d configured=%s"
-// RT-STUB-BODY:           (rt_list_length ctx.catalog)
-// RT-STUB-BODY:           (rt_string_concat ","
-// RT-STUB-BODY:              (rt_list_map fst
-// RT-STUB-BODY:                 (rt_option_value ctx.config.providers default: [])));
-// RT-STUB-BODY:         Ok()
-// RT-STUB-BODY:       with e ->
-// RT-STUB-BODY:         crate::debug_log::log(&format!("config reload failed: {}", ( crate::printexc::to_string e)));
-// RT-STUB-BODY:         Err( crate::printexc::to_string e)
-// RT-STUB-BODY: }
-
-
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
-pub fn start_config_watcher(_ctx: &mut Context, _paths: &crate::platform::paths::Paths, _directory: &str) {
-    panic!("RT-STUB: start_config_watcher body stitch")
-}
-// RT-STUB-BODY: pub fn start_config_watcher(ctx: RtAny, paths: RtAny, directory: &str) -> RtAny {
-// RT-STUB-BODY:       if !(filewatcher_enabled()) then
-// RT-STUB-BODY:         crate::debug_log::log "config watcher: disabled by env"
-// RT-STUB-BODY:       else
-// RT-STUB-BODY:       ignore
-// RT-STUB-BODY:         (rt_thread_create
-// RT-STUB-BODY:            (|()|
-// RT-STUB-BODY:              let sources = ref (discover_sources paths directory) ;
-// RT-STUB-BODY:              let snapshot = ref (crate::config_watch::snapshot, sources) ;
-// RT-STUB-BODY:              crate::debug_log::logf "config watcher: started directory=%s files=%d"
-// RT-STUB-BODY:                directory (rt_list_length *snapshot);
-// RT-STUB-BODY:              while true do
-// RT-STUB-BODY:                rt_unix_sleepf 1.0;
-// RT-STUB-BODY:                (try
-// RT-STUB-BODY:                   if crate::config_watch::unchanged *snapshot then ()
-// RT-STUB-BODY:                   else
-// RT-STUB-BODY:                   let next_sources = discover_sources paths directory ;
-// RT-STUB-BODY:                   let next = crate::config_watch::snapshot next_sources ;
-// RT-STUB-BODY:                   if next != *snapshot then {
-// RT-STUB-BODY:                     crate::debug_log::logf
-// RT-STUB-BODY:                       "config watcher: change detected files=%d -> %d"
-// RT-STUB-BODY:                       (rt_list_length *snapshot) (rt_list_length next);
-// RT-STUB-BODY:                     /* debounce 100ms like the original reload stream */
-// RT-STUB-BODY:                     rt_unix_sleepf 0.1;
-// RT-STUB-BODY:                     sources = next_sources;
-// RT-STUB-BODY:                     snapshot = crate::config_watch::snapshot next_sources;
-// RT-STUB-BODY:                     rt_ignore(reload_config_now ctx paths directory)
-// RT-STUB-BODY:                   }
-// RT-STUB-BODY:                 with e ->
-// RT-STUB-BODY:                   crate::debug_log::logf "config watcher: poll failed: %s"
-// RT-STUB-BODY:                     ( crate::printexc::to_string(e)))
-// RT-STUB-BODY:              done) }
-// RT-STUB-BODY: )
-// RT-STUB-BODY: ())
-// RT-STUB-BODY: }
-
+pub fn reload_config_now( ctx: AuthCtx, paths: &crate::platform::paths::Paths, directory: &str,
+) -> Result<(), String> {
+    /* Config hot reload (config.ts reload + provider.reload):
+       rebuild config/catalog/agents over the reloaded entries so a
+       provider written while running (cxu sync) reaches /model
+       without a restart, like the original. Compute everything
+       before assigning: a failed reload keeps the previous
+       config/catalog live instead of half-applying. Plugin
+       transforms are not re-run. */
+    let result = (|| -> Result<(), String> { let next_sources = discover_sources(paths, directory);
+        let loaded = crate::config_load::load( None, rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT"), paths,
+            &next_sources, directory, );
+        /* A malformed/rejected document keeps the previous
+           config/catalog live (fail-closed): writing bad JSON must
+           not empty the model list or crash the session; fixing the
+           file reloads cleanly on the next watcher tick. */
+        if let Some(item) = loaded.diagnostics.iter().find(|item| { item.diagnostic.kind
+                == crate::config::DiagnosticKind::Invalid && item.diagnostic.path == vec!["$".to_string()] }) {
+            return Err(format!( "{}: {}", item.source, item.diagnostic.message )); }
+        let config = loaded.config;
+        // RT-TODO: insert_remote_entries sibling is still RtAny.
+        let entries = loaded.entries;
+        let base = crate::models_catalog::prepare(load_catalog(None, paths));
+        let (overlaid, _) = crate::models_catalog::apply_config(base, &config);
+        let mut guard = ctx.lock();
+        /* Assign config/entries before finalizing: the finalize
+           closure reads live entries for the policy filter. */
+        let previous_config = guard.config.clone();
+        let previous_entries = guard.config_entries.clone();
+        let previous_catalog = guard.catalog.clone();
+        let previous_agents = guard.agents.clone();
+        guard.config = config;
+        guard.config_entries = entries.clone();
+        let finalize = guard.finalize_reloaded_catalog.lock().clone();
+        let catalog = match finalize { Some(finalize) => finalize(overlaid), None => { let mut catalog = overlaid;
+                for rule in
+                    crate::provider_plugins::attribution::rules()
+                { let configured = if rule.configured_only { Some(guard.connected_ids.clone()) } else { None };
+                    let providers: Vec<
+                        crate::models_catalog::ProviderInfo, > = catalog .iter()
+                        .map(|snapshot| snapshot.provider.clone()) .collect();
+                    let providers = crate::provider_plugins::attribution::apply( configured.as_deref(), &rule,
+                            &providers, );
+                    catalog = catalog .into_iter() .zip(providers) .map(|(snapshot, provider)| {
+                            crate::models_catalog::Snapshot { provider, ..snapshot } }) .collect(); }
+                crate::free_models::prepare( &|name: &str| rt_sys_getenv_opt(name), guard.connected, catalog, ) } };
+        let full_codemode = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(),
+            &entries, ) .into_iter() .find(|(name, _)| name == "full_codemode") .map(|(_, state)| state.enabled)
+        .unwrap_or(false);
+        let agents = crate::agent::apply_documents( &paths.home, &crate::agent::registry_of(crate::agent::builtins(
+                &paths.home, full_codemode, )), &agent_documents(&entries), );
+        guard.catalog = catalog;
+        guard.agents = agents;
+        crate::config_wire::reload( &mut guard.config_wire, guard.config_entries.clone(), );
+        let _ = ( previous_config, previous_entries, previous_catalog, previous_agents, );
+        drop(guard);
+        // RT-TODO: reference_services are keyed by Arc<Context>
+        // identity; the AuthCtx handle has no matching entry yet.
+        if let Some(producer) = goal_event_producer.lock().clone() { for type_ in
+                ["config.updated", "provider.updated", "model.updated"]
+            { crate::server_events::publish( &producer, type_, crate::json::Json::Object(Vec::new()), ); } }
+        if let Some(sync) = config_reloaded_hook.lock().lock().clone() { sync(); }
+        let guard = ctx.lock();
+        crate::debug_log::log(&format!( "config reload: providers={} configured={}", guard.catalog.len(), guard
+                .config .providers .clone() .unwrap_or_default() .iter() .map(|(id, _)| id.clone())
+                .collect::<Vec<String>>() .join(",") ));
+        Ok(()) })();
+    if let Err(message) = &result { crate::debug_log::log(&format!( "config reload failed: {}", message )); }
+    result }
+pub fn start_config_watcher( ctx: AuthCtx, paths: crate::platform::paths::Paths, directory: String, ) {
+    if !filewatcher_enabled() { crate::debug_log::log("config watcher: disabled by env");
+        return; }
+    std::thread::spawn(move || { let mut sources = discover_sources(&paths, &directory);
+        let mut snapshot = crate::config_watch::snapshot(&sources);
+        crate::debug_log::log(&format!( "config watcher: started directory={} files={}", directory, snapshot.len() ));
+        loop { std::thread::sleep(std::time::Duration::from_secs(1));
+            if crate::config_watch::unchanged(&snapshot) { continue; }
+            let next_sources = discover_sources(&paths, &directory);
+            let next = crate::config_watch::snapshot(&next_sources);
+            if next != snapshot { crate::debug_log::log(&format!( "config watcher: change detected files={} -> {}",
+                    snapshot.len(), next.len() ));
+                /* debounce 100ms like the original reload stream */
+                std::thread::sleep(std::time::Duration::from_millis( 100, ));
+                sources = next_sources;
+                snapshot = crate::config_watch::snapshot(&sources);
+                let _ = reload_config_now(ctx.clone(), &paths, &directory); } } }); }
 // RT-TODO: pattern binding
 // RT-TODO init: let () =
 // RT-TODO init:   config_watcher_hook = Some start_config_watcher;
 // RT-TODO init:   config_reload_hook = Some reload_config_now
-
-
 /* Set when serve stops via SIGINT/SIGTERM: the original turns
-   signals into interruption, cleans up (registration file,
-   connections) and exits 130/143. */
-pub static serve_signal_exit_code: std::sync::LazyLock<RtRef<i64>> =
-    std::sync::LazyLock::new(|| rt_ref(0));
+   signals into interruption, cleans up (registration file, connections) and exits 130/143. */
+pub static serve_signal_exit_code: std::sync::LazyLock<RtRef<i64>> = std::sync::LazyLock::new(|| rt_ref(0));

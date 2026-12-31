@@ -12,8 +12,8 @@ pub fn run_capture(argv: Vec<String>) -> (i64, String, String) {
 
 pub static git_cfg: std::sync::LazyLock<std::sync::Mutex<Vec<String>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
   vec![
-    "--no-optional-locks", 
-    "-c", 
+    "--no-optional-locks".to_string(), 
+    "-c".to_string(), 
     "core.fsmonitor=false".to_string(), 
     "-c".to_string(), 
     "core.longpaths=true".to_string(), 

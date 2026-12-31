@@ -213,7 +213,7 @@ pub fn fork(state: &State, store: &Store, session_id: &str,
     crate::session_store::put(store, forked.clone());
     let fork_record = (session_id.to_string(), boundary_type.to_string(),
         boundary_id);
-    state.inner.borrow_mut().forks
+    state.inner.lock().forks
         .insert(crate::session::id(&forked), fork_record.clone());
     persist_fork(state, &crate::session::id(&forked), &fork_record);
     if let Some(db) = db_of(state) {
@@ -348,13 +348,13 @@ pub fn move_payload(location: &Location) -> Json {
 // Apply a move now (idle session or unavailable source): pending
 // move items are cancelled first, as in move.ts.
 pub fn apply_move(state: &State, session_id: &str, location: Location) {
-    let pending: Vec<String> = state.inner.borrow().inbox.iter()
+    let pending: Vec<String> = state.inner.lock().inbox.iter()
         .filter(|item| item.session_id == session_id && item.kind == "move")
         .map(|item| item.id.clone()).collect();
     for id in pending {
         persist_inbox_delete(state, &id);
     }
-    state.inner.borrow_mut().inbox.retain(|item|
+    state.inner.lock().inbox.retain(|item|
         !(item.session_id == session_id && item.kind == "move"));
     set_location(state, session_id, location.clone());
     persist_location(state, session_id, &location);
@@ -373,11 +373,11 @@ pub enum RevertError {
 }
 
 pub fn take_snapshot(state: &State) -> Option<crate::snapshot::Snapshot> {
-    state.inner.borrow_mut().snapshot.take()
+    state.inner.lock().snapshot.take()
 }
 
 pub fn put_snapshot(state: &State, snapshot: Option<crate::snapshot::Snapshot>) {
-    state.inner.borrow_mut().snapshot = snapshot;
+    state.inner.lock().snapshot = snapshot;
 }
 
 pub fn stage_revert(state: &State, store: &Store, session_id: &str,
@@ -474,7 +474,7 @@ pub fn stage_revert(state: &State, store: &Store, session_id: &str,
     put_snapshot(state, snapshot_service);
     let revert = Revert { message_id: message_id.to_string(),
         snapshot: original.clone(), files: files_json.clone() };
-    state.inner.borrow_mut().reverts
+    state.inner.lock().reverts
         .insert(session_id.to_string(), revert.clone());
     persist_revert(state, session_id, Some(&revert));
     session.revert = Some(crate::session::Revert {
@@ -515,7 +515,7 @@ pub fn clear_revert(state: &State, store: &Store, session_id: &str)
         }
     }
     put_snapshot(state, snapshot_service);
-    state.inner.borrow_mut().reverts.remove(session_id);
+    state.inner.lock().reverts.remove(session_id);
     persist_revert(state, session_id, None);
     if let Some(mut session) = crate::session_store::get(store, session_id) {
         session.revert = None;
@@ -554,7 +554,7 @@ pub fn commit_revert(state: &State, store: &Store, session_id: &str)
     };
     let mut session = match crate::session_store::get(store, session_id) {
         None => {
-            state.inner.borrow_mut().reverts.remove(session_id);
+            state.inner.lock().reverts.remove(session_id);
             persist_revert(state, session_id, None);
             return Ok(());
         }
@@ -579,18 +579,18 @@ pub fn commit_revert(state: &State, store: &Store, session_id: &str)
             .take(index).collect();
         session.messages_rev = kept.into_iter().rev().collect();
         session.history_cache = None;
-        let dropped: Vec<String> = state.inner.borrow().inbox.iter()
+        let dropped: Vec<String> = state.inner.lock().inbox.iter()
             .filter(|item| item.session_id == session_id
                 && item.admitted_after > index as i64)
             .map(|item| item.id.clone()).collect();
         for id in dropped {
             persist_inbox_delete(state, &id);
         }
-        state.inner.borrow_mut().inbox.retain(|item|
+        state.inner.lock().inbox.retain(|item|
             !(item.session_id == session_id
                 && item.admitted_after > index as i64));
     }
-    state.inner.borrow_mut().reverts.remove(session_id);
+    state.inner.lock().reverts.remove(session_id);
     persist_revert(state, session_id, None);
     session.revert = None;
     crate::session::touch(&mut session);

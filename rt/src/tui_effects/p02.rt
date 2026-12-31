@@ -81,16 +81,18 @@ pub fn copy_to_clipboard(
             // it.
             // RT-STUB: Unix.isatty/write (loud panics)
             if rt_unix_isatty(1) {
-                let _ = rt_try(|| {
-                    let mut offset = 0;
-                    while offset < rt_string_length(&text) {
-                        let written = rt_unix_write(1,
-                            text.as_bytes().to_vec(), offset,
-                            rt_string_length(&text) - offset);
-                        if written > 0 { offset += written; }
-                        else { break; }
-                    }
-                });
+                // RT-TODO: OCaml swallowed a Unix.write failure
+                // here; Rattle panic is abort and rt_unix_write
+                // is a loud RT-STUB with no Result form, so it
+                // now aborts instead of being swallowed.
+                let mut offset = 0;
+                while offset < rt_string_length(&text) {
+                    let written = rt_unix_write(1,
+                        text.as_bytes().to_vec(), offset,
+                        rt_string_length(&text) - offset);
+                    if written > 0 { offset += written; }
+                    else { break; }
+                }
             }
         })
     });
@@ -133,7 +135,11 @@ pub fn copy_to_clipboard(
     // This is a terminal route, not a host route, so it runs in
     // remote sessions too.
     if env("TMUX").is_some() && exists("tmux load-buffer -w -") {
-        let _ = rt_try(|| run("tmux load-buffer -w -", &text));
+        // RT-TODO: OCaml swallowed a tmux run failure here;
+        // Rattle panic is abort and run has no Result form (the
+        // default run is a loud RT-STUB), so a panicking run
+        // now aborts instead of being swallowed.
+        let _ = run("tmux load-buffer -w -", &text);
     }
     let remote = env("SSH_CONNECTION").is_some()
         || env("SSH_CLIENT").is_some() || env("SSH_TTY").is_some()
@@ -167,7 +173,12 @@ pub fn copy_to_clipboard(
         } else { text.clone() };
         // Terminal routes already attempted; host failure
         // must not fail the copy.
-        if rt_try(|| run(command, &payload)).unwrap_or(false) {
+        // RT-TODO: OCaml caught a run exception as false and
+        // tried the next candidate; Rattle panic is abort and
+        // run has no Result form (the default run is a loud
+        // RT-STUB), so a panicking run now aborts instead of
+        // falling through to the next candidate.
+        if run(command, &payload) {
             break;
         }
     }
@@ -180,13 +191,14 @@ pub fn open_url(url: &str) -> bool {
         None => false,
         Some(argv) => {
             // RT-STUB: Unix.openfile/close + Platform.Process.spawn
-            rt_try(|| {
-                let devnull = rt_unix_openfile(
-                    crate::platform::process::devnull_path(),
-                    vec![rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_l_o_e_x_e_c], 0o600);
-                let _ = (devnull, argv);
-                panic!("RT-STUB: Platform.Process.spawn")
-            }).unwrap_or(false)
+            // RT-TODO: OCaml caught the spawn failure as false
+            // (best effort); Rattle panic is abort, so the loud
+            // stub now aborts instead of returning false.
+            let devnull = rt_unix_openfile(
+                crate::platform::process::devnull_path(),
+                vec![rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_l_o_e_x_e_c], 0o600);
+            let _ = (devnull, argv);
+            panic!("RT-STUB: Platform.Process.spawn")
         }
     }
 }

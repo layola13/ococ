@@ -624,9 +624,7 @@ pub fn execute(
     // running part carries the ID ShellDisplay polls shell.output
     // with; without it the transcript cannot show live output until
     // the call settles.
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        on_started(&shell_id)
-    }));
+    on_started(&shell_id);
     let background_result = |timed_out: bool| -> Result<Output, String> {
         // Moving to the background flips the job registered at spawn
         // (assigning its notification id + durable row); automation

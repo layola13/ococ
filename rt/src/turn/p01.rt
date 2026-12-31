@@ -428,15 +428,15 @@ pub struct Slot {
 
 #[derive(Clone, Drop)]
 pub enum Entry {
-    Slot(std::rc::Rc<std::cell::RefCell<Slot>>),
+    Slot(std::sync::Arc<std::sync::Mutex<Slot>>),
     Content(crate::message::AssistantContent),
 }
 
 #[derive(Drop)]
 pub struct State {
     pub entries: Vec<Entry>,
-    pub text_slots: std::collections::HashMap<String, std::rc::Rc<std::cell::RefCell<Slot>>>,
-    pub reasoning_slots: std::collections::HashMap<String, std::rc::Rc<std::cell::RefCell<Slot>>>,
+    pub text_slots: std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Slot>>>,
+    pub reasoning_slots: std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Slot>>>,
     pub tools: std::collections::HashMap<String, i64>,
     pub invalid: Vec<(String, String, String)>,
     pub output: bool,
@@ -454,7 +454,7 @@ pub fn empty() -> State {
         time_streamed: None, tool_input_text: std::collections::HashMap::with_capacity(4) }
 }
 
-pub fn ensure_slot(state: &mut State, kind: SlotKind, id: String, native: Native) -> std::rc::Rc<std::cell::RefCell<Slot>> {
+pub fn ensure_slot(state: &mut State, kind: SlotKind, id: String, native: Native) -> std::sync::Arc<std::sync::Mutex<Slot>> {
     let existing = match kind {
         SlotKind::Text_slot => state.text_slots.get(&id).cloned(),
         SlotKind::Reasoning_slot => state.reasoning_slots.get(&id).cloned(),
@@ -462,7 +462,7 @@ pub fn ensure_slot(state: &mut State, kind: SlotKind, id: String, native: Native
     match existing {
         Some(slot) => slot,
         None => {
-            let slot = std::rc::Rc::new(std::cell::RefCell::new(Slot { kind,
+            let slot = std::sync::Arc::new(std::sync::Mutex::new(Slot { kind,
                 buffer: String::with_capacity(256), cached_text: None, final_: Some("".to_string()),
                 native, time_created: Some(crate::message::now_ms()), time_completed: None }));
             state.entries.push(Entry::Slot(slot.clone()));
@@ -477,7 +477,7 @@ pub fn ensure_slot(state: &mut State, kind: SlotKind, id: String, native: Native
 
 pub fn reduce_delta(state: &mut State, kind: SlotKind, id: String, text: String, native: Native) {
     let slot = ensure_slot(state, kind, id, native.clone());
-    let mut slot = slot.borrow_mut();
+    let mut slot = slot.lock();
     if !text.is_empty() {
         match slot.final_.take() {
             Some(existing) if !existing.is_empty() => { slot.buffer.push_str(&existing); },
@@ -498,7 +498,7 @@ pub fn reduce_end(state: &mut State, kind: SlotKind, id: String, text: Option<St
         },
     };
     if let Some(slot) = slot {
-        let mut slot = slot.borrow_mut();
+        let mut slot = slot.lock();
         if let Some(final_text) = text {
             slot.buffer.clear();
             slot.cached_text = None;
@@ -721,10 +721,10 @@ pub fn reduce(state: &mut State, event: Event) {
 pub fn content(state: &State) -> Vec<crate::message::AssistantContent> {
     state.entries.iter().map(|entry| match entry {
         Entry::Slot(slot) => {
-            let mut slot = slot.borrow_mut();
+            let mut slot = slot.lock();
             match slot.kind {
-                SlotKind::Text_slot => crate::message::AssistantContent::Text { text: slot_text(&mut slot), native: slot.native.clone() },
-                SlotKind::Reasoning_slot => crate::message::AssistantContent::Reasoning { text: slot_text(&mut slot), native: slot.native.clone(), time_created: slot.time_created, time_completed: slot.time_completed },
+                SlotKind::Text_slot => crate::message::AssistantContent::Text { text: slot_text(&mut *slot), native: slot.native.clone() },
+                SlotKind::Reasoning_slot => crate::message::AssistantContent::Reasoning { text: slot_text(&mut *slot), native: slot.native.clone(), time_created: slot.time_created, time_completed: slot.time_completed },
             }
         },
         Entry::Content(content) => content.clone(),

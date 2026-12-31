@@ -33,7 +33,7 @@ pub mod persistent {
 
     fn daemon_stub(operation: &str) -> ! {
         panic!(
-            "RT-STUB: persistent-pty daemon {} via C shim not landed",
+            "RT-STUB: persistent-pty daemon {} (unix-socket transport/daemon spawn) not landed",
             operation
         )
     }
@@ -76,9 +76,9 @@ pub mod persistent {
         if registry.daemon.is_some() {
             daemon_stub("create");
         }
-        // Local create: spawn is an RT-STUB panic until the C
-        // shim lands; terminal construction mirrors
-        // create_local in lib/pty.ml.
+        // Local create: spawn is the Unix forkpty path via the
+        // C shim (ConPTY stays a loud RT-STUB); terminal
+        // construction mirrors create_local in lib/pty.ml.
         let numeric_id = registry.next_id;
         registry.next_id += 1;
         let id = format!("pty_{}", numeric_id);

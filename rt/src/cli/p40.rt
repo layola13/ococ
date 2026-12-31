@@ -5,766 +5,608 @@ pub type RtAny = String;
 
 /* Npm.add: install into cache/npm/<key>/<generation> with scripts
    ignored; an existing install is reused. */
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn plugin_install(_paths: &crate::platform::paths::Paths, _spec: &str) -> Result<String, String> {
-    panic!("RT-STUB: plugin_install body stitch")
+/* Npm.add: install into cache/npm/<key>/<generation> with scripts
+   ignored; an existing install is reused. */
+pub fn plugin_install( paths: &crate::platform::paths::Paths, spec: &str, ) -> Result<String, String> {
+    let dir = plugin_install_dir(paths, spec);
+    let name = match plugin_target_kind(spec) {
+        Poly::Registry(name) => name, _ => spec.to_string(),
+    };
+    let installed = rt_filename_concat(&rt_filename_concat(&dir, "node_modules"), &name);
+    if rt_sys_file_exists(&installed) {
+        Ok(installed)
+    } else {
+        mkdir_p(&dir);
+        let manifest = rt_filename_concat(&dir, "package.json");
+        if !rt_sys_file_exists(&manifest) {
+            write_file_atomic(&manifest, "{\"private\":true}\n");
+        }
+        let (status, output) = super::p39::run_capture(vec![ "npm".to_string(),
+            "install".to_string(), "--prefix".to_string(), dir.clone(), "--ignore-scripts".to_string(),
+            "--no-audit".to_string(), "--no-fund".to_string(), "--save-exact".to_string(), spec.to_string(), ]);
+        if status == 0 && rt_sys_file_exists(&installed) {
+            Ok(installed)
+        } else {
+            /* git specs install under their real package name */
+            let modules = rt_filename_concat(&dir, "node_modules");
+            let found = rt_sys_readdir(&modules).into_iter().find_map(|entry| {
+                let candidate = rt_filename_concat(&modules, &entry);
+                if entry == ".package-lock.json" {
+                    None
+                } else if entry.starts_with('@') {
+                    rt_sys_readdir(&candidate) .into_iter() .next() .map(|sub| rt_filename_concat(&candidate, &sub))
+                } else {
+                    Some(candidate)
+                }
+            });
+            match (status, found) {
+                (0, Some(directory)) => Ok(directory), _ => Err(format!( "Failed to install {}{}", spec, {
+                        /* npm error 404 Not Found - GET <url> - Not found */ let strip = |line: &str| -> String {
+                            let line = line.trim();
+                            if line.starts_with("npm error ") {
+                                line[10..].to_string()
+                            } else {
+                                line.to_string()
+                            }
+                        };
+                        let lines: Vec<&str> = output.split('\n').collect();
+                        let detail = match lines.iter().find(|line| {
+                            let line = strip(line);
+                            line.contains('-') && (line.starts_with("404 ")
+                                    || line.starts_with("E404") || line.starts_with("ENOTFOUND"))
+                        }) {
+                            Some(line) => strip(line), None => match lines.iter().find(|line| {
+                                let trimmed = line.trim();
+                                trimmed.starts_with("npm error ") && !trimmed.starts_with("npm error code")
+                                    && !trimmed .starts_with("npm error A complete log")
+                            }) {
+                                Some(line) => strip(line), None => output.trim().to_string(),
+                            },
+                        };
+                        if detail == "" {
+                            String::new()
+                        } else {
+                            format!(": {}", detail)
+                        }
+                    }
+                )),
+            }
+        }
+    }
 }
-// RT-STUB-BODY: pub fn plugin_install(paths: RtAny, spec: RtAny) -> RtAny {
-// RT-STUB-BODY:       let dir = plugin_install_dir(paths, spec) ;
-// RT-STUB-BODY:       let name =
-// RT-STUB-BODY:         match plugin_target_kind(spec) { Poly::Registry(name), -> name  _ => ( spec
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       let installed = rt_filename_concat((rt_filename_concat(dir, "node_modules")), name) ;
-// RT-STUB-BODY:       if rt_sys_file_exists(installed) { Ok(installed)
-// RT-STUB-BODY:       } else { {
-// RT-STUB-BODY:         mkdir_p(dir);
-// RT-STUB-BODY:         let manifest = rt_filename_concat(dir, "package.json") ;
-// RT-STUB-BODY:         if !(rt_sys_file_exists(manifest)) {
-// RT-STUB-BODY:           write_file_atomic(manifest, "{\"private\":true}\n") } ;
-// RT-STUB-BODY:         let (status, output ) =
-// RT-STUB-BODY:           run_capture(vec)!vec![ "npm", "install", "--prefix", dir, "--ignore-scripts",
-// RT-STUB-BODY:                "--no-audit", "--no-fund", "--save-exact", spec ]
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         match status {
-// RT-STUB-BODY:          WEXITED(0), if rt_sys_file_exists(installed) => ( Ok(installed)
-// RT-STUB-BODY:         ),  _ => (
-// RT-STUB-BODY:             /* git specs install under their real package name */
-// RT-STUB-BODY:             let modules = rt_filename_concat(dir, "node_modules") ;
-// RT-STUB-BODY:             let found =
-// RT-STUB-BODY:               match rt_try(|| (rt_list_find_map((|entry|
-// RT-STUB-BODY:                        let candidate = rt_filename_concat(modules, entry) ;
-// RT-STUB-BODY:                        if entry == ".package-lock.json" { None
-// RT-STUB-BODY:                        } else { if rt_string_starts_with("@", entry) {
-// RT-STUB-BODY:                          match rt_try(|| (rt_list_find_map((|sub|
-// RT-STUB-BODY:                                   Some(rt_filename_concat(candidate, sub))), rt_array_to_list(rt_sys_readdir(candidate))))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */} else { Some(candidate) }  } ), rt_array_to_list(rt_sys_readdir(modules))))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */;
-// RT-STUB-BODY:             (match (status, found) {
-// RT-STUB-BODY:              WEXITED(0), Some(directory) => ( Ok(directory)
-// RT-STUB-BODY:             ),  _ => (
-// RT-STUB-BODY:                 Err((format!("Failed to install {}{}", spec)
-// RT-STUB-BODY:                      (let detail =
-// RT-STUB-BODY:                         /* npm error 404 Not Found - GET <url> - Not found */
-// RT-STUB-BODY:                         let lines = rt_string_split_on_char(b'\n', output) ;
-// RT-STUB-BODY:                         let strip = |line|
-// RT-STUB-BODY:                           let line = rt_string_trim(line) ;
-// RT-STUB-BODY:                           if rt_string_starts_with("npm error ", line) {
-// RT-STUB-BODY:                             rt_string_sub(line, 10, (rt_string_length(line) - 10))
-// RT-STUB-BODY:                           } else { line
-// RT-STUB-BODY:                          } ;
-// RT-STUB-BODY:                         match
-// RT-STUB-BODY:                           rt_list_find_opt((|line|
-// RT-STUB-BODY:                               let line = strip line ;
-// RT-STUB-BODY:                               rt_string_contains(line, b'-')
-// RT-STUB-BODY:                               && (rt_string_starts_with prefix: "404 " line
-// RT-STUB-BODY:                                  || rt_string_starts_with("E404", line)
-// RT-STUB-BODY:                                  || rt_string_starts_with("ENOTFOUND", line))), lines)
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                          Some(line) => ( strip line
-// RT-STUB-BODY:                         ),  None => ( (
-// RT-STUB-BODY:                             match
-// RT-STUB-BODY:                               rt_list_find_opt((|line|
-// RT-STUB-BODY:                                   rt_string_starts_with("npm error ", (rt_string_trim(line)))
-// RT-STUB-BODY:                                   && not
-// RT-STUB-BODY:                                        (rt_string_starts_with
-// RT-STUB-BODY:                                           prefix: "npm error code"
-// RT-STUB-BODY:                                           (rt_string_trim(line)))
-// RT-STUB-BODY:                                   && not
-// RT-STUB-BODY:                                        (rt_string_starts_with
-// RT-STUB-BODY:                                           prefix: "npm error A complete log"
-// RT-STUB-BODY:                                           (rt_string_trim(line)))), lines)
-// RT-STUB-BODY:                             {
-// RT-STUB-BODY:                              Some(line) => ( strip line
-// RT-STUB-BODY:                             ),  None => ( rt_string_trim(output)) } )
-// RT-STUB-BODY:                       ) } ;
-// RT-STUB-BODY:                       if detail == "" { "" } else { rt_cat(": ", detail) } )))) } )
-// RT-STUB-BODY:       ) } }
-// RT-STUB-BODY:  } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, match arms/application
-// RT-STUB-BODY: // RT-TODO: pattern binding
-// RT-STUB-BODY: // RT-TODO init: let () =
-// RT-STUB-BODY: // RT-TODO init:   plugin_install_hook =
-// RT-STUB-BODY: // RT-TODO init:     Some
-// RT-STUB-BODY: // RT-TODO init:       (fun spec ->
-// RT-STUB-BODY: // RT-TODO init:         let paths = crate::platform::paths::current () in
-// RT-STUB-BODY: // RT-TODO init:         match plugin_install paths spec with
-// RT-STUB-BODY: // RT-TODO init:         | Error _ as error -> error
-// RT-STUB-BODY: // RT-TODO init:         | Ok directory ->
-// RT-STUB-BODY: // RT-TODO init:             let name =
-// RT-STUB-BODY: // RT-TODO init:               match plugin_target_kind spec with
-// RT-STUB-BODY: // RT-TODO init:               | Poly::Registry name -> Some name
-// RT-STUB-BODY: // RT-TODO init:               | _ -> crate::plugin::package_name directory
-// RT-STUB-BODY: // RT-TODO init:             in
-// RT-STUB-BODY: // RT-TODO init:             Ok (directory, name))
-// RT-STUB-BODY: 
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: exception handling, match arms/application
 
-pub fn plugins_of_config_text(_path: &str) -> Vec<crate::json::Json> {
-    panic!("RT-STUB: plugins_of_config_text body stitch")
+pub enum PluginConfigText {
+    Missing, Present(String, Vec<(String, crate::json::Json)>),
 }
-// RT-STUB-BODY: pub fn plugins_of_config_text(path: &str) -> RtAny {
-// RT-STUB-BODY:       match (match rt_try(|| (Some(read_file(path)))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */) {
-// RT-STUB-BODY:        None => ( Ok((Poly::Missing, vec![]))
-// RT-STUB-BODY:       ),  Some(text) => ( (
-// RT-STUB-BODY:           match crate::json::parse(text) {
-// RT-STUB-BODY:            Ok(crate::json::Json::Object(fields)) => ( (
-// RT-STUB-BODY:               match rt_list_assoc_opt("plugins", fields) {
-// RT-STUB-BODY:                None => ( Ok((Poly::Present((text, fields)), vec![]))
-// RT-STUB-BODY:               ),  Some(crate::json::Json::Array(entries)) => ( Ok((Poly::Present((text, fields)), entries))
-// RT-STUB-BODY:               ),  Some(_) => ( Err( crate::plugin::invalid_plugins_configuration(path))) } )
-// RT-STUB-BODY:           ),  _ => ( Err( crate::plugin::invalid_global_configuration(path))) } )
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: function pattern match
 
-pub fn entry_matches(_spec: &str) -> fn(&crate::json::Json) -> bool {
-    panic!("RT-STUB: entry_matches body stitch")
+pub fn plugins_of_config_text( path: &str, ) -> Result<(PluginConfigText, Vec<crate::json::Json>), String> {
+    match std::fs::read_to_string(path) {
+        Err(_) => Ok((PluginConfigText::Missing, Vec::new())), Ok(text) => match crate::json::parse(&text) {
+            Ok(crate::json::Json::Object(fields)) => {
+                match rt_list_assoc_opt("plugins".to_string(), fields.clone()) {
+                    None => Ok(( PluginConfigText::Present(text, fields), Vec::new(), )),
+                    Some(crate::json::Json::Array(entries)) => Ok(( PluginConfigText::Present(text, fields),
+                        entries, )), Some(_) => {
+                        Err(crate::plugin::invalid_plugins_configuration(path))
+                    }
+                }
+            }
+            _ => Err(crate::plugin::invalid_global_configuration(path)),
+        },
+    }
 }
-// RT-STUB-BODY: pub fn entry_matches(spec: RtAny) -> RtAny {
-// RT-STUB-BODY:      |__rt_match| match __rt_match {  crate::json::Json::String(entry) => ( entry = spec
-// RT-STUB-BODY:       ),  crate::json::Json::Object(fields) => ( rt_list_assoc_opt("package", fields) = Some(crate::json::Json::String(spec))
-// RT-STUB-BODY:       ),  _ => ( false
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* writePluginConfig/removePluginConfig edit the JSONC document in
-// RT-STUB-BODY:    place (jsonc-parser modify/applyEdits): comments and formatting
-// RT-STUB-BODY:    outside the Vec<plugins> survive. */
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 
-pub fn write_plugins(_path: &str, _text: &str, _entries: Vec<crate::json::Json>) {
-    panic!("RT-STUB: write_plugins body stitch")
+pub fn entry_matches(spec: &str, entry: &crate::json::Json) -> bool {
+    match entry {
+        crate::json::Json::String(entry) => entry == spec, crate::json::Json::Object(fields) => {
+            rt_list_assoc_opt("package".to_string(), fields.clone())
+                == Some(crate::json::Json::String(spec.to_string()))
+        }
+        _ => false,
+    }
 }
-// RT-STUB-BODY: pub fn write_plugins(path: &str, text: &str, entries: RtAny) -> RtAny {
-// RT-STUB-BODY:       let updated =
-// RT-STUB-BODY:         match crate::jsonc_edit::modify(text, [ "plugins" ], (crate::json::Json::Array(entries))) {
-// RT-STUB-BODY:          Some(updated) => ( updated
-// RT-STUB-BODY:         ),  None => (
-// RT-STUB-BODY:             crate::json::to_string_pretty((crate::json::Json::Object([ ("plugins", crate::json::Json::Array(entries)) ])))
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       write_file_atomic(path, (if rt_string_ends_with("\n", updated) { updated
-// RT-STUB-BODY:          } else { rt_cat(updated, "\n") } ))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* writePluginConfig: returns whether the config changed. */
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application, object
 
-pub fn write_plugin_config(_path: &str, _spec: &str) -> Result<(), String> {
-    panic!("RT-STUB: write_plugin_config body stitch")
+/* writePluginConfig/removePluginConfig edit the JSONC document in
+   place (jsonc-parser modify/applyEdits): comments and formatting
+   outside the plugins array survive. */
+pub fn write_plugins(path: &str, text: &str, entries: Vec<crate::json::Json>) {
+    let updated = match crate::jsonc_edit::modify( text,
+        &["plugins".to_string()], &crate::json::Json::Array(entries.clone()), ) {
+        Some(updated) => updated, None => crate::json::to_string_pretty(&crate::json::Json::Object(vec![
+            ( "plugins".to_string(), crate::json::Json::Array(entries), ), ])),
+    };
+    write_file_atomic( path, &if updated.ends_with('\n') {
+            updated
+        } else {
+            format!("{}\n", updated)
+        }, );
 }
-// RT-STUB-BODY: pub fn write_plugin_config(path: &str, spec: RtAny) -> RtAny {
-// RT-STUB-BODY:       match plugins_of_config_text(path) {
-// RT-STUB-BODY:        Err(_), as error => ( error
-// RT-STUB-BODY:       ),  Ok((Poly::Missing, _)) => (
-// RT-STUB-BODY:           write_plugins(path, "{}", [ crate::json::Json::String(spec) ]);
-// RT-STUB-BODY:           Ok(true)
-// RT-STUB-BODY:       )  Ok((Poly::Present((text, _)), entries)) => (
-// RT-STUB-BODY:           if rt_list_exists((entry_matches(spec)), entries) { Ok(false)
-// RT-STUB-BODY:           } else { {
-// RT-STUB-BODY:             /* add.ts configured(): a previous registry entry for the
-// RT-STUB-BODY:                same package (name or name@spec) is replaced in place,
-// RT-STUB-BODY:                preserving object options; never duplicated. */
-// RT-STUB-BODY:             let previous =
-// RT-STUB-BODY:               match plugin_target_kind(spec) {
-// RT-STUB-BODY:                Poly::Registry(name) => (
-// RT-STUB-BODY:                   rt_list_find_opt((|entry|
-// RT-STUB-BODY:                       match plugin_entry_target(entry) {
-// RT-STUB-BODY:                        Some(target) => (
-// RT-STUB-BODY:                           target = name
-// RT-STUB-BODY:                           || (rt_string_starts_with prefix: (rt_cat(name, "@")) target
-// RT-STUB-BODY:                               && plugin_target_kind(target) = Poly::Registry(name))
-// RT-STUB-BODY:                       ),  None => ( false) } ), entries)
-// RT-STUB-BODY:               ),  _ => ( None
-// RT-STUB-BODY:             ) } ;
-// RT-STUB-BODY:             let entries =
-// RT-STUB-BODY:               match previous {
-// RT-STUB-BODY:                None => ( rt_append(entries, [ crate::json::Json::String(spec) ])
-// RT-STUB-BODY:               ),  Some(old) => (
-// RT-STUB-BODY:                   rt_list_map((|entry|
-// RT-STUB-BODY:                       if entry != old { entry
-// RT-STUB-BODY:                       } else {
-// RT-STUB-BODY:                         match entry {
-// RT-STUB-BODY:                          }  crate::json::Json::Object(fields) => (
-// RT-STUB-BODY:                             crate::json::Json::Object((rt_list_map((|(key, value)|
-// RT-STUB-BODY:                                    if key == "package" {
-// RT-STUB-BODY:                                      (key, crate::json::Json::String(spec))
-// RT-STUB-BODY:                                    } else { (key, value) } ), fields)))
-// RT-STUB-BODY:                         ),  _ => ( crate::json::Json::String(spec)) } ), entries)
-// RT-STUB-BODY:             ) } ;
-// RT-STUB-BODY:             write_plugins(path, text, entries);
-// RT-STUB-BODY:             Ok(true)
-// RT-STUB-BODY:           }
-// RT-STUB-BODY: ) }  } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, match arms/application
 
-pub fn remove_plugin_config(_path: &str, _spec: &str) -> Result<(), String> {
-    panic!("RT-STUB: remove_plugin_config body stitch")
+/* writePluginConfig: returns whether the config changed. */
+pub fn write_plugin_config(path: &str, spec: &str) -> Result<bool, String> {
+    match plugins_of_config_text(path) {
+        Err(error) => Err(error), Ok((PluginConfigText::Missing, _)) => {
+            write_plugins( path, "{}", vec![crate::json::Json::String(spec.to_string())], );
+            Ok(true)
+        }
+        Ok((PluginConfigText::Present(text, _), entries)) => {
+            if entries.iter().any(|entry| entry_matches(spec, entry)) {
+                Ok(false)
+            } else {
+                /* add.ts configured(): a previous registry entry for
+                   the same package (name or name@spec) is replaced
+                   in place, preserving object options; never
+                   duplicated. */
+                let previous = match plugin_target_kind(spec) {
+                    Poly::Registry(name) => entries.iter().find(|entry| {
+                        match plugin_entry_target(entry) {
+                            Some(target) => {
+                                target == name || (target
+                                        .starts_with(&format!("{}@", name)) && plugin_target_kind(&target)
+                                            == Poly::Registry(name.clone()))
+                            }
+                            None => false,
+                        }
+                    }).cloned(), _ => None,
+                };
+                let entries = match previous {
+                    None => {
+                        let mut entries = entries;
+                        entries .push(crate::json::Json::String(spec.to_string()));
+                        entries
+                    }
+                    Some(old) => entries .into_iter() .map(|entry| {
+                            if entry != old {
+                                entry
+                            } else {
+                                match entry {
+                                    crate::json::Json::Object(fields) => {
+                                        crate::json::Json::Object( fields .into_iter() .map(|(key, value)| {
+                                                    if key == "package" {
+                                                        ( key, crate::json::Json::String( spec.to_string(), ), )
+                                                    } else {
+                                                        (key, value)
+                                                    }
+                                                }) .collect(), )
+                                    }
+                                    _ => crate::json::Json::String( spec.to_string(), ),
+                                }
+                            }
+                        }) .collect(),
+                };
+                write_plugins(path, &text, entries);
+                Ok(true)
+            }
+        }
+    }
 }
-// RT-STUB-BODY: pub fn remove_plugin_config(path: &str, spec: RtAny) -> RtAny {
-// RT-STUB-BODY:       match plugins_of_config_text(path) {
-// RT-STUB-BODY:        Err(_), as error => ( error
-// RT-STUB-BODY:       ),  Ok((Poly::Missing, _)) => ( Ok(false)
-// RT-STUB-BODY:       )  Ok((Poly::Present((text, _)), entries)) => (
-// RT-STUB-BODY:           if !(rt_list_exists((entry_matches(spec)), entries)) { Ok(false)
-// RT-STUB-BODY:           } else { {
-// RT-STUB-BODY:             write_plugins(path, text, (rt_list_filter((|entry| !(entry_matches(spec, entry))), entries)));
-// RT-STUB-BODY:             Ok(true)
-// RT-STUB-BODY:           }
-// RT-STUB-BODY: ) }  } }
+
+pub fn remove_plugin_config(path: &str, spec: &str) -> Result<bool, String> {
+    match plugins_of_config_text(path) {
+        Err(error) => Err(error), Ok((PluginConfigText::Missing, _)) => Ok(false),
+        Ok((PluginConfigText::Present(text, _), entries)) => {
+            if !entries.iter().any(|entry| entry_matches(spec, entry)) {
+                Ok(false)
+            } else {
+                write_plugins( path, &text, entries
+                        .into_iter() .filter(|entry| !entry_matches(spec, entry)) .collect(), );
+                Ok(true)
+            }
+        }
+    }
+}
 
 pub fn tui_config_path(paths: &crate::platform::paths::Paths) -> String {
-    format!("{}/tui.json", paths.config)
+    rt_filename_concat(&paths.config, "cli.json")
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn plugin_add_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: plugin_add_command body stitch")
-}
-// RT-STUB-BODY: pub fn plugin_add_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(plugin_add_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec server_flags: false command: "opencode plugin add"
-// RT-STUB-BODY:             value_flags: vec![] bool_flags: vec![] args
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(plugin_add_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => ( (
-// RT-STUB-BODY:             require_positionals help: plugin_add_help(1, parsed);
-// RT-STUB-BODY:             match parsed.positionals {
-// RT-STUB-BODY:              vec![] => ( error_exit(plugin_add_help(), "Missing required argument: package")
-// RT-STUB-BODY:             ),  [package, _ @ ..] => ( (
-// RT-STUB-BODY:                 match plugin_target_kind(package) {
-// RT-STUB-BODY:                  [Poly, Invalid @ ..] => (
-// RT-STUB-BODY:                     raise((handler_fail(crate::plugin::add_target_error)
-// RT-STUB-BODY:                          [ "at <anonymous> \
-// RT-STUB-BODY:                             (/$bunfs/root/chunk-6ab9x9ba.js:2:1306)";
-// RT-STUB-BODY:                            "at cli.plugin.add \
-// RT-STUB-BODY:                             (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                            "at cli.plugin.add (definition) \
-// RT-STUB-BODY:                             (/$bunfs/root/chunk-6ab9x9ba.js:2:1220)" ])
-// RT-STUB-BODY:                 | _ -> (
-// RT-STUB-BODY:                     let paths = crate::platform::paths::current();
-// RT-STUB-BODY:                     match plugin_install paths package with
-// RT-STUB-BODY:                     | Error message ->
-// RT-STUB-BODY:                         /* Npm.add failure: NpmInstallFailedError with
-// RT-STUB-BODY:                            the registry cause (util/npm.ts). */
-// RT-STUB-BODY:                         let detail =
-// RT-STUB-BODY:                           let prefix = "Failed to install " + package;
-// RT-STUB-BODY:                           if rt_string_starts_with prefix message then
-// RT-STUB-BODY:                             let rest =
-// RT-STUB-BODY:                               rt_string_sub message (rt_string_length prefix)
-// RT-STUB-BODY:                                 (rt_string_length message - rt_string_length prefix)
-// RT-STUB-BODY:                             in
-// RT-STUB-BODY:                             if rt_string_starts_with prefix: ": " rest then
-// RT-STUB-BODY:                               rt_string_sub rest 2 (rt_string_length rest - 2)
-// RT-STUB-BODY:                             else rest
-// RT-STUB-BODY:                           else message
-// RT-STUB-BODY:                         in
-// RT-STUB-BODY:                         raise
-// RT-STUB-BODY:                           (Handler_pretty
-// RT-STUB-BODY:                              ( Fail,
-// RT-STUB-BODY:                                format!
-// RT-STUB-BODY:                                  "NpmInstallFailedError: Failed to install %s: %s\n\
-// RT-STUB-BODY:                                  \    at catch (/$bunfs/root/chunk-v9c2w6hg.js:3:3481)\n\
-// RT-STUB-BODY:                                  \    at crate::npm::reify((/$bunfs/root/chunk-v9c2w6hg.js:3:3520))\n\
-// RT-STUB-BODY:                                  \    at crate::npm::add((/$bunfs/root/chunk-6ab9x9ba.js:2:1408))\n\
-// RT-STUB-BODY:                                  \    at crate::npm::add((definition), (/$bunfs/root/chunk-v9c2w6hg.js:3:5246))\n\
-// RT-STUB-BODY:                                  \    at cli.plugin.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n\
-// RT-STUB-BODY:                                  \    at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220) {\n\
-// RT-STUB-BODY:                                  \  [cause]: G_: %s\n\
-// RT-STUB-BODY:                                  \      at <anonymous> (/$bunfs/root/chunk-4ysedf75.js:32:1158)\n\
-// RT-STUB-BODY:                                  \      at processTicksAndRejections (native:7:39)\n}"
-// RT-STUB-BODY:                                  package detail detail ))
-// RT-STUB-BODY:                     | Ok(directory) -> (
-// RT-STUB-BODY:                         let name =
-// RT-STUB-BODY:                           match plugin_target_kind package with
-// RT-STUB-BODY:                           | `Registry name -> Some(name)
-// RT-STUB-BODY:                           | _ -> Plugin.package_name directory
-// RT-STUB-BODY:                         in
-// RT-STUB-BODY:                         let entrypoints =
-// RT-STUB-BODY:                           Plugin.resolve_entrypoints name directory
-// RT-STUB-BODY:                         in
-// RT-STUB-BODY:                         let target = Plugin.configuration_target entrypoints;
-// RT-STUB-BODY:                         (match target with
-// RT-STUB-BODY:                          | Some(_) ->
-// RT-STUB-BODY:                              rt_option_iter prerr_endline
-// RT-STUB-BODY:                                (Plugin.legacy_gui_warning_for package entrypoints)
-// RT-STUB-BODY:                          | None -> ());
-// RT-STUB-BODY:                         match target with
-// RT-STUB-BODY:                         | None ->
-// RT-STUB-BODY:                             prerr_endline
-// RT-STUB-BODY:                               (format!("Error: Plugin package has no server, GUI, or TUI entrypoint: {}", package));
-// RT-STUB-BODY:                             1
-// RT-STUB-BODY:                         | Some(crate)::plugin::Server_config -> (
-// RT-STUB-BODY:                             let config_path =
-// RT-STUB-BODY:                               Mcp.resolve_config_path paths.config
-// RT-STUB-BODY:                             in
-// RT-STUB-BODY:                             match write_plugin_config config_path package with
-// RT-STUB-BODY:                             | Error message ->
-// RT-STUB-BODY:                                 prerr_endline ("Error: " + message);
-// RT-STUB-BODY:                                 1
-// RT-STUB-BODY:                             | Ok(changed) ->
-// RT-STUB-BODY:                                 print_endline
-// RT-STUB-BODY:                                   (Plugin.added_message package ~config_path
-// RT-STUB-BODY:                                      changed);
-// RT-STUB-BODY:                                 0)
-// RT-STUB-BODY:                         | Some(crate)::plugin::Tui_config -> (
-// RT-STUB-BODY:                             let config_path = tui_config_path paths;
-// RT-STUB-BODY:                             match write_plugin_config config_path package with
-// RT-STUB-BODY:                             | Error message ->
-// RT-STUB-BODY:                                 prerr_endline ("Error: " + message);
-// RT-STUB-BODY:                                 1
-// RT-STUB-BODY:                             | Ok(_) ->
-// RT-STUB-BODY:                                 print_endline
-// RT-STUB-BODY:                                   ( crate::plugin::tui_added_message package config_path);
-// RT-STUB-BODY:                                 0)))))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, list append, match arms/application
-
-pub fn plugin_remove_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: plugin_remove_command body stitch")
-}
-// RT-STUB-BODY: pub fn plugin_remove_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help args then {
-// RT-STUB-BODY:         print_string plugin_remove_help;
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       else if has_version args then print_version()
-// RT-STUB-BODY:       else
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec server_flags: false command: "opencode plugin remove"
-// RT-STUB-BODY:             value_flags: [] bool_flags: [] args
-// RT-STUB-BODY:         with
-// RT-STUB-BODY:         | Error message -> error_exit plugin_remove_help message
-// RT-STUB-BODY:         | Ok(parsed) -> (
-// RT-STUB-BODY:             require_positionals help: plugin_remove_help max: 1 parsed;
-// RT-STUB-BODY:             match parsed.positionals with
-// RT-STUB-BODY:             | [] ->
-// RT-STUB-BODY:                 error_exit plugin_remove_help "Missing required argument: package"
-// RT-STUB-BODY:             | package :: _ -> (
-// RT-STUB-BODY:                 let paths = crate::platform::paths::current() ;
-// RT-STUB-BODY:                 let config_path = crate::mcp::resolve_config_path paths.config ;
-// RT-STUB-BODY:                 match remove_plugin_config config_path package with
-// RT-STUB-BODY:                 | Error message ->
-// RT-STUB-BODY:                     prerr_endline ("Error: " + message);
-// RT-STUB-BODY:                     1
-// RT-STUB-BODY:                 | Ok(server) -> (
-// RT-STUB-BODY:                     let tui_path = tui_config_path paths ;
-// RT-STUB-BODY:                     match remove_plugin_config tui_path package with
-// RT-STUB-BODY:                     | Error message ->
-// RT-STUB-BODY:                         prerr_endline ("Error: " + message);
-// RT-STUB-BODY:                         1
-// RT-STUB-BODY:                     | Ok(tui) ->
-// RT-STUB-BODY:                         let removed =
-// RT-STUB-BODY:                           (if server then [ config_path ] else [])
-// RT-STUB-BODY:                           @ if tui then [ tui_path ] else []
-// RT-STUB-BODY:                         ;
-// RT-STUB-BODY:                         print_endline
-// RT-STUB-BODY:                           ( crate::plugin::removed_message package paths: removed);
-// RT-STUB-BODY:                         0)))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* inventory.inspect: configured package plugins from the global
-// RT-STUB-BODY:    (server) config and the TUI cli config; installed version from
-// RT-STUB-BODY:    the npm cache, outdated via the registry dist-tag when the
-// RT-STUB-BODY:    target follows latest/a range. */
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, exception handling, function pattern match, labelled arguments, list append, match arms/application
-
-pub fn plugin_inventory(_ctx: &mut Context, _paths: &crate::platform::paths::Paths, _selected: Option<String>) -> Result<Vec<crate::plugin::InventoryItem>, String> {
-    panic!("RT-STUB: plugin_inventory body stitch")
-}
-// RT-STUB-BODY: pub fn plugin_inventory(ctx: RtAny, paths: RtAny, selected: RtAny) -> RtAny {
-// RT-STUB-BODY:       let entries, _ = crate::plugin::entries_of_config ctx.config ;
-// RT-STUB-BODY:       /* Server entries arrive already merged across config documents
-// RT-STUB-BODY:          in load order (global < project < OPENCODE_CONFIG_CONTENT,
-// RT-STUB-BODY:          plugins concatenated), so a later "-target" remove operation
-// RT-STUB-BODY:          from the env content drops an earlier file entry and a later
-// RT-STUB-BODY:          add re-adds it (config/plugin/source.ts operations). */
-// RT-STUB-BODY:       let server_targets =
-// RT-STUB-BODY:         entries
-// RT-STUB-BODY:         |> rt_list_filter_map (|entry|
-// RT-STUB-BODY:                match crate::plugin::operation_of_entry entry with
-// RT-STUB-BODY:                | Ok(operation) -> Some(operation)
-// RT-STUB-BODY:                | Error _ -> None)
-// RT-STUB-BODY:         |> crate::plugin::apply_operations
-// RT-STUB-BODY:         |> rt_list_filter_map (function
-// RT-STUB-BODY:              | crate::plugin::Operation::Add { target; _ }
-// RT-STUB-BODY:                when !( crate::plugin::is_skipped_target target)
-// RT-STUB-BODY:                     && plugin_target_kind target != Poly::Invalid ->
-// RT-STUB-BODY:                  Some(target)
-// RT-STUB-BODY:              | _ -> None)
-// RT-STUB-BODY:         |> dedup_targets
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       /* TUI entries come from the merged cli config: the
-// RT-STUB-BODY:          OPENCODE_CLI_CONFIG_CONTENT Vec<plugins> replaces cli.jsonRtAny
-// RT-STUB-BODY:          (see cli_config_plugins); "-target" here is only a skipped
-// RT-STUB-BODY:          directive, it does !remove an earlier TUI entry. */
-// RT-STUB-BODY:       let tui_targets =
-// RT-STUB-BODY:         cli_config_plugins (tui_config_path paths)
-// RT-STUB-BODY:         |> rt_list_filter_map plugin_entry_target
-// RT-STUB-BODY:         |> rt_list_filter (|target|
-// RT-STUB-BODY:                !( crate::plugin::is_skipped_target target)
-// RT-STUB-BODY:                && plugin_target_kind target != Poly::Invalid)
-// RT-STUB-BODY:         |> dedup_targets
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let item = |runtime, target|
-// RT-STUB-BODY:         let dir = plugin_install_dir paths target ;
-// RT-STUB-BODY:         let name =
-// RT-STUB-BODY:           match plugin_target_kind target with
-// RT-STUB-BODY:           | Poly::Registry name -> name
-// RT-STUB-BODY:           | _ -> target
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         let manifest =
-// RT-STUB-BODY:           rt_filename_concat
-// RT-STUB-BODY:             (rt_filename_concat (rt_filename_concat dir "node_modules") name)
-// RT-STUB-BODY:             "package.json"
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         let version =
-// RT-STUB-BODY:           match (try Some(read_file manifest) with Sys_error _ -> None) with
-// RT-STUB-BODY:           | Some(text) -> (
-// RT-STUB-BODY:               match crate::json::parse text with
-// RT-STUB-BODY:               | Ok(json) -> (
-// RT-STUB-BODY:                   match crate::json::find "versionrt_append(" json with
-// RT-STUB-BODY:                   | Some(crate::json::Json::String version) ->
-// RT-STUB-BODY:                       Some( crate::plugin::display_version version)
-// RT-STUB-BODY:                   | _ -> None)
-// RT-STUB-BODY:               | Error _ -> None)
-// RT-STUB-BODY:           | None -> None
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         /* npm.check: unpinned/latest registry targets compare the
-// RT-STUB-BODY:            installed version against the registry latest dist-tag;
-// RT-STUB-BODY:            pinned specs and git targets are !outdated. */
-// RT-STUB-BODY:         let outdated, error =
-// RT-STUB-BODY:           match (plugin_target_kind target, version) with
-// RT-STUB-BODY:           | Poly::Registry name, Some(installed)
-// RT-STUB-BODY:             when plugin_cache_key target = name + ", latest)" -> (
-// RT-STUB-BODY:               let encoded =
-// RT-STUB-BODY:                 rt_string_concat "%2f" (rt_string_split_on_char '/' name)
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let registry_url = "https://registry.npmjs.org/" + encoded ;
-// RT-STUB-BODY:               let (status, output ) =
-// RT-STUB-BODY:                 /* Http_engine (sqrequest, curl fallback); -fsSL =
-// RT-STUB-BODY:                    follow redirects, non-2xx fails. */
-// RT-STUB-BODY:                 match
-// RT-STUB-BODY:                   crate::http_engine::request("GET", registry_url, vec![]) body: None redirects: 20
-// RT-STUB-BODY:                     curl_argv: (|_config|
-// RT-STUB-BODY:                       vec![ "curl", "-fsSL", "--max-time", "15", registry_url ])
-// RT-STUB-BODY:                     deadline: (rt_unix_gettimeofday() + 15.0)
-// RT-STUB-BODY:                     ()
-// RT-STUB-BODY:                 {
-// RT-STUB-BODY:                  Err(message) => ( (WEXITED(1), message)
-// RT-STUB-BODY:                 ),  Ok(collected) => ( (
-// RT-STUB-BODY:                     match collected.engine {
-// RT-STUB-BODY:                      [crate, sqrequest, Curl @ ..] => ( (collected.status, collected.raw)
-// RT-STUB-BODY:                     ),  crate::sqrequest::Engine::Sqrequest(_) => ( (
-// RT-STUB-BODY:                         match crate::http_engine::split_head(collected.raw) {
-// RT-STUB-BODY:                          Some((code, _headers, body))
-// RT-STUB-BODY:                           if code >= 200 && code < 300 => (
-// RT-STUB-BODY:                             (WEXITED(0), body)
-// RT-STUB-BODY:                         )  Some((code, _headers, _body)) => (
-// RT-STUB-BODY:                             ( WEXITED(22),
-// RT-STUB-BODY:                               format!
-// RT-STUB-BODY:                                 "curl: (22) The requested URL returned error: %d"
-// RT-STUB-BODY:                                 code )
-// RT-STUB-BODY:                         ),  None => ( (WEXITED(1), collected.stderr)) } )) } )
-// RT-STUB-BODY:               ) } ;
-// RT-STUB-BODY:               match status {
-// RT-STUB-BODY:                WEXITED(0) => ( (
-// RT-STUB-BODY:                   match crate::json::parse(output) {
-// RT-STUB-BODY:                    Ok(json) => ( (
-// RT-STUB-BODY:                       match
-// RT-STUB-BODY:                         rt_option_join({
-// RT-STUB-BODY:                        Some(crate::json::Json::String(latest)) => (
-// RT-STUB-BODY:                           ( crate::plugin::display_version(latest) != installed, None)
-// RT-STUB-BODY:                       ),  _ => ( (false, Some("registry response has no latest"))) }, rt_option_map(( crate::json::find("latest")), crate::json::find("dist-tags", json))) )
-// RT-STUB-BODY:                   ),  Err(_) => ( (false, Some("registry response is not JSON"))) } )
-// RT-STUB-BODY:               ),  _ => (
-// RT-STUB-BODY:                   ( false,
-// RT-STUB-BODY:                     Some((let text = rt_string_trim(output) ;
-// RT-STUB-BODY:                        if text == "" { "registry check failed" } else { text } )) )) } ))
-// RT-STUB-BODY:           | _ -> (false, None)
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         { crate::plugin::runtime; target; name = target; version(); outdated; error }
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let items =
-// RT-STUB-BODY:         rt_append(rt_list_map((item crate::plugin::Runtime::Server), server_targets), rt_list_map((item crate::plugin::Runtime::Tui), tui_targets))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       match selected {
-// RT-STUB-BODY:        None => ( Ok(items)
-// RT-STUB-BODY:       ),  Some(target) => ( (
-// RT-STUB-BODY:           match rt_list_filter((|i: crate::plugin::inventory_item| i.target = target), items) {
-// RT-STUB-BODY:            vec![] => ( Err( crate::plugin::not_configured(target))
-// RT-STUB-BODY:           ),  items => ( Ok(items)) } )
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-// RT-STUB-BODY: ) } pub fn plugin_check_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(plugin_check_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec("opencode plugin check", vec![], vec![], args)
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(plugin_check_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => (
-// RT-STUB-BODY:             require_positionals(plugin_check_help(), 1, parsed);
-// RT-STUB-BODY:             let ctx = load_context() ;
-// RT-STUB-BODY:             let paths = crate::platform::paths::current() ;
-// RT-STUB-BODY:             let selected =
-// RT-STUB-BODY:               match parsed.positionals { vec![] -> None ),  [target, _ @ ..] => ( Some(target)
-// RT-STUB-BODY:             ) } ;
-// RT-STUB-BODY:             let result_ = plugin_inventory(ctx, paths, selected) ;
-// RT-STUB-BODY:             close_context(ctx);
-// RT-STUB-BODY:             (match result {
-// RT-STUB-BODY:              Err(message) => (
-// RT-STUB-BODY:                 raise((handler_fail(message)
-// RT-STUB-BODY:                      [ "at <anonymous> \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-93ndear0.js:2:1642)";
-// RT-STUB-BODY:                        "at cli.plugin.inspect \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-93jmm3pb.js:2:1360)";
-// RT-STUB-BODY:                        "at cli.plugin.inspect (definition) \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-93ndear0.js:2:339)";
-// RT-STUB-BODY:                        "at cli.plugin.check \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                        "at cli.plugin.check (definition) \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-93jmm3pb.js:2:1312)" ])
-// RT-STUB-BODY:             | Ok(items) ->
-// RT-STUB-BODY:                 print_endline ( crate::plugin::check_output items);
-// RT-STUB-BODY:                 if rt_list_exists (|(i : crate::plugin::inventory_item)| i.error != None) items
-// RT-STUB-BODY:                 then 1
-// RT-STUB-BODY:                 else 0)
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-
-pub fn plugin_update_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: plugin_update_command body stitch")
-}
-// RT-STUB-BODY: pub fn plugin_update_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help args then {
-// RT-STUB-BODY:         print_string plugin_update_help;
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       else if has_version args then print_version()
-// RT-STUB-BODY:       else
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec command: "opencode plugin update" value_flags: []
-// RT-STUB-BODY:             bool_flags: [] args
-// RT-STUB-BODY:         with
-// RT-STUB-BODY:         | Error message -> error_exit plugin_update_help message
-// RT-STUB-BODY:         | Ok(parsed) ->
-// RT-STUB-BODY:             require_positionals help: plugin_update_help max: 1 parsed;
-// RT-STUB-BODY:             let ctx = load_context() ;
-// RT-STUB-BODY:             let paths = crate::platform::paths::current() ;
-// RT-STUB-BODY:             let selected =
-// RT-STUB-BODY:               match parsed.positionals with [] -> None | target :: _ -> Some(target)
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             let result_ = plugin_inventory ctx paths selected ;
-// RT-STUB-BODY:             close_context ctx;
-// RT-STUB-BODY:             (match result with
-// RT-STUB-BODY:             | Error message ->
-// RT-STUB-BODY:                 raise
-// RT-STUB-BODY:                   (handler_fail message
-// RT-STUB-BODY:                      [ "at <anonymous> \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-93ndear0.js:2:1642)";
-// RT-STUB-BODY:                        "at cli.plugin.inspect \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-j8trqj22.js:2:1385)";
-// RT-STUB-BODY:                        "at cli.plugin.inspect (definition) \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-93ndear0.js:2:339)";
-// RT-STUB-BODY:                        "at cli.plugin.update \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                        "at cli.plugin.update (definition) \
-// RT-STUB-BODY:                         (/$bunfs/root/chunk-j8trqj22.js:2:1336)" ])
-// RT-STUB-BODY:             | Ok(items) ->
-// RT-STUB-BODY:                 rt_list_iter
-// RT-STUB-BODY:                   (|(item : crate::plugin::inventory_item)|
-// RT-STUB-BODY:                     match item.error with
-// RT-STUB-BODY:                     | Some(error) ->
-// RT-STUB-BODY:                         prerr_endline ( crate::plugin::check_failed_message item error)
-// RT-STUB-BODY:                     | None -> ())
-// RT-STUB-BODY:                   items;
-// RT-STUB-BODY:                 let outdated =
-// RT-STUB-BODY:                   rt_list_filter (|(i : crate::plugin::inventory_item)| i.outdated) items
-// RT-STUB-BODY:                 in
-// RT-STUB-BODY:                 if outdated = [] then {
-// RT-STUB-BODY:                   print_endline crate::plugin::no_updates_available;
-// RT-STUB-BODY:                   if
-// RT-STUB-BODY:                     rt_list_exists
-// RT-STUB-BODY:                       (|(i : crate::plugin::inventory_item)| i.error != None)
-// RT-STUB-BODY:                       items
-// RT-STUB-BODY:                   then 1
-// RT-STUB-BODY:                   else 0
-// RT-STUB-BODY:                 }
-// RT-STUB-BODY:                 else
-// RT-STUB-BODY:                   rt_list_fold_left
-// RT-STUB-BODY:                     (fun code (item : crate::plugin::inventory_item) ->
-// RT-STUB-BODY:                       /* Update installs into a fresh generation. */
-// RT-STUB-BODY:                       let base =
-// RT-STUB-BODY:                         rt_filename_concat
-// RT-STUB-BODY:                           (rt_filename_concat paths.cache "npm")
-// RT-STUB-BODY:                           (plugin_cache_key item.target)
-// RT-STUB-BODY:                       in
-// RT-STUB-BODY:                       let next =
-// RT-STUB-BODY:                         let generations =
-// RT-STUB-BODY:                           try
-// RT-STUB-BODY:                             rt_sys_readdir base |> rt_array_to_list
-// RT-STUB-BODY:                             |> rt_list_filter_map rt_int_of_string_opt
-// RT-STUB-BODY:                           with Sys_error _ -> []
-// RT-STUB-BODY:                         in
-// RT-STUB-BODY:                         rt_list_fold_left std::cmp::max(0, generations) + 1
-// RT-STUB-BODY:                       in
-// RT-STUB-BODY:                       let dir = rt_filename_concat base (rt_string_of_int next);
-// RT-STUB-BODY:                       mkdir_p dir;
-// RT-STUB-BODY:                       write_file_atomic
-// RT-STUB-BODY:                         (rt_filename_concat dir "package.json")
-// RT-STUB-BODY:                         "{\"private\":true}\n";
-// RT-STUB-BODY:                       let (status, output ) =
-// RT-STUB-BODY:                         run_capture(vec)!vec![ "npm", "install", "--prefix", dir,
-// RT-STUB-BODY:                              "--ignore-scripts", "--no-audit", "--no-fund",
-// RT-STUB-BODY:                              "--save-exact", item.target ]
-// RT-STUB-BODY:                       ;
-// RT-STUB-BODY:                       match status {
-// RT-STUB-BODY:                        WEXITED(0) => (
-// RT-STUB-BODY:                           print_endline(( crate::plugin::updated_message(item)));
-// RT-STUB-BODY:                           code
-// RT-STUB-BODY:                       ),  _ => (
-// RT-STUB-BODY:                           prerr_endline(( crate::plugin::update_failed_message(item, (rt_string_trim(output)))));
-// RT-STUB-BODY:                           1) } ), 0, outdated))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* plugins.tsx check/update: check re-queries the registry for the
-// RT-STUB-BODY:    whole inventory and returns fresh entries (outdated flags
-// RT-STUB-BODY:    applied directly); update installs the target into a fresh
-// RT-STUB-BODY:    generation then refetches. Toggle is local TUI gating. */
-// RT-STUB-BODY: ) } pub fn tui_plugin_registrations(arg0: RtAny /* pattern: String, Tui_feature.tui_plugin_registration */, ashtbl: RtAny, t: RtAny) -> RtAny {
-// RT-STUB-BODY:       rt_hashtbl_create(16)
-// RT-STUB-BODY: }
-
-pub fn tui_config_targets(
-    paths: &crate::platform::paths::Paths,
-) -> Vec<String> {
-    // RT-TODO: plugin_entry_target shape stitch.
-    let _ = cli_config_plugins(&tui_config_path(paths));
-    Vec::new()
+pub fn plugin_add_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&plugin_add_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
+        Err(message) => return rt_error_exit(&plugin_add_help(), &message), Ok(parsed) => parsed,
+    };
+    if let Some(message) = rt_positional_error(1, &parsed) {
+        return rt_error_exit(&plugin_add_help(), &message);
+    }
+    let package = match parsed.positionals.first() {
+        None => {
+            return rt_error_exit( &plugin_add_help(), "Missing required argument: package", )
+        }
+        Some(package) => package.clone(),
+    };
+    if let Poly::Invalid(_) = plugin_target_kind(&package) {
+        /* handler_fail raise in the original; panic is abort, so
+           print the message + frames and exit 1. */
+        prerr_endline(crate::plugin::add_target_error);
+        prerr_endline( "    at <anonymous> (/$bunfs/root/chunk-6ab9x9ba.js:2:1306)", );
+        prerr_endline( "    at cli.plugin.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)", );
+        prerr_endline( "    at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220)", );
+        return 1;
+    }
+    let paths = crate::platform::paths::current();
+    match plugin_install(&paths, &package) {
+        Err(message) => {
+            /* Npm.add failure: NpmInstallFailedError with the
+               registry cause (util/npm.ts). */
+            let prefix = format!("Failed to install {}", package);
+            let detail = if message.starts_with(&prefix) {
+                let rest = &message[prefix.len()..];
+                rest.strip_prefix(": ").unwrap_or(rest).to_string()
+            } else {
+                message
+            };
+            prerr_endline(&format!(
+                "NpmInstallFailedError: Failed to install {}: {}\n    at catch (/$bunfs/root/chunk-v9c2w6hg.js:3:3481)\n    at Npm.reify (/$bunfs/root/chunk-v9c2w6hg.js:3:3520)\n    at Npm.add (/$bunfs/root/chunk-6ab9x9ba.js:2:1408)\n    at Npm.add (definition) (/$bunfs/root/chunk-v9c2w6hg.js:3:5246)\n    at cli.plugin.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220) {{\n  [cause]: G_: {}\n      at <anonymous> (/$bunfs/root/chunk-4ysedf75.js:32:1158)\n      at processTicksAndRejections (native:7:39)\n}}",
+                package, detail, detail ));
+            1
+        }
+        Ok(directory) => {
+            let name = match plugin_target_kind(&package) {
+                Poly::Registry(name) => Some(name), _ => crate::plugin::package_name(&directory),
+            };
+            let entrypoints = match &name {
+                Some(name) => crate::plugin::resolve_entrypoints_named( name, &directory,
+                ), None => crate::plugin::resolve_entrypoints(&directory),
+            };
+            let target = crate::plugin::configuration_target(&entrypoints);
+            if target.is_some() {
+                if let Some(warning) = crate::plugin::legacy_gui_warning_for( &package, &entrypoints, ) {
+                    prerr_endline(&warning);
+                }
+            }
+            match target {
+                None => {
+                    prerr_endline(&format!( "Error: Plugin package has no server, GUI, or TUI entrypoint: {}",
+                        package ));
+                    1
+                }
+                Some(crate::plugin::ConfigurationTarget::ServerConfig) => {
+                    let config_path = crate::mcp::resolve_config_path(&paths.config);
+                    match write_plugin_config(&config_path, &package) {
+                        Err(message) => {
+                            prerr_endline(&format!("Error: {}", message));
+                            1
+                        }
+                        Ok(changed) => {
+                            print_endline(&crate::plugin::added_message( &package, &config_path, changed, ));
+                            0
+                        }
+                    }
+                }
+                Some(crate::plugin::ConfigurationTarget::TuiConfig) => {
+                    let config_path = tui_config_path(&paths);
+                    match write_plugin_config(&config_path, &package) {
+                        Err(message) => {
+                            prerr_endline(&format!("Error: {}", message));
+                            1
+                        }
+                        Ok(_) => {
+                            print_endline( &crate::plugin::tui_added_message( &package, &config_path, ), );
+                            0
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-pub fn tui_plugin_enabled(
-    paths: &crate::platform::paths::Paths,
-    id: &str,
-) -> bool {
+pub fn plugin_remove_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&plugin_remove_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
+        Err(message) => {
+            return rt_error_exit(&plugin_remove_help(), &message)
+        }
+        Ok(parsed) => parsed,
+    };
+    if let Some(message) = rt_positional_error(1, &parsed) {
+        return rt_error_exit(&plugin_remove_help(), &message);
+    }
+    let package = match parsed.positionals.first() {
+        None => {
+            return rt_error_exit( &plugin_remove_help(), "Missing required argument: package", )
+        }
+        Some(package) => package.clone(),
+    };
+    let paths = crate::platform::paths::current();
+    let config_path = crate::mcp::resolve_config_path(&paths.config);
+    match remove_plugin_config(&config_path, &package) {
+        Err(message) => {
+            prerr_endline(&format!("Error: {}", message));
+            1
+        }
+        Ok(server) => {
+            let tui_path = tui_config_path(&paths);
+            match remove_plugin_config(&tui_path, &package) {
+                Err(message) => {
+                    prerr_endline(&format!("Error: {}", message));
+                    1
+                }
+                Ok(tui) => {
+                    let mut removed: Vec<String> = Vec::new();
+                    if server {
+                        removed.push(config_path);
+                    }
+                    if tui {
+                        removed.push(tui_path);
+                    }
+                    print_endline(&crate::plugin::removed_message( &package, &removed, ));
+                    0
+                }
+            }
+        }
+    }
+}
+
+/* inventory.inspect: configured package plugins from the global
+   (server) config and the TUI cli config; installed version from
+   the npm cache, outdated via the registry dist-tag when the
+   target follows latest/a range. */
+pub fn plugin_inventory( ctx: &Context, paths: &crate::platform::paths::Paths, selected: Option<&str>,
+) -> Result<Vec<crate::plugin::InventoryItem>, String> {
+    let (entries, _) = crate::plugin::entries_of_config(&ctx.config);
+    /* Server entries arrive already merged across config documents
+       in load order (global < project < OPENCODE_CONFIG_CONTENT,
+       plugins concatenated), so a later "-target" remove operation
+       from the env content drops an earlier file entry and a later
+       add re-adds it (config/plugin/source.ts operations). */
+    let operations: Vec<crate::plugin::Operation> = entries .iter() .filter_map(|entry| {
+            crate::plugin::operation_of_entry(entry).ok()
+        }) .collect();
+    let server_targets = dedup_targets( crate::plugin::apply_operations(&operations)
+            .into_iter() .filter_map(|operation| match operation {
+                crate::plugin::Operation::Add { target, .. }
+                    if !crate::plugin::is_skipped_target(&target) && !matches!(
+                            plugin_target_kind(&target), Poly::Invalid(_) ) => {
+                    Some(target)
+                }
+                _ => None,
+            }) .collect(), );
+    /* TUI entries come from the merged cli config: the
+       OPENCODE_CLI_CONFIG_CONTENT plugins array replaces cli.json's
+       (see cli_config_plugins); "-target" here is only a skipped
+       directive, it does not remove an earlier TUI entry. */
+    let tui_targets = dedup_targets( cli_config_plugins(&tui_config_path(paths))
+            .iter() .filter_map(plugin_entry_target) .filter(|target| {
+                !crate::plugin::is_skipped_target(target) && !matches!( plugin_target_kind(target), Poly::Invalid(_) )
+            }) .collect(), );
+    let item = |runtime: crate::plugin::Runtime, target: &str| -> crate::plugin::InventoryItem {
+        let dir = plugin_install_dir(paths, target);
+        let name = match plugin_target_kind(target) {
+            Poly::Registry(name) => name, _ => target.to_string(),
+        };
+        let manifest = rt_filename_concat( &rt_filename_concat( &rt_filename_concat(&dir, "node_modules"), &name,
+            ), "package.json", );
+        let version = match std::fs::read_to_string(&manifest) {
+            Ok(text) => match crate::json::parse(&text) {
+                Ok(json) => match crate::json::find("version", &json) {
+                    Some(crate::json::Json::String(version)) => {
+                        Some(crate::plugin::display_version(&version))
+                    }
+                    _ => None,
+                }, Err(_) => None,
+            }, Err(_) => None,
+        };
+        /* npm.check: unpinned/latest registry targets compare the
+           installed version against the registry latest dist-tag;
+           pinned specs and git targets are not outdated. */
+        let (outdated, error) = match (plugin_target_kind(target), &version) {
+            (Poly::Registry(name), Some(installed)) if plugin_cache_key(target) == format!("{}@latest", name) => {
+                let encoded = name.split('/').collect::<Vec<_>>().join("%2f");
+                let registry_url = format!("https://registry.npmjs.org/{}", encoded);
+                let curl_argv = {
+                    let registry_url = registry_url.clone();
+                    move |_config: &str| {
+                        vec![ "curl".to_string(), "-fsSL".to_string(), "--max-time".to_string(),
+                            "15".to_string(), registry_url.clone(), ]
+                    }
+                };
+                /* Http_engine (sqrequest, curl fallback); -fsSL =
+                   follow redirects, non-2xx fails. */
+                let (status, output) = match crate::http_engine::request( None,
+                    None, Some(rt_unix_gettimeofday() + 15.0), None, None, "GET", &registry_url, &[], None,
+                    20, &curl_argv, ) {
+                    Err(message) => (1, message), Ok(collected) => match collected.engine {
+                        crate::sqrequest::Engine::Curl => ( match collected.status {
+                                crate::http_engine::ProcessStatus::WEXITED( code,
+                                ) => code, crate::http_engine::ProcessStatus::WSIGNALED( signal, ) => 128 + signal,
+                                crate::http_engine::ProcessStatus::WSTOPPED( signal, ) => 128 + signal,
+                            }, collected.raw, ), crate::sqrequest::Engine::Sqrequest(_) => {
+                            match crate::http_engine::split_head( &collected.raw, ) {
+                                Some((code, _headers, body)) if (200..300).contains(&code) => {
+                                    (0, body)
+                                }
+                                Some((code, _headers, _body)) => ( 22,
+                                    format!( "curl: (22) The requested URL returned error: {}", code ),
+                                ), None => (1, collected.stderr),
+                            }
+                        }
+                    },
+                };
+                if status == 0 {
+                    match crate::json::parse(&output) {
+                        Ok(json) => {
+                            let latest = crate::json::find("dist-tags", &json) .and_then(|tags| {
+                                    crate::json::find("latest", &tags)
+                                });
+                            match latest {
+                                Some(crate::json::Json::String(latest)) => ( crate::plugin::display_version(&latest)
+                                        != *installed, None, ), _ => (
+                                    false, Some( "registry response has no latest" .to_string(), ), ),
+                            }
+                        }
+                        Err(_) => ( false, Some( "registry response is not JSON".to_string(), ), ),
+                    }
+                } else {
+                    ( false, Some({
+                            let text = output.trim();
+                            if text == "" {
+                                "registry check failed".to_string()
+                            } else {
+                                text.to_string()
+                            }
+                        }), )
+                }
+            }
+            _ => (false, None),
+        };
+        crate::plugin::InventoryItem {
+            runtime, target: target.to_string(), name: target.to_string(), version, outdated, error,
+        }
+    };
+    let mut items: Vec<crate::plugin::InventoryItem> = server_targets .iter()
+        .map(|target| item(crate::plugin::Runtime::Server, target)) .collect();
+    items.extend( tui_targets .iter() .map(|target| item(crate::plugin::Runtime::Tui, target)), );
+    match selected {
+        None => Ok(items), Some(target) => {
+            let items: Vec<_> = items .into_iter() .filter(|item| item.target == target) .collect();
+            if items.is_empty() {
+                Err(crate::plugin::not_configured(target))
+            } else {
+                Ok(items)
+            }
+        }
+    }
+}
+
+pub fn plugin_update_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&plugin_update_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
+        Err(message) => {
+            return rt_error_exit(&plugin_update_help(), &message)
+        }
+        Ok(parsed) => parsed,
+    };
+    if let Some(message) = rt_positional_error(1, &parsed) {
+        return rt_error_exit(&plugin_update_help(), &message);
+    }
+    /* RT-STUB: load_context sibling signature is RtAny; inventory
+       needs the real Context. */
+    panic!("RT-STUB: plugin update load_context stitch")
+}
+
+pub fn tui_config_targets( paths: &crate::platform::paths::Paths, ) -> Vec<String> {
+    cli_config_plugins(&tui_config_path(paths)) .iter() .filter_map(plugin_entry_target) .collect()
+}
+
+thread_local! {
+    pub static tui_plugin_registrations: std::cell::RefCell< std::collections::HashMap<
+            String, crate::tui_feature::TuiPluginRegistration,
+        >, > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+pub fn tui_plugin_enabled( paths: &crate::platform::paths::Paths, id: &str, ) -> bool {
     crate::plugin::tui_enabled_of_targets(&tui_config_targets(paths), id)
 }
 
-pub fn plugin_entries_checked(_ctx: &mut Context, _paths: &crate::platform::paths::Paths) -> Result<Vec<crate::plugin::Info>, String> {
-    panic!("RT-STUB: plugin_entries_checked body stitch")
+/* plugins.tsx check/update: check re-queries the registry for the
+   whole inventory and returns fresh entries (outdated flags
+   applied directly); update installs the target into a fresh
+   generation then refetches. Toggle is local TUI gating. */
+pub fn plugin_entries_checked( ctx: &Context,
+    paths: &crate::platform::paths::Paths, ) -> Result<Vec<crate::tui_feature::PluginEntry>, String> {
+    match plugin_inventory(ctx, paths, None) {
+        Err(message) => Err(message), Ok(items) => {
+            let infos: Vec<crate::plugin::Info> = plugins_of_ctx(ctx) .into_iter() .map(|mut info| {
+                    if let crate::plugin::Source::Package {
+                        target, version, outdated, ..
+                    } = &mut info.source {
+                        if let Some(item) = items.iter().find(|item| item.target == *target) {
+                            *version = item.version.clone();
+                            *outdated = item.outdated;
+                            if let Some(error) = &item.error {
+                                info.state = crate::plugin::State::Failed {
+                                        error: error.clone(), ref_: None,
+                                    };
+                            }
+                        }
+                    }
+                    info
+                }) .collect();
+            let active: Vec<String> = crate::tui_feature::builtin_tui_plugins()
+                    .into_iter() .filter(|id| tui_plugin_enabled(paths, id)) .collect();
+            let mut entries = crate::tui_feature::builtin_plugin_entries(&active);
+            entries.extend( crate::tui_feature::plugin_entries_of_infos(&infos) .into_iter() .map(|mut entry| {
+                        /* A session toggle is local gating and never
+                           rewrites the config these entries are built
+                           from: without the registration override a
+                           check/update resurrects a toggled-off
+                           plugin as "active" (host still
+                           deactivated) and the next toggle press
+                           inverts against the backend. A failed entry
+                           keeps its failed status. */
+                        if let Some(id) = &entry.id {
+                            if entry.runtime == crate::tui_feature::Runtime::Tui
+                                && entry.status == "active" && !tui_plugin_enabled(paths, id) {
+                                entry.status = "inactive".to_string();
+                            }
+                        }
+                        entry
+                    }), );
+            Ok(entries .into_iter() .map(|mut entry| {
+                    if let Some(id) = &entry.id {
+                        if entry.runtime == crate::tui_feature::Runtime::Tui
+                            && (entry.status == "active" || entry.status == "inactive") {
+                            let active = tui_plugin_registrations.with( |registrations| {
+                                    registrations .borrow() .get(id) .map(|reg| reg.plugin_active)
+                                }, );
+                            if let Some(active) = active {
+                                entry.status = if active {
+                                    "active".to_string()
+                                } else {
+                                    "inactive".to_string()
+                                };
+                            }
+                        }
+                    }
+                    entry
+                }) .collect())
+        }
+    }
 }
-// RT-STUB-BODY: pub fn plugin_entries_checked(ctx: RtAny, paths: RtAny) -> RtAny {
-// RT-STUB-BODY:       match plugin_inventory(ctx, paths) None {
-// RT-STUB-BODY:        Err(message) => ( Err(message)
-// RT-STUB-BODY:       ),  Ok(items) => (
-// RT-STUB-BODY:           let infos =
-// RT-STUB-BODY:             rt_list_map((|info: crate::plugin::info|
-// RT-STUB-BODY:                 match info.source {
-// RT-STUB-BODY:                  crate::plugin::Source::Package(package) => ( (
-// RT-STUB-BODY:                     match
-// RT-STUB-BODY:                       rt_list_find_opt((|item: crate::plugin::inventory_item|
-// RT-STUB-BODY:                           item.target = package.target), items)
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                      Some(item) => (
-// RT-STUB-BODY:                         {
-// RT-STUB-BODY:                           info with
-// RT-STUB-BODY:                           source =
-// RT-STUB-BODY:                             crate::plugin::Source::Package
-// RT-STUB-BODY:                               {
-// RT-STUB-BODY:                                 package with
-// RT-STUB-BODY:                                 version() = item.version;
-// RT-STUB-BODY:                                 outdated = item.outdated;
-// RT-STUB-BODY:                               };
-// RT-STUB-BODY:                           state =
-// RT-STUB-BODY:                             (match item.error {
-// RT-STUB-BODY:                               Some(error) => ( crate::plugin::State::Failed { error; ref_ = None }
-// RT-STUB-BODY:                              ),  None => ( info.state) } );
-// RT-STUB-BODY:                         }
-// RT-STUB-BODY:                     ),  None => ( info) } )
-// RT-STUB-BODY:                 ),  _ => ( info) } ), (plugins_of_ctx(ctx)))
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           Ok((rt_list_map((|entry: crate::tui_feature::plugin_entry|
-// RT-STUB-BODY:                  /* A session toggle is local gating and never
-// RT-STUB-BODY:                     rewrites the config these entries are built
-// RT-STUB-BODY:                     from: without the registration override a
-// RT-STUB-BODY:                     check/update resurrects a toggled-off plugin
-// RT-STUB-BODY:                     as "active" (host still deactivated) and the
-// RT-STUB-BODY:                     next toggle press inverts against the backend.
-// RT-STUB-BODY:                     A failed entry keeps its failed status. */
-// RT-STUB-BODY:                  match entry.id {
-// RT-STUB-BODY:                   Some(id)
-// RT-STUB-BODY:                    if entry.runtime == Poly::Tui
-// RT-STUB-BODY:                         && (entry.status = "active"
-// RT-STUB-BODY:                            || entry.status = "inactive") => ( (
-// RT-STUB-BODY:                      match rt_hashtbl_find_opt(tui_plugin_registrations, id) {
-// RT-STUB-BODY:                       Some(reg) => (
-// RT-STUB-BODY:                          {
-// RT-STUB-BODY:                            entry with
-// RT-STUB-BODY:                            status =
-// RT-STUB-BODY:                              (if reg.plugin_active { "active"
-// RT-STUB-BODY:                               } else { "inactive" } );
-// RT-STUB-BODY:                          }
-// RT-STUB-BODY:                      ),  None => ( entry) } )
-// RT-STUB-BODY:                  ),  _ => ( entry) } ), ( crate::tui_feature::builtin_plugin_entries
-// RT-STUB-BODY:                   active: 
-// RT-STUB-BODY:                     rt_append((rt_list_filter((tui_plugin_enabled(paths)), crate::tui_feature::builtin_tui_plugins)), rt_list_map((|entry: crate::tui_feature::plugin_entry|
-// RT-STUB-BODY:                      match entry.id {
-// RT-STUB-BODY:                       Some(id)
-// RT-STUB-BODY:                        if entry.runtime == Poly::Tui
-// RT-STUB-BODY:                             && entry.status == "active"
-// RT-STUB-BODY:                             && !(tui_plugin_enabled(paths, id)) => (
-// RT-STUB-BODY:                          { entry with status = "inactive" }
-// RT-STUB-BODY:                      ),  _ => ( entry) } ), ( crate::tui_feature::plugin_entries_of_infos(infos))))))))
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: exception handling, match arms/application
 
-pub fn plugin_update_install(_paths: &crate::platform::paths::Paths, _item: crate::plugin::InventoryItem) -> Result<(), String> {
-    panic!("RT-STUB: plugin_update_install body stitch")
+pub fn plugin_update_install( paths: &crate::platform::paths::Paths,
+    item: &crate::plugin::InventoryItem, ) -> Result<(), String> {
+    /* Update installs into a fresh generation. */ let base = rt_filename_concat(
+        &rt_filename_concat(&paths.cache, "npm"), &plugin_cache_key(&item.target), );
+    let next = rt_sys_readdir(&base) .iter() .filter_map(|entry| rt_int_of_string_opt(entry)) .max()
+        .unwrap_or(0) + 1;
+    let dir = rt_filename_concat(&base, &rt_string_of_int(next));
+    mkdir_p(&dir);
+    write_file_atomic( &rt_filename_concat(&dir, "package.json"), "{\"private\":true}\n", );
+    let (status, output) = super::p39::run_capture(vec![ "npm".to_string(),
+        "install".to_string(), "--prefix".to_string(), dir, "--ignore-scripts".to_string(),
+        "--no-audit".to_string(), "--no-fund".to_string(), "--save-exact".to_string(), item.target.clone(), ]);
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(crate::plugin::update_failed_message( item, output.trim(), ))
+    }
 }
-// RT-STUB-BODY: pub fn plugin_update_install(paths: RtAny, item: crate::plugin::InventoryItem) -> RtAny {
-// RT-STUB-BODY:       /* Update installs into a fresh generation. */
-// RT-STUB-BODY:       let base =
-// RT-STUB-BODY:         rt_filename_concat((rt_filename_concat(paths).paths::cache "npm"), (plugin_cache_key(item.target)))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let next =
-// RT-STUB-BODY:         let generations =
-// RT-STUB-BODY:           match rt_try(|| (rt_list_filter_map(rt_int_of_string_opt, rt_array_to_list(rt_sys_readdir(base))))) { Ok(__rt_v) => (__rt_v), Err(_) => (vec![]) } /* RT-TODO: try handler pattern */;
-// RT-STUB-BODY:         rt_list_fold_left(max, 0, generations) + 1
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let dir = rt_filename_concat(base, (rt_string_of_int(next))) ;
-// RT-STUB-BODY:       mkdir_p(dir);
-// RT-STUB-BODY:       write_file_atomic((rt_filename_concat(dir, "package.json")), "{\"private\":true}\n");
-// RT-STUB-BODY:       let (status, output ) =
-// RT-STUB-BODY:         run_capture(vec)!vec![ "npm", "install", "--prefix", dir, "--ignore-scripts",
-// RT-STUB-BODY:              "--no-audit", "--no-fund", "--save-exact", item.target ]
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       match status {
-// RT-STUB-BODY:        WEXITED(0) => ( Ok()
-// RT-STUB-BODY:       ),  _ => ( Err( crate::plugin::update_failed_message(item, (rt_string_trim(output))))
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* External TUI plugins are OCaml executables speaking NDJSON
-// RT-STUB-BODY:    (Tui_plugin_js): activate loads + setup, deactivate cleanup.
-// RT-STUB-BODY:    JS/TS TUI entries fail load with a migration error recorded
-// RT-STUB-BODY:    in tui_plugin_failed; Bun/Node is never spawned. */
 
 thread_local! {
-    pub static tui_plugin_hosts: std::cell::RefCell<
-        std::collections::HashMap<String, crate::tui_plugin_js::Loaded>,
+    pub static tui_plugin_hosts: std::cell::RefCell< std::collections::HashMap<String, crate::tui_plugin_js::Loaded>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
@@ -783,30 +625,19 @@ pub fn tui_plugin_remember(id: &str) {
 }
 
 pub fn tui_plugin_forget(id: &str) {
-    tui_plugin_order
-        .lock()
-        .retain(|other| other != id);
+    tui_plugin_order .lock() .retain(|other| other != id);
 }
 
-pub fn tui_plugin_ordered_hosts(
-    _unit: (),
-) -> Vec<crate::tui_plugin_js::Loaded> {
+pub fn tui_plugin_ordered_hosts( _unit: (), ) -> Vec<crate::tui_plugin_js::Loaded> {
     let order = tui_plugin_order.lock().clone();
     tui_plugin_hosts.with(|hosts| {
-        let entries: Vec<(String, crate::tui_plugin_js::Loaded)> =
-            std::mem::take(&mut *hosts.borrow_mut())
-                .into_iter()
-                .collect();
+        let entries: Vec<(String, crate::tui_plugin_js::Loaded)> = std::mem::take(&mut *hosts.borrow_mut())
+                .into_iter() .collect();
         // RT-TODO: hosts map is drained here; restore after ordering
         // once Loaded is Clone.
-        crate::tui_plugin_js::in_enable_order(
-            &order,
-            |(id, _): &(String, crate::tui_plugin_js::Loaded)| id.clone(),
-            entries,
-        )
-        .into_iter()
-        .map(|(_, loaded)| loaded)
-        .collect()
+        crate::tui_plugin_js::in_enable_order( &order,
+            |(id, _): &(String, crate::tui_plugin_js::Loaded)| id.clone(), entries, ) .into_iter()
+        .map(|(_, loaded)| loaded) .collect()
     })
 }
 
@@ -814,24 +645,47 @@ pub fn tui_plugin_ordered_hosts(
    then again after deferred package install): serialize the
    hook so both cannot pass the hosts check for the same id
    and spawn duplicate plugin processes. */
-pub static tui_plugin_load_mutex: std::sync::LazyLock<
-    std::sync::Mutex<()>,
+pub static tui_plugin_load_mutex: std::sync::LazyLock< std::sync::Mutex<()>,
 > = std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
 
 pub fn tui_plugin_entry_of_id(ctx: &Context, id: &str) -> Option<String> {
-    plugins_of_ctx(ctx)
-        .into_iter()
-        .find(|info| info.id.as_deref() == Some(id))
-        .and_then(tui_plugin_entry_of_info)
+    plugins_of_ctx(ctx) .into_iter() .find(|info| info.id.as_deref() == Some(id)) .and_then(tui_plugin_entry_of_info)
 }
 
 // RT-TODO: original bodies are in RT-STUB-BODY text above.
-pub fn plugin_check_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: plugin_check_command body stitch")
+pub fn plugin_check_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&plugin_check_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
+        Err(message) => {
+            return rt_error_exit(&plugin_check_help(), &message)
+        }
+        Ok(parsed) => parsed,
+    };
+    if let Some(message) = rt_positional_error(1, &parsed) {
+        return rt_error_exit(&plugin_check_help(), &message);
+    }
+    /* RT-STUB: load_context sibling signature is RtAny; inventory
+       needs the real Context. */
+    panic!("RT-STUB: plugin check load_context stitch")
 }
 
-pub fn tui_plugin_entry_of_info(
-    _info: crate::plugin::Info,
-) -> Option<String> {
-    panic!("RT-STUB: tui_plugin_entry_of_info body stitch")
+pub fn tui_plugin_entry_of_info( info: crate::plugin::Info, ) -> Option<String> {
+    match info.source {
+        crate::plugin::Source::Local(path) => Some(path), crate::plugin::Source::Package { target, .. } => {
+            let paths = crate::platform::paths::current();
+            let dir = plugin_install_dir(&paths, &target);
+            let name = match plugin_target_kind(&target) {
+                Poly::Registry(name) => name, _ => target,
+            };
+            Some(rt_filename_concat( &rt_filename_concat(&dir, "node_modules"), &name, ))
+        }
+        crate::plugin::Source::Builtin | crate::plugin::Source::Sdk => None,
+    }
 }

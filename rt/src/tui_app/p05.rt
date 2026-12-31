@@ -561,15 +561,27 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
                 None => sidebar,
             } }
         },
-        None => crate::tui_sidebar::create_sidebar(crate::session::with_timestamped_fallback(tui.session.clone()), tui.session.title == None, animations_stored(settings_stored.clone()).unwrap_or(true), if tui.directory == "".to_string() { None } else { Some(tui.directory.clone()) }, layout.sidebar_locked, tui.theme.clone(), tui.color_enabled),
+        None => crate::tui_sidebar::create_sidebar(
+            true, false, layout.sidebar_locked,
+            animations_stored(settings_stored.clone()).unwrap_or(true),
+            crate::session::with_timestamped_fallback(&tui.session),
+            tui.session.title == None, None, None, None, None, false, 0.0,
+            None, None, true, true, None, 0.0, None, false, Vec::new(),
+            true, Vec::new(), true, Vec::new(), true, false, 0,
+            if tui.directory == "".to_string() { None } else { Some(tui.directory.clone()) },
+            false, Vec::new(), tui.theme.clone(), tui.color_enabled),
     };
     let mut tabs = match tabs {
         Some(tabs) => tabs,
-        None => crate::tui_sidebar::create_tabs(tui.theme.clone(), tui.color_enabled, vec![crate::tui_sidebar::make_tab(tui.session.title.clone(), session_id.clone())], session_id),
+        None => crate::tui_sidebar::create_tabs(tui.theme.clone(), tui.color_enabled, vec![crate::tui_sidebar::make_tab(tui.session.title.clone(), "".to_string(), None, false, None, false, session_id.clone())], session_id),
     };
     let mut composer = match composer {
         Some(composer) => composer,
-        None => crate::tui_sidebar::create_composer(tui.theme.clone(), tui.color_enabled),
+        None => crate::tui_sidebar::create_composer(
+            false,
+            vec![crate::tui_sidebar::ComposerTabId::Subagents, crate::tui_sidebar::ComposerTabId::Shell],
+            None, Vec::new(), Vec::new(), Vec::new(), true, Vec::new(),
+            None, None, Vec::new(), tui.theme.clone(), tui.color_enabled),
     };
     let mut state = State {
         live: crate::tui_live::create(Some(width), Some(height), tui.clone()),
@@ -585,13 +597,13 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
         mcp_servers: mcp_servers,
         plugin_failed: plugin_failed,
         skills: skills,
-        settings_stored: settings_stored,
+        settings_stored: settings_stored.clone(),
         settings_current: None,
         themes_return_settings: false,
         form_prompt: None,
         form_owner: None,
         permission_owner: None,
-        usage_lines: usage_lines,
+        usage_lines: usage_lines.clone(),
         usage_view: usage_view.unwrap_or_else(|| crate::tui_dialogs::UsageView::Usage_lines_view(usage_lines.clone())),
         usage_model: None,
         debug_entries: debug_entries,
@@ -599,7 +611,7 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
         commands: commands,
         models: models,
         model_pref_lists: None,
-        agents: agents,
+        agents: agents.clone(),
         primary_agents: primary_agents.unwrap_or_else(|| list_map(fst, agents.clone())),
         agent_colors: agent_colors,
         agent_models: agent_models,
@@ -612,7 +624,7 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
         rename_target: None,
         integrations: integrations,
         themes: themes,
-        theme_name: theme_name,
+        theme_name: theme_name.clone(),
         theme_mode: theme_mode,
         theme_error: None,
         queued: Vec::new(),
@@ -625,7 +637,7 @@ pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tu
         footer_hover: None,
         toast_hovered: false,
         toast: None,
-        screens: screens,
+        screens: screens.clone(),
         toast_queue: crate::tui_screens::toast_empty(),
         screen_scroll: 0,
         transcript_offset: None,

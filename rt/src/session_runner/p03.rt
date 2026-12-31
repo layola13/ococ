@@ -256,8 +256,9 @@ pub fn append_idle(
     outcome: &str,
     error: Option<crate::message::Error>,
 ) {
-    // RT-TODO: crate::message::idle argument shape assumed
-    // (error, outcome); align in compile phase.
+    // Owner shape verified: message::idle(metadata, error,
+    // outcome); OCaml Message.idle ?error outcome has no
+    // metadata, hence None.
     let message = crate::message::idle(None, error.clone(), outcome.to_string());
     let _ = crate::session::add_message(session, message.clone());
     // session-view: execution terminal sets idle+outcome on the
@@ -268,6 +269,8 @@ pub fn append_idle(
         outcome,
         "user",
     );
+    // Terminal state must reach the store (get gave a clone).
+    let _ = crate::session_store::put(&runner.store, session.clone());
     (runner.on_event)(&Event::Idle {
         session_id: crate::session::id(session),
         outcome: outcome.to_string(),

@@ -537,7 +537,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
         }
         super::ConnectView::Connect_key(prompt) => prompt_mouse(match prompt.cp_error.clone() { Some(error) => vec![wrap_lines(error.clone())], None => vec![] }),
         super::ConnectView::Connect_oauth_code(prompt, attempt) | super::ConnectView::Connect_oauth_paste(prompt, attempt) => {
-            let paste = match view.clone() { super::ConnectView::Connect_oauth_paste(_) => true, _ => false };
+            let paste = match view.clone() { super::ConnectView::Connect_oauth_paste(_, _) => true, _ => false };
             prompt_mouse(
                 super::rt_append(vec![wrap_lines(attempt.instructions.clone())], super::rt_append(match attempt.notice.clone() { Some(notice) => vec![wrap_lines(notice.clone())], None => vec![] }, super::rt_append(vec![(crate::connect::link_rows(w, attempt.url.clone()).len() as i64)], super::rt_append(if paste { vec![wrap_lines(crate::connect::paste_waiting_text.to_string())] } else { vec![] }, match prompt.cp_error.clone() { Some(error) => vec![wrap_lines(error.clone())], None => vec![] })))),
             )
@@ -616,7 +616,7 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                                                 form.cf_selected,
                                                 form.cf_filter.clone(),
                                                 form.cf_multi.clone(),
-                                                form.cf_opened,
+                                                form.cf_opened.clone(),
                                                 dialog.scroll_offset,
                                             ),
                                             ),
@@ -638,8 +638,8 @@ pub fn step_connect_mouse(state: super::State, view: super::ConnectView, kind: s
                                                 cf_scroll: Some(
                                                     (
                                                     dialog.selected,
-                                                    form.cf_filter,
-                                                    form.cf_multi,
+                                                    form.cf_filter.clone(),
+                                                    form.cf_multi.clone(),
                                                     form.cf_opened,
                                                     dialog.scroll_offset,
                                                 ),

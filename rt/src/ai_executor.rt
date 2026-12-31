@@ -296,18 +296,10 @@ pub fn execute(
     if !scoped.is_empty() {
         *IN_SCOPED.lock() = true;
     }
-    // OCaml: try chain req with exn -> Error (Provider, Printexc)
-    let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run(&layers, 0, executor, req)
-    })) {
-        Ok(result) => result,
-        Err(_) => Err(make_error(
-            pe::make_reason("Provider", "OCaml exception".to_string()),
-            None,
-            None,
-            None,
-        )),
-    };
+    // OCaml: try chain req with exn -> Error (Provider, Printexc).
+    // Rattle panic is abort (catch_unwind never catches), so the
+    // Result from run propagates directly; a panic aborts loudly.
+    let result = run(&layers, 0, executor, req);
     *IN_SCOPED.lock() = was_scoped;
     match result {
         Err(e) => Err(e),

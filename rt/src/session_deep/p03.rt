@@ -98,7 +98,7 @@ pub fn form_detail_json(entry: &FormEntry) -> Json {
 
 pub fn form_list(state: &State, session_id: Option<String>)
         -> Vec<FormEntry> {
-    let inner = state.inner.borrow();
+    let inner = state.inner.lock();
     inner.form_order.iter().filter_map(|id| {
         let entry = inner.forms.get(id)?;
         if crate::json::find("status", &entry.state)
@@ -116,7 +116,7 @@ pub fn form_list(state: &State, session_id: Option<String>)
 // cancel, duplicate create -- even a cross-session 404) moves the
 // form to the end of the pending list (dual-serve par169).
 pub fn form_touch(state: &State, id: &str) {
-    let mut inner = state.inner.borrow_mut();
+    let mut inner = state.inner.lock();
     if inner.forms.contains_key(id) {
         inner.form_order.retain(|existing| existing != id);
         inner.form_order.push(id.to_string());
@@ -125,7 +125,7 @@ pub fn form_touch(state: &State, id: &str) {
 
 pub fn form_get(state: &State, id: &str) -> Option<FormEntry> {
     form_touch(state, id);
-    state.inner.borrow().forms.get(id).cloned()
+    state.inner.lock().forms.get(id).cloned()
 }
 
 // Bus publication seam (form.created/replied/cancelled ephemeral
@@ -150,8 +150,9 @@ pub fn set_form_event_hook(hook: FormEventHook) {
 pub fn emit_form_event(event: FormEvent) {
     let hook = FORM_EVENT_HOOK.with(|slot| slot.borrow().clone());
     if let Some(hook) = hook {
-        let _ = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| hook(event)));
+        // Rattle panic aborts; call the hook directly, no fake
+        // exception-swallowing recovery.
+        hook(event);
     }
 }
 
@@ -276,7 +277,7 @@ pub fn form_create(state: &State, id: Option<String>, session_id: String,
         title: String, metadata: Option<Json>, fields: Vec<Json>)
         -> Result<FormEntry, FormCreateError> {
     let id = id.unwrap_or_else(form_id_create);
-    if state.inner.borrow().forms.contains_key(&id) {
+    if state.inner.lock().forms.contains_key(&id) {
         form_touch(state, &id);
         return Err(FormCreateError::Form_already_exists(id));
     }
@@ -287,7 +288,7 @@ pub fn form_create(state: &State, id: Option<String>, session_id: String,
         fields, state: Json::Object(vec![
             ("status".into(), Json::String("pending".into()))]) };
     {
-        let mut inner = state.inner.borrow_mut();
+        let mut inner = state.inner.lock();
         inner.forms.insert(id.clone(), entry.clone());
         inner.form_order.push(id);
     }
@@ -737,7 +738,7 @@ pub fn form_reply(state: &State, id: &str, answer: Vec<(String, Json)>)
         ("status".into(), Json::String("answered".into())),
         ("answer".into(), Json::Object(answer.clone())),
     ]);
-    state.inner.borrow_mut().forms.insert(id.to_string(), entry.clone());
+    state.inner.lock().forms.insert(id.to_string(), entry.clone());
     emit_form_event(FormEvent::Form_replied(entry, answer));
     Ok(())
 }
@@ -758,7 +759,7 @@ pub fn form_cancel(state: &State, id: &str, message: Option<String>)
     }
     let mut entry = entry;
     entry.state = Json::Object(fields);
-    state.inner.borrow_mut().forms.insert(id.to_string(), entry.clone());
+    state.inner.lock().forms.insert(id.to_string(), entry.clone());
     emit_form_event(FormEvent::Form_cancelled(entry));
     Ok(())
 }

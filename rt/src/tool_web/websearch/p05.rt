@@ -1,47 +1,61 @@
-// Ported from lib/tool_web.ml (ococ 0.1.249)
+// Ported from lib/tool_web.ml Websearch (ococ 0.1.249).
 use crate::json::Json;
 use super::super::p01::*;
 
 pub const name: &str = "websearch";
-
 pub const id: &str = "opencode.tool.websearch";
-
 pub const no_results: &str = "No search results found. Please try a different query.";
 
-pub fn description(mut year: Option<i64>) {
-    let mut year = match year { Some(year) => { year }, None => { ((unix_localtime((unix_time()))).tm_year + 1900) } };
-        format!("Search the web using the user's selected search integration. Use this for current information beyond knowledge cutoff.\n\nThe current year is {}. Use this year when searching for recent information or current events.",
-        year)
+pub fn description(year: Option<i64>) -> String {
+    let year = match year {
+        Some(year) => year,
+        // RT-STUB path: unix_localtime panics loud until the C shim
+        // grows localtime/TZ; never fake a UTC year.
+        None => unix_localtime(unix_time()).tm_year + 1900,
+    };
+    format!(
+        "Search the web using the user's selected search integration. Use this for current information beyond knowledge cutoff.\n\nThe current year is {}. Use this year when searching for recent information or current events.",
+        year
+    )
 }
 
-#[derive(Clone, Debug)]
-pub struct Input { pub query: String, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Input { pub query: String }
 
-pub const query_parameter: &str = "Websearch query";
+pub fn query_parameter() -> String { "Websearch query".to_string() }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SearchResult {
     pub url: String,
     pub title: Option<String>,
     pub content: Option<String>,
-    pub published: Option<f64>,
+    pub published: Option<f64>, // epoch milliseconds
 }
 
-// epoch milliseconds
-#[derive(Clone, Debug)]
-pub struct Response { pub provider_id: String, pub results: Vec<SearchResult>, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Response { pub provider_id: String, pub results: Vec<SearchResult> }
 
-#[derive(Clone, Debug)]
-pub struct Result { pub output: Vec<SearchResult>, pub content: String, pub metadata_provider: String, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Result {
+    pub output: Vec<SearchResult>,
+    pub content: String,
+    pub metadata_provider: String,
+}
 
-pub fn permission_request(mut input: Input) {
+pub fn permission_request(input: &Input) -> PermissionRequest {
     PermissionRequest {
-                action: name, resources: vec![input.query], save: vec!["*"], metadata: vec![("query",
-            input.query)], metadata_json: Some((Json::Object(vec![("query", Json::String(input.query))])))
+        action: name.to_string(),
+        resources: vec![input.query.clone()],
+        save: vec!["*".to_string()],
+        metadata: vec![("query".to_string(), input.query.clone())],
+        metadata_json: Some(Json::Object(vec![(
+            "query".to_string(),
+            Json::String(input.query.clone()),
+        )])),
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum SearchError {
     Provider_required,
     Provider_not_found(String),
@@ -53,7 +67,7 @@ pub enum SearchError {
 // selection another call just persisted, so nothing is asked
 // and nothing is persisted over it; the search runs with the
 // stored selection.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Selection {
     Random,
     Provider(String),
@@ -62,78 +76,99 @@ pub enum Selection {
     Already_selected,
 }
 
-pub const hosted_payment_required: &str = "OpenCode Web Search requires payment (HTTP 402). Check workspace credits in Console → Settings → Billing or choose another websearch.provider.";
+pub const hosted_payment_required: &str = "OpenCode Web Search requires payment (HTTP 402). Check workspace credits in Console \u{2192} Settings \u{2192} Billing or choose another websearch.provider.";
 
-pub fn fallback_message(mut input: Input) { string_cat("Unable to search the web for ", input.query) }
+pub fn fallback_message(input: &Input) -> String {
+    format!("Unable to search the web for {}", input.query)
+}
 
-pub fn request_error_message(mut input: Input) {
-    (|__arg: String /* RT-TODO: param type */| match __arg {
-        Request { provider_id, status, mcp_message }
-        => {
-            (match mcp_message {
-                Some(message) => { string_cat("Web search failed: ", message) },
-                None => {
-                    (match status {
-                        None => { fallback_message(input) },
-                        Some(402) if (provider_id == "opencode") => { hosted_payment_required },
-                        Some(429) => { "Web search rate limited (HTTP 429)" },
-                        Some(401) => { "Web search authentication failed (HTTP 401)" },
-                        Some(status) => { format!("Web search request failed (HTTP {})", status) }
-                    })
-                }
-            })
-        },
-        Provider_required | Provider_not_found(_) | Disabled => { fallback_message(input) }
-    })
+pub fn request_error_message(input: &Input, error: &SearchError) -> String {
+    match error {
+        SearchError::Request { provider_id, status, mcp_message } => {
+            match mcp_message {
+                Some(message) => format!("Web search failed: {}", message),
+                None => match status {
+                    None => fallback_message(input),
+                    Some(402) if provider_id == "opencode" => {
+                        hosted_payment_required.to_string()
+                    }
+                    Some(429) => "Web search rate limited (HTTP 429)".to_string(),
+                    Some(401) => {
+                        "Web search authentication failed (HTTP 401)".to_string()
+                    }
+                    Some(status) => {
+                        format!("Web search request failed (HTTP {})", status)
+                    }
+                },
+            }
+        }
+        SearchError::Provider_required
+        | SearchError::Provider_not_found(_)
+        | SearchError::Disabled => fallback_message(input),
+    }
 }
 
 // ISO-8601 UTC rendering of epoch milliseconds, as
 // [new Date(ms).toISOString()] in the original.
-pub fn iso_of_epoch_ms(mut ms: i64) {
-    let mut seconds = int_of_float(((ms / 1000.0)));
-    let mut millis = (int_of_float(ms) - ((seconds * 1000)));
-    let mut days = (seconds / 86400);
-    let mut day_seconds = (seconds % 86400);
-    let mut (days, day_seconds) = if (day_seconds < 0) { ((days - 1), (day_seconds + 86400)) }
-    else { (days, day_seconds) };
-    let mut z = (days + 719468);
-    let mut era = ((if (z >= 0) { z }
-    else { (z - 146096) }) / 146097);
-    let mut doe = (z - ((era * 146097)));
-    let mut yoe = (((((doe - ((doe / 1460))) + ((doe / 36524))) - ((doe / 146096)))) / 365);
-    let mut year = (yoe + ((era * 400)));
-    let mut doy = (doe - (((((365 * yoe)) + ((yoe / 4))) - ((yoe / 100)))));
-    let mut mp = (((((5 * doy)) + 2)) / 153);
-    let mut day = ((doy - ((((((153 * mp)) + 2)) / 5))) + 1);
-    let mut month = if (mp < 10) { (mp + 3) }
-    else { (mp - 9) };
-    let mut year = if (month <= 2) { (year + 1) }
-    else { year };
-        format!("{04}-{02}-{02}T{02}:{02}:{02}.{03}Z", year, month, day, ((day_seconds / 3600)), (((day_seconds % 3600) / 60)),
-        ((day_seconds % 60)), millis)
+pub fn iso_of_epoch_ms(ms: f64) -> String {
+    let seconds = (ms / 1000.0) as i64;
+    let millis = ms as i64 - seconds * 1000;
+    let days = seconds.div_euclid(86400);
+    let day_seconds = seconds.rem_euclid(86400);
+    // Howard Hinnant's civil-from-days algorithm.
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        year, month, day,
+        day_seconds / 3600,
+        (day_seconds % 3600) / 60,
+        day_seconds % 60,
+        millis
+    )
 }
 
-// Howard Hinnant's civil-from-days algorithm.
-pub fn to_model_content(mut results: Vec<Result>) {
-    if (results == Vec::new()) { no_results }
-    else {
-        string_concat("\n\n", list_map(|mut hit: SearchResult| {
-            let mut title = option_value(hit.title, hit.url);
-            let mut published = match hit.published {
-                Some(published) if (published != 0.0) => { string_cat("\nPublished: ", iso_of_epoch_ms(published)) },
-                Some(_) | None => { "" }
-            };
-            let mut content = match hit.content {
-                Some(content) if (content != "") => { string_cat("\n\n", content) },
-                _ => { "" }
-            };
-            format!("## [{}]({}){}{}", title, hit.url, published, content)
-        }, results))
+pub fn to_model_content(results: Vec<SearchResult>) -> String {
+    if results.is_empty() {
+        no_results.to_string()
+    } else {
+        results
+            .iter()
+            .map(|hit| {
+                let title = hit.title.as_deref().unwrap_or(&hit.url);
+                let published = match hit.published {
+                    Some(published) if published != 0.0 => {
+                        format!("\nPublished: {}", iso_of_epoch_ms(published))
+                    }
+                    _ => String::new(),
+                };
+                let content = match &hit.content {
+                    Some(content) if !content.is_empty() => {
+                        format!("\n\n{}", content)
+                    }
+                    _ => String::new(),
+                };
+                format!("## [{}]({}){}{}", title, hit.url, published, content)
+            })
+            .collect::<Vec<String>>()
+            .join("\n\n")
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct Failure { pub message: String, pub type_: String, pub provider: Option<String>, }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Failure {
+    pub message: String,
+    pub type_: String,
+    pub provider: Option<String>,
+}
 
 // [search] is the host WebSearch service query; [select_provider] is
 // the consent form flow used when no provider is selected yet, and
@@ -144,74 +179,91 @@ pub struct Failure { pub message: String, pub type_: String, pub provider: Optio
 // wording, as the leaf's mapError sends anything that is not a
 // WebSearch.RequestError there; a request failure carries the
 // provider as error metadata.
-pub fn execute_full(mut authorize: String /* RT-TODO: param type */, mut search: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(()) -> std::result::Result<Response, SearchError> + Send + Sync + Drop> + Send + Sync + Drop> + Send + Sync + Drop>, mut select_provider: Option<String> /* RT-TODO: param type */, mut persist_selection: Option<String> /* RT-TODO: param type */, mut input: Input) {
-    let mut fallback = Failure { message: fallback_message(input), type_: "unknown", provider: None };
-    match authorize((permission_request(input))) {
-        Error(message) => { Error(Failure { message: message, type_: "permission.rejected", provider: None }) },
-        Ok(()) => {
-            let mut run = |mut provider_id: String| {
-                match search(Some(provider_id), input.query, ()) {
-                    Ok(response) => {
-                        Ok(Result {
-                            output: response.results, content: to_model_content(response.results), metadata_provider: response.provider_id
-                        })
-                    },
-                    Error(error @ Request {
-                        provider_id, _
-                    }) => {
-                        Error(Failure {
-                            message: request_error_message(input, error), type_: "tool.execution", provider: Some(provider_id)
-                        })
-                    },
-                    Error(_) => { Error(fallback) }
-                }
-            };
-            (match search(input.query, ()) {
-                Ok(response) => {
-                    Ok(Result {
-                        output: response.results, content: to_model_content(response.results), metadata_provider: response.provider_id
-                    })
-                },
-                Error(error @ Request {
-                    provider_id, _
-                }) => {
-                    Error(Failure {
-                        message: request_error_message(input, error), type_: "tool.execution", provider: Some(provider_id)
-                    })
-                },
-                Error(Disabled | Provider_not_found(_)) => { Error(fallback) },
-                Error(Provider_required) => {
-                    (match select_provider {
-                        None => { Error(fallback) },
-                        Some(select) => {
-                            (match select() {
-                                Error(_) | Ok(Cancelled) => { Error(fallback) },
-                                Ok(Already_selected) => { run(None) },
-                                Ok(Disable) => {
-                                    (match persist_selection { Some(persist) => { persist(Disable) }, None => { () } });
-                                    Error(fallback)
-                                },
-                                Ok(selection @ Random | Provider(_)) => {
-                                    (match persist_selection { Some(persist) => { persist(selection) }, None => { () } });
-                                    {
-                                        let mut provider_id = match selection {
-                                            Provider(provider_id) => { Some(provider_id) },
-                                            _ => { None }
-                                        };
-                                        run(provider_id)
-                                    }
-                                }
-                            })
-                        }
-                    })
-                }
-            })
+pub fn execute_full(
+    authorize: &dyn Fn(PermissionRequest) -> std::result::Result<(), String>,
+    search: &dyn Fn(Option<&str>, &str) -> std::result::Result<Response, SearchError>,
+    select_provider: Option<&dyn Fn() -> std::result::Result<Selection, String>>,
+    persist_selection: Option<&dyn Fn(Selection)>,
+    input: &Input,
+) -> std::result::Result<Result, Failure> {
+    let fallback = Failure {
+        message: fallback_message(input),
+        type_: "unknown".to_string(),
+        provider: None,
+    };
+    if let Err(message) = authorize(permission_request(input)) {
+        return Err(Failure {
+            message,
+            type_: "permission.rejected".to_string(),
+            provider: None,
+        });
+    }
+    let settle = |outcome: std::result::Result<Response, SearchError>| {
+        match outcome {
+            Ok(response) => Ok(Result {
+                content: to_model_content(response.results.clone()),
+                output: response.results,
+                metadata_provider: response.provider_id,
+            }),
+            Err(error @ SearchError::Request { .. }) => {
+                let provider_id = match &error {
+                    SearchError::Request { provider_id, .. } => {
+                        Some(provider_id.clone())
+                    }
+                    _ => None,
+                };
+                Err(Failure {
+                    message: request_error_message(input, &error),
+                    type_: "tool.execution".to_string(),
+                    provider: provider_id,
+                })
+            }
+            Err(_) => Err(fallback.clone()),
         }
+    };
+    match search(None, &input.query) {
+        Ok(response) => settle(Ok(response)),
+        Err(error @ SearchError::Request { .. }) => settle(Err(error)),
+        Err(SearchError::Disabled) | Err(SearchError::Provider_not_found(_)) => {
+            Err(fallback)
+        }
+        Err(SearchError::Provider_required) => match select_provider {
+            None => Err(fallback),
+            Some(select) => match select() {
+                Err(_) | Ok(Selection::Cancelled) => Err(fallback),
+                Ok(Selection::Already_selected) => {
+                    settle(search(None, &input.query))
+                }
+                Ok(Selection::Disable) => {
+                    if let Some(persist) = persist_selection {
+                        persist(Selection::Disable);
+                    }
+                    Err(fallback)
+                }
+                Ok(selection @ (Selection::Random | Selection::Provider(_))) => {
+                    if let Some(persist) = persist_selection {
+                        persist(selection.clone());
+                    }
+                    let provider_id = match &selection {
+                        Selection::Provider(provider_id) => {
+                            Some(provider_id.as_str())
+                        }
+                        _ => None,
+                    };
+                    settle(search(provider_id, &input.query))
+                }
+            },
+        },
     }
 }
 
-pub fn execute(mut authorize: String /* RT-TODO: param type */, mut search: String, mut select_provider: Option<String> /* RT-TODO: param type */, mut persist_selection: Option<String> /* RT-TODO: param type */, mut input: Input) {
-    result_map_error(|mut failure: Failure| {
-        failure.message
-    }, execute_full(authorize, search, Some(select_provider), Some(persist_selection), input))
+pub fn execute(
+    authorize: &dyn Fn(PermissionRequest) -> std::result::Result<(), String>,
+    search: &dyn Fn(Option<&str>, &str) -> std::result::Result<Response, SearchError>,
+    select_provider: Option<&dyn Fn() -> std::result::Result<Selection, String>>,
+    persist_selection: Option<&dyn Fn(Selection)>,
+    input: &Input,
+) -> std::result::Result<Result, String> {
+    execute_full(authorize, search, select_provider, persist_selection, input)
+        .map_err(|failure| failure.message)
 }

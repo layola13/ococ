@@ -12,11 +12,13 @@
 // persistent terminals in the external opencode-pty daemon so
 // they survive a server restart. In OCaml a small C stub
 // (pty_stubs.c, forkpty) is the native binding, and the daemon
-// is this same code forked into its own process. Rattle has no
-// forkpty/ConPTY binding yet: spawn/resize/write/poll of a real
-// process are loud RT-STUB panics until the C shim lands (see
-// rt/C-SHIM.md); never fake success. Pure protocol, ticket and
-// registry logic below is real.
+// is this same code forked into its own process. Here the Unix
+// forkpty path routes through the C shim (crate::cshim
+// pty_spawn/winsize_set/wait_pid, rt/C-SHIM.md) plus libc
+// read/write on the master fd; the Windows ConPTY path and the
+// persistent-daemon transport stay loud RT-STUB panics; never
+// fake success. Pure protocol, ticket and registry logic below
+// is real.
 
 pub fn buffer_limit() -> i64 { 1024 * 1024 * 2 }
 pub fn exited_limit() -> i64 { 25 }
@@ -154,21 +156,83 @@ pub struct Proc {
     pub closed: bool,
 }
 
+unsafe extern "C" {
+    #[link_name = "read"]
+    fn libc_read(fd: i32, buf: *mut u8, count: usize) -> isize;
+    #[link_name = "write"]
+    fn libc_write(fd: i32, buf: *const u8, count: usize) -> isize;
+    #[link_name = "__errno_location"]
+    fn errno_location() -> *mut i32;
+}
+
+fn errno() -> i32 {
+    unsafe { *errno_location() }
+}
+
 pub fn spawn(
-    _command: &str,
-    _args: Vec<String>,
-    _cwd: &str,
-    _env: Vec<(String, String)>,
-    _cols: i64,
-    _rows: i64,
+    command: &str,
+    args: Vec<String>,
+    cwd: &str,
+    env: Vec<(String, String)>,
+    cols: i64,
+    rows: i64,
 ) -> Proc {
-    panic!("RT-STUB: pty spawn (forkpty/ConPTY) via C shim not landed");
+    if crate::platform::is_windows() {
+        // ConPTY spawn (spawn_conpty_native) has no shim route.
+        panic!("RT-STUB: pty spawn (ConPTY) not landed");
+    }
+    let mut argv = vec![command.to_string()];
+    argv.extend(args);
+    let env = environment_with(env);
+    let child = crate::cshim::pty_spawn(
+        &argv,
+        Some(&env),
+        if cwd.is_empty() { None } else { Some(cwd) },
+        cols as i32,
+        rows as i32,
+    )
+    .unwrap_or_else(|error| {
+        panic!(
+            "Unix_error(errno {}, \"pty_spawn\", \"{}\")",
+            error.errno, command
+        )
+    });
+    // Unix.set_nonblock + set_close_on_exec on the master.
+    if let Err(error) = crate::cshim::set_nonblock(child.master, true) {
+        panic!(
+            "Unix_error(errno {}, \"set_nonblock\", \"{}\")",
+            error.errno, child.master
+        );
+    }
+    if let Err(error) = crate::cshim::set_cloexec(child.master, true) {
+        panic!(
+            "Unix_error(errno {}, \"set_close_on_exec\", \"{}\")",
+            error.errno, child.master
+        );
+    }
+    Proc {
+        pid: child.pid as i64,
+        master: child.master as i64,
+        input: child.master as i64,
+        master_handle: 0,
+        input_handle: 0,
+        conpty: 0,
+        process_handle: 0,
+        job_handle: 0,
+        buffer: String::new(),
+        cursor: 0,
+        exit_code: None,
+        exit_notified: false,
+        exit_since: 0.0,
+        eof: false,
+        closed: false,
+    }
 }
 
 pub fn kill_proc(proc: &Proc) {
     if proc.exit_code.is_none() {
         if crate::platform::is_windows() {
-            panic!("RT-STUB: kill_conpty_native via C shim not landed");
+            panic!("RT-STUB: kill_conpty_native (ConPTY job terminate) not landed");
         } else {
             crate::platform::process::kill_tree(
                 proc.pid,
@@ -180,7 +244,7 @@ pub fn kill_proc(proc: &Proc) {
 
 pub fn close_conpty(proc: &mut Proc) {
     if proc.conpty != 0 {
-        panic!("RT-STUB: close_conpty_native via C shim not landed");
+        panic!("RT-STUB: close_conpty_native (ClosePseudoConsole) not landed");
     }
 }
 
@@ -194,12 +258,10 @@ pub fn close_proc(proc: &mut Proc) {
             if proc.exit_code.is_none() {
                 kill_proc(proc);
             }
-            panic!("RT-STUB: close_handle_conpty_native via C shim not landed");
+            panic!("RT-STUB: close_handle_conpty_native (ConPTY handles) not landed");
         }
-        // Unix: closing the forkpty master fd needs the shim's
-        // fd table; a stubbed spawn never produces a live proc,
-        // so there is nothing to close here yet.
-        // RT-TODO: close master fd via C shim.
+        // Unix: try Unix.close master with _ -> ().
+        let _ = crate::cshim::close(proc.master as i32);
     }
 }
 
@@ -215,13 +277,63 @@ pub fn write_proc(proc: &Proc, data: &str) {
         proc.closed
     ));
     if proc.exit_code.is_none() && !proc.closed {
-        panic!("RT-STUB: pty write (master fd/ConPTY pipe) via C shim not landed");
+        if crate::platform::is_windows() {
+            panic!("RT-STUB: pty write (ConPTY input pipe) not landed");
+        }
+        // Unix.write loop; EAGAIN waits up to 1s for writable
+        // via select and retries only if writable (otherwise the
+        // rest is dropped, as in lib/pty.ml). Any other error is
+        // caught and logged, never raised to the caller.
+        let bytes = data.as_bytes();
+        let mut offset = 0usize;
+        while offset < bytes.len() {
+            let written = unsafe {
+                libc_write(
+                    proc.input as i32,
+                    bytes[offset..].as_ptr(),
+                    bytes.len() - offset,
+                )
+            };
+            if written > 0 {
+                debug_log(&format!(
+                    "write_proc wrote {} at {}",
+                    written, offset
+                ));
+                offset += written as usize;
+            } else if written < 0 && errno() == 11 {
+                // EAGAIN/EWOULDBLOCK
+                let (_, writable, _) = crate::platform::process::select(
+                    &[],
+                    &[proc.input as i32],
+                    &[],
+                    1.0,
+                );
+                if writable.is_empty() {
+                    break;
+                }
+            } else {
+                debug_log(&format!(
+                    "write_proc exn Unix_error(errno {}, \"write\", \"\")",
+                    errno()
+                ));
+                break;
+            }
+        }
+        debug_log(&format!("write_proc done pid={}", proc.pid));
     }
 }
 
-pub fn resize_proc(proc: &Proc, _cols: i64, _rows: i64) {
+pub fn resize_proc(proc: &Proc, cols: i64, rows: i64) {
     if !proc.closed {
-        panic!("RT-STUB: pty resize (TIOCSWINSZ/ConPTY) via C shim not landed");
+        if crate::platform::is_windows() {
+            panic!("RT-STUB: pty resize (ConPTY ResizePseudoConsole) not landed");
+        }
+        // try resize_native with _ -> ()
+        let _ = crate::cshim::winsize_set(
+            proc.master as i32,
+            cols as i32,
+            rows as i32,
+        );
     }
 }
 
@@ -230,11 +342,99 @@ pub fn resize_proc(proc: &Proc, _cols: i64, _rows: i64) {
 // then retains); on_exit fires once with the exit code.
 pub fn poll_proc(
     proc: &mut Proc,
-    _on_data: &mut dyn FnMut(i64, i64, &str),
-    _on_exit: &mut dyn FnMut(i64),
+    on_data: &mut dyn FnMut(i64, i64, &str),
+    on_exit: &mut dyn FnMut(i64),
 ) {
-    if !proc.closed {
-        panic!("RT-STUB: pty poll (master read/waitpid) via C shim not landed");
+    if proc.closed {
+        return;
+    }
+    if crate::platform::is_windows() {
+        // ConPTY pipe read + wait_conpty_native have no shim
+        // route; the deferred-exit notification below is the
+        // Unix shape only.
+        panic!("RT-STUB: pty poll (ConPTY pipe read/wait) not landed");
+    }
+    fn drain(proc: &mut Proc, on_data: &mut dyn FnMut(i64, i64, &str)) {
+        let mut chunk = [0u8; 65536];
+        loop {
+            let read = unsafe {
+                libc_read(proc.master as i32, chunk.as_mut_ptr(), chunk.len())
+            };
+            if read == 0 {
+                proc.eof = true;
+                return;
+            }
+            if read < 0 {
+                // EAGAIN/EWOULDBLOCK: drained for now. EIO (the
+                // slave side is gone) and anything else: EOF.
+                if errno() != 11 {
+                    proc.eof = true;
+                }
+                return;
+            }
+            let n = read as usize;
+            // OCaml buffer is a byte string; the port's buffer is
+            // a String, so invalid UTF-8 is lossy here while the
+            // cursor still advances by raw bytes read.
+            // RT-TODO: byte buffer for exact replay.
+            let data = String::from_utf8_lossy(&chunk[..n]).into_owned();
+            let start = proc.cursor;
+            proc.cursor += n as i64;
+            on_data(start, proc.cursor, &data);
+            proc.buffer.push_str(&data);
+            if proc.buffer.len() as i64 > buffer_limit() {
+                let excess =
+                    proc.buffer.len() - buffer_limit() as usize;
+                let mut cut = excess;
+                while cut < proc.buffer.len()
+                    && !proc.buffer.is_char_boundary(cut)
+                {
+                    cut += 1;
+                }
+                proc.buffer.drain(..cut);
+            }
+        }
+    }
+    fn note_exit(
+        proc: &mut Proc,
+        code: i64,
+        on_data: &mut dyn FnMut(i64, i64, &str),
+        on_exit: &mut dyn FnMut(i64),
+    ) {
+        debug_log(&format!("poll note_exit code={} pid={}", code, proc.pid));
+        proc.exit_code = Some(code);
+        proc.exit_since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64())
+            .unwrap_or(0.0);
+        if !proc.eof {
+            drain(proc, on_data);
+        }
+        proc.exit_notified = true;
+        on_exit(code);
+    }
+    if !proc.eof {
+        drain(proc, on_data);
+    }
+    if proc.exit_code.is_none() {
+        match crate::cshim::wait_pid(proc.pid as i32, 1) {
+            // WNOHANG: still running, or stopped/continued.
+            Ok(None)
+            | Ok(Some(crate::cshim::ExitStatus::Stopped(_)))
+            | Ok(Some(crate::cshim::ExitStatus::Continued)) => {}
+            Ok(Some(crate::cshim::ExitStatus::Exited(code))) => {
+                note_exit(proc, code as i64, on_data, on_exit)
+            }
+            Ok(Some(crate::cshim::ExitStatus::Signaled(signal))) => {
+                note_exit(proc, 128 + signal as i64, on_data, on_exit)
+            }
+            // ECHILD: already reaped elsewhere; EOF is the only
+            // exit evidence left, reported as code 0.
+            Err(error) if error.errno == 10 && proc.eof => {
+                note_exit(proc, 0, on_data, on_exit)
+            }
+            Err(_) => {}
+        }
     }
 }
 

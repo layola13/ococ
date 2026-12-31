@@ -24,9 +24,8 @@ json_string_field("title", &params), Some(crate::session::Location { directory: 
 crate::session_store::put(&spawn_ctx.store, child.clone()); persist_session(spawn_ctx.clone(), child.clone()); with_swarm_jobs(|| { swarm_child_jobs() .lock()
 .insert(child.id.clone(), "running".to_string()); }); let child_id = child.id.clone(); let background = json_bool_field("background", &params); let run_ctx = spawn_ctx.clone();
 let run_parent = parent.clone(); let run = move || { let mut child = child; let ask: TurnAsk = std::sync::Arc::new( |request: &crate::permission::Request| {
-crate::permission::noninteractive_reply( *plugin_permission_auto.lock(), request, ) }, ); let outcome = std::panic::catch_unwind( std::panic::AssertUnwindSafe(|| { stream_turn( Some(ask),
-None, true, run_ctx.clone(), &mut child, &agent_id, model.clone(), std::sync::Arc::new(|_| {}), ) }), ); let outcome = match outcome { Ok(outcome) => outcome,
-Err(payload) => Err(format!("{:?}", payload)), }; let state = match &outcome { Ok(()) => "done", Err(_) => "error", }; with_swarm_jobs(|| { swarm_child_jobs() .lock()
+crate::permission::noninteractive_reply( *plugin_permission_auto.lock(), request, ) }, ); let outcome = stream_turn( Some(ask),
+None, true, run_ctx.clone(), &mut child, &agent_id, model.clone(), std::sync::Arc::new(|_| {}), ); let state = match &outcome { Ok(()) => "done", Err(_) => "error", }; with_swarm_jobs(|| { swarm_child_jobs() .lock()
 .insert(child.id.clone(), state.to_string()); }); persist_session(run_ctx.clone(), child.clone()); if let Some(parent) = &run_parent { let body = match &outcome {
 Ok(()) => last_assistant_text(&mut child.clone()) .unwrap_or_else(|| { "Worker completed without a text response." .to_string() }), Err(message) => message.clone(), }; let text = format!(
 "<background-result kind=\"swarm-worker\" sessionID=\"{}\" state=\"{}\">\n{}\n</background-result>", child.id, state, body ); crate::session_deep::admit( None, &run_ctx.deep,
@@ -100,9 +99,7 @@ id: model_id, providerID: provider_id, variant: None, }, step: 1, attempt: 1, la
 session.clone(), probe_ctx.clone(), &agent_info(probe_ctx.clone(), &agent_id), ), history: vec![crate::message::user( None, None, None, None, None, None, "hi".to_string(), )], };
 let outcome: std::sync::Arc< std::sync::Mutex< Option< Result< Vec<crate::turn::Event>, crate::session_runner::ProviderError, >, >, >, > = std::sync::Arc::new(std::sync::Mutex::new(None));
 let outcome_for_thread = outcome.clone(); let thread_ctx = probe_ctx.clone(); rt_thread_create(move || { let config = runner_config( session.clone(),
-Some(crate::runner_provider::agent_shape_tools()), Some(Vec::new()), Some("compaction".to_string()), Some(64), None, None, thread_ctx.clone(), ); let result = std::panic::catch_unwind(
-std::panic::AssertUnwindSafe(|| { crate::runner_routing::stream( Some(&|_| {}), false, &config, &request, ) }), ); let result = match result { Ok(result) => result,
-Err(payload) => Err(cli_p17_provider_error( false, cli_p17_error( "probe.failed", &format!("{:?}", payload), ), )), }; *outcome_for_thread.lock() = Some(result); });
+Some(crate::runner_provider::agent_shape_tools()), Some(Vec::new()), Some("compaction".to_string()), Some(64), None, None, thread_ctx.clone(), ); let result = crate::runner_routing::stream( Some(&|_| {}), false, &config, &request, ); *outcome_for_thread.lock() = Some(result); });
 while outcome.lock().is_none() && started.elapsed() < std::time::Duration::from_secs(30) { rt_thread_delay(0.02); } let fields = match outcome.lock().clone() { Some(Ok(_)) => vec![
 ("ok".to_string(), crate::json::Json::Bool(true)), ( "latencyMs".to_string(), crate::json::Json::Number( latency_ms().to_string(), ), ), ], Some(Err(error)) => {
 let message = match &error.body { Some(body) if !body.is_empty() => { format!("{}\n{}", error.error.message, body) } _ => error.error.message.clone(), }; let mut fields = vec![ (

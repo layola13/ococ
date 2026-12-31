@@ -1,263 +1,322 @@
 // Ported from lib/server_gap.ml (ococ 0.1.249)
 use super::*;
 
-// RT-TODO: record pattern type inference (RtRecord placeholder) (lib/server_gap.ml:9830)
-// RT-TODO: record pattern type inference (RtRecord placeholder) (lib/server_gap.ml:9849)
 // One watch update (automation.ts watch takeWhileEffect): pending
 // keeps waiting; position settles the cursor without a run; event
 // re-checks leadership, expiry, enabled and checkWatch, dedupes
 // against the last SEEN_EVENTS ids, then runs the action and
 // commits the cursor with the outcome. Returns whether the watch
 // stays open.
-pub fn automation_watch_deliver(state: &mut State, id: String, update: AutomationWatchUpdate) -> RtValue {
-let mutex = automation_delivery_mutex(state, id); let _rt_guard1 = (
-             mutex).lock(); 
-  rt_protect(
-             (move |_rt_unit| { drop(_rt_guard1) }), 
-    (std::sync::Arc::new(move |_rt_unit| { 
-            match update { 
-        AutomationWatchUpdate::Watch_pending => { true } 
-        AutomationWatchUpdate::Watch_position(RtRecord { cursor: cursor, .. }) => { (match 
-                automation_find(state, id) { 
-            Some(item) if (string_field(&item, "status") == Some("active")) => { 
-              if 
-                      match cursor { 
-                  Some(cursor) => { 
-                                (rt_string_length(cursor) > automation_max_cursor) } 
-                  None => { false }  } { 
-                   { 
-                { let _ = 
-                  (automation_pause_with(state, item, 
-                     "The MCP server sent an oversized event cursor.")); }; 
-                false } } else { 
-
-                   { 
-                automation_replace(state, (automation_with_cursor(item, cursor))); 
-                true } } } 
-
-            _ => { false }  }) } 
-        AutomationWatchUpdate::Watch_event(RtRecord { event: event, cursor: cursor, truncated: _, .. }) => { (match 
-                automation_find(state, id) { 
-            None => { false } 
-            Some(item) => { 
-                  let now = now_ms(()); 
-                  let trigger = 
-                rt_option_value((crate::json::find("trigger", &item)), crate::json::Json::Null); 
-
-                  let server = 
-                rt_option_value((string_field(&trigger, "server")), ""); 
-
-              if (string_field(&item, "status") != Some("active")) { false } else { 
-                   if 
-                      match cursor { 
-                  Some(cursor) => { 
-                                (rt_string_length(cursor) > automation_max_cursor) } 
-                  None => { false }  } { 
-                   { 
-                { let _ = 
-                  (automation_pause_with(state, item, 
-                     "The MCP server sent an oversized event cursor.")); }; 
-                false } } else { 
-
-                   if !((automation_claim(state, now))) { false } else { 
-                   if match 
-                      automation_expires_at(item) { 
-                  Some(expires) => { (now >= expires) } 
-                  None => { false }  } { 
-                   { 
-                automation_replace(state, 
-                  (merge(
-                     (crate::json::Json::Object(
-                        vec![
-                          ("status".to_string(), crate::json::Json::String("done".to_string())), 
-                          ("lastOutcome".to_string(), crate::json::Json::String("expired".to_string()))])), 
-
-                     (automation_with_cursor(item, cursor))))); 
-                false } } else { 
-
-                   if !((automation_item_enabled(state, item))) { { 
-                automation_replace(state, 
-                  (merge(
-                     (crate::json::Json::Object(
-                        vec![
-                          ("lastOutcome".to_string(), crate::json::Json::String("disabled".to_string())), 
-                          ("retryAt".to_string(), crate::json::Json::Number(
-                              ((
-                                ((now + automation_disabled_retry_ms))).to_string())))])), 
-
-                     item))); 
-                false } } else { match 
-
-                      automation_check_watch(
-                                state, item, server) { 
-                  Err(reason) => { 
-                    { let _ = (automation_pause_with(state, item, reason)); }; 
-                    false } 
-                  Ok(()) => { (
-                    { let event_id = string_field(&event, "id"); 
-                        let seen = 
-                      rt_option_value(
-                        (rt_hashtbl_find_opt(&(state.automation_seen), id)), 
-                                vec![]); 
-
-                          match event_id { 
-                      Some(event_id) if rt_list_mem(event_id, seen) => { 
-                        // Replayed from an older cursor: move the
-// cursor, do not run again.
-automation_replace(state, 
-                          (automation_with_cursor(item, cursor))); 
-                        true } 
-                      _ => { 
-                        (match event_id { 
-                           Some(event_id) => { 
-                                let seen = rt_list_append(seen, vec![event_id]); 
-                                let seen = 
-                               { let excess = 
-                                (rt_list_length(seen) - automation_seen_events); 
-
-                               if (excess > 0) { 
-                                rt_list_filteri(
-                                (move |index, _| { (index >= excess) }), 
-                                seen) } else { 
-                                seen } }; 
-
-                             rt_hashtbl_replace(&(state.automation_seen), id, seen) } 
-                           None => { () }  }); 
-                            let run_count = 
-                          rt_option_value(
-                            (rt_option_bind((crate::json::find("runCount", &item)), 
-                               crate::json::as_int)), 
-                                0); 
-
-                            let run_number = (run_count + 1); 
-                            let (outcome, output, message_id, state_update, done_) = 
-                          automation_running(state, id, (std::sync::Arc::new(move |_rt_unit| { match 
-
-                                automation_execute(event, state, item, 
-                                run_number) { 
-
-                                Ok(result) => { result } 
-                                Err(message) => { 
-                                ("failed", 
-                                Some((bounded_output(message))), 
-                                None, 
-                                None, 
-                                false) }  } }))); 
-
-                            let updated = 
-                          merge(
-                            (crate::json::Json::Object(
-                               (
-
-                               rt_list_append(vec![("runCount".to_string(), crate::json::Json::Number(((run_number).to_string()))), 
-                                ("lastRunAt".to_string(), crate::json::Json::Number(((now).to_string()))), 
-                                ("lastOutcome".to_string(), crate::json::Json::String(outcome))], 
-
-                               rt_list_append((match output { 
-                                Some(output) => { 
-                                vec![("lastOutput".to_string(), crate::json::Json::String(output))] } 
-                                None => { vec![] }  }), 
-
-                               rt_list_append((match message_id { Some(mid) => { 
-                                vec![("lastMessageID".to_string(), crate::json::Json::String(mid))] } 
-                                None => { vec![] }  }), 
-
-                               rt_list_append((match state_update { Some(value) => { vec![("state", value)] } 
-                                None => { vec![] }  }), 
-
-                               if done_ { 
-                                vec![("status".to_string(), crate::json::Json::String("done".to_string()))] } else { 
-                                vec![] }))))))), 
-                            (automation_with_cursor(item, cursor))); 
-
-                        automation_replace(state, updated); 
-                                (string_field(&updated, "status") == Some("active")) }  } }) }  } } } } } } }  }) }  } })))
+pub fn automation_watch_deliver(
+    state: &mut State,
+    id: String,
+    update: AutomationWatchUpdate,
+) -> bool {
+    let mutex = automation_delivery_mutex(state, id.clone());
+    let _guard = mutex.lock();
+    match update {
+        AutomationWatchUpdate::Watch_pending => true,
+        AutomationWatchUpdate::Watch_position { cursor } => {
+            match automation_find(state, id.clone()) {
+                Some(item)
+                    if string_field(&item, "status").as_deref() == Some("active") =>
+                {
+                    if cursor
+                        .as_ref()
+                        .map(|cursor| cursor.len() as i64 > automation_max_cursor)
+                        .unwrap_or(false)
+                    {
+                        let _ = automation_pause_with(
+                            state,
+                            item,
+                            "The MCP server sent an oversized event cursor.".to_string(),
+                        );
+                        false
+                    } else {
+                        automation_replace(state, automation_with_cursor(item, cursor));
+                        true
+                    }
+                }
+                _ => false,
+            }
+        }
+        AutomationWatchUpdate::Watch_event {
+            event,
+            cursor,
+            truncated: _,
+        } => {
+            let item = match automation_find(state, id.clone()) {
+                None => return false,
+                Some(item) => item,
+            };
+            let now = now_ms(());
+            let trigger =
+                crate::json::find("trigger", &item).unwrap_or(crate::json::Json::Null);
+            let server = string_field(&trigger, "server").unwrap_or_default();
+            if string_field(&item, "status").as_deref() != Some("active") {
+                return false;
+            }
+            if cursor
+                .as_ref()
+                .map(|cursor| cursor.len() as i64 > automation_max_cursor)
+                .unwrap_or(false)
+            {
+                let _ = automation_pause_with(
+                    state,
+                    item,
+                    "The MCP server sent an oversized event cursor.".to_string(),
+                );
+                return false;
+            }
+            if !automation_claim(state, now) {
+                return false;
+            }
+            if automation_expires_at(&item)
+                .map(|expires| now >= expires)
+                .unwrap_or(false)
+            {
+                automation_replace(
+                    state,
+                    merge(
+                        crate::json::Json::Object(vec![
+                            (
+                                "status".to_string(),
+                                crate::json::Json::String("done".to_string()),
+                            ),
+                            (
+                                "lastOutcome".to_string(),
+                                crate::json::Json::String("expired".to_string()),
+                            ),
+                        ]),
+                        automation_with_cursor(item, cursor),
+                    ),
+                );
+                return false;
+            }
+            if !automation_item_enabled(state, item.clone()) {
+                automation_replace(
+                    state,
+                    merge(
+                        crate::json::Json::Object(vec![
+                            (
+                                "lastOutcome".to_string(),
+                                crate::json::Json::String("disabled".to_string()),
+                            ),
+                            (
+                                "retryAt".to_string(),
+                                crate::json::Json::Number(
+                                    (now + automation_disabled_retry_ms).to_string(),
+                                ),
+                            ),
+                        ]),
+                        item,
+                    ),
+                );
+                return false;
+            }
+            if let Err(reason) = automation_check_watch(state, item.clone(), server) {
+                let _ = automation_pause_with(state, item, reason);
+                return false;
+            }
+            let event_id = string_field(&event, "id");
+            let seen =
+                rt_hashtbl_find_opt(&state.automation_seen, id.clone()).unwrap_or_default();
+            if let Some(event_id) = &event_id {
+                if seen.contains(event_id) {
+                    // Replayed from an older cursor: move the
+                    // cursor, do not run again.
+                    automation_replace(state, automation_with_cursor(item, cursor));
+                    return true;
+                }
+            }
+            if let Some(event_id) = event_id {
+                let mut seen = seen;
+                seen.push(event_id);
+                let excess = seen.len() as i64 - automation_seen_events;
+                if excess > 0 {
+                    seen = seen.into_iter().skip(excess as usize).collect();
+                }
+                rt_hashtbl_replace(&state.automation_seen, id.clone(), seen);
+            }
+            let run_count = crate::json::find("runCount", &item)
+                .and_then(|value| crate::json::as_int(&value))
+                .unwrap_or(0);
+            let run_number = run_count + 1;
+            let state_ptr = RtPtr::from_mut(state);
+            let item_run = item.clone();
+            let (outcome, output, message_id, state_update, done) =
+                match automation_running(state, id.clone(), move |()| {
+                    Ok(match automation_execute(
+                        Some(event),
+                        state_ptr.get_mut(),
+                        item_run,
+                        run_number,
+                    ) {
+                        Ok(result) => result,
+                        Err(message) => (
+                            "failed".to_string(),
+                            Some(bounded_output(message)),
+                            None,
+                            None,
+                            false,
+                        ),
+                    })
+                }) {
+                    Ok(result) => result,
+                    Err(_) => return false,
+                };
+            let mut fields = vec![
+                (
+                    "runCount".to_string(),
+                    crate::json::Json::Number(run_number.to_string()),
+                ),
+                (
+                    "lastRunAt".to_string(),
+                    crate::json::Json::Number(now.to_string()),
+                ),
+                (
+                    "lastOutcome".to_string(),
+                    crate::json::Json::String(outcome),
+                ),
+            ];
+            if let Some(output) = output {
+                fields.push(("lastOutput".to_string(), crate::json::Json::String(output)));
+            }
+            if let Some(mid) = message_id {
+                fields.push(("lastMessageID".to_string(), crate::json::Json::String(mid)));
+            }
+            if let Some(value) = state_update {
+                fields.push(("state".to_string(), value));
+            }
+            if done {
+                fields.push((
+                    "status".to_string(),
+                    crate::json::Json::String("done".to_string()),
+                ));
+            }
+            let updated = merge(
+                crate::json::Json::Object(fields),
+                automation_with_cursor(item, cursor),
+            );
+            let stays_open = string_field(&updated, "status").as_deref() == Some("active");
+            automation_replace(state, updated);
+            stays_open
+        }
+    }
 }
 
 // Open one watch through the fed MCP follow source
 // (AutomationEvent.follow from the stored cursor). A source
 // failure pauses the watch with the reason, as a broken stream
 // does; pending/position/event updates go through delivery.
-pub fn automation_watch_open(generation: Option<i64>, state: &mut State, id: String) -> RtValue {
-match automation_find(state, id) { 
-    None => { Err("Automation not found") } 
-    Some(item) => { (
-      { let trigger = 
-        rt_option_value((crate::json::find("trigger", &item)), crate::json::Json::Null); 
-
-          let server = rt_option_value((string_field(&trigger, "server")), ""); 
-          let event_name = 
-        rt_option_value((string_field(&trigger, "event")), ""); 
-
-          let now = now_ms(()); 
-      if (string_field(&item, "status") != Some("active")) { Ok(()) } else { 
-           if match 
-              automation_expires_at(item) { 
-          Some(expires) => { (now >= expires) } 
-          None => { false }  } { 
-           { 
-        automation_replace(state, 
-          (merge(
-             (crate::json::Json::Object(
-                vec![
-                  ("status".to_string(), crate::json::Json::String("done".to_string())), 
-                  ("lastOutcome".to_string(), crate::json::Json::String("expired".to_string()))])), 
-
-             item))); 
-        Ok(()) } } else { 
-
-           if !((automation_item_enabled(state, item))) { { 
-        automation_replace(state, 
-          (merge(
-             (crate::json::Json::Object(
-                vec![
-                  ("lastOutcome".to_string(), crate::json::Json::String("disabled".to_string())), 
-                  ("retryAt".to_string(), crate::json::Json::Number(
-                      ((((now + automation_disabled_retry_ms))).to_string())))])), 
-
-             item))); 
-        Ok(()) } } else { match 
-
-              automation_check_watch(
-                                state, item, server) { 
-          Err(reason) => { 
-            { let _ = (automation_pause_with(state, item, reason)); }; 
-            Err(reason) } 
-          Ok(()) => { (
-                       match state.automation_event_source { 
-              None => { 
-                    let reason = 
-                  format!("MCP server {} is not connected or offers no events", 
-
-                    server); 
-
-                { let _ = (automation_pause_with(state, item, reason)); }; 
-                Err(reason) } 
-              Some(source) => { (match 
-
-                  source(server, event_name, (crate::json::find("args", &trigger)), 
-                    (automation_watch_cursor(item)), 
-                    (std::sync::Arc::new(move |update| { 
-
-                      ((match generation { None => { true } 
-                         Some(generation) => { let _rt_guard1 = (
-                                state.automation_mutex).lock(); 
-                               let current = 
-
-                             (rt_hashtbl_find_opt(&(state.automation_watches), id) == Some(generation)); drop(_rt_guard1); 
-
-                           current }  }) && 
-
-                         automation_watch_deliver(state, id, update)) }))) { 
-
-                  Ok(()) => { Ok(()) } 
-                  Err(reason) => { 
-                    (match automation_find(state, id) { 
-                       Some(current) if 
-                                (string_field(&current, "status") == Some("active")) => { 
-                         { let _ = (automation_pause_with(state, current, reason)); } } 
-                       _ => { () }  }); 
-                    Err(reason) }  }) }  }) }  } } } } }) }  }
+pub fn automation_watch_open(
+    generation: Option<i64>,
+    state: &mut State,
+    id: String,
+) -> Result<(), String> {
+    let item = match automation_find(state, id.clone()) {
+        None => return Err("Automation not found".to_string()),
+        Some(item) => item,
+    };
+    let trigger = crate::json::find("trigger", &item).unwrap_or(crate::json::Json::Null);
+    let server = string_field(&trigger, "server").unwrap_or_default();
+    let event_name = string_field(&trigger, "event").unwrap_or_default();
+    let now = now_ms(());
+    if string_field(&item, "status").as_deref() != Some("active") {
+        return Ok(());
+    }
+    if automation_expires_at(&item)
+        .map(|expires| now >= expires)
+        .unwrap_or(false)
+    {
+        automation_replace(
+            state,
+            merge(
+                crate::json::Json::Object(vec![
+                    (
+                        "status".to_string(),
+                        crate::json::Json::String("done".to_string()),
+                    ),
+                    (
+                        "lastOutcome".to_string(),
+                        crate::json::Json::String("expired".to_string()),
+                    ),
+                ]),
+                item,
+            ),
+        );
+        return Ok(());
+    }
+    if !automation_item_enabled(state, item.clone()) {
+        automation_replace(
+            state,
+            merge(
+                crate::json::Json::Object(vec![
+                    (
+                        "lastOutcome".to_string(),
+                        crate::json::Json::String("disabled".to_string()),
+                    ),
+                    (
+                        "retryAt".to_string(),
+                        crate::json::Json::Number(
+                            (now + automation_disabled_retry_ms).to_string(),
+                        ),
+                    ),
+                ]),
+                item,
+            ),
+        );
+        return Ok(());
+    }
+    if let Err(reason) = automation_check_watch(state, item.clone(), server.clone()) {
+        let _ = automation_pause_with(state, item, reason.clone());
+        return Err(reason);
+    }
+    let source = match state.automation_event_source.clone() {
+        None => {
+            let reason = format!(
+                "MCP server {} is not connected or offers no events",
+                server
+            );
+            let _ = automation_pause_with(state, item, reason.clone());
+            return Err(reason);
+        }
+        Some(source) => source,
+    };
+    let state_ptr = RtPtr::from_mut(state);
+    let id_deliver = id.clone();
+    let deliver: std::sync::Arc<
+        dyn Fn(AutomationWatchUpdate) -> bool + Send + Sync + Drop,
+    > = std::sync::Arc::new(move |update| {
+        let generation_ok = match generation {
+            None => true,
+            Some(generation) => {
+                let state = state_ptr.get_mut();
+                let _guard = state.automation_mutex.lock();
+                rt_hashtbl_find_opt(&state.automation_watches, id_deliver.clone())
+                    == Some(generation)
+            }
+        };
+        generation_ok
+            && automation_watch_deliver(state_ptr.get_mut(), id_deliver.clone(), update)
+    });
+    match source(
+        server,
+        event_name,
+        crate::json::find("args", &trigger),
+        automation_watch_cursor(&item),
+        deliver,
+    ) {
+        Ok(()) => Ok(()),
+        Err(reason) => {
+            if let Some(current) = automation_find(state, id.clone()) {
+                if string_field(&current, "status").as_deref() == Some("active") {
+                    let _ = automation_pause_with(state, current, reason.clone());
+                }
+            }
+            Err(reason)
+        }
+    }
 }
 
 // Scheduler tick (startDue + tick): due active timers in
@@ -273,304 +332,396 @@ match automation_find(state, id) {
 // reconcile so expired watches are not reopened and late timers
 // do not wait for a run that will never be claimed. Returns the
 // expired ids.
-pub fn automation_expire_sweep(state: &mut State, now: i64) -> RtValue {
-let mut expired = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
-
-     rt_list_iter((move |item| { 
-         if (string_field(&item, "status") == Some("active")) { match 
-                 automation_expires_at(item) { 
-             None => { () } 
-             Some(expires) => { 
-                   let is_watch = match 
-                       crate::json::find("trigger", &item) { 
-                   Some(trigger) => { (string_field(&trigger, "type") == Some("event")) } 
-                   None => { false }  }; 
-
-                   let due = 
-                 rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int); 
-
-                   let ends = 
-                 if is_watch { (now >= expires) } else { 
-
-                   ((now > expires) && 
-
-                         match due { 
-                     Some(due) => { ((now - due) >= automation_late_after_ms) } 
-                     None => { false }  }) }; 
-
-               if ends { match 
-                       string_field(&item, "id") { 
-                   None => { () } 
-                   Some(id) => { 
-                     automation_close_watch(state, id); 
-                     automation_replace(state, 
-                       (merge(
-                          (crate::json::Json::Object(
-                             vec![
-                               ("status".to_string(), crate::json::Json::String("done".to_string())), 
-                               ("lastOutcome".to_string(), crate::json::Json::String("expired".to_string())), 
-                               ("updated".to_string(), crate::json::Json::Number(((now).to_string())))])), 
-
-                          (automation_set_next_due(item, None))))); 
-                             *expired.lock() = rt_cons(id, (*expired.lock()).clone()) }  } } }  } } }), (*((collection(state, "automation"))).lock()).clone()); 
-  rt_list_rev((*expired.lock()).clone())
+pub fn automation_expire_sweep(state: &mut State, now: i64) -> Vec<String> {
+    let automations = collection(state, "automation".to_string());
+    let items = automations.lock().clone();
+    let mut expired = vec![];
+    for item in items {
+        if string_field(&item, "status").as_deref() != Some("active") {
+            continue;
+        }
+        let expires = match automation_expires_at(&item) {
+            None => continue,
+            Some(expires) => expires,
+        };
+        let is_watch = match crate::json::find("trigger", &item) {
+            Some(trigger) => string_field(&trigger, "type").as_deref() == Some("event"),
+            None => false,
+        };
+        let due = crate::json::find("nextDueAt", &item)
+            .and_then(|value| crate::json::as_int(&value));
+        let ends = if is_watch {
+            now >= expires
+        } else {
+            now > expires
+                && due
+                    .map(|due| now - due >= automation_late_after_ms)
+                    .unwrap_or(false)
+        };
+        if ends {
+            if let Some(id) = string_field(&item, "id") {
+                automation_close_watch(state, id.clone());
+                automation_replace(
+                    state,
+                    merge(
+                        crate::json::Json::Object(vec![
+                            (
+                                "status".to_string(),
+                                crate::json::Json::String("done".to_string()),
+                            ),
+                            (
+                                "lastOutcome".to_string(),
+                                crate::json::Json::String("expired".to_string()),
+                            ),
+                            (
+                                "updated".to_string(),
+                                crate::json::Json::Number(now.to_string()),
+                            ),
+                        ]),
+                        automation_set_next_due(item, None),
+                    ),
+                );
+                expired.push(id);
+            }
+        }
+    }
+    expired
 }
 
-pub fn automation_tick(state: &mut State, now: i64) -> RtValue {
-if 
-
-    ((state.automation_directory_config == None) && !((flag_enabled(state, "automations")))) { 
-       vec![] } else { 
-       { 
+pub fn automation_tick(state: &mut State, now: i64) -> Vec<crate::json::Json> {
+    if state.automation_directory_config.is_none() && !flag_enabled(state, "automations") {
+        return vec![];
+    }
     // Race guard: capture the leadership generation this tick
-// belongs to. A demote mid-tick (generation moves) stops its
-// remaining runs from starting, even if the lease is
-// reclaimed before they claim.
-{ let _ = (automation_expire_sweep(state, now)); }; 
-        let tick_generation = crate::server9::guard_generation(state.automation_guard); 
-        let tick_leading = crate::server9::guard_leading(state.automation_guard); 
-        let automations = collection(state, "automation"); 
-        let eligible = std::sync::Arc::new(move |item| { 
-
-      (
-      ((automation_item_enabled(state, item) && (string_field(&item, "status") == Some("active"))) && 
-      (match rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int) { 
-         Some(due) => { (due <= now) } 
-         None => { false }  })) && match 
-
-            rt_option_bind((crate::json::find("retryAt", &item)), crate::json::as_int) { 
-        Some(retry) => { (retry <= now) } 
-        None => { true }  }) }); 
-
-        let due = 
-
-         rt_list_sort((move |a, b| { 
-             rt_compare(
-               (rt_option_bind((crate::json::find("nextDueAt", &a)), crate::json::as_int)), 
-               (rt_option_bind((crate::json::find("nextDueAt", &b)), crate::json::as_int))) }), rt_list_filter(eligible, (*automations.lock()).clone())); 
-
-        let started = 
-      rt_list_filter_map(
-        (move |item| { match 
-                string_field(&item, "id") { 
-            None => { None } 
-            Some(id) => { let _rt_guard1 = (
-                         state.automation_mutex).lock(); 
-                  let busy = 
-
-                (rt_hashtbl_mem(&(state.automation_manual), id) || rt_hashtbl_mem(&(state.automation_scheduled), id)); 
-
-              if !(busy) { 
-                rt_hashtbl_replace(&(state.automation_scheduled), id, ()) }; drop(_rt_guard1); 
-
-              if busy { None } else { Some(id) } }  } }), 
-        due); 
-
-        let results = rt_array_make((rt_list_length(started)), None); 
-        let threads = 
-      rt_list_mapi(
-        (move |index, id| { 
-          rt_thread_create(
-            (std::sync::Arc::new(move |_rt_unit| { 
-              rt_protect(
-                         (std::sync::Arc::new(move |_rt_unit| { let _rt_guard2 = (
-                             state.automation_mutex).lock(); 
-                  rt_hashtbl_remove(&(state.automation_scheduled), id); drop(_rt_guard2); 
-                  // The next slot may be sooner than the loop's
-// wait, which was set before this run moved it.
-
-                  automation_ring_doorbell(state) })), 
-                (std::sync::Arc::new(move |_rt_unit| { 
-                  automation_with_slot(state, (std::sync::Arc::new(move |_rt_unit| { 
-                      // Claimed for each run, not once per tick.
-if 
-
-                        (automation_claim(state, (now_ms(()))) && (if tick_leading { 
-                              crate::server9::may_run(state.automation_guard, 
-                                tick_generation) } else { 
-
-                              (crate::server9::guard_leading(state.automation_guard) && 
-
-                                (crate::server9::guard_generation(state.automation_guard) <= 
-                                (tick_generation + 1))) })) { match 
-
-                              automation_find(state, id) { 
-                          Some(current) if eligible(current) => { 
-                                let updated = 
-                              automation_running(state, id, (std::sync::Arc::new(move |_rt_unit| { 
-                                automation_run_scheduled(state, current, now) }))); 
-
-                            automation_replace(state, updated); 
-                                (results)[(index) as usize].clone() = Some(updated) } 
-                          _ => { () }  } } }))) }))) })), 
-            ()) }), 
-        started); 
-
-    rt_list_iter(move |rt_a0| rt_thread_join(rt_a0), threads); 
-                             rt_list_filter_map(crate::fun::id, results) } }
+    // belongs to. A demote mid-tick (generation moves) stops its
+    // remaining runs from starting, even if the lease is
+    // reclaimed before they claim.
+    let _ = automation_expire_sweep(state, now);
+    let tick_generation = crate::server9::guard_generation(state.automation_guard.get());
+    let tick_leading = crate::server9::guard_leading(state.automation_guard.get());
+    fn eligible(state: &mut State, item: &crate::json::Json, now: i64) -> bool {
+        automation_item_enabled(state, item.clone())
+            && string_field(item, "status").as_deref() == Some("active")
+            && crate::json::find("nextDueAt", item)
+                .and_then(|value| crate::json::as_int(&value))
+                .map(|due| due <= now)
+                .unwrap_or(false)
+            && crate::json::find("retryAt", item)
+                .and_then(|value| crate::json::as_int(&value))
+                .map(|retry| retry <= now)
+                .unwrap_or(true)
+    }
+    let automations = collection(state, "automation".to_string());
+    let mut due: Vec<crate::json::Json> = automations
+        .lock()
+        .iter()
+        .filter(|item| eligible(state, item, now))
+        .cloned()
+        .collect();
+    due.sort_by(|a, b| {
+        let a_due = crate::json::find("nextDueAt", a)
+            .and_then(|value| crate::json::as_int(&value));
+        let b_due = crate::json::find("nextDueAt", b)
+            .and_then(|value| crate::json::as_int(&value));
+        a_due.cmp(&b_due)
+    });
+    let mut started: Vec<String> = vec![];
+    for item in &due {
+        if let Some(id) = string_field(item, "id") {
+            let busy = {
+                let _guard = state.automation_mutex.lock();
+                let busy = rt_hashtbl_mem(&state.automation_manual, id.clone())
+                    || rt_hashtbl_mem(&state.automation_scheduled, id.clone());
+                if !busy {
+                    rt_hashtbl_replace(&state.automation_scheduled, id.clone(), ());
+                }
+                busy
+            };
+            if !busy {
+                started.push(id);
+            }
+        }
+    }
+    let results: std::sync::Arc<std::sync::Mutex<Vec<Option<crate::json::Json>>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(vec![None; started.len()]));
+    let state_ptr = RtPtr::from_mut(state);
+    let mut threads = vec![];
+    for (index, id) in started.into_iter().enumerate() {
+        let results = results.clone();
+        let state_ptr = state_ptr.clone();
+        threads.push(rt_thread_create(
+            move |()| {
+                let finally_ptr = state_ptr.clone();
+                let id_finally = id.clone();
+                let _ = rt_protect(
+                    move |()| {
+                        let state = finally_ptr.get_mut();
+                        {
+                            let _guard = state.automation_mutex.lock();
+                            rt_hashtbl_remove(&state.automation_scheduled, id_finally);
+                        }
+                        // The next slot may be sooner than the loop's
+                        // wait, which was set before this run moved it.
+                        automation_ring_doorbell(state);
+                    },
+                    move |()| {
+                        let state = state_ptr.get_mut();
+                        let inner_ptr = state_ptr.clone();
+                        let _ = automation_with_slot(state, move |()| {
+                            let state = inner_ptr.get_mut();
+                            // Claimed for each run, not once per tick.
+                            let may_run = automation_claim(state, now_ms(()))
+                                && if tick_leading {
+                                    crate::server9::may_run(
+                                        state.automation_guard.get(),
+                                        tick_generation,
+                                    )
+                                } else {
+                                    crate::server9::guard_leading(state.automation_guard.get())
+                                        && crate::server9::guard_generation(
+                                            state.automation_guard.get(),
+                                        ) <= tick_generation + 1
+                                };
+                            if may_run {
+                                if let Some(current) = automation_find(state, id.clone()) {
+                                    if eligible(state, &current, now) {
+                                        let run_ptr = inner_ptr.clone();
+                                        let updated = automation_running(
+                                            state,
+                                            id.clone(),
+                                            move |()| {
+                                                Ok(automation_run_scheduled(
+                                                    run_ptr.get_mut(),
+                                                    current,
+                                                    now,
+                                                ))
+                                            },
+                                        );
+                                        if let Ok(updated) = updated {
+                                            automation_replace(state, updated.clone());
+                                            results.lock()[index] = Some(updated);
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(())
+                        });
+                        Ok(())
+                    },
+                );
+            },
+            (),
+        ));
+    }
+    for thread in threads {
+        rt_thread_join(thread);
+    }
+    results
+        .lock()
+        .iter()
+        .filter_map(|result| result.clone())
+        .collect()
 }
 
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:10252)
 // Event watch delivery entry (automation/event.ts): every active
 // watch matching server/event receives the update through the
 // serialized delivery path, so cursor/seen/checkWatch/lease all
 // apply. Returns the settled items that ran.
-pub fn automation_event(state: &mut State, server: String, event_name: String, event: crate::json::Json) -> RtValue {
-let matching = 
-    rt_list_filter(
-      (move |item| { 
-
-        ((string_field(&item, "status") == Some("active")) && match 
-              crate::json::find("trigger", &item) { 
-          Some(trigger) => { 
-
-            (((string_field(&trigger, "type") == Some("event")) && (string_field(&trigger, "server") == Some(server))) && 
-                                (string_field(&trigger, "event") == Some(event_name))) } 
-          None => { false }  }) }), 
-      (*((collection(state, "automation"))).lock()).clone()); 
-
-  rt_list_filter_map(
-    (move |item| { match 
-            string_field(&item, "id") { 
-        None => { None } 
-        Some(id) => { 
-              let before = 
-            rt_option_bind((crate::json::find("runCount", &item)), crate::json::as_int); 
-
-          { let _ = 
-            (automation_watch_deliver(state, id, 
-               (AutomationWatchUpdate::Watch_event(
-                  RtRecord { event: event, cursor: 
-
-                      rt_option_bind(
-                                (crate::json::find("cursor", &event)), crate::json::as_string), 
-
-                                truncated: (crate::json::find("truncated", &event) == Some((crate::json::Json::Bool(true)))) })))); }; 
-
-          (match automation_find(state, id) { 
-             Some(updated) if 
-
-                  ((rt_option_bind((crate::json::find("runCount", &updated)), crate::json::as_int) != before) || 
-                                (string_field(&updated, "lastOutcome") == Some("disabled"))) => { 
-               Some(updated) } 
-             _ => { None }  }) }  } }), 
-    matching)
+pub fn automation_event(
+    state: &mut State,
+    server: String,
+    event_name: String,
+    event: crate::json::Json,
+) -> Vec<crate::json::Json> {
+    let automations = collection(state, "automation".to_string());
+    let matching: Vec<crate::json::Json> = automations
+        .lock()
+        .iter()
+        .filter(|item| {
+            string_field(item, "status").as_deref() == Some("active")
+                && match crate::json::find("trigger", item) {
+                    Some(trigger) => {
+                        string_field(&trigger, "type").as_deref() == Some("event")
+                            && string_field(&trigger, "server").as_ref() == Some(&server)
+                            && string_field(&trigger, "event").as_ref() == Some(&event_name)
+                    }
+                    None => false,
+                }
+        })
+        .cloned()
+        .collect();
+    let mut settled = vec![];
+    for item in matching {
+        if let Some(id) = string_field(&item, "id") {
+            let before = crate::json::find("runCount", &item)
+                .and_then(|value| crate::json::as_int(&value));
+            let _ = automation_watch_deliver(
+                state,
+                id.clone(),
+                AutomationWatchUpdate::Watch_event {
+                    event: event.clone(),
+                    cursor: crate::json::find("cursor", &event)
+                        .and_then(|value| crate::json::as_string(&value)),
+                    truncated: crate::json::find("truncated", &event)
+                        == Some(crate::json::Json::Bool(true)),
+                },
+            );
+            if let Some(updated) = automation_find(state, id) {
+                let after = crate::json::find("runCount", &updated)
+                    .and_then(|value| crate::json::as_int(&value));
+                if after != before
+                    || string_field(&updated, "lastOutcome").as_deref() == Some("disabled")
+                {
+                    settled.push(updated);
+                }
+            }
+        }
+    }
+    settled
 }
 
 // --- scheduler loop (automation.ts loop/run) ---
 
-pub fn set_automation_wake(state: &mut State, hook: RtValue) -> () {
-state.automation_wake = Some(hook)
+pub fn set_automation_wake(
+    state: &mut State,
+    hook: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+) {
+    state.automation_wake = Some(hook);
 }
 
-pub fn set_config_reload(state: &mut State, hook: RtValue) -> () {
-state.config_reload = Some(hook)
+pub fn set_config_reload(
+    state: &mut State,
+    hook: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
+) {
+    state.config_reload = Some(hook);
 }
 
-pub fn set_automation_session_agent(state: &mut State, hook: RtValue) -> () {
-state.automation_session_agent = Some(hook)
+pub fn set_automation_session_agent(
+    state: &mut State,
+    hook: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>,
+) {
+    state.automation_session_agent = Some(hook);
 }
 
-pub fn automation_active_items(state: &mut State) -> RtValue {
-rt_list_filter(
-    (move |item| { (string_field(&item, "status") == Some("active")) }), 
-    (*((collection(state, "automation"))).lock()).clone())
+pub fn automation_active_items(state: &mut State) -> Vec<crate::json::Json> {
+    let automations = collection(state, "automation".to_string());
+    automations
+        .lock()
+        .iter()
+        .filter(|item| string_field(item, "status").as_deref() == Some("active"))
+        .cloned()
+        .collect()
 }
 
 // Only an active timer has a due time.
-pub fn automation_has_active_timers(state: &mut State) -> RtValue {
-rt_list_exists(
-    (move |item| { 
-                                (rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int) != None) }), 
-    (automation_active_items(state)))
+pub fn automation_has_active_timers(state: &mut State) -> bool {
+    automation_active_items(state).iter().any(|item| {
+        crate::json::find("nextDueAt", item)
+            .and_then(|value| crate::json::as_int(&value))
+            .is_some()
+    })
 }
 
 // A process whose config turns automations off for every active
 // directory never takes the lease. A missing directory counts as
 // enabled: the leader pauses it. Per-directory config is fed
 // through automation_directory_config.
-pub fn automation_has_enabled_rows(state: &mut State) -> RtValue {
-let directories = 
-    rt_list_fold_left(
-      (move |acc, item| { match 
-              string_field(&item, "directory") { 
-          Some(directory) if !((rt_list_mem(directory, acc))) => { 
-                      rt_cons(directory, acc) } 
-          _ => { acc }  } }), 
-      vec![], (automation_active_items(state))); 
-
-  rt_list_exists(
-    (move |directory| { 
-
-      ((!((rt_file_exists(directory)))) || automations_enabled_for(state, directory)) }), 
-    directories)
+pub fn automation_has_enabled_rows(state: &mut State) -> bool {
+    let mut directories: Vec<String> = vec![];
+    for item in automation_active_items(state) {
+        if let Some(directory) = string_field(&item, "directory") {
+            if !directories.contains(&directory) {
+                directories.push(directory);
+            }
+        }
+    }
+    directories
+        .into_iter()
+        .any(|directory| !rt_file_exists(&directory) || automations_enabled_for(state, directory))
 }
 
 // A run still in flight keeps leadership after its automation is
 // paused, so what it did is still recorded.
-pub fn automation_has_work(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock(); 
-      let inflight = (rt_hashtbl_length(&(state.automation_inflight)) > 0); drop(_rt_guard1); 
-
-           (inflight || automation_has_enabled_rows(state))
+pub fn automation_has_work(state: &mut State) -> bool {
+    let inflight = {
+        let _guard = state.automation_mutex.lock();
+        rt_hashtbl_length(&state.automation_inflight) > 0
+    };
+    inflight || automation_has_enabled_rows(state)
 }
 
 // Rows due by [from] that could not run are rechecked after at
 // most MAX_SLEEP, not in a spin.
-pub fn automation_next_wake_ms(state: &mut State, from: i64) -> RtValue {
-let next = 
-    rt_list_fold_left(
-      (move |acc, item| { match 
-              rt_option_bind((crate::json::find("nextDueAt", &item)), crate::json::as_int) { 
-          Some(at) if (at > from) => { (
-                  match acc { 
-              None => { Some(at) } 
-              Some(current) => { Some((rt_min(current, at))) }  }) } 
-          _ => { acc }  } }), 
-      None, (automation_active_items(state))); 
-
-        match next { 
-    None => { automation_max_sleep_ms } 
-    Some(at) => { rt_max(0, (rt_min(automation_max_sleep_ms, ((at - now_ms(())))))) }  }
+pub fn automation_next_wake_ms(state: &mut State, from: i64) -> i64 {
+    let mut next: Option<i64> = None;
+    for item in automation_active_items(state) {
+        if let Some(at) = crate::json::find("nextDueAt", &item)
+            .and_then(|value| crate::json::as_int(&value))
+        {
+            if at > from {
+                next = Some(match next {
+                    None => at,
+                    Some(current) => current.min(at),
+                });
+            }
+        }
+    }
+    match next {
+        None => automation_max_sleep_ms,
+        Some(at) => 0.max(automation_max_sleep_ms.min(at - now_ms(()))),
+    }
 }
 
-// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:10351)
 // A crash between admission and a Session claiming the work can
 // lose the wake: re-wake sessions whose automation's last
 // admission still sits in the inbox (and no revert is staged).
-pub fn automation_rewake(state: &mut State) -> RtValue {
-match state.db { 
-    None => { vec![] } 
-    Some(db) => { (match 
-
-        crate::sqlite_store::query(db, vec!["i.session_id".to_string()], 
-          "FROM automation a JOIN session_inbox i ON i.id = \
-           a.last_message_id JOIN session_v2 s ON s.id = i.session_id \
-           WHERE s.revert IS NULL GROUP BY i.session_id") { 
-
-        Err(_) => { vec![] } 
-        Ok(rows) => { 
-              let session_ids = 
-            rt_list_filter_map(
-              (move |rt_arg| match (rt_arg).as_slice() { [Some(id)] => { Some(id) } _ => { None }  }), 
-              rows); 
-
-          (match state.automation_wake { 
-             Some(wake) => { rt_list_iter(wake, session_ids) } 
-             None => { () }  }); 
-          session_ids }  }) }  }
+pub fn automation_rewake(state: &mut State) -> Vec<String> {
+    let db = match state.db.clone() {
+        None => return vec![],
+        Some(db) => db,
+    };
+    let rows = match crate::sqlite_store::query(
+        db,
+        vec!["i.session_id".to_string()],
+        "FROM automation a JOIN session_inbox i ON i.id = a.last_message_id JOIN session_v2 s ON s.id = i.session_id WHERE s.revert IS NULL GROUP BY i.session_id".to_string(),
+    ) {
+        Err(_) => return vec![],
+        Ok(rows) => rows,
+    };
+    let session_ids: Vec<String> = rows
+        .into_iter()
+        .filter_map(|row| match row.as_slice() {
+            [Some(id)] => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    if let Some(wake) = state.automation_wake.clone() {
+        for session_id in &session_ids {
+            wake(session_id.clone());
+        }
+    }
+    session_ids
 }
 
-pub fn automation_disable_watch(state: &mut State, item: crate::json::Json, now: i64) -> RtValue {
-automation_replace(state, 
-    (merge(
-       (crate::json::Json::Object(
-          vec![
-            ("lastOutcome".to_string(), crate::json::Json::String("disabled".to_string())), 
-            ("retryAt".to_string(), crate::json::Json::Number(
-                ((((now + automation_disabled_retry_ms))).to_string())))])), 
-
-       item)))
+pub fn automation_disable_watch(state: &mut State, item: crate::json::Json, now: i64) {
+    automation_replace(
+        state,
+        merge(
+            crate::json::Json::Object(vec![
+                (
+                    "lastOutcome".to_string(),
+                    crate::json::Json::String("disabled".to_string()),
+                ),
+                (
+                    "retryAt".to_string(),
+                    crate::json::Json::Number(
+                        (now + automation_disabled_retry_ms).to_string(),
+                    ),
+                ),
+            ]),
+            item,
+        ),
+    );
 }
 
 // The lease/doorbell loop also sees changes from other
@@ -578,151 +729,169 @@ automation_replace(state,
 // opens watches that should be open, closes ones that should
 // not, and closes+defers an open watch whose directory turned
 // automations off. Returns the active watch count.
-pub fn automation_reconcile_watches(state: &mut State, now: i64) -> RtValue {
-{ let _ = (automation_expire_sweep(state, now)); }; 
-      let active = 
-    rt_list_filter(
-      (move |item| { 
-
-        ((match rt_option_bind((crate::json::find("retryAt", &item)), crate::json::as_int) { Some(retry) => { (retry <= now) } 
-           None => { true }  }) && match 
-
-              crate::json::find("trigger", &item) { 
-          Some(trigger) => { (string_field(&trigger, "type") == Some("event")) } 
-          None => { false }  }) }), 
-      (automation_active_items(state))); 
-
-      let ids = rt_list_filter_map((move |item| { string_field(&item, "id") }), active); let _rt_guard1 = (
-             state.automation_mutex).lock(); 
-      let open_ids = 
-    rt_hashtbl_fold((move |id, _, acc| { rt_cons(id, acc) }), &(state.automation_watches), vec![]); drop(_rt_guard1); 
-
-  rt_list_iter(
-
-    (move |id| { 
-      if !((rt_list_mem(id, ids))) { automation_close_watch(state, id) } }), 
-    open_ids); 
-  rt_list_iter(
-    (move |item| { match 
-            string_field(&item, "id") { 
-        None => { () } 
-        Some(id) => { 
-          if automation_watch_is_open(state, id) { { 
-            { let directory = 
-              rt_option_value((string_field(&item, "directory")), ""); 
-
-                let enabled = 
-
-              ((!((rt_file_exists(directory)))) || automations_enabled_for(state, directory)); 
-
-            if !(enabled) { { 
-              automation_close_watch(state, id); 
-              automation_disable_watch(state, item, now) } } }; } } else { 
-
-               { let _rt_guard2 = (
-
-                       state.automation_mutex).lock(); 
-            state.automation_watch_generation = 
-                                (state.automation_watch_generation + 1); 
-                let generation = state.automation_watch_generation; 
-            rt_hashtbl_replace(&(state.automation_watches), id, generation); drop(_rt_guard2); 
-
-            { let _ = 
-              (rt_thread_create(
-                 (std::sync::Arc::new(move |_rt_unit| { 
-                   { let _ = (automation_watch_open(generation, state, id)); }; let _rt_guard3 = (
-                              state.automation_mutex).lock(); 
-                   if 
-
-                     (rt_hashtbl_find_opt(&(state.automation_watches), id) == Some(generation)) { 
-                        rt_hashtbl_remove(&(state.automation_watches), id) }; drop(_rt_guard3); () })), 
-
-                 ())); } } } }  } }), 
-
-    active); 
-  rt_list_length(active)
+pub fn automation_reconcile_watches(state: &mut State, now: i64) -> i64 {
+    let _ = automation_expire_sweep(state, now);
+    let active: Vec<crate::json::Json> = automation_active_items(state)
+        .into_iter()
+        .filter(|item| {
+            crate::json::find("retryAt", item)
+                .and_then(|value| crate::json::as_int(&value))
+                .map(|retry| retry <= now)
+                .unwrap_or(true)
+                && match crate::json::find("trigger", item) {
+                    Some(trigger) => {
+                        string_field(&trigger, "type").as_deref() == Some("event")
+                    }
+                    None => false,
+                }
+        })
+        .collect();
+    let ids: Vec<String> = active
+        .iter()
+        .filter_map(|item| string_field(item, "id"))
+        .collect();
+    let open_ids: Vec<String> = {
+        let _guard = state.automation_mutex.lock();
+        rt_hashtbl_fold(|id, _, acc| rt_cons(id, acc), &state.automation_watches, vec![])
+    };
+    for id in open_ids {
+        if !ids.contains(&id) {
+            automation_close_watch(state, id);
+        }
+    }
+    for item in &active {
+        if let Some(id) = string_field(item, "id") {
+            if automation_watch_is_open(state, id.clone()) {
+                let directory = string_field(item, "directory").unwrap_or_default();
+                let enabled =
+                    !rt_file_exists(&directory) || automations_enabled_for(state, directory);
+                if !enabled {
+                    automation_close_watch(state, id);
+                    automation_disable_watch(state, item.clone(), now);
+                }
+            } else {
+                let generation = {
+                    let _guard = state.automation_mutex.lock();
+                    state.automation_watch_generation += 1;
+                    let generation = state.automation_watch_generation;
+                    rt_hashtbl_replace(&state.automation_watches, id.clone(), generation);
+                    generation
+                };
+                let state_ptr = RtPtr::from_mut(state);
+                let _ = rt_thread_create(
+                    move |()| {
+                        let _ = automation_watch_open(
+                            Some(generation),
+                            state_ptr.get_mut(),
+                            id.clone(),
+                        );
+                        let state = state_ptr.get_mut();
+                        let _guard = state.automation_mutex.lock();
+                        if rt_hashtbl_find_opt(&state.automation_watches, id.clone())
+                            == Some(generation)
+                        {
+                            rt_hashtbl_remove(&state.automation_watches, id);
+                        }
+                    },
+                    (),
+                );
+            }
+        }
+    }
+    active.len() as i64
 }
 
-pub fn automation_idle(state: &mut State) -> RtValue {
-{ let _ = (automation_wait_doorbell(state, automation_max_sleep_ms)); }
+pub fn automation_idle(state: &mut State) {
+    let _ = automation_wait_doorbell(state, automation_max_sleep_ms);
 }
 
 // One scheduler loop iteration. [wait] false skips the idle/
 // nextWake sleeps (tests).
-pub fn automation_scheduler_step(wait: bool, state: &mut State) -> RtValue {
-automation_close_doorbell(state); 
-      let active = automation_has_work(state); 
-  if ((!(active)) && (state.automation_leadership != RtPoly::Unchecked)) { { 
-    if (state.automation_leadership == RtPoly::Leader) { 
-      automation_release_leader(state) }; 
-    if wait { automation_idle(state) }; 
-    RtPoly::Idle } } else { 
-
-        let now = 
-              now_ms(()); 
-        let was_leader = (state.automation_leadership == RtPoly::Leader); 
-    if !((automation_claim(state, now))) { { 
-      automation_demote(state); 
-      if wait { automation_idle(state) }; 
-      RtPoly::Follower } } else { 
-
-         { 
-      if !(was_leader) { { 
-        automation_start_heartbeat((automation_leader_ttl_ms / 3), state); 
-        (match rt_try(|| { { let _ = (automation_rewake(state)); } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { let exn = rt_exn.clone(); 
-
-           eprintln!("{}", 
-             (rt_concat(&("automation rewake failed: "), &(exn)))) }  } }) } }; 
-
-      if !(active) { { 
-        automation_release_leader(state); 
-        if wait { automation_idle(state) }; 
-        RtPoly::Idle } } else { 
-
-           if 
-
-        ((automation_reconcile_watches(state, now) > 0) && !((automation_has_active_timers(state)))) { 
-           { 
-        if wait { automation_idle(state) }; 
-        RtPoly::Watching } } else { 
-
-           { 
-        (match rt_try(|| { { let _ = (automation_tick(state, now)); } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { let exn = rt_exn.clone(); 
-
-           eprintln!("{}", 
-             (rt_concat(&("automation tick failed: "), &(exn)))) }  } }); 
-        if !((automation_has_work(state))) { { 
-          automation_release_leader(state); 
-          if wait { automation_idle(state) }; 
-          RtPoly::Idle } } else { 
-
-             { 
-          { let wait_ms = automation_next_wake_ms(state, now); 
-          if (wait && (wait_ms > 0)) { 
-            { let _ = (automation_wait_doorbell(state, wait_ms)); } }; 
-          RtPoly::Ran }; } } } } } } } }
+pub fn automation_scheduler_step(wait: bool, state: &mut State) -> RtPoly {
+    automation_close_doorbell(state);
+    let active = automation_has_work(state);
+    if !active && state.automation_leadership != RtPoly::Unchecked {
+        if state.automation_leadership == RtPoly::Leader {
+            automation_release_leader(state);
+        }
+        if wait {
+            automation_idle(state);
+        }
+        return RtPoly::Idle;
+    }
+    let now = now_ms(());
+    let was_leader = state.automation_leadership == RtPoly::Leader;
+    if !automation_claim(state, now) {
+        automation_demote(state);
+        if wait {
+            automation_idle(state);
+        }
+        return RtPoly::Follower;
+    }
+    if !was_leader {
+        automation_start_heartbeat(automation_leader_ttl_ms / 3, state);
+        // Rattle panic is abort: the OCaml try/with log-and-continue
+        // around rewake/tick cannot catch, so the calls run direct
+        // and their Result-shaped failures are already values.
+        let _ = automation_rewake(state);
+    }
+    if !active {
+        automation_release_leader(state);
+        if wait {
+            automation_idle(state);
+        }
+        return RtPoly::Idle;
+    }
+    if automation_reconcile_watches(state, now) > 0 && !automation_has_active_timers(state) {
+        if wait {
+            automation_idle(state);
+        }
+        return RtPoly::Watching;
+    }
+    let _ = automation_tick(state, now);
+    if !automation_has_work(state) {
+        automation_release_leader(state);
+        if wait {
+            automation_idle(state);
+        }
+        return RtPoly::Idle;
+    }
+    let wait_ms = automation_next_wake_ms(state, now);
+    if wait && wait_ms > 0 {
+        let _ = automation_wait_doorbell(state, wait_ms);
+    }
+    RtPoly::Ran
 }
 
 // Forever loop: a storage failure logs and retries after
 // MAX_SLEEP instead of ending the scheduler for the life of the
 // process; release leadership on the way out.
-pub fn automation_scheduler_loop(state: &mut State, should_stop: RtValue) -> RtValue {
-rt_protect(
-             (move |_rt_unit| { automation_release_leader(state) }), 
-    (std::sync::Arc::new(move |_rt_unit| { 
-      while !((should_stop(()))) { 
-        match rt_try(|| { { let _ = (automation_scheduler_step(true, state)); } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { let exn = rt_exn.clone(); 
-
-          eprintln!("{}", 
-            (rt_concat(&("automation scheduler failed: "), &(exn)))); 
-          { let _ = (automation_wait_doorbell(state, automation_max_sleep_ms)); } }  } } } })))
+pub fn automation_scheduler_loop(
+    state: &mut State,
+    should_stop: std::sync::Arc<dyn Fn(()) -> bool + Send + Sync + Drop>,
+) {
+    let state_ptr = RtPtr::from_mut(state);
+    let finally_ptr = state_ptr.clone();
+    let _ = rt_protect(
+        move |()| automation_release_leader(finally_ptr.get_mut()),
+        move |()| {
+            while !should_stop(()) {
+                let _ = automation_scheduler_step(true, state_ptr.get_mut());
+            }
+            Ok(())
+        },
+    );
 }
 
-pub fn automation_start_scheduler(state: &mut State, should_stop: RtValue) -> RtValue {
-{ let _ = 
-    (rt_thread_create(
-       (move |_rt_unit| { automation_scheduler_loop(state, should_stop) }), 
-       ())); }
+pub fn automation_start_scheduler(
+    state: &mut State,
+    should_stop: std::sync::Arc<dyn Fn(()) -> bool + Send + Sync + Drop>,
+) {
+    let state_ptr = RtPtr::from_mut(state);
+    let _ = rt_thread_create(
+        move |()| automation_scheduler_loop(state_ptr.get_mut(), should_stop),
+        (),
+    );
 }
 
 // Payload decode strips excess keys inside the trigger/action
@@ -736,54 +905,66 @@ pub fn automation_start_scheduler(state: &mut State, should_stop: RtValue) -> Rt
 // payload decode to reject, never silently stripped; unknown
 // tags likewise pass through untouched. args/state are
 // Schema.Json data and are never stripped inside.
-pub fn automation_strip_fields(allowed: RtValue) -> RtValue {
-std::sync::Arc::new(move |rt_arg| match rt_arg { crate::json::Json::Object(fields) => { 
-      crate::json::Json::Object(
-        (rt_list_filter((move |_rt_arg0| { let (key, _) = _rt_arg0; rt_list_mem(key, allowed) }), fields))) } 
-    other => { other }  })
+pub fn automation_strip_fields(
+    allowed: Vec<&str>,
+    value: crate::json::Json,
+) -> crate::json::Json {
+    match value {
+        crate::json::Json::Object(fields) => crate::json::Json::Object(
+            fields
+                .into_iter()
+                .filter(|(key, _)| allowed.contains(&key.as_str()))
+                .collect(),
+        ),
+        other => other,
+    }
 }
 
-pub fn automation_strip_trigger(trigger: crate::json::Json) -> RtValue {
-match string_field(&trigger, "type") { 
-    Some("at") => { automation_strip_fields(vec!["type", "at", "tz"], trigger) } 
-    Some("every") => { 
-      automation_strip_fields(vec!["type", "every", "tz"], trigger) } 
-    Some("cron") => { 
-      automation_strip_fields(vec!["type", "cron", "tz"], trigger) } 
-    Some("event") => { 
-      automation_strip_fields(vec!["type", "server", "event", "args"], 
-        trigger) } 
-    _ => { trigger }  }
+pub fn automation_strip_trigger(trigger: crate::json::Json) -> crate::json::Json {
+    match string_field(&trigger, "type").as_deref() {
+        Some("at") => automation_strip_fields(vec!["type", "at", "tz"], trigger),
+        Some("every") => automation_strip_fields(vec!["type", "every", "tz"], trigger),
+        Some("cron") => automation_strip_fields(vec!["type", "cron", "tz"], trigger),
+        Some("event") => {
+            automation_strip_fields(vec!["type", "server", "event", "args"], trigger)
+        }
+        _ => trigger,
+    }
 }
 
-pub fn automation_strip_target(target: crate::json::Json) -> RtValue {
-
-    match (crate::json::find("session", &target), 
-      crate::json::find("subagent", &target), 
-      crate::json::find("model", &target)) { (
-
-    Some(_), None, None) => { automation_strip_fields(vec!["session"], target) } (
-    None, Some(_), _) => { 
-      automation_strip_fields(vec!["subagent", "model"], target) } 
-    _ => { target }  }
+pub fn automation_strip_target(target: crate::json::Json) -> crate::json::Json {
+    match (
+        crate::json::find("session", &target),
+        crate::json::find("subagent", &target),
+        crate::json::find("model", &target),
+    ) {
+        (Some(_), None, None) => automation_strip_fields(vec!["session"], target),
+        (None, Some(_), _) => automation_strip_fields(vec!["subagent", "model"], target),
+        _ => target,
+    }
 }
 
-pub fn automation_strip_action(action: crate::json::Json) -> RtValue {
-match string_field(&action, "type") { 
-    Some("prompt") => { (match 
-            automation_strip_fields(vec!["type", "prompt", "to"], action) { 
-        crate::json::Json::Object(fields) => { 
-          crate::json::Json::Object(
-            (rt_list_map(
-               (move |_rt_arg0| { let (key, value) = _rt_arg0; 
-                 if (key == "to") { (key, automation_strip_target(value)) } else { 
-                      (key, value) } }), 
-               fields))) } 
-        other => { other }  }) } 
-    Some("code") => { 
-      automation_strip_fields(vec!["type", "code", "args"], action) } 
-    Some("shell") => { 
-      automation_strip_fields(vec!["type", "command"], action) } 
-    _ => { action }  }
+pub fn automation_strip_action(action: crate::json::Json) -> crate::json::Json {
+    match string_field(&action, "type").as_deref() {
+        Some("prompt") => {
+            match automation_strip_fields(vec!["type", "prompt", "to"], action) {
+                crate::json::Json::Object(fields) => crate::json::Json::Object(
+                    fields
+                        .into_iter()
+                        .map(|(key, value)| {
+                            if key == "to" {
+                                (key, automation_strip_target(value))
+                            } else {
+                                (key, value)
+                            }
+                        })
+                        .collect(),
+                ),
+                other => other,
+            }
+        }
+        Some("code") => automation_strip_fields(vec!["type", "code", "args"], action),
+        Some("shell") => automation_strip_fields(vec!["type", "command"], action),
+        _ => action,
+    }
 }
-

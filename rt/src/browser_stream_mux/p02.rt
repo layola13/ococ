@@ -527,11 +527,10 @@ pub fn handle_reset(mux: &Mux, stream_id: i64) {
 /* --- public surface --- */
 
 pub fn random_token() -> String {
-    let bytes = std::panic::catch_unwind(|| {
-        crate::platform::process::random_bytes(8)
-    });
+    // Rattle panic is abort: only a short read falls back below.
+    let bytes = crate::platform::process::random_bytes(8);
     match bytes {
-        Ok(bytes) if bytes.len() >= 8 => string_of(&bytes[..8]),
+        bytes if bytes.len() >= 8 => string_of(&bytes[..8]),
         _ => {
             let seed = (now_seconds() * 1_000_000.0) as i64;
             let bytes: Vec<u8> = (0..8)

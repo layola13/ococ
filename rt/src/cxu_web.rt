@@ -170,10 +170,10 @@ pub fn rt_write_file(path: &str, contents: &str) -> Result<(), String> {
     std::fs::write(path, contents).map_err(|e| e.to_string())
 }
 
-// RT-STUB: Unix.localtime / Unix.mktime have no std equivalent
-// and crate::cshim has no localtime entry yet (rt/C-SHIM.md);
-// named stubs, loud, never a fabricated UTC reading. Callers
-// keep the original day-boundary logic around them.
+// Unix.localtime / Unix.mktime via crate::cshim (rt/C-SHIM.md).
+// Failure is loud (the original raises Unix_error), never a
+// fabricated UTC reading. Callers keep the original
+// day-boundary logic around them.
 #[derive(Clone, Copy)]
 pub struct Tm {
     pub tm_year: i64,
@@ -183,12 +183,30 @@ pub struct Tm {
     pub tm_min: i64,
     pub tm_sec: i64,
     pub tm_wday: i64,
+    pub tm_yday: i64,
+    pub tm_isdst: bool,
 }
-pub fn rt_localtime(_t: f64) -> Tm {
-    panic!("RT-STUB: Unix.localtime (crate::cshim localtime missing)")
+pub fn rt_localtime(t: f64) -> Tm {
+    match crate::cshim::localtime(t) {
+        Ok(tm) => Tm {
+            tm_year: tm.tm_year, tm_mon: tm.tm_mon, tm_mday: tm.tm_mday,
+            tm_hour: tm.tm_hour, tm_min: tm.tm_min, tm_sec: tm.tm_sec,
+            tm_wday: tm.tm_wday, tm_yday: tm.tm_yday,
+            tm_isdst: tm.tm_isdst,
+        },
+        Err(error) => panic!("Unix.localtime: {}", error.message()),
+    }
 }
-pub fn rt_mktime(_tm: Tm) -> f64 {
-    panic!("RT-STUB: Unix.mktime (crate::cshim localtime missing)")
+pub fn rt_mktime(tm: Tm) -> f64 {
+    let tm = crate::cshim::Tm {
+        tm_sec: tm.tm_sec, tm_min: tm.tm_min, tm_hour: tm.tm_hour,
+        tm_mday: tm.tm_mday, tm_mon: tm.tm_mon, tm_year: tm.tm_year,
+        tm_wday: tm.tm_wday, tm_yday: tm.tm_yday, tm_isdst: tm.tm_isdst,
+    };
+    match crate::cshim::mktime(&tm) {
+        Ok(t) => t,
+        Err(error) => panic!("Unix.mktime: {}", error.message()),
+    }
 }
 
 // Digest.file + Digest.to_hex: MD5 is not in std, so the digest

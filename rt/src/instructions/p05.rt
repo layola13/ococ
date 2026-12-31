@@ -565,7 +565,7 @@ pub fn parse_markdown(content: &str) -> Option<(Frontmatter, String)> {
                         Asi,
                         Token,
                     }
-                    fn leading(text: &str, mut index: usize) -> Leading {
+                    let leading = |text: &str, mut index: usize| -> Leading {
                         let bytes = text.as_bytes();
                         loop {
                             if index >= text.len() {
@@ -600,7 +600,7 @@ pub fn parse_markdown(content: &str) -> Option<(Frontmatter, String)> {
                                 _ => return Leading::Token,
                             }
                         }
-                    }
+                    };
                     if leading(&text, 0) != Leading::Token {
                         None
                     } else {

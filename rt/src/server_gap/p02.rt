@@ -25,7 +25,7 @@ pub struct Machine {
 // randomUUID (automation ownerID): version-4 shape from urandom.
 pub fn random_uuid(_rt_unit: ()) -> String {
 let mut bytes = rt_bytes_create(16); 
-  (match rt_try(|| { rt_bytes_blit(&(crate::platform::process::random_bytes(16)), 0, &mut bytes, 0, 16) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
+  (match rt_try(|| { Ok({  rt_bytes_blit(&(crate::platform::process::random_bytes(16)), 0, &mut bytes, 0, 16)  }) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
 
          let seed = 
                                 ((((rt_gettimeofday(()) * 1_000_000.0)) as i64) ^ rt_getpid(())); 
@@ -147,10 +147,10 @@ pub struct State {
     pub push_session_bells: std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>,
   // Real integration executor (oauth/command attempts), built
 // lazily over this state's credential store.
-    pub oauth_executor: Option<crate::oauth_exec::Executor>,
+    pub oauth_executor: Option<RtShared<crate::oauth_exec::Executor>>,
   // push:sent records when no database is attached.
     pub push_sent: std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>,
-    pub push_watcher: Option<crate::push_sender::Watcher>,
+    pub push_watcher: Option<std::sync::Arc<std::sync::Mutex<crate::push_sender::Watcher>>>,
     pub push_session_lookup: Option<std::sync::Arc<dyn Fn(String) -> Option<crate::push_sender::SessionInfo> + Send + Sync + Drop>>,
     pub push_hook: Option<std::sync::Arc<dyn Fn(crate::push_sender::Notification) -> Result<Option<crate::push_sender::Notification>, String> + Send + Sync + Drop>>,
   // Automation prompt admission, registered by the session
@@ -215,11 +215,11 @@ pub struct State {
   // Automation race guard (Server9): promoted on becoming leader,
 // demoted on losing it; a tick captures the generation and its
 // runs may not start after a demote.
-    pub automation_guard: crate::server9::RaceGuard,
+    pub automation_guard: RtShared<crate::server9::RaceGuard>,
   // Session asset follow (session/asset.ts): sessions a client
 // listed since this process started, kept current by durable
 // session events. Per-session mutex serializes its writer.
-    pub asset_follows: std::sync::Mutex<std::collections::HashMap<String, crate::server9::Follow>>,
+    pub asset_follows: std::sync::Mutex<std::collections::HashMap<String, RtShared<crate::server9::Follow>>>,
     pub asset_follow_locks: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>,
   // Asset diff publication, fed by the handlers that own the
 // asset Info shape: type -> session -> row (None = removed id
@@ -243,7 +243,7 @@ pub struct State {
 }
 
 
-#[derive(Drop)]
+#[derive(Clone, Drop)]
 pub struct McpProvider {
   // Every entry point takes the request location directory:
 // handlers/mcp.ts reads that location's MCP service, so a
@@ -419,7 +419,7 @@ pub fn make_state(password: Option<String>, machines_enabled: bool, pair_denied:
                       automation_wake: None, 
                                automation_session_agent: None, 
                                 automation_directory_config: None, automation_guard: 
-                       crate::server9::make_guard(), asset_follows: 
+                       RtShared::new(crate::server9::make_guard()), asset_follows: 
                     std::sync::Mutex::new(std::collections::HashMap::new()), asset_follow_locks: 
                          std::sync::Mutex::new(std::collections::HashMap::new()), 
                     asset_publish: None, 
@@ -428,7 +428,11 @@ pub fn make_state(password: Option<String>, machines_enabled: bool, pair_denied:
                    mcp_provider: None }
 }
 
-pub static default_state: std::sync::LazyLock<std::sync::Mutex<State>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(make_state(None, false, None, rt_getcwd(), "".to_string(), ())));
+// State holds Rc<RefCell<Session>> transitively (pty::Registry)
+// and dyn Fn hooks without Send+Sync; every access goes through
+// this mutex, so RtSend (serialized-access wrapper, p01) makes
+// the static Sync without changing any .lock() call site.
+pub static default_state: std::sync::LazyLock<RtSend<std::sync::Mutex<State>>> = std::sync::LazyLock::new(|| RtSend { inner: std::sync::Mutex::new(make_state(None, false, None, rt_getcwd(), "".to_string(), ())) });
 
 // Space rows/epoch and machine registry/invitations persist in the
 // shared database (space + machine + kv tables), as in the

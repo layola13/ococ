@@ -84,36 +84,35 @@ pub struct Inner {
 }
 
 #[derive(Clone, Drop)]
-pub struct State { pub inner: Rc<RefCell<Inner>> }
+pub struct State { pub inner: std::sync::Arc<std::sync::Mutex<Inner>> }
 
 pub fn db_of(state: &State) -> Option<Db> {
-    state.inner.borrow().db.clone()
+    state.inner.lock().db.clone()
 }
 
-thread_local! {
-    pub static ALL_STATES: RefCell<Vec<State>> = RefCell::new(vec![]);
-}
+pub static ALL_STATES: std::sync::OnceLock<std::sync::Mutex<Vec<State>>> =
+    std::sync::OnceLock::new();
 
 pub fn all_states() -> Vec<State> {
-    ALL_STATES.with(|all| all.borrow().clone())
+    ALL_STATES.get_or_init(|| std::sync::Mutex::new(vec![])).lock().clone()
 }
 
 pub fn make_state() -> State {
-    let state = State { inner: Rc::new(RefCell::new(Inner {
+    let state = State { inner: std::sync::Arc::new(std::sync::Mutex::new(Inner {
         db: None, next_seq: 0, inbox: vec![], forms: HashMap::new(),
         form_order: vec![], locations: HashMap::new(), forks: HashMap::new(),
         reverts: HashMap::new(), active: HashMap::new(), snapshot: None,
     })) };
-    ALL_STATES.with(|all| all.borrow_mut().push(state.clone()));
+    ALL_STATES.get_or_init(|| std::sync::Mutex::new(vec![])).lock().push(state.clone());
     state
 }
 
 pub fn attach_snapshot(state: &State, snapshot: crate::snapshot::Snapshot) {
-    state.inner.borrow_mut().snapshot = Some(snapshot);
+    state.inner.lock().snapshot = Some(snapshot);
 }
 
 pub fn snapshot_of(state: &State) -> Option<crate::snapshot::Snapshot> {
-    state.inner.borrow().snapshot.clone()
+    state.inner.lock().snapshot.clone()
 }
 
 // codemode repl.ts projector wiring: forget drops warm bindings
@@ -143,8 +142,9 @@ pub fn call_hook(slot: HookSlot, arg: &str) {
     };
     if let Some(hook) = hook {
         let arg = arg.to_string();
-        let _ = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| hook(arg)));
+        // Rattle panic aborts; call the hook directly, no fake
+        // exception-swallowing recovery.
+        hook(arg);
     }
 }
 
@@ -231,7 +231,7 @@ pub fn repl_fork(db: &Db, source_id: &str, target_id: &str,
 // while it drains; revert stage/clear/commit reject busy
 // sessions and move takes the inbox handoff for active ones.
 pub fn mark_active(state: &State, session_id: &str, value: bool) {
-    let mut inner = state.inner.borrow_mut();
+    let mut inner = state.inner.lock();
     if value {
         inner.active.insert(session_id.to_string(), true);
     } else {
@@ -240,11 +240,11 @@ pub fn mark_active(state: &State, session_id: &str, value: bool) {
 }
 
 pub fn is_active(state: &State, session_id: &str) -> bool {
-    state.inner.borrow().active.contains_key(session_id)
+    state.inner.lock().active.contains_key(session_id)
 }
 
 pub fn active_sessions(state: &State) -> Vec<String> {
-    let mut ids: Vec<String> = state.inner.borrow().active.keys()
+    let mut ids: Vec<String> = state.inner.lock().active.keys()
         .cloned().collect();
     ids.sort();
     ids
@@ -337,7 +337,7 @@ pub fn persist_fork(state: &State, session_id: &str,
 // Load durable inbox/location/fork/revert state; write-through
 // starts for every later mutation.
 pub fn attach_db(state: &State, db: Db) {
-    state.inner.borrow_mut().db = Some(db.clone());
+    state.inner.lock().db = Some(db.clone());
     if let Ok(rows) = crate::sqlite_store::query(db.clone(),
             vec!["id".into(), "session_id".into(), "type".into(),
                 "payload".into(), "delivery".into(), "enqueued_seq".into(),
@@ -348,7 +348,7 @@ pub fn attach_db(state: &State, db: Db) {
                     Some(delivery), Some(seq), Some(created), wake] =
                     row.as_slice() {
                 let enqueued_seq = int_of_string_opt(seq).unwrap_or(0);
-                let mut inner = state.inner.borrow_mut();
+                let mut inner = state.inner.lock();
                 if enqueued_seq >= inner.next_seq {
                     inner.next_seq = enqueued_seq + 1;
                 }
@@ -376,7 +376,7 @@ pub fn attach_db(state: &State, db: Db) {
             if let [Some(id), Some(project_id), Some(directory), workspace_id,
                     subpath, fork_session_id, fork_boundary, revert] =
                     row.as_slice() {
-                let mut inner = state.inner.borrow_mut();
+                let mut inner = state.inner.lock();
                 inner.locations.insert(id.clone(), Location {
                     directory: directory.clone(),
                     workspace_id: workspace_id.clone(),
@@ -424,21 +424,21 @@ pub fn attach_db(state: &State, db: Db) {
 // --- location / fork / revert accessors ---
 
 pub fn location_of(state: &State, session_id: &str) -> Option<Location> {
-    state.inner.borrow().locations.get(session_id).cloned()
+    state.inner.lock().locations.get(session_id).cloned()
 }
 
 pub fn set_location(state: &State, session_id: &str, location: Location) {
-    state.inner.borrow_mut().locations
+    state.inner.lock().locations
         .insert(session_id.to_string(), location);
 }
 
 pub fn fork_of(state: &State, session_id: &str)
         -> Option<(String, String, String)> {
-    state.inner.borrow().forks.get(session_id).cloned()
+    state.inner.lock().forks.get(session_id).cloned()
 }
 
 pub fn revert_of(state: &State, session_id: &str) -> Option<Revert> {
-    state.inner.borrow().reverts.get(session_id).cloned()
+    state.inner.lock().reverts.get(session_id).cloned()
 }
 
 pub fn revert_json(revert: &Revert) -> Json {
@@ -528,17 +528,17 @@ pub fn public_inbox_item_json(item: &InboxItem) -> Json {
 }
 
 pub fn inbox_list(state: &State, session_id: &str) -> Vec<InboxItem> {
-    state.inner.borrow().inbox.iter()
+    state.inner.lock().inbox.iter()
         .filter(|item| item.session_id == session_id).cloned().collect()
 }
 
 pub fn find_inbox(state: &State, id: &str) -> Option<InboxItem> {
-    state.inner.borrow().inbox.iter()
+    state.inner.lock().inbox.iter()
         .find(|item| item.id == id).cloned()
 }
 
 pub fn remove_inbox(state: &State, id: &str) {
-    state.inner.borrow_mut().inbox.retain(|item| item.id != id);
+    state.inner.lock().inbox.retain(|item| item.id != id);
     persist_inbox_delete(state, id);
 }
 
@@ -667,7 +667,7 @@ pub fn admit_locked(wake_on_restart: Option<bool>, state: &State,
         return existing;
     }
     let item = {
-        let mut inner = state.inner.borrow_mut();
+        let mut inner = state.inner.lock();
         let enqueued_seq = inner.next_seq;
         inner.next_seq = enqueued_seq + 1;
         let item = InboxItem { id, session_id, kind, payload, delivery,
@@ -713,7 +713,7 @@ pub fn admit(wake_on_restart: Option<bool>, state: &State,
 // to shutdown/crash replays on next boot until delivered.
 pub fn set_wake_on_restart(state: &State, session_id: &str, id: &str) {
     let found = {
-        let mut inner = state.inner.borrow_mut();
+        let mut inner = state.inner.lock();
         match inner.inbox.iter_mut().find(|item| item.id == id) {
             Some(item) if item.session_id == session_id
                     && item.kind == "synthetic" => {
@@ -758,7 +758,7 @@ pub fn cancel_inbox(state: &State, session_id: &str, inbox_id: &str) {
 pub fn change_delivery(state: &State, session_id: &str, inbox_id: &str,
         delivery: &str) -> Result<(), ()> {
     let changed = {
-        let mut inner = state.inner.borrow_mut();
+        let mut inner = state.inner.lock();
         match inner.inbox.iter_mut().find(|item| item.id == inbox_id) {
             Some(item) if item.session_id == session_id
                     && item.delivery != delivery => {

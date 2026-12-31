@@ -319,171 +319,115 @@ pub fn mcp_authorize(_ctx: &mut Context, _plan: crate::mcp_wiring::AuthPlan) -> 
 // RT-STUB-BODY: 
 // RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, match arms/application
 
-pub fn pick_mcp_server(_choices: Vec<String>) -> Option<String> {
-    panic!("RT-STUB: pick_mcp_server body stitch")
+pub fn pick_mcp_server(
+    choices: &[crate::mcp_remote::AuthChoice],
+) -> Result<String, String> {
+    for (index, choice) in choices.iter().enumerate() {
+        print!(
+            "\u{2502}  {}. {}{}{}\n",
+            index + 1,
+            choice.label,
+            if choice.connected {
+                " (connected)"
+            } else {
+                ""
+            },
+            match &choice.hint {
+                Some(hint) => format!(" ({})", hint),
+                None => String::new(),
+            }
+        );
+    }
+    print!("\u{2502}  Select MCP server: ");
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    match std::io::stdin().read_line(&mut line) {
+        Ok(0) | Err(_) => Err("Cancelled".to_string()),
+        Ok(_) => {
+            let trimmed = line.trim();
+            match rt_int_of_string_opt(trimmed) {
+                Some(n) if n >= 1 && n <= choices.len() as i64 => {
+                    Ok(choices[(n - 1) as usize].label.clone())
+                }
+                _ => {
+                    if choices.iter().any(|choice| choice.label == trimmed) {
+                        Ok(trimmed.to_string())
+                    } else {
+                        Err("Cancelled".to_string())
+                    }
+                }
+            }
+        }
+    }
 }
-// RT-STUB-BODY: pub fn pick_mcp_server(choices: RtAny) -> RtAny {
-// RT-STUB-BODY:       rt_list_iteri((|index, choice: crate::mcp_remote::auth_choice|
-// RT-STUB-BODY:           print! "│  %d. %s%s%s\n%!" (index + 1) choice.label
-// RT-STUB-BODY:             (if choice.connected { " (connected)" } else { "" } )
-// RT-STUB-BODY:             (match choice.hint { Some(hint) -> rt_cat(rt_cat(" (", hint), ")"),  None => ( "") } )), choices);
-// RT-STUB-BODY:       print!("│  Select MCP server: ", );
-// RT-STUB-BODY:       match read_line() {
-// RT-STUB-BODY:        exception End_of_file => ( Err("Cancelled")
-// RT-STUB-BODY:       ),  line => ( (
-// RT-STUB-BODY:           match rt_int_of_string_opt((rt_string_trim(line)), {
-// RT-STUB-BODY:            Some(n) if n >= 1 && n <= rt_list_length(choices) => (
-// RT-STUB-BODY:               Ok(rt_list_nth(choices, (n - 1))).label
-// RT-STUB-BODY:           ),  _ => (
-// RT-STUB-BODY:               let name = rt_string_trim(line) ;
-// RT-STUB-BODY:               if
-// RT-STUB-BODY:                 rt_list_exists((|c: crate::mcp_remote::auth_choice| c.label = name), choices)
-// RT-STUB-BODY:               { Ok(name)
-// RT-STUB-BODY:               } else { Err("Cancelled")) }  }) )
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
 
-pub fn mcp_auth_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: mcp_auth_command body stitch")
+pub fn mcp_auth_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&mcp_auth_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
+        Err(message) => return rt_error_exit(&mcp_auth_help(), &message),
+        Ok(parsed) => parsed,
+    };
+    if let Some(message) = rt_positional_error(1, &parsed) {
+        return rt_error_exit(&mcp_auth_help(), &message);
+    }
+    let name = parsed.positionals.first().cloned();
+    /* interactive_terminal sibling goes through rt_unix_isatty
+       (RT-STUB); inline the IsTerminal check. */
+    let interactive =
+        std::io::IsTerminal::is_terminal(&std::io::stdin())
+            && std::io::IsTerminal::is_terminal(&std::io::stdout());
+    if name.is_none() && !interactive {
+        print!(
+            "\u{2502}\n\u{25a0}  {}\n",
+            crate::mcp_remote::AUTH_PASS_NAME
+        );
+        clack_outro("Failed");
+        1
+    } else {
+        clack_intro("Authenticate an MCP server");
+        /* RT-STUB: load_context sibling signature is RtAny; the
+           auth flow needs the real Context/registry. */
+        panic!("RT-STUB: mcp auth load_context stitch")
+    }
 }
-// RT-STUB-BODY: pub fn mcp_auth_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(mcp_auth_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec("opencode mcp auth", vec![], vec![], args)
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(mcp_auth_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => ( (
-// RT-STUB-BODY:             require_positionals help: mcp_auth_help(1, parsed);
-// RT-STUB-BODY:             let name =
-// RT-STUB-BODY:               match parsed.positionals { vec![] -> None  [name, _ @ ..] => ( Some(name)
-// RT-STUB-BODY:             ) } ;
-// RT-STUB-BODY:             let interactive = interactive_terminal() ;
-// RT-STUB-BODY:             if name == None && !interactive { {
-// RT-STUB-BODY:               print!("│\n■  {}\n", crate::mcp_remote::auth_pass_name);
-// RT-STUB-BODY:               clack_outro("Failed");
-// RT-STUB-BODY:               1
-// RT-STUB-BODY:             }
-// RT-STUB-BODY:             } else { {
-// RT-STUB-BODY:               clack_intro(crate::mcp_remote::auth_intro);
-// RT-STUB-BODY:               let ctx = load_context() ;
-// RT-STUB-BODY:               let before = crate::credential::all(ctx.credentials) ;
-// RT-STUB-BODY:               let registry = mcp_registry(ctx) ;
-// RT-STUB-BODY:               let finish = |code|
-// RT-STUB-BODY:                 let synced = sync_credentials(ctx, before) ;
-// RT-STUB-BODY:                 close_context(ctx);
-// RT-STUB-BODY:                 match synced {
-// RT-STUB-BODY:                  Ok() => ( code
-// RT-STUB-BODY:                 ),  Err(message) => (
-// RT-STUB-BODY:                     prerr_endline((rt_cat("failed to save credential changes: ", message)));
-// RT-STUB-BODY:                     if code == 0 { 1 } else { code
-// RT-STUB-BODY:               ) }  } ;
-// RT-STUB-BODY:               let fail = |message|
-// RT-STUB-BODY:                 clack_log("■", message);
-// RT-STUB-BODY:                 clack_outro("Failed");
-// RT-STUB-BODY:                 finish 1
-// RT-STUB-BODY:               ;
-// RT-STUB-BODY:               let run_plan (plan : crate::mcp_wiring::auth_plan) =
-// RT-STUB-BODY:                 (match plan.warning {
-// RT-STUB-BODY:                  Some(warning) => ( clack_log("▲", warning)
-// RT-STUB-BODY:                 ),  None => ( ()) } );
-// RT-STUB-BODY:                 let proceed =
-// RT-STUB-BODY:                   match plan.confirm {
-// RT-STUB-BODY:                    None => ( Ok(true)
-// RT-STUB-BODY:                   ),  Some(question) => (
-// RT-STUB-BODY:                       print!("│  {} (y/N) ", question);
-// RT-STUB-BODY:                       (match read_line() {
-// RT-STUB-BODY:                        exception End_of_file => ( Ok(false)
-// RT-STUB-BODY:                       ),  line => (
-// RT-STUB-BODY:                           let answer = rt_string_lowercase_ascii((rt_string_trim(line))) ;
-// RT-STUB-BODY:                           Ok(answer = "y" || answer = "yes")) } )
-// RT-STUB-BODY:                 ) } ;
-// RT-STUB-BODY:                 match proceed {
-// RT-STUB-BODY:                  Err(message) => ( fail message
-// RT-STUB-BODY:                 ),  Ok(false) => (
-// RT-STUB-BODY:                     clack_outro("Cancelled");
-// RT-STUB-BODY:                     finish 0
-// RT-STUB-BODY:                 ),  Ok(true) => ( (
-// RT-STUB-BODY:                     match
-// RT-STUB-BODY:                       crate::mcp_wiring::complete_auth(registry, plan, (mcp_authorize(ctx)))
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                      Ok(_) => (
-// RT-STUB-BODY:                         clack_outro("Done");
-// RT-STUB-BODY:                         finish 0
-// RT-STUB-BODY:                     ),  Err(message) => ( fail message) } )
-// RT-STUB-BODY:               ) } ;
-// RT-STUB-BODY:               match
-// RT-STUB-BODY:                 crate::mcp_wiring::start_auth(interactive, registry, name)
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                Err(message) => ( fail message
-// RT-STUB-BODY:               ),  Ok(crate::mcp_wiring::Auth_no_servers(message)) => (
-// RT-STUB-BODY:                   clack_log("▲", crate::mcp_remote::auth_no_servers);
-// RT-STUB-BODY:                   clack_log("●", (rt_string_sub(message, (rt_string_length(crate::mcp_remote::auth_no_servers) + 1), (rt_string_length(message, - rt_string_length, crate::mcp_remote::auth_no_servers) - 1))));
-// RT-STUB-BODY:                   clack_outro("Done");
-// RT-STUB-BODY:                   finish 0
-// RT-STUB-BODY:               ),  Ok(crate::mcp_wiring::Auth_plan(plan)) => ( run_plan plan
-// RT-STUB-BODY:               ),  Ok(crate::mcp_wiring::Auth_pick(choices)) => ( (
-// RT-STUB-BODY:                   match pick_mcp_server(choices) {
-// RT-STUB-BODY:                    Err(_) => (
-// RT-STUB-BODY:                       clack_outro("Cancelled");
-// RT-STUB-BODY:                       finish 0
-// RT-STUB-BODY:                   ),  Ok(picked) => ( (
-// RT-STUB-BODY:                       match crate::mcp_wiring::plan_auth(interactive, registry, picked) {
-// RT-STUB-BODY:                        Err(message) => ( fail message
-// RT-STUB-BODY:                       ),  Ok(plan) => ( run_plan plan) } )) } )
-// RT-STUB-BODY:             ) } } } )
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
 
-pub fn mcp_logout_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: mcp_logout_command body stitch")
+pub fn mcp_logout_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&mcp_logout_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
+        Err(message) => {
+            return rt_error_exit(&mcp_logout_help(), &message)
+        }
+        Ok(parsed) => parsed,
+    };
+    if let Some(message) = rt_positional_error(1, &parsed) {
+        return rt_error_exit(&mcp_logout_help(), &message);
+    }
+    match parsed.positionals.first() {
+        None => {
+            rt_error_exit(&mcp_logout_help(), "Missing required argument: name")
+        }
+        Some(_name) => {
+            /* RT-STUB: load_context sibling signature is RtAny;
+               logout needs the real Context/registry. */
+            panic!("RT-STUB: mcp logout load_context stitch")
+        }
+    }
 }
-// RT-STUB-BODY: pub fn mcp_logout_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(mcp_logout_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec("opencode mcp logout", vec![], vec![], args)
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(mcp_logout_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => ( (
-// RT-STUB-BODY:             require_positionals help: mcp_logout_help(1, parsed);
-// RT-STUB-BODY:             match parsed.positionals {
-// RT-STUB-BODY:              vec![] => ( error_exit(mcp_logout_help(), "Missing required argument: name")
-// RT-STUB-BODY:             ),  [name, _ @ ..] => (
-// RT-STUB-BODY:                 let ctx = load_context() ;
-// RT-STUB-BODY:                 let before = crate::credential::all(ctx.credentials) ;
-// RT-STUB-BODY:                 let registry = mcp_registry(ctx) ;
-// RT-STUB-BODY:                 let result_ = crate::mcp_wiring::logout(registry, name) ;
-// RT-STUB-BODY:                 let synced = sync_credentials(ctx, before) ;
-// RT-STUB-BODY:                 close_context(ctx);
-// RT-STUB-BODY:                 (match (result, synced) {
-// RT-STUB-BODY:                  Ok(_), Err(message) => (
-// RT-STUB-BODY:                     prerr_endline((rt_cat("failed to save credential changes: ", message)));
-// RT-STUB-BODY:                     1
-// RT-STUB-BODY:                 ),  Ok(message), Ok() => (
-// RT-STUB-BODY:                     print_endline(message);
-// RT-STUB-BODY:                     0
-// RT-STUB-BODY:                 ),  Err(message), _ => (
-// RT-STUB-BODY:                     raise((handler_fail(message)
-// RT-STUB-BODY:                          [ "at <anonymous> \
-// RT-STUB-BODY:                             (/$bunfs/root/chunk-c44mwh5r.js:2:1066)";
-// RT-STUB-BODY:                            "at cli.mcp.logout \
-// RT-STUB-BODY:                             (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                            "at cli.mcp.logout (definition) \
-// RT-STUB-BODY:                             (/$bunfs/root/chunk-c44mwh5r.js:2:1303)" ])))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: labelled arguments
 
 pub fn mcp_command(args: Vec<String>) -> i64 {
     // RT-TODO: parent_dispatch sibling signature is RtAny.
@@ -503,297 +447,410 @@ pub fn mcp_command(args: Vec<String>) -> i64 {
     }
 }
 
-pub fn cli_config_plugins_last(arg0: RtAny /* pattern: String * Vec<Json> */, list_: RtAny, ref_: RtAny) -> RtAny {
-     ref []
+pub static cli_config_plugins_last: std::sync::LazyLock<
+    RtRef<Vec<(String, Vec<crate::json::Json>)>>,
+> = std::sync::LazyLock::new(|| rt_ref(Vec::new()));
+
+pub fn cli_config_plugins(path: &str) -> Vec<crate::json::Json> {
+    /* The whole document goes through the Info decode first: a
+       schema-invalid field anywhere (not just plugins) fails the
+       load, and a schema-invalid env document is dropped whole,
+       its plugins included. */
+    fn plugins_field(
+        fields: Vec<(String, crate::json::Json)>,
+    ) -> Option<Option<Vec<crate::json::Json>>> {
+        match rt_list_assoc_opt("plugins".to_string(), fields) {
+            Some(crate::json::Json::Array(entries)) => Some(Some(entries)),
+            _ => Some(None),
+        }
+    }
+    fn of_text(text: &str) -> Option<Option<Vec<crate::json::Json>>> {
+        match crate::json::parse(text) {
+            Ok(json) => match crate::tui_effects::decode_cli_config(json) {
+                Some(crate::json::Json::Object(fields)) => plugins_field(fields),
+                _ => None,
+            },
+            Err(_) => None,
+        }
+    }
+    let file = match std::fs::read_to_string(path) {
+        Err(_) => {
+            if rt_sys_file_exists(path) {
+                None
+            } else {
+                Some(None)
+            }
+        }
+        Ok(text) => of_text(&text),
+    };
+    let content = match rt_sys_getenv_opt("OPENCODE_CLI_CONFIG_CONTENT") {
+        Some(text) if text != "" => of_text(&text),
+        _ => Some(None),
+    };
+    match file {
+        None => {
+            /* Load failed: last-good, which starts as merge(content). */
+            let last = cli_config_plugins_last.lock().clone();
+            match rt_list_assoc_opt(path.to_string(), last) {
+                Some(entries) => entries,
+                None => match content {
+                    Some(Some(entries)) => entries,
+                    _ => Vec::new(),
+                },
+            }
+        }
+        Some(file_plugins) => {
+            let entries = match content {
+                Some(Some(entries)) => entries,
+                Some(None) | None => match file_plugins {
+                    Some(entries) => entries,
+                    None => Vec::new(),
+                },
+            };
+            let mut last = cli_config_plugins_last.lock();
+            *last = rt_cons(
+                (path.to_string(), entries.clone()),
+                rt_list_remove_assoc(path.to_string(), last.clone()),
+            );
+            entries
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, exception handling, match arms/application
-pub fn cli_config_plugins(_path: &str) -> Vec<(String, crate::json::Json)> {
-    panic!("RT-STUB: cli_config_plugins body stitch")
+pub fn plugin_entry_target(entry: &crate::json::Json) -> Option<String> {
+    match entry {
+        crate::json::Json::String(target) => Some(target.clone()),
+        crate::json::Json::Object(fields) => {
+            match rt_list_assoc_opt("package".to_string(), fields.clone()) {
+                Some(crate::json::Json::String(target)) => Some(target),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
-// RT-STUB-BODY: pub fn cli_config_plugins(path: &str) -> RtAny {
-// RT-STUB-BODY:       /* The whole document goes through the Info decode first: a
-// RT-STUB-BODY:          schema-invalid field anywhere (!just plugins) fails the
-// RT-STUB-BODY:          load, and a schema-invalid env document is dropped whole,
-// RT-STUB-BODY:          its plugins included. */
-// RT-STUB-BODY:       let plugins_field = |fields|
-// RT-STUB-BODY:         match rt_list_assoc_opt "plugins" fields with
-// RT-STUB-BODY:         | Some(crate::json::Json::Array entries) -> Some(Some(entries))
-// RT-STUB-BODY:         | _ -> Some None
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let of_text = |text|
-// RT-STUB-BODY:         match crate::json::parse text with
-// RT-STUB-BODY:         | Ok(json) -> (
-// RT-STUB-BODY:             match crate::tui_effects::decode_cli_config json with
-// RT-STUB-BODY:             | Some(crate::json::Json::Object fields) -> plugins_field fields
-// RT-STUB-BODY:             | _ -> None)
-// RT-STUB-BODY:         | Error _ -> None
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let file =
-// RT-STUB-BODY:         match (try Some(read_file path) with Sys_error _ -> None) with
-// RT-STUB-BODY:         | None -> if rt_sys_file_exists path then None else Some None
-// RT-STUB-BODY:         | Some(text) -> of_text text
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let content =
-// RT-STUB-BODY:         match rt_sys_getenv_opt "OPENCODE_CLI_CONFIG_CONTENT" with
-// RT-STUB-BODY:         | Some(text) when text != "" -> of_text text
-// RT-STUB-BODY:         | _ -> Some None
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let remember = |entries|
-// RT-STUB-BODY:         cli_config_plugins_last =
-// RT-STUB-BODY:           (path, entries)
-// RT-STUB-BODY:           :: rt_list_remove_assoc path *cli_config_plugins_last;
-// RT-STUB-BODY:         entries
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       match file with
-// RT-STUB-BODY:       | None ->
-// RT-STUB-BODY:           /* Load failed: last-good, which starts as merge(content). */
-// RT-STUB-BODY:           (match rt_list_assoc_opt path *cli_config_plugins_last with
-// RT-STUB-BODY:            | Some(entries) -> entries
-// RT-STUB-BODY:            | None -> (
-// RT-STUB-BODY:                match content with Some(Some(entries)) -> entries | _ -> []))
-// RT-STUB-BODY:       | Some(file_plugins) ->
-// RT-STUB-BODY:           remember
-// RT-STUB-BODY:             (match content with
-// RT-STUB-BODY:              | Some(Some(entries)) -> entries
-// RT-STUB-BODY:              | Some None | None -> (
-// RT-STUB-BODY:                  match file_plugins with Some(entries) -> entries | None -> []))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: function pattern match, match arms/application
 
-pub fn plugin_entry_target() -> RtAny {
-    panic!("RT-STUB: plugin_entry_target body stitch")
+/* npm-package-arg registry/git classification (util/npm.ts parse):
+   registry name[@spec] or a git specifier; local paths, file: and
+   bare URLs are not installable plugin targets. `Invalid` carries
+   an empty payload (Poly::Invalid is shared with flag parsing). */
+pub fn plugin_target_kind(spec: &str) -> Poly {
+    let starts = |prefix: &str| spec.starts_with(prefix);
+    if starts("git+")
+        || starts("git://")
+        || starts("github:")
+        || starts("gitlab:")
+        || starts("bitbucket:")
+        || starts("gist:")
+        || (spec.contains('/')
+            && spec.contains(':')
+            && (starts("http://") || starts("https://") || starts("ssh://"))
+            && match rt_string_index_opt(spec, b'#') {
+                Some(i) => rt_string_sub(spec, 0, i),
+                None => spec.to_string(),
+            }
+            .ends_with(".git"))
+    {
+        Poly::Git
+    } else if starts(".")
+        || starts("/")
+        || starts("~")
+        || starts("file:")
+        || starts("link:")
+        || starts("http://")
+        || starts("https://")
+        || spec == ""
+        || spec.contains(' ')
+        || spec.contains('\\')
+    {
+        Poly::Invalid(String::new())
+    } else {
+        /* name or @scope/name, optional @spec */
+        let name_part = if starts("@") {
+            match rt_string_index_from_opt(spec, 1, b'/') {
+                None => None,
+                Some(slash) => {
+                    match rt_string_index_from_opt(spec, slash + 1, b'@') {
+                        Some(at) => Some(rt_string_sub(spec, 0, at)),
+                        None => Some(spec.to_string()),
+                    }
+                }
+            }
+        } else {
+            match rt_string_index_opt(spec, b'@') {
+                Some(at) => Some(rt_string_sub(spec, 0, at)),
+                None => Some(spec.to_string()),
+            }
+        };
+        match name_part {
+            Some(name)
+                if name != ""
+                    && rt_string_for_all(
+                        |c| {
+                            (c >= b'a' && c <= b'z')
+                                || (c >= b'0' && c <= b'9')
+                                || c == b'-'
+                                || c == b'.'
+                                || c == b'_'
+                                || c == b'~'
+                                || c == b'@'
+                                || c == b'/'
+                        },
+                        &name,
+                    ) =>
+            {
+                Poly::Registry(name)
+            }
+            _ => Poly::Invalid(String::new()),
+        }
+    }
 }
-// RT-STUB-BODY: pub fn plugin_entry_target() -> RtAny {
-// RT-STUB-BODY:      function
-// RT-STUB-BODY:       | crate::json::Json::String target -> Some(target)
-// RT-STUB-BODY:       | crate::json::Json::Object fields -> (
-// RT-STUB-BODY:           match rt_list_assoc_opt "package" fields with
-// RT-STUB-BODY:           | Some(crate::json::Json::String target) -> Some(target)
-// RT-STUB-BODY:           | _ -> None)
-// RT-STUB-BODY:       | _ -> None
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* npm-package-arg registry/git classification (util/npm.ts parse):
-// RT-STUB-BODY:    registry name[@spec] or a git specifier; local paths, file: and
-// RT-STUB-BODY:    bare URLs are !installable plugin targets. */
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 
-pub fn plugin_target_kind(_spec: &str) -> RtAny {
-    panic!("RT-STUB: plugin_target_kind body stitch")
+pub fn plugin_cache_key(spec: &str) -> String {
+    match plugin_target_kind(spec) {
+        Poly::Registry(name) => {
+            let spec_part = if spec == name {
+                "latest".to_string()
+            } else {
+                rt_string_sub(
+                    spec,
+                    rt_string_length(&name) + 1,
+                    rt_string_length(spec) - rt_string_length(&name) - 1,
+                )
+            };
+            format!("{}@{}", name, spec_part)
+        }
+        _ => spec.to_string(),
+    }
 }
-// RT-STUB-BODY: pub fn plugin_target_kind(spec: RtAny) -> RtAny {
-// RT-STUB-BODY:       let starts = |prefix| rt_string_starts_with prefix spec ;
-// RT-STUB-BODY:       if
-// RT-STUB-BODY:         starts "rt_cat(git, " || starts ")git://" || starts "github:" || starts "gitlab:"
-// RT-STUB-BODY:         || starts "bitbucket:" || starts "gist:"
-// RT-STUB-BODY:         || (rt_string_contains(spec, b'/') && rt_string_contains(spec, b':')
-// RT-STUB-BODY:             && (starts "http://" || starts "https://" || starts "ssh://")
-// RT-STUB-BODY:             && rt_string_ends_with(".git", (match rt_string_index_opt(spec, b'#') {
-// RT-STUB-BODY:                   Some(i) => ( rt_string_sub(spec, 0, i)
-// RT-STUB-BODY:                  ),  None => ( spec) } )))
-// RT-STUB-BODY:       then Poly::Git
-// RT-STUB-BODY:       else if
-// RT-STUB-BODY:         starts "." || starts "/" || starts "~" || starts "file:" || starts "link:"
-// RT-STUB-BODY:         || starts "http://" || starts "https://" || spec == ""
-// RT-STUB-BODY:         || rt_string_contains(spec, b' ') || rt_string_contains(spec, b'\\')
-// RT-STUB-BODY:       { Poly::Invalid
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         /* name or @scope/name, optional @spec */
-// RT-STUB-BODY:         let name_part =
-// RT-STUB-BODY:           if starts "@" {
-// RT-STUB-BODY:             match rt_string_index_from_opt(spec, 1, b'/') {
-// RT-STUB-BODY:              }  }  None => ( None
-// RT-STUB-BODY:             ),  Some(slash) => ( (
-// RT-STUB-BODY:                 match rt_string_index_from_opt(spec, (slash + 1), b'@') {
-// RT-STUB-BODY:                  Some(at) => ( Some(rt_string_sub(spec, 0, at))
-// RT-STUB-BODY:                 ),  None => ( Some(spec)) } )
-// RT-STUB-BODY:           else
-// RT-STUB-BODY:             match rt_string_index_opt(spec, b'@') {
-// RT-STUB-BODY:             ),  Some(at) => ( Some(rt_string_sub(spec, 0, at))
-// RT-STUB-BODY:             ) )),  None => ( Some(spec)
-// RT-STUB-BODY:         ) } ) } ;
-// RT-STUB-BODY:         match name_part {
-// RT-STUB-BODY:          Some(name)
-// RT-STUB-BODY:           if name != ""
-// RT-STUB-BODY:                && rt_string_for_all((|c|
-// RT-STUB-BODY:                       (c >= b'a' && c <= b'z')
-// RT-STUB-BODY:                       || (c >= b'0' && c <= b'9')
-// RT-STUB-BODY:                       || c = b'-' || c = b'.' || c = b'_' || c = b'~' || c = b'@'
-// RT-STUB-BODY:                       || c = b'/'), name) => (
-// RT-STUB-BODY:             Poly::Registry(name)
-// RT-STUB-BODY:         ),  _ => ( Poly::Invalid
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: match arms/application
 
-pub fn plugin_cache_key(_spec: &str) -> String {
-    panic!("RT-STUB: plugin_cache_key body stitch")
+pub fn plugin_install_dir(paths: &crate::platform::paths::Paths, spec: &str) -> String {
+    let base = rt_filename_concat(
+        &rt_filename_concat(&paths.cache, "npm"),
+        &plugin_cache_key(spec),
+    );
+    let mut generations: Vec<i64> = rt_sys_readdir(&base)
+        .iter()
+        .filter_map(|entry| rt_int_of_string_opt(entry))
+        .collect();
+    generations.sort();
+    match generations.last() {
+        Some(latest) => rt_filename_concat(&base, &rt_string_of_int(*latest)),
+        None => rt_filename_concat(&base, "1"),
+    }
 }
-// RT-STUB-BODY: pub fn plugin_cache_key(spec: RtAny) -> RtAny {
-// RT-STUB-BODY:       match plugin_target_kind(spec) {
-// RT-STUB-BODY:        Poly::Registry(name) => (
-// RT-STUB-BODY:           let spec_part =
-// RT-STUB-BODY:             if spec == name { "latest"
-// RT-STUB-BODY:             } else { rt_string_sub(spec, (rt_string_length(name) + 1), (rt_string_length(spec, - rt_string_length, name) - 1))
-// RT-STUB-BODY:            } ;
-// RT-STUB-BODY:           rt_cat(name, "@"), + spec_part
-// RT-STUB-BODY:       ),  _ => ( spec
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: cons/list pattern, exception handling, match arms/application
 
-pub fn plugin_install_dir(_paths: &crate::platform::paths::Paths, _spec: &str) -> String {
-    panic!("RT-STUB: plugin_install_dir body stitch")
+/* handlers/plugin/list.ts configured TUI rows: entries from the
+   merged cli config (file + OPENCODE_CLI_CONFIG_CONTENT); skipped
+   directives drop out, a local directory lists only with a TUI
+   entrypoint, and a package lists only when installed in the npm
+   cache with a TUI entrypoint (npm.resolve + Host.resolve). */
+pub fn tui_plugin_rows(
+    paths: &crate::platform::paths::Paths,
+) -> Vec<crate::plugin::TuiTarget> {
+    let config_path = rt_filename_concat(&paths.config, "cli.json");
+    let targets: Vec<String> = cli_config_plugins(&config_path)
+        .iter()
+        .filter_map(plugin_entry_target)
+        .filter(|target| !crate::plugin::is_skipped_target(target))
+        .collect();
+    dedup_targets(targets)
+        .into_iter()
+        .filter_map(|target| {
+            let local = if target.starts_with("file://") {
+                Some(rt_string_sub(
+                    &target,
+                    7,
+                    rt_string_length(&target) - 7,
+                ))
+            } else if target.starts_with("./") || target.starts_with("../") {
+                Some(rt_filename_concat(&paths.config, &target))
+            } else if target.starts_with("/") {
+                Some(target.clone())
+            } else {
+                None
+            };
+            match local {
+                Some(directory) => {
+                    let directory = crate::plugin::normalize_path(&directory);
+                    if is_directory(&directory)
+                        && crate::plugin::resolve_entrypoints(&directory)
+                            .tui
+                            .is_some()
+                    {
+                        Some(crate::plugin::TuiTarget {
+                            target: directory,
+                            version: Some("local".to_string()),
+                        })
+                    } else {
+                        None
+                    }
+                }
+                None => match plugin_target_kind(&target) {
+                    Poly::Invalid(_) => None,
+                    kind => {
+                        let name = match kind {
+                            Poly::Registry(name) => name,
+                            _ => target.clone(),
+                        };
+                        let directory = rt_filename_concat(
+                            &rt_filename_concat(
+                                &plugin_install_dir(paths, &target),
+                                "node_modules",
+                            ),
+                            &name,
+                        );
+                        if !is_directory(&directory)
+                            || crate::plugin::resolve_entrypoints_named(
+                                &name, &directory,
+                            )
+                            .tui
+                            .is_none()
+                        {
+                            None
+                        } else {
+                            let version = match std::fs::read_to_string(
+                                rt_filename_concat(&directory, "package.json"),
+                            ) {
+                                Ok(text) => match crate::json::parse(&text) {
+                                    Ok(json) => {
+                                        match crate::json::find("version", &json) {
+                                            Some(crate::json::Json::String(
+                                                version,
+                                            )) => Some(version),
+                                            _ => None,
+                                        }
+                                    }
+                                    Err(_) => None,
+                                },
+                                Err(_) => None,
+                            };
+                            Some(crate::plugin::TuiTarget { target, version })
+                        }
+                    }
+                },
+            }
+        })
+        .collect()
 }
-// RT-STUB-BODY: pub fn plugin_install_dir(paths: RtAny, spec: RtAny) -> RtAny {
-// RT-STUB-BODY:       let base =
-// RT-STUB-BODY:         rt_filename_concat((rt_filename_concat(paths).paths::cache "npm"), (plugin_cache_key(spec)))
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let generations =
-// RT-STUB-BODY:         match rt_try(|| (rt_list_sort(compare, rt_list_filter_map(rt_int_of_string_opt), rt_array_to_list(rt_sys_readdir(base))))) { Ok(__rt_v) => (__rt_v), Err(_) => (vec![]) } /* RT-TODO: try handler pattern */;
-// RT-STUB-BODY:       match rt_list_rev(generations) {
-// RT-STUB-BODY:        [latest, _ @ ..] => ( rt_filename_concat(base, (rt_string_of_int(latest)))
-// RT-STUB-BODY:       ),  vec![] => ( rt_filename_concat(base, "1")
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* handlers/plugin/list.ts configured TUI rows: entries from the
-// RT-STUB-BODY:    merged cli config (file + OPENCODE_CLI_CONFIG_CONTENT); skipped
-// RT-STUB-BODY:    directives drop out, a local directory lists only with a TUI
-// RT-STUB-BODY:    entrypoint, and a package lists only when installed in the npm
-// RT-STUB-BODY:    cache with a TUI entrypoint (npm.resolve + Host.resolve). */
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
 
-pub fn tui_plugin_rows(_paths: &crate::platform::paths::Paths) -> RtAny {
-    panic!("RT-STUB: tui_plugin_rows body stitch")
+pub fn plugin_list_command(args: Vec<String>) -> i64 {
+    if has_help(args.clone()) {
+        print_string(&plugin_list_help());
+        return 0;
+    }
+    if has_version(args.clone()) {
+        rt_ignore(print_version(()));
+        return 0;
+    }
+    let parsed = match rt_parse_spec(
+        Vec::new(),
+        vec!["--builtin"],
+        args,
+    ) {
+        Err(message) => {
+            return rt_error_exit(&plugin_list_help(), &message)
+        }
+        Ok(parsed) => parsed,
+    };
+    if let Some(message) = rt_positional_error(0, &parsed) {
+        return rt_error_exit(&plugin_list_help(), &message);
+    }
+    match explicit_server_endpoint(&parsed) {
+        Err(message) => {
+            /* Handler_pretty raise in the original; panic is abort,
+               so print the pretty text and exit 1 directly. */
+            let pretty = server_connection_error(
+                true,
+                "plugin.list",
+                "chunk-a1hjtrtz.js",
+                "2:1572",
+                "2:1515",
+                &message,
+            );
+            prerr_endline(&pretty.0.1);
+            1
+        }
+        Ok(Some(endpoint)) => {
+            match remote_data(&endpoint, "GET", "/api/plugin", None) {
+                Err(message) => {
+                    prerr_endline(&message);
+                    1
+                }
+                Ok(crate::json::Json::Array(rows)) => {
+                    let builtin = rt_has_bool(&parsed, "--builtin");
+                    let plugins: Vec<crate::plugin::Info> = rows
+                        .iter()
+                        .map(|row| {
+                            let source =
+                                match crate::json::find("source", row) {
+                                    Some(source) => {
+                                        match remote_string(&source, "type")
+                                            .as_deref()
+                                        {
+                                            Some("package") => {
+                                                crate::plugin::Source::Package {
+                                                    target: remote_string(
+                                                        &source, "target",
+                                                    )
+                                                    .unwrap_or_else(|| {
+                                                        "-".to_string()
+                                                    }),
+                                                    version: remote_string(
+                                                        &source, "version",
+                                                    ),
+                                                    outdated: false,
+                                                    updating: false,
+                                                }
+                                            }
+                                            Some("local") => {
+                                                crate::plugin::Source::Local(
+                                                    remote_string(
+                                                        &source, "path",
+                                                    )
+                                                    .unwrap_or_else(|| {
+                                                        "-".to_string()
+                                                    }),
+                                                )
+                                            }
+                                            Some("sdk") => {
+                                                crate::plugin::Source::Sdk
+                                            }
+                                            _ => {
+                                                crate::plugin::Source::Builtin
+                                            }
+                                        }
+                                    }
+                                    None => crate::plugin::Source::Builtin,
+                                };
+                            crate::plugin::Info {
+                                id: remote_string(row, "id"),
+                                source,
+                                features: crate::plugin::no_features(),
+                                state: crate::plugin::State::Active,
+                            }
+                        })
+                        .collect();
+                    print_endline(&crate::plugin::list_output(
+                        builtin,
+                        &plugins,
+                        &[],
+                    ));
+                    0
+                }
+                Ok(_) => {
+                    prerr_endline("Invalid response from server");
+                    1
+                }
+            }
+        }
+        Ok(None) => {
+            /* RT-STUB: load_context sibling signature is RtAny; the
+               local list needs the real Context. */
+            panic!("RT-STUB: plugin list local load_context stitch")
+        }
+    }
 }
-// RT-STUB-BODY: pub fn tui_plugin_rows(paths: RtAny) -> RtAny {
-// RT-STUB-BODY:       let config_path = rt_filename_concat(paths).paths::config "cli.json" ;
-// RT-STUB-BODY:       rt_list_filter_map((|target|
-// RT-STUB-BODY:              let local =
-// RT-STUB-BODY:                if rt_string_starts_with("file://", target) {
-// RT-STUB-BODY:                  Some(rt_string_sub(target, 7, (rt_string_length(target) - 7)))
-// RT-STUB-BODY:                } else { if
-// RT-STUB-BODY:                  rt_string_starts_with("./", target)
-// RT-STUB-BODY:                  || rt_string_starts_with("../", target)
-// RT-STUB-BODY:                { Some(rt_filename_concat(paths).paths::config target)
-// RT-STUB-BODY:                } else { if rt_string_starts_with("/", target) { Some(target)
-// RT-STUB-BODY:                } else { None
-// RT-STUB-BODY:               }  }  } ;
-// RT-STUB-BODY:              match local {
-// RT-STUB-BODY:               Some(directory) => (
-// RT-STUB-BODY:                  let directory = crate::plugin::normalize_path(directory) ;
-// RT-STUB-BODY:                  if
-// RT-STUB-BODY:                    is_directory(directory)
-// RT-STUB-BODY:                    && ( crate::plugin::resolve_entrypoints(directory)).tui != None
-// RT-STUB-BODY:                  {
-// RT-STUB-BODY:                    Some
-// RT-STUB-BODY:                      { crate::plugin::target = directory; version() = Some("local") }
-// RT-STUB-BODY:                  } else { None
-// RT-STUB-BODY:              )  }  None => ( (
-// RT-STUB-BODY:                  match plugin_target_kind(target) {
-// RT-STUB-BODY:                   [Poly, Invalid @ ..] => ( None
-// RT-STUB-BODY:                  ),  kind => (
-// RT-STUB-BODY:                      let name =
-// RT-STUB-BODY:                        match kind { Poly::Registry(name), -> name ),  _ => ( target
-// RT-STUB-BODY:                      ) } ;
-// RT-STUB-BODY:                      let directory =
-// RT-STUB-BODY:                        rt_filename_concat((rt_filename_concat((plugin_install_dir(paths, target)), "node_modules")), name)
-// RT-STUB-BODY:                      ;
-// RT-STUB-BODY:                      if
-// RT-STUB-BODY:                        !(is_directory(directory))
-// RT-STUB-BODY:                        || ( crate::plugin::resolve_entrypoints(name, directory)).tui
-// RT-STUB-BODY:                           == None
-// RT-STUB-BODY:                      { None
-// RT-STUB-BODY:                      } else {
-// RT-STUB-BODY:                        let version() =
-// RT-STUB-BODY:                          match
-// RT-STUB-BODY:                            (match rt_try(|| (Some((read_file((rt_filename_concat(directory, "package.json"))))))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */)
-// RT-STUB-BODY:                          {
-// RT-STUB-BODY:                          )  }  Some(text) => ( (
-// RT-STUB-BODY:                              match crate::json::parse(text) {
-// RT-STUB-BODY:                               Ok(json) => ( (
-// RT-STUB-BODY:                                  match crate::json::find("version", json) {
-// RT-STUB-BODY:                                   Some(crate::json::Json::String(version())) => ( Some(version())
-// RT-STUB-BODY:                                  ),  _ => ( None) } )
-// RT-STUB-BODY:                              ),  Err(_) => ( None) } )
-// RT-STUB-BODY:                          ) ),  None => ( None
-// RT-STUB-BODY:                        ) } ;
-// RT-STUB-BODY:                        Some { crate::plugin::target; version() }) } , dedup_targets(rt_list_filter((|target| !( crate::plugin::is_skipped_target(target)))), rt_list_filter_map(plugin_entry_target(), cli_config_plugins(config_path))))) } ))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-
-pub fn plugin_list_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: plugin_list_command body stitch")
-}
-// RT-STUB-BODY: pub fn plugin_list_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(plugin_list_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec("opencode Vec<plugin>", vec![], [ "--builtin" ], args)
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(plugin_list_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => (
-// RT-STUB-BODY:             require_positionals(plugin_list_help(), 0, parsed);
-// RT-STUB-BODY:             match explicit_server_endpoint(parsed) {
-// RT-STUB-BODY:             ),  Err(message) => (
-// RT-STUB-BODY:                 raise((server_connection_error handler: "plugin.list"
-// RT-STUB-BODY:                      chunk: "chunk-a1hjtrtz.js" resolve_at: "2:1572"
-// RT-STUB-BODY:                      definition_at: "2:1515" message))
-// RT-STUB-BODY:             ) ),  Ok(Some(endpoint)) => ( (
-// RT-STUB-BODY:                 match remote_data(endpoint, "GET", "/api/plugin") None {
-// RT-STUB-BODY:                  Err(message) => ( prerr_endline(message); 1
-// RT-STUB-BODY:                 ),  Ok(crate::json::Json::Array(rows)) => (
-// RT-STUB-BODY:                     let builtin = has_bool(parsed, "--builtin") ;
-// RT-STUB-BODY:                     let plugins =
-// RT-STUB-BODY:                       rt_list_map((|row|
-// RT-STUB-BODY:                           let source =
-// RT-STUB-BODY:                             match crate::json::find("source", row) {
-// RT-STUB-BODY:                              Some(source) => ( (
-// RT-STUB-BODY:                                 match remote_string(source, "type") {
-// RT-STUB-BODY:                                  Some("package") => (
-// RT-STUB-BODY:                                     crate::plugin::Source::Package
-// RT-STUB-BODY:                                       {
-// RT-STUB-BODY:                                         target =
-// RT-STUB-BODY:                                           rt_option_value((remote_string(source, "target")), "-");
-// RT-STUB-BODY:                                         version() = remote_string(source, "version");
-// RT-STUB-BODY:                                         outdated = false;
-// RT-STUB-BODY:                                         updating = false;
-// RT-STUB-BODY:                                       }
-// RT-STUB-BODY:                                 ),  Some("local") => (
-// RT-STUB-BODY:                                     crate::plugin::Source::Local((rt_option_value((remote_string(source, "path")), "-")))
-// RT-STUB-BODY:                                 ),  Some("sdk") => ( crate::plugin::Source::Sdk
-// RT-STUB-BODY:                                 ),  _ => ( crate::plugin::Source::Builtin) } )
-// RT-STUB-BODY:                             ),  None => ( crate::plugin::Source::Builtin
-// RT-STUB-BODY:                           ) } ;
-// RT-STUB-BODY:                           {
-// RT-STUB-BODY:                             crate::plugin::id = remote_string(row, "id");
-// RT-STUB-BODY:                             source;
-// RT-STUB-BODY:                             features = crate::plugin::no_features;
-// RT-STUB-BODY:                             state = crate::plugin::State::Active;
-// RT-STUB-BODY:                           }), rows)
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     print_endline(( crate::plugin::list_output(builtin, plugins, vec![])));
-// RT-STUB-BODY:                     0
-// RT-STUB-BODY:                 ),  Ok(_) => ( prerr_endline("Invalid response from server"); 1) } )
-// RT-STUB-BODY:             ) ),  Ok(None) => (
-// RT-STUB-BODY:             let ctx = load_context() ) } ;
-// RT-STUB-BODY:             let plugins = plugins_of_ctx(ctx) ;
-// RT-STUB-BODY:             print_endline(( crate::plugin::list_output builtin: (has_bool(parsed, "--builtin")) plugins
-// RT-STUB-BODY:                  (tui_plugin_rows(( crate::platform::paths::current())))));
-// RT-STUB-BODY:             close_context(ctx);
-// RT-STUB-BODY:             0
-// RT-STUB-BODY: ) } }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: /* --- plugin add/check/update/remove (handlers/plugin/ * .ts) --- */
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: exception handling
 
 pub fn mkdir_p(path: &str) {
     if !path.is_empty() && path != "." {
@@ -810,8 +867,10 @@ pub fn write_file_atomic(path: &str, text: &str) {
     std::fs::rename(&temporary, path).expect("write_file_atomic rename");
 }
 
-pub fn run_capture(_argv: Vec<String>) -> Result<String, String> {
-    panic!("RT-STUB: run_capture body stitch")
+// OCaml: (Unix.process_status, output); status encoded as exit
+// code (128 + signal for WSIGNALED/WSTOPPED). Spawn is C-shim.
+pub fn run_capture(_argv: Vec<String>) -> (i64, String) {
+    panic!("RT-STUB: run_capture subprocess spawn (C shim)")
 }
 // RT-STUB-BODY: pub fn run_capture(argv: RtAny) -> RtAny {
 // RT-STUB-BODY:       let out_path = rt_filename_temp_file("opencode-plugin-", ".log") ;

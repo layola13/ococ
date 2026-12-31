@@ -254,11 +254,11 @@ pub fn require_open(session: &Session) -> bool {
 // stopTree entry: mark stopping for the whole teardown.
 pub fn stop_marked(stop: &dyn Fn(&str), id: &str) {
     mark_stopping(id);
-    // Fun.protect ~finally: unmark even if stop panics.
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| stop(id)));
-    unmark_stopping(id);
-    if let Err(payload) = result {
-        std::panic::resume_unwind(payload);}}
+    // Fun.protect ~finally: unmark after stop. panic=abort: a
+    // panicking stop aborts loudly instead of unwinding through
+    // the unmark (no unwind catching).
+    stop(id);
+    unmark_stopping(id);}
 pub fn prepare(
     env: &Env,
     agent: Option<&str>,
@@ -611,38 +611,42 @@ pub fn llm_turn(
             None,
         ),
         Some(output) => {
-            fn attempt(
-                env: &Env,
-                input: &ce::LlmInput,
-                model: Option<&ModelRef>,
-                output: &ce::OutputSchema,
-                issues: Option<String>,
-                remaining: i64,
-            ) -> Result<MessageJson, ce::CallError> {
-                let prompt = match &issues {
-                    None => input.prompt.clone(),
-                    Some(issues) => format!(
-                        "{}\n\nYour previous answer did not match the required schema:\n{}\nAnswer again, fixing these.",
-                        input.prompt, issues
-                    ),
-                };
-                let value = (env.generate)(
-                    model,
-                    input.system.as_deref(),
-                    &prompt,
-                    Some(output),
-                )?;
-                match ce::check_output(output, &value) {
-                    Ok(value) => Ok(value),
-                    Err(issues) => {
-                        if remaining > 1 {
-                            attempt(env, input, model, output, Some(issues), remaining - 1)
-                        } else {
-                            fail(format!(
-                                "llm() did not return a value that matches the schema after {} attempts:\n{}",
-                                llm_attempts, issues
-                            ))}}}}
-            attempt(env, input, model.as_ref(), output, None, llm_attempts)}}}
+            // Loop closure capturing env/input/model/output (was a
+            // recursive nested fn threading them through retries).
+            let model = model.as_ref();
+            let attempt = |mut issues: Option<String>, mut remaining: i64|
+                    -> Result<MessageJson, ce::CallError> {
+                loop {
+                    let prompt = match &issues {
+                        None => input.prompt.clone(),
+                        Some(issues) => format!(
+                            "{}\n\nYour previous answer did not match the required schema:\n{}\nAnswer again, fixing these.",
+                            input.prompt, issues
+                        ),
+                    };
+                    let value = (env.generate)(
+                        model,
+                        input.system.as_deref(),
+                        &prompt,
+                        Some(output),
+                    )?;
+                    match ce::check_output(output, &value) {
+                        Ok(value) => return Ok(value),
+                        Err(next_issues) => {
+                            if remaining > 1 {
+                                issues = Some(next_issues);
+                                remaining -= 1;
+                            } else {
+                                return fail(format!(
+                                    "llm() did not return a value that matches the schema after {} attempts:\n{}",
+                                    llm_attempts, next_issues
+                                ));
+                            }
+                        }
+                    }
+                }
+            };
+            attempt(None, llm_attempts)}}}
 pub fn ops(env: Arc<Env>) -> ce::AgentsOps {
     ce::AgentsOps {
         agent_turn: Box::new({

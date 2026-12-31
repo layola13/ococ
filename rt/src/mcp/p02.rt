@@ -74,20 +74,23 @@ pub fn unix_write(fd: i64, buf: &[u8]) -> Result<i64, String> {
         std::fs::File::from_raw_fd(fd as i32) });
     file.write(buf).map(|n| n as i64).map_err(|e| e.to_string())
 }
+// panic=abort: fallible forms return former panic text as Err; wrappers stay loud.
+pub fn try_unix_close_result(fd: i64) -> Result<(), String> {
+    crate::cshim::close(fd as i32).map_err(|e| format!("Unix.close: {}", e.message())) }
 pub fn unix_close(fd: i64) {
-    if let Err(e) = crate::cshim::close(fd as i32) {
-        panic!("Unix.close: {}", e.message()); } }
-pub fn try_unix_close(fd: i64) {
-    let _ = std::panic::catch_unwind(|| unix_close(fd)); }
+    if let Err(message) = try_unix_close_result(fd) { panic!("{}", message); } }
+// OCaml try Unix.close fd with _ -> (): error deliberately ignored.
+pub fn try_unix_close(fd: i64) { let _ = try_unix_close_result(fd); }
 // Unix.waitpid [WNOHANG] pid: Some exit code, None still running.
-pub fn unix_waitpid_nohang(pid: i64) -> Option<i64> {
+pub fn try_unix_waitpid_nohang(pid: i64) -> Result<Option<i64>, String> {
     match crate::cshim::wait_pid(pid as i32, 1) {
-        Ok(Some(crate::cshim::ExitStatus::Exited(c))) => Some(c as i64),
-        Ok(Some(crate::cshim::ExitStatus::Signaled(s))) => Some(128 + s as i64),
-        Ok(_) => None,
-        Err(e) => panic!("Unix.waitpid: {}", e.message()),
-    }
-}
+        Ok(Some(crate::cshim::ExitStatus::Exited(c))) => Ok(Some(c as i64)),
+        Ok(Some(crate::cshim::ExitStatus::Signaled(s))) => Ok(Some(128 + s as i64)),
+        Ok(_) => Ok(None),
+        Err(e) => Err(format!("Unix.waitpid: {}", e.message())), } }
+pub fn unix_waitpid_nohang(pid: i64) -> Option<i64> {
+    match try_unix_waitpid_nohang(pid) {
+        Ok(code) => code, Err(message) => panic!("{}", message), } }
 pub fn permission_request(server: &str, tool: &str, input: Json) -> PermissionRequest {
     PermissionRequest {
         action: tool_name(server, tool),
@@ -606,10 +609,7 @@ pub fn create_event_stream(name: &str) -> EventStream {
 }
 
 pub fn poke_event_stream(stream: &EventStream) {
-    // try ignore (Unix.write stream.wake_w "x" 0 1) with _ -> ()
-    let _ = std::panic::catch_unwind(|| {
-        let _ = unix_write(stream.wake_w, b"x");
-    });
+    let _ = unix_write(stream.wake_w, b"x"); // OCaml try ignore write with _ -> ()
 }
 
 pub fn deliver_event(stream: &EventStream, message: EventMessage) {
@@ -735,8 +735,8 @@ pub fn exited_message(client: &Client) -> String {
     let code = if client.pid <= 0 {
         None
     } else {
-        std::panic::catch_unwind(|| unix_waitpid_nohang(client.pid))
-            .unwrap_or(None)
+        // OCaml try waitpid with _ -> None (code unknown).
+        try_unix_waitpid_nohang(client.pid).unwrap_or(None)
     };
     let exited = match code {
         Some(code) => format!(

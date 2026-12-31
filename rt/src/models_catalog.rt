@@ -14,6 +14,24 @@ pub mod p06;
 pub use p06::*;
 pub mod p07;
 pub use p07::*;
+// OCaml type names (lib/models_catalog.ml) as aliases of the
+// PascalCase structs, for callers ported with the original names.
+pub type activation = Activation;
+pub type cost = Cost;
+pub type capabilities = Capabilities;
+pub type variant = Variant;
+pub type model_info = ModelInfo;
+pub type provider_info = ProviderInfo;
+pub type snapshot = Snapshot;
+pub type catalog = Catalog;
+pub type date_range = DateRange;
+pub type date_case = DateCase;
+pub type date_cost = DateCost;
+pub type compiled_snapshot = CompiledSnapshot;
+pub type multiplier = Multiplier;
+pub type route = Route;
+pub type cache_meta = CacheMeta;
+pub type cache_entry = CacheEntry;
 // RT-TODO: OCaml stdlib shims (copy-phase names); compile phase replaces
 // with std equivalents / inlines them. Semantics follow OCaml stdlib.
 pub fn list_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }

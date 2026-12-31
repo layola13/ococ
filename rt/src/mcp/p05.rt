@@ -161,14 +161,11 @@ pub fn close(client: &Client) {
         try_unix_close(client.stderr);
         return;
     }
-    fn waitpid_nohang(pid: i64) -> Option<Option<i64>> {
-        // None = exception (OCaml exception _ -> ()), Some(None) =
-        // still running (0, _), Some(Some(_)) = exited.
-        match std::panic::catch_unwind(|| unix_waitpid_nohang(pid)) {
-            Ok(result) => Some(result),
-            Err(_) => None,
-        }
-    }
+    // Closure (was nested fn): None = error (OCaml exception _ -> ()),
+    // Some(None) = still running (0, _), Some(Some(_)) = exited.
+    let waitpid_nohang = |pid: i64| -> Option<Option<i64>> {
+        try_unix_waitpid_nohang(pid).ok()
+    };
     let deadline = now_secs() + 2.0;
     loop {
         match waitpid_nohang(client.pid) {
@@ -349,6 +346,13 @@ pub fn unix_shutdown(fd: i64) {
     let _ = fd;
     panic!("RT-STUB: Unix.shutdown SHUTDOWN_ALL (no crate::cshim shutdown yet)")
 }
+// Fallible form for ignore-error cleanup sites: honest Err carrying
+// the stub text, never fake success; unix_shutdown stays loud.
+pub fn try_unix_shutdown(fd: i64) -> Result<(), String> {
+    let _ = fd;
+    Err("RT-STUB: Unix.shutdown SHUTDOWN_ALL (no crate::cshim shutdown yet)"
+        .to_string())
+}
 pub fn attach_socket(
     version: &str, elicitation: Option<Arc<ElicitationHandler>>,
     on_tools_changed: Option<ChangedCallback>,
@@ -409,9 +413,9 @@ pub fn attach_socket(
                             let line = buffer[..index].to_string();
                             buffer = buffer[index + 1..].to_string();
                             if !line.trim().is_empty() {
-                                let _ = std::panic::catch_unwind(
-                                    std::panic::AssertUnwindSafe(|| send(&line)),
-                                );
+                                // panic=abort: send callback has no
+                                // Result channel; direct call.
+                                send(&line);
                             }
                         }
                     }
@@ -435,7 +439,7 @@ pub fn attach_socket(
             if !client.closed.get() {
                 client.closed.set(true);
                 fail_all_pending(&client, "Connection closed");
-                let _ = std::panic::catch_unwind(|| unix_shutdown(theirs));
+                let _ = try_unix_shutdown(theirs);
                 try_unix_close(theirs);
                 if let Some(callback) = &on_close {
                     callback("Connection closed");

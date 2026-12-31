@@ -119,31 +119,149 @@ pub fn session_lock(session: &str) -> std::sync::Arc<std::sync::Mutex<()>> {
         .clone()
 }
 
-pub fn write_line(_fd: i64, _text: &str) {
-    // RT-STUB: Unix.write on the sqrequest host pipe needs the C
-    // shim (rt/C-SHIM.md); never fake a successful send.
-    panic!("RT-STUB: responses_ws write_line (subprocess pipe IO, C shim pending)")
+// Unix.write loop over text ^ "\n". The OCaml original raises
+// Unix_error; the rt shape reports sent/not-sent as bool
+// (every caller either ignores the failure or, in execute,
+// retires the host and falls back). Never a fake send.
+pub fn write_line(fd: i64, text: &str) -> bool {
+    use std::io::Write;
+    use std::os::unix::io::FromRawFd;
+    let mut file = std::mem::ManuallyDrop::new(unsafe {
+        std::fs::File::from_raw_fd(fd as i32)
+    });
+    file.write_all(text.as_bytes()).is_ok()
+        && file.write_all(b"\n").is_ok()
 }
 
-pub fn read_line(_host: &mut Host, _timeout_ms: i64) -> Option<String> {
-    // RT-STUB: select/read on the sqrequest host pipe needs the C
-    // shim (rt/C-SHIM.md).
-    panic!("RT-STUB: responses_ws read_line (subprocess pipe IO, C shim pending)")
+// Pending lines first, then buffered lines, then read with a
+// deadline. The OCaml Platform.Process.select slice (min
+// remaining 0.05, so the interrupt check stays responsive)
+// is a nonblocking poll loop here (cshim has no select).
+// EOF and read errors are None, as in the original. An
+// interrupt also returns None promptly: the OCaml original
+// raises Interrupted_stream, which the current rt Outcome
+// shape cannot carry, so None (connect failure / idle
+// timeout at the callers) is the honest degradation, never
+// a fabricated frame.
+pub fn read_line(host: &mut Host, timeout_ms: i64) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::io::FromRawFd;
+    if !host.pending.is_empty() {
+        return Some(host.pending.remove(0));
+    }
+    let deadline = now_seconds() + timeout_ms as f64 / 1000.0;
+    let _ = crate::cshim::set_nonblock(host.from_host as i32, true);
+    loop {
+        if let Some(index) = host.buffer.find('\n') {
+            let line = host.buffer[..index].to_string();
+            host.buffer = host.buffer[index + 1..].to_string();
+            return Some(line);
+        }
+        if crate::provider_transport::interrupted() {
+            return None;
+        }
+        let remaining = deadline - now_seconds();
+        if remaining <= 0.0 {
+            return None;
+        }
+        let mut chunk = [0u8; 65536];
+        let read = {
+            let mut file = std::mem::ManuallyDrop::new(unsafe {
+                std::fs::File::from_raw_fd(host.from_host as i32)
+            });
+            file.read(&mut chunk)
+        };
+        match read {
+            Ok(0) => return None,
+            Ok(read) => {
+                host.buffer
+                    .push_str(&String::from_utf8_lossy(&chunk[..read]));
+            }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock =>
+            {
+                std::thread::sleep(std::time::Duration::from_secs_f64(
+                    remaining.min(0.05),
+                ));
+            }
+            Err(_) => return None,
+        }
+    }
 }
 
-pub fn close_host(_host: &Host) {
-    // RT-STUB: close line + fd close + waitpid need the C shim
-    // (rt/C-SHIM.md).
-    panic!("RT-STUB: responses_ws close_host (subprocess teardown, C shim pending)")
+// Close line, both fds, WNOHANG reap; every step best-effort
+// (OCaml try ... with _ -> () throughout).
+pub fn close_host(host: &Host) {
+    let _ = write_line(host.to_host, "{\"close\":true}");
+    let _ = crate::cshim::close(host.to_host as i32);
+    let _ = crate::cshim::close(host.from_host as i32);
+    if host.pid > 0 {
+        let _ = crate::cshim::wait_pid(host.pid as i32, 1); // WNOHANG
+    }
 }
 
-pub fn spawn_host(_url: &str, _headers: &[(String, String)], _affinity: &str)
+// Sqrequest.find + create_process sqrequest [|sqrequest;
+// "--ws"|] with piped stdin/stdout and inherited stderr,
+// via crate::cshim. None when no sqrequest is found (HTTP
+// fallback, as the original); a spawn/exec failure is also
+// None here -- the OCaml child would exit 127 and surface
+// as a connect failure in wait_ready, so the difference is
+// the sticky/connect-failure bookkeeping, not a fake host.
+// The init line write failure is ignored, as the original.
+pub fn spawn_host(url: &str, headers: &[(String, String)], affinity: &str)
     -> Option<std::sync::Arc<std::sync::Mutex<Host>>> {
-    // RT-STUB: spawning sqrequest --ws (pipe + create_process) needs
-    // the C shim (rt/C-SHIM.md); loud, never a fake host. The OCaml
-    // original returns None only when no sqrequest is found, which
-    // the caller treats as HTTP fallback.
-    panic!("RT-STUB: responses_ws spawn_host (subprocess spawn, C shim pending)")
+    let sqrequest = crate::sqrequest::find()?;
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: vec![sqrequest, "--ws".to_string()],
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Pipe,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Inherit,
+    })
+    .ok()?;
+    let (to_host, from_host) = match (child.stdin, child.stdout) {
+        (Some(to_host), Some(from_host)) => (to_host, from_host),
+        (stdin, stdout) => {
+            for fd in [stdin, stdout].into_iter().flatten() {
+                let _ = crate::cshim::close(fd);
+            }
+            let _ = crate::cshim::kill_pid(child.pid, 9);
+            let _ = crate::cshim::wait_pid(child.pid, 0);
+            return None;
+        }
+    };
+    let host = Host {
+        pid: child.pid as i64,
+        to_host: to_host as i64,
+        from_host: from_host as i64,
+        buffer: String::new(),
+        pending: Vec::new(),
+        checkpoint: None,
+        pending_checkpoint: None,
+        affinity: affinity.to_string(),
+        opened_at: now_seconds(),
+    };
+    let init = crate::json::Json::Object(vec![
+        ("init".to_string(), crate::json::Json::Bool(true)),
+        ("url".to_string(), crate::json::Json::String(url.to_string())),
+        (
+            "headers".to_string(),
+            crate::json::Json::Object(
+                headers
+                    .iter()
+                    .map(|(name, value)| {
+                        (
+                            name.clone(),
+                            crate::json::Json::String(value.clone()),
+                        )
+                    })
+                    .collect(),
+            ),
+        ),
+    ]);
+    let _ = write_line(host.to_host, &crate::json::to_string(&init));
+    Some(std::sync::Arc::new(std::sync::Mutex::new(host)))
 }
 
 #[derive(Clone, Drop)]
@@ -417,11 +535,24 @@ pub fn execute_locked(
         let mut observer = make_observer(name.clone(), channel.clone(), mode);
         let frame = crate::json::to_string(&message);
         let frame = match &on_send { Some(hook) => hook(frame), None => frame };
-        // write_line is a loud RT-STUB until the C shim lands; the
-        // OCaml original treats a write failure as not-sent.
-        write_line(host.lock().to_host, &crate::json::to_string(
+        // Send not-sent: retire and fall back once for this
+        // request; never sticky, never mode fails instead.
+        let sent = write_line(host.lock().to_host, &crate::json::to_string(
             &crate::json::Json::Object(vec![
                 ("message".to_string(), crate::json::Json::String(frame))])));
+        if !sent {
+            close_host(&host.lock());
+            set_entry(&session, None);
+            emit(&session, "close", Vec::new());
+            return match fallback_mode {
+                FallbackMode::Never => Outcome::Failed(make_error(
+                    "WebSocket send failed", "network", true)),
+                FallbackMode::Sticky | FallbackMode::Request => {
+                    emit(&session, "fallback", Vec::new());
+                    Outcome::Fallback
+                }
+            };
+        }
         emit(&session, "send", Vec::new());
         'read: loop {
             let line = match read_line(&mut host.lock(), idle_timeout_ms) {

@@ -324,13 +324,12 @@ pub mod persistent {
             if !subscriber.active {
                 subscriber.pending.push(event.clone());
                 kept.push(subscriber);
-            } else if std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    (subscriber.on_event)(&event);
-                }),
-            )
-            .is_ok()
-            {
+            } else {
+                // RT-TODO: panic is abort, unwind-catching never
+                // catches; OCaml dropped the subscriber when
+                // on_event raised. Direct call until on_event
+                // returns Result.
+                (subscriber.on_event)(&event);
                 kept.push(subscriber);
             }
         }
@@ -485,11 +484,10 @@ pub mod persistent {
             });
             for subscriber in terminal.subscribers.iter_mut() {
                 if subscriber.active {
-                    let _ = std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| {
-                            (subscriber.on_end)();
-                        }),
-                    );
+                    // RT-TODO: panic is abort, unwind-catching never
+                    // catches; direct call until on_end returns
+                    // Result (OCaml swallowed its exception).
+                    (subscriber.on_end)();
                 } else {
                     subscriber.ended = true;
                 }
@@ -520,10 +518,9 @@ pub mod persistent {
     }
 
     pub fn poll_local(registry: &mut Registry) {
-        // poll_proc is an RT-STUB until the C shim lands; with no
-        // live terminals (spawn stubbed) this is a no-op. The
-        // per-terminal fan-out mirrors poll_terminal in
-        // lib/pty.ml once poll_proc delivers chunks.
+        // Per-terminal fan-out mirrors poll_terminal in
+        // lib/pty.ml; poll_proc drains the master fd (Unix) and
+        // delivers chunks/exit through the callbacks.
         let ids: Vec<String> = registry
             .terminals
             .iter()

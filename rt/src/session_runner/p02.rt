@@ -264,9 +264,11 @@ pub enum Position {
     Continue(i64),
 }
 
-// OCaml type promotable (shadows the promotable fn in OCaml too;
-// here the type is PromotableKind to keep both names usable).
-// RT-TODO: rename back if Rattle allows type/fn name sharing.
+// OCaml type promotable (shadows the promotable fn in OCaml
+// too). Rattle type names are CamelCase and fn names
+// snake_case, so the type is PromotableKind with the
+// Promotable alias below; cross-module callers already use
+// PromotableKind, so this naming is final, not a placeholder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum PromotableKind {
     PromotableInput,
@@ -401,23 +403,27 @@ pub fn is_certificate_failure(error: &ProviderError) -> bool {
 // time/pid-seeded xorshift stands in.
 // RT-TODO: replace with the port's Random equivalent if one lands.
 pub fn default_jitter() -> f64 {
+    // Splitmix64 over an atomic counter seeded once from
+    // time/pid: fetch_add keeps concurrent retries from
+    // drawing the same jitter (the old load/store xorshift
+    // raced). Range [0.8, 1.2) as Random.float 0.4.
     use std::sync::atomic::AtomicU64;
     static STATE: AtomicU64 = AtomicU64::new(0);
-    let mut state = STATE.load(Ordering::SeqCst);
-    if state == 0 {
+    if STATE.load(Ordering::SeqCst) == 0 {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0x9e3779b97f4a7c15);
-        state = nanos ^ ((std::process::id() as u64) << 32) | 1;
+        let seed = (nanos ^ ((std::process::id() as u64) << 32)) | 1;
+        let _ = STATE.compare_exchange(0, seed,
+            Ordering::SeqCst, Ordering::SeqCst);
     }
-    // xorshift64*
-    state ^= state >> 12;
-    state ^= state << 25;
-    state ^= state >> 27;
-    STATE.store(state, Ordering::SeqCst);
-    let value = state.wrapping_mul(0x2545f4914f6cdd1d);
-    let unit = (value >> 11) as f64 / (1u64 << 53) as f64;
+    let counter = STATE.fetch_add(0x9e3779b97f4a7c15, Ordering::SeqCst);
+    let mut z = counter.wrapping_add(0x9e3779b97f4a7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+    z ^= z >> 31;
+    let unit = (z >> 11) as f64 / (1u64 << 53) as f64;
     0.8 + unit * 0.4
 }
 

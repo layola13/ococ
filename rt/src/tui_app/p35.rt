@@ -13,7 +13,7 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p35_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, plain_click: bool, steer_click_hit: Option<super::PendingPrompt>, sel_lo: i64, sel_hi: i64, sel_ok: bool, sel_dragging: bool, autoscroll: Option<(i64, i64, f64)>, clamp_sel: Box<dyn Fn((i64, i64)) -> (i64, i64)>, scrollbar: Option<(i64, i64, i64, i64, i64, i64)>, scrollbar_to: Box<dyn Fn(super::State, i64, i64) -> super::State>) -> (super::State, super::Action) {
+pub fn p35_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, plain_click: bool, steer_click_hit: Option<super::PendingPrompt>, sel_lo: i64, sel_hi: i64, sel_ok: bool, sel_dragging: bool, autoscroll: Option<(i64, i64, f64)>, clamp_sel: Box<dyn Fn((i64, i64)) -> (i64, i64) + Drop>, scrollbar: Option<(i64, i64, i64, i64, i64, i64)>, scrollbar_to: Box<dyn Fn(super::State, i64, i64) -> super::State + Drop>) -> (super::State, super::Action) {
 if true { // stitch: pane-resizing arm continued from p34 tail
      let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      let resizing = state.pane_resizing.clone();
@@ -77,6 +77,7 @@ if true { // stitch: pane-resizing arm continued from p34 tail
                      }
                  }
              }
+              Some(_) => state,
              None => state,
          }
      };
@@ -228,8 +229,7 @@ if true { // stitch: pane-resizing arm continued from p34 tail
          && state.dialog.is_none()
          && (state.panel.is_none() || diff_docked_at(/*width=*/ w, /*state=*/ state.clone()))
          && state.connect_view.is_none()
-         
-         (layout.tabs_width > 0 && x >= layout.tabs_width - 1 && x <= layout.tabs_width)
+         && (layout.tabs_width > 0 && x >= layout.tabs_width - 1 && x <= layout.tabs_width)
 /* frame/mod.rs sync: hidden, the rail's handle waits at
  the screen's left edge, where a click or a drag
  brings the tabs back */
@@ -314,6 +314,7 @@ hides/shows */
                      ..state.clone()
                      }
                  }
+                  _ => state.clone(),
              };
              if state.terminal_active {
                  let (cols, rows) = terminal_pane_size(state.clone());
@@ -428,7 +429,7 @@ the + / draft new-session tab lists Recently closed */
          }
      } else if !state.plugin_menu_items.is_empty() {
          let session = tui(state.clone()).session;
-         Some((Some(crate::session::id(session)), session.title))
+         Some((Some(crate::session::id(&session)), session.title.clone()))
      } else {
          None
      };
@@ -441,7 +442,7 @@ the + / draft new-session tab lists Recently closed */
                      text_selection: None,
 /* right press on a tab/add slot releases the
          close hold; a plugin menu elsewhere does not */
-                     tab_close_hold: (if layout.tabs_horizontal && y == 0 { None } else { state.tab_close_hold }),
+                     tab_close_hold: (if layout.tabs_horizontal && y == 0 { None } else { state.tab_close_hold.clone() }),
                      ..state.clone()
                  },
                  Continue,
@@ -539,7 +540,7 @@ row opens Pending steer dialog */
                      (
                      show_toast(/*now=*/ None, 
                      state.clone(),
-                     crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard".to_string())),
+                     crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ crate::i18n::tr("Copied to clipboard")),
                      ),
                      Copy_selection(text),
                      )
@@ -589,14 +590,14 @@ row opens Pending steer dialog */
 (opentui ScrollBar: drag moves, release ends) */
      let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      let strip = if layout.tabs_horizontal { 1 } else { 0 };
-     let sidebar_to = |state, grab| {
-         match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout) {
+     let sidebar_to = |state: State, grab: i64| {
+         match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout.clone()) {
              None => state,
              Some((_sidebar_x, sidebar_w)) => {
                  match
-                     crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ h, /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ crate::tui_sidebar::Sidebar {
+                     crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ Some(h), /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ &crate::tui_sidebar::Sidebar {
                      visible: true,
-                     disabled_sections: state.plugin_disabled,
+                     disabled_sections: state.plugin_disabled.clone(),
                      ..state.sidebar.clone()
                      })
                  {
@@ -617,22 +618,22 @@ row opens Pending steer dialog */
              }
          }
      };
-     let perm_to = |state, grab| {
+     let perm_to = |state: State, grab: i64| {
          let pad = narrow_pad(width(state.clone()));
          let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
-         let metrics = std::cell::RefCell::new((0, 0, 0, 0));
-         let box_ = crate::tui_live::permission_lines(
+         let mut metrics = (0, 0, 0, 0);
+         let box_: Vec<String> = crate::tui_live::permission_lines(
              /*color=*/ Some(false),
              /*waiting=*/ permission_waiting(state.clone()),
              /*diff_view=*/ diff_view_setting(state.clone()),
              /*diff_wrap=*/ diff_wrap_of_setting(state.clone()),
              /*fullscreen_key=*/ permission_fullscreen_key(state.clone()),
              /*height=*/ h,
-             /*scroll_metrics=*/ metrics,
+             /*scroll_metrics=*/ Some(&mut metrics),
              /*width=*/ inner,
              enrich_permission(state.clone()),
          );
-         let (header_len, room, total, _offset) = *metrics.borrow();
+         let (header_len, room, total, _offset) = metrics;
          if room <= 0 || total <= room {
              state
          } else {
@@ -667,13 +668,13 @@ row opens Pending steer dialog */
          && state.panel.is_none()
          && state.connect_view.is_none()
 /* sidebar scrollbox track press: thumb grab or track jump */
-         && match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout) {
+         && match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout.clone()) {
              None => false,
              Some((sidebar_x, sidebar_w)) => {
                  match
-                     crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ h, /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ crate::tui_sidebar::Sidebar {
+                     crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ Some(h), /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ &crate::tui_sidebar::Sidebar {
                      visible: true,
-                     disabled_sections: state.plugin_disabled,
+                     disabled_sections: state.plugin_disabled.clone(),
                      ..state.sidebar.clone()
                      })
                  {
@@ -692,7 +693,7 @@ row opens Pending steer dialog */
      let strip = if layout.tabs_horizontal { 1 } else { 0 };
      let (sidebar_x, sidebar_w) = (sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout)).unwrap();
      { let _ = sidebar_x; }
-     let (head, body_height, total, _offset, thumb_y, thumb_h) = (crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ h, /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled, ..state.sidebar.clone() })).unwrap();
+     let (head, body_height, total, _offset, thumb_y, thumb_h) = (crate::tui_sidebar::scrollbar_geometry(/*terminal_height=*/ Some(h), /*width=*/ sidebar_w, /*height=*/ (h - strip), /*s=*/ &crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled.clone(), ..state.sidebar.clone() })).unwrap();
      let row = y - strip - head;
      let grab = if row >= thumb_y && row < thumb_y + thumb_h { row - thumb_y } else { thumb_h / 2 };
      let start = std::cmp::max(0, std::cmp::min((body_height - thumb_h), (row - grab)));
@@ -713,9 +714,9 @@ row opens Pending steer dialog */
  let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
  let pad = narrow_pad(width(state.clone()));
  let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
- let metrics = std::cell::RefCell::new((0, 0, 0, 0));
- let box_ = crate::tui_live::permission_lines(/*color=*/ Some(false), /*waiting=*/ permission_waiting(state.clone()), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ permission_fullscreen_key(state.clone()), /*height=*/ h, /*scroll_metrics=*/ metrics, /*width=*/ inner, enrich_permission(state.clone()));
- let (header_len, room, total, _offset) = *metrics.borrow();
+ let mut metrics = (0, 0, 0, 0);
+ let box_: Vec<String> = crate::tui_live::permission_lines(/*color=*/ Some(false), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ Some(permission_fullscreen_key(state.clone())), /*waiting=*/ permission_waiting(state.clone()), /*height=*/ Some(h), /*scroll_metrics=*/ Some(&mut metrics), /*width=*/ inner, /*state=*/ &enrich_permission(state.clone()));
+ let (header_len, room, total, _offset) = metrics;
  let box_top = h - 1 - (box_).len() as i64;
      kind == super::TermMouseKind::Press(super::PressKind::Left)
          && awaiting_visible_permission(state.clone())
@@ -734,19 +735,19 @@ row opens Pending steer dialog */
      let layout = layout_of(/*width=*/ w, /*state=*/ state.clone());
      let pad = narrow_pad(width(state.clone()));
      let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
-     let metrics = std::cell::RefCell::new((0, 0, 0, 0));
-     let box_ = crate::tui_live::permission_lines(
+     let mut metrics = (0, 0, 0, 0);
+     let box_: Vec<String> = crate::tui_live::permission_lines(
          /*color=*/ Some(false),
          /*waiting=*/ permission_waiting(state.clone()),
          /*diff_view=*/ diff_view_setting(state.clone()),
          /*diff_wrap=*/ diff_wrap_of_setting(state.clone()),
          /*fullscreen_key=*/ permission_fullscreen_key(state.clone()),
          /*height=*/ h,
-         /*scroll_metrics=*/ metrics,
+         /*scroll_metrics=*/ Some(&mut metrics),
          /*width=*/ inner,
          enrich_permission(state.clone()),
      );
-     let (header_len, room, total, offset) = *metrics.borrow();
+     let (header_len, room, total, offset) = metrics;
      let box_top = h - 1 - (box_).len() as i64;
      let thumb_h = std::cmp::max(1, (room * room / total));
      let thumb_y = offset * (room - thumb_h) / std::cmp::max(1, (total - room));
@@ -778,16 +779,16 @@ over the transcript while the ask is pending */
                  let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
                  let live = enrich_permission(state.clone());
                  let fullscreen_key = permission_fullscreen_key(state.clone());
-                 let box_ = crate::tui_live::permission_lines(/*color=*/ Some(false), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ Some(fullscreen_key.clone()), /*waiting=*/ permission_waiting(state.clone()), /*height=*/ Some(h), /*scroll_metrics=*/ None, /*width=*/ inner, /*state=*/ &live);
+                 let box_: Vec<String> = crate::tui_live::permission_lines(/*color=*/ Some(false), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ Some(fullscreen_key.clone()), /*waiting=*/ permission_waiting(state.clone()), /*height=*/ Some(h), /*scroll_metrics=*/ None::<&mut (i64, i64, i64, i64)>, /*width=*/ inner, /*state=*/ &live);
                  let box_top = h - 1 - (box_).len() as i64;
-                 let stacked = crate::tui_live::permission_stacked(/*fullscreen_key=*/ fullscreen_key, /*width=*/ inner, /*state=*/ live);
+                 let stacked = crate::tui_live::permission_stacked(/*fullscreen_key=*/ Some(Some(fullscreen_key.clone())), /*width=*/ inner, /*state=*/ &live);
                  let actions_y = box_top + (box_).len() as i64 - (if stacked { 3 } else { 2 });
                  let hints_y = box_top + (box_).len() as i64 - 2;
                  let col = x - (layout.tabs_width + pad);
                  y == actions_y
-                     && crate::tui_live::permission_option_at(/*width=*/ inner, /*state=*/ live, /*x=*/ col).is_some()
+                     && crate::tui_live::permission_option_at(/*width=*/ inner, /*state=*/ &live, /*x=*/ col).is_some()
                      || y == hints_y
-                     && crate::tui_live::permission_reject_hint_at(/*fullscreen_key=*/ fullscreen_key, /*width=*/ inner, /*state=*/ live, /*x=*/ col)
+                     && crate::tui_live::permission_reject_hint_at(/*fullscreen_key=*/ Some(Some(fullscreen_key.clone())), /*width=*/ inner, /*state=*/ &live, /*x=*/ col)
                      != None
              }
              _ => false,
@@ -802,19 +803,19 @@ the actions row one above the hints row. */
      let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
      let live = enrich_permission(state.clone());
      let fullscreen_key = permission_fullscreen_key(state.clone());
-     let box_ = crate::tui_live::permission_lines(/*color=*/ Some(false), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ Some(fullscreen_key.clone()), /*waiting=*/ permission_waiting(state.clone()), /*height=*/ Some(h), /*scroll_metrics=*/ None, /*width=*/ inner, /*state=*/ &live);
+     let box_: Vec<String> = crate::tui_live::permission_lines(/*color=*/ Some(false), /*diff_view=*/ diff_view_setting(state.clone()), /*diff_wrap=*/ diff_wrap_of_setting(state.clone()), /*fullscreen_key=*/ Some(fullscreen_key.clone()), /*waiting=*/ permission_waiting(state.clone()), /*height=*/ Some(h), /*scroll_metrics=*/ None::<&mut (i64, i64, i64, i64)>, /*width=*/ inner, /*state=*/ &live);
      let box_top = h - 1 - (box_).len() as i64;
-     let stacked = crate::tui_live::permission_stacked(/*fullscreen_key=*/ fullscreen_key, /*width=*/ inner, /*state=*/ live);
+     let stacked = crate::tui_live::permission_stacked(/*fullscreen_key=*/ Some(Some(fullscreen_key.clone())), /*width=*/ inner, /*state=*/ &live);
      let actions_y = box_top + (box_).len() as i64 - (if stacked { 3 } else { 2 });
      let hints_y = box_top + (box_).len() as i64 - 2;
      let col = x - (layout.tabs_width + pad);
      let option = if y == actions_y {
-         crate::tui_live::permission_option_at(/*width=*/ inner, /*state=*/ live, /*x=*/ col)
+         crate::tui_live::permission_option_at(/*width=*/ inner, /*state=*/ &live, /*x=*/ col)
      } else {
          None
      };
      let reject_hint = if y == hints_y {
-         crate::tui_live::permission_reject_hint_at(/*fullscreen_key=*/ fullscreen_key, /*width=*/ inner, /*state=*/ live, /*x=*/ col)
+         crate::tui_live::permission_reject_hint_at(/*fullscreen_key=*/ Some(Some(fullscreen_key.clone())), /*width=*/ inner, /*state=*/ &live, /*x=*/ col)
      } else {
          None
      };
@@ -839,7 +840,7 @@ the actions row one above the hints row. */
          }
          (super::TermMouseKind::Release, Some(option), _) if plain_click => {
              let live = crate::tui_live::permission_select(live, option);
-             let (live, action) = crate::tui_live::step_term_event(/*now=*/ Some(now), live, super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'M'), vec![crate::tui_app::notty::Mod::Ctrl])));
+             let (live, action) = crate::tui_live::step_term_event(/*now=*/ Some(now), live, super::term_event_to_tui_notty(super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'M'), vec![crate::tui_app::notty::Mod::Ctrl]))));
              finish(live, action)
          }
          (super::TermMouseKind::Release, _, Some(hint)) if plain_click => {
@@ -847,7 +848,7 @@ the actions row one above the hints row. */
                  crate::tui_live::RejectHint::Confirm => super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'M'), vec![crate::tui_app::notty::Mod::Ctrl])),
                  crate::tui_live::RejectHint::Cancel => super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new())),
              };
-             let (live, action) = crate::tui_live::step_term_event(/*now=*/ Some(now), live, event);
+             let (live, action) = crate::tui_live::step_term_event(/*now=*/ Some(now), live, super::term_event_to_tui_notty(event));
              finish(live, action)
          }
          _ => (state.clone(), Continue),

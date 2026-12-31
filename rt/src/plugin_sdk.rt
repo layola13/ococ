@@ -14,9 +14,12 @@ pub use p04::*;
 // RT helpers: OCaml stdlib shapes mapped to std equivalents.
 // RtTodo marks signature types not yet pinned to real types.
 pub type RtTodo = String;
-pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-        .map_err(|_| "OCaml exception".to_string())
+// RT-TODO: Rattle panic is abort, so the OCaml try/with shape
+// cannot catch a panic here; rt_try is Result propagation only.
+// Callers pass a closure already returning Result<T, String>
+// (the ported exception channel) and match on it directly.
+pub fn rt_try<T: Drop, F: FnOnce() -> Result<T, String> + Drop>(f: F) -> Result<T, String> {
+    f()
 }
 pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
 pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
@@ -107,9 +110,12 @@ pub fn rt_json_find<S: AsRef<str> + Drop>(key: S, value: &crate::json::Json) -> 
     }
 }
 pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A + Drop, G: FnOnce() + Drop>(finally: G, f: F) -> A {
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    // RT-TODO: panic is abort in Rattle; Fun.protect's
+    // finally-on-exception cannot run. finally runs after f
+    // returns normally; a panic in f aborts the process.
+    let r = f();
     finally();
-    match r { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) }
+    r
 }
 pub fn rt_queue_create<T: Drop>() -> std::collections::VecDeque<T> { std::collections::VecDeque::new() }
 pub fn rt_queue_add<T: Drop>(x: T, q: &mut std::collections::VecDeque<T>) { q.push_back(x); }
@@ -119,8 +125,9 @@ pub fn rt_queue_take<T: Drop>(q: &mut std::collections::VecDeque<T>) -> T {
 pub fn rt_queue_is_empty<T: Drop>(q: &std::collections::VecDeque<T>) -> bool { q.is_empty() }
 pub fn rt_printexc_to_string<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_string() }
 pub fn rt_str_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String { let mut s = a.as_ref().to_string(); s.push_str(b.as_ref()); s }
-// Unix shapes: real std equivalents where they exist; socket/pty/fork
-// routes are RT-STUB loud panics (C shim, rt/C-SHIM.md) until landed.
+// Unix shapes: real std equivalents where they exist; the
+// socket/subprocess routes live in http_server.rt /
+// crate::cshim (rt/C-SHIM.md).
 pub fn rt_unix_gettimeofday() -> f64 { rt_sys_time() }
 pub fn rt_unix_write(fd: &mut std::fs::File, buf: &Vec<u8>, off: i64, len: i64) -> i64 {
     use std::io::Write;

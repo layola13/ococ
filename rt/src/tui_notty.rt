@@ -1,5 +1,4 @@
 // Ported from lib/tui_notty.ml (ococ 0.1.249)
-pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 pub mod p01;
 pub use p01::*;
 pub mod p02;
@@ -15,9 +14,9 @@ pub use p05::*;
 // A/I reuse crate::tui_pixel's real cell-grid notty_attr/notty_image
 // (same shapes tui_app/tui_pixel callers assume); Cap/Render/Unescape
 // are defined here. Render is real (dumb = plain rows, ansi = SGR
-// runs); Unescape input parsing is a loud RT-STUB (the decoder in
-// p04 parses CSI itself and only falls back to Unescape), never
-// fake input.
+// runs); Unescape input parsing is implemented below (legacy
+// keys, SGR mouse, bracketed paste; the decoder in p04 intercepts
+// kitty CSI-u itself before falling back to Unescape).
 pub mod notty {
     pub mod a {
         pub use crate::tui_pixel::notty_attr::{Attr, Color, Style};

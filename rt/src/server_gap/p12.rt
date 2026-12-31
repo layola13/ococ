@@ -1,209 +1,357 @@
 // Ported from lib/server_gap.ml (ococ 0.1.249)
 use super::*;
 
-pub fn artifact_snapshot_entry(item: crate::json::Json) -> RtValue {
-let info = match 
-          crate::json::find("info", &item) { Some(info) => { info } None => { item }  }; 
-
-      let entry = rt_option_value((string_field(&info, "entry")), ""); 
-      let manifest = manifest_of_json((crate::json::find("manifest", &item))); 
-                match manifest.assets { 
-    Some(assets) => { rt_concat(&(assets), &(rt_concat(&("/"), &(entry)))) } 
-    None => { entry }  }
+pub fn artifact_snapshot_entry(item: crate::json::Json) -> String {
+    let info = match crate::json::find("info", &item) {
+        Some(info) => info,
+        None => item.clone(),
+    };
+    let entry = string_field(&info, "entry").unwrap_or_default();
+    let manifest = manifest_of_json(crate::json::find("manifest", &item));
+    match manifest.assets {
+        Some(assets) => format!("{}/{}", assets, entry),
+        None => entry,
+    }
 }
 
 pub fn artifact_info_json(item: crate::json::Json) -> crate::json::Json {
-match crate::json::find("info", &item) { Some(info) => { info } None => { item }  }
+    match crate::json::find("info", &item) {
+        Some(info) => info,
+        None => item,
+    }
 }
 
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8051)
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8062)
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8070)
 // --- artifact providers on the server routes (artifact.ts
 // Service over the provider registry): local serves from this
 // server; a named non-local provider, or a non-local default
 // (Console while connected), publishes through the provider.
 // The registry is the same one the artifact tools read
 // (Artifact_provider.active, filled by the CLI). ---
-
-pub static artifact_local_provider: std::sync::LazyLock<std::sync::Mutex<crate::artifact_provider::Provider>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
-  crate::artifact_provider::Provider {
-         id: "local".to_string(), 
-           name: "Local".to_string(), 
-                   capabilities: vec!["static".to_string()], 
-                audiences: vec!["local".to_string()], 
-                       default_audience: "local".to_string(), 
-             prompt: crate::artifact_provider::local_prompt.to_string(), 
-                  destination: (Box::new(move |_target| { Ok("local".to_string()) })), 
-
-      create: (Box::new(move |input| { 
-        Ok(
-          crate::artifact_provider::Published { url: 
-
-              Some((rt_concat(&("/api/experimental/artifacts/"), &(rt_concat(&(input.id), &("/view/")))))), 
-                      receipt: None }) })), 
-
-      update: 
-      (Box::new(move |id, _input| { 
-        Ok(
-          crate::artifact_provider::Published { url: 
-
-              Some((rt_concat(&("/api/experimental/artifacts/"), &(rt_concat(&(id), &("/view/")))))), 
-                      receipt: None }) })), 
-
-           read: (Box::new(move |_, _| { Err("local artifacts read through the server".to_string()) })), 
-             delete: (Box::new(move |_, _| { Ok(()) })) }));
-
-// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:8080)
-// RT-TODO: deref of external ref global (lib/server_gap.ml:8080)
-pub fn artifact_providers(_rt_unit: ()) -> RtValue {
-match ((*(crate::artifact_provider::active.providers).lock()).clone()).as_slice() { 
-    [] => { vec![(*artifact_local_provider.lock()).clone()] } 
-    providers => { 
-      if rt_list_exists((move |p| { (p.id == "local") }), providers) { 
-           providers } else { 
-                                rt_cons((*artifact_local_provider.lock()).clone(), providers) } }  }
+//
+// Provider holds Box<dyn Fn> entry points and is not Clone, so
+// routes carry this summary handle and each call re-enters the
+// registry (or the local provider) under its lock, the same
+// serialization the OCaml single-threaded record access had.
+#[derive(Clone, Drop)]
+pub struct ProviderRef {
+    pub id: String,
+    pub name: String,
+    pub capabilities: Vec<String>,
+    pub audiences: Vec<String>,
+    pub default_audience: String,
+    pub prompt: String,
 }
 
-// RT-TODO: deref of external ref global (lib/server_gap.ml:8088)
-pub fn artifact_default_provider_id(_rt_unit: ()) -> RtValue {
-match crate::artifact_provider::default_provider((*(crate::artifact_provider::active).lock()).clone()) { 
-    Some(provider) => { provider.id } 
-    None => { "local" }  }
+impl ProviderRef {
+    fn summary(provider: &crate::artifact_provider::Provider) -> ProviderRef {
+        ProviderRef {
+            id: provider.id.clone(),
+            name: provider.name.clone(),
+            capabilities: provider.capabilities.clone(),
+            audiences: provider.audiences.clone(),
+            default_audience: provider.default_audience.clone(),
+            prompt: provider.prompt.clone(),
+        }
+    }
+
+    pub fn destination(
+        &self,
+        target: &crate::artifact_provider::Target,
+    ) -> Result<String, String> {
+        let registry = crate::artifact_provider::active().lock();
+        for provider in &registry.providers {
+            if provider.id == self.id {
+                return (provider.destination)(target);
+            }
+        }
+        drop(registry);
+        if self.id == "local" {
+            let local = artifact_local_provider.lock();
+            return (local.destination)(target);
+        }
+        Err(format!("Artifact provider not found: {}", self.id))
+    }
+
+    pub fn create(
+        &self,
+        input: &crate::artifact_provider::PublishInput,
+    ) -> Result<crate::artifact_provider::Published, String> {
+        let registry = crate::artifact_provider::active().lock();
+        for provider in &registry.providers {
+            if provider.id == self.id {
+                return (provider.create)(input);
+            }
+        }
+        drop(registry);
+        if self.id == "local" {
+            let local = artifact_local_provider.lock();
+            return (local.create)(input);
+        }
+        Err(format!("Artifact provider not found: {}", self.id))
+    }
+
+    pub fn update(
+        &self,
+        id: &str,
+        input: &crate::artifact_provider::PublishInput,
+    ) -> Result<crate::artifact_provider::Published, String> {
+        let registry = crate::artifact_provider::active().lock();
+        for provider in &registry.providers {
+            if provider.id == self.id {
+                return (provider.update)(id, input);
+            }
+        }
+        drop(registry);
+        if self.id == "local" {
+            let local = artifact_local_provider.lock();
+            return (local.update)(id, input);
+        }
+        Err(format!("Artifact provider not found: {}", self.id))
+    }
+
+    pub fn read(
+        &self,
+        id: &str,
+        receipt: Option<&crate::json::Json>,
+    ) -> Result<Vec<(String, String)>, String> {
+        let registry = crate::artifact_provider::active().lock();
+        for provider in &registry.providers {
+            if provider.id == self.id {
+                return (provider.read)(id, receipt);
+            }
+        }
+        drop(registry);
+        if self.id == "local" {
+            let local = artifact_local_provider.lock();
+            return (local.read)(id, receipt);
+        }
+        Err(format!("Artifact provider not found: {}", self.id))
+    }
+
+    pub fn delete(
+        &self,
+        id: &str,
+        receipt: Option<&crate::json::Json>,
+    ) -> Result<(), String> {
+        let registry = crate::artifact_provider::active().lock();
+        for provider in &registry.providers {
+            if provider.id == self.id {
+                return (provider.delete)(id, receipt);
+            }
+        }
+        drop(registry);
+        if self.id == "local" {
+            let local = artifact_local_provider.lock();
+            return (local.delete)(id, receipt);
+        }
+        Err(format!("Artifact provider not found: {}", self.id))
+    }
 }
 
-pub fn artifact_resolve_provider(requested: String) -> RtValue {
-let target = 
-    rt_option_value(requested, (artifact_default_provider_id(()))); match 
+pub static artifact_local_provider: std::sync::LazyLock<
+    std::sync::Mutex<crate::artifact_provider::Provider>,
+> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(crate::artifact_provider::Provider {
+        id: "local".to_string(),
+        name: "Local".to_string(),
+        capabilities: vec!["static".to_string()],
+        audiences: vec!["local".to_string()],
+        default_audience: "local".to_string(),
+        prompt: crate::artifact_provider::local_prompt.to_string(),
+        destination: Box::new(move |_target| Ok("local".to_string())),
+        create: Box::new(move |input| {
+            Ok(crate::artifact_provider::Published {
+                url: Some(format!("/api/experimental/artifacts/{}/view/", input.id)),
+                receipt: None,
+            })
+        }),
+        update: Box::new(move |id, _input| {
+            Ok(crate::artifact_provider::Published {
+                url: Some(format!("/api/experimental/artifacts/{}/view/", id)),
+                receipt: None,
+            })
+        }),
+        read: Box::new(move |_, _| {
+            Err("local artifacts read through the server".to_string())
+        }),
+        delete: Box::new(move |_, _| Ok(())),
+    })
+});
 
-    rt_list_find_opt(
-
-      (move |p| { (p.id == target) }), 
-      (artifact_providers(()))) { 
-
-    Some(provider) => { Ok(provider) } 
-    None => { 
-      Err(
-        (error("ProviderNotFoundError", 
-           vec![("providerID".to_string(), crate::json::Json::String(target))], 
-           (rt_concat(&("Artifact provider not found: "), &(target)))))) }  }
+pub fn artifact_providers() -> Vec<ProviderRef> {
+    let registry = crate::artifact_provider::active().lock();
+    if registry.providers.is_empty() {
+        drop(registry);
+        return vec![ProviderRef::summary(&artifact_local_provider.lock())];
+    }
+    let mut providers: Vec<ProviderRef> =
+        registry.providers.iter().map(ProviderRef::summary).collect();
+    drop(registry);
+    if !providers.iter().any(|provider| provider.id == "local") {
+        providers.insert(
+            0,
+            ProviderRef::summary(&artifact_local_provider.lock()),
+        );
+    }
+    providers
 }
 
-pub fn artifact_provider_error(provider: crate::artifact_provider::Provider, message: String) -> crate::http_server::Response {
-unavailable(provider.id, message)
+pub fn artifact_default_provider_id() -> String {
+    let registry = crate::artifact_provider::active().lock();
+    match crate::artifact_provider::default_provider(&registry) {
+        Some(provider) => provider.id.clone(),
+        None => "local".to_string(),
+    }
 }
 
-// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:8140)
+pub fn artifact_resolve_provider(
+    requested: Option<String>,
+) -> Result<ProviderRef, crate::http_server::Response> {
+    let target = requested.unwrap_or_else(artifact_default_provider_id);
+    for provider in artifact_providers() {
+        if provider.id == target {
+            return Ok(provider);
+        }
+    }
+    Err(error(
+        "ProviderNotFoundError",
+        vec![(
+            "providerID".to_string(),
+            crate::json::Json::String(target.clone()),
+        )],
+        format!("Artifact provider not found: {}", target),
+    ))
+}
+
+pub fn artifact_provider_error(
+    provider: &ProviderRef,
+    message: String,
+) -> crate::http_server::Response {
+    unavailable(&provider.id, message)
+}
+
 // requireSupport: checked before any upload; the providers it
 // suggests need the chosen audience only when one was chosen.
-pub fn artifact_require_support(provider: crate::artifact_provider::Provider, needs: Vec<String>, visibility: RtValue, chosen: RtValue) -> RtValue {
-
-      let fits = std::sync::Arc::new(move |item, audience| { 
-
-    ((match audience { None => { true } 
-       Some(audience) => { rt_list_mem(audience, item.audiences) }  }) && 
-       rt_list_for_all((move |need| { rt_list_mem(need, item.capabilities) }), needs)) }); 
-
-  if fits(provider, (Some(visibility))) { Ok(()) } else { 
-
-        let lacks = 
-
-      rt_list_append(rt_list_filter((move |need| { !((rt_list_mem(need, provider.capabilities))) }), 
-        needs), 
-
-      if rt_list_mem(visibility, provider.audiences) { vec![] } else { 
-           vec![rt_concat(&(visibility), &(" artifacts"))] }); 
-
-        let capable = 
-      rt_list_filter((move |item| { fits(item, chosen) }), (artifact_providers(()))); 
-
-    Err(
-      (artifact_invalid(Some("provider"), 
-         (format!("Provider {} can't publish this artifact: it doesn't \
-             support {}. {}", 
-
-            provider.id, (rt_string_concat(", ", lacks)), 
-            (match (capable).as_slice() { 
-               [] => { "No active provider can." } 
-               capable => { 
-                 format!("Active providers that can: {}.", 
-                   (rt_string_concat(", ", 
-                      (rt_list_map(
-                         (move |p| { p.id }), 
-                         capable))))) }  })))))) }
+pub fn artifact_require_support(
+    provider: &ProviderRef,
+    needs: Vec<String>,
+    visibility: String,
+    chosen: Option<String>,
+) -> Result<(), crate::http_server::Response> {
+    fn fits(item: &ProviderRef, audience: &Option<String>, needs: &Vec<String>) -> bool {
+        let audience_ok = match audience {
+            None => true,
+            Some(audience) => item.audiences.contains(audience),
+        };
+        audience_ok && needs.iter().all(|need| item.capabilities.contains(need))
+    }
+    if fits(provider, &Some(visibility.clone()), &needs) {
+        return Ok(());
+    }
+    let mut lacks: Vec<String> = needs
+        .iter()
+        .filter(|need| !provider.capabilities.contains(need))
+        .cloned()
+        .collect();
+    if !provider.audiences.contains(&visibility) {
+        lacks.push(format!("{} artifacts", visibility));
+    }
+    let capable: Vec<ProviderRef> = artifact_providers()
+        .into_iter()
+        .filter(|item| fits(item, &chosen, &needs))
+        .collect();
+    let suggestion = if capable.is_empty() {
+        "No active provider can.".to_string()
+    } else {
+        format!(
+            "Active providers that can: {}.",
+            capable
+                .iter()
+                .map(|provider| provider.id.clone())
+                .collect::<Vec<String>>()
+                .join(", ")
+        )
+    };
+    Err(artifact_invalid(
+        Some("provider".to_string()),
+        format!(
+            "Provider {} can't publish this artifact: it doesn't support {}. {}",
+            provider.id,
+            lacks.join(", "),
+            suggestion
+        ),
+    ))
 }
 
 // destinationOf: saved approvals match destinations as rules, so
 // one with a wildcard would approve more than itself.
-pub fn artifact_destination_of(provider: crate::artifact_provider::Provider, target: crate::artifact_provider::Target) -> RtValue {
-match 
-                (provider.destination.clone())(target) { 
-    Err(message) => { Err((artifact_provider_error(provider, message))) } 
-    Ok(destination) => { 
-      if (rt_string_contains(destination, b'*') || rt_string_contains(destination, b'?')) { 
-
-        Err(
-          (artifact_provider_error(provider, 
-             (format!("Destination {} must not contain * or ?", 
-                destination))))) } else { 
-           Ok(destination) } }  }
+pub fn artifact_destination_of(
+    provider: &ProviderRef,
+    target: &crate::artifact_provider::Target,
+) -> Result<String, crate::http_server::Response> {
+    match provider.destination(target) {
+        Err(message) => Err(artifact_provider_error(provider, message)),
+        Ok(destination) => {
+            if destination.contains('*') || destination.contains('?') {
+                Err(artifact_provider_error(
+                    provider,
+                    format!("Destination {} must not contain * or ?", destination),
+                ))
+            } else {
+                Ok(destination)
+            }
+        }
+    }
 }
 
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8175)
 // requireDestination: an artifact pinned elsewhere is never
 // changed or forgotten from here; one published before
 // destinations were pinned takes the current one only once the
 // provider reads it there.
-pub fn artifact_require_destination(provider: crate::artifact_provider::Provider, item: crate::json::Json) -> RtValue {
-
-      let id = 
-    rt_option_value((string_field((artifact_info_json(item)), "id")), ""); 
-
-      let receipt = crate::json::find("receipt", &item); 
-      let target = 
-    RtRecord { id: id, title: 
-
-        rt_option_value(
-                     (string_field((artifact_info_json(item)), "title")), 
-                   ""), receipt: receipt }; match 
-
-        artifact_destination_of(
-
-                                provider, target) { 
-               error @ Err(_) => { error } 
-    Ok(destination) => { (
-      { let pinned = string_field(&item, "destination"); 
-            match pinned { 
-        Some(pinned) if (pinned == destination) => { Ok(destination) } 
-        None | Some("") => { 
-          if 
-
-            ((provider.id == "local") || (match (provider.read.clone())(id, receipt) { 
-                 Ok(_) => { true } 
-                 Err(_) => { false }  })) { 
-               Ok(destination) } else { 
-
-            Err(
-              (artifact_invalid(Some("provider"), 
-                 (format!("Provider {} couldn't confirm artifact {} at {}, \
-                     so it isn't changed or deleted there.", 
-
-                    provider.id, id, destination))))) } } 
-        Some(pinned) => { 
-          Err(
-            (artifact_invalid(Some("provider"), 
-               (format!("Artifact {} was published to {}, but provider {} \
-                   now publishes to {}. Switch back to change or \
-                   delete it.", 
-
-                  id, pinned, provider.id, destination))))) }  } }) }  }
+pub fn artifact_require_destination(
+    provider: &ProviderRef,
+    item: &crate::json::Json,
+) -> Result<String, crate::http_server::Response> {
+    let info = artifact_info_json(item.clone());
+    let id = string_field(&info, "id").unwrap_or_default();
+    let receipt = crate::json::find("receipt", item);
+    let target = crate::artifact_provider::Target {
+        id: id.clone(),
+        title: string_field(&info, "title").unwrap_or_default(),
+        receipt: receipt.clone(),
+    };
+    let destination = artifact_destination_of(provider, &target)?;
+    match string_field(item, "destination").as_deref() {
+        Some(pinned) if pinned == destination => Ok(destination),
+        None | Some("") => {
+            let confirmed = provider.id == "local"
+                || provider.read(&id, receipt.as_ref()).is_ok();
+            if confirmed {
+                Ok(destination)
+            } else {
+                Err(artifact_invalid(
+                    Some("provider".to_string()),
+                    format!(
+                        "Provider {} couldn't confirm artifact {} at {}, so it isn't changed or deleted there.",
+                        provider.id, id, destination
+                    ),
+                ))
+            }
+        }
+        Some(pinned) => Err(artifact_invalid(
+            Some("provider".to_string()),
+            format!(
+                "Artifact {} was published to {}, but provider {} now publishes to {}. Switch back to change or delete it.",
+                id, pinned, provider.id, destination
+            ),
+        )),
+    }
 }
 
-pub fn artifact_bundle_assets(bundle: ArtifactBundle) -> RtValue {
-bundle.assets
+pub fn artifact_bundle_assets(bundle: &ArtifactBundle) -> Vec<(String, String)> {
+    bundle.assets.clone()
 }
 
-pub fn artifact_bundle_server_files(bundle: ArtifactBundle) -> RtValue {
-bundle.server_files
+pub fn artifact_bundle_server_files(bundle: &ArtifactBundle) -> Vec<(String, String)> {
+    bundle.server_files.clone()
 }
-

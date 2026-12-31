@@ -67,45 +67,57 @@ pub fn read_file(path: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-pub fn validate(file: &str, expected: &str, name: &str) -> String {
-    let info =
-        std::fs::symlink_metadata(file).unwrap_or_else(|e| panic!("Unix_error: {}", e));
+// Result form of validate: Rattle panic is abort (no unwind to
+// catch), so callers that used to catch validate's OCaml
+// exception match on this Err instead. Error texts are exactly
+// the panic texts validate raises.
+fn validate_result(file: &str, expected: &str, name: &str)
+    -> Result<String, String> {
+    let info = std::fs::symlink_metadata(file)
+        .map_err(|e| format!("Unix_error: {}", e))?;
     if !info.file_type().is_file() {
-        panic!("Failure: Unsafe {} executable: {}", name, file);
+        return Err(format!(
+            "Failure: Unsafe {} executable: {}", name, file));
     }
     if info.uid() as i64 != current_uid() {
-        panic!(
+        return Err(format!(
             "Failure: {} executable is owned by another user: {}",
             name, file
-        );
+        ));
     }
-    if sha256(&read_file(file)) != expected {
-        panic!("Failure: Cached {} checksum mismatch: {}", name, file);
+    let bytes = std::fs::read(file)
+        .map_err(|e| format!("Sys_error: {}", e))?;
+    if sha256(&String::from_utf8_lossy(&bytes).into_owned())
+        != expected {
+        return Err(format!(
+            "Failure: Cached {} checksum mismatch: {}", name, file));
     }
-    chmod(file, 0o755);
-    file.to_string()
+    std::fs::set_permissions(
+        file, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("Unix_error: {}", e))?;
+    Ok(file.to_string())
+}
+
+pub fn validate(file: &str, expected: &str, name: &str) -> String {
+    match validate_result(file, expected, name) {
+        Ok(file) => file,
+        Err(message) => panic!("{}", message),
+    }
 }
 
 pub fn validate_if_present(file: &str, expected: &str, name: &str) -> bool {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        validate(file, expected, name)
-    }));
-    match result {
+    match validate_result(file, expected, name) {
         Ok(_) => true,
-        Err(_) => {
+        Err(message) => {
             // Unix_error ENOENT, or Sys_error with the file absent:
-            // not present. Any other failure of a present file is
-            // re-raised by validate itself on the next path; here a
-            // present-but-invalid file must not read as absent when
-            // the caller asked to replace invalid copies, so only
-            // absence returns false.
+            // not present. A present-but-invalid file must not read
+            // as absent when the caller asked to replace invalid
+            // copies, so only absence returns false; any other
+            // failure of a present file surfaces loudly.
             if std::path::Path::new(file).exists()
                 || std::fs::symlink_metadata(file).is_ok()
             {
-                // Present but invalid: surface the failure loudly
-                // unless it vanished between the checks.
-                let _ = validate(file, expected, name);
-                true
+                panic!("{}", message)
             } else {
                 false
             }
@@ -142,42 +154,58 @@ pub fn write(
         ))
         .to_string_lossy()
         .into_owned();
-    let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // Rattle panic is abort (no unwind to catch), so the attempt
+    // propagates a Result: on Err the temporary file is removed
+    // and the same "Unix_error: ..." / "Failure: ..." text is
+    // raised loudly, as the OCaml original re-raised it.
+    let attempt = (|| -> Result<(), String> {
         let mut fd = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o700)
             .open(&temporary)
-            .unwrap_or_else(|e| panic!("Unix_error: {}", e));
-        let write_result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut offset = 0;
-                while offset < bytes.len() {
-                    let written = fd
-                        .write(&bytes.as_bytes()[offset..])
-                        .unwrap_or_else(|e| panic!("Unix_error: {}", e));
-                    offset += written;
-                }
-                fd.sync_all()
-                    .unwrap_or_else(|e| panic!("Unix_error: {}", e));
-            }));
+            .map_err(|e| format!("Unix_error: {}", e))?;
+        let write_result = (|| -> Result<(), String> {
+            let mut offset = 0;
+            while offset < bytes.len() {
+                let written = fd
+                    .write(&bytes.as_bytes()[offset..])
+                    .map_err(|e| format!("Unix_error: {}", e))?;
+                offset += written;
+            }
+            fd.sync_all()
+                .map_err(|e| format!("Unix_error: {}", e))
+        })();
         drop(fd);
-        if let Err(e) = write_result {
-            std::panic::resume_unwind(e);
-        }
-        chmod(&temporary, 0o755);
+        write_result?;
+        std::fs::set_permissions(
+            &temporary, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("Unix_error: {}", e))?;
         match std::fs::rename(&temporary, destination) {
-            Ok(()) => {}
+            Ok(()) => Ok(()),
             Err(e) => {
-                if !validate_if_present(destination, expected, name) {
-                    panic!("Unix_error: {}", e);
+                // A present valid destination settles the rename
+                // failure; absent keeps the rename error; present
+                // but invalid surfaces validate's failure.
+                match validate_result(destination, expected, name) {
+                    Ok(_) => Ok(()),
+                    Err(message) => {
+                        if std::path::Path::new(destination).exists()
+                            || std::fs::symlink_metadata(destination)
+                                .is_ok()
+                        {
+                            Err(message)
+                        } else {
+                            Err(format!("Unix_error: {}", e))
+                        }
+                    }
                 }
             }
         }
-    }));
-    if let Err(e) = attempt {
+    })();
+    if let Err(message) = attempt {
         let _ = std::fs::remove_file(&temporary);
-        std::panic::resume_unwind(e);
+        panic!("{}", message);
     }
     let _ = std::fs::remove_file(&temporary);
     validate(destination, expected, name)
@@ -216,13 +244,9 @@ pub fn install<F: FnOnce() -> String + Drop>(
         .to_string_lossy()
         .into_owned();
     let present = if replace_invalid {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            validate_if_present(&destination, expected, name)
-        }));
-        match result {
-            Ok(present) => present,
-            Err(_) => false,
-        }
+        // Invalid copies are replaced: any validate failure
+        // (absent or present-but-invalid) reads as not present.
+        validate_result(&destination, expected, name).is_ok()
     } else {
         validate_if_present(&destination, expected, name)
     };

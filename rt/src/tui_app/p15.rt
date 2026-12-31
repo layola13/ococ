@@ -357,13 +357,9 @@ pub fn append_pending_prompt(state: State, entry: PendingPrompt) -> State {
 }
 
 pub fn undo_pending_entry(state: State, entry: PendingPrompt) -> State {
-    // RT-TODO: pending_update_hook type is a curried placeholder in
-    // p02; the semantic 3-arg call is kept until that shape lands.
-    ((*pending_update_hook.lock()).clone())(
-        entry.pending_session_id.clone(),
+    (*pending_update_hook().lock())(entry.pending_session_id.clone())(
         entry.pending_id.clone(),
-        PendingUpdate::Cancel,
-    );
+    )("Cancel");
     let state = State {
         queued: state.queued.clone()
         .into_iter().filter(|__rt_x| { let e = __rt_x.clone(); e.pending_id != entry.pending_id.clone() })
@@ -594,7 +590,7 @@ pub fn open_terminals_composer(state: State) -> State {
         State { dialog: None, ..state }
     };
     let visible =
-        if state.terminal_active && !docked_diff && state.screens.plugin_panel == None { state.terminal_id } else { None };
+        if state.terminal_active && !docked_diff && state.screens.plugin_panel == None { state.terminal_id.clone() } else { None };
     let selected = match visible {
         Some(id) => state
             .terminal_entries

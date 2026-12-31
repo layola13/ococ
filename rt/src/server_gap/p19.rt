@@ -4,145 +4,128 @@ use super::*;
 // Automation.Target: { session: Session.ID } with subagent/model
 // absent, or { subagent: Agent.ID, model? } with session absent;
 // model is "providerID/modelID" with an optional "#variant".
-pub fn pv_automation_target(action: crate::json::Json) -> RtValue {
-let at = vec![pv_k("action"), pv_k("to")]; 
-      let model_ok = std::sync::Arc::new(move |value| { match 
-          rt_string_index_opt(value, b'/') { 
-      Some(slash) if (slash > 0) => { 
-            let rest = 
-          rt_string_sub(value, ((slash + 1)), (((rt_string_length(value) - slash) - 1))); 
-
-        ((!((rt_string_contains((rt_string_sub(value, 0, slash)), b'#')))) && 
-
-        (match rt_string_index_opt(rest, b'#') { 
-           None => { (rest != "") } 
-           Some(hash) => { 
-
-             (((hash > 0) && (hash < (rt_string_length(rest) - 1))) && !(
-                  (rt_string_contains(
-                     (rt_string_sub(rest, ((hash + 1)), 
-                        (((rt_string_length(rest) - hash) - 1)))), 
-                     b'#')))) }  })) } 
-      _ => { false }  } }); match 
-
-        crate::json::find("to", &action) { 
-    None => { None } 
-    Some(target @ crate::json::Json::Object(_)) => { (
-
-        match (crate::json::find("session", &target), 
-          crate::json::find("subagent", &target), 
-          crate::json::find("model", &target)) { (
-
-        Some(_), Some(_), _) | (Some(_), None, Some(_)) | (None, None, _) => { 
-          pv_expected("Automation.Target", at) } (
-        Some(crate::json::Json::String(id)), None, None) if 
-                                ((rt_string_length(id) >= 3) && (rt_string_sub(id, 0, 3) == "ses")) => { 
-          None } (
-        Some(_), None, None) => { 
-          pv_expected("Session.ID", (rt_list_append(at, vec![pv_k("session")]))) } (
-        None, Some(crate::json::Json::String(_)), model) => { (
-                match model { 
-            None => { None } 
-            Some(crate::json::Json::String(value)) if model_ok(value) => { None } 
-            Some(crate::json::Json::String(_)) => { 
-              pv_expected(
-                "a string matching the RegExp ^[^/#]+/[^#]+(?:#[^#]+)?$", 
-                (rt_list_append(at, vec![pv_k("model")]))) } 
-            Some(_) => { pv_expected("string", (rt_list_append(at, vec![pv_k("model")]))) }  }) } (
-        None, Some(_), _) => { pv_expected("Agent.ID", (rt_list_append(at, vec![pv_k("subagent")]))) }  }) } 
-    Some(_) => { pv_expected("Automation.Target", at) }  }
+pub fn pv_automation_target(action: &crate::json::Json) -> Option<crate::http_server::Response> {
+    let at = vec![pv_k("action"), pv_k("to")];
+    let model_ok = |value: &str| -> bool {
+        match value.find('/') {
+            Some(slash) if slash > 0 => {
+                let rest = &value[slash + 1..];
+                !value[..slash].contains('#') && match rest.find('#') {
+                    None => !rest.is_empty(),
+                    Some(hash) => hash > 0 && hash < rest.len() - 1 && !rest[hash + 1..].contains('#'),
+                }
+            }
+            _ => false,
+        }
+    };
+    match crate::json::find("to", action) {
+        None => None,
+        Some(target @ crate::json::Json::Object(_)) => {
+            let session = crate::json::find("session", &target);
+            let subagent = crate::json::find("subagent", &target);
+            let model = crate::json::find("model", &target);
+            match (session, subagent, model) {
+                (Some(_), Some(_), _) | (Some(_), None, Some(_)) | (None, None, _) => pv_expected("Automation.Target", at),
+                (Some(crate::json::Json::String(id)), None, None) if id.len() >= 3 && &id[..3] == "ses" => None,
+                (Some(_), None, None) => pv_expected("Session.ID", pv_at(&at, "session")),
+                (None, Some(crate::json::Json::String(_)), model) => match model {
+                    None => None,
+                    Some(crate::json::Json::String(value)) if model_ok(&value) => None,
+                    Some(crate::json::Json::String(_)) => pv_expected("a string matching the RegExp ^[^/#]+/[^#]+(?:#[^#]+)?$", pv_at(&at, "model")),
+                    Some(_) => pv_expected("string", pv_at(&at, "model")),
+                },
+                (None, Some(_), _) => pv_expected("Agent.ID", pv_at(&at, "subagent")),
+            }
+        }
+        Some(_) => pv_expected("Automation.Target", at),
+    }
 }
 
 // Automation.Trigger tagged union, variant fields in schema order;
 // an unknown or missing tag reports the union itself.
-pub fn pv_automation_trigger(creating: bool, payload: crate::json::Json) -> RtValue {
-let at = vec![pv_k("trigger")]; match 
-        crate::json::find("trigger", &payload) { 
-    None => { if creating { pv_missing(at) } else { None } } 
-    Some(trigger @ crate::json::Json::Object(_)) => { (match 
-            crate::json::find("type", &trigger) { 
-        Some(crate::json::Json::String("at".to_string())) => { 
-          pv_first(
-            vec![pv_req_string("string", at, None, trigger, "at"), 
-              pv_opt_string("string", false, at, None, trigger, "tz")]) } 
-        Some(crate::json::Json::String("every".to_string())) => { 
-          pv_first(
-            vec![pv_req_string("Automation.Duration", at, None, 
-                trigger, "every"), 
-              pv_opt_string("string", false, at, None, trigger, "tz")]) } 
-        Some(crate::json::Json::String("cron".to_string())) => { 
-          pv_first(
-            vec![pv_req_string("string", at, None, trigger, "cron"), 
-              pv_opt_string("string", false, at, None, trigger, "tz")]) } 
-        Some(crate::json::Json::String("event".to_string())) => { 
-          pv_first(
-            vec![pv_min_string(true, at, trigger, "server"), 
-              pv_min_string(true, at, trigger, "event"), 
-              (match crate::json::find("args", &trigger) { 
-                 None => { None } 
-                 Some(crate::json::Json::Object(fields)) => { 
-                           let json_ok = std::sync::Arc::new(move |rt_arg| match rt_arg { 
-                       crate::json::Json::Number(text) => { (match 
-                               rt_float_of_string_opt(text) { 
-                           Some(value) => { (value).is_finite() } 
-                           None => { false }  }) } 
-                       crate::json::Json::Array(items) => { rt_list_for_all(json_ok, items) } 
-                       crate::json::Json::Object(fields) => { 
-                         rt_list_for_all((move |_rt_arg0| { let (_, v) = _rt_arg0; json_ok(v) }), fields) } 
-                       _ => { true }  }); 
-
-                   rt_list_find_map(
-                     (move |_rt_arg0| { let (key, value) = _rt_arg0; 
-                       if json_ok(value) { None } else { 
-
-                         pv_expected("JSON value", 
-                           (rt_list_append(at, vec![pv_k("args"), pv_k(key)]))) } }), 
-                     fields) } 
-                 Some(_) => { pv_expected("object", (rt_list_append(at, vec![pv_k("args")]))) }  })]) } 
-        _ => { pv_expected("Automation.Trigger", at) }  }) } 
-    Some(_) => { pv_expected("Automation.Trigger", at) }  }
+pub fn pv_automation_trigger(creating: bool, payload: &crate::json::Json) -> Option<crate::http_server::Response> {
+    let at = vec![pv_k("trigger")];
+    match crate::json::find("trigger", payload) {
+        None => if creating { pv_missing(at) } else { None },
+        Some(trigger @ crate::json::Json::Object(_)) => match string_field(&trigger, "type").as_deref() {
+            Some("at") => pv_first(vec![
+                pv_req_string("string", at.clone(), None, &trigger, "at"),
+                pv_opt_string("string", false, at, None, &trigger, "tz"),
+            ]),
+            Some("every") => pv_first(vec![
+                pv_req_string("Automation.Duration", at.clone(), None, &trigger, "every"),
+                pv_opt_string("string", false, at, None, &trigger, "tz"),
+            ]),
+            Some("cron") => pv_first(vec![
+                pv_req_string("string", at.clone(), None, &trigger, "cron"),
+                pv_opt_string("string", false, at, None, &trigger, "tz"),
+            ]),
+            Some("event") => pv_first(vec![
+                pv_min_string(true, at.clone(), &trigger, "server"),
+                pv_min_string(true, at.clone(), &trigger, "event"),
+                match crate::json::find("args", &trigger) {
+                    None => None,
+                    Some(crate::json::Json::Object(fields)) => {
+                        fn json_ok(value: &crate::json::Json) -> bool {
+                            match value {
+                                crate::json::Json::Number(text) => match text.parse::<f64>() { Ok(value) => value.is_finite(), Err(_) => false },
+                                crate::json::Json::Array(items) => items.iter().all(json_ok),
+                                crate::json::Json::Object(fields) => fields.iter().all(|(_, v)| json_ok(v)),
+                                _ => true,
+                            }
+                        }
+                        fields.iter().find_map(|(key, value)| {
+                            if json_ok(value) { None } else { pv_expected("JSON value", vec![pv_k("trigger"), pv_k("args"), pv_k(key)]) }
+                        })
+                    }
+                    Some(_) => pv_expected("object", pv_at(&at, "args")),
+                },
+            ]),
+            _ => pv_expected("Automation.Trigger", at),
+        },
+        Some(_) => pv_expected("Automation.Trigger", at),
+    }
 }
 
 // Automation.ActionInput tagged union, variant fields in schema
 // order; an unknown or missing tag reports the union itself.
-pub fn pv_automation_action(creating: bool, payload: crate::json::Json) -> RtValue {
-let at = vec![pv_k("action")]; match 
-        crate::json::find("action", &payload) { 
-    None => { if creating { pv_missing(at) } else { None } } 
-    Some(action @ crate::json::Json::Object(_)) => { (match 
-            crate::json::find("type", &action) { 
-        Some(crate::json::Json::String("prompt".to_string())) => { 
-          pv_first(
-            vec![pv_min_string(true, at, action, "prompt"), 
-              pv_automation_target(action)]) } 
-        Some(crate::json::Json::String("code".to_string())) => { 
-          pv_min_string(true, at, action, "code") } 
-        Some(crate::json::Json::String("shell".to_string())) => { 
-          pv_min_string(true, at, action, "command") } 
-        _ => { pv_expected("Automation.Action", at) }  }) } 
-    Some(_) => { pv_expected("Automation.Action", at) }  }
+pub fn pv_automation_action(creating: bool, payload: &crate::json::Json) -> Option<crate::http_server::Response> {
+    let at = vec![pv_k("action")];
+    match crate::json::find("action", payload) {
+        None => if creating { pv_missing(at) } else { None },
+        Some(action @ crate::json::Json::Object(_)) => match string_field(&action, "type").as_deref() {
+            Some("prompt") => pv_first(vec![
+                pv_min_string(true, at, &action, "prompt"),
+                pv_automation_target(&action),
+            ]),
+            Some("code") => pv_min_string(true, at, &action, "code"),
+            Some("shell") => pv_min_string(true, at, &action, "command"),
+            _ => pv_expected("Automation.Action", at),
+        },
+        Some(_) => pv_expected("Automation.Action", at),
+    }
 }
 
 // Machine.Reach array (machine.add): each element is the struct
 // { type: "url", url: String }, fields in schema order; a
 // non-object element reports the struct itself.
-pub fn pv_machine_reach(payload: crate::json::Json) -> RtValue {
-match crate::json::find("reach", &payload) { 
-    None => { pv_missing(vec![pv_k("reach")]) } 
-    Some(crate::json::Json::Array(items)) => { 
-      rt_list_find_map(
-        (move |_rt_arg0| { let (index, item) = _rt_arg0; 
-              let at = vec![pv_k("reach"), (index).to_string()]; 
-                match item { 
-            crate::json::Json::Object(_) => { 
-              pv_first(
-                vec![(match crate::json::find("type", &item) { 
-                     None => { pv_missing((rt_list_append(at, vec![pv_k("type")]))) } 
-                     Some(crate::json::Json::String("url".to_string())) => { None } 
-                     Some(_) => { pv_expected("\"url\"", (rt_list_append(at, vec![pv_k("type")]))) }  }), 
-                  pv_req_string("string", at, None, item, "url")]) } 
-            _ => { pv_expected("Machine.Reach", at) }  } }), 
-        (rt_list_mapi((move |index, item| { (index, item) }), items))) } 
-    Some(_) => { pv_expected("array", vec![pv_k("reach")]) }  }
+pub fn pv_machine_reach(payload: &crate::json::Json) -> Option<crate::http_server::Response> {
+    match crate::json::find("reach", payload) {
+        None => pv_missing(vec![pv_k("reach")]),
+        Some(crate::json::Json::Array(items)) => items.iter().enumerate().find_map(|(index, item)| {
+            let at = vec![pv_k("reach"), index.to_string()];
+            match item {
+                crate::json::Json::Object(_) => pv_first(vec![
+                    match crate::json::find("type", item) {
+                        None => pv_missing(pv_at(&at, "type")),
+                        Some(crate::json::Json::String(value)) if value == "url" => None,
+                        Some(_) => pv_expected("\"url\"", pv_at(&at, "type")),
+                    },
+                    pv_req_string("string", at, None, item, "url"),
+                ]),
+                _ => pv_expected("Machine.Reach", at),
+            }
+        }),
+        Some(_) => pv_expected("array", vec![pv_k("reach")]),
+    }
 }
-

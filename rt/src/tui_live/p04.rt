@@ -114,16 +114,13 @@ pub fn drive<OnRender: FnMut(&State) + Drop + 'static,
             reply
         })
     };
+    // transport already returns a Result; rt_try propagates it.
+    // RT-TODO: OCaml caught the Interrupted poll panic (and a
+    // Provider_transport interrupted-stream panic) here, set
+    // interrupted, and settled interrupted below. Rattle panic
+    // is abort, so that panic now aborts loudly instead of
+    // settling interrupted; the lost catch is that default.
     let result = rt_try(|| transport(request, on_event, ask_with_footer));
-    let result = match result {
-        Ok(result) => result,
-        Err(_) => {
-            // Interrupted (poll) or Provider_transport interrupted
-            // stream: both settle interrupted below.
-            interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
-            Err("interrupted".to_string())
-        }
-    };
     let mut on_settle = on_settle;
     let mut settle_notify = |session: crate::session::Session| {
         if let Some(f) = on_settle.as_mut() { f(session); }
@@ -283,7 +280,11 @@ pub fn run(agent: Option<String>, model: Option<String>,
                 crate::tui_notty::invalidate_frame(frame_diff);
             }
         }
-        let result = rt_try(|| {
+        // RT-TODO: OCaml caught a panic from the run loop,
+        // released the terminal, and re-raised. Rattle panic is
+        // abort, so a panic now aborts without release_term; the
+        // lost catch is that cleanup-then-re-raise.
+        let result = {
             let mut state = state;
             let mut frame_diff = frame_diff;
             let mut term = term;
@@ -384,14 +385,9 @@ pub fn run(agent: Option<String>, model: Option<String>,
                 }
             }
             (state, frame_diff, term)
-        });
-        match result {
-            Ok((_, _, term)) => crate::tui_notty::release_term(term),
-            Err(e) => {
-                // cleanup then re-raise, as the OCaml try/with
-                panic!("{}", e);
-            }
-        }
+        };
+        let (_, _, term) = result;
+        crate::tui_notty::release_term(term);
         0
     }
 }

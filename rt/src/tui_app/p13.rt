@@ -62,15 +62,12 @@ pub fn open_file_preview(state: State, path: String) -> (State, Action) {
                     None,
                     state,
                     crate::tui_screens::toast_make(
+                        None, 5000,
                         None,
                         None,
-                        None,
-                        None,
-                        None,
-                        None,
+                        None, false,
                         crate::tui_screens::ToastVariant::Toast_warning,
-                        "Web preview unavailable here; showing local preview".to_string(),
-                    ),
+                        "Web preview unavailable here; showing local preview".to_string()),
                 )
             } else {
                 state
@@ -436,8 +433,8 @@ pub fn start_btw(state: State, question: String) -> State {
 //   trimmed answer, else toast.error; pending-- either way.
 pub fn apply_memory_results(state: State) -> State {
     take_memory_results().into_iter().fold(state, |state, result| match result {
-            Ok(message) => show_toast(None, state, crate::tui_screens::toast_make(None, Some(5000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_info, message)),
-            Err(message) => show_toast(None, state, crate::tui_screens::toast_make(None, Some(5000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_error, message)),
+            Ok(message) => show_toast(None, state, crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_info, message)),
+            Err(message) => show_toast(None, state, crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, message)),
         })
 }
 
@@ -447,7 +444,7 @@ pub fn apply_btw_results(state: State) -> State {
         let state = State { btw_pending: (0).max(state.btw_pending - 1), ..state };
         match result {
             Ok(answer) => open_btw(state, question, crate::tui_input::trim_unicode(&answer)),
-            Err(message) => show_toast(None, state, crate::tui_screens::toast_make(None, Some(5000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_error, message)),
+            Err(message) => show_toast(None, state, crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, message)),
         }
     })
 }
@@ -466,15 +463,12 @@ pub fn open_goal(state: State, goal: Option<crate::tui_screens::GoalView>) -> St
             None,
             state,
             crate::tui_screens::toast_make(
+                None, 5000,
                 None,
                 None,
-                None,
-                None,
-                None,
-                None,
+                None, false,
                 crate::tui_screens::ToastVariant::Toast_info,
-                "No goal is set. Start one with /goal <objective>.".to_string(),
-            ),
+                "No goal is set. Start one with /goal <objective>.".to_string()),
         ),
         Some(goal) =>
             open_panel(
@@ -755,13 +749,13 @@ pub fn set_working_directory_copy_result(state: State, ok: bool) -> State {
         show_toast(
             None,
             close_dialog(state),
-            crate::tui_screens::toast_make(None, None, None, None, None, None, crate::tui_screens::ToastVariant::Toast_info, "Path copied to clipboard".to_string()),
+            crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_info, "Path copied to clipboard".to_string()),
         )
     } else {
         show_toast(
             None,
             state,
-            crate::tui_screens::toast_make(None, None, None, None, None, None, crate::tui_screens::ToastVariant::Toast_error, "Clipboard write failed".to_string()),
+            crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, "Clipboard write failed".to_string()),
         )
     }
 }

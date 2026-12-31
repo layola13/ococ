@@ -316,17 +316,17 @@ pub fn configured_duration(configured: Option<&Configured>, model: &Model) -> Op
 // also "auto".
 pub fn valid_aspect(value: &str) -> bool {
     // Original regex ^\d+(?:\.\d+)?:\d+(?:\.\d+)?$
-    fn number(text: &str) -> bool {
-        fn digits(s: &str) -> bool {
-            !s.is_empty() && s.chars().all(|c| c >= '0' && c <= '9')
-        }
+    let digits = |s: &str| -> bool {
+        !s.is_empty() && s.chars().all(|c| c >= '0' && c <= '9')
+    };
+    let number = |text: &str| -> bool {
         let parts: Vec<&str> = text.split('.').collect();
         match parts.as_slice() {
             [whole] => digits(whole),
             [whole, frac] => digits(whole) && digits(frac),
             _ => false,
         }
-    }
+    };
     let parts: Vec<&str> = value.split(':').collect();
     match parts.as_slice() {
         [width, height] => number(width) && number(height),

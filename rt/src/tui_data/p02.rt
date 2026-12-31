@@ -13,11 +13,32 @@ pub fn dirname(path: &str) -> String {
     }
 }
 pub fn random_int(bound: i64) -> i64 {
-    // OCaml Random.int; RT-TODO: seeded RNG equivalent.
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as i64).unwrap_or(0);
-    (t ^ (std::process::id() as i64) << 16).rem_euclid(bound)
+    // OCaml Random.int range [0, bound); raises on bound <= 0.
+    // Splitmix64 over an atomic counter seeded once from
+    // time/pid: consecutive calls never repeat the same value
+    // (the old time-derived value repeated within one tick).
+    // RT-TODO: not OCaml Random's algorithm/seeded sequence.
+    if bound <= 0 {
+        panic!("Invalid_argument(\"Random.int\")");
+    }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut counter = STATE.load(Ordering::SeqCst);
+    if counter == 0 {
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9e3779b97f4a7c15)
+            ^ ((std::process::id() as u64) << 32);
+        let _ = STATE.compare_exchange(0, seed | 1,
+            Ordering::SeqCst, Ordering::SeqCst);
+    }
+    counter = STATE.fetch_add(0x9e3779b97f4a7c15, Ordering::SeqCst);
+    let mut z = counter.wrapping_add(0x9e3779b97f4a7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+    z ^= z >> 31;
+    (z % bound as u64) as i64
 }
 
 // parsePromptInfo (prompt/history.tsx): text must be a string and
@@ -150,11 +171,48 @@ pub fn parse_stash(text: &str) -> Vec<crate::tui_screens::StashEntry> {
             }
         }).collect()
 }
-// RT-TODO: exact OCaml Hashtbl.hash (Murmur-style) value.
+// Exact OCaml Hashtbl.hash for a string (runtime/hash.c
+// caml_hash_univ_param, seed 0): Murmur3-style mix of 4-byte
+// little-endian chunks, tail bytes, length xor, fmix final,
+// masked to 30 bits. Verified against OCaml 4.14.1
+// ("" -> 0, "a" -> 721651713, "hello" -> 840920576), so stash
+// ids match the OCaml build byte for byte.
 pub fn hashtbl_hash(text: &str) -> i64 {
-    let mut h: i64 = 0;
-    for b in text.bytes() { h = h.wrapping_mul(31).wrapping_add(b as i64); }
-    h & 0x3fff_ffff
+    fn mix_int(h: u32, d: u32) -> u32 {
+        let d = d.wrapping_mul(0xcc9e2d51).rotate_left(15)
+            .wrapping_mul(0x1b873593);
+        (h ^ d).rotate_left(13).wrapping_mul(5)
+            .wrapping_add(0xe6546b64)
+    }
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut h: u32 = 0;
+    let mut i = 0usize;
+    while i + 4 <= len {
+        let w = u32::from_le_bytes(
+            [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+        h = mix_int(h, w);
+        i += 4;
+    }
+    let mut w: u32 = 0;
+    match len & 3 {
+        3 => { w = (bytes[i + 2] as u32) << 16;
+               w |= (bytes[i + 1] as u32) << 8;
+               w |= bytes[i] as u32;
+               h = mix_int(h, w); }
+        2 => { w = (bytes[i + 1] as u32) << 8;
+               w |= bytes[i] as u32;
+               h = mix_int(h, w); }
+        1 => { h = mix_int(h, bytes[i] as u32); }
+        _ => {}
+    }
+    h ^= len as u32;
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85ebca6b);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2ae35);
+    h ^= h >> 16;
+    (h & 0x3fff_ffff) as i64
 }
 
 pub fn serialize_stash(entries: &[crate::tui_screens::StashEntry])
@@ -322,9 +380,17 @@ pub fn flock_is_stale(lock_dir: &str, stale_ms: i64) -> bool {
 }
 
 pub fn flock_token() -> String {
-    match std::panic::catch_unwind(
-            || crate::platform::process::random_bytes(16)) {
-        Ok(bytes) => bytes.iter().map(|c| format!("{:02x}", c)).collect(),
+    // OCaml: try Some (Platform.Process.random_bytes 16)
+    // with _ -> None, then the pid/time/random fallback.
+    // panic=abort makes unwind-catching useless around the
+    // panicking random_bytes, so read /dev/urandom fallibly
+    // here and keep the exact fallback on any IO error.
+    use std::io::Read;
+    let mut bytes = [0u8; 16];
+    let read = std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes));
+    match read {
+        Ok(()) => bytes.iter().map(|c| format!("{:02x}", c)).collect(),
         Err(_) => format!("{}-{}-{}", std::process::id(),
             (gettimeofday() * 1000.0) as i64, random_int(1_000_000_000)),
     }

@@ -464,14 +464,10 @@ pub fn connect_pooled_open(
                             let winner = winner.clone();
                             let condvar = condvar.clone();
                             std::thread::spawn(move || {
-                                let state = std::panic::catch_unwind(
-                                    std::panic::AssertUnwindSafe(|| {
-                                        (handler.ask)(request)
-                                    }),
-                                )
-                                .unwrap_or(
-                                    crate::mcp::FormState::Not_answered,
-                                );
+                                // Rattle panic is abort: ask
+                                // cannot raise a catchable error;
+                                // Not_answered fallback was dead.
+                                let state = (handler.ask)(request);
                                 let mut slot = winner.lock().unwrap();
                                 if slot.is_none() {
                                     *slot = Some((index, state));

@@ -236,14 +236,14 @@ pub mod skill {
     // "unknown"); an unknown skill is a bare ToolFailure (type
     // "tool.execution").
     // OCaml: execute_typed ~authorize ~resolve input
-    pub fn execute_typed<A, R>(
-        authorize: A,
-        resolve: R,
+    pub fn execute_typed<Authorize, ResolveSkill>(
+        authorize: Authorize,
+        resolve: ResolveSkill,
         input: &Input,
     ) -> Result<SkillResult, crate::tool_task::Failure>
     where
-        A: Fn(&PermissionRequest) -> bool + Drop,
-        R: Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop,
+        Authorize: Fn(&PermissionRequest) -> bool + Drop,
+        ResolveSkill: Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop,
     {
         match resolve(&input.id) {
             Err(_) => Err(crate::tool_task::Failure {
@@ -296,14 +296,14 @@ pub mod skill {
     }
 
     // OCaml: execute ~authorize ~resolve input
-    pub fn execute<A, R>(
-        authorize: A,
-        resolve: R,
+    pub fn execute<Authorize, ResolveSkill>(
+        authorize: Authorize,
+        resolve: ResolveSkill,
         input: &Input,
     ) -> Result<SkillResult, String>
     where
-        A: Fn(&PermissionRequest) -> bool + Drop,
-        R: Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop,
+        Authorize: Fn(&PermissionRequest) -> bool + Drop,
+        ResolveSkill: Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop,
     {
         execute_typed(authorize, resolve, input)
             .map_err(|failure| failure.message)

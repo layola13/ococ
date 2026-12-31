@@ -394,8 +394,8 @@ pub fn session_log(ctx: &Context, request: &crate::http_server::Request, params:
 pub fn stats_local_date(timezone: &str, ms: i64) -> String {
   /* Activity day in the requested zone: TZ env + localtime.
      UTC is the civil date of the epoch day; other zones go
-     through Unix.localtime, which needs crate::cshim support
-     (loud RT-STUB in rt_unix_localtime until then). */
+     through Unix.localtime via crate::cshim (rt_unix_putenv
+     does setenv + tzset). */
   if timezone == "UTC" {
     let days = ms.div_euclid(86_400_000);
     // civil-from-days (Howard Hinnant's algorithm)

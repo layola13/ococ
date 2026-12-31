@@ -75,11 +75,11 @@ pub static uuid_counter: std::sync::atomic::AtomicI64 =
 
 pub fn uuid() -> String {
     let mut bytes = [0u8; 16];
-    let filled = std::panic::catch_unwind(|| {
-        crate::platform::process::random_bytes(16)
-    });
-    match filled {
-        Ok(random) if random.len() == 16 => bytes.copy_from_slice(&random),
+    // Rattle panic is abort: random_bytes failure cannot be caught;
+    // only a short read falls back to the counter/time mix below.
+    let random = crate::platform::process::random_bytes(16);
+    match random {
+        random if random.len() == 16 => bytes.copy_from_slice(&random),
         _ => {
             let counter =
                 uuid_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
@@ -421,10 +421,10 @@ pub fn publish_control(
     let _guard = t.inner.publish_mutex.lock().unwrap();
     let publish = t.inner.publish.clone();
     let session_id = session_id.to_string();
-    match std::panic::catch_unwind(move || publish(session_id, control)) {
-        Ok(()) => Ok(()),
-        Err(_) => Err("publish raised".to_string()),
-    }
+    // Rattle panic is abort: publish cannot raise a catchable
+    // error; call directly and report Ok.
+    publish(session_id, control);
+    Ok(())
 }
 pub fn publish_control_ignore(t: &BrowserConnection, session_id: &str, control: Json) {
     let _ = publish_control(t, session_id, control);
@@ -541,9 +541,7 @@ pub fn close_stream(t: &BrowserConnection, att: &Attachment, outcome: AttachOutc
         let callback = t.inner.on_attachment_closed.clone();
         let session_id = att.session_id.clone();
         let connection_id = att.connection_id.clone();
-        let _ = std::panic::catch_unwind(move || {
-            callback(session_id, connection_id, attempt)
-        });
+        callback(session_id, connection_id, attempt);
     }
     if mux.is_some() {
         // Unreachable until attach_stream lands (mux create_server_mux
@@ -560,7 +558,7 @@ pub fn run_revoke(t: &BrowserConnection, att: &Attachment) {
     let revoke = t.inner.revoke.clone();
     let session_id = att.session_id.clone();
     let connection_id = att.connection_id.clone();
-    let _ = std::panic::catch_unwind(move || revoke(session_id, connection_id));
+    revoke(session_id, connection_id);
 }
 
 pub fn remove_if_current(t: &BrowserConnection, att: &Arc<Attachment>) {

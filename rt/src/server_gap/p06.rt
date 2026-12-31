@@ -15,11 +15,11 @@ match crate::project_id::git_dir_of(&directory) {
     None => { None } 
     Some((_, git_dir)) => { (
 
-        match (match rt_try(|| { 
+        match (match rt_try(|| { Ok({  
                let mut ic = rt_open_in((rt_filename_concat(git_dir.clone(), "HEAD".to_string()))); 
                let line = rt_input_line(&mut ic); 
            rt_close_in(ic); 
-           Some((rt_string_trim(line))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
+           Some((rt_string_trim(line)))  }) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
                    None }  } }) { 
 
         Some(head) if 
@@ -552,9 +552,9 @@ if rt_string_contains(display.clone(), b'\x00') { file_not_found(display.clone()
           file_not_found(display.clone()) } else { 
 
               let real_root =
-            match rt_try({ let d = directory.clone(); move || { rt_unix_realpath(d) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { directory.clone() } _ => { panic!("{}", rt_exn) } } };
+            match rt_try({ let d = directory.clone(); move || { rt_unix_realpath_result(d) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { directory.clone() } _ => { panic!("{}", rt_exn) } } };
               let real_target =
-            match rt_try({ let a = absolute.clone(); move || { Ok::<String, String>((rt_unix_realpath(a))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
+            match rt_try({ let a = absolute.clone(); move || { rt_unix_realpath_result(a) } }) { Ok(rt_v) => Ok(rt_v), Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
                                 Err(err) } _ => { panic!("{}", rt_exn) } } };
                 match real_target {
             Err(ref e) if e.contains("ENOENT") || e.contains("ENOTDIR") => { file_not_found(display.clone()) }
@@ -562,7 +562,7 @@ if rt_string_contains(display.clone(), b'\x00') { file_not_found(display.clone()
             Ok(target) if !((path_contains(real_root.clone(), target.clone()))) => {
               file_not_found(display.clone()) }
             Ok(target) => { (
-                match (match rt_try({ let t = target.clone(); move || { Ok::<RtStat, String>((rt_unix_stat(t))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
+                match (match rt_try({ let t = target.clone(); move || { rt_unix_stat_result(t) } }) { Ok(rt_v) => Ok(rt_v), Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { let err = rt_exn.clone();
                                 Err(err) } _ => { panic!("{}", rt_exn) } } }) {
                 Err(ref e) if e.contains("ENOENT") || e.contains("ENOTDIR") => { file_not_found(display.clone()) }
                 Err(_) => { error("UnknownError", vec![], "Unknown error".to_string()) }
@@ -591,7 +591,7 @@ let directory = location_directory(state, request);
       None => { false }  } {
        unknown_defect(()) } else {
       let target = resolve_path(directory.clone(), (rt_option_value(input.clone(), ".".to_string())));
-        match (match rt_try({ let t = target.clone(); move || { Some((rt_readdir(t))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { None } _ => { panic!("{}", rt_exn) } } }) {
+        match (match rt_try({ let t = target.clone(); move || { match rt_readdir_result(t) { Ok(rt_ok) => Ok(Some(rt_ok)), Err(rt_e) => Err(rt_e) } } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { None } _ => { panic!("{}", rt_exn) } } }) {
     None => {
           let shown = rt_option_value(input.clone(), ".".to_string());
       error("FileNotFoundError",
@@ -602,7 +602,7 @@ let base = resolve_path(directory.clone(), ".".to_string());
           let mut pairs: Vec<(String, String)> = vec![];
           for name in names {
             let absolute = rt_concat(&(target.clone()), &(rt_concat(&("/".to_string()), &(name.clone()))));
-            let stat = match rt_try({ let a = absolute.clone(); move || { Some((rt_unix_lstat(a))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None } _ => { panic!("{}", rt_exn) } } };
+            let stat = match rt_try({ let a = absolute.clone(); move || { match rt_unix_lstat_result(a) { Ok(rt_ok) => Ok(Some(rt_ok)), Err(rt_e) => Err(rt_e) } } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None } _ => { panic!("{}", rt_exn) } } };
             match stat {
               Some(stat) if (stat.st_kind == RtFileKind::Dir) => {
                 pairs.push(("directory".to_string(),
@@ -680,15 +680,15 @@ let content_type =
               fn mkdir_p(dir: String) -> () {
         if ((((dir.clone() != "/") && (dir.clone() != ".")) && (dir.clone() != "")) && !((rt_file_exists(dir.clone())))) {
           mkdir_p((rt_filename_dirname(dir.clone())));
-          match rt_try({ let d = dir.clone(); move || { rt_unix_mkdir(d, 0o755) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () } _ => { panic!("{}", rt_exn) } } } } }
+          match rt_try({ let d = dir.clone(); move || { rt_unix_mkdir_result(d, 0o755) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () } _ => { panic!("{}", rt_exn) } } } } }
       (
-       match rt_try({ let target = target.clone(); let directory = directory.clone(); let body = request.body.clone(); move || {
+       match rt_try({ let target = target.clone(); let directory = directory.clone(); let body = request.body.clone(); move || { Ok({ 
          mkdir_p((rt_filename_dirname(target.clone())));
              let mut oc = rt_open_out_bin(target.clone());
          rt_output_string(&mut oc, body.clone());
          rt_close_out(oc);
          location_data_at(directory.clone(),
-           (crate::json::Json::Object(vec![("path".to_string(), crate::json::Json::String(target.clone()))]))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if (rt_exn.contains("Sys_error") || rt_exn.contains("Unix_error")) => {
+           (crate::json::Json::Object(vec![("path".to_string(), crate::json::Json::String(target.clone()))])))  }) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if (rt_exn.contains("Sys_error") || rt_exn.contains("Unix_error")) => {
                                 unknown_defect(()) } _ => { panic!("{}", rt_exn) } } }) }  } }
 }
 
@@ -714,7 +714,7 @@ let directory = location_directory(state, request); match
                  file_not_found(path.clone()) } else { 
                  { 
               { let mtime = 
-                (match rt_try({ let a = absolute.clone(); move || { (rt_unix_stat(a)).st_mtime } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
+                (match rt_try({ let a = absolute.clone(); move || { match rt_unix_stat_result(a) { Ok(rt_ok) => Ok(rt_ok.st_mtime), Err(rt_e) => Err(rt_e) } } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
                                 0.0 } _ => { panic!("{}", rt_exn) } } }); 
 
               rt_hashtbl_replace(&watched_files, absolute.clone(), 
@@ -734,7 +734,7 @@ let now = rt_gettimeofday(());
         watched_files.lock().iter().map(|(k, v)| (k.clone(), *v)).collect();
       for (path, (expiry, mtime)) in snapshot {
       if (now > expiry) { expired.push(path.clone()) } else {
-              match (match rt_try({ let p = path.clone(); move || { Some((rt_unix_stat(p))) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None } _ => { panic!("{}", rt_exn) } } }) {
+              match (match rt_try({ let p = path.clone(); move || { match rt_unix_stat_result(p) { Ok(rt_ok) => Ok(Some(rt_ok)), Err(rt_e) => Err(rt_e) } } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None } _ => { panic!("{}", rt_exn) } } }) {
           None => {
             record_event(state, "filesystem.changed".to_string(),
               (crate::json::Json::Object(

@@ -2,454 +2,203 @@
 // RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
 use super::*;
 pub type RtAny = String;
-
 /* Command registry in registration order: config documents and
    markdown directories in entry order, then builtins init/review,
    MCP prompts, and plugin transform commands. Later registrations
    replace earlier ones (State editor map set). */
 /* tool/plugin/automation.ts PROMPT_AUTOMATION
    (plugin/command/automation.txt) */
-pub fn command_automation_template() -> String {
-      "Manage this project's automations.\n\nRequest: $ARGUMENTS\n\nUse \
+pub fn command_automation_template() -> String { "Manage this project's automations.\n\nRequest: $ARGUMENTS\n\nUse \
        the `automation` tools: `tools.automation.create` to add one, and \
        `list`, `update`, `pause`, `resume` or `delete` to manage them \
        (find ids with `list`). Their descriptions explain triggers and \
        actions. If the request is empty, list the automations with \
        their name, trigger, status and next run.\n\nReply in one line: \
-       what changed and when it runs.\n"
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
-pub fn server_command_registry(_ctx: &mut Context, _directory: &str, _mcp_registry: RtAny) -> RtAny {
-    panic!("RT-STUB: server_command_registry body stitch")
-}
-// RT-STUB-BODY: pub fn server_command_registry(ctx: RtAny, directory: &str, mcp_registry: RtAny) -> RtAny {
-// RT-STUB-BODY:       let registry = ref [] ;
-// RT-STUB-BODY:       let add = |name, command|
-// RT-STUB-BODY:         registry =
-// RT-STUB-BODY:           (name, command)
-// RT-STUB-BODY:           :: rt_list_remove_assoc name *registry
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       add "init"
-// RT-STUB-BODY:         (Command_template
-// RT-STUB-BODY:            {
-// RT-STUB-BODY:              template =
-// RT-STUB-BODY:                replace_all_text command_initialize_template "${path}"
-// RT-STUB-BODY:                  directory;
-// RT-STUB-BODY:              agent = None;
-// RT-STUB-BODY:              model = None;
-// RT-STUB-BODY:              subagent = None;
-// RT-STUB-BODY:              description = Some "guided AGENTS.md setup";
-// RT-STUB-BODY:            });
-// RT-STUB-BODY:       add "review"
-// RT-STUB-BODY:         (Command_template
-// RT-STUB-BODY:            {
-// RT-STUB-BODY:              template = command_review_template;
-// RT-STUB-BODY:              agent = None;
-// RT-STUB-BODY:              model = None;
-// RT-STUB-BODY:              subagent = None;
-// RT-STUB-BODY:              description =
-// RT-STUB-BODY:                Some "review changes [commit|branch|pr], defaults to uncommitted";
-// RT-STUB-BODY:            });
-// RT-STUB-BODY:       if ctx.config.automations != Some(false) then
-// RT-STUB-BODY:         add "automation"
-// RT-STUB-BODY:           (Command_template
-// RT-STUB-BODY:              {
-// RT-STUB-BODY:                template = command_automation_template;
-// RT-STUB-BODY:                agent = None;
-// RT-STUB-BODY:                model = None;
-// RT-STUB-BODY:                subagent = None;
-// RT-STUB-BODY:                description =
-// RT-STUB-BODY:                  Some
-// RT-STUB-BODY:                    "create an automation, Vec<or>, update, pause, resume \
-// RT-STUB-BODY:                     and delete this project's automations";
-// RT-STUB-BODY:              });
-// RT-STUB-BODY:       rt_list_iter
-// RT-STUB-BODY:         (|prompt|
-// RT-STUB-BODY:           add (Mcp_wiring.prompt_command_name prompt) (Command_mcp_prompt prompt))
-// RT-STUB-BODY:         (Mcp_wiring.prompts mcp_registry);
-// RT-STUB-BODY:       rt_list_iter
-// RT-STUB-BODY:         (function
-// RT-STUB-BODY:           | crate::config_load::Entry::Document { info; _ } ->
-// RT-STUB-BODY:               rt_list_iter
-// RT-STUB-BODY:                 (|(name, command)|
-// RT-STUB-BODY:                   match json_string_field command "template" with
-// RT-STUB-BODY:                   | None -> ()
-// RT-STUB-BODY:                   | Some(template) ->
-// RT-STUB-BODY:                       add name
-// RT-STUB-BODY:                         (Command_template
-// RT-STUB-BODY:                            {
-// RT-STUB-BODY:                              template;
-// RT-STUB-BODY:                              agent = json_string_field command "agent";
-// RT-STUB-BODY:                              model =
-// RT-STUB-BODY:                                command_model_of_json (Json.find "model" command);
-// RT-STUB-BODY:                              subagent =
-// RT-STUB-BODY:                                (match Json.find "subagent" command with
-// RT-STUB-BODY:                                | Some(crate::json::Json::Bool flag) -> Some(flag)
-// RT-STUB-BODY:                                | _ -> (
-// RT-STUB-BODY:                                    match Json.find "subtask" command with
-// RT-STUB-BODY:                                    | Some(crate::json::Json::Bool flag) -> Some(flag)
-// RT-STUB-BODY:                                    | _ -> None));
-// RT-STUB-BODY:                              description = json_string_field command "description";
-// RT-STUB-BODY:                            }))
-// RT-STUB-BODY:                 (rt_option_value info.Config.commands [])
-// RT-STUB-BODY:           | crate::config_load::Entry::Integration { info; _ } ->
-// RT-STUB-BODY:               rt_list_iter
-// RT-STUB-BODY:                 (|(name, command)|
-// RT-STUB-BODY:                   match json_string_field command "template" with
-// RT-STUB-BODY:                   | None -> ()
-// RT-STUB-BODY:                   | Some(template) ->
-// RT-STUB-BODY:                       add name
-// RT-STUB-BODY:                         (Command_template
-// RT-STUB-BODY:                            {
-// RT-STUB-BODY:                              template;
-// RT-STUB-BODY:                              agent = json_string_field command "agent";
-// RT-STUB-BODY:                              model =
-// RT-STUB-BODY:                                command_model_of_json (Json.find "model" command);
-// RT-STUB-BODY:                              subagent =
-// RT-STUB-BODY:                                (match Json.find "subagent" command with
-// RT-STUB-BODY:                                | Some(crate::json::Json::Bool flag) -> Some(flag)
-// RT-STUB-BODY:                                | _ -> (
-// RT-STUB-BODY:                                    match Json.find "subtask" command with
-// RT-STUB-BODY:                                    | Some(crate::json::Json::Bool flag) -> Some(flag)
-// RT-STUB-BODY:                                    | _ -> None));
-// RT-STUB-BODY:                              description = json_string_field command "description";
-// RT-STUB-BODY:                            }))
-// RT-STUB-BODY:                 (rt_option_value info.Config.commands [])
-// RT-STUB-BODY:           | crate::config_load::Entry::Wellknown { info; _ } ->
-// RT-STUB-BODY:               rt_list_iter
-// RT-STUB-BODY:                 (|(name, command)|
-// RT-STUB-BODY:                   match json_string_field command "template" with
-// RT-STUB-BODY:                   | None -> ()
-// RT-STUB-BODY:                   | Some(template) ->
-// RT-STUB-BODY:                       add name
-// RT-STUB-BODY:                         (Command_template
-// RT-STUB-BODY:                            {
-// RT-STUB-BODY:                              template;
-// RT-STUB-BODY:                              agent = json_string_field command "agent";
-// RT-STUB-BODY:                              model =
-// RT-STUB-BODY:                                command_model_of_json (Json.find "model" command);
-// RT-STUB-BODY:                              subagent =
-// RT-STUB-BODY:                                (match Json.find "subagent" command with
-// RT-STUB-BODY:                                | Some(crate::json::Json::Bool flag) -> Some(flag)
-// RT-STUB-BODY:                                | _ -> (
-// RT-STUB-BODY:                                    match Json.find "subtask" command with
-// RT-STUB-BODY:                                    | Some(crate::json::Json::Bool flag) -> Some(flag)
-// RT-STUB-BODY:                                    | _ -> None));
-// RT-STUB-BODY:                              description = json_string_field command "description";
-// RT-STUB-BODY:                            }))
-// RT-STUB-BODY:                 (rt_option_value info.commands default: [])
-// RT-STUB-BODY:           | crate::config_load::Entry::Directory path ->
-// RT-STUB-BODY:               rt_list_iter
-// RT-STUB-BODY:                 (|(command : crate::server_seed::markdown_command)|
-// RT-STUB-BODY:                   add command.name
-// RT-STUB-BODY:                     (Command_template
-// RT-STUB-BODY:                        {
-// RT-STUB-BODY:                          template = command.template;
-// RT-STUB-BODY:                          agent = command.agent;
-// RT-STUB-BODY:                          model = command_model_of_string command.model;
-// RT-STUB-BODY:                          subagent = command.subagent;
-// RT-STUB-BODY:                          description = command.description;
-// RT-STUB-BODY:                        }))
-// RT-STUB-BODY:                 ( crate::server_seed::scan_markdown_commands path))
-// RT-STUB-BODY:         ctx.config_entries;
-// RT-STUB-BODY:       /* ctx.plugin_commands is the plugin transform snapshot seeded
-// RT-STUB-BODY:          with the builtin/config Vec<command> (seed_commands), so it
-// RT-STUB-BODY:          echoes init/review/automation/goal and every config command
-// RT-STUB-BODY:          back. Registering those as Command_plugin overwrote the
-// RT-STUB-BODY:          templates above and, worse, made /goal expand its objective
-// RT-STUB-BODY:          as a plain prompt instead of executing the goal plugin (no
-// RT-STUB-BODY:          goal was ever created, so the footer ◎ goal never showed).
-// RT-STUB-BODY:          Only genuinely new plugin commands register here; a config
-// RT-STUB-BODY:          command named goal already sits in the registry as a
-// RT-STUB-BODY:          template and keeps replacing the goal plugin, as in the
-// RT-STUB-BODY:          original registration order. */
-// RT-STUB-BODY:       rt_list_iter
-// RT-STUB-BODY:         (|(name, _description)|
-// RT-STUB-BODY:           if name != "goal" && !(rt_list_mem_assoc name *registry) then
-// RT-STUB-BODY:             add name Command_plugin)
-// RT-STUB-BODY:         ctx.plugin_commands;
-// RT-STUB-BODY:       *registry
-// RT-STUB-BODY: }
-
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn admit_command_prompt(_ctx: &mut Context, _session_id: &str, _text: &str, _payload: crate::json::Json) -> Result<crate::json::Json, String> {
-    panic!("RT-STUB: admit_command_prompt body stitch")
-}
-// RT-STUB-BODY: pub fn admit_command_prompt(ctx: RtAny, session_id: &str, text: &str, payload: RtAny) -> RtAny {
-// RT-STUB-BODY:       match crate::session_store::get ctx.store session_id with
-// RT-STUB-BODY:       | None -> Error ("execution", "Session not found: " + session_id)
-// RT-STUB-BODY:       | Some(session) -> (
-// RT-STUB-BODY:           match crate::server_handlers::materialize_prompt_files payload with
-// RT-STUB-BODY:           | Error message -> Error ("execution", message)
-// RT-STUB-BODY:           | Ok(materialized_files) ->
-// RT-STUB-BODY:           let delivery =
-// RT-STUB-BODY:             rt_option_value (json_string_field payload "delivery") default: "steer"
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           let message =
-// RT-STUB-BODY:             crate::message::T::User
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                 base =
-// RT-STUB-BODY:                   {
-// RT-STUB-BODY:                     crate::message::id =
-// RT-STUB-BODY:                       rt_option_value (json_string_field payload "id")
-// RT-STUB-BODY:                         default: ( crate::message::create_id());
-// RT-STUB-BODY:                     metadata = None;
-// RT-STUB-BODY:                     time_created = crate::message::now_ms();
-// RT-STUB-BODY:                     extra =
-// RT-STUB-BODY:                       (match payload with
-// RT-STUB-BODY:                        | crate::json::Json::Object fields ->
-// RT-STUB-BODY:                            fields
-// RT-STUB-BODY:                            |> rt_list_filter (|(name, _)|
-// RT-STUB-BODY:                                   not
-// RT-STUB-BODY:                                     (rt_list_mem name
-// RT-STUB-BODY:                                        [
-// RT-STUB-BODY:                                          "id";
-// RT-STUB-BODY:                                          "text";
-// RT-STUB-BODY:                                          "files";
-// RT-STUB-BODY:                                          "agents";
-// RT-STUB-BODY:                                          "skills";
-// RT-STUB-BODY:                                          "delivery";
-// RT-STUB-BODY:                                          "tui_expand";
-// RT-STUB-BODY:                                          "metadata";
-// RT-STUB-BODY:                                        ]))
-// RT-STUB-BODY:                            |> rt_list_map (|(name, value)|
-// RT-STUB-BODY:                                   ( name, crate::session_cmd::message_json_of_json value ))
-// RT-STUB-BODY:                        | _ -> []);
-// RT-STUB-BODY:                   };
-// RT-STUB-BODY:                 text;
-// RT-STUB-BODY:                 files =
-// RT-STUB-BODY:                   (match materialized_files with
-// RT-STUB-BODY:                   | Some(crate::json::Json::Array items) ->
-// RT-STUB-BODY:                       Some(rt_list_map crate::session_cmd::message_json_of_json items)
-// RT-STUB-BODY:                   | _ -> None);
-// RT-STUB-BODY:                 agents =
-// RT-STUB-BODY:                   (match crate::json::find "agents" payload with
-// RT-STUB-BODY:                   | Some(crate::json::Json::Array items) ->
-// RT-STUB-BODY:                       Some(rt_list_map crate::session_cmd::message_json_of_json items)
-// RT-STUB-BODY:                   | _ -> None);
-// RT-STUB-BODY:                 skills =
-// RT-STUB-BODY:                   (match crate::json::find "skills" payload with
-// RT-STUB-BODY:                   | Some(crate::json::Json::Array items) ->
-// RT-STUB-BODY:                       Some(rt_list_map crate::session_cmd::message_json_of_json items)
-// RT-STUB-BODY:                   | _ -> None);
-// RT-STUB-BODY:               }
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           ignore
-// RT-STUB-BODY:             ( crate::session_deep::commit_revert ctx.deep ctx.store session_id);
-// RT-STUB-BODY:           /* TUI expand mode: the composer admits the returned text
-// RT-STUB-BODY:              itself (idle turn / steer row / queued dock), so
-// RT-STUB-BODY:              execution must !admit a second copy. */
-// RT-STUB-BODY:           if crate::json::find "tui_expand" payload = Some(crate::json::Json::Bool true) then
-// RT-STUB-BODY:             Ok(Some(text))
-// RT-STUB-BODY:           else {
-// RT-STUB-BODY:             /* session.ts command: like prompt, admission is into the
-// RT-STUB-BODY:                inbox with the requested delivery; execution boundaries
-// RT-STUB-BODY:                promote it (steer before the next model call, queue
-// RT-STUB-BODY:                after current work). */
-// RT-STUB-BODY:             ignore
-// RT-STUB-BODY:               ( crate::session_deep::admit ctx.deep ~session_id
-// RT-STUB-BODY:                  id: ( crate::message::id message) kind: "user"
-// RT-STUB-BODY:                  payload: 
-// RT-STUB-BODY:                   (crate::json::Json::Object
-// RT-STUB-BODY:                      ([ ("text", crate::json::Json::String text) ]
-// RT-STUB-BODY:                      @ (match materialized_files with
-// RT-STUB-BODY:                        | Some(value) -> [ ("files", value) ]
-// RT-STUB-BODY:                        | None -> [])
-// RT-STUB-BODY:                      @ (match crate::json::find "agents" payload with
-// RT-STUB-BODY:                        | Some(value) -> [ ("agents", value) ]
-// RT-STUB-BODY:                        | None -> [])
-// RT-STUB-BODY:                      @
-// RT-STUB-BODY:                      match crate::json::find "skills" payload with
-// RT-STUB-BODY:                      | Some(value) -> [ ("skills", value) ]
-// RT-STUB-BODY:                      | None -> []))
-// RT-STUB-BODY:                  delivery admitted_after: ( crate::session::count session));
-// RT-STUB-BODY:             Ok(Some(text))
-// RT-STUB-BODY:           })
-// RT-STUB-BODY: }
-
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn execute_server_command(_ctx: &mut Context, _directory: &str, _mcp_registry: RtAny, _session_id: &str, _name: &str, _text: &str, _payload: crate::json::Json) -> Result<crate::json::Json, String> {
-    panic!("RT-STUB: execute_server_command body stitch")
-}
-// RT-STUB-BODY: pub fn execute_server_command(ctx: RtAny, directory: &str, mcp_registry: RtAny, session_id: &str, name: &str, text: &str, payload: RtAny) -> RtAny {
-// RT-STUB-BODY:       let registry = server_command_registry ctx directory mcp_registry ;
-// RT-STUB-BODY:       match rt_list_assoc_opt name registry with
-// RT-STUB-BODY:       | None -> Error ("not_found", "Command not found: " + name)
-// RT-STUB-BODY:       | Some Command_plugin ->
-// RT-STUB-BODY:           /* Plugin transform commands carry no execute definition in the
-// RT-STUB-BODY:              host registry snapshot; admission is the observable part. */
-// RT-STUB-BODY:           admit_command_prompt ctx session_id text ~payload
-// RT-STUB-BODY:       | Some(Command_mcp_prompt prompt) -> (
-// RT-STUB-BODY:           let args = crate::mcp_wiring::parse_arguments text ;
-// RT-STUB-BODY:           let missing =
-// RT-STUB-BODY:             rt_list_filteri
-// RT-STUB-BODY:               (fun index (argument : crate::mcp::prompt_argument) ->
-// RT-STUB-BODY:                 argument.required = Some(true)
-// RT-STUB-BODY:                 && rt_list_nth_opt args index = None)
-// RT-STUB-BODY:               prompt.arguments
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           if missing != [] then
-// RT-STUB-BODY:             Error
-// RT-STUB-BODY:               ( "execution",
-// RT-STUB-BODY:                 format!("/{} needs {}. Usage: /{} {}", name)
-// RT-STUB-BODY:                   (rt_string_concat ", "
-// RT-STUB-BODY:                      (rt_list_map
-// RT-STUB-BODY:                         (|(argument : crate::mcp::prompt_argument)| argument.name)
-// RT-STUB-BODY:                         missing))
-// RT-STUB-BODY:                   name
-// RT-STUB-BODY:                   (rt_string_concat " "
-// RT-STUB-BODY:                      (rt_list_map
-// RT-STUB-BODY:                         (|(argument : crate::mcp::prompt_argument)|
-// RT-STUB-BODY:                           if argument.required = Some(true) then
-// RT-STUB-BODY:                             "<" + argument.name + ">"
-// RT-STUB-BODY:                           else "[" + argument.name + "]")
-// RT-STUB-BODY:                         prompt.arguments)) )
-// RT-STUB-BODY:           else
-// RT-STUB-BODY:             let supplied =
-// RT-STUB-BODY:               rt_list_filter_map
-// RT-STUB-BODY:                 (fun (index, (argument : crate::mcp::prompt_argument)) ->
-// RT-STUB-BODY:                   rt_option_map
-// RT-STUB-BODY:                     (|value| (argument.name, value))
-// RT-STUB-BODY:                     (rt_list_nth_opt args index))
-// RT-STUB-BODY:                 (rt_list_mapi (fun index argument -> (index, argument))
-// RT-STUB-BODY:                    prompt.arguments)
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             match
-// RT-STUB-BODY:               crate::mcp_wiring::prompt mcp_registry server: prompt.server
-// RT-STUB-BODY:                 name: prompt.name args: supplied
-// RT-STUB-BODY:             with
-// RT-STUB-BODY:             | Error error ->
-// RT-STUB-BODY:                 Error
-// RT-STUB-BODY:                   ( "execution",
-// RT-STUB-BODY:                     format!("MCP prompt {}:{} failed: {}", prompt.server)
-// RT-STUB-BODY:                       prompt.name error )
-// RT-STUB-BODY:             | Ok None ->
-// RT-STUB-BODY:                 Error
-// RT-STUB-BODY:                   ( "execution",
-// RT-STUB-BODY:                     format!("MCP prompt not found: {}:{}", prompt.server)
-// RT-STUB-BODY:                       prompt.name )
-// RT-STUB-BODY:             | Ok(Some(result)) ->
-// RT-STUB-BODY:                 let text =
-// RT-STUB-BODY:                   result.messages
-// RT-STUB-BODY:                   |> rt_list_map (|(message : crate::mcp::prompt_message)|
-// RT-STUB-BODY:                          match crate::json::find "type" message.content with
-// RT-STUB-BODY:                          | Some(crate::json::Json::String "text") ->
-// RT-STUB-BODY:                              rt_option_value
-// RT-STUB-BODY:                                (json_string_field message.content "text")
-// RT-STUB-BODY:                                default: ""
-// RT-STUB-BODY:                          | Some(crate::json::Json::String "resource") -> (
-// RT-STUB-BODY:                              match crate::json::find "resource" message.content with
-// RT-STUB-BODY:                              | Some(resource) ->
-// RT-STUB-BODY:                                  rt_option_value
-// RT-STUB-BODY:                                    (json_string_field resource "text")
-// RT-STUB-BODY:                                    default: ""
-// RT-STUB-BODY:                              | None -> "")
-// RT-STUB-BODY:                          | _ -> "")
-// RT-STUB-BODY:                   |> rt_string_concat "\n" |> rt_string_trim
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 admit_command_prompt ctx session_id text payload)
-// RT-STUB-BODY:       | Some(Command_template { template; agent; model; subagent; description })
-// RT-STUB-BODY:         -> (
-// RT-STUB-BODY:           match crate::session_store::get ctx.store session_id with
-// RT-STUB-BODY:           | None -> Error ("execution", "Session not found: " + session_id)
-// RT-STUB-BODY:           | Some(session) -> (
-// RT-STUB-BODY:               /* Template shell interpolation (dual-serve v2.5.1,
-// RT-STUB-BODY:                  par178): the selected shell runs the command with
-// RT-STUB-BODY:                  stdout and stderr merged, output verbatim (no trim),
-// RT-STUB-BODY:                  and a non-zero exit still substitutes its output. */
-// RT-STUB-BODY:               let run_shell = |command|
-// RT-STUB-BODY:                 try
-// RT-STUB-BODY:                   let shell =
-// RT-STUB-BODY:                     let selected = crate::platform::shell::environment() ;
-// RT-STUB-BODY:                     try rt_unix_realpath selected with _ -> selected
-// RT-STUB-BODY:                   ;
-// RT-STUB-BODY:                   let argv =
-// RT-STUB-BODY:                     shell :: crate::platform::shell::args shell command
-// RT-STUB-BODY:                     |> rt_list_map rt_filename_quote |> rt_string_concat " "
-// RT-STUB-BODY:                   ;
-// RT-STUB-BODY:                   let channel =
-// RT-STUB-BODY:                     rt_unix_open_process_in
-// RT-STUB-BODY:                       (format!
-// RT-STUB-BODY:                          "export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; \
-// RT-STUB-BODY:                           cd %s && exec %s </dev/null 2>&1"
-// RT-STUB-BODY:                          (rt_filename_quote directory) argv)
-// RT-STUB-BODY:                   in
-// RT-STUB-BODY:                   let mut buffer = rt_buffer_create 256;
-// RT-STUB-BODY:                   (try
-// RT-STUB-BODY:                      while true do
-// RT-STUB-BODY:                        rt_buffer_add_channel buffer channel 4096
-// RT-STUB-BODY:                      done
-// RT-STUB-BODY:                    with End_of_file -> ());
-// RT-STUB-BODY:                   rt_ignore(rt_unix_close_process_in channel);
-// RT-STUB-BODY:                   Ok(rt_buffer_contents buffer)
-// RT-STUB-BODY:                 with error -> Err(Printexc.to_string error)
-// RT-STUB-BODY:               in
-// RT-STUB-BODY:               match
-// RT-STUB-BODY:                 Server_seed.evaluate_template run_shell template text
-// RT-STUB-BODY:               with
-// RT-STUB-BODY:               | Error message -> Error ("execution", message)
-// RT-STUB-BODY:               | Ok(evaluated) -> (
-// RT-STUB-BODY:                   match agent with
-// RT-STUB-BODY:                   | Some(agent_id)
-// RT-STUB-BODY:                     when Agent.resolve ctx.agents (Some(agent_id)) = None ->
-// RT-STUB-BODY:                       Error ("execution", "Agent not found: " + agent_id)
-// RT-STUB-BODY:                   | _ ->
-// RT-STUB-BODY:                   let agent_mode_subagent =
-// RT-STUB-BODY:                     match agent with
-// RT-STUB-BODY:                     | Some(agent_id) -> (
-// RT-STUB-BODY:                         match Agent.resolve ctx.agents (Some(agent_id)) with
-// RT-STUB-BODY:                         | Some(info) -> info.Agent.mode = crate::agent::Mode::Subagent
-// RT-STUB-BODY:                         | None -> false)
-// RT-STUB-BODY:                     | None -> false
-// RT-STUB-BODY:                   in
-// RT-STUB-BODY:                   if rt_option_value subagent agent_mode_subagent then begin
-// RT-STUB-BODY:                     let child_agent =
-// RT-STUB-BODY:                       rt_option_value agent
-// RT-STUB-BODY:                         
-// RT-STUB-BODY:                           (rt_option_value session.agent
-// RT-STUB-BODY:                              (default_agent_id ctx))
-// RT-STUB-BODY:                     in
-// RT-STUB-BODY:                     let child =
-// RT-STUB-BODY:                       Session_store.create ctx.store ~parentID:session_id
-// RT-STUB-BODY:                         child_agent
-// RT-STUB-BODY:                         
-// RT-STUB-BODY:                           (match model with
-// RT-STUB-BODY:                           | Some(_) as model -> model
-// RT-STUB-BODY:                           | None -> session.model)
-// RT-STUB-BODY:                         description()
-// RT-STUB-BODY:                     in
-// RT-STUB-BODY:                     match child with
-// RT-STUB-BODY:                     | Err(crate::session_store::Error::Not_found id) ->
-// RT-STUB-BODY:                         Error ("execution", "Session not found: " + id)
-// RT-STUB-BODY:                     | Ok(child) -> (
-// RT-STUB-BODY:                         match
-// RT-STUB-BODY:                           admit_command_prompt ctx child.id
-// RT-STUB-BODY:                             
-// RT-STUB-BODY:                               ("You are a subagent spawned by another \
-// RT-STUB-BODY:                                 session.\n"
-// RT-STUB-BODY:                               + evaluated)
-// RT-STUB-BODY:                             
-// RT-STUB-BODY:                               (crate::json::Json::Object [ ("resume", crate::json::Json::Bool false) ])
-// RT-STUB-BODY:                         with
-// RT-STUB-BODY:                         | Ok(_) -> Ok None
-// RT-STUB-BODY:                         | Error _ as error -> error)
-// RT-STUB-BODY:                   // RT-TODO stitch begin/end close: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY:                   else {
-// RT-STUB-BODY:                     (match agent with
-// RT-STUB-BODY:                     | Some(agent_id) -> session.agent <- Some(agent_id)
-// RT-STUB-BODY:                     | None -> ());
-// RT-STUB-BODY:                     (match model with
-// RT-STUB-BODY:                     | Some(model) -> session.model <- Some(model)
-// RT-STUB-BODY:                     | None -> ());
-// RT-STUB-BODY:                     admit_command_prompt ctx session_id text: evaluated
-// RT-STUB-BODY:                       ~payload
-// RT-STUB-BODY:                   })))
-// RT-STUB-BODY: }
-
+       what changed and when it runs.\n" }
+pub fn server_command_registry( ctx: &Context, directory: &str, mcp_registry: &crate::mcp_wiring::Registry,
+) -> Vec<(String, ServerCommand)> { let mut registry: Vec<(String, ServerCommand)> = Vec::new();
+    let mut add = |registry: &mut Vec<(String, ServerCommand)>, name: String, command: ServerCommand| {
+        registry.retain(|(existing, _)| existing != &name);
+        registry.insert(0, (name, command)); };
+    add( &mut registry, "init".to_string(), ServerCommand::Command_template { template: replace_all_text(
+                &command_initialize_template(), "${path}", directory, ), agent: None, model: None, subagent: None,
+            description: Some("guided AGENTS.md setup".to_string()), }, );
+    add( &mut registry, "review".to_string(), ServerCommand::Command_template { template: command_review_template(),
+            agent: None, model: None, subagent: None, description: Some(
+                "review changes [commit|branch|pr], defaults to uncommitted" .to_string(), ), }, );
+    if ctx.config.automations != Some(false) { add( &mut registry, "automation".to_string(),
+            ServerCommand::Command_template { template: command_automation_template(), agent: None, model: None,
+                subagent: None, description: Some(
+                    "create an automation, or update, pause, resume and delete this project's automations"
+                        .to_string(), ), }, ); }
+    for prompt in crate::mcp_wiring::prompts(mcp_registry) { let name = crate::mcp_wiring::prompt_command_name(
+            &prompt.server, &prompt.name, );
+        add( &mut registry, name, ServerCommand::Command_mcp_prompt(prompt), ); }
+    for entry in &ctx.config_entries { match entry { crate::config_load::Entry::Document { info, .. }
+            | crate::config_load::Entry::Integration { info, .. }
+            | crate::config_load::Entry::Wellknown { info, .. } => { for (name, command) in
+                    info.commands.clone().unwrap_or_default()
+                { if let Some(template) = crate::cli::p36::json_string_field( &command, "template", )
+                    { add( &mut registry, name, ServerCommand::Command_template { template,
+                                agent: crate::cli::p36::json_string_field( &command, "agent", ),
+                                model: command_model_of_json( crate::json::find("model", &command), ),
+                                subagent: match crate::json::find( "subagent", &command, ) {
+                                    Some(crate::json::Json::Bool( flag, )) => Some(flag),
+                                    _ => match crate::json::find( "subtask", &command, ) {
+                                        Some(crate::json::Json::Bool( flag, )) => Some(flag), _ => None, }, },
+                                description: crate::cli::p36::json_string_field( &command, "description", ), }, ); } }
+            }
+            crate::config_load::Entry::Directory(path) => { for command in
+                    crate::server_seed::scan_markdown_commands(path)
+                { add( &mut registry, command.name, ServerCommand::Command_template { template: command.template,
+                            agent: command.agent, model: command_model_of_string(command.model),
+                            subagent: command.subagent, description: command.description, }, ); } } } }
+    /* ctx.plugin_commands is the plugin transform snapshot seeded
+       with the builtin/config commands (seed_commands), so it
+       echoes init/review/automation/goal and every config command
+       back. Registering those as Command_plugin overwrote the
+       templates above and, worse, made /goal expand its objective
+       as a plain prompt instead of executing the goal plugin (no
+       goal was ever created, so the footer ◎ goal never showed).
+       Only genuinely new plugin commands register here; a config
+       command named goal already sits in the registry as a
+       template and keeps replacing the goal plugin, as in the
+       original registration order. */
+    for (name, _description) in &ctx.plugin_commands { if name != "goal"
+            && !registry.iter().any(|(existing, _)| existing == name)
+        { add( &mut registry, name.clone(), ServerCommand::Command_plugin, ); } }
+    registry }
+pub fn admit_command_prompt( ctx: &Context, session_id: &str, text: &str, payload: &crate::json::Json,
+) -> Result<Option<String>, (String, String)> {
+    let session = match crate::session_store::get(&ctx.store, session_id) { None => { return Err((
+                "execution".to_string(), format!("Session not found: {}", session_id), )) }
+        Some(session) => session, };
+    let materialized_files = match crate::server_handlers::materialize_prompt_files(payload) { Err(message) => {
+                return Err(("execution".to_string(), message)) }
+            Ok(materialized_files) => materialized_files, };
+    let delivery = crate::cli::p36::json_string_field(payload, "delivery") .unwrap_or_else(|| "steer".to_string());
+    let message = crate::message::T::User { base: crate::message::Base {
+            id: crate::cli::p36::json_string_field(payload, "id") .unwrap_or_else(crate::message::create_id),
+            metadata: None, time_created: crate::message::now_ms(), extra: match payload {
+                crate::json::Json::Object(fields) => fields .iter() .filter(|(name, _)| { ![ "id", "text", "files",
+                            "agents", "skills", "delivery", "tui_expand", "metadata", ] .contains(&name.as_str()) })
+                    .map(|(name, value)| { ( name.clone(), crate::session_cmd::message_json_of_json( value.clone(), ),
+                        ) }) .collect(), _ => Vec::new(), }, }, text: text.to_string(),
+        files: match &materialized_files { Some(crate::json::Json::Array(items)) => Some( items .iter() .map(|item| {
+                        crate::session_cmd::message_json_of_json( item.clone(), ) }) .collect(), ), _ => None, },
+        agents: match crate::json::find("agents", payload) { Some(crate::json::Json::Array(items)) => Some( items
+                    .into_iter() .map(crate::session_cmd::message_json_of_json) .collect(), ), _ => None, },
+        skills: match crate::json::find("skills", payload) { Some(crate::json::Json::Array(items)) => Some( items
+                    .into_iter() .map(crate::session_cmd::message_json_of_json) .collect(), ), _ => None, }, };
+    rt_ignore(crate::session_deep::commit_revert( &ctx.deep, &ctx.store, session_id, ));
+    /* TUI expand mode: the composer admits the returned text
+       itself (idle turn / steer row / queued dock), so
+       execution must not admit a second copy. */
+    if crate::json::find("tui_expand", payload)
+        == Some(crate::json::Json::Bool(true))
+    { return Ok(Some(text.to_string())); }
+    /* session.ts command: like prompt, admission is into the
+       inbox with the requested delivery; execution boundaries
+       promote it (steer before the next model call, queue
+       after current work). */
+    let mut fields = vec![( "text".to_string(), crate::json::Json::String(text.to_string()), )];
+    if let Some(value) = materialized_files { fields.push(("files".to_string(), value)); }
+    if let Some(value) = crate::json::find("agents", payload) { fields.push(("agents".to_string(), value)); }
+    if let Some(value) = crate::json::find("skills", payload) { fields.push(("skills".to_string(), value)); }
+    rt_ignore(crate::session_deep::admit( None, &ctx.deep, session_id.to_string(), crate::message::id(&message),
+        "user".to_string(), crate::json::Json::Object(fields), delivery, crate::session::count(&session), ));
+    Ok(Some(text.to_string())) }
+pub fn execute_server_command( ctx: std::sync::Arc<Context>, directory: &str,
+    mcp_registry: &crate::mcp_wiring::Registry, session_id: &str, name: &str, text: &str, payload: &crate::json::Json,
+) -> Result<Option<String>, (String, String)> { let registry = server_command_registry(&ctx, directory, mcp_registry);
+    let command = match registry .into_iter() .find(|(existing, _)| existing == name) .map(|(_, command)| command)
+    { None => { return Err(( "not_found".to_string(), format!("Command not found: {}", name), )) }
+        Some(command) => command, };
+    match command { ServerCommand::Command_plugin => {
+            /* Plugin transform commands carry no execute definition
+               in the host registry snapshot; admission is the
+               observable part. */
+            admit_command_prompt(&ctx, session_id, text, payload) }
+        ServerCommand::Command_mcp_prompt(prompt) => { let supplied =
+                crate::mcp_wiring::parse_arguments(&prompt.arguments, text);
+            let missing: Vec<&crate::mcp::PromptArgument> = prompt .arguments .iter() .filter(|argument| {
+                    argument.required == Some(true) && !supplied .iter() .any(|(key, _)| key == &argument.name) })
+                .collect();
+            if !missing.is_empty() { return Err(( "execution".to_string(), format!( "/{} needs {}. Usage: /{} {}",
+                        name, missing .iter() .map(|argument| argument.name.clone()) .collect::<Vec<_>>() .join(", "),
+                        name, prompt .arguments .iter() .map(|argument| { if argument.required == Some(true) {
+                                    format!("<{}>", argument.name) } else { format!("[{}]", argument.name) } })
+                            .collect::<Vec<_>>() .join(" ") ), )); }
+            match crate::mcp_wiring::prompt( mcp_registry, &format!("{}:{}", prompt.server, prompt.name), &supplied,
+            ) { Err(error) => Err(( "execution".to_string(), format!( "MCP prompt {}:{} failed: {}",
+                        prompt.server, prompt.name, error ), )), Ok(result) => { let text = result .messages .iter()
+                        .map(|message| { match crate::json::find( "type", &message.content, ) {
+                                Some(crate::json::Json::String(kind))
+                                    if kind == "text" => { crate::cli::p36::json_string_field( &message.content,
+                                        "text", ) .unwrap_or_default() }
+                                Some(crate::json::Json::String(kind))
+                                    if kind == "resource" => { match crate::json::find( "resource", &message.content,
+                                    ) { Some(resource) => { crate::cli::p36::json_string_field( &resource, "text", )
+                                            .unwrap_or_default() }
+                                        None => String::new(), } }
+                                _ => String::new(), } }) .collect::<Vec<_>>() .join("\n") .trim() .to_string();
+                    admit_command_prompt(&ctx, session_id, &text, payload) } } }
+        ServerCommand::Command_template { template, agent, model, subagent, description, } => { let mut session =
+                match crate::session_store::get(&ctx.store, session_id) { None => { return Err((
+                            "execution".to_string(), format!("Session not found: {}", session_id), )) }
+                    Some(session) => session, };
+            /* Template shell interpolation (dual-serve v2.5.1,
+               par178): the selected shell runs the command with
+               stdout and stderr merged, output verbatim (no trim),
+               and a non-zero exit still substitutes its output. */
+            let run_shell = |command: &str| -> Result<String, String> { let selected =
+                    crate::platform::shell::environment(None, None);
+                let shell = std::fs::canonicalize(&selected) .map(|path| path.to_string_lossy().to_string())
+                    .unwrap_or(selected);
+                let mut argv = vec![shell.clone()];
+                argv.extend(crate::platform::shell::args(&shell, command));
+                let quoted = argv .iter() .map(|arg| rt_filename_quote(arg)) .collect::<Vec<_>>() .join(" ");
+                let wrapper = format!(
+                    "export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; cd {} && exec {} </dev/null 2>&1",
+                    rt_filename_quote(directory), quoted );
+                let mut spawn_argv = vec![shell.clone()];
+                spawn_argv .extend(crate::platform::shell::args(&shell, &wrapper));
+                let child = crate::cshim::spawn( &crate::cshim::SpawnOptions { argv: spawn_argv, env: None, cwd: None,
+                        stdin: crate::cshim::Stdio::Null, stdout: crate::cshim::Stdio::Pipe,
+                        stderr: crate::cshim::Stdio::Pipe, }, ) .map_err(|error| error.message())?;
+                let mut output = String::new();
+                if let Some(fd) = child.stdout { use std::io::Read;
+                    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+                    let mut bytes = Vec::new();
+                    rt_ignore(file.read_to_end(&mut bytes));
+                    output = String::from_utf8_lossy(&bytes).into_owned(); }
+                if let Some(fd) = child.stderr { rt_ignore(crate::cshim::close(fd)); }
+                rt_ignore(child.wait());
+                Ok(output) };
+            let evaluated = match crate::server_seed::evaluate_template( &run_shell, &template, text, ) {
+                Err(message) => { return Err(("execution".to_string(), message)) }
+                Ok(evaluated) => evaluated, };
+            if let Some(agent_id) = &agent { if crate::agent::resolve(&ctx.agents, Some(agent_id)) .is_none()
+                { return Err(( "execution".to_string(), format!("Agent not found: {}", agent_id), )); } }
+            let agent_mode_subagent = match &agent { Some(agent_id) => { match crate::agent::resolve( &ctx.agents,
+                        Some(agent_id), ) { Some(info) => { info.mode == crate::agent::Mode::Subagent }
+                        None => false, } }
+                None => false, };
+            if subagent.unwrap_or(agent_mode_subagent) { let child_agent = agent.clone().unwrap_or_else(|| { session
+                        .agent .clone() .unwrap_or_else(|| default_agent_id(ctx.clone())) });
+                let child_model = match &model { Some(_) => model.clone(), None => session.model.clone(), };
+                match crate::session_store::create( &ctx.store, None, Some(session_id.to_string()), None,
+                    Some(child_agent), child_model, description, None, None, None, None, ) {
+                    Err(crate::session_store::Error::Not_found(id)) => { Err(( "execution".to_string(),
+                            format!("Session not found: {}", id), )) }
+                    Ok(child) => { match admit_command_prompt( &ctx, &child.id, &format!(
+                                "You are a subagent spawned by another session.\n{}", evaluated ),
+                            &crate::json::Json::Object(vec![( "resume".to_string(), crate::json::Json::Bool(false),
+                            )]), ) { Ok(_) => Ok(None), Err(error) => Err(error), } } } } else {
+                if let Some(agent_id) = agent { session.agent = Some(agent_id); }
+                if let Some(model) = model { session.model = Some(model); }
+                rt_ignore(crate::session_store::put( &ctx.store, session, ));
+                admit_command_prompt(&ctx, session_id, &evaluated, payload) } } } }
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 // RT-TODO: pattern binding
 // RT-TODO init: let () =
@@ -507,190 +256,119 @@ pub fn execute_server_command(_ctx: &mut Context, _directory: &str, _mcp_registr
 // RT-TODO init:         | Ok expanded -> Some (Ok expanded)
 // RT-TODO init:         | Error ("not_found", _) -> None
 // RT-TODO init:         | Error (_, message) -> Some (Error message))
-
-
 /* Automation watch re-authorization + MCP follow source +
    authorizing-agent lookup (automation.ts checkWatch /
    AutomationEvent.follow), fed from this context's store, agent
    registry and MCP registry. */
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
-pub fn configure_automation_hooks(_ctx: &mut Context, _mcp_registry: RtAny) {
-    panic!("RT-STUB: configure_automation_hooks body stitch")
-}
-// RT-STUB-BODY: pub fn configure_automation_hooks(ctx: RtAny, mcp_registry: RtAny) -> RtAny {
-// RT-STUB-BODY:       /* Per-directory config: automations enablement resolves from
-// RT-STUB-BODY:          each automation directory's own config chain (location
-// RT-STUB-BODY:          config), cached per directory. */
-// RT-STUB-BODY:       /* Cache keyed by directory with the config files' mtimes:
-// RT-STUB-BODY:          a changed/added/removed config file invalidates the entry
-// RT-STUB-BODY:          (config/watch), so per-directory enablement tracks edits
-// RT-STUB-BODY:          without a restart. */
-// RT-STUB-BODY:       let directory_config_cache = rt_hashtbl_create 8 ;
-// RT-STUB-BODY:       let config_mtimes = |sources|
-// RT-STUB-BODY:         let files =
-// RT-STUB-BODY:           rt_list_filter_map
-// RT-STUB-BODY:             (|item| item)
-// RT-STUB-BODY:             [
-// RT-STUB-BODY:               rt_option_map fst sources.system;
-// RT-STUB-BODY:               sources.global;
-// RT-STUB-BODY:               sources.explicit;
-// RT-STUB-BODY:             ]
-// RT-STUB-BODY:           @ sources.direct
-// RT-STUB-BODY:           @ rt_list_map fst sources.project
-// RT-STUB-BODY:           @ sources.claude @ sources.agents
-// RT-STUB-BODY:         ;
-// RT-STUB-BODY:         rt_list_map
-// RT-STUB-BODY:           (|file|
-// RT-STUB-BODY:             ( file,
-// RT-STUB-BODY:               try (rt_unix_stat file).st_mtime with _ -> -1. ))
-// RT-STUB-BODY:           files
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       crate::server_gap::set_automation_directory_config crate::server_gap::default_state
-// RT-STUB-BODY:         (|directory|
-// RT-STUB-BODY:           if directory = "" then ctx.config.automations
-// RT-STUB-BODY:           else
-// RT-STUB-BODY:             try
-// RT-STUB-BODY:               let paths = crate::platform::paths::current() ;
-// RT-STUB-BODY:               let sources = discover_sources paths directory ;
-// RT-STUB-BODY:               let mtimes = config_mtimes sources ;
-// RT-STUB-BODY:               match rt_hashtbl_find_opt directory_config_cache directory with
-// RT-STUB-BODY:               | Some (value, cached) when cached = mtimes -> value
-// RT-STUB-BODY:               | _ ->
-// RT-STUB-BODY:                   let value =
-// RT-STUB-BODY:                     try
-// RT-STUB-BODY:                       let loaded =
-// RT-STUB-BODY:                         crate::config_load::load
-// RT-STUB-BODY:                           content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT")
-// RT-STUB-BODY:                           paths sources start: directory()
-// RT-STUB-BODY:                       ;
-// RT-STUB-BODY:                       loaded.config.automations
-// RT-STUB-BODY:                     with _ -> None
-// RT-STUB-BODY:                   ;
-// RT-STUB-BODY:                   rt_hashtbl_replace directory_config_cache directory
-// RT-STUB-BODY:                     (value, mtimes);
-// RT-STUB-BODY:                   value
-// RT-STUB-BODY:             with _ -> None);
-// RT-STUB-BODY:       crate::server_gap::set_automation_session_agent crate::server_gap::default_state
-// RT-STUB-BODY:         (|session_id|
-// RT-STUB-BODY:           match crate::session_store::get ctx.store session_id with
-// RT-STUB-BODY:           | None -> None
-// RT-STUB-BODY:           | Some(session) ->
-// RT-STUB-BODY:               Some(rt_option_value session.agent default: "build"));
-// RT-STUB-BODY:       crate::server_gap::set_automation_watch_check crate::server_gap::default_state
-// RT-STUB-BODY:         (fun item server ->
-// RT-STUB-BODY:           let owner =
-// RT-STUB-BODY:             rt_option_bind (json_string_field item "sessionID")
-// RT-STUB-BODY:               ( crate::session_store::get ctx.store)
-// RT-STUB-BODY:           ;
-// RT-STUB-BODY:           match owner with
-// RT-STUB-BODY:           | None ->
-// RT-STUB-BODY:               Error "The session that authorized this watch moved or was deleted"
-// RT-STUB-BODY:           | Some(owner) ->
-// RT-STUB-BODY:               if
-// RT-STUB-BODY:                 owner.projectID
-// RT-STUB-BODY:                 != rt_option_value (json_string_field item "projectID") default: ""
-// RT-STUB-BODY:                 || owner.location.directory
-// RT-STUB-BODY:                    != rt_option_value (json_string_field item "directory")
-// RT-STUB-BODY:                         default: ""
-// RT-STUB-BODY:                 || owner.location.workspaceID != None
-// RT-STUB-BODY:               then
-// RT-STUB-BODY:                 Error
-// RT-STUB-BODY:                   "The session that authorized this watch moved or was deleted"
-// RT-STUB-BODY:               else
-// RT-STUB-BODY:                 let authorized =
-// RT-STUB-BODY:                   match crate::json::find "eventPosition" item with
-// RT-STUB-BODY:                   | Some(position) -> json_string_field position "agent"
-// RT-STUB-BODY:                   | None -> None
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 let selection = crate::agent::select ctx.agents owner.agent ;
-// RT-STUB-BODY:                 if selection.info = None || Some(selection.id) != authorized
-// RT-STUB-BODY:                 then
-// RT-STUB-BODY:                   Error "The session agent that authorized this watch changed"
-// RT-STUB-BODY:                 else
-// RT-STUB-BODY:                   let agent = rt_option_get selection.info ;
-// RT-STUB-BODY:                   let request : crate::permission::request =
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                       id = "";
-// RT-STUB-BODY:                       session_id = owner.id;
-// RT-STUB-BODY:                       action = "opencode_watch_mcp_event";
-// RT-STUB-BODY:                       resources = [ server ];
-// RT-STUB-BODY:                       save = None;
-// RT-STUB-BODY:                       source = None;
-// RT-STUB-BODY:                       message = None;
-// RT-STUB-BODY:                       required = false;
-// RT-STUB-BODY:                       metadata = [];
-// RT-STUB-BODY:                       metadata_json = None;
-// RT-STUB-BODY:                       tool_name = None;
-// RT-STUB-BODY:                       tool_input = None;
-// RT-STUB-BODY:                       scope = None;
-// RT-STUB-BODY:                       files = None;
-// RT-STUB-BODY:                     }
-// RT-STUB-BODY:                   ;
-// RT-STUB-BODY:                   (match
-// RT-STUB-BODY:                      crate::permission::decide
-// RT-STUB-BODY:                        managed: 
-// RT-STUB-BODY:                          ( crate::managed_policy::statements_of_entries ctx.config_entries)
-// RT-STUB-BODY:                        policy: (policy_of agent owner)
-// RT-STUB-BODY:                        saved: []
-// RT-STUB-BODY:                        unattended: 
-// RT-STUB-BODY:                          [
-// RT-STUB-BODY:                            {
-// RT-STUB-BODY:                              crate::permission::action = "opencode_watch_mcp_event";
-// RT-STUB-BODY:                              resource = server;
-// RT-STUB-BODY:                              effect = crate::permission::Effect::Allow;
-// RT-STUB-BODY:                            };
-// RT-STUB-BODY:                          ]
-// RT-STUB-BODY:                        request
-// RT-STUB-BODY:                    with
-// RT-STUB-BODY:                    | crate::permission::Decision::Allowed -> Ok()
-// RT-STUB-BODY:                    | crate::permission::Decision::Denied blocked ->
-// RT-STUB-BODY:                        Error
-// RT-STUB-BODY:                          (rt_option_value blocked.reason
-// RT-STUB-BODY:                             default: 
-// RT-STUB-BODY:                               ("Permission opencode_watch_mcp_event denied for "
-// RT-STUB-BODY:                               + server))
-// RT-STUB-BODY:                    | crate::permission::Decision::Asking _ ->
-// RT-STUB-BODY:                        Error
-// RT-STUB-BODY:                          ("Permission opencode_watch_mcp_event needs approval                        for " + server)));
-// RT-STUB-BODY:       crate::server_gap::set_automation_event_source crate::server_gap::default_state
-// RT-STUB-BODY:         (fun server event_name arguments cursor on_update ->
-// RT-STUB-BODY:           match crate::mcp_wiring::events_list mcp_registry server with
-// RT-STUB-BODY:           | Error _ | Ok [] ->
-// RT-STUB-BODY:               Error
-// RT-STUB-BODY:                 (format!
-// RT-STUB-BODY:                    "MCP server %s is not connected or offers no events" server)
-// RT-STUB-BODY:           | Ok(_) -> (
-// RT-STUB-BODY:               match
-// RT-STUB-BODY:                 crate::mcp_wiring::events_stream mcp_registry server name: event_name
-// RT-STUB-BODY:                   arguments cursor: cursor
-// RT-STUB-BODY:                   on_message: (|message|
-// RT-STUB-BODY:                     ignore
-// RT-STUB-BODY:                       (match message with
-// RT-STUB-BODY:                     | crate::mcp::EventMessage::Event_active { cursor; truncated } ->
-// RT-STUB-BODY:                         ignore truncated;
-// RT-STUB-BODY:                         on_update
-// RT-STUB-BODY:                           (crate::server_gap::AutomationWatchUpdate::Watch_position { cursor })
-// RT-STUB-BODY:                     | crate::mcp::EventMessage::Event_heartbeat { cursor } ->
-// RT-STUB-BODY:                         on_update (crate::server_gap::AutomationWatchUpdate::Watch_position { cursor })
-// RT-STUB-BODY:                     | crate::mcp::EventMessage::Event_event { event_id; timestamp; data; cursor; _ } ->
-// RT-STUB-BODY:                         on_update
-// RT-STUB-BODY:                           (crate::server_gap::AutomationWatchUpdate::Watch_event
-// RT-STUB-BODY:                              {
-// RT-STUB-BODY:                                event =
-// RT-STUB-BODY:                                  crate::json::Json::Object
-// RT-STUB-BODY:                                    [
-// RT-STUB-BODY:                                      ("id", crate::json::Json::String event_id);
-// RT-STUB-BODY:                                      ("timestamp", crate::json::Json::String timestamp);
-// RT-STUB-BODY:                                      ("data", data);
-// RT-STUB-BODY:                                    ];
-// RT-STUB-BODY:                                cursor;
-// RT-STUB-BODY:                                truncated = false;
-// RT-STUB-BODY:                              })
-// RT-STUB-BODY:                        | crate::mcp::EventMessage::Event_error_message(_) -> false))
-// RT-STUB-BODY:                   ()
-// RT-STUB-BODY:               with
-// RT-STUB-BODY:               | Ok() -> Ok()
-// RT-STUB-BODY:               | Err(error) ->
-// RT-STUB-BODY:                   Err( crate::mcp::event_stream_error_to_string(error))))
-// RT-STUB-BODY: }
-
+pub fn configure_automation_hooks( ctx: std::sync::Arc<Context>, mcp_registry: crate::mcp_wiring::Registry, ) {
+    /* Per-directory config: automations enablement resolves from
+       each automation directory's own config chain (location
+       config), cached per directory. */
+    /* Cache keyed by directory with the config files' mtimes:
+       a changed/added/removed config file invalidates the entry
+       (config/watch), so per-directory enablement tracks edits
+       without a restart. */
+    let directory_config_cache: std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<
+                String, (Option<bool>, Vec<(String, f64)>), >, >, > = std::sync::Arc::new(std::sync::Mutex::new(
+        std::collections::HashMap::new(), ));
+    let config_ctx = ctx.clone();
+    let directory_config = move |directory: String| -> Option<bool> { if directory.is_empty() {
+            return config_ctx.config.automations; }
+        let truthy = |name: &str| match rt_sys_getenv_opt(name) {
+            Some(value) => value == "1" || value.to_lowercase() == "true", None => false, };
+        let truthy_fallback = |first: &str, second: &str| { if rt_sys_getenv_opt(first).is_some() { truthy(first)
+            } else { truthy(second) } };
+        let paths = crate::platform::paths::current();
+        let sources = crate::config_discovery::discover( &paths, &directory, !truthy_fallback(
+                "OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_PROJECT_CONFIG", ),
+            !(truthy("OPENCODE_DISABLE_CLAUDE_CODE") || truthy("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS")),
+            rt_sys_getenv_opt("OPENCODE_CONFIG") .filter(|value| !value.is_empty()), (), );
+        let mut files: Vec<String> = Vec::new();
+        if let Some((file, _)) = &sources.system { files.push(file.clone()); }
+        if let Some(file) = &sources.global { files.push(file.clone()); }
+        if let Some(file) = &sources.explicit { files.push(file.clone()); }
+        files.extend(sources.direct.iter().cloned());
+        files.extend( sources.project.iter().map(|(file, _)| file.clone()), );
+        files.extend(sources.claude.iter().cloned());
+        files.extend(sources.agents.iter().cloned());
+        let mtimes: Vec<(String, f64)> = files .into_iter() .map(|file| { let mtime = std::fs::metadata(&file)
+                    .and_then(|metadata| metadata.modified()) .ok() .and_then(|time| {
+                        time.duration_since(std::time::UNIX_EPOCH).ok() }) .map(|duration| duration.as_secs_f64())
+                    .unwrap_or(-1.0);
+                (file, mtime) }) .collect();
+        if let Some((value, cached)) = directory_config_cache.lock().get(&directory)
+        { if *cached == mtimes { return *value; } }
+        let value = crate::config_load::load( None, rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT"), &paths, &sources,
+            &directory, ) .config .automations;
+        directory_config_cache .lock() .insert(directory, (value, mtimes));
+        value };
+    let agent_ctx = ctx.clone();
+    let session_agent = move |session_id: String| -> Option<String> {
+        crate::session_store::get(&agent_ctx.store, &session_id).map(
+            |session| session.agent.unwrap_or_else(|| "build".to_string()), ) };
+    let watch_ctx = ctx.clone();
+    let watch_check = move |item: crate::json::Json, server: String|
+              -> Result<(), String> { let owner = crate::cli::p36::json_string_field( &item, "sessionID", )
+            .and_then(|session_id| { crate::session_store::get(&watch_ctx.store, &session_id) });
+            let owner = match owner { None => { return Err(
+                        "The session that authorized this watch moved or was deleted" .to_string(), ) }
+                Some(owner) => owner, };
+            if owner.projectID
+                != crate::cli::p36::json_string_field(&item, "projectID") .unwrap_or_default()
+                || owner.location.directory
+                    != crate::cli::p36::json_string_field( &item, "directory", ) .unwrap_or_default()
+                || owner.location.workspaceID.is_some()
+            { return Err( "The session that authorized this watch moved or was deleted" .to_string(), ); }
+            let authorized = match crate::json::find("eventPosition", &item) { Some(position) => {
+                        crate::cli::p36::json_string_field( &position, "agent", ) }
+                    None => None, };
+            let selection = crate::agent::select( &watch_ctx.agents, owner.agent.as_deref(), );
+            if selection.info.is_none() || Some(selection.id.clone()) != authorized
+            { return Err( "The session agent that authorized this watch changed" .to_string(), ); }
+            let agent = selection.info.unwrap();
+            let request = crate::permission::Request { id: String::new(), session_id: owner.id.clone(),
+                action: "opencode_watch_mcp_event".to_string(), resources: vec![server.clone()], save: None,
+                source: None, message: None, required: false, metadata: Vec::new(), metadata_json: None,
+                tool_name: None, tool_input: None, scope: None, files: None, };
+            match crate::permission::decide( None, Some(&vec![crate::permission::Rule {
+                    action: "opencode_watch_mcp_event".to_string(), resource: server.clone(),
+                    effect: crate::permission::Effect::Allow, }]), &crate::managed_policy::statements_of_entries(
+                    &watch_ctx.config_entries, ), &policy_of(&agent, &owner), &[], &request, ) {
+                crate::permission::Decision::Allowed => Ok(()), crate::permission::Decision::Denied(blocked) => Err(
+                    blocked.reason.unwrap_or_else(|| { format!( "Permission opencode_watch_mcp_event denied for {}",
+                            server ) }), ), crate::permission::Decision::Asking(_) => Err(format!(
+                    "Permission opencode_watch_mcp_event needs approval for {}", server )), } };
+    let event_source = move |server: String, event_name: String, arguments: Option<crate::json::Json>,
+                             cursor: Option<String>, on_update: std::sync::Arc<
+        dyn Fn(crate::server_gap::AutomationWatchUpdate) -> bool
+            + Send
+            + Sync
+            + Drop, >|
+          -> Result<(), String> { match crate::mcp_wiring::events_list(&mcp_registry, &server) {
+            Err(_) => Err(format!( "MCP server {} is not connected or offers no events", server )),
+            Ok(events) if events.is_empty() => Err(format!( "MCP server {} is not connected or offers no events",
+                server )), Ok(_) => { let on_message = move |message: crate::mcp::EventMessage| { match message {
+                            crate::mcp::EventMessage::Event_active { cursor, truncated: _, } => { rt_ignore(on_update(
+                                    crate::server_gap::AutomationWatchUpdate::Watch_position { cursor, }, )); }
+                            crate::mcp::EventMessage::Event_heartbeat { cursor, } => { rt_ignore(on_update(
+                                    crate::server_gap::AutomationWatchUpdate::Watch_position { cursor, }, )); }
+                            crate::mcp::EventMessage::Event_event { event_id, name: _, timestamp, data, cursor, } => {
+                                rt_ignore(on_update( crate::server_gap::AutomationWatchUpdate::Watch_event {
+                                        event: crate::json::Json::Object( vec![ ( "id".to_string(),
+                                                    crate::json::Json::String( event_id, ), ), (
+                                                    "timestamp".to_string(), crate::json::Json::String( timestamp, ),
+                                                ), ("data".to_string(), data), ], ), cursor, truncated: false, }, ));
+                            }
+                            crate::mcp::EventMessage::Event_error_message( _, ) => {} } };
+                match crate::mcp_wiring::events_stream( &mcp_registry, &server, &event_name, arguments, Some(cursor),
+                    None, &on_message, ) { Ok(()) => Ok(()), Err(error) => Err(
+                        crate::mcp::event_stream_error_to_string(&error), ), } } } };
+    // RT-TODO: server_gap setters are still RtValue; assign the
+    // typed hook fields directly.
+    let mut state = crate::server_gap::default_state.lock();
+    state.automation_directory_config = Some(std::sync::Arc::new(directory_config));
+    state.automation_session_agent = Some(std::sync::Arc::new(session_agent));
+    state.automation_watch_check = Some(std::sync::Arc::new(watch_check));
+    state.automation_event_source = Some(std::sync::Arc::new(event_source)); }

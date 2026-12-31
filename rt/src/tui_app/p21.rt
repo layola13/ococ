@@ -152,20 +152,20 @@ pub fn with_state_lock<T: Drop>(f: impl Fn() -> T + Drop) -> T {
     if (*super::drive_lock_owner.lock()).clone() == me {
         *(super::drive_lock_depth).lock() += 1;
         {
-            let __rt_result = super::rt_try(|| f());
+            let __rt_value = f();
             *(super::drive_lock_depth).lock() -= 1;
-            match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
+            __rt_value
         }
     } else {
         let mut _rt_guard = super::drive_mutex.lock();
         *super::drive_lock_owner.lock() = me;
         *super::drive_lock_depth.lock() = 1;
         {
-            let __rt_result = super::rt_try(|| f());
+            let __rt_value = f();
             *super::drive_lock_owner.lock() = -1;
             *super::drive_lock_depth.lock() = 0;
             drop(_rt_guard);
-            match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
+            __rt_value
         }
     }
 }
@@ -174,7 +174,7 @@ pub static interrupt_signal_installed: std::sync::LazyLock<super::RtRef<bool>> =
 pub fn install_interrupt_signal() {
     if !((*super::interrupt_signal_installed.lock()).clone()) {
         *super::interrupt_signal_installed.lock() = true;
-        match super::rt_try(|| super::rt_stub_sys_set_signal(|_| super::with_registry_lock(
+        match super::rt_stub_sys_set_signal(|_| super::with_registry_lock(
                     || {
                         let registry = super::drive_registry().lock();
                         for (__rt_k, __rt_v) in registry.iter() {
@@ -182,7 +182,7 @@ pub fn install_interrupt_signal() {
                             *flag.lock() = true;
                         }
                     },
-                ))) {
+                )) {
             Ok(__rt_v) => __rt_v,
             Err(_) => (),
         }
@@ -401,7 +401,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                             },
                             ..super::queue_submitted((*state_c.lock()).clone(), prompt_c.clone())
                         },
-                            crate::tui_screens::toast_make(None, Some(8000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, "Session is running in another terminal — prompt queued. Press esc twice to interrupt it.".to_string()),
+                            crate::tui_screens::toast_make(None, 8000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_info, "Session is running in another terminal — prompt queued. Press esc twice to interrupt it.".to_string()),
                         )
                     },
                     );
@@ -421,10 +421,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                     while crate::session_claim::foreign_active(session_id_c.clone()) {
                         std::thread::sleep(std::time::Duration::from_secs_f64(0.5));
                     }
-                    let session = match match super::rt_try(|| (*super::reload_session_hook().lock())(session_id_c.clone())) {
-                        Ok(__rt_v) => __rt_v,
-                        Err(_) => None,
-                    } {
+                    let session = match (*super::reload_session_hook().lock())(session_id_c.clone()) {
                         Some(session) => session,
                         None => drive_session_c.clone(),
                     };
@@ -460,12 +457,9 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
             }
             None => break Ok(()),
             Some(interrupt_flag) => {
-                match super::rt_try(|| (*super::turn_started_hook().lock())(drive_session.clone())) {
-                    Ok(__rt_v) => __rt_v,
-                    Err(_) => (),
-                }
+                (*super::turn_started_hook().lock())(drive_session.clone());
                 {
-                    let __rt_result = super::rt_try(|| {
+                    let __rt_result = {
                     *interrupt_flag.lock() = false;
                     let spawn_concurrent: std::sync::Arc<dyn Fn(String) + Send + Sync + Drop> = std::sync::Arc::new({
                         let state = state.clone();
@@ -565,7 +559,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                                             *pending.lock() = super::rt_append((*pending.lock()).clone(), vec![action.clone()]);
                                             *state.lock() = super::show_toast(None,
                                                 (*state.lock()).clone(),
-                                                crate::tui_screens::toast_make(None, Some(5000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_info, format!("{}{}", super::mid_turn_queued_label(action.clone()), " queued — runs when this turn finishes")),
+                                                crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_info, format!("{}{}", super::mid_turn_queued_label(action.clone()), " queued — runs when this turn finishes")),
                                             )
                                         }
                                     }
@@ -597,9 +591,9 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                                 super::begin_terminal_ask();
                                 {
                                     let ask_c = ask.clone();
-                                    let __rt_result = super::rt_try(move || (ask_c)(request));
+                                    let __rt_value = (ask_c)(request);
                                     super::end_terminal_ask();
-                                    match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
+                                    __rt_value
                                 }
                             },
                             ),
@@ -689,26 +683,23 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                             let transport = transport.clone();
                             let live0 = live0.clone();
                             let prompt = prompt.clone();
-                            super::rt_try(move || crate::tui_live::drive(
+                            crate::tui_live::drive(
                             Some(move |live: &crate::tui_live::State| (on_render)((merge_live)(live.clone()))),
                             ask,
                             Some(move |live: &crate::tui_live::State| (poll_interrupt)(live.clone())),
                             Some(move |session: crate::session::Session| {
                             match on_settle.clone() { Some(settle) => (settle)(session.clone()), None => () }
-                            match super::rt_try(|| (*super::turn_settled_hook().lock())(session.clone())) {
-                                Ok(__rt_v) => __rt_v,
-                                Err(_) => (),
-                            }
+                            (*super::turn_settled_hook().lock())(session.clone());
                         }),
                             transport,
                             live0,
                             prompt,
-                        ))
+                        )
                         };
                         crate::provider_transport::set_interrupt_check(None);
                         *poller_stop.lock() = true;
                         match poller { Some(thread) => thread.join(), None => () }
-                        match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
+                        __rt_result
                     };
                     { let _ = (merge_live)(live.clone()); }
                     let applied_revert = {
@@ -728,10 +719,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                     if applied_revert {
                         match on_settle.clone() {
                             Some(settle) =>
-                                match super::rt_try(|| (settle)(drive_session.clone())) {
-                                    Ok(__rt_v) => __rt_v,
-                                    Err(_) => (),
-                                },
+                                (settle)(drive_session.clone()),
                             None => (),
                         }
                         let next_entry: std::sync::Arc<dyn Fn(bool, String, Option<crate::session::Session>) -> Option<super::PendingPrompt> + Send + Sync + Drop> = {
@@ -831,12 +819,9 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                     } else {
                         (result.clone(), None)
                     }
-                });
+                };
                     super::drive_release(session_id.clone());
-                    let (outcome, again) = match __rt_result {
-                        Ok(__rt_v) => __rt_v,
-                        Err(__rt_e) => panic!("{}", __rt_e),
-                    };
+                    let (outcome, again) = __rt_result;
                     match again {
                         Some((next_session, next_live, next_prompt)) => {
                             drive_session = next_session;

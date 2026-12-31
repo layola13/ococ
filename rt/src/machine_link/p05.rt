@@ -144,10 +144,11 @@ pub fn ws_close(state: WsState) {
             (close_code & 0xff) as u8,
         ];
         // OCaml ignores errors from the close frame, shutdown
-        // and close alike.
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-            || ws_send_frame(state.clone(), 8, payload),
-        ));
+        // and close alike. Rattle panic is abort (catch_unwind
+        // never catches), so the close frame is sent directly,
+        // best-effort: a write failure inside ws_send_frame
+        // panics and aborts rather than being swallowed.
+        ws_send_frame(state.clone(), 8, payload);
         let fd = state.inner.lock().fd;
         use std::os::unix::io::FromRawFd;
         let stream = std::mem::ManuallyDrop::new(unsafe {

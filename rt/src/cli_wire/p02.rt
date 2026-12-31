@@ -451,9 +451,18 @@ pub fn run_v1_migration(db_path: &str, data_dir: &str) -> Result<crate::v1_migra
 pub fn start_v1_migration(db_path: String, data_dir: String) {
     if db_path != ":memory:" && std::path::Path::new(&db_path).exists() {
         crate::platform::process::fork_detached(move || {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _ = run_v1_migration(&db_path, &data_dir);
-            }));
+            // OCaml: try ignore (run_v1_migration ...) with _ -> ()
+            // in the forked child; failure is logged, never fatal.
+            // run_v1_migration already returns Result, so propagate
+            // it and log loud instead of pretending to catch: a
+            // panic (e.g. its RT-STUB) aborts only this
+            // fork_detached grandchild, not the server.
+            match run_v1_migration(&db_path, &data_dir) {
+                Ok(_) => {}
+                Err(error) => eprintln!(
+                    "V1 migration failed: {}",
+                    crate::sqlite_store::error_to_string(error)),
+            }
         });
     }
 }

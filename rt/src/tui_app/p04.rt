@@ -759,6 +759,6 @@ pub fn tab_marquee_enter(now: f64, state: State, hovered: Option<String>) -> Sta
 // Store the sticky window start the current layout resolves
 // to, so the next selection only moves it across an edge.
 pub fn sync_tab_window(state: State) -> State {
-    let mut layout = crate::tui_sidebar::horizontal_layout_held((tab_close_hold_at((width(state.clone())), state.clone())), state.tab_window_start, (width(state.clone())), state.tabs);
-    if (layout.hl_start == state.tab_window_start) { state } else { { let mut __r = state.clone(); __r.tab_window_start = layout.hl_start; __r } }
+    let mut layout = crate::tui_sidebar::horizontal_layout_held((tab_close_hold_at((width(state.clone())), state.clone())), state.tab_window_start, (width(state.clone())), state.tabs.clone());
+    if layout.hl_start == state.tab_window_start { state } else { let mut __r = state; __r.tab_window_start = layout.hl_start; __r }
 }

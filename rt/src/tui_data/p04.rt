@@ -712,7 +712,7 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
         _ => "launch".to_string(),
     };
     data.launch_directory = env.directory.clone();
-    // RT-TODO: flag callbacks capture config/channel (boxed Fn).
+    // Flag callbacks capture config/channel in boxed closures.
     data.experiments_flag_enabled = {
         let config = config.clone();
         let channel = env.channel.clone();
@@ -813,13 +813,13 @@ pub enum Timed {
     Stats(Option<crate::tui_feature::StatsInput>),
 }
 
-pub fn usage_lines_of_env(catalog: &[crate::models_catalog::Snapshot],
+pub fn usage_lines_of_env(catalog: &crate::models_catalog::Catalog,
         env: &Env) -> Vec<String> {
     usage_lines_of(catalog, None, env.signed_in, env.fetch_limits.as_ref(),
         env.tokens, env.cost, env.model_name.as_deref())
 }
 
-pub fn usage_view_of_env(catalog: &[crate::models_catalog::Snapshot],
+pub fn usage_view_of_env(catalog: &crate::models_catalog::Catalog,
         env: &Env) -> crate::tui_dialogs::UsageView {
     usage_view_of(catalog, None, env.signed_in, env.fetch_limits.as_ref(),
         env.tokens, env.cost, env.model_name.as_deref())

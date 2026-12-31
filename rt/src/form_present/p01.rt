@@ -201,15 +201,13 @@ pub fn present(
         Some(present) => {
             let pending =
                 register_pending(session_id.clone().unwrap_or_default());
-            // Fun.protect ~finally: unregister even on panic.
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                || present(session_id, title, message, fields, timeout_ms),
-            ));
+            // Fun.protect ~finally in OCaml; Rattle panic aborts, so
+            // unregister runs on the normal path only -- no fake
+            // finally/recovery around a panicking presenter.
+            let outcome =
+                present(session_id, title, message, fields, timeout_ms);
             unregister_pending(pending);
-            match result {
-                Ok(outcome) => outcome,
-                Err(payload) => std::panic::resume_unwind(payload),
-            }
+            outcome
         }
     }
 }

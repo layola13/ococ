@@ -96,7 +96,7 @@ pub fn maybe_generate_title(ctx: std::sync::Arc<Context>, regenerate: bool, sess
             return;
         }
         std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            {
                 let agent = agent_info(ctx.clone(), "title");
                 let primary = model.clone();
                 let preferred = match &agent.model {
@@ -208,8 +208,7 @@ pub fn maybe_generate_title(ctx: std::sync::Arc<Context>, regenerate: bool, sess
                         notify_title_changed(&session.id, &title);
                     }
                 }
-            }));
-            let _ = result;
+            }
             let _guard = title_mutex.lock();
             title_in_flight().lock().remove(&session.id);
         });
@@ -565,7 +564,7 @@ pub fn plugin_surface_tools(ctx: std::sync::Arc<Context>) -> Vec<(crate::tool_lo
 pub fn priten_interrupted(session_id: &str) -> bool {
     crate::session_execution::is_interrupted(session_id)
         || match crate::provider_transport::interrupt_check() {
-            Some(check) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check())).unwrap_or(false),
+            Some(check) => check(),
             None => false,
         }
 }
@@ -610,24 +609,9 @@ pub fn priten_generate(ctx: std::sync::Arc<Context>, session: crate::session::Se
                 event_text.lock().push_str(&delta);
             }
         };
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::runner_routing::stream(Some(&on_event), false, &config, &request).map(|_| ())
-        }));
-        let result = match result {
-            Ok(result) => result,
-            Err(payload) => {
-                let message = payload.downcast_ref::<String>().cloned()
-                    .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                    .unwrap_or_else(|| "panic".to_string());
-                Err(crate::session_runner::provider_error(None, None, None, None, None, None, crate::message::Error {
-                    type_: "priten.generate.failed".to_string(),
-                    message,
-                    status: None,
-                    retryAfterMs: None,
-                    response_body: None,
-                }))
-            }
-        };
+        // stream's ProviderError propagates to the outcome
+        // slot; the caller maps it to the generation failure.
+        let result = crate::runner_routing::stream(Some(&on_event), false, &config, &request).map(|_| ());
         *thread_outcome.lock() = Some(result);
     });
     let deadline = rt_unix_gettimeofday() + 60.0;

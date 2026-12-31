@@ -140,7 +140,7 @@ pub fn enrich_permission(state: State) -> crate::tui_live::State {
     }
 }
 
-pub fn permission_fullscreen_key(state: State) -> String {
+pub fn permission_fullscreen_key(state: State) -> Option<String> {
     crate::tui_dialog::shortcut_label(state.screens.keybinds.clone(), "permission.prompt.fullscreen".to_string())
 }
 

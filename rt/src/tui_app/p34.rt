@@ -108,6 +108,7 @@ keeps the matching outside mouseUp from closing it */
                        line_span_at(/*clip_lo=*/ clip_lo, /*clip_hi=*/ clip_hi, /*lines=*/ lines, /*y=*/ y)
                        }
                    }
+                    _ => None,
                };
                State {
                    mouse_press: Some((x, y)),
@@ -162,11 +163,11 @@ made later hover motion look like a selection drag */
    } else {
        match indicator_at(/*state=*/ state.clone(), /*x=*/ x, /*y=*/ y) {
            Some((e, command)) => {
-               if state.indicator_hovered == Some(e.name) {
+               if state.indicator_hovered == Some(e.name.clone()) {
                    state
                } else {
                    show_toast(/*now=*/ None, 
-                       State { indicator_hovered: Some(e.name), ..state.clone() },
+                       State { indicator_hovered: Some(e.name.clone()), ..state.clone() },
                        crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 3000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ format!("{}{}",
                        e.icon,
                        format!("{}{}",
@@ -380,7 +381,7 @@ hover color; leaving the row (or the transcript)
 clears it.  The sticky copy on the first line is
 stuck_hovered's. */
    let transcript_hovered = if kind != super::TermMouseKind::Drag || state.mouse_press.is_some() {
-       state.transcript_hovered
+       state.transcript_hovered.clone()
    } else if 
        state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some() || is_home(state.clone())
     {
@@ -404,9 +405,9 @@ stuck_hovered's. */
                    (|span| span.span_key),
                    super::list_find_opt(
                        |span| {
-                       crate::tui_message::is_transcript_hover_key(span.span_key)
+                       crate::tui_message::is_transcript_hover_key(span.span_key.as_str())
                        && (span.span_offset == history_row
-                       || (crate::tui_message::is_transcript_hover_range_key(span.span_key)
+                       || (crate::tui_message::is_transcript_hover_range_key(span.span_key.as_str())
                        && span.span_offset <= history_row
                        && history_row < span.span_offset + span.span_height))
                        },
@@ -430,16 +431,17 @@ stuck_hovered's. */
        }
    };
    let state = if kind == super::TermMouseKind::Drag && state.mouse_press.is_none() {
-       State {
-           latest_hovered: jump_hit,
-           stuck_hovered: stuck_hit,
-           transcript_hovered,
-           queued_hovered: state.dialog.is_none()
-               && state.panel.is_none()
-               && state.connect_view.is_none()
-               && queued_dock_at(/*state=*/ state.clone(), /*x=*/ x, /*y=*/ y),
-           ..state.clone()
-       }
+        let queued_hovered = state.dialog.is_none()
+            && state.panel.is_none()
+            && state.connect_view.is_none()
+            && queued_dock_at(/*state=*/ state.clone(), /*x=*/ x, /*y=*/ y);
+        State {
+            latest_hovered: jump_hit,
+            stuck_hovered: stuck_hit,
+            transcript_hovered,
+            queued_hovered,
+            ..state.clone()
+        }
    } else {
        state
    };
@@ -494,7 +496,7 @@ ending a selection opens nothing here) */
                (message_row_starts_of(state.clone())).iter().find(|__x| ((|(_, start, height)| height > 1 && history_row >= start && history_row < start + height - 1))((*__x).clone())).cloned()
            {
                Some((id, _, _)) => {
-                   match message_by_id(state.clone(), id) {
+                   match message_by_id(state.clone(), id.clone()) {
                        Some(crate::message::T::User { .. }) => Some(id),
                        _ => None,
                    }
@@ -582,12 +584,12 @@ a selection does nothing */
            && !(state.terminal_active.clone())
            && !(diff_panel_open(state.clone()))
            
-           && match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout) {
+           && match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout.clone()) {
                Some((panel_x, panel_w)) => {
                    let strip = if layout.tabs_horizontal { 1 } else { 0 };
                    x >= panel_x
                        && x < panel_x + panel_w
-                       && y == strip + crate::tui_sidebar::lock_row(/*width=*/ panel_w, /*s=*/ state.sidebar.clone())
+                       && y == strip + crate::tui_sidebar::lock_row(/*width=*/ panel_w, /*s=*/ &state.sidebar)
                }
                None => false,
            }
@@ -597,14 +599,14 @@ a selection does nothing */
        (
            show_toast(/*now=*/ None, 
                State {
-                   sidebar_floating: (if locked { false } else { state.sidebar_floating }),
+                   sidebar_floating: (if locked { false } else { state.sidebar_floating.clone() }),
                    sidebar: crate::tui_sidebar::Sidebar {
                        locked,
                        open_: locked || state.sidebar.open_,
                        visible: true,
                        ..state.sidebar.clone()
                    },
-                   layout_sidebar: (if locked { Some("auto".to_string()) } else { state.layout_sidebar }),
+                   layout_sidebar: (if locked { Some("auto".to_string()) } else { state.layout_sidebar.clone() }),
                    ..state.clone()
                },
                crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ if locked {
@@ -638,7 +640,7 @@ a selection does nothing */
            
            && layout.sidebar_overlay
                && !(state.sidebar.locked.clone())
-               && match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout) {
+               && match sidebar_geometry(/*width=*/ w, /*state=*/ state.clone(), /*layout=*/ layout.clone()) {
                    Some((panel_x, _)) => x < panel_x,
                    None => false,
                }
@@ -660,7 +662,7 @@ a selection does nothing */
        }
    } else if {
  let live_width = match footer_pill(state.clone()) {
-                   Some((label, _)) => crate::tui::text_width(label) + 2,
+                   Some((label, _)) => crate::tui::text_width(label.as_str()) + 2,
                    None => 0,
                };
 
@@ -683,16 +685,16 @@ a selection does nothing */
            && (state.live.interrupt_armed_at.is_none() || w >= 80)
            && !(layout.sidebar_overlay)
                && {
-               let label = crate::tui::footer_indicator_visible(/*hints=*/ Some(setting_bool_of(state.clone(), vec!["prompt".to_string(), "hints".to_string()], true)), /*live_width=*/ live_width, /*cost=*/ Some((state.sidebar.cost.clone(), state.sidebar.subagent_cost)), /*show_cost=*/ Some(setting_bool_of(
+               let label: String = crate::tui::footer_indicator_visible(/*hints=*/ Some(setting_bool_of(state.clone(), vec!["prompt".to_string(), "hints".to_string()], true)), /*live_width=*/ Some(live_width), /*cost=*/ Some((state.sidebar.cost.clone(), state.sidebar.subagent_cost)), /*show_cost=*/ Some(setting_bool_of(
                        state.clone(),
                        vec!["session".to_string(), "footer_cost".to_string()],
                        false,
                    )), /*sidebar_open=*/ Some(sidebar_floating_shown(state.clone())
                        || !(state.terminal_active.clone())
-                       && sidebar_shown_at(/*width=*/ w, /*tabs_width=*/ layout.tabs_width, /*state=*/ state.clone())), /*home=*/ None, /*commands_key=*/ Some(Some(crate::tui_dialog::shortcut_label(
+                       && sidebar_shown_at(/*width=*/ w, /*tabs_width=*/ layout.tabs_width, /*state=*/ state.clone())), /*home=*/ None, /*commands_key=*/ Some(crate::tui_dialog::shortcut_label(
                        state.screens.keybinds.clone(),
                        "command.palette.show".to_string(),
-                   ))), /*terminal_width=*/ w, /*state=*/ tui(state.clone()));
+                   )), /*terminal_width=*/ w, /*state=*/ &tui(state.clone()));
                label != "".to_string()
                    && label_at(/*lines=*/ render_lines(/*color=*/ Some(false), /*width=*/ w, /*height=*/ h, /*state=*/ state.clone()), /*label=*/ label, /*x=*/ x, /*y=*/ y) }
    
@@ -740,7 +742,7 @@ a selection does nothing */
                None => false,
                Some((label, _)) => {
                    let lines = render_lines(/*color=*/ Some(false), /*width=*/ w, /*height=*/ h, /*state=*/ state.clone());
-                   label_at(/*lines=*/ lines, /*label=*/ label, /*x=*/ x, /*y=*/ y)
+                   label_at(/*lines=*/ lines.clone(), /*label=*/ label.clone(), /*x=*/ x, /*y=*/ y)
                        || label_at(/*lines=*/ lines, /*label=*/ label, /*x=*/ (x + 2), /*y=*/ y)
                }
            }
@@ -873,7 +875,7 @@ a selection does nothing */
        };
        match target {
            Some(tab) => {
-               let (tabs, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), tab.session_id);
+               let (tabs, _) = crate::tui_sidebar::close_tab_by_id(state.tabs.clone(), tab.session_id.clone());
                after_tab_close(
                    State {
                        tabs,

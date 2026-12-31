@@ -258,9 +258,11 @@ pub fn thread_delay(secs: f64) {
     std::thread::sleep(std::time::Duration::from_secs_f64(secs.max(0.0)));
 }
 pub fn fun_protect<A, F: FnOnce() -> A, G: FnOnce()>(finally: G, f: F) -> A {
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    // Rattle panic is abort (no unwinding to catch): direct call, then
+    // finally on the normal/Err-value path; a panic aborts the process.
+    let r = f();
     finally();
-    match r { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) }
+    r
 }
 // Channels: std::fs::File readers/writers (open_in/open_out family).
 pub fn open_in_stub(p: String) -> std::io::BufReader<std::fs::File> {
@@ -501,7 +503,7 @@ pub fn model_detail(mut model: crate::models_catalog::ModelInfo) {
 // has it: context window, price per 1M tokens or Free, release
 // month (UTC), beta/alpha status.
 pub fn model_facts(mut model: crate::models_catalog::ModelInfo) {
-    { let mut tokens = model_tokens; { let mut free = ((model.cost != Vec::new()) && list_for_all(((| mut cost: crate::models_catalog::Cost | {
+    { let mut tokens = model_tokens; { let mut free = ((model.cost != Vec::new()) && list_for_all(((| cost: &crate::models_catalog::Cost | {
                     (cost.input == 0.0)
                 })), model.cost)); { let mut dollars = | mut value: String /* RT-TODO: param type */ | {
                     /* dialogs/model.rs dollars: format!("{}", (value * 100.0) .round() / 100.0) -- Rust
@@ -608,38 +610,38 @@ pub fn model_pref_lists(_unit: ()) { { let mut preference = crate::model_prefere
 pub fn models_of_catalog(mut workspace_name: Option<String> /* RT-TODO: param type */, mut catalog: crate::models_catalog::Catalog) {
     { let mut preference = crate::model_preference::load(());
         { let mut favorite_rank = | mut provider_id: String /* RT-TODO: param type */, mut model_id: String /* RT-TODO: param type */ | {
-                { fn go(mut index: String /* RT-TODO: param type */) {
-                        (| __arg | match __arg { [] => { None
+                { fn go(mut index: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut provider_id: String /* RT-TODO: param type */, mut model_id: String /* RT-TODO: param type */) {
+                        match __arg { [] => { None
                                 }, /* RT-TODO: cons pattern */ [item, rest @ ..] => {
                                     if ((item.provider_id == provider_id) && (item.model_id == model_id)) {
                                         Some(index)
-                                    }  else { go(((index + 1)), rest)
+                                    }  else { go(((index + 1)), rest, provider_id, model_id)
                                     }
                                 }
-                            })
+                            }
                     }
-                    /* RT-TODO: local rec captures */; go(0, preference.favorite)
+                     go(0, preference.favorite, provider_id, model_id)
                 }
             }; { let mut recent_rank = | mut provider_id: String /* RT-TODO: param type */, mut model_id: String /* RT-TODO: param type */ | {
-                    { fn go(mut index: String /* RT-TODO: param type */) {
-                            (| __arg | match __arg { [] => {
+                    { fn go(mut index: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut provider_id: String /* RT-TODO: param type */, mut model_id: String /* RT-TODO: param type */) {
+                            match __arg { [] => {
                                         None
                                     }, /* RT-TODO: cons pattern */ [item, rest @ ..] => {
                                         if ((item.provider_id == provider_id) && (item.model_id == model_id)) {
                                             Some(index)
-                                        }  else { go(((index + 1)), rest)
+                                        }  else { go(((index + 1)), rest, provider_id, model_id)
                                         }
                                     }
-                                })
+                                }
                         }
-                        /* RT-TODO: local rec captures */; go(0, preference.recent)
+                         go(0, preference.recent, provider_id, model_id)
                     }
                 }; { let mut provider_name_of = | mut provider_id: String /* RT-TODO: param type */ | {
                         /* Model.available order: enabled chat models, newest release first (preferred
                            free first when only free models are available); dialog-model drops deprecated
                            models. The catalog here is already restricted to available providers by the
                            caller (build_data), like the server's model.list. */
-                        match list_find_opt(((| mut snapshot: crate::models_catalog::Snapshot | {
+                        match list_find_opt(((| snapshot: &crate::models_catalog::Snapshot | {
                                 (snapshot.provider.id == provider_id)
                             })), catalog) { Some(snapshot) => {
                                 (match workspace_name { Some(workspace) if (((snapshot.provider.id == "opencode") && (snapshot.provider.name == "OpenCode")) && (workspace != "")) =>
@@ -662,13 +664,13 @@ pub fn models_of_catalog(mut workspace_name: Option<String> /* RT-TODO: param ty
                                 model_id: model.model_id, name: model.name, favorite: (favorite_rank(model.provider_id,
                                 model.model_id) != None), favorite_rank: favorite_rank(model.provider_id,
                                 model.model_id), detail_text: model_detail(model), recent_rank: recent_rank(model.provider_id,
-                                model.model_id), free: ((model.cost != Vec::new()) && list_for_all(((| mut cost: crate::models_catalog::Cost | {
+                                model.model_id), free: ((model.cost != Vec::new()) && list_for_all(((| cost: &crate::models_catalog::Cost | {
                                     (cost.input == 0.0)
                                 })), model.cost)), family: model.family, variants: list_map(((| mut variant: crate::models_catalog::Variant | {
                                     variant.id
                                 })), model.variants), facts_text: model_facts(model), deprecated: (model.status == "deprecated")
                             }
-                        })), crate::models_catalog::available_models(catalog))
+                        })), crate::models_catalog::available_models(&catalog))
                 }
             }
         }

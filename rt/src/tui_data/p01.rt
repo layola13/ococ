@@ -87,19 +87,11 @@ pub fn git_cached<T: Clone + Drop + Send + Sync + std::any::Any + 'static, F: Fn
     match acquire::<T>(key) {
         Acquire::Hit(value) => value,
         Acquire::Compute => {
-            let value = match std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(compute)) {
-                Ok(value) => value,
-                Err(payload) => {
-                    let mut guard = GIT_CACHE.lock();
-                    if let Some(state) = guard.as_mut() {
-                        state.inflight.remove(key);
-                    }
-                    GIT_CACHE_COND.notify_all();
-                    drop(guard);
-                    std::panic::resume_unwind(payload);
-                }
-            };
+            // panic=abort: a panicking compute cannot be caught to
+            // clear inflight and wake waiters (the OCaml try/with
+            // shape); the process dies with the panic instead of
+            // wedging waiters on a stale inflight entry.
+            let value = compute();
             let mut guard = GIT_CACHE.lock();
             let state = guard.get_or_insert_with(|| Git_cache {
                 cache: HashMap::new(), inflight: HashMap::new() });
@@ -368,10 +360,11 @@ pub fn update_state_async(check: Arc<Update_check>)
     };
     if spawn {
         std::thread::spawn(move || {
-            let state = std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(
-                        || update_state_of_check(&check)))
-                .unwrap_or(crate::tui_screens::UpdateState::Update_current);
+            // panic=abort: no unwind-catching fallback to
+            // Update_current; fetch/parse failures already land
+            // as Update_check_failed inside update_state_of_check,
+            // anything else is a bug and aborts loudly.
+            let state = update_state_of_check(&check);
             let mut guard = UPDATE_CACHE.lock();
             if let Some(cache) = guard.as_mut() {
                 cache.cache.insert(key.clone(), state);

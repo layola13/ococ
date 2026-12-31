@@ -1,237 +1,112 @@
 // Ported from lib/cli.ml (ococ 0.1.249), part 02.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+use super::*; pub type RtAny = String;
 
-pub fn plugin_update_help() -> String {
-      rt_string_concat("\n", vec![
-          "DESCRIPTION".to_string(),
-          "  Update package plugins".to_string(),
-          "".to_string(),
-          "USAGE".to_string(),
-          "  opencode plugin update [flags] [<target>]".to_string(),
-          "".to_string(),
-          "ARGUMENTS".to_string(),
+pub fn plugin_update_help() -> String { rt_string_concat("\n", vec![ "DESCRIPTION".to_string(),
+          "  Update package plugins".to_string(), "".to_string(), "USAGE".to_string(),
+          "  opencode plugin update [flags] [<target>]".to_string(), "".to_string(), "ARGUMENTS".to_string(),
           "  target string    Configured package target; omit to update all outdated plugins (optional)".to_string(),
-          "".to_string(),
-          server_global_flags(),
-          "".to_string()
-        ])
-}
+          "".to_string(), server_global_flags(), "".to_string() ]) }
 
-pub fn plugin_remove_help() -> String {
-      rt_string_concat("\n", vec![
-          "DESCRIPTION".to_string(),
-          "  Remove a plugin from global configuration".to_string(),
-          "".to_string(),
-          "USAGE".to_string(),
-          "  opencode plugin remove [flags] <package>".to_string(),
-          "".to_string(),
-          "ARGUMENTS".to_string(),
-          "  package string    configured package specifier".to_string(),
-          "".to_string(),
-          global_flags(),
-          "".to_string()
-        ])
-}
+pub fn plugin_remove_help() -> String { rt_string_concat("\n", vec![ "DESCRIPTION".to_string(),
+          "  Remove a plugin from global configuration".to_string(), "".to_string(), "USAGE".to_string(),
+          "  opencode plugin remove [flags] <package>".to_string(), "".to_string(), "ARGUMENTS".to_string(),
+          "  package string    configured package specifier".to_string(), "".to_string(), global_flags(),
+          "".to_string() ]) }
 
-// RT-TODO: compile-loop fix: extern
-pub fn machine_add_help() -> String {
-      rt_string_concat("\n", vec![
-          "DESCRIPTION".to_string(),
-          "  Add a machine and print a one-time join string".to_string(),
-          "".to_string(),
-          "USAGE".to_string(),
-          "  opencode machine add [flags] <name>".to_string(),
-          "".to_string(),
-          "ARGUMENTS".to_string(),
-          "  name string    Name of the machine".to_string(),
-          "".to_string(),
-          "FLAGS".to_string(),
+pub fn machine_add_help() -> String { rt_string_concat("\n", vec![ "DESCRIPTION".to_string(),
+          "  Add a machine and print a one-time join string".to_string(), "".to_string(), "USAGE".to_string(),
+          "  opencode machine add [flags] <name>".to_string(), "".to_string(), "ARGUMENTS".to_string(),
+          "  name string    Name of the machine".to_string(), "".to_string(), "FLAGS".to_string(),
           "  --url string    Use an external HTTP(S) server URL in the join string".to_string(),
-          "  --replace       Replace the key of an already-paired machine".to_string(),
-          "".to_string(),
-          server_global_flags(),
-          "".to_string()
-        ])
+          "  --replace       Replace the key of an already-paired machine".to_string(), "".to_string(),
+          server_global_flags(), "".to_string() ]) }
+
+pub fn machine_list_help() -> String { rt_string_concat("\n", vec![ "DESCRIPTION".to_string(),
+          "  List machines".to_string(), "".to_string(), "USAGE".to_string(),
+          "  opencode machine list [flags]".to_string(), "".to_string(), server_global_flags(), "".to_string() ]) }
+
+pub fn machine_remove_help() -> String { rt_string_concat("\n", vec![ "DESCRIPTION".to_string(),
+          "  Remove a machine".to_string(), "".to_string(), "USAGE".to_string(),
+          "  opencode machine remove [flags] <name>".to_string(), "".to_string(), "ARGUMENTS".to_string(),
+          "  name string    Name of the machine".to_string(), "".to_string(), server_global_flags(), "".to_string() ])
 }
 
-pub fn machine_list_help() -> String {
-      rt_string_concat("\n", vec![
-          "DESCRIPTION".to_string(),
-          "  List machines".to_string(),
-          "".to_string(),
-          "USAGE".to_string(),
-          "  opencode Vec<machine> [flags]".to_string(),
-          "".to_string(),
-          server_global_flags(),
-          "".to_string()
-        ])
-}
-
-pub fn machine_remove_help() -> String {
-      rt_string_concat("\n", vec![
-          "DESCRIPTION".to_string(),
-          "  Remove a machine".to_string(),
-          "".to_string(),
-          "USAGE".to_string(),
-          "  opencode machine remove [flags] <name>".to_string(),
-          "".to_string(),
-          "ARGUMENTS".to_string(),
-          "  name string    Name of the machine".to_string(),
-          "".to_string(),
-          server_global_flags(),
-          "".to_string()
-        ])
-}
-
-pub fn machine_update_help() -> String {
-      rt_string_concat("\n", vec![
-          "DESCRIPTION".to_string(),
-          "  Update a machineRtAny worker".to_string(),
-          "".to_string(),
-          "USAGE".to_string(),
-          "  opencode machine update [flags] [<name>]".to_string(),
-          "".to_string(),
-          "ARGUMENTS".to_string(),
-          "  name string    Name of the machine (optional)".to_string(),
-          "".to_string(),
-          "FLAGS".to_string(),
+pub fn machine_update_help() -> String { rt_string_concat("\n", vec![ "DESCRIPTION".to_string(),
+          "  Update a machine's worker".to_string(), "".to_string(), "USAGE".to_string(),
+          "  opencode machine update [flags] [<name>]".to_string(), "".to_string(), "ARGUMENTS".to_string(),
+          "  name string    Name of the machine (optional)".to_string(), "".to_string(), "FLAGS".to_string(),
           "  --all          Update every online machine".to_string(),
           "  --to string    Worker version to update to, such as 0.2.0 (default: the one this server recommends)".to_string(),
           "  --force        Stop running commands and port forwards instead of waiting for them".to_string(),
-          "  --wait         Wait until each machine reconnects on the new version".to_string(),
-          "".to_string(),
-          server_global_flags(),
-          "".to_string()
-        ])
-}
+          "  --wait         Wait until each machine reconnects on the new version".to_string(), "".to_string(),
+          server_global_flags(), "".to_string() ]) }
 
-pub fn help_text() -> String {
-     root_help()
-}
+pub fn help_text() -> String { root_help() }
 
-// RT-TODO: compile-loop fix: exception handling
 pub fn is_directory(path: &str) -> bool {
-      match rt_try(|| (rt_sys_is_directory(path))) { Ok(__rt_v) => (__rt_v), Err(_) => (false) } /* RT-TODO: try handler pattern */}
+    // Sys.is_directory raises Sys_error on missing paths; the
+    // std Path::is_dir check already answers false there.
+    rt_sys_is_directory(path) }
 
 pub fn bool_expected() -> String {
-      "\"true\" | \"yes\" | \"on\" | \"1\" | \"y\" | \"false\" | \"no\" | \"off\" | \"0\" | \"n\"".to_string()
-}
+      "\"true\" | \"yes\" | \"on\" | \"1\" | \"y\" | \"false\" | \"no\" | \"off\" | \"0\" | \"n\"".to_string() }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn bool_of_string_opt(arg: &str) -> Option<bool> {
-     match arg {  "true" | "yes" | "on" | "1" | "y" => ( Some(true)
-      ),  "false" | "no" | "off" | "0" | "n" => ( Some(false)
-      ),  _ => ( None
-) } }
+// OCaml Printf %S: double-quoted, escaped string literal.
+pub fn ocaml_quote(s: &str) -> String { let mut out = String::from("\""); for c in s.bytes() { match c {
+            b'"' => out.push_str("\\\""), b'\\' => out.push_str("\\\\"), b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"), b'\t' => out.push_str("\\t"), b'\x08' => out.push_str("\\b"),
+            c if (0x20..0x7f).contains(&c) => out.push(c as char), c => out.push_str(&format!("\\{:03}", c)), } }
+    out.push('"'); out }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn split_eq(arg: &str) -> (String, Option<String>) {
-      match rt_string_index_opt(arg, b'=') {
-       Some(i) if i > 0 => (
-          (rt_string_sub(arg, 0, i), Some(rt_string_sub(arg, i + 1, rt_string_length(arg) - i - 1)))
-      ),  _ => ( (arg.to_string(), None)
-) } }
+pub fn bool_of_string_opt(arg: &str) -> Option<bool> { match arg { "true" | "yes" | "on" | "1" | "y" => Some(true),
+        "false" | "no" | "off" | "0" | "n" => Some(false), _ => None, } }
+
+pub fn split_eq(arg: &str) -> (String, Option<String>) { match rt_string_index_opt(arg, b'=') { Some(i) if i > 0 => (
+            rt_string_sub(arg, 0, i), Some(rt_string_sub(arg, i + 1, rt_string_length(arg) - i - 1)), ),
+        _ => (arg.to_string(), None), } }
 
 /* A help/version token: long, --h/--v, short, =bool forms, and
    short clusters containing h/v (Effect CLI cluster parsing;
    verified: -hv, -vh, -ch, -xh all show help). Tokens after [--]
    are positionals, never help/version. */
-// RT-TODO: compile-loop fix: closure
-pub fn cluster_chars(arg: &str) -> Option<Vec<u8>> {
-      let (name, _ ) = split_eq(arg) ;
-      if
-        rt_string_length(name) > 1 && rt_string_get(&name, 0) == b'-' && rt_string_get(&name, 1) != b'-'
-      {
-        Some((rt_list_init((rt_string_length(name) - 1), (|i| rt_string_get(name.clone(), i + 1)))))
-      } else { None
- } }
+pub fn cluster_chars(arg: &str) -> Option<Vec<u8>> { let (name, _) = split_eq(arg); if rt_string_length(&name) > 1
+        && rt_string_get(&name, 0) == b'-' && rt_string_get(&name, 1) != b'-' { let n = rt_string_length(&name);
+        Some(rt_list_init(n - 1, move |i| rt_string_get(&name, i + 1))) } else { None } }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn help_version_token(kind: Poly, arg: &str) -> Poly {
-      let (long, short ) = if kind == Poly::Help { ("--help", b'h') } else { ("--version", b'v')  } ;
-      let (name, inline ) = split_eq(arg) ;
-      if name == long || name == rt_cat("--", rt_string_make(1, short))
-         || name == rt_cat("-", rt_string_make(1, short))
-      {
-        match inline {
-         None => ( Poly::Valid
-        ),  Some("") => ( Poly::Missing
-        ),  Some(value) => ( (
-            match rt_bool_of_string_opt(value) {
-             Some(_) => ( Poly::Valid
-            ),  None => ( Poly::Invalid(value)) } )
-      else
-        match cluster_chars(arg) {
-        )  Some(chars) if rt_list_mem(short, chars) => ( (
-            /* Cluster: the inline value belongs to the last char
-               (-hv=true is help, -vh=bogus invalid help, -hc=bogus
-               valid help); earlier chars are bare occurrences. */
-            let last = rt_list_nth(chars, (rt_list_length(chars) - 1)) ;
-            let single =
-              rt_list_length((rt_list_filter((|__c| __c == short), chars))) = 1
-            ;
-            match inline {
-             Some("") if last == short && single => ( Poly::Missing
-            )  Some(value)
-              if last == short && single && rt_bool_of_string_opt(value) == None => (
-                Poly::Invalid(value)
-            ),  _ => ( Poly::Valid) } )
-        ) ),  _ => ( Poly::No
-) } ) } }
+pub fn help_version_token(kind: Poly, arg: &str) -> Poly { let (long, short) = if kind == Poly::Help {
+        ("--help", b'h') } else { ("--version", b'v') }; let (name, inline) = split_eq(arg); if name == long
+        || name == rt_cat("--", rt_string_make(1, short)) || name == rt_cat("-", rt_string_make(1, short)) {
+        match inline { None => Poly::Valid, Some(value) if value.is_empty() => Poly::Missing,
+            Some(value) => match bool_of_string_opt(&value) { Some(_) => Poly::Valid, None => Poly::Invalid(value), },
+        } } else { match cluster_chars(arg) { Some(chars) if rt_list_mem(short, chars.clone()) => {
+                /* Cluster: the inline value belongs to the last char
+                   (-hv=true is help, -vh=bogus invalid help, -hc=bogus
+                   valid help); earlier chars are bare occurrences. */
+                let last = rt_list_nth(chars.clone(), rt_list_length(&chars) - 1); let single =
+                    rt_list_length(&rt_list_filter(|c| *c == short, chars)) == 1; match inline {
+                    Some(value) if value.is_empty() && last == short && single => { Poly::Missing } Some(value)
+                        if last == short && single && bool_of_string_opt(&value).is_none() => { Poly::Invalid(value) }
+                    _ => Poly::Valid, } } _ => Poly::No, } } }
 
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, list append, match arms/application
-}
-pub fn scan_help_version(kind: Poly, args: Vec<String>) -> (i64, i64) {
-      let short = if kind == Poly::Help { b'h' } else { b'v' } ;
-      let go = |valid, invalid| |__rt_match| match __rt_match {  vec![] | ["--", _ @ ..] => ( (valid, invalid)
-        ),  [arg, rest @ ..] => ( (
-            match help_version_token(kind, arg) {
-             [Poly, Valid @ ..] => (
+pub fn scan_help_version(kind: Poly, args: Vec<String>) -> (i64, Vec<String>) {
+    let short = if kind == Poly::Help { b'h' } else { b'v' };
+    let flag = if kind == Poly::Help { "--help" } else { "--version" }; let mut valid: i64 = 0;
+    let mut invalid: Vec<String> = Vec::new(); for arg in args { if arg == "--" { break; }
+        match help_version_token(kind.clone(), &arg) { Poly::Valid => {
                 /* Each cluster char is an occurrence: -hh and
                    -hv=false --help are duplicate help. */
-                let occurrences =
-                  let (name, _ ) = split_eq(arg) ;
-                  if
-                    rt_list_mem(name, vec![ "--help", "--version", "--h", "--v", "-h", "-v" ])
-                  { 1
-                  } else {
-                    match cluster_chars(arg) {
-                    )  }  Some(chars) => (
-                        rt_list_length((rt_list_filter((|__c| __c == short), chars)))
-                    ) ),  None => ( 1
-                ) } ;
-                go (valid + occurrences), invalid rest
-            ),  [Poly, Missing @ ..] => (
-                go valid
-                  (rt_append(invalid, vec![
-                      format!("Missing value for flag {}. Expected {}")
-                        (if kind == Poly::Help { "--help" } else { "--version" } )
-                        bool_expected()
-                    ])),
-                  rest
-            ),  Poly::Invalid(value) => (
-                go valid
-                  (rt_append(invalid, vec![
-                      format!
-                        "Invalid value for flag %s: %S. Expected %s"
-                        (if kind == Poly::Help { "--help" } else { "--version" } )
-                        value bool_expected()
-                    ])),
-                  rest
-            ),  [Poly, No @ ..] => ( go valid invalid rest) } )
-      ) } ;
-      go 0 vec![] args
-}
+                let (name, _) = split_eq(&arg); let occurrences = if rt_list_mem( name, vec![ "--help".to_string(),
+                        "--version".to_string(), "--h".to_string(), "--v".to_string(), "-h".to_string(),
+                        "-v".to_string(), ], ) { 1 } else { match cluster_chars(&arg) { Some(chars) => {
+                            rt_list_length(&rt_list_filter(|c| *c == short, chars)) } None => 1, } };
+                valid += occurrences; } Poly::Missing => { invalid.push(format!(
+                    "Missing value for flag {}. Expected {}", flag, bool_expected() )); } Poly::Invalid(value) => {
+                invalid.push(format!( "Invalid value for flag {}: {}. Expected {}", flag, ocaml_quote(&value),
+                    bool_expected() )); } _ => {} } } (valid, invalid) }
 
-pub fn has_help(args: Vec<String>) -> bool {
-     fst((scan_help_version(Poly::Help, args))) > 0
-}
+pub fn has_help(args: Vec<String>) -> bool { fst((scan_help_version(Poly::Help, args))) > 0 }
 
-pub fn has_version(args: Vec<String>) -> bool {
-     fst((scan_help_version(Poly::Version, args))) > 0
-}
+pub fn has_version(args: Vec<String>) -> bool { fst((scan_help_version(Poly::Version, args))) > 0 }
 
 /* Effect CLI error shape: help on stdout, blank line + ERROR block
    on stderr, exit 1 (verified against the original binary).
@@ -243,379 +118,209 @@ pub fn has_version(args: Vec<String>) -> bool {
    emit these for help/version (verified against the original
    binary). Timestamp/run id are per-process, as in the
    original. */
-pub struct Cli_exit(pub i64); // RT-STUB: OCaml exception
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct Cli_exit(pub i64); // RT-STUB: OCaml exception
 
-pub fn print_logs_state() -> RtRef<Option<(String, Vec<String>, bool)>> {
-     rt_ref(None)
-}
+pub static print_logs_state: std::sync::Mutex<Option<(String, Vec<String>, bool)>> = std::sync::Mutex::new(None);
 
-pub fn log_timestamp(_unit: ()) -> String {
-      let now = rt_unix_gettimeofday() ;
-      let tm = rt_unix_gmtime(now) ;
-      let ms = rt_int_of_float(((now - now.floor()) * 1000.)) ;
-      format! "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ" (tm.tm_year + 1900)
-        (tm.tm_mon + 1) tm.tm_mday tm.tm_hour tm.tm_min
-        tm.tm_sec ms
-}
+pub fn log_timestamp(_unit: ()) -> String { let now = rt_unix_gettimeofday(); let tm = rt_unix_gmtime(now);
+    let ms = rt_int_of_float((now - now.floor()) * 1000.0); format!( "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, ms ) }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn json_escape<S: AsRef<str> + Drop>(text: S) -> String {
-      let text = text.as_ref();
-      let mut buffer = rt_buffer_create((rt_string_length(text) + 8)) ;
-      rt_string_iter((|c|
-          match c {
-           b'"' => ( rt_buffer_add_string(&mut buffer, "\\\"")
-          ),  b'\\' => ( rt_buffer_add_string(&mut buffer, "\\\\")
-          ),  b'\n' => ( rt_buffer_add_string(&mut buffer, "\\n")
-          ),  b'\r' => ( rt_buffer_add_string(&mut buffer, "\\r")
-          ),  b'\t' => ( rt_buffer_add_string(&mut buffer, "\\t")
-          )  c if rt_char_code(c) < 0x20 => (
-              rt_buffer_add_string(&mut buffer, (format! "\\u%04x" (rt_char_code(c))))
-          ),  c => ( rt_buffer_add_char(&mut buffer, c)) } ), text);
-      rt_buffer_contents(buffer)
-}
+pub fn json_escape<S: AsRef<str> + Drop>(text: S) -> String { let text = text.as_ref();
+    let mut buffer = rt_buffer_create(rt_string_length(text) + 8); for c in text.bytes() { match c {
+            b'"' => rt_buffer_add_string(&mut buffer, "\\\""), b'\\' => rt_buffer_add_string(&mut buffer, "\\\\"),
+            b'\n' => rt_buffer_add_string(&mut buffer, "\\n"), b'\r' => rt_buffer_add_string(&mut buffer, "\\r"),
+            b'\t' => rt_buffer_add_string(&mut buffer, "\\t"), c if rt_char_code(c) < 0x20 => { rt_buffer_add_string(
+                    &mut buffer, &format!("\\u{:04x}", rt_char_code(c)), ); } c => rt_buffer_add_char(&mut buffer, c),
+        } } rt_buffer_contents(buffer) }
 
-// RT-TODO: compile-loop fix: closure
-pub fn log_args(args: Vec<String>) -> String {
-      rt_cat(rt_cat("[", rt_string_concat(",", (rt_list_map((|arg| rt_cat(rt_cat("\\\"", json_escape(arg)), "\\\"")), args)))), "]")
-}
+pub fn log_args(args: Vec<String>) -> String { rt_cat( rt_cat( "[", rt_string_concat( ",", rt_list_map(
+                    |arg| rt_cat(rt_cat("\\\"", json_escape(&arg)), "\\\""), args, ), ), ), "]", ) }
 
 /* util/observability/logging.ts minimumLogLevel: OPENCODE_LOG_LEVEL
    DEBUG/INFO/WARN/ERROR (any case), anything else means INFO.
    The cli starting line is INFO, cli process failed is ERROR. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn log_level_rank(_unit: ()) -> i64 {
-      match rt_sys_getenv_opt("OPENCODE_LOG_LEVEL") {
-       Some(value) => ( (
-          match rt_string_uppercase_ascii(value).as_str() {
-           "DEBUG" => ( 0
-          ),  "INFO" => ( 1
-          ),  "WARN" => ( 2
-          ),  "ERROR" => ( 3
-          ),  _ => ( 1) } )
-      ),  None => ( 1
-) } }
+pub fn log_level_rank(_unit: ()) -> i64 { match rt_sys_getenv_opt("OPENCODE_LOG_LEVEL") {
+        Some(value) => match rt_string_uppercase_ascii(&value).as_str() { "DEBUG" => 0, "INFO" => 1, "WARN" => 2,
+            "ERROR" => 3, _ => 1, }, None => 1, } }
 
 /* cli/index.ts loggedArgs: values after [service set] (or
    [service set env <name>]) may be secrets and are redacted. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
-pub fn logged_args(args: Vec<String>) -> RtAny {
-      let find = |index| |__rt_match| match __rt_match {  ["service", "set", rest @ ..] => (
-            index
-            + (match rest { "env" :: _ -> 4  _ => ( 3) } )
-        ),  [_, rest @ ..] => ( find (index + 1), rest
-        ),  vec![] => ( rt_list_length(args)
-      ) } ;
-      let kept = find 0 args ;
-      rt_list_mapi((|index, arg| if index < kept { arg } else { "<redacted>" } ), args)
-}
+pub fn logged_args(args: Vec<String>) -> Vec<String> { let mut kept = rt_list_length(&args); let mut index: i64 = 0;
+    while (index as usize) < args.len() { if args[index as usize] == "service" && (index as usize) + 1 < args.len()
+            && args[(index + 1) as usize] == "set" { kept = index + if (index as usize) + 2 < args.len()
+                    && args[(index + 2) as usize] == "env" { 4 } else { 3 }; break; } index += 1; } rt_list_mapi(
+        move |i, arg| { if i < kept { arg } else { "<redacted>".to_string() } }, args, ) }
 
 /* Observability file logger: every process appends to
    <log>/opencode.log; OPENCODE_PRINT_LOGS=1 also mirrors to
    stderr. Global directories are created first, as
    Global.acquire does before any command runs. */
-pub fn log_trim_started() -> RtRef<bool> {
-     rt_ref(false)
-}
+pub static log_trim_started: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
-// RT-TODO: compile-loop fix: closure, exception handling
-pub fn append_log_line(line: RtAny) -> RtAny {
-      try
-        let paths = crate::platform::paths::current() ;
-        crate::platform::paths::ensure_directories(paths);
-        if not *log_trim_started({ {
-          log_trim_started() = true;
-          let target =
-            rt_filename_concat(paths).paths::log "opencode.log"
-          ;
-          crate::logging::trim(target);
-          /* fileLogger: repeat trim spaced LOG_TRIM_INTERVAL (1 hour)
-             for the life of the process, not only at first write. */
-          ignore
-            (rt_thread_create((||
-                 let loop() =
-                   rt_thread_delay(crate::logging::log_trim_interval_seconds);
-                   crate::logging::trim(target);
-                   loop()
-                 ;
-                 loop()), ()))
-        } }) ;
-        let channel =
-          open_out_gen
-            vec![ Open_append, Open_creat, Open_binary ]
-            0o666
-            (rt_filename_concat(paths).paths::log "opencode.log")
-        ;
-        output_string channel line;
-        close_out channel
-      with Sys_error _ | crate::unix::Unix_error(_) -> ()
-}
+pub fn append_log_line(line: &str) {
+    // OCaml catches Sys_error/Unix_error and answers (); the std
+    // calls below report errors as Results, which we drop the
+    // same way. No panic is caught (Rattle panic is abort).
+    let paths = crate::platform::paths::current(); crate::platform::paths::ensure_directories(&paths);
+    let start_trim = { let mut started = log_trim_started.lock(); if *started { false } else {
+            *started = true; true } }; if start_trim { let target = rt_filename_concat(&paths.log, "opencode.log");
+        crate::logging::trim(&target);
+        /* fileLogger: repeat trim spaced LOG_TRIM_INTERVAL (1 hour)
+           for the life of the process, not only at first write. */
+        rt_ignore(rt_thread_create(move || loop { rt_thread_delay(crate::logging::log_trim_interval_seconds);
+            crate::logging::trim(&target); })); } let target = rt_filename_concat(&paths.log, "opencode.log");
+    if let Ok(mut channel) = std::fs::OpenOptions::new() .append(true) .create(true) .open(&target) {
+        use std::io::Write; rt_ignore(channel.write_all(line.as_bytes())); } }
 
-// RT-TODO: compile-loop fix: cons/list pattern, exception handling, function pattern match, match arms/application
-pub fn print_logs_start(args: Vec<String>) -> RtAny {
-      let args = logged_args(args) ;
-      let seed =
-        rt_int_of_float((rt_unix_gettimeofday() * 1000.), lxor, rt_unix_getpid, ())
-      ;
-      let run_id = format! "%08x" (seed land 0xffffffff) ;
-      let print_logs_flag =
-        let scan = |state| |__rt_match| match __rt_match {  vec![] | ["--", _ @ ..] => ( state
-          ),  ["--print-logs", rest @ ..] => ( scan true rest
-          ),  ["--no-print-logs", rest @ ..] => ( scan false rest
-          ),  [arg, rest @ ..] => (
-              let (name, inline ) = split_eq(arg) ) } ;
-              if name == "--print-logs" {
-                scan
-                  (match inline {
-                    Some(value) => ( rt_bool_of_string_opt(value), = Some(true)
-                   ),  None => ( true) } )
-                  rest
-              } else { if name == "--no-print-logs" { scan false rest
-              } else { scan state rest
-         }  } ;
-        scan false args
-      ;
-      print_logs_state() = Some((run_id, args, print_logs_flag));
-      if log_level_rank() <= 1 { {
-        let line =
-          format!
-            "timestamp=%s level=INFO run=%s message=\"cli starting\" \
-             version()=%s channel=%s local=false args=\"%s\" role=cli\n"
-            (log_timestamp()) run_id version(app_channel(), (log_args(args)))
-        ;
-        append_log_line(line);
-        if rt_sys_getenv_opt("OPENCODE_PRINT_LOGS") == Some("1") {
-          prerr_string(line)
-       } }
-      } else {
+pub fn print_logs_start(args: Vec<String>) { let args = logged_args(args);
+    let seed = rt_int_of_float(rt_unix_gettimeofday() * 1000.0) ^ rt_unix_getpid();
+    let run_id = format!("{:08x}", seed & 0xffffffff); let mut print_logs_flag = false; for arg in &args {
+        if arg == "--" { break; } else if arg == "--print-logs" { print_logs_flag = true;
+        } else if arg == "--no-print-logs" { print_logs_flag = false; } else { let (name, inline) = split_eq(arg);
+            if name == "--print-logs" { print_logs_flag = match inline {
+                    Some(value) => bool_of_string_opt(&value) == Some(true), None => true, };
+            } else if name == "--no-print-logs" { print_logs_flag = false; } } }
+    *print_logs_state.lock() = Some((run_id.clone(), args.clone(), print_logs_flag)); if log_level_rank(()) <= 1 {
+        let line = format!(
+            "timestamp={} level=INFO run={} message=\"cli starting\" version={} channel={} local=false args=\"{}\" role=cli\n",
+            log_timestamp(()), run_id, version(), app_channel(), log_args(args) ); append_log_line(&line);
+        if rt_sys_getenv_opt("OPENCODE_PRINT_LOGS") == Some("1".to_string()) { prerr_string(&line); } } else {
         /* Directories still exist even when the INFO line is
            filtered out by the log level. */
-        (match rt_try(|| (crate::platform::paths::ensure_directories(( crate::platform::paths::current())))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
- } }
+        crate::platform::paths::ensure_directories(&crate::platform::paths::current()); } }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn print_logs_failed(cause: RtAny) -> RtAny {
-      match *print_logs_state({
-       None => ( ()
-      )  Some((run_id, args, _)), if log_level_rank(), <= 3 => (
-          let line =
-            format!
-              "timestamp=%s level=ERROR run=%s message=\"cli process \
-               failed\" cause=\"%s\" args=\"%s\" role=cli\n"
-              (log_timestamp()) run_id cause (log_args(args))
-          ;
-          append_log_line(line);
-          if rt_sys_getenv_opt("OPENCODE_PRINT_LOGS") == Some("1") {
-            prerr_string(line)
-      )  }  Some(_) => ( ()
-) }) }
+pub fn print_logs_failed(cause: &str) { let state = print_logs_state.lock().clone();
+    if let Some((run_id, args, _)) = state { if log_level_rank(()) <= 3 { let line = format!(
+                "timestamp={} level=ERROR run={} message=\"cli process failed\" cause=\"{}\" args=\"{}\" role=cli\n",
+                log_timestamp(()), run_id, cause, log_args(args) ); append_log_line(&line);
+            if rt_sys_getenv_opt("OPENCODE_PRINT_LOGS") == Some("1".to_string()) { prerr_string(&line); } } } }
 
-/* Handler failure with the originalRtAny stack frames (Cause.pretty
-   shape); caught in [run]RtAny guard. The kind mirrors Effect:
+/* Handler failure with the original's stack frames (Cause.pretty
+   shape); caught in [run]'s guard. The kind mirrors Effect:
    Effect.fail is Fail, a thrown error is Die; it only shows in
    the OPENCODE_PRINT_LOGS cause. */
-pub enum HandlerCause {
-    Fail,
-    Die,
-}
+#[derive(Clone, Debug, PartialEq, Drop)] pub enum HandlerCause { Fail, Die, }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Handler_error(pub (HandlerCause, String, Vec<String>)); // RT-STUB: OCaml exception
 
 /* Preformatted Cause.pretty (named error + frames + [cause] chain),
    e.g. NpmInstallFailedError / UnknownError tryPromise. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Handler_pretty(pub (HandlerCause, String)); // RT-STUB: OCaml exception
 
-pub fn handler_fail(message: RtAny, frames: RtAny) -> RtAny {
-     Handler_error((Fail, message, frames)
-}
+pub fn handler_fail(message: String, frames: Vec<String>) -> Handler_error {
+    Handler_error((HandlerCause::Fail, message, frames)) }
 
-pub fn handler_die(message: RtAny, frames: RtAny) -> RtAny {
-     Handler_error((Die, message, frames)
-}
+pub fn handler_die(message: String, frames: Vec<String>) -> Handler_error {
+    Handler_error((HandlerCause::Die, message, frames)) }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn error_exit(arg0: RtAny /* pattern: handler_log = false */, help: RtAny, message: RtAny) -> RtAny {
-      print_string(help);
-      if
-        rt_string_length(message) > 0
-        && (message[0] = b'\n'
-           || (rt_string_length(message) > 1 && message[0] = b'S'
-              && message[1] = b'\n'))
-      { eprint!("\nERROR{}\n", message)
-      } else { eprint!("\nERROR\n  {}\n", message, });
-      print_logs_failed("Cause([Fail(~effect/cli/CliError/ShowHelp: Help requested)])");
-      /* Root handler ShowHelp (unknown directory/command) with
-         --print-logs: the original also mirrors the cli process
-         failed line to stderr, even at --log-level none; plain
-         parse errors do not. */
-      (if handler_log && rt_sys_getenv_opt("OPENCODE_PRINT_LOGS") != Some("1") {
-         match *print_logs_state({
-          }, Some, ((run_id, args, true))) => (
-             prerr_string((format!
-                  "timestamp=%s level=ERROR run=%s message=\"cli process \
-                   failed\" \
-                   cause=\"Cause([Fail(~effect/cli/CliError/ShowHelp: Help \
-                   requested)])\" args=\"%s\" role=cli\n"
-                  (log_timestamp()) run_id (log_args(args))))
-         ),  _ => ( ()) } );
-      1
-}
+pub fn error_exit(handler_log: bool, help: &str, message: &str) -> i64 { print_string(help);
+    if rt_string_length(message) > 0 && (rt_string_get(message, 0) == b'\n' || (rt_string_length(message) > 1
+                && rt_string_get(message, 0) == b'S' && rt_string_get(message, 1) == b'\n')) {
+        eprint!("\nERROR{}\n", message); } else { eprint!("\nERROR\n  {}\n", message); }
+    print_logs_failed("Cause([Fail(~effect/cli/CliError/ShowHelp: Help requested)])");
+    /* Root handler ShowHelp (unknown directory/command) with
+       --print-logs: the original also mirrors the cli process
+       failed line to stderr, even at --log-level none; plain
+       parse errors do not. */
+    if handler_log && rt_sys_getenv_opt("OPENCODE_PRINT_LOGS") != Some("1".to_string()) {
+        let state = print_logs_state.lock().clone(); if let Some((run_id, args, true)) = state {
+            prerr_string(&format!(
+                "timestamp={} level=ERROR run={} message=\"cli process failed\" cause=\"Cause([Fail(~effect/cli/CliError/ShowHelp: Help requested)])\" args=\"{}\" role=cli\n",
+                log_timestamp(()), run_id, log_args(args) )); } } 1 }
 
-// RT-TODO: compile-loop fix: closure, function pattern match
-pub fn format_errors() -> RtAny {
-     |__rt_match| match __rt_match {  [ error ] => ( rt_cat("  ", error) |> |s| rt_cat("\n", s)
-      ),  errors => ( rt_cat("S\n  ", rt_string_concat("\n  ", errors))
-) } }
+pub fn format_errors(errors: Vec<String>) -> String { if errors.len() == 1 {
+        rt_cat("\n  ", errors.into_iter().next().unwrap()) } else { rt_cat("S\n  ", rt_string_concat("\n  ", errors))
+    } }
 
-pub fn print_version(_unit: ()) -> RtAny {
-      print_endline((rt_cat("opencode v", version())));
-      0
-}
+pub fn print_version(_unit: ()) -> i64 { print_endline(&rt_cat("opencode v", version())); 0 }
 
-/* Startup dependency gate (user-requested first-Vec<run> +
+/* Startup dependency gate (user-requested first-run +
    install prompt): armed in [run] for every invocation but
    only flushed by a real startup command (root TUI, run, mini,
    serve, acp) after its arguments parse, so parse errors,
    help/version, wizard and management commands never print
-   Vec<the>. */
-pub fn deps_gate_pending() -> RtAny {
-     rt_ref(false)
-}
+   the list. */
+pub static deps_gate_pending: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn flush_deps_gate(_unit: ()) -> RtAny {
-      if *deps_gate_pending({ {
-        deps_gate_pending() = false;
-        let gate =
-          crate::platform::deps::gate((Some( crate::platform::paths::current()).bin), ( crate::platform::paths::current())).state
-            interactive: (rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stderr))
-            read_line: (||
-              match rt_try(|| (Some(input_line stdin))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */)
-            write: (|text|
-              prerr_string(text);
-              flush stderr)
-            run_command: crate::platform::deps::run_install((rt_unix_geteuid()), ())
-        ;
-        match (gate.deps::exit_code, gate.deps::message) {
-         Some(code), message => (
-            prerr_endline(message);
-            raise((Cli_exit code))
-        ),  None, "" => ( ()
-        ),  None, warning => ( prerr_endline(warning)
-      ) } }
- }) }
+pub fn flush_deps_gate(_unit: ()) { let pending = { let mut gate = deps_gate_pending.lock(); let was = *gate;
+        *gate = false; was }; if pending { let paths = crate::platform::paths::current();
+        let options = crate::platform::deps::FindOptions { path: None, bin: Some(paths.bin.clone()), getenv: None, };
+        let gate = crate::platform::deps::gate( &options, &paths.state,
+            rt_unix_isatty(rt_unix_stdin()) && rt_unix_isatty(rt_unix_stderr()), &|| { let mut line = String::new();
+                match std::io::stdin().read_line(&mut line) { Ok(0) => None, Ok(_) => Some(
+                        line.trim_end_matches('\n') .trim_end_matches('\r') .to_string(), ), Err(_) => None, } },
+            &|text: &str| { prerr_string(text); use std::io::Write; rt_ignore(std::io::stderr().flush()); },
+            &|argv: &[String]| crate::platform::deps::run_install(argv), rt_unix_geteuid(), );
+        match (gate.exit_code, gate.message) { (Some(code), message) => { prerr_endline(&message);
+                // RT-STUB: raise (Cli_exit code); no exception
+                // channel yet, panic is abort in Rattle.
+                panic!("Cli_exit({})", code); } (None, message) if message.is_empty() => {}
+            (None, warning) => prerr_endline(&warning), } } }
 
 /* Did-you-mean: Levenshtein distance <= 2 on dash-stripped names,
    candidates are the command's own flags (global flags and
    help/version excluded; verified against the original binary). */
-// RT-TODO: compile-loop fix: closure
-pub fn levenshtein(a: &str, b: &str) -> i64 {
-      let la = rt_string_length(a) and lb = rt_string_length(b) ;
-      let prev = rt_array_init((lb + 1), (|j| j)) ;
-      for i = 1 to la do
-        let cur = rt_array_make((lb + 1), i) ;
-        for j = 1 to lb do
-          let cost = if a[i - 1] == b[j - 1] { 0 } else { 1  } ;
-          cur.(j) <-
-            min (min (prev.(j) + 1) (cur.(j - 1) + 1)) (prev.(j - 1) + cost)
-        done;
-        rt_array_blit(cur, 0, prev, 0, (lb + 1), done);
-      prev.(lb)
-}
+pub fn levenshtein(a: &str, b: &str) -> i64 { let la = rt_string_length(a); let lb = rt_string_length(b);
+    let mut prev = rt_array_init(lb + 1, |j| j); for i in 1..=la { let mut cur = rt_array_make(lb + 1, i);
+        for j in 1..=lb { let cost = if rt_string_get(a, i - 1) == rt_string_get(b, j - 1) { 0 } else { 1 };
+            cur[j as usize] = (prev[j as usize] + 1) .min(cur[(j - 1) as usize] + 1)
+                .min(prev[(j - 1) as usize] + cost); } rt_array_blit(&cur, 0, &mut prev, 0, lb + 1); }
+    prev[lb as usize] }
 
-pub fn strip_dashes(name: &str) -> String {
-      let go = |i|
-        if i < rt_string_length(name) && name[i] == b'-' { go (i + 1) } else { i
-       } ;
-      let i = go 0 ;
-      rt_string_sub(name, i, (rt_string_length(name, - i)))
-}
+pub fn strip_dashes(name: &str) -> String { let mut i: i64 = 0;
+    while i < rt_string_length(name) && rt_string_get(name, i) == b'-' { i += 1; }
+    rt_string_sub(name, i, rt_string_length(name) - i) }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn suggestions(candidates: RtAny, name: &str) -> RtAny {
-      let target = strip_dashes(name) ;
-      let scored =
-        rt_list_map((|candidate| (candidate, levenshtein(target, (strip_dashes(candidate))))), candidates)
-      ;
-      match scored {
-       vec![] => ( vec![]
-      ),  _ => (
-          let best =
-            rt_list_fold_left((|acc, (_, d)| min acc d), max_int, scored)
-          ;
-          if best > 2 { vec![]
-          } else {
-            rt_list_filter_map((|(candidate, d)| if d == best { Some(candidate) } else { None } ), scored)
-) }  } }
+pub fn suggestions(candidates: Vec<String>, name: &str) -> Vec<String> { let target = strip_dashes(name);
+    let scored: Vec<(String, i64)> = rt_list_map( |candidate| {
+            let d = levenshtein(&target, &strip_dashes(&candidate)); (candidate, d) }, candidates, );
+    if scored.is_empty() { Vec::new() } else { let best = rt_list_fold_left(
+            |acc: i64, pair: (String, i64)| acc.min(pair.1), i64::MAX, scored.clone(), ); if best > 2 { Vec::new()
+        } else { rt_list_filter_map( move |(candidate, d)| if d == best { Some(candidate) } else { None }, scored, ) }
+    } }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn did_you_mean(candidates: RtAny, name: &str) -> RtAny {
-      match suggestions(candidates, name) {
-       vec![] => ( ""
-      ),  found => (
-          rt_cat("\n\n  Did you mean this?\n", rt_string_concat("\n", (rt_list_map((|c| rt_cat("    ", c)), found))))
-) } }
+pub fn did_you_mean(candidates: Vec<String>, name: &str) -> String { let found = suggestions(candidates, name);
+    if found.is_empty() { String::new() } else { rt_cat( "\n\n  Did you mean this?\n", rt_string_concat( "\n",
+                rt_list_map(|c| rt_cat("    ", c), found), ), ) } }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn unrecognized_flag(command: RtAny, candidates: RtAny, name: &str) -> String {
-      format!("Unrecognized flag: {} in command {}{}", name, command)
-        (did_you_mean(candidates, name))
-}
+pub fn unrecognized_flag(command: &str, candidates: Vec<String>, name: &str) -> String { format!(
+        "Unrecognized flag: {} in command {}{}", name, command, did_you_mean(candidates, name) ) }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn unknown_subcommand(command: RtAny, candidates: RtAny, name: &str) -> String {
-      format!("Unknown subcommand %S for %S{}", name, command)
-        (did_you_mean(candidates, name))
-}
+pub fn unknown_subcommand(command: &str, candidates: Vec<String>, name: &str) -> String { format!(
+        "Unknown subcommand {} for {}{}", ocaml_quote(name), ocaml_quote(command), did_you_mean(candidates, name) ) }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn unexpected_positionals(extras: RtAny) -> RtAny {
-      match extras {
-       [ extra ] => ( format!("Unexpected positional argument: %S", extra)
-      ),  _ => (
-          rt_cat("Unexpected positional arguments: ", rt_string_concat(", ", (rt_list_map((format!("%S", ), extras)))))
-) } }
+pub fn unexpected_positionals(extras: Vec<String>) -> String { if extras.len() == 1 { format!(
+            "Unexpected positional argument: {}", ocaml_quote(&extras[0]) ) } else { rt_cat(
+            "Unexpected positional arguments: ", rt_string_concat( ", ",
+                rt_list_map(|extra| ocaml_quote(&extra), extras), ), ) } }
 
 /* --- generic flag parsing for the wired subcommands --- */
 
-pub struct Parsed {
-    pub values: Vec<(String, String)>,
-    pub bools: Vec<String>,
-    pub positionals: Vec<String>,
-}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct Parsed { pub values: Vec<(String, String)>,
+    pub bools: Vec<String>, pub positionals: Vec<String>, }
 
-pub fn global_value_flags() -> RtAny {
-      vec![ ("--server", "--server"), ("--log-level", "--log-level"),
-        ("--completions", "--completions") ]
-}
+pub fn global_value_flags() -> Vec<(String, String)> { vec![ ("--server".to_string(), "--server".to_string()),
+        ("--log-level".to_string(), "--log-level".to_string()),
+        ("--completions".to_string(), "--completions".to_string()), ] }
 
-pub fn global_bool_flags() -> RtAny {
-     vec![ "--standalone", "--print-logs", "--wizard" ]
-}
+pub fn global_bool_flags() -> Vec<String> { vec![ "--standalone".to_string(), "--print-logs".to_string(),
+        "--wizard".to_string(), ] }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn expected_of_flag(command: RtAny, canonical: RtAny) -> RtAny {
-      match (command, canonical) {
-       _, "--log-level" => (
-          "all | trace | debug | info | warn | warning | error | fatal | none"
-      ),  _, "--completions" => ( "bash | zsh | fish | powershell | sh | pwsh"
-      ),  "opencode Vec<auth>", "--format" => ( "default | json"
-      ),  "opencode Vec<session>", "--format" => ( "table | json"
-      ),  "opencode upgrade", "--method" => (
-          "curl | npm | pnpm | bun | yarn | vp | brew | winget"
-      ),  "opencode mcp add", ("--header" | "--env") => ( "key=value"
-      ),  "opencode api", "--param" => ( "key=value"
-      )  _, ("--port" | "--days" | "--year" | "--limit" | "--max-count"
-           | "--replay-limit") => (
-          "integer"
-      ),  _ => ( "string"
-) } }
+pub fn expected_of_flag(command: &str, canonical: &str) -> String { match (command, canonical) {
+        (_, "--log-level") => { "all | trace | debug | info | warn | warning | error | fatal | none" }
+        (_, "--completions") => "bash | zsh | fish | powershell | sh | pwsh",
+        ("opencode auth list", "--format") => "default | json",
+        ("opencode session list", "--format") => "table | json", ("opencode upgrade", "--method") => {
+            "curl | npm | pnpm | bun | yarn | vp | brew | winget" }
+        ("opencode mcp add", "--header" | "--env") => "key=value", ("opencode api", "--param") => "key=value", ( _,
+            "--port" | "--days" | "--year" | "--limit" | "--max-count" | "--replay-limit", ) => "integer",
+        _ => "string", } .to_string() }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn missing_value_message(command: RtAny, canonical: RtAny) -> String {
-      format!("Missing value for flag {}. Expected: {}", canonical)
-        (expected_of_flag(command, canonical))
-}
+pub fn missing_value_message(command: &str, canonical: &str) -> String { format!(
+        "Missing value for flag {}. Expected: {}", canonical, expected_of_flag(command, canonical) ) }
 
 /* Integer flags (commands.ts crate::flag::Int + optional Schema checks):
    the value first parses as a finite decimal number (non-numeric
@@ -624,158 +329,72 @@ pub fn missing_value_message(command: RtAny, canonical: RtAny) -> String {
    5e-1 and magnitudes past 2^53-1), then the per-flag schema
    range. Verified against the original binary: +5, 007 and 1e3
    are accepted; 0x10, 5., Infinity and NaN are not numeric. */
-// RT-TODO: compile-loop fix: function pattern match
-pub fn int_flag_range() -> RtAny {
-     |__rt_match| match __rt_match {  "--days" => ( Some((0, None))
-      ),  "--year" => ( Some((1970, Some(9999)))
-      ),  "--limit" | "--max-count" => ( Some((1, None))
-      ),  "--port" => ( Some((0, Some(65535)))
-      ),  "--replay-limit" => ( None
-      ),  _ => ( None
-) } }
+pub fn int_flag_range(canonical: &str) -> Option<(i64, Option<i64>)> { match canonical { "--days" => Some((0, None)),
+        "--year" => Some((1970, Some(9999))), "--limit" | "--max-count" => Some((1, None)),
+        "--port" => Some((0, Some(65535))), _ => None, } }
 
-pub fn is_int_flag(canonical: RtAny) -> RtAny {
-      rt_list_mem(canonical, vec![ "--port", "--days", "--year", "--limit", "--max-count",
-          "--replay-limit" ])
-}
+pub fn is_int_flag(canonical: &str) -> bool { rt_list_mem( canonical.to_string(), vec![ "--port".to_string(),
+            "--days".to_string(), "--year".to_string(), "--limit".to_string(), "--max-count".to_string(),
+            "--replay-limit".to_string(), ], ) }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn parse_int_flag(canonical: RtAny, text: &str) -> RtAny {
-      let invalid = |expected|
-        Err((format!("Invalid value for flag {}: %S. {}", canonical, text)
-             expected))
-      ;
-      let numeric =
-        let n = rt_string_length(text) ;
-        let digit = |i| i < n && text[i] >= b'0' && text[i] <= b'9' ;
-        let digits = |i| if digit i { digits (i + 1) } else { i  } ;
-        let i = if n > 0 && (text[0] = b'+' || text[0] = b'-') { 1 } else { 0  } ;
-        let int_end = digits i ;
-        let (mantissa_end, mantissa_ok ) =
-          if int_end > i {
-            if int_end < n && text[int_end] == b'.' {
-              let frac_end = digits (int_end + 1) ;
-              (frac_end, frac_end > int_end + 1)
-            } else { (int_end, true)
-          } else { if i < n && text[i] == b'.' {
-            let frac_end = digits (i + 1)  }  } ;
-            (frac_end, frac_end > i + 1)
-          else (i, false)
-         } ;
-        if not mantissa_ok { false
-        } else { if mantissa_end == n { true
-        } else { if text[mantissa_end] == b'e' || text[mantissa_end] == b'E' {
-          let j =
-            if
-              mantissa_end + 1 < n
-              && (text[mantissa_end + 1] = b'+'
-                 || text[mantissa_end + 1] = b'-')
-            { mantissa_end + 2
-            } else { mantissa_end + 1
-           }  }  } ;
-          let exp_end = digits j ;
-          exp_end > j && exp_end = n
-        else false
-       } ;
-      if not numeric {
-        invalid "Expected a string representing a finite number"
-      } else {
-        let value = rt_float_of_string(text) ;
-        if
-          (not (rt_float_is_integer(value)))
-          || abs_float value > 9007199254740991.
-        { invalid "Expected an integer"
-        } else {
-          let n = rt_int_of_float(value) ;
-          /* Schema range errors echo the normalized number, not the
-             raw token (+0 / 0e3 / -0 report "0", +70000 reports
-             "70000"); the finite/integer errors above echo the raw
-             token. Verified against the original binary. */
-          let invalid_schema = |expected|
-            Err((format!("Invalid value for flag {}: %S. {}", canonical)
-                 (rt_string_of_int(n)) expected))
-          ;
-          match int_flag_range(canonical) {
-           }  }  Some((minimum, None)), if n < minimum => (
-              invalid_schema
-                (format!
-                   "Expected: Schema validation failed: Expected a value \
-                    greater than or equal to %d"
-                   minimum)
-          | Some (minimum, Some maximum) when n < minimum || n > maximum ->
-              invalid_schema
-                (format!
-                   "Expected: Schema validation failed: Expected a value \
-                    between %d and %d"
-                   minimum maximum)
-          | _ -> Ok n
-}
+pub fn parse_int_flag(canonical: &str, text: &str) -> Result<i64, String> {
+    let invalid = |expected: &str| -> Result<i64, String> { Err(format!( "Invalid value for flag {}: {}. {}",
+            canonical, ocaml_quote(text), expected )) }; let bytes = text.as_bytes(); let n = rt_string_length(text);
+    let digit = |i: i64| i < n && bytes[i as usize] >= b'0' && bytes[i as usize] <= b'9'; let digits = |mut i: i64| {
+        while digit(i) { i += 1; } i }; let numeric = { let i = if n > 0 && (bytes[0] == b'+' || bytes[0] == b'-') { 1
+        } else { 0 }; let int_end = digits(i); let (mantissa_end, mantissa_ok) = if int_end > i {
+            if int_end < n && bytes[int_end as usize] == b'.' { let frac_end = digits(int_end + 1);
+                (frac_end, frac_end > int_end + 1) } else { (int_end, true) }
+        } else if i < n && bytes[i as usize] == b'.' { let frac_end = digits(i + 1); (frac_end, frac_end > i + 1)
+        } else { (i, false) }; if !mantissa_ok { false } else if mantissa_end == n { true
+        } else if bytes[mantissa_end as usize] == b'e' || bytes[mantissa_end as usize] == b'E' {
+            let j = if mantissa_end + 1 < n && (bytes[(mantissa_end + 1) as usize] == b'+'
+                    || bytes[(mantissa_end + 1) as usize] == b'-') { mantissa_end + 2 } else { mantissa_end + 1 };
+            let exp_end = digits(j); exp_end > j && exp_end == n } else { false } }; if !numeric {
+        invalid("Expected a string representing a finite number") } else { let value = rt_float_of_string(text);
+        if !rt_float_is_integer(value) || value.abs() > 9007199254740991.0 { invalid("Expected an integer") } else {
+            let value = rt_int_of_float(value);
+            /* Schema range errors echo the normalized number, not the
+               raw token (+0 / 0e3 / -0 report "0", +70000 reports
+               "70000"); the finite/integer errors above echo the raw
+               token. Verified against the original binary. */
+            let invalid_schema = |expected: String| -> Result<i64, String> { Err(format!(
+                    "Invalid value for flag {}: {}. {}", canonical, ocaml_quote(&rt_string_of_int(value)), expected ))
+            }; match int_flag_range(canonical) { Some((minimum, None)) if value < minimum => invalid_schema(format!(
+                    "Expected: Schema validation failed: Expected a value greater than or equal to {}", minimum )),
+                Some((minimum, Some(maximum))) if value < minimum || value > maximum => { invalid_schema(format!(
+                        "Expected: Schema validation failed: Expected a value between {} and {}", minimum, maximum ))
+                } _ => Ok(value), } } } }
 
 /* Empty inline value (--format=): choice/integer flags report a
    missing value with the validation phrasing; string flags accept
    the empty string (verified against the original binary). */
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn empty_value_message(command: RtAny, canonical: RtAny) -> RtAny {
-      let expected = expected_of_flag ~command canonical ;
-      if expected = "integer" then
-        Some
-          (format!
-             "Missing value for flag %s. Expected a string representing a \
-              finite number"
-             canonical)
-      else if rt_string_contains expected '|' then
-        Some
-          (format!("Missing value for flag {}. Expected: {}", canonical)
-             (rt_string_concat " | "
-                (rt_list_map
-                   (fun choice -> format! "%S" (rt_string_trim choice))
-                   (rt_string_split_on_char '|' expected))))
-      else None
-}
+pub fn empty_value_message(command: &str, canonical: &str) -> Option<String> {
+    let expected = expected_of_flag(command, canonical); if expected == "integer" { Some(format!(
+            "Missing value for flag {}. Expected a string representing a finite number", canonical ))
+    } else if rt_string_contains(&expected, b'|') { Some(format!( "Missing value for flag {}. Expected: {}",
+            canonical, rt_string_concat( " | ", rt_list_map( |choice| ocaml_quote(&rt_string_trim(&choice)),
+                    rt_string_split_on_char(b'|', &expected), ), ) )) } else { None } }
 
-pub fn repeatable_flags() -> RtAny {
-      [ "--answer"; "--header"; "--env"; "--cors"; "--file"; "--param" ]
-) } }
+pub fn repeatable_flags() -> Vec<String> { vec![ "--answer".to_string(), "--header".to_string(), "--env".to_string(),
+        "--cors".to_string(), "--file".to_string(), "--param".to_string(), ] }
 
-pub fn flag_like(token: RtAny) -> RtAny {
-      rt_string_length(token) > 1 && token[0] = b'-'
-      && (token[1] = b'-' || (rt_string_get(&token, 1) >= b'0' && rt_string_get(&token, 1) <= b'9')
-         || (rt_string_get(&token, 1) >= b'A' && rt_string_get(&token, 1) <= b'Z'))
-}
+pub fn flag_like(token: &str) -> bool { rt_string_length(token) > 1 && rt_string_get(token, 0) == b'-'
+        && (rt_string_get(token, 1) == b'-' || (rt_string_get(token, 1) >= b'a' && rt_string_get(token, 1) <= b'z')
+            || (rt_string_get(token, 1) >= b'A' && rt_string_get(token, 1) <= b'Z')) }
 
 /* Effect CLI: a negative numeric token (-1, -1.5, -.5, -1e3) is a
    positional argument, never a short-flag cluster (verified
    against the original binary). */
-pub fn negative_numeric(token: RtAny) -> RtAny {
-      let n = rt_string_length(token) ;
-      let digit = |i| i < n && token[i] >= b'0' && token[i] <= b'9' ;
-      let digits = |i| if digit i { digits (i + 1) } else { i  } ;
-      if n < 2 || rt_string_get(&token, 0) != b'-' { false
-      } else {
-        let int_end = digits 1 ;
-        let (mantissa_end, ok ) =
-          if int_end > 1 {
-            if int_end < n && token[int_end] == b'.' {
-              let frac_end = digits (int_end + 1) ;
-              (frac_end, true)
-            } else { (int_end, true)
-          } else { if rt_string_get(&token, 1) == b'.' {
-            let frac_end = digits 2  }  } ;
-            (frac_end, frac_end > 2)
-          else (1, false)
-         } ;
-        if not ok { false
-        } else { if mantissa_end == n { true
-        } else { if token[mantissa_end] == b'e' || token[mantissa_end] == b'E' {
-          let j =
-            if
-              mantissa_end + 1 < n
-              && (token[mantissa_end + 1] = b'+'
-                 || token[mantissa_end + 1] = b'-')
-            { mantissa_end + 2
-            } else { mantissa_end + 1
-           }  }  } ;
-          let exp_end = digits j ;
-          exp_end > j && exp_end = n
-        else false
- }  } }
+pub fn negative_numeric(token: &str) -> bool { let bytes = token.as_bytes(); let n = rt_string_length(token);
+    let digit = |i: i64| i < n && bytes[i as usize] >= b'0' && bytes[i as usize] <= b'9'; let digits = |mut i: i64| {
+        while digit(i) { i += 1; } i }; if n < 2 || bytes[0] != b'-' { false } else { let int_end = digits(1);
+        let (mantissa_end, ok) = if int_end > 1 { if int_end < n && bytes[int_end as usize] == b'.' {
+                let frac_end = digits(int_end + 1); (frac_end, true) } else { (int_end, true) }
+        } else if bytes[1] == b'.' { let frac_end = digits(2); (frac_end, frac_end > 2) } else { (1, false) };
+        if !ok { false } else if mantissa_end == n { true } else if bytes[mantissa_end as usize] == b'e'
+            || bytes[mantissa_end as usize] == b'E' { let j = if mantissa_end + 1 < n
+                && (bytes[(mantissa_end + 1) as usize] == b'+' || bytes[(mantissa_end + 1) as usize] == b'-') {
+                mantissa_end + 2 } else { mantissa_end + 1 }; let exp_end = digits(j); exp_end > j && exp_end == n
+        } else { false } } }
+

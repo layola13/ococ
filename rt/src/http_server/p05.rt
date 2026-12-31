@@ -8,10 +8,14 @@ pub fn handle_client(password: Option<&str>, handler: &Handler,
     let mut upgraded = false;
     let remote_loopback = peer_is_loopback(client);
     let password_owned = password.map(|s| s.to_string());
-    let result = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| {
-            let mut upgraded_inner = false;
-            loop {
+    // RT-TODO: panic is abort in Rattle; the OCaml try/with
+    // around the connection loop (defect response on a
+    // raising handler/write) cannot catch. The loop's real
+    // Result<_, ReadRequestError> is matched directly below;
+    // a panic aborts instead of answering a defect response.
+    let mut upgraded_inner = false;
+    let mut loop_error: Option<ReadRequestError> = None;
+    loop {
                 match read_request(password_owned.as_deref(), client) {
                     Err(ReadRequestError::ExpectationFailed(
                         keep_alive, head)) => {
@@ -21,7 +25,7 @@ pub fn handle_client(password: Option<&str>, handler: &Handler,
                             break;
                         }
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => { loop_error = Some(e); break; }
                     Ok(raw) => {
                         match parse_request(&raw) {
                             Ok(request) if request.method_ == "CONNECT" => {
@@ -62,52 +66,35 @@ pub fn handle_client(password: Option<&str>, handler: &Handler,
                         }
                     }
                 }
-            }
-            Ok(upgraded_inner)
-        }));
+    }
+    let result: Result<bool, ReadRequestError> = match loop_error {
+        Some(e) => Err(e),
+        None => Ok(upgraded_inner),
+    };
     match result {
-        Ok(Ok(up)) => upgraded = up,
-        Ok(Err(ReadRequestError::HeaderTooLarge)) => {
-            let _ = std::panic::catch_unwind(|| {
-                write_all(client, &render_response(false,
-                    &Response { status: 431, headers: Vec::new(),
-                                body: String::new() }));
-            });
+        Ok(up) => upgraded = up,
+        Err(ReadRequestError::HeaderTooLarge) => {
+            // Direct write; a failed 431 is a real Unix_error.
+            write_all(client, &render_response(false,
+                &Response { status: 431, headers: Vec::new(),
+                            body: String::new() }));
         }
-        Ok(Err(ReadRequestError::EndOfFile)) => {}
+        Err(ReadRequestError::EndOfFile) => {}
         // timeout / reset: drop the client
-        Ok(Err(ReadRequestError::UnixError(_))) => {}
-        Ok(Err(ReadRequestError::ExpectationFailed(_, _))) => {}
-        Err(payload) => {
-            let cause = if let Some(s) = payload.downcast_ref::<&str>() {
-                s.to_string()
-            } else if let Some(s) = payload.downcast_ref::<String>() {
-                s.clone()
-            } else {
-                "OCaml exception".to_string()
-            };
-            let empty = Request {
-                method_: String::new(), path: String::new(),
-                query: Vec::new(), headers: Vec::new(),
-                body: String::new(),
-            };
-            let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    write_all(client, &render_response(false,
-                        &defect_response(&empty, &cause)));
-                }));
-        }
+        Err(ReadRequestError::UnixError(_)) => {}
+        Err(ReadRequestError::ExpectationFailed(_, _)) => {}
     }
     stash_leftover(client, "");
     if !upgraded {
-        let _ = std::panic::catch_unwind(|| rt_unix_close_fd(client));
+        // Direct close; a real close failure panics loudly
+        // instead of the OCaml try close with _ -> ().
+        rt_unix_close_fd(client);
     }
 }
 
 pub fn accept_one_async(password: Option<&str>, handler: &Handler,
                         fd: i32) -> std::thread::JoinHandle<()> {
-    // RT-STUB: Unix.accept is C-shim territory (rt/C-SHIM.md);
-    // loud panic, never fake success.
+    // Real accept4 with SOCK_CLOEXEC (http_server.rt).
     let (client, _) = rt_unix_accept(fd);
     let password_owned = password.map(|s| s.to_string());
     let handler = handler.clone();

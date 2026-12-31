@@ -128,11 +128,11 @@ pub fn inputs(sources: &Sources, references: &[String])
     -> Box<dyn Fn(&str) -> bool + Drop> {
     inputs_with(|path| path.to_string(), sources, references)
 }
-pub fn inputs_with<F: Fn(&str) -> String + Drop>(real_path: F, sources: &Sources,
+pub fn inputs_with<RealPath: Fn(&str) -> String + Drop>(real_path: RealPath, sources: &Sources,
         references: &[String]) -> Box<dyn Fn(&str) -> bool + Drop> {
-    fn key(file: &str) -> String {
+    let key = |file: &str| -> String {
         config_discovery::normalize(file).to_ascii_lowercase()
-    }
+    };
     let mut roots: Vec<String> = Vec::new();
     if let Some((path, _)) = &sources.system { roots.push(path.clone()); }
     if let Some(path) = &sources.global { roots.push(path.clone()); }
@@ -140,7 +140,7 @@ pub fn inputs_with<F: Fn(&str) -> String + Drop>(real_path: F, sources: &Sources
     let mut paths: Vec<String> = roots.clone();
     for root in &roots {
         for name in config_discovery::names() {
-            paths.push(config_discovery::join(root, &name));
+            paths.push(config_discovery::join(root.as_str(), name.as_str()));
         }
     }
     paths.extend(sources.direct.iter().cloned());

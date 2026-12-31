@@ -85,7 +85,7 @@ pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: su
         &if state.fork_pending {
         super::fork_pending_lines(width, height, state.clone())
     } else {
-        match state.panel.clone() {
+        match state.panel.as_ref().map(|(kind, panel)| (kind.clone(), panel)) {
             Some((super::PanelKind::Diff, _)) if !super::diff_docked_at(width, state.clone()) =>
                 crate::tui_screens::overlay_toast(
                     super::tui(state.clone()).theme.clone(),
@@ -372,8 +372,8 @@ pub fn overlay_tab_tooltip(color: Option<bool>, width: i64, height: i64, state: 
     if layout.tabs_width == 0 || layout.tabs_width >= crate::tui_sidebar::TABS_COMPACT_BREAKPOINT
         || state.tab_dragging != None
         || state.tab_menu != None
-        || state.dialog != None
-        || state.panel != None {
+        || state.dialog.is_some()
+        || state.panel.is_some() {
         lines.clone()
     } else {
         match state.tab_hovered.clone() {
@@ -556,7 +556,7 @@ pub fn overlay_reply_menu(color: Option<bool>, width: i64, _: i64, state: super:
 //   other session (or a subagent drive) runs, the 80ms spinner
 //   bucket rides the key, so its animation and streaming tail
 //   refresh at the split_refresh cadence, not per main frame.
-#[derive(Clone, Debug, PartialEq, Drop)] pub struct SplitOtherKey {
+#[derive(Drop)] pub struct SplitOtherKey {
     pub sok_other_id: String,
     pub sok_w: i64,
     pub sok_h: i64,
@@ -576,8 +576,58 @@ pub fn overlay_reply_menu(color: Option<bool>, width: i64, _: i64, state: super:
     pub sok_scalars: String,
 }
 
-pub static split_other_cache: std::sync::LazyLock<super::RtRef<Option<(super::SplitOtherKey, Vec<String>)>>> =
+// The cache stores only a u64 fingerprint of the key, never the key
+// itself: SplitOtherKey embeds history/session/live values that reach
+// Rc<RefCell<turn::Slot>>, so storing it in a static fails Sync.
+// RT-TODO: OCaml compares history/session/live/theme/models/sessions/
+// slots/queued/drafts/agent_colors by physical equality (==, O(1)
+// identity); the fingerprint hashes their structural Debug form
+// instead, and for live only frame/phase/agent/model/last_error/
+// expanded groups/permission (tui_live::State has no Debug/PartialEq).
+// A hash collision or a live-only change outside those fields can
+// therefore serve stale lines until another key field moves; the
+// spinner bucket still refreshes a running pane at split cadence.
+pub static split_other_cache: std::sync::LazyLock<super::RtRef<Option<(u64, Vec<String>)>>> =
     std::sync::LazyLock::new(|| super::rt_ref(None));
+
+#[derive(Drop)]
+pub struct SplitOtherHasher {
+    pub hasher: std::collections::hash_map::DefaultHasher,
+}
+
+impl std::fmt::Write for SplitOtherHasher {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        use std::hash::Hasher as _;
+        self.hasher.write(text.as_bytes());
+        Ok(())
+    }
+}
+
+pub fn split_other_key_fingerprint(key: &super::SplitOtherKey) -> u64 {
+    use std::fmt::Write as _;
+    use std::hash::Hasher as _;
+    let mut writer = SplitOtherHasher { hasher: std::collections::hash_map::DefaultHasher::new() };
+    let _ = write!(
+        writer,
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        key.sok_other_id, key.sok_w, key.sok_h, key.sok_scroll, key.sok_color,
+        key.sok_history, key.sok_session, key.sok_theme, key.sok_models,
+        key.sok_sessions, key.sok_slots, key.sok_queued, key.sok_drafts,
+        key.sok_agent_colors, key.sok_bucket, key.sok_scalars,
+    );
+    match &key.sok_live {
+        None => { let _ = write!(writer, "|live:none"); }
+        Some(live) => {
+            let _ = write!(
+                writer,
+                "|live:{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+                live.frame, live.phase, live.turn_agent, live.turn_model,
+                live.last_error, live.expanded_reasoning_groups, live.permission,
+            );
+        }
+    }
+    writer.hasher.finish()
+}
 
 pub fn split_other_key_of(color: Option<bool>, other_w: i64, other_h: i64, state: super::State, pane: super::SplitPane, mut session: crate::session::Session) -> super::SplitOtherKey {
     let tui = super::tui(state.clone());
@@ -640,20 +690,7 @@ pub fn split_other_key_of(color: Option<bool>, other_w: i64, other_h: i64, state
 }
 
 pub fn split_other_key_equal(a: super::SplitOtherKey, b: super::SplitOtherKey) -> bool {
-    a.sok_other_id == b.sok_other_id.clone() && a.sok_w == b.sok_w && a.sok_h == b.sok_h && a.sok_scroll == b.sok_scroll
-        && a.sok_color == b.sok_color
-        && a.sok_history == b.sok_history.clone()
-        && a.sok_session == b.sok_session.clone()
-        && (match (a.sok_live.clone(), b.sok_live.clone()) { (None, None) => true, (Some(x), Some(y)) => x == y.clone(), _ => false })
-        && a.sok_theme == b.sok_theme.clone()
-        && a.sok_models == b.sok_models.clone()
-        && a.sok_sessions == b.sok_sessions.clone()
-        && a.sok_slots == b.sok_slots.clone()
-        && a.sok_queued == b.sok_queued.clone()
-        && a.sok_drafts == b.sok_drafts.clone()
-        && a.sok_agent_colors == b.sok_agent_colors.clone()
-        && a.sok_bucket == b.sok_bucket
-        && a.sok_scalars == b.sok_scalars.clone()
+    super::split_other_key_fingerprint(&a) == super::split_other_key_fingerprint(&b)
 }
 
 // Split frame composition is the plugin layout renderer's:
@@ -678,8 +715,8 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                     let direction = super::split_direction_name(pane.split_dir.clone());
                     let theme = super::tui(state.clone()).theme.clone();
                     let rgb = |color: crate::tui_theme::Color| format!("{};{};{}", color.r, color.g, color.b);
-                    let request = {
-                        let mut renderer = renderer.clone();
+                    let mut request = {
+                        let mut renderer = renderer;
                         let direction = direction.clone();
                         let pane = pane.clone();
                         let theme = theme.clone();
@@ -804,8 +841,9 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                                 Some(session) if other_w > 0 && other_h > 1 => {
                                     let cache_key =
                                         super::split_other_key_of(color, other_w, other_h, state.clone(), pane.clone(), session.clone());
+                                    let cache_fingerprint = super::split_other_key_fingerprint(&cache_key);
                                     match (*super::split_other_cache.lock()).clone() {
-                                        Some((cached_key, lines)) if super::split_other_key_equal(cached_key.clone(), cache_key.clone()) => (lines.clone(), true),
+                                        Some((cached_fingerprint, lines)) if cached_fingerprint == cache_fingerprint => (lines.clone(), true),
                                         _ => {
                                             let other =
                                                 pane_state(super::switch_session(state.clone(), session.clone()), other_w, other_h - 1);
@@ -824,7 +862,7 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                                                 other
                                             };
                                             let lines = super::render_lines_base(color, other_w, other_h - 1, other.clone());
-                                            *super::split_other_cache.lock() = Some((cache_key.clone(), lines.clone()));
+                                            *super::split_other_cache.lock() = Some((cache_fingerprint, lines.clone()));
                                             (lines.clone(), true)
                                         }
                                     }

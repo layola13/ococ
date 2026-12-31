@@ -371,14 +371,13 @@ pub fn with_temp_file<T: Drop>(
     file.write_all(contents)
         .unwrap_or_else(|e| panic!("with_temp_file {}: {}", path_string, e));
     drop(file);
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        || f(path_string.clone()),
-    ));
+    // Rattle panic is abort: catch_unwind never catches, so call
+    // f directly. On panic the process aborts and the temp file
+    // is left behind (no unwind cleanup); on success unlink it
+    // before returning f's value, as the OCaml original does.
+    let value = f(path_string.clone());
     let _ = std::fs::remove_file(&path);
-    match result {
-        Ok(value) => value,
-        Err(payload) => std::panic::resume_unwind(payload),
-    }
+    value
 }
 
 pub fn hex_bytes(hex: &str) -> Vec<u8> {

@@ -477,7 +477,7 @@ pub fn mkdir_p(dir: String) -> () {
 if ((((dir != "/") && (dir != ".")) && (dir != "")) && !((rt_file_exists(dir.clone())))) { 
        { 
     mkdir_p((rt_filename_dirname(dir.clone()))); 
-    match rt_try(move || { rt_unix_mkdir(dir.clone(), 0o755) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () } _ => { panic!("{}", rt_exn) }  } } } }
+    match rt_try(move || { rt_unix_mkdir_result(dir.clone(), 0o755) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () } _ => { panic!("{}", rt_exn) }  } } } }
 }
 
 pub fn write_file(path: String, contents: String) -> () {
@@ -490,11 +490,11 @@ mkdir_p((rt_filename_dirname(path.clone())));
 // RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:1320)
 // RT-TODO: exception payload binding from rt_exn string (End_of_file) (lib/server_gap.ml:1320)
 pub fn read_file_opt(path: String) -> Option<String> {
-match rt_try(move || {
+match rt_try(move || { Ok({ 
         let mut channel = rt_open_in_bin(path);
         let len = rt_in_channel_length(&channel); let contents = rt_really_input_string(&mut channel, len);
     rt_close_in(channel);
-    Some(contents) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if (rt_exn.contains("Sys_error") || rt_exn.contains("End_of_file")) => {
+    Some(contents)  }) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if (rt_exn.contains("Sys_error") || rt_exn.contains("End_of_file")) => {
                                 None } _ => { panic!("{}", rt_exn) }  } }
 }
 
@@ -508,8 +508,8 @@ if rt_file_exists(path.clone()) {
         (move |entry| { remove_tree((rt_filename_concat(base.clone(), entry))) }),
         (rt_readdir(path.clone())));
       let p2 = path.clone();
-      match rt_try(move || { rt_unix_rmdir(p2) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () } _ => { panic!("{}", rt_exn) }  } } } } else {
-         match rt_try(move || { rt_remove_file(path.clone()) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { () } _ => { panic!("{}", rt_exn) }  } } } }
+      match rt_try(move || { rt_unix_rmdir_result(p2) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () } _ => { panic!("{}", rt_exn) }  } } } } else {
+         match rt_try(move || { rt_remove_file_result(path.clone()) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { () } _ => { panic!("{}", rt_exn) }  } } } }
 }
 
 // Ids become directory names (artifact snapshots); refuse anything
@@ -690,7 +690,7 @@ match
                         let mut stack: Vec<(String, String)> = vec![(root.clone(), "".to_string())];
                         while let Some((dir, relative)) = stack.pop() {
                           let entries =
-                        match rt_try({ let d = dir.clone(); move || { (rt_readdir(d)) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => {
+                        match rt_try({ let d = dir.clone(); move || { rt_readdir_result(d) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => {
                                 vec![] } _ => { panic!("{}", rt_exn) }  } };
                           for entry in entries {
                               let path = rt_filename_concat(dir.clone(), entry.clone());
@@ -698,7 +698,7 @@ match
                             if (relative.clone() == "") { entry.clone() } else {
                                 rt_concat(&(relative.clone()), &(rt_concat(&("/".to_string()), &(entry.clone())))) };
                           if
-                            match rt_try({ let p = path.clone(); move || { ((rt_unix_stat(p)).st_kind == RtFileKind::Dir) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => {
+                            match rt_try({ let p = path.clone(); move || { match rt_unix_stat_result(p) { Ok(rt_ok) => Ok(rt_ok.st_kind == RtFileKind::Dir), Err(rt_e) => Err(rt_e) } } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => {
                                 false }  } } {
                                stack.push((path.clone(), relative.clone())); } else { match
                                 read_file_opt(path.clone()) {

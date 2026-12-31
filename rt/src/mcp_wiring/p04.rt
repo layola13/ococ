@@ -630,8 +630,10 @@ pub fn execute_connected(
     server: &ServerState,
     connection: Connection,
 ) -> crate::tool_loop::Settled {
-    let result = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| {
+    // Rattle panic is abort (catch_unwind never catches): run the
+    // body directly; tool failures already settle via Result paths
+    // inside (call_once / authorize_settle / connect).
+    let result = (|| -> crate::tool_loop::Settled {
             if call.provider_executed {
                 return crate::tool_loop::settle(
                     None,
@@ -878,20 +880,8 @@ pub fn execute_connected(
                     }
                 }
             }
-        }),
-    );
-    match result {
-        Ok(settled) => settled,
-        Err(payload) => crate::tool_loop::failed(
-            call.clone(),
-            "tool.execution",
-            &payload
-                .downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "panic".to_string()),
-        ),
-    }
+    })();
+    result
 }
 
 // execute_calls with MCP dispatch ahead of the built-ins, sharing

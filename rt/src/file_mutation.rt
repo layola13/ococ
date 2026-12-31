@@ -108,15 +108,14 @@ pub fn with_lock<T: Drop, F: FnOnce() -> T + Drop>(paths: Vec<String>, f: F) -> 
     for entry in &entries {
         acquire(entry);
     }
-    // Fun.protect: release in reverse order even when f panics.
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    // Fun.protect: release in reverse order after f returns.
+    // Rattle panic is abort (no unwind), so if f panics the
+    // process aborts and the releases below cannot run.
+    let value = f();
     for entry in entries.iter().rev() {
         release(entry);
     }
-    match result {
-        Ok(value) => value,
-        Err(e) => std::panic::resume_unwind(e),
-    }
+    value
 }
 
 pub fn with_path<T: Drop, F: FnOnce() -> T + Drop>(path: &str, f: F) -> T {

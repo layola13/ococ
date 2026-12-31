@@ -22,24 +22,24 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  };
                  let text = crate::tui_feature::append_prompt(
                  draft,
-                 entry.pending_text,
+                 entry.pending_text.clone(),
                  );
                  let files = [
-                 state.input.files,
+                 state.input.files.clone(),
                  (entry.pending_files).iter().map(|__x| ((|f: crate::tui_input::FileChip| crate::tui_input::FileChip { start: f.start + offset, stop: f.stop + offset, ..f.clone() }))(__x.clone())).collect::<Vec<_>>(),
                  ].concat();
 /* appendPrompt shifts agents/skills/
                   file mentions by the same separator
                   offset; existing mentions stay */
                  let mentions = [
-                 state.input.mentions,
-                 (entry.pending_mentions).iter().map(|__x| ((|m| crate::tui_input::Mention { start: m.start + offset, stop: m.stop + offset, ..m.clone() }))(__x.clone())).collect::<Vec<_>>(),
+                 state.input.mentions.clone(),
+                 (entry.pending_mentions).iter().map(|__x| ((|m: crate::tui_input::Mention| crate::tui_input::Mention { start: m.start + offset, stop: m.stop + offset, ..m.clone() }))(__x.clone())).collect::<Vec<_>>(),
                  ].concat();
                  sync_input(
                  State {
                  input: crate::tui_input::State {
-                 text,
-                 cursor: (text).len() as i64,
+                 text: text.clone(),
+                 cursor: (text.clone()).len() as i64,
                  mode: crate::tui_input::Mode::Normal,
                  files,
                  mentions,
@@ -56,12 +56,12 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  state
                  };
                  if queued_for_current(state.clone()) == Vec::new() {
-                 (close_dialog(state.clone()), Continue)
+                 return (close_dialog(state.clone()), Continue);
                  } else {
-                 (
+                 return (
                  reopen_dialog(state.clone(), Queued_prompts),
                  Continue,
-                 )
+                 );
                  }
                  }
                  }
@@ -89,7 +89,7 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  )
                  }
                  crate::tui_screens::StashDeleteStep::Stash_delete_now(id) => {
-                 let entries = (state.screens.stash_entries.clone()).iter().filter(|__x| ((|entry| entry.stash_id != id))((*__x).clone())).cloned().collect::<Vec<_>>();
+                 let entries = (state.screens.stash_entries.clone()).iter().filter(|__x| ((|entry: crate::tui_screens::StashEntry| entry.stash_id != id))((*__x).clone())).cloned().collect::<Vec<_>>();
                  (
                  reopen_dialog(
                  State {
@@ -109,7 +109,7 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
                  }
                  }
              }
-             Some((Plugins_list, dialog)) if crate::tui_notty::is_ctrl(b'a', event) => {
+             Some((Plugins_list, dialog)) if crate::tui_notty::is_ctrl(b'a', super::local_event_to_tui_notty(event.clone())) => {
 /* plugins.tsx ctrl+a binding: toggle internal */
                  (
                  rebuild_plugins_dialog(
@@ -125,7 +125,7 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
              Some((Plugins_list, dialog)) if bound(state.clone(), "dialog.plugins.check".to_string(), event) => {
                  if 
                  state.plugin_checking
-                 || !((plugin_entries(state.clone())).iter().any(|__x| ((|e| e.runtime == crate::tui_feature::Runtime::Server && e.package_target.is_some()))(__x.clone())))
+                 || !((plugin_entries(state.clone())).iter().any(|__x| ((|e: crate::tui_feature::PluginEntry| e.runtime == crate::tui_feature::Runtime::Server && e.package_target.is_some()))(__x.clone())))
                   {
                  (state.clone(), Continue)
                  } else {
@@ -140,7 +140,7 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tu
              }
              Some((Plugins_list, dialog)) if bound(state.clone(), "dialog.plugins.update".to_string(), event) => {
                  match focused_plugin_entry(state.clone(), dialog) {
-                 Some(entry) if crate::tui_feature::plugin_updatable(entry) => {
+                 Some(entry) if crate::tui_feature::plugin_updatable(&entry) => {
                  (
                  rebuild_plugins_dialog(
                  State {
@@ -176,7 +176,7 @@ errors open on enter) */
                  _ => (state.clone(), Continue),
                  }
              }
-             Some((Sessions, _dialog)) if crate::tui_notty::is_ctrl(b'a', event) => {
+             Some((Sessions, _dialog)) if crate::tui_notty::is_ctrl(b'a', super::local_event_to_tui_notty(event.clone())) => {
 /* dialog-session-list.tsx ctrl+a only toggles the
 scope preference; only onMove disarms delete */
                  let all_projects = !(state.session_all_projects.clone());
@@ -202,7 +202,7 @@ scope preference; only onMove disarms delete */
                  Continue,
                  )
                  } else {
-                 let sessions = (state.sessions.clone()).iter().filter(|__x| ((|entry| entry.id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>();
+                 let sessions = (state.sessions.clone()).iter().filter(|__x| ((|entry: crate::tui_dialog::SessionEntry| entry.id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>();
                  let pinned = (state.session_pinned.clone()).iter().filter(|__x| ((|id| id != item.value))((*__x).clone())).cloned().collect::<Vec<_>>();
                  let state = State {
                  sessions,
@@ -218,9 +218,9 @@ scope preference; only onMove disarms delete */
 /* app.tsx session.deleted: deleting the current
       session navigates home with an info toast; the
       list dialog stays open over it */
-                 let state = if item.value == crate::session::id(tui(state.clone()).session) {
+                 let state = if item.value == crate::session::id(&tui(state.clone()).session) {
                  let current = tui(state.clone()).session;
-                 let fresh = crate::session::create_new(/*parentID=*/ None, /*fork=*/ None, /*projectID=*/ Some(current.projectID), /*agent=*/ None, /*model=*/ None, /*cost=*/ None, /*tokens=*/ None, /*outcome=*/ None, /*title=*/ None, /*location=*/ current.location, /*subpath=*/ None, /*metadata=*/ None, /*permissions=*/ None, /*revert=*/ None);
+                 let fresh = crate::session::create_new(/*parentID=*/ None, /*fork=*/ None, /*projectID=*/ Some(current.projectID), /*agent=*/ None, /*model=*/ None, /*cost=*/ None, /*tokens=*/ None, /*outcome=*/ None, /*title=*/ None, /*location=*/ Some(current.location), /*subpath=*/ None, /*metadata=*/ None, /*permissions=*/ None, /*revert=*/ None);
 /* app.tsx reads the raw active title, not
           the timestamped fallback the list row
           shows: an untitled session gets the
@@ -276,7 +276,7 @@ scope preference; only onMove disarms delete */
                  None => (state.clone(), Continue),
                  Some(item) => {
                  let title = match
-                 (state.sessions.clone()).iter().find(|__x| ((|entry| entry.id == item.value))((*__x).clone())).cloned()
+                 (state.sessions.clone()).iter().find(|__x| ((|entry: crate::tui_dialog::SessionEntry| entry.id == item.value))((*__x).clone())).cloned()
                  {
                  Some(entry) => entry.title,
                  None => item.title,
@@ -393,10 +393,10 @@ scope preference; only onMove disarms delete */
                  }
              }
              Some((Automations, dialog)) if 
-                 crate::tui_notty::is_ctrl(b'a', event)
-                 || crate::tui_notty::is_ctrl(b'r', event)
-                 || crate::tui_notty::is_ctrl(b'd', event)
-                 || crate::tui_notty::dialog_key_of_event(event)
+                 crate::tui_notty::is_ctrl(b'a', super::local_event_to_tui_notty(event.clone()))
+                 || crate::tui_notty::is_ctrl(b'r', super::local_event_to_tui_notty(event.clone()))
+                 || crate::tui_notty::is_ctrl(b'd', super::local_event_to_tui_notty(event.clone()))
+                 || crate::tui_notty::dialog_key_of_event(super::local_event_to_tui_notty(event.clone()))
                  == crate::tui_dialog::Key::Char(" ".to_string())
                  && dialog.filter == "".to_string()
               => {
@@ -404,8 +404,8 @@ scope preference; only onMove disarms delete */
 space pause/resume (typing key: search text wins),
 ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  let view = automations_view_of(state.clone());
-                 if crate::tui_notty::is_ctrl(b'a', event) {
-                 if crate::tui_automations::creatable(view.av_list) {
+                 if crate::tui_notty::is_ctrl(b'a', super::local_event_to_tui_notty(event.clone())) {
+                 if crate::tui_automations::creatable(&view.av_list) {
                  (draft_home(state.clone(), "/automation ".to_string()), Continue)
                  } else {
                  (state.clone(), Continue)
@@ -415,17 +415,17 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  None => (state.clone(), Continue),
                  Some(item) => {
                  let id = item.value;
-                 match crate::tui_automations::row_by_id(view.av_list, id) {
+                 match crate::tui_automations::row_by_id(&view.av_list, id.as_str()) {
                  None => (state.clone(), Continue),
                  Some(row) => {
-                 let offered = crate::tui_automations::offered(row);
-                 if crate::tui_notty::is_ctrl(b'r', event) {
+                 let offered = crate::tui_automations::offered(&row);
+                 if crate::tui_notty::is_ctrl(b'r', super::local_event_to_tui_notty(event.clone())) {
                  if offered.run {
                  automation_act(state.clone(), id, super::AutomationAction::Automation_run)
                  } else {
                  (state.clone(), Continue)
                  }
-                 } else if crate::tui_notty::is_ctrl(b'd', event) {
+                 } else if crate::tui_notty::is_ctrl(b'd', super::local_event_to_tui_notty(event.clone())) {
                  automation_act(state.clone(), id, super::AutomationAction::Automation_delete)
                  } else if offered.pause || offered.resume {
                  automation_act(state.clone(), id, super::AutomationAction::Automation_toggle)
@@ -439,8 +439,8 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  }
              }
              Some((Experiments, dialog)) if 
-                 crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Left
-                 || crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Right
+                 crate::tui_notty::dialog_key_of_event(super::local_event_to_tui_notty(event.clone())) == crate::tui_dialog::Key::Left
+                 || crate::tui_notty::dialog_key_of_event(super::local_event_to_tui_notty(event.clone())) == crate::tui_dialog::Key::Right
               => {
                  match crate::tui_dialog::selected_option(dialog) {
                  Some(item) => select_dialog(state.clone(), Experiments, item.value),
@@ -461,12 +461,12 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
              Some((kind, dialog)) => {
                  let _dialog_filter_before = dialog.filter;
                  let _dialog_selected_before = dialog.selected;
-                 let _dialog_value_before = (crate::tui_dialog::selected_option(dialog)).map(|__x| ((|item| item.value))(__x));
+                 let _dialog_value_before = (crate::tui_dialog::selected_option(dialog)).map(|__x| ((|item: crate::tui_dialog::Item| item.value))(__x));
                  let (dialog, action) = crate::tui_dialog::step_bound(
                  state.screens.keybinds.clone(),
                  event_key_string(event),
                  dialog,
-                 crate::tui_notty::dialog_key_of_event(event),
+                 crate::tui_notty::dialog_key_of_event(super::local_event_to_tui_notty(event.clone())),
                  );
                  let dialog = crate::tui_dialog::sync_scroll(/*width=*/ width(state.clone()), /*height=*/ height(state.clone()), /*state=*/ dialog);
                  match action {
@@ -774,7 +774,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  ..state.clone()
                  }, /*event=*/ term_event_of_notty(event))
                  } else {
-                 let text = match crate::tui_notty::text_of_event(event) {
+                 let text = match crate::tui_notty::text_of_event(super::local_event_to_tui_notty(event.clone())) {
                  text @ Some(_) => text,
                  None => event_key_string(event),
                  };
@@ -813,7 +813,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  "session.tab.select.".to_string(),
                  (n).to_string(),
                  ),
-                 digit,
+                 digit.clone(),
                  )
                  } else {
                  n <= 9
@@ -823,7 +823,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  "session.quick_switch.".to_string(),
                  (n).to_string(),
                  ),
-                 digit,
+                 digit.clone(),
                  )
                  })
                  
@@ -870,7 +870,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  state.commands.clone(),
                  )
                  {
-                 Some(command) => dispatch_command(state.clone(), command),
+                 Some(command) => dispatch_command(state.clone(), command.id),
                  None => {
                  match {
 /* Shared leader keys resolve by layer
@@ -938,8 +938,12 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  }
                   {
                  match plugin_command_for_key(state.clone(), event) {
-}
-}
+                 Some(command) => dispatch_command(state.clone(), command),
+                 None => (state.clone(), Continue),
+                 }
+                 } else {
+                 (state.clone(), Continue)
+                 }
 }
 }
 }

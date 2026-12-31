@@ -1,0 +1,854 @@
+// Ported from sqrequest/bear_tls_server.ml (ococ 0.1.249), part 3b:
+// X.509 certificate parsing and peer-chain JSON (split from part 3
+// to keep every .rt file under 1000 lines).
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+
+// ---- X.509 certificates ----
+
+pub fn oid_rsa_encryption() -> Vec<i64> {
+    vec![1, 2, 840, 113549, 1, 1, 1]
+}
+
+pub fn oid_rsa_pss() -> Vec<i64> {
+    vec![1, 2, 840, 113549, 1, 1, 10]
+}
+
+pub fn oid_ec_public_key() -> Vec<i64> {
+    vec![1, 2, 840, 10045, 2, 1]
+}
+
+pub fn oid_ed25519() -> Vec<i64> {
+    vec![1, 3, 101, 112]
+}
+
+pub fn oid_curve_p256() -> Vec<i64> {
+    vec![1, 2, 840, 10045, 3, 1, 7]
+}
+
+pub fn oid_curve_p384() -> Vec<i64> {
+    vec![1, 3, 132, 0, 34]
+}
+
+pub fn curve_of_oid(oid: &[i64]) -> Option<Curve> {
+    if oid == oid_curve_p256().as_slice() {
+        Some(curve_p256())
+    } else if oid == oid_curve_p384().as_slice() {
+        Some(curve_p384())
+    } else {
+        None
+    }
+}
+
+// epoch seconds from UTCTime / GeneralizedTime DER element
+pub fn x509_time(el: &Der) -> Option<i64> {
+    let s = &el.d_content;
+    let digits_from = |i: usize, len: usize| -> Option<i64> {
+        if i + len > s.len() {
+            return None;
+        }
+        let mut v = 0i64;
+        for j in 0..len {
+            let c = s[i + j];
+            if !(b'0'..=b'9').contains(&c) {
+                return None;
+            }
+            v = v * 10 + (c - b'0') as i64;
+        }
+        Some(v)
+    };
+    let parse = |year_digits: usize| -> Option<i64> {
+        let year = digits_from(0, year_digits)?;
+        let mon = digits_from(year_digits, 2)?;
+        let day = digits_from(year_digits + 2, 2)?;
+        let hour = digits_from(year_digits + 4, 2)?;
+        let min = digits_from(year_digits + 6, 2)?;
+        let year = if year_digits == 2 {
+            if year < 50 { 2000 + year } else { 1900 + year }
+        } else {
+            year
+        };
+        let rest = year_digits + 8;
+        // UTCTime (RFC 5280) requires seconds and Z; GeneralizedTime
+        // allows omitted seconds / fractional seconds / offsets.
+        // Reject out-of-range fields instead of rolling over into a
+        // neighbouring date (Feb 30, hour 25, ...), and require the
+        // whole string to be consumed.
+        let (sec, rest, sec_ok) = match digits_from(rest, 2) {
+            Some(sec) => (sec, rest + 2, true),
+            None => (0, rest, year_digits == 4),
+        };
+        let (rest, frac_ok) =
+            if rest < s.len() && (s[rest] == b'.' || s[rest] == b',') {
+                let mut i = rest + 1;
+                while i < s.len() && (b'0'..=b'9').contains(&s[i]) {
+                    i += 1;
+                }
+                (i, year_digits == 4 && i > rest + 1)
+            } else {
+                (rest, true)
+            };
+        let offset_min = if rest + 1 == s.len() && s[rest] == b'Z' {
+            Some(0i64)
+        } else if year_digits == 4
+            && rest + 5 == s.len()
+            && (s[rest] == b'+' || s[rest] == b'-')
+        {
+            match (digits_from(rest + 1, 2), digits_from(rest + 3, 2)) {
+                (Some(hh), Some(mm)) if hh <= 23 && mm <= 59 => {
+                    let v = hh * 60 + mm;
+                    Some(if s[rest] == b'+' { v } else { -v })
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let days_in_month = match mon {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 => {
+                if leap {
+                    29
+                } else {
+                    28
+                }
+            }
+            _ => 0,
+        };
+        let fields_ok = sec_ok
+            && frac_ok
+            && (1..=12).contains(&mon)
+            && day >= 1
+            && day <= days_in_month
+            && hour <= 23
+            && min <= 59
+            && sec <= 60;
+        let offset = offset_min?;
+        if !fields_ok {
+            return None;
+        }
+        // days since epoch, Howard Hinnant's algorithm
+        let y = if mon <= 2 { year - 1 } else { year };
+        let era = if y >= 0 { y / 400 } else { (y - 399) / 400 };
+        let yoe = y - era * 400;
+        let mp = (mon + 9) % 12;
+        let doy = (153 * mp + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146097 + doe - 719468;
+        Some(days * 86400 + (hour * 3600 + min * 60 + sec) - offset * 60)
+    };
+    match el.d_tag {
+        0x17 => parse(2),
+        0x18 => parse(4),
+        _ => None,
+    }
+}
+
+#[derive(Clone, PartialEq, Drop)]
+pub struct NameConstraints {
+    pub nc_permitted_dns: Vec<String>,
+    pub nc_excluded_dns: Vec<String>,
+    pub nc_permitted_ip: Vec<(Vec<u8>, Vec<u8>)>, // address, mask
+    pub nc_excluded_ip: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+#[derive(Clone, PartialEq, Drop)]
+pub struct Cert {
+    pub cert_der: Vec<u8>,
+    pub cert_tbs: Vec<u8>,
+    pub cert_serial: Vec<u8>, // raw INTEGER content
+    pub cert_issuer: Vec<u8>, // full DER of issuer Name
+    pub cert_subject: Vec<u8>,
+    pub cert_not_before: i64,
+    pub cert_not_after: i64,
+    pub cert_spki_alg: Vec<i64>,
+    pub cert_spki_params: Option<Der>,
+    pub cert_spki_pub: Vec<u8>, // BIT STRING payload
+    pub cert_sig_alg: Vec<i64>,
+    pub cert_sig_params: Option<Der>,
+    pub cert_sig: Vec<u8>,
+    pub cert_san_dns: Vec<String>,
+    pub cert_san_ip: Vec<Vec<u8>>, // raw address bytes
+    pub cert_common_name: String,
+    pub cert_is_ca: bool,
+    pub cert_path_len: Option<i64>,
+    pub cert_eku: Option<Vec<Vec<i64>>>,
+    pub cert_ku: Option<i64>, // KeyUsage bitmask, bit i = usage i
+    pub cert_nc: Option<NameConstraints>,
+    pub cert_ext_bad: bool,
+}
+
+pub fn utf8_of_codepoint(buf: &mut Vec<u8>, cp: i64) {
+    if cp < 0x80 {
+        buf.push(cp as u8);
+    } else if cp < 0x800 {
+        buf.push((0xc0 | (cp >> 6)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    } else if cp < 0x10000 {
+        buf.push((0xe0 | (cp >> 12)) as u8);
+        buf.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    } else {
+        buf.push((0xf0 | (cp >> 18)) as u8);
+        buf.push((0x80 | ((cp >> 12) & 0x3f)) as u8);
+        buf.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    }
+}
+
+pub fn directory_string(el: &Der) -> String {
+    match el.d_tag {
+        0x1e => {
+            // BMPString: UTF-16BE
+            let mut buf: Vec<u8> = Vec::new();
+            let n = el.d_content.len() / 2;
+            let unit = |i: usize| u16_at(&el.d_content, 2 * i as i64);
+            let mut i = 0usize;
+            while i < n {
+                let u = unit(i);
+                if (0xd800..=0xdbff).contains(&u) && i + 1 < n {
+                    let u2 = unit(i + 1);
+                    if (0xdc00..=0xdfff).contains(&u2) {
+                        utf8_of_codepoint(
+                            &mut buf,
+                            0x10000 + ((u - 0xd800) << 10) + (u2 - 0xdc00),
+                        );
+                        i += 2;
+                    } else {
+                        utf8_of_codepoint(&mut buf, u);
+                        i += 1;
+                    }
+                } else {
+                    utf8_of_codepoint(&mut buf, u);
+                    i += 1;
+                }
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        }
+        0x1c => {
+            // UniversalString: UTF-32BE
+            let mut buf: Vec<u8> = Vec::new();
+            for i in 0..el.d_content.len() / 4 {
+                let cp = (u8_at(&el.d_content, 4 * i as i64) << 24)
+                    | (u8_at(&el.d_content, 4 * i as i64 + 1) << 16)
+                    | (u8_at(&el.d_content, 4 * i as i64 + 2) << 8)
+                    | u8_at(&el.d_content, 4 * i as i64 + 3);
+                utf8_of_codepoint(&mut buf, cp);
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        }
+        _ => String::from_utf8_lossy(&el.d_content).into_owned(),
+    }
+}
+
+pub fn name_attr_short_name(oid: &[i64]) -> String {
+    let name = match oid {
+        [2, 5, 4, 3] => "CN",
+        [2, 5, 4, 4] => "SN",
+        [2, 5, 4, 5] => "serialNumber",
+        [2, 5, 4, 6] => "C",
+        [2, 5, 4, 7] => "L",
+        [2, 5, 4, 8] => "ST",
+        [2, 5, 4, 9] => "street",
+        [2, 5, 4, 10] => "O",
+        [2, 5, 4, 11] => "OU",
+        [2, 5, 4, 12] => "title",
+        [2, 5, 4, 17] => "postalCode",
+        [2, 5, 4, 42] => "GN",
+        [2, 5, 4, 97] => "organizationIdentifier",
+        [1, 2, 840, 113549, 1, 9, 1] => "emailAddress",
+        [0, 9, 2342, 19200300, 100, 1, 25] => "DC",
+        [0, 9, 2342, 19200300, 100, 1, 1] => "UID",
+        _ => return oid_string(oid),
+    };
+    name.into()
+}
+
+// OpenSSL X509_NAME_print_ex spaced display form (XN_FLAG_ONELINE
+// preset pinned in sci as 0x82031f): "CN = localhost, O = Acme",
+// multi-valued RDNs joined with " + ".
+pub fn render_name(name_der: &[u8]) -> String {
+    let seq = match der_top(name_der, 0x30) {
+        None => return String::new(),
+        Some(s) => s,
+    };
+    let rdns = match der_children(&seq.d_content) {
+        None => return String::new(),
+        Some(r) => r,
+    };
+    let escape_value = |v: &str| -> String {
+        let vb = v.as_bytes();
+        let mut buf = String::new();
+        for (i, &ch) in vb.iter().enumerate() {
+            match ch {
+                b',' | b'+' | b'"' | b'\\' | b'<' | b'>' | b';' => {
+                    buf.push('\\');
+                    buf.push(ch as char);
+                }
+                b'#' if i == 0 => buf.push_str("\\#"),
+                b' ' if i == 0 || i == vb.len() - 1 => buf.push_str("\\ "),
+                c if c < 0x20 => buf.push_str(&format!("\\{:02X}", c)),
+                c => buf.push(c as char),
+            }
+        }
+        buf
+    };
+    let render_rdn = |rdn: &Der| -> String {
+        let atvs = match der_children(&rdn.d_content) {
+            None => return String::new(),
+            Some(a) => a,
+        };
+        let parts: Vec<String> = atvs
+            .iter()
+            .filter_map(|atv| {
+                let kids = der_children(&atv.d_content)?;
+                if kids.len() == 2 && kids[0].d_tag == 0x06 {
+                    let oid = oid_decode(&kids[0].d_content)?;
+                    Some(format!(
+                        "{} = {}",
+                        name_attr_short_name(&oid),
+                        escape_value(&directory_string(&kids[1]))
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        parts.join(" + ")
+    };
+    rdns.iter()
+        .map(|rdn| render_rdn(rdn))
+        .collect::<Vec<String>>()
+        .join(", ")
+}
+
+pub fn common_name_of_name(name_der: &[u8]) -> String {
+    let seq = match der_top(name_der, 0x30) {
+        None => return String::new(),
+        Some(s) => s,
+    };
+    let rdns = match der_children(&seq.d_content) {
+        None => return String::new(),
+        Some(r) => r,
+    };
+    let mut found = String::new();
+    for rdn in &rdns {
+        if let Some(atvs) = der_children(&rdn.d_content) {
+            for atv in &atvs {
+                if let Some(kids) = der_children(&atv.d_content) {
+                    if kids.len() == 2
+                        && kids[0].d_tag == 0x06
+                        && oid_decode(&kids[0].d_content)
+                            == Some(vec![2, 5, 4, 3])
+                        && found.is_empty()
+                    {
+                        found = directory_string(&kids[1]);
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+// Extension accumulation state for parse_cert (OCaml refs).
+#[derive(Clone, PartialEq, Drop)]
+pub struct ExtState {
+    pub san_dns: Vec<String>,
+    pub san_ip: Vec<Vec<u8>>,
+    pub is_ca: bool,
+    pub path_len: Option<i64>,
+    pub eku: Option<Vec<Vec<i64>>>,
+    pub ku: Option<i64>,
+    pub nc: Option<NameConstraints>,
+    pub ext_bad: bool,
+    pub seen_oids: Vec<Vec<i64>>,
+}
+
+// Extensions Bun/BoringSSL understands; a critical extension
+// outside this set is rejected (UNHANDLED_CRITICAL_EXTENSION).
+pub fn known_ext(oid: &[i64]) -> bool {
+    match oid {
+        [2, 5, 29, n] => [
+            9, 14, 15, 17, 18, 19, 20, 28, 29, 30, 31, 32, 33, 35, 36, 37,
+            46, 54,
+        ]
+        .contains(n),
+        [1, 3, 6, 1, 5, 5, 7, 1, n] => [1, 11, 24].contains(n),
+        [1, 3, 6, 1, 5, 5, 7, 48, 1, 5] => true,
+        [1, 3, 6, 1, 4, 1, 11129, 2, 4, n] => *n == 2 || *n == 3,
+        [2, 16, 840, 1, 113730, 1, 1] => true,
+        _ => false,
+    }
+}
+
+pub fn parse_nc(st: &mut ExtState, v: &[u8]) {
+    let mut perm_dns: Vec<String> = Vec::new();
+    let mut excl_dns: Vec<String> = Vec::new();
+    let mut perm_ip: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut excl_ip: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    // OCaml conses onto the lists, so encounter order is reversed
+    // in the stored NameConstraints; preserved here.
+    fn subtree(
+        st: &mut ExtState,
+        dns: &mut Vec<String>,
+        ip: &mut Vec<(Vec<u8>, Vec<u8>)>,
+        el: &Der,
+    ) {
+        match der_children(&el.d_content) {
+            Some(kids) if !kids.is_empty() => {
+                for o in &kids[1..] {
+                    // minimum [0] must be 0, maximum [1] absent
+                    if o.d_tag == 0x80 {
+                        if o.d_content != [0] {
+                            st.ext_bad = true;
+                        }
+                    } else {
+                        st.ext_bad = true;
+                    }
+                }
+                let base = &kids[0];
+                if base.d_tag == 0x82 {
+                    dns.push(
+                        String::from_utf8_lossy(&base.d_content).into_owned(),
+                    );
+                } else if base.d_tag == 0x87 {
+                    let c = &base.d_content;
+                    let n = c.len();
+                    if n == 8 || n == 32 {
+                        ip.push((c[..n / 2].to_vec(), c[n / 2..].to_vec()));
+                    } else {
+                        st.ext_bad = true;
+                    }
+                }
+                // other name forms constrain only names of that
+                // form; DNS/IP identity is what we check
+            }
+            _ => st.ext_bad = true,
+        }
+    }
+    match der_top(v, 0x30).and_then(|seq| der_children(&seq.d_content)) {
+        Some(parts) if !parts.is_empty() => {
+            for part in &parts {
+                match der_children(&part.d_content) {
+                    Some(subtrees) if part.d_tag == 0xa0 => {
+                        for s in &subtrees {
+                            subtree(st, &mut perm_dns, &mut perm_ip, s);
+                        }
+                    }
+                    Some(subtrees) if part.d_tag == 0xa1 => {
+                        for s in &subtrees {
+                            subtree(st, &mut excl_dns, &mut excl_ip, s);
+                        }
+                    }
+                    _ => st.ext_bad = true,
+                }
+            }
+        }
+        _ => st.ext_bad = true,
+    }
+    perm_dns.reverse();
+    excl_dns.reverse();
+    perm_ip.reverse();
+    excl_ip.reverse();
+    st.nc = Some(NameConstraints {
+        nc_permitted_dns: perm_dns,
+        nc_excluded_dns: excl_dns,
+        nc_permitted_ip: perm_ip,
+        nc_excluded_ip: excl_ip,
+    });
+}
+
+pub fn handle_ext(st: &mut ExtState, oid: &[i64], critical: bool, v: &[u8]) {
+    if critical && !known_ext(oid) {
+        st.ext_bad = true;
+    }
+    match oid {
+        [2, 5, 29, 19] => {
+            match der_top(v, 0x30).and_then(|seq| der_children(&seq.d_content))
+            {
+                Some(kids) => {
+                    for k in &kids {
+                        if k.d_tag == 0x01 {
+                            st.is_ca = k.d_content != [0];
+                        } else if k.d_tag == 0x02 {
+                            let c = &k.d_content;
+                            if c.is_empty() || c[0] >= 0x80 || c.len() > 4 {
+                                st.ext_bad = true;
+                            } else {
+                                let mut vv = 0i64;
+                                for &ch in c {
+                                    vv = (vv << 8) | ch as i64;
+                                }
+                                st.path_len = Some(vv);
+                            }
+                        } else {
+                            st.ext_bad = true;
+                        }
+                    }
+                }
+                None => st.ext_bad = true,
+            }
+        }
+        [2, 5, 29, 37] => {
+            match der_top(v, 0x30).and_then(|seq| der_children(&seq.d_content))
+            {
+                Some(oids) if !oids.is_empty() => {
+                    let dec: Vec<Option<Vec<i64>>> = oids
+                        .iter()
+                        .map(|o| {
+                            if o.d_tag == 0x06 {
+                                oid_decode(&o.d_content)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if dec.iter().any(|d| d.is_none()) {
+                        st.ext_bad = true;
+                    } else {
+                        st.eku = Some(
+                            dec.into_iter().map(|d| d.unwrap()).collect(),
+                        );
+                    }
+                }
+                _ => st.ext_bad = true,
+            }
+        }
+        [2, 5, 29, 15] => match der_top(v, 0x03) {
+            Some(bits)
+                if bits.d_content.len() >= 2 && bits.d_content[0] <= 7 =>
+            {
+                let mut mask = 0i64;
+                for i in 1..bits.d_content.len() {
+                    let byte = bits.d_content[i] as i64;
+                    for b in 0..8i64 {
+                        if byte & (0x80 >> b) != 0 {
+                            mask |= 1i64 << (((i as i64 - 1) * 8) + b);
+                        }
+                    }
+                }
+                st.ku = Some(mask);
+            }
+            _ => st.ext_bad = true,
+        },
+        [2, 5, 29, 17] => {
+            match der_top(v, 0x30).and_then(|seq| der_children(&seq.d_content))
+            {
+                Some(names) if !names.is_empty() => {
+                    for gn in &names {
+                        if gn.d_tag == 0x82 {
+                            if gn.d_content.is_empty() {
+                                st.ext_bad = true;
+                            } else {
+                                st.san_dns.push(
+                                    String::from_utf8_lossy(&gn.d_content)
+                                        .into_owned(),
+                                );
+                            }
+                        } else if gn.d_tag == 0x87 {
+                            let n = gn.d_content.len();
+                            if n == 4 || n == 16 {
+                                st.san_ip.push(gn.d_content.clone());
+                            } else {
+                                st.ext_bad = true;
+                            }
+                        }
+                    }
+                }
+                _ => st.ext_bad = true,
+            }
+        }
+        [2, 5, 29, 30] => parse_nc(st, v),
+        _ => {}
+    }
+}
+
+pub fn parse_cert(der_bytes: &[u8]) -> Option<Cert> {
+    let outer = der_top(der_bytes, 0x30)?;
+    let top = der_children(&outer.d_content)?;
+    if top.len() != 3 {
+        return None;
+    }
+    let (tbs, alg, sigbits) = (&top[0], &top[1], &top[2]);
+    if sigbits.d_tag != 0x03
+        || sigbits.d_content.is_empty()
+        || sigbits.d_content[0] != 0
+    {
+        return None;
+    }
+    let alg_kids = der_children(&alg.d_content)?;
+    let mut kids = der_children(&tbs.d_content)?;
+    if alg_kids.is_empty() || alg_kids[0].d_tag != 0x06 {
+        return None;
+    }
+    let alg_oid = &alg_kids[0];
+    let alg_rest = &alg_kids[1..];
+    let version = if !kids.is_empty() && kids[0].d_tag == 0xa0 {
+        let v = kids.remove(0);
+        match der_children(&v.d_content) {
+            Some(ns) if ns.len() == 1 && ns[0].d_tag == 0x02 => {
+                let c = &ns[0].d_content;
+                if c.len() == 1 {
+                    c[0] as i64
+                } else {
+                    -1
+                }
+            }
+            _ => -1,
+        }
+    } else {
+        0
+    };
+    if kids.len() < 6 {
+        return None;
+    }
+    let serial = kids[0].clone();
+    let tbsalg = kids[1].clone();
+    let issuer = kids[2].clone();
+    let validity = kids[3].clone();
+    let subject = kids[4].clone();
+    let spki = kids[5].clone();
+    let rest: Vec<Der> = kids[6..].to_vec();
+    // tbs signature algorithm must equal the outer one (RFC 5280
+    // 4.1.1.2); Bun/BoringSSL rejects a mismatch instead of
+    // verifying under the outer.
+    let tbs_alg_ok = match der_children(&tbsalg.d_content) {
+        Some(o) if !o.is_empty() => {
+            o[0].d_tag == 0x06
+                && o[0].d_content == alg_oid.d_content
+                && o[1..]
+                    .iter()
+                    .map(|p| &p.d_full)
+                    .collect::<Vec<&Vec<u8>>>()
+                    == alg_rest
+                        .iter()
+                        .map(|p| &p.d_full)
+                        .collect::<Vec<&Vec<u8>>>()
+        }
+        _ => false,
+    };
+    let validity_kids = der_children(&validity.d_content)?;
+    let spki_kids = der_children(&spki.d_content)?;
+    let sig_alg = oid_decode(&alg_oid.d_content)?;
+    if !tbs_alg_ok || !(0..=2).contains(&version) {
+        return None;
+    }
+    if validity_kids.len() != 2 || spki_kids.len() != 2 {
+        return None;
+    }
+    let (nb, na) = (&validity_kids[0], &validity_kids[1]);
+    let (spki_alg_seq, spki_bits) = (&spki_kids[0], &spki_kids[1]);
+    let (spki_oid, spki_params) = match der_children(&spki_alg_seq.d_content) {
+        Some(ks) if !ks.is_empty() => {
+            let params = if ks.len() > 1 {
+                Some(ks[1].clone())
+            } else {
+                None
+            };
+            (ks[0].clone(), params)
+        }
+        _ => (spki_alg_seq.clone(), None),
+    };
+    let not_before = x509_time(nb)?;
+    let not_after = x509_time(na)?;
+    let spki_alg = oid_decode(&spki_oid.d_content)?;
+    if spki_oid.d_tag != 0x06
+        || spki_bits.d_tag != 0x03
+        || spki_bits.d_content.is_empty()
+        || spki_bits.d_content[0] != 0
+    {
+        return None;
+    }
+    let mut st = ExtState {
+        san_dns: Vec::new(),
+        san_ip: Vec::new(),
+        is_ca: false,
+        path_len: None,
+        eku: None,
+        ku: None,
+        nc: None,
+        ext_bad: false,
+        seen_oids: Vec::new(),
+    };
+    for e in &rest {
+        if e.d_tag == 0xa3 {
+            if version != 2 {
+                st.ext_bad = true;
+            }
+            match der_children(&e.d_content) {
+                Some(ext_wrap) if ext_wrap.len() == 1 => {
+                    match der_children(&ext_wrap[0].d_content) {
+                        Some(ext_list) if !ext_list.is_empty() => {
+                            for ext in &ext_list {
+                                match der_children(&ext.d_content) {
+                                    Some(ks)
+                                        if ks.len() == 2
+                                            && ks[0].d_tag == 0x06
+                                            && ks[1].d_tag == 0x04 =>
+                                    {
+                                        match oid_decode(&ks[0].d_content) {
+                                            Some(oid) => {
+                                                if st
+                                                    .seen_oids
+                                                    .iter()
+                                                    .any(|o| *o == oid)
+                                                {
+                                                    st.ext_bad = true;
+                                                }
+                                                st.seen_oids.push(oid.clone());
+                                                handle_ext(
+                                                    &mut st,
+                                                    &oid,
+                                                    false,
+                                                    &ks[1].d_content,
+                                                );
+                                            }
+                                            None => st.ext_bad = true,
+                                        }
+                                    }
+                                    Some(ks)
+                                        if ks.len() == 3
+                                            && ks[0].d_tag == 0x06
+                                            && ks[1].d_tag == 0x01
+                                            && ks[2].d_tag == 0x04 =>
+                                    {
+                                        match oid_decode(&ks[0].d_content) {
+                                            Some(oid) => {
+                                                if st
+                                                    .seen_oids
+                                                    .iter()
+                                                    .any(|o| *o == oid)
+                                                {
+                                                    st.ext_bad = true;
+                                                }
+                                                st.seen_oids.push(oid.clone());
+                                                // DER: critical FALSE
+                                                // must be omitted
+                                                if ks[1].d_content == [0] {
+                                                    st.ext_bad = true;
+                                                }
+                                                handle_ext(
+                                                    &mut st,
+                                                    &oid,
+                                                    ks[1].d_content != [0],
+                                                    &ks[2].d_content,
+                                                );
+                                            }
+                                            None => st.ext_bad = true,
+                                        }
+                                    }
+                                    _ => st.ext_bad = true,
+                                }
+                            }
+                        }
+                        _ => st.ext_bad = true,
+                    }
+                }
+                _ => st.ext_bad = true,
+            }
+        } else if e.d_tag == 0xa1 || e.d_tag == 0xa2 {
+            // issuer/subject unique IDs: v2/v3
+            if version == 0 {
+                st.ext_bad = true;
+            }
+        }
+    }
+    Some(Cert {
+        cert_der: der_bytes.to_vec(),
+        cert_tbs: tbs.d_full.clone(),
+        cert_serial: serial.d_content.clone(),
+        cert_issuer: issuer.d_full.clone(),
+        cert_subject: subject.d_full.clone(),
+        cert_not_before: not_before,
+        cert_not_after: not_after,
+        cert_spki_alg: spki_alg,
+        cert_spki_params: spki_params,
+        cert_spki_pub: spki_bits.d_content[1..].to_vec(),
+        cert_sig_alg: sig_alg,
+        cert_sig_params: if alg_rest.is_empty() {
+            None
+        } else {
+            Some(alg_rest[0].clone())
+        },
+        cert_sig: sigbits.d_content[1..].to_vec(),
+        cert_san_dns: st.san_dns,
+        cert_san_ip: st.san_ip,
+        cert_common_name: common_name_of_name(&subject.d_full),
+        cert_is_ca: st.is_ca,
+        cert_path_len: st.path_len,
+        cert_eku: st.eku,
+        cert_ku: st.ku,
+        cert_nc: st.nc,
+        cert_ext_bad: st.ext_bad,
+    })
+}
+
+pub fn peer_cert_chain_json_of_ders(ders: &[Vec<u8>]) -> String {
+    let mut buf = String::from("{\"certificates\":[");
+    for (i, der_bytes) in ders.iter().enumerate() {
+        if i > 0 {
+            buf.push(',');
+        }
+        match parse_cert(der_bytes) {
+            None => {
+                // sci skips entries OpenSSL cannot re-encode; a DER
+                // blob that reached us always re-encodes, so this
+                // is only a defensive shape
+                buf.push_str(&format!(
+                    "{{\"subject\":\"\",\"issuer\":\"\",\"sha256_fingerprint\":\"{}\",\"fields_parsed\":false}}",
+                    hex_upper(true, &sha256(der_bytes))
+                ));
+            }
+            Some(cert) => {
+                buf.push_str("{\"subject\":\"");
+                buf.push_str(&json_escape(&render_name(&cert.cert_subject)));
+                buf.push_str("\",\"issuer\":\"");
+                buf.push_str(&json_escape(&render_name(&cert.cert_issuer)));
+                buf.push_str("\",\"sha256_fingerprint\":\"");
+                buf.push_str(&hex_upper(true, &sha256(der_bytes)));
+                buf.push_str("\",\"common_name\":\"");
+                buf.push_str(&json_escape(&cert.cert_common_name));
+                buf.push_str("\",\"san_dns\":[");
+                for (j, name) in cert.cert_san_dns.iter().enumerate() {
+                    if j > 0 {
+                        buf.push(',');
+                    }
+                    buf.push('"');
+                    buf.push_str(&json_escape(name));
+                    buf.push('"');
+                }
+                buf.push_str("],\"san_ip\":[");
+                for (j, ip) in cert.cert_san_ip.iter().enumerate() {
+                    if j > 0 {
+                        buf.push(',');
+                    }
+                    buf.push('"');
+                    if ip.len() == 4 {
+                        buf.push_str(&format!(
+                            "{}.{}.{}.{}",
+                            u8_at(ip, 0),
+                            u8_at(ip, 1),
+                            u8_at(ip, 2),
+                            u8_at(ip, 3)
+                        ));
+                    } else {
+                        buf.push_str(&hex_upper(true, ip));
+                    }
+                    buf.push('"');
+                }
+                buf.push_str(&format!(
+                    "],\"not_before\":{},\"not_after\":{},\"serial_hex\":\"{}\"}}",
+                    cert.cert_not_before,
+                    cert.cert_not_after,
+                    hex_upper(false, &cert.cert_serial)
+                ));
+            }
+        }
+    }
+    buf.push_str("]}");
+    buf
+}

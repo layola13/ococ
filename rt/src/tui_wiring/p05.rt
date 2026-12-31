@@ -45,7 +45,7 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                         }
                                     }, _ => { ()
                                     }
-                                }); { fn lines(_unit: ()) {
+                                }); { let mut lines = |_unit: ()| {
                                     match input_line_stub(0i64) {
                                         _ /* RT-TODO: exception pattern End_of_file */ => {
                                         0
@@ -103,8 +103,8 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                         }
                                         }
                                     }
-                                }
-                                /* RT-TODO: local rec captures */;
+                                };
+                                /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
                                 lines(())
                             }
                         }
@@ -350,7 +350,7 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                         drive_queue = list_append((drive_queue).clone() /* deref */, events);
                                         mutex_unlock(drive_mutex);
                                         { let mut deadline = (unix_gettimeofday() + 10.0);
-                                        { fn wait(_unit: ()) {
+                                        { let mut wait = |_unit: ()| {
                                         { mutex_lock(drive_mutex);
                                         { let mut done_ = (((drive_queue).clone() /* deref */ == Vec::new()) && (drive_consumed).clone() /* deref */);
                                         { mutex_unlock(drive_mutex);
@@ -364,8 +364,8 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                         }
                                         }
                                         }
-                                        }
-                                        /* RT-TODO: local rec captures */;
+                                        };
+                                        /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
                                         { wait(()); mutex_lock(drive_mutex);
                                         drive_consumed = false;
                                         mutex_unlock(drive_mutex)
@@ -500,11 +500,11 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                             })), matches: ((| mut text: String /* RT-TODO: param type */ | {
                                             list_exists(((| mut line: String /* RT-TODO: param type */ | {
                                             { let mut plain = crate::tui_util::strip_ansi(line); {
-                                            fn contains(mut i: String /* RT-TODO: param type */) {
+                                            fn contains(mut i: String /* RT-TODO: param type */, mut text: String /* RT-TODO: param type */, mut plain: String /* RT-TODO: param type */) {
                                             (((i + string_length(text)) <= string_length(plain)) && (((string_sub(plain,
-                                            i, (string_length(text))) == text) || contains(((i + 1))))))
+                                            i, (string_length(text))) == text) || contains(((i + 1)), text, plain))))
                                             }
-                                            /* RT-TODO: local rec captures */; ((text == "") || contains(0))
+                                             ((text == "") || contains(0, text, plain))
                                             }
                                             }
                                             })), (drive_frame_lines(())))
@@ -638,7 +638,7 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                             }))
                                         }; { (match sys_getenv_opt("OPENCODE_DRIVE") {
                                             Some(value) if ((value != "") && (value != "0")) => {
-                                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            ({
                                             { let mut manifest = match crate::drive_manifest::resolve(()) {
                                             Ok(manifest) => {
                                             manifest
@@ -652,11 +652,8 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                             }
                                             }
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */)
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */)
                                             }, _ => { ()
                                             }
                                             }); { let mut pty_registry = /* embedded terminal pane: pty registry + output buffer fed into the app VT screen on the loop tick */ crate::pty::make_registry(directory,

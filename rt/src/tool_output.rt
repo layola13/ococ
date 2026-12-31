@@ -113,8 +113,8 @@ pub struct Limits {
 pub struct ToolOutput {
     pub directory: String,
     pub limits: Limits,
-    pub transforms: Vec<Box<dyn Fn(&mut Limits)>>,
-    pub wake: Box<dyn Fn()>,
+    pub transforms: Vec<Box<dyn Fn(&mut Limits) + Send + Sync + Drop>>,
+    pub wake: Box<dyn Fn() + Send + Sync + Drop>,
 }
 
 pub type T = ToolOutput;
@@ -129,7 +129,7 @@ fn concat_path(dir: &str, name: &str) -> String {
     }
 }
 
-pub fn create(data: &str, wake: Option<Box<dyn Fn()>>) -> ToolOutput {
+pub fn create(data: &str, wake: Option<Box<dyn Fn() + Send + Sync + Drop>>) -> ToolOutput {
     ToolOutput {
         directory: concat_path(data, directory_name()),
         limits: Limits { max_lines: MAX_LINES, max_bytes: MAX_BYTES },
@@ -146,7 +146,7 @@ pub fn reload(t: &mut ToolOutput) {
     }
 }
 
-pub fn transform(t: &mut ToolOutput, editor: Box<dyn Fn(&mut Limits)>) {
+pub fn transform(t: &mut ToolOutput, editor: Box<dyn Fn(&mut Limits) + Send + Sync + Drop>) {
     t.transforms.push(editor);
     reload(t);
 }

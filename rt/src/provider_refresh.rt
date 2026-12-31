@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-type Refresh = Arc<dyn Fn() + Send + Sync + Drop>;
+type Refresh = Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>;
 
 // Sized cell so registration identity is Arc::ptr_eq (rattle has
 // no ptr_eq for Arc<dyn ..>); OCaml compares with ==.
@@ -59,11 +59,10 @@ pub fn request(integration_id: &str) {
             // Forked: the caller answers its own request instead of
             // waiting on a Console fetch it did not ask to complete.
             // A failing reload stays in its fiber, as in the
-            // original. (OCaml: try refresh () with _ -> ())
+            // original. (OCaml: try refresh () with _ -> (); here
+            // refresh returns Result and its Err is dropped.)
             std::thread::spawn_detached(move || {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    (refresh.refresh)()
-                }));
+                let _ = (refresh.refresh)();
             });
         }
     }

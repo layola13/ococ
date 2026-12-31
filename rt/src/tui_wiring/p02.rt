@@ -10,39 +10,28 @@ pub fn pinned_path(_unit: ()) { filename_concat((crate::platform::paths::current
 
 // lib/tui_wiring.ml:576-582
 pub fn read_json_file(mut path: String /* RT-TODO: param type */) {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            { let mut channel = open_in_bin_stub(path); { let mut text = really_input_string_stub(channel,
-                    (in_channel_length_stub(channel))); { close_in_stub(channel); (match crate::json::parse(text) {
-                            Ok(json) => { Some(json)
-                            }, Error(_) => { None
-                            }
-                        })
-                    }
-                }
-            }
-        })) { Ok(__v) => __v, Err(_) => { None
-        }
+    // OCaml try/with _ -> None: read/parse Err propagates to None here.
+    match std::fs::read_to_string(&path) {
+        Ok(text) => match crate::json::parse(&text) {
+            Ok(json) => Some(json),
+            Err(_) => None,
+        },
+        Err(_) => None,
     }
-    /* RT-TODO: try/with arms: _ -> None */
 }
 
 // lib/tui_wiring.ml:584-599
 pub fn write_json_file(mut path: String /* RT-TODO: param type */, mut json: String /* RT-TODO: param type */) {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    {
             { let mut dir = filename_dirname(path); { fn mkdir_p(mut dir: String /* RT-TODO: param type */) {
                         if (((dir != "") && (dir != ".")) && (!(sys_file_exists(dir)))) {
-                            { { mkdir_p((filename_dirname(dir))); match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                        unix_mkdir(dir, 0o755)
-                                    })) { Ok(__v) => __v, Err(_) => {
-                                            ()
-                                        }
-                                    }
-                                    /* RT-TODO: try/with arms: crate::unix::Unix::Unix_error(_) -> () */
+                            { { mkdir_p((filename_dirname(dir))); { let _ = std::fs::create_dir(&dir); }
+                                    /* RT-TODO: try/with direct-call arm: crate::unix::Unix::Unix_error(_) -> () */
                                 }
                             };
                         }
                     }
-                    /* RT-TODO: local rec captures */; { mkdir_p(dir); {
+                     { mkdir_p(dir); {
                             let mut tmp = string_cat(path, ".tmp"); {
                                 let mut channel = open_out_bin_stub(tmp); {
                                     output_string_stub(channel, (crate::json::to_string(json))); close_out_stub(channel); sys_rename(tmp,
@@ -53,10 +42,8 @@ pub fn write_json_file(mut path: String /* RT-TODO: param type */, mut json: Str
                     }
                 }
             }
-        })) { Ok(__v) => __v, Err(_) => { ()
         }
-    }
-    /* RT-TODO: try/with arms: _ -> () */
+    /* RT-TODO: try/with direct-call arm: _ -> () */
 }
 
 // lib/tui_wiring.ml:601-607
@@ -228,7 +215,7 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                        tens of seconds. */
                     (unix_gettimeofday() + 2.0); { let mut expired = | (): () | {
                             (unix_gettimeofday()> deadline)
-                        }; { fn walk(mut depth: String /* RT-TODO: param type */, mut relative: String /* RT-TODO: param type */) {
+                        }; { let mut walk = |mut depth: String /* RT-TODO: param type */, mut relative: String /* RT-TODO: param type */| {
                                 if ((((count).clone() /* deref */ <cap) && (depth <= 8)) && (!(expired(())))) {
                                     { { let mut absolute = if (relative == "") {
                                         directory
@@ -244,25 +231,19 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                                             entry
                                             }  else { string_cat(relative, string_cat("/", entry))
                                             }; { let mut path = filename_concat(directory, rel); {
-                                            let mut is_dir = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            let mut is_dir = {
                                             sys_is_directory(path)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            false
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: Sys_error(_) -> false */; {
+                                            /* RT-TODO: try/with direct-call arm: Sys_error(_) -> false */; {
                                             let mut symlink_dir =
                                             /* reference-completion.ts listReferenceEntries: /api/fs/list
                                                omits symlink directories, so a reference walk never
                                                descends through one into files outside the referenced
                                                root. */
-                                            (((kind == crate::tui_input::OptionKind::OReference) && is_dir) && match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            (((kind == crate::tui_input::OptionKind::OReference) && is_dir) && {
                                             ((unix_lstat(path)).st_kind == "S_LNK".to_string() /* Unix.S_LNK */)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            false
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: crate::unix::Unix::Unix_error(_) -> false */); if symlink_dir {
+                                            /* RT-TODO: try/with direct-call arm: crate::unix::Unix::Unix_error(_) -> false */); if symlink_dir {
                                             ()
                                             }  else { if is_dir {
                                             { { incr_ref(count); /* file.find entries include directories (value with trailing slash); tab expands them */ found = cons(crate::tui_input::OptionKind {
@@ -302,8 +283,8 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                                         }
                                     };
                                 }
-                            }
-                            /* RT-TODO: local rec captures */;
+                            };
+                            /* RT-TODO: recursive closure self-call needs slot/loop at body layer */;
                             { walk(0, ""); list_rev((found).clone() /* deref */)
                             }
                         }
@@ -623,21 +604,21 @@ pub fn family_costs(mut sessions: Vec<crate::tui_dialog::SessionEntry>, mut sess
                         }, None => { None
                         }
                     }
-                }; { fn in_family(mut seen: String /* RT-TODO: param type */, mut id: String /* RT-TODO: param type */) {
+                }; { fn in_family(mut seen: String /* RT-TODO: param type */, mut id: String /* RT-TODO: param type */, mut session: String /* RT-TODO: param type */, mut parent_of: String /* RT-TODO: param type */) {
                         if (id == session.id) { true
                         }  else { if list_mem(id, seen) { false
                             }  else { match parent_of(id) {
-                                    Some(parent) => { in_family((cons(id, seen)), parent)
+                                    Some(parent) => { in_family((cons(id, seen)), parent, session, parent_of)
                                     }, None => { false
                                     }
                                 }
                             }
                         }
                     }
-                    /* RT-TODO: local rec captures */; { let mut (_, descendants) = list_fold_left(((| (seen,
+                     { let mut (_, descendants) = list_fold_left(((| (seen,
                             acc): String /* RT-TODO: param type */, mut entry: crate::tui_dialog::SessionEntry | {
                                 if (((entry.id != session.id) && ((!(list_mem(entry.id, seen))))) && in_family(Vec::new(),
-                                entry.id)) { (cons(entry.id, seen), (acc + entry.cost))
+                                entry.id, session, parent_of)) { (cons(entry.id, seen), (acc + entry.cost))
                                 }  else { (seen, acc)
                                 }
                             })), (Vec::new(), 0.0), sessions);
@@ -661,18 +642,18 @@ pub fn todos_of_session(mut session: String /* RT-TODO: param type */) {
                     messageID: "", _
                 }
                 => { None
-                }, Some(revert) => { { fn go(mut index: String /* RT-TODO: param type */) {
-                            (| __arg | match __arg { [] => {
+                }, Some(revert) => { { fn go(mut index: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut revert: String /* RT-TODO: param type */) {
+                            match __arg { [] => {
                                         None
                                     }, /* RT-TODO: cons pattern */ [message, rest @ ..] => {
                                         if (crate::message::id(message) == revert.messageID) {
                                             Some(index)
-                                        }  else { go(((index + 1)), rest)
+                                        }  else { go(((index + 1)), rest, revert)
                                         }
                                     }
-                                })
+                                }
                         }
-                        /* RT-TODO: local rec captures */; go(0, history)
+                         go(0, history, revert)
                     }
                 }
             }; { let mut found = Vec::new(); { list_iteri(((| mut index: String /* RT-TODO: param type */,

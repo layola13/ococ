@@ -359,35 +359,20 @@ Workspace_refresh => {
                                             }); true
                                             }
                                             }, Go_upsell_action("don't show again") => {
-                                            { (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            { let mut path = filename_concat((match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            sys_getenv("HOME")
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            "."
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: Not_found -> "." */), ".local/state/opencode/go-upsell.json"); {
+                                            { ({
+                                            { let mut path = filename_concat(({ sys_getenv_opt("HOME".to_string()).unwrap_or(".".to_string()) }
+                                            /* RT-TODO: try/with direct-call arm: Not_found -> "." */), ".local/state/opencode/go-upsell.json"); {
                                             let mut stored =
                                             /* dialogs/go_upsell.rs dont_show_again: the draft only gains
                                                dontShow; lastSeenAt (and any other stored field) is left
                                                as it was */
-                                            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            { let mut ic = open_in_stub(path); {
-                                            let mut text = really_input_string_stub(ic, (in_channel_length_stub(ic))); {
-                                            close_in_stub(ic); match crate::json::parse(text) {
-                                            Ok(json) => { json
-                                            }, Error(_) => {
-                                            Json::Object(Vec::new())
-                                            }
-                                            }
-                                            }
-                                            }
-                                            }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            Json::Object(Vec::new())
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> Json::Object(Vec::new()) */; {
+                                            match std::fs::read_to_string(&path) {
+                                            Ok(text) => match crate::json::parse(&text) {
+                                            Ok(json) => json,
+                                            Err(_) => Json::Object(Vec::new()),
+                                            },
+                                            Err(_) => Json::Object(Vec::new()),
+                                            }; {
                                             { let _ = (sys_command((string_cat("mkdir -p ", filename_quote((filename_dirname(path)))))));
                                             }; { let mut oc = open_out_stub(path); {
                                             output_string_stub(oc, (crate::json::to_string((crate::tui_screens::go_upsell_dont_show_json(stored))))); close_out_stub(oc)
@@ -396,11 +381,8 @@ Workspace_refresh => {
                                             }
                                             }
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> () */); true
+                                            /* RT-TODO: try/with direct-call arm: _ -> () */); true
                                             }
                                             }, Export_confirm((options, $action)) => {
                                             { let mut session =
@@ -410,7 +392,7 @@ Workspace_refresh => {
                                                clipboard, export writes session-<uuid>.<md|json> under
                                                temp/project and shows DialogExportResult */
                                             (crate::tui_app::tui(($state).clone() /* deref */)).session; {
-                                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            ({
                                             { let mut content = match options.export_format {
                                             crate::tui_screens::ExportFormat::Export_markdown => {
                                             crate::session_cmd::format_session_transcript(options.export_thinking,
@@ -448,18 +430,13 @@ Workspace_refresh => {
                                             (crate::service::random_uuid(())), ext))); {
                                             fn mkdir_p(mut path: String /* RT-TODO: param type */) {
                                             /* writeExport: mkdir(dirname, recursive) first */ if ((((path != "/") && (path != ".")) && (path != "")) && (!(sys_file_exists(path)))) {
-                                            { { mkdir_p((filename_dirname(path))); match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                            unix_mkdir(path, 0o755)
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            ()
-                                            }
-                                            }
-                                            /* RT-TODO: try/with arms: crate::unix::Unix::Unix_error((crate::unix::Unix::EEXIST, _, _)) -> () */
+                                            { { mkdir_p((filename_dirname(path))); { let _ = std::fs::create_dir(&path); }
+                                            /* RT-TODO: try/with direct-call arm: crate::unix::Unix::Unix_error((crate::unix::Unix::EEXIST, _, _)) -> () */
                                             }
                                             };
                                             }
                                             }
-                                            /* RT-TODO: local rec captures */; {
+                                             {
                                             mkdir_p(dir); {
                                             let mut oc = open_out_bin_stub(path); {
                                             output_string_stub(oc, content); close_out_stub(oc); $state = crate::tui_app::open_export_result(($state).clone() /* deref */,
@@ -474,13 +451,8 @@ Workspace_refresh => {
                                             }
                                             }
                                             }
-                                            })) { Ok(__v) => __v, Err(_) => {
-                                            $state = crate::tui_app::show_toast(($state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
-                                            "Failed to export session")))
                                             }
-                                            }
-                                            /* RT-TODO: try/with arms: _ -> state =
+                                            /* RT-TODO: try/with direct-call arm: _ -> state =
                                                crate::tui_app::show_toast((state).clone() / * deref * /,
                                                (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
                                                "Failed to export session"))) */

@@ -2,7 +2,7 @@
 // Source lines 736-1570 of lib/tui_app.ml.
 use super::*;
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub enum Action {
     Continue,
     Exit,
@@ -255,11 +255,14 @@ pub fn console_log(line: String) {
         lines
     } else {
         fn drop_n(n: i64, __arg: Vec<String>) -> Vec<String> {
-            match __arg {
-            [] => Vec::new(),
-            [_, rest @ ..] if (n > 0) => drop_n(((n - 1)), rest),
-            kept => kept,
-        }
+            if n <= 0 {
+                __arg
+            } else {
+                match __arg.split_first() {
+                    None => Vec::new(),
+                    Some((_, rest)) => drop_n(n - 1, rest.to_vec()),
+                }
+            }
         }
         drop_n(excess, lines)
     });

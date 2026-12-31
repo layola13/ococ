@@ -2,838 +2,555 @@
 // RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
 use super::*;
 pub type RtAny = String;
-
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
-pub fn configure_server_hooks(_ctx: &mut Context, _directory: &str, _mcp_registry: RtAny) {
-    panic!("RT-STUB: configure_server_hooks body stitch")
-}
-// RT-STUB-BODY: pub fn configure_server_hooks(ctx: RtAny, directory: &str, mcp_registry: RtAny) -> RtAny {
-// RT-STUB-BODY:       configure_automation_hooks(ctx, mcp_registry);
-// RT-STUB-BODY:       crate::server_handlers::command_hook =
-// RT-STUB-BODY:         Some((|session_id, name, text, payload|
-// RT-STUB-BODY:             match
-// RT-STUB-BODY:               execute_server_command(ctx, directory, mcp_registry, session_id, name, text, payload)
-// RT-STUB-BODY:             {
-// RT-STUB-BODY:              Ok(_) => ( Ok()
-// RT-STUB-BODY:             ),  Err(_), as error => ( error) } ));
-// RT-STUB-BODY:       crate::server_handlers::generate_hook =
-// RT-STUB-BODY:         Some((|session_id, prompt, payload|
-// RT-STUB-BODY:             generate_for_session(ctx, session_id, prompt, payload)));
-// RT-STUB-BODY:       crate::server_gap::websearch_executor_hook =
-// RT-STUB-BODY:         Some((|payload|
-// RT-STUB-BODY:             match json_string_field(payload, "query") {
-// RT-STUB-BODY:              None => ( Err(crate::server_gap::WebsearchError::Websearch_provider_required)
-// RT-STUB-BODY:             ),  Some(query) => ( (
-// RT-STUB-BODY:                 let service = websearch_service_of(ctx) ;
-// RT-STUB-BODY:                 match
-// RT-STUB-BODY:                   crate::tool_hooks::websearch::query(service, (json_string_field(payload, "providerID")), query, ())
-// RT-STUB-BODY:                 {
-// RT-STUB-BODY:                  Ok(response) => (
-// RT-STUB-BODY:                     Ok((crate::json::Json::Object(vec![
-// RT-STUB-BODY:                            ("providerID", crate::json::Json::String(response.provider_id)),
-// RT-STUB-BODY:                            ( "results",
-// RT-STUB-BODY:                              crate::json::Json::Array((rt_list_map((|result_: crate::tool_web::websearch::search_result|
-// RT-STUB-BODY:                                     crate::json::Json::Object((rt_append(rt_append([ ("url", crate::json::Json::String(result.url)) ], (match result.title {
-// RT-STUB-BODY:                                           Some(title) => (
-// RT-STUB-BODY:                                              [ ("title", crate::json::Json::String(title)) ]
-// RT-STUB-BODY:                                          ),  None => ( vec![]) } )), rt_append((match result.content {
-// RT-STUB-BODY:                                           Some(content) => (
-// RT-STUB-BODY:                                              [ ("content", crate::json::Json::String(content)) ]
-// RT-STUB-BODY:                                          ),  None => ( vec![]) } ), vec![
-// RT-STUB-BODY:                                           ( "time",
-// RT-STUB-BODY:                                             crate::json::Json::Object((match result.published {
-// RT-STUB-BODY:                                                Some(published) => (
-// RT-STUB-BODY:                                                   vec![
-// RT-STUB-BODY:                                                     ( "published",
-// RT-STUB-BODY:                                                       crate::json::Json::Number((format!("{}")
-// RT-STUB-BODY:                                                            published)) )
-// RT-STUB-BODY:                                                   ]
-// RT-STUB-BODY:                                               ),  None => ( vec![]) } )) )
-// RT-STUB-BODY:                                         ]))))), response.results))) )
-// RT-STUB-BODY:                          ])))
-// RT-STUB-BODY:                 ),  Err(error) => (
-// RT-STUB-BODY:                     Err((match error {
-// RT-STUB-BODY:                         crate::tool_web::websearch::SearchError::Provider_required => (
-// RT-STUB-BODY:                            crate::server_gap::WebsearchError::Websearch_provider_required
-// RT-STUB-BODY:                        ),  crate::tool_web::websearch::SearchError::Provider_not_found id => (
-// RT-STUB-BODY:                            crate::server_gap::WebsearchError::Websearch_provider_not_found(id)
-// RT-STUB-BODY:                        ),  crate::tool_web::websearch::SearchError::Disabled => (
-// RT-STUB-BODY:                            crate::server_gap::WebsearchError::Websearch_disabled
-// RT-STUB-BODY:                        )  crate::tool_web::websearch::SearchError::Request { provider_id; _ } => (
-// RT-STUB-BODY:                            crate::server_gap::WebsearchError::Websearch_request_failed(provider_id)) } ))) } )) } ));
-// RT-STUB-BODY:       crate::server_gap::seed(crate::server_gap::default_state, "websearch", (rt_list_map((|provider: crate::tool_hooks::websearch::provider|
-// RT-STUB-BODY:              crate::json::Json::Object(vec![
-// RT-STUB-BODY:                  ("id", crate::json::Json::String(provider.id)),
-// RT-STUB-BODY:                  ("name", crate::json::Json::String(provider.name))
-// RT-STUB-BODY:                ])), crate::tool_hooks::websearch::providers_sorted)));
-// RT-STUB-BODY:       /* plugin-browser (opencode.browser, connection.ts): grant/revoke
-// RT-STUB-BODY:          write the ACCESS allow rules into session.permissions
-// RT-STUB-BODY:          (machine.ts reconcileBrowserPermissions), recording the grant
-// RT-STUB-BODY:          owner in plugin storage first / forgetting it after revoke so a
-// RT-STUB-BODY:          crashRtAny stale grant is reconciled at startup; refuse reads
-// RT-STUB-BODY:          config/agent/session rules minus the grant, deny only, never
-// RT-STUB-BODY:          prompts. */
-// RT-STUB-BODY:       let browser_storage_namespace =
-// RT-STUB-BODY:         crate::cli_wire::plugin_storage_namespace("opencode.browser")
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let browser_grant_key = |session_id|
-// RT-STUB-BODY:         rt_cat(browser_storage_namespace, "grant:") + session_id
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let browser_db = rt_option_map(crate::store_wiring::db, ctx.wired) ;
-// RT-STUB-BODY:       let browser_storage_set = |key, value|
-// RT-STUB-BODY:         match browser_db {
-// RT-STUB-BODY:          Some(db) => ( crate::kv::set(db, key, value)
-// RT-STUB-BODY:         ),  None => ( ()
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       let browser_storage_remove = |key|
-// RT-STUB-BODY:         match browser_db {
-// RT-STUB-BODY:          Some(db) => ( crate::kv::remove(db, key)
-// RT-STUB-BODY:         ),  None => ( ()
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       let browser_owner_json =
-// RT-STUB-BODY:         crate::json::Json::Object(vec![
-// RT-STUB-BODY:             ("host", crate::json::Json::String((rt_unix_gethostname()))),
-// RT-STUB-BODY:             ("pid", crate::json::Json::Number((rt_string_of_int((rt_unix_getpid()))))),
-// RT-STUB-BODY:             ( "location",
-// RT-STUB-BODY:               crate::json::Json::Object([ ("directory", crate::json::Json::String(directory)) ]) )
-// RT-STUB-BODY:           ])
-// RT-STUB-BODY:       ;
-// RT-STUB-BODY:       let browser_write_permissions = |session_id, allow|
-// RT-STUB-BODY:         match crate::session_store::get(ctx.store, session_id) {
-// RT-STUB-BODY:          None => ( false
-// RT-STUB-BODY:         ),  Some(session) => ( (
-// RT-STUB-BODY:             let current =
-// RT-STUB-BODY:               match session.permissions {
-// RT-STUB-BODY:                None => ( None
-// RT-STUB-BODY:               ),  Some(_) => (
-// RT-STUB-BODY:                   Some( crate::permission::rules_of_json(session.permissions))
-// RT-STUB-BODY:             ) } ;
-// RT-STUB-BODY:             match
-// RT-STUB-BODY:               crate::browser_connection::reconcile_browser_permissions(current, allow)
-// RT-STUB-BODY:             {
-// RT-STUB-BODY:              None => ( true
-// RT-STUB-BODY:             ),  Some(rules) => (
-// RT-STUB-BODY:                 session.permissions <-
-// RT-STUB-BODY:                   Some((crate::json::Json::Array((rt_list_map((|rule: crate::permission::rule|
-// RT-STUB-BODY:                             crate::json::Json::Object(vec![
-// RT-STUB-BODY:                                 ("action", crate::json::Json::String(rule.action)),
-// RT-STUB-BODY:                                 ("resource", crate::json::Json::String(rule.resource)),
-// RT-STUB-BODY:                                 ( "effect",
-// RT-STUB-BODY:                                   crate::json::Json::String(( crate::permission::effect_to_string(rule.effect))) )
-// RT-STUB-BODY:                               ])), rules)))));
-// RT-STUB-BODY:                 persist_session(ctx, session);
-// RT-STUB-BODY:                 true) } )
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       /* reconcileStaleGrants: a crash or SIGKILL skips the revokes, so a
-// RT-STUB-BODY:          session keeps its grant with no attachment behind it. Revoke
-// RT-STUB-BODY:          this locationRtAny recorded grants except those of a process that
-// RT-STUB-BODY:          still runs (several servers can share one database). Runs
-// RT-STUB-BODY:          before the RPC registers, so no attach here can race it. */
-// RT-STUB-BODY:       let browser_reconcile_stale_grants() =
-// RT-STUB-BODY:         match browser_db {
-// RT-STUB-BODY:          None => ( ()
-// RT-STUB-BODY:         ),  Some(db) => (
-// RT-STUB-BODY:             let prefix = rt_cat(browser_storage_namespace, "grant:") ;
-// RT-STUB-BODY:             rt_list_iter((|entry: crate::kv::entry|
-// RT-STUB-BODY:                 let owner =
-// RT-STUB-BODY:                   match
-// RT-STUB-BODY:                     ( crate::json::find("host", entry.value), crate::json::find("pid", entry.value), crate::json::find("location", entry.value) )
-// RT-STUB-BODY:                   {
-// RT-STUB-BODY:                    Some(crate::json::Json::String(host)), Some(pid), Some(location) => ( (
-// RT-STUB-BODY:                       match
-// RT-STUB-BODY:                         ( crate::json::as_int(pid), crate::json::find("directory", location), crate::json::find("workspaceID", location) )
-// RT-STUB-BODY:                       {
-// RT-STUB-BODY:                        Some(pid), Some(crate::json::Json::String(owner_directory)), workspace => (
-// RT-STUB-BODY:                           Some(( host,
-// RT-STUB-BODY:                               pid,
-// RT-STUB-BODY:                               owner_directory,
-// RT-STUB-BODY:                               match workspace {
-// RT-STUB-BODY:                                Some(crate::json::Json::String(id)) => ( Some(id)
-// RT-STUB-BODY:                               ),  _ => ( None ) } ))
-// RT-STUB-BODY:                       ),  _ => ( None) } )
-// RT-STUB-BODY:                   ),  _ => ( None
-// RT-STUB-BODY:                 ) } ;
-// RT-STUB-BODY:                 match owner {
-// RT-STUB-BODY:                  None => ( ()
-// RT-STUB-BODY:                 )  Some((host, pid, owner_directory, workspace_id)) => (
-// RT-STUB-BODY:                     let running =
-// RT-STUB-BODY:                       if host != rt_unix_gethostname() { true
-// RT-STUB-BODY:                       } else {
-// RT-STUB-BODY:                         try
-// RT-STUB-BODY:                           crate::platform::process::kill(pid, crate::platform::process::Signal::Probe);
-// RT-STUB-BODY:                           true
-// RT-STUB-BODY:                         with Unix_error((EPERM, _, _)) -> true
-// RT-STUB-BODY:                         )  }  Unix_error(_) => ( false
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     if
-// RT-STUB-BODY:                       owner_directory == directory && workspace_id == None
-// RT-STUB-BODY:                       && !running
-// RT-STUB-BODY:                     { {
-// RT-STUB-BODY:                       let session_id =
-// RT-STUB-BODY:                         rt_string_sub(entry.key, (rt_string_length(prefix)), (rt_string_length(entry.key, - rt_string_length, prefix)))
-// RT-STUB-BODY:                       ;
-// RT-STUB-BODY:                       rt_ignore(browser_write_permissions session_id false);
-// RT-STUB-BODY:                       browser_storage_remove entry.key
-// RT-STUB-BODY:                     }) }  } ), ( crate::kv::scan_all(db, prefix)))
-// RT-STUB-BODY:       ) } ;
-// RT-STUB-BODY:       browser_reconcile_stale_grants();
-// RT-STUB-BODY:       crate::browser_tools::grant_hook =
-// RT-STUB-BODY:         Some((|session_id, connection_id:, _|
-// RT-STUB-BODY:             /* The owner is recorded before the grant, so a stored grant
-// RT-STUB-BODY:                always has one. */
-// RT-STUB-BODY:             browser_storage_set (browser_grant_key session_id)
-// RT-STUB-BODY:               browser_owner_json;
-// RT-STUB-BODY:             browser_write_permissions session_id true));
-// RT-STUB-BODY:       crate::browser_tools::revoke_hook =
-// RT-STUB-BODY:         Some((|session_id, connection_id:, _|
-// RT-STUB-BODY:             rt_ignore(browser_write_permissions session_id false);
-// RT-STUB-BODY:             browser_storage_remove (browser_grant_key session_id)));
-// RT-STUB-BODY:       crate::browser_tools::grant_forget_hook =
-// RT-STUB-BODY:         Some((|session_id|
-// RT-STUB-BODY:             browser_storage_remove (browser_grant_key session_id)));
-// RT-STUB-BODY:       crate::browser_tools::refuse_hook =
-// RT-STUB-BODY:         Some((|session_id, operations|
-// RT-STUB-BODY:             match crate::session_store::get(ctx.store, session_id) {
-// RT-STUB-BODY:              None => ( Some(rt_cat("Session not found: ", session_id))
-// RT-STUB-BODY:             ),  Some(session) => (
-// RT-STUB-BODY:                 /* rulesFor: the agentRtAny configured rules (an agent core
-// RT-STUB-BODY:                    cannot resolve is denied everything), then the
-// RT-STUB-BODY:                    session's own rules minus the grant. The ACCESS deny
-// RT-STUB-BODY:                    appended for listing is !part of this read. */
-// RT-STUB-BODY:                 let configured =
-// RT-STUB-BODY:                   match session.agent {
-// RT-STUB-BODY:                   ),  Some(agent_id) => ( (
-// RT-STUB-BODY:                       match crate::agent::resolve(ctx.agents, (Some(agent_id))) {
-// RT-STUB-BODY:                        Some(agent) => ( agent.permissions
-// RT-STUB-BODY:                       ),  None => (
-// RT-STUB-BODY:                           vec![
-// RT-STUB-BODY:                             {
-// RT-STUB-BODY:                               crate::permission::action = "*";
-// RT-STUB-BODY:                               resource = "*";
-// RT-STUB-BODY:                               effect = crate::permission::Effect::Deny;
-// RT-STUB-BODY:                             }
-// RT-STUB-BODY:                           ]) } )
-// RT-STUB-BODY:                   ) ),  None => (
-// RT-STUB-BODY:                       (agent_info(ctx, (default_agent_id(ctx)))).permissions
-// RT-STUB-BODY:                 ) } ;
-// RT-STUB-BODY:                 let session_rules =
-// RT-STUB-BODY:                   rt_list_filter((|rule|
-// RT-STUB-BODY:                          !( crate::browser_connection::is_grant_rule(rule))), crate::permission::rules_of_json(session.permissions))
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 crate::browser_connection::denial((rt_append(configured, session_rules)), operations)) } ));
-// RT-STUB-BODY:       crate::browser_tools::attach_guard_hook =
-// RT-STUB-BODY:         Some((|session_id|
-// RT-STUB-BODY:             match crate::session_store::get(ctx.store, session_id) {
-// RT-STUB-BODY:              None => ( Err("Session not found.")
-// RT-STUB-BODY:             ),  Some(session) => (
-// RT-STUB-BODY:                 if session.location.directory != directory {
-// RT-STUB-BODY:                   Err("Session belongs to another location.")
-// RT-STUB-BODY:                 } else { Ok()) }  } ));
-// RT-STUB-BODY:       crate::browser_tools::prompt_hook =
-// RT-STUB-BODY:         Some((|session_id|
-// RT-STUB-BODY:             /* A child copies its parentRtAny permissions, grant included,
-// RT-STUB-BODY:                but !the attachment: revoke while its prompt is
-// RT-STUB-BODY:                admitted, unless it has an attachment of its own. */
-// RT-STUB-BODY:             match crate::session_store::get(ctx.store, session_id) {
-// RT-STUB-BODY:              Some(session)
-// RT-STUB-BODY:               if session.parentID != None
-// RT-STUB-BODY:                    && rt_list_exists(crate::browser_connection::is_grant_rule, ( crate::permission::rules_of_json(session.permissions)))
-// RT-STUB-BODY:                    && !( crate::browser_tools::has_session(session_id)) => (
-// RT-STUB-BODY:                 rt_ignore(browser_write_permissions session_id false)
-// RT-STUB-BODY:             ),  _ => ( ()) } ));
-// RT-STUB-BODY:       crate::browser_tools::stream_enabled_hook =
-// RT-STUB-BODY:         Some(|| flag_of(ctx, "browser_stream_tunnel"));
-// RT-STUB-BODY:       crate::browser_tools::reserved_local_ports_hook =
-// RT-STUB-BODY:         Some((|| crate::server_gap::browser_reserved_ports(crate::server_gap::default_state)));
-// RT-STUB-BODY:       crate::browser_tools::revoke_attachment_hook =
-// RT-STUB-BODY:         Some((|session_id, connection_id, attempt|
-// RT-STUB-BODY:             crate::server_gap::revoke_browser_attachment(crate::server_gap::default_state, session_id, connection_id, attempt)));
-// RT-STUB-BODY:       crate::browser_tools::issue_ticket_hook =
-// RT-STUB-BODY:         Some((|session_id, connection_id, attempt, protocol:, _, on_upgrade|
-// RT-STUB-BODY:             crate::server_gap::issue_browser_ticket(crate::server_gap::default_state, session_id, connection_id, attempt, directory, (|socket|
-// RT-STUB-BODY:                 let mux_socket : crate::browser_stream_mux::socket =
-// RT-STUB-BODY:                   {
-// RT-STUB-BODY:                     send =
-// RT-STUB-BODY:                       (|data|
-// RT-STUB-BODY:                         try
-// RT-STUB-BODY:                           socket.send_binary data;
-// RT-STUB-BODY:                           Ok()
-// RT-STUB-BODY:                         with exn -> Err( crate::printexc::to_string(exn)));
-// RT-STUB-BODY:                     buffered_amount = socket.buffered_amount;
-// RT-STUB-BODY:                     ready_state = socket.ready_state;
-// RT-STUB-BODY:                     ping = socket.ping;
-// RT-STUB-BODY:                     close = socket.close;
-// RT-STUB-BODY:                     terminate = socket.terminate;
-// RT-STUB-BODY:                   }
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 match on_upgrade mux_socket {
-// RT-STUB-BODY:                  Some(mux) => (
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                       crate::server_gap::on_binary =
-// RT-STUB-BODY:                         crate::browser_stream_mux::feed_binary(mux);
-// RT-STUB-BODY:                       on_text =
-// RT-STUB-BODY:                         (|_| crate::browser_stream_mux::feed_text(mux));
-// RT-STUB-BODY:                       on_close =
-// RT-STUB-BODY:                         (|code, reason|
-// RT-STUB-BODY:                           crate::browser_stream_mux::socket_closed(mux, code, reason));
-// RT-STUB-BODY:                       on_pong = (|| crate::browser_stream_mux::pong(mux));
-// RT-STUB-BODY:                     }
-// RT-STUB-BODY:                 ),  None => (
-// RT-STUB-BODY:                     socket.close
-// RT-STUB-BODY:                       crate::browser_stream_mux::close_attachment_closed("attachment closed");
-// RT-STUB-BODY:                     {
-// RT-STUB-BODY:                       crate::server_gap::on_binary = (|_| ());
-// RT-STUB-BODY:                       on_text = (|_| ());
-// RT-STUB-BODY:                       on_close = (|_, _| ());
-// RT-STUB-BODY:                       on_pong = (|| ());
-// RT-STUB-BODY:                     }) } ), ())));
-// RT-STUB-BODY:       crate::server_gap::rpc_handler_hook =
-// RT-STUB-BODY:         Some((|rpc_id, method_, input|
-// RT-STUB-BODY:             if rpc_id == "experimental.browser" {
-// RT-STUB-BODY:               crate::browser_tools::rpc_call(method_, input)
-// RT-STUB-BODY:             } else {
-// RT-STUB-BODY:             /* builtin goal plugin RPC (schema/goal.ts Definition):
-// RT-STUB-BODY:                get -> State | null */
-// RT-STUB-BODY:             if rpc_id == crate::goal::plugin_id && method_ == "get" {
-// RT-STUB-BODY:               match
-// RT-STUB-BODY:                 rt_option_bind(input, (|input|
-// RT-STUB-BODY:                     rt_option_bind(( crate::json::find("sessionID", input)), crate::json::as_string)))
-// RT-STUB-BODY:               {
-// RT-STUB-BODY:                }  }  Some(session_id) => ( (
-// RT-STUB-BODY:                   match goal_of(ctx) {
-// RT-STUB-BODY:                    Some(goal) => (
-// RT-STUB-BODY:                       Ok((Some((match crate::goal_wire::rpc_get(goal, session_id) {
-// RT-STUB-BODY:                              Some(state) => ( crate::goal::state_to_json(state)
-// RT-STUB-BODY:                             ),  None => ( crate::json::Json::Null) } ))))
-// RT-STUB-BODY:                   ),  None => (
-// RT-STUB-BODY:                       Err(( "rpc.unavailable",
-// RT-STUB-BODY:                           rt_cat("RPC is unavailable: ", rpc_id),
-// RT-STUB-BODY:                           None ))) } )
-// RT-STUB-BODY:               ),  None => (
-// RT-STUB-BODY:                   Err(( "rpc.invalid_input",
-// RT-STUB-BODY:                       "Invalid RPC input",
-// RT-STUB-BODY:                       None ))
-// RT-STUB-BODY:             else
-// RT-STUB-BODY:             match
-// RT-STUB-BODY:               rt_option_bind(ctx.plugin_wiring, (|wiring|
-// RT-STUB-BODY:                   crate::plugin_wiring::host_for_rpc(wiring, rpc_id)))
-// RT-STUB-BODY:             {
-// RT-STUB-BODY:             ),  Some(host) => ( (
-// RT-STUB-BODY:                 match
-// RT-STUB-BODY:                   crate::plugin_js::rpc_call(host, rpc_id, method_, (rt_option_value(input, crate::json::Json::Null)))
-// RT-STUB-BODY:                 {
-// RT-STUB-BODY:                  Ok(crate::json::Json::Null) => ( Ok(None)
-// RT-STUB-BODY:                 ),  Ok(output) => ( Ok(Some(output))
-// RT-STUB-BODY:                 ),  Err(failure) => (
-// RT-STUB-BODY:                     Err((failure.type_, failure.message, failure.data))) } )
-// RT-STUB-BODY:             ) ),  _ => (
-// RT-STUB-BODY:                 Err(( "rpc.unavailable",
-// RT-STUB-BODY:                     rt_cat("RPC is unavailable: ", rpc_id),
-// RT-STUB-BODY:                     None ))) } ) } ))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
-
-pub fn serve_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: serve_command body stitch")
-}
-// RT-STUB-BODY: pub fn serve_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       form_client_attached() = true;
-// RT-STUB-BODY:       if has_help(args) { {
-// RT-STUB-BODY:         print_string(serve_help());
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       } else { if has_version(args) { print_version()
-// RT-STUB-BODY:       } else {
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec server_flags: false command: "opencode serve"
-// RT-STUB-BODY:             value_flags: 
-// RT-STUB-BODY:               vec![
-// RT-STUB-BODY:                 ("--hostname", "--hostname"), ("--port", "--port"),
-// RT-STUB-BODY:                 ("--cors", "--cors")
-// RT-STUB-BODY:               ]
-// RT-STUB-BODY:             bool_flags: vec![ "--service", "--stdio" ] args
-// RT-STUB-BODY:         {
-// RT-STUB-BODY:          }  }  Err(message) => ( error_exit(serve_help(), message)
-// RT-STUB-BODY:         ),  Ok(parsed) => ( (
-// RT-STUB-BODY:             let port =
-// RT-STUB-BODY:               match value_of(parsed, "--port") {
-// RT-STUB-BODY:                None => ( Ok(None)
-// RT-STUB-BODY:               ),  Some(text) => (
-// RT-STUB-BODY:                   rt_result_map(rt_option_some, (parse_int_flag("--port", text)))
-// RT-STUB-BODY:             ) } ;
-// RT-STUB-BODY:             match port {
-// RT-STUB-BODY:              Err(message) => ( error_exit(serve_help(), message)
-// RT-STUB-BODY:             ),  Ok(port) => (
-// RT-STUB-BODY:                 let options =
-// RT-STUB-BODY:                   {
-// RT-STUB-BODY:                     crate::service::hostname = value_of(parsed, "--hostname");
-// RT-STUB-BODY:                     port;
-// RT-STUB-BODY:                     cors =
-// RT-STUB-BODY:                       rt_list_filter_map((|(name, value)|
-// RT-STUB-BODY:                           if name == "--cors" { Some(value) } else { None } ), parsed.values);
-// RT-STUB-BODY:                     service = has_bool(parsed, "--service");
-// RT-STUB-BODY:                     stdio = has_bool(parsed, "--stdio");
-// RT-STUB-BODY:                   }
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 (match crate::service::validate_serve_options(options) {
-// RT-STUB-BODY:                   Err(message) => (
-// RT-STUB-BODY:                      raise((handler_fail(message)
-// RT-STUB-BODY:                           [ "at <anonymous> \
-// RT-STUB-BODY:                              (/$bunfs/root/chunk-myhqv5h9.js:3:9409)" ])
-// RT-STUB-BODY:                  | Ok() ->
-// RT-STUB-BODY:                      require_positionals help: serve_help max: 0 parsed;
-// RT-STUB-BODY:                      flush_deps_gate();
-// RT-STUB-BODY:                      let ctx = load_context tolerate_config_defect: true();
-// RT-STUB-BODY:                      let paths = crate::platform::paths::current();
-// RT-STUB-BODY:                      let directory = rt_sys_getcwd();
-// RT-STUB-BODY:                      /* Database-backed services attach before serving:
-// RT-STUB-BODY:                         space rows/epoch, machine registry/invitations
-// RT-STUB-BODY:                         and session deep inbox/location/fork/revert. */
-// RT-STUB-BODY:                      crate::cli_wire::attach_serve_db deep: ctx.deep
-// RT-STUB-BODY:                        db: (rt_option_map crate::store_wiring::db ctx.wired)
-// RT-STUB-BODY:                        directory project_id: (project_id_of directory);
-// RT-STUB-BODY:                      /* handlers/machine.ts machineRelays +
-// RT-STUB-BODY:                         cli/server-process.ts OPENCODE_PTY_HANDOFF: the
-// RT-STUB-BODY:                         inherited handoff is consumed once (deleted from
-// RT-STUB-BODY:                         the environment tools inherit), an invalid one
-// RT-STUB-BODY:                         warns and terminals start fresh. */
-// RT-STUB-BODY:                      let pty_handoff =
-// RT-STUB-BODY:                        match rt_sys_getenv_opt "OPENCODE_PTY_HANDOFF" with
-// RT-STUB-BODY:                        | None -> None
-// RT-STUB-BODY:                        | Some(inherited) ->
-// RT-STUB-BODY:                            rt_unix_putenv "OPENCODE_PTY_HANDOFF" "";
-// RT-STUB-BODY:                            (match crate::cli_wire::pty_handoff_of_string inherited with
-// RT-STUB-BODY:                             | Some(_) as handoff -> handoff
-// RT-STUB-BODY:                             | None ->
-// RT-STUB-BODY:                                 prerr_endline crate::cli_wire::pty_handoff_warning;
-// RT-STUB-BODY:                                 None)
-// RT-STUB-BODY:                      in
-// RT-STUB-BODY:                      crate::server_gap::configure ~directory
-// RT-STUB-BODY:                        project_id: (project_id_of directory)
-// RT-STUB-BODY:                        machine_relays: 
-// RT-STUB-BODY:                          ( crate::cli_wire::machine_relays_of_entries
-// RT-STUB-BODY:                             ctx.config_entries)
-// RT-STUB-BODY:                        ~pty_handoff();
-// RT-STUB-BODY:                      /* V1Migration.layer fork + goal plugin load
-// RT-STUB-BODY:                         (startup sweep) beside the server. */
-// RT-STUB-BODY:                      crate::cli_wire::start_v1_migration db_path: paths.db
-// RT-STUB-BODY:                        data_dir: paths.data;
-// RT-STUB-BODY:                      rt_ignore(goal_of ctx);
-// RT-STUB-BODY:                      configure_generate_ops
-// RT-STUB-BODY:                       sweep: (claim_video_recovery()) ctx;
-// RT-STUB-BODY:                      let mcp_registry = seed_server_lists ctx paths directory;
-// RT-STUB-BODY:                      configure_server_hooks ctx directory ~mcp_registry;
-// RT-STUB-BODY:                      let worktree, _project =
-// RT-STUB-BODY:                        worktree_wiring ctx ~directory
-// RT-STUB-BODY:                      in
-// RT-STUB-BODY:                      let models, providers, all_providers, default_model =
-// RT-STUB-BODY:                        server_catalog_lists ctx
-// RT-STUB-BODY:                      in
-// RT-STUB-BODY:                      /* session.prompt execution.wake: run the agent
-// RT-STUB-BODY:                         turn beside the server; one turn per session at
-// RT-STUB-BODY:                         a time, later prompts are picked up from history
-// RT-STUB-BODY:                         by the next wake. */
-// RT-STUB-BODY:                      /* Artifact providers for the server routes too:
-// RT-STUB-BODY:                         local plus Console while connected, Console
-// RT-STUB-BODY:                         default then (artifact.ts registry). */
-// RT-STUB-BODY:                      rt_ignore(refresh_artifact_providers ctx);
-// RT-STUB-BODY:                      let prompt_wake = wake_session ctx;
-// RT-STUB-BODY:                      compaction_wake_hook =
-// RT-STUB-BODY:                        Some
-// RT-STUB-BODY:                          (|session_id|
-// RT-STUB-BODY:                            crate::compaction_exec::wake (compaction_executor ctx)
-// RT-STUB-BODY:                              ~session_id());
-// RT-STUB-BODY:                      crate::server_gap::set_automation_wake
-// RT-STUB-BODY:                        crate::server_gap::default_state prompt_wake;
-// RT-STUB-BODY:                      let server_ctx =
-// RT-STUB-BODY:                        crate::server_handlers::make_context ~directory
-// RT-STUB-BODY:                          project_id: (project_id_of directory) ~version
-// RT-STUB-BODY:                          project_worktree: (project_worktree_of ctx)
-// RT-STUB-BODY:                          tmp: paths.tmp worktree deep: ctx.deep ~models
-// RT-STUB-BODY:                          providers all_providers ?default_model
-// RT-STUB-BODY:                          agents: 
-// RT-STUB-BODY:                            (rt_list_map server_agent_json ( crate::agent::list ctx.agents))
-// RT-STUB-BODY:                          compaction_wake: (|session_id|
-// RT-STUB-BODY:                            /* Original execution.wake is async: the
-// RT-STUB-BODY:                               compact response returns with the item
-// RT-STUB-BODY:                               still in the inbox, drain settles after
-// RT-STUB-BODY:                               (par189 dual-serve). */
-// RT-STUB-BODY:                            ignore
-// RT-STUB-BODY:                              (rt_thread_create
-// RT-STUB-BODY:                                 (|()|
-// RT-STUB-BODY:                                   try
-// RT-STUB-BODY:                                     crate::compaction_exec::wake
-// RT-STUB-BODY:                                       (compaction_executor ctx) ~session_id()
-// RT-STUB-BODY:                                   with _ -> ())
-// RT-STUB-BODY:                                 ()))
-// RT-STUB-BODY:                          ~prompt_wake
-// RT-STUB-BODY:                          on_inbox_enqueued: 
-// RT-STUB-BODY:                            (fun session_id inbox_id item location ->
-// RT-STUB-BODY:                              rt_option_iter
-// RT-STUB-BODY:                                (|producer|
-// RT-STUB-BODY:                                  crate::server_events::inbox_enqueued producer ~location
-// RT-STUB-BODY:                                    session_id inbox_id item)
-// RT-STUB-BODY:                                *serve_event_producer)
-// RT-STUB-BODY:                          prompt_wake_inbox: (fun session_id inbox_id ->
-// RT-STUB-BODY:                            wake_session_ids ctx inbox_ids: [ inbox_id ]
-// RT-STUB-BODY:                              session_id)
-// RT-STUB-BODY:                          on_inbox_cancelled: (fun session_id inbox_id ->
-// RT-STUB-BODY:                            rt_option_iter
-// RT-STUB-BODY:                              (|producer|
-// RT-STUB-BODY:                                crate::server_events::inbox_cancelled producer
-// RT-STUB-BODY:                                  session_id inbox_id)
-// RT-STUB-BODY:                              *serve_event_producer)
-// RT-STUB-BODY:                          on_inbox_delivery_changed: 
-// RT-STUB-BODY:                            (fun session_id inbox_id delivery ->
-// RT-STUB-BODY:                              rt_option_iter
-// RT-STUB-BODY:                                (|producer|
-// RT-STUB-BODY:                                  crate::server_events::inbox_delivery_changed producer
-// RT-STUB-BODY:                                    session_id inbox_id delivery)
-// RT-STUB-BODY:                                *serve_event_producer)
-// RT-STUB-BODY:                          on_skill_activated: 
-// RT-STUB-BODY:                            (fun session_id id name text ->
-// RT-STUB-BODY:                              rt_option_iter
-// RT-STUB-BODY:                                (|producer|
-// RT-STUB-BODY:                                  crate::server_events::publish producer
-// RT-STUB-BODY:                                    type_: "session.skill.activated"
-// RT-STUB-BODY:                                    data: 
-// RT-STUB-BODY:                                      (crate::json::Json::Object
-// RT-STUB-BODY:                                         [
-// RT-STUB-BODY:                                           ("sessionID", crate::json::Json::String session_id);
-// RT-STUB-BODY:                                           ("id", crate::json::Json::String id);
-// RT-STUB-BODY:                                           ("name", crate::json::Json::String name);
-// RT-STUB-BODY:                                           ("text", crate::json::Json::String text);
-// RT-STUB-BODY:                                         ]))
-// RT-STUB-BODY:                                *serve_event_producer)
-// RT-STUB-BODY:                          skill_registry: (fun directory -> skills_of directory ctx)
-// RT-STUB-BODY:                          skill_resolve: (fun directory id ->
-// RT-STUB-BODY:                   match
-// RT-STUB-BODY:                     rt_list_find_opt
-// RT-STUB-BODY:                       (|(skill : crate::instructions::skill)| skill.id = id)
-// RT-STUB-BODY:                       (skills_of directory ctx)
-// RT-STUB-BODY:                   with
-// RT-STUB-BODY:                   | Some(_) as found -> Ok(found)
-// RT-STUB-BODY:                   | None -> (
-// RT-STUB-BODY:                       match mcp_skill_registry() with
-// RT-STUB-BODY:                       | None -> Ok None
-// RT-STUB-BODY:                       | Some(registry) -> (
-// RT-STUB-BODY:                           match crate::mcp_skill::resolve registry id with
-// RT-STUB-BODY:                           | Error message -> Error message
-// RT-STUB-BODY:                           | Ok None -> Ok None
-// RT-STUB-BODY:                           | Ok(Some(resolved)) ->
-// RT-STUB-BODY:                               Ok
-// RT-STUB-BODY:                                 (rt_list_find_opt
-// RT-STUB-BODY:                                    (|(skill : crate::instructions::skill)|
-// RT-STUB-BODY:                                      skill.id = resolved)
-// RT-STUB-BODY:                                    ( crate::mcp_skill::skills registry)))))
-// RT-STUB-BODY:                          prompt_hook: (fun session_id: _ message_id: _ event ->
-// RT-STUB-BODY:                            match ctx.plugin_wiring with
-// RT-STUB-BODY:                            | None -> event
-// RT-STUB-BODY:                            | Some(wiring) -> (
-// RT-STUB-BODY:                                match
-// RT-STUB-BODY:                                  crate::plugin_wiring::trigger wiring
-// RT-STUB-BODY:                                    domain: "session" name: "prompt" event
-// RT-STUB-BODY:                                with
-// RT-STUB-BODY:                                | Ok(edited) -> edited
-// RT-STUB-BODY:                                | Error _ -> event))
-// RT-STUB-BODY:                          config_entries: 
-// RT-STUB-BODY:                            ( crate::server_seed::entries_json ctx.config_entries)
-// RT-STUB-BODY:                          config_defect: *serve_config_defect
-// RT-STUB-BODY:                          persist_session: (persist_session ctx)
-// RT-STUB-BODY:                          remove_session: (|session_id|
-// RT-STUB-BODY:                            let result_ =
-// RT-STUB-BODY:                              match ctx.wired with
-// RT-STUB-BODY:                              | Some(wired) ->
-// RT-STUB-BODY:                                  rt_result_map_error crate::store_wiring::error_to_string
-// RT-STUB-BODY:                                    ( crate::store_wiring::remove_session wired session_id)
-// RT-STUB-BODY:                              | None -> (
-// RT-STUB-BODY:                                  match
-// RT-STUB-BODY:                                    crate::session_store::remove ctx.store session_id
-// RT-STUB-BODY:                                  with
-// RT-STUB-BODY:                                  | Ok() -> Ok()
-// RT-STUB-BODY:                                  | Err(crate::session_store::Error::Not_found id) ->
-// RT-STUB-BODY:                                      Err("Session not found: " + id))
-// RT-STUB-BODY:                            in
-// RT-STUB-BODY:                            (match result with
-// RT-STUB-BODY:                            | Ok() ->
-// RT-STUB-BODY:                                crate::console_watch::on_session_deleted session_id;
-// RT-STUB-BODY:                                crate::browser_tools::on_session_deleted session_id;
-// RT-STUB-BODY:                                rt_mutex_lock ctx.priten_auto_mutex;
-// RT-STUB-BODY:                                rt_hashtbl_remove ctx.priten_auto session_id;
-// RT-STUB-BODY:                                rt_mutex_unlock ctx.priten_auto_mutex
-// RT-STUB-BODY:                            | Error _ -> ());
-// RT-STUB-BODY:                            result)
-// RT-STUB-BODY:                          ctx.store
-// RT-STUB-BODY:                      in
-// RT-STUB-BODY:                      server_ctx.refresh_catalog_lists <-
-// RT-STUB-BODY:                        Some(|()| server_catalog_lists ctx);
-// RT-STUB-BODY:                      server_ctx.config_entries_for <-
-// RT-STUB-BODY:                        Some(config_entries_json_for);
-// RT-STUB-BODY:                      start_config_watcher ctx paths ~directory;
-// RT-STUB-BODY:                      /* experimental.config.update reloads synchronously
-// RT-STUB-BODY:                         after writing the global document (config.ts
-// RT-STUB-BODY:                         update), refreshing what config.get and
-// RT-STUB-BODY:                         experimental.flag.get serve. */
-// RT-STUB-BODY:                      let sync_server_config() =
-// RT-STUB-BODY:                        crate::server_handlers::set_config_entries server_ctx
-// RT-STUB-BODY:                          ( crate::server_seed::entries_json ctx.config_entries);
-// RT-STUB-BODY:                        crate::server_gap::set_flags crate::server_gap::default_state
-// RT-STUB-BODY:                          (crate::json::Json::Object
-// RT-STUB-BODY:                             (rt_list_map
-// RT-STUB-BODY:                                (|(key, flag_state)|
-// RT-STUB-BODY:                                  ( key,
-// RT-STUB-BODY:                                    crate::json::Json::Bool flag_state.enabled ))
-// RT-STUB-BODY:                                ( crate::server_seed::resolve_flags
-// RT-STUB-BODY:                                   channel: app_channel ctx.config_entries)
-// RT-STUB-BODY:                             @ [ ( "automations",
-// RT-STUB-BODY:                                   crate::json::Json::Bool
-// RT-STUB-BODY:                                     (rt_option_value ctx.config.automations
-// RT-STUB-BODY:                                        default: true) ) ]))
-// RT-STUB-BODY:                      ;
-// RT-STUB-BODY:                      config_reloaded_hook = Some(sync_server_config);
-// RT-STUB-BODY:                      crate::server_gap::set_config_reload crate::server_gap::default_state
-// RT-STUB-BODY:                        (|()|
-// RT-STUB-BODY:                          rt_ignore(reload_config_now ctx paths directory));
-// RT-STUB-BODY:                      let result_ =
-// RT-STUB-BODY:                        serve_with_events paths options server_ctx
-// RT-STUB-BODY:                      ;
-// RT-STUB-BODY:                      close_context ctx;
-// RT-STUB-BODY:                      (match result with
-// RT-STUB-BODY:                       | Ok() -> *serve_signal_exit_code
-// RT-STUB-BODY:                       | Error message ->
-// RT-STUB-BODY:                           prerr_endline message;
-// RT-STUB-BODY:                           1)))
-// RT-STUB-BODY: }
-// RT-STUB-BODY: 
+// command_hook/generate_hook are plain fn pointers (no capture), so
+// the wiring is stashed for the callbacks, as in connect_exec.
+thread_local! { pub static server_hook_ctx: std::cell::RefCell<
+        Option<(std::sync::Arc<Context>, String, crate::mcp_wiring::Registry)>, > = std::cell::RefCell::new(None); }
+pub fn server_hook_wiring() -> Option<(std::sync::Arc<Context>, String, crate::mcp_wiring::Registry)> {
+    server_hook_ctx.with(|slot| slot.borrow().clone()) }
+pub fn server_command_hook( session_id: &str, name: &str, text: &str, payload: &crate::json::Json,
+) -> Result<(), (String, String)> { let wiring = server_hook_wiring();
+    match wiring { Some((ctx, directory, mcp_registry)) => { execute_server_command( ctx, &directory, &mcp_registry,
+                session_id, name, text, payload, ) .map(|_| ()) }
+        None => Err(( "execution".to_string(), "Command not found".to_string(), )), } }
+pub fn server_generate_hook( session_id: &str, prompt: &str, payload: &crate::json::Json,
+) -> Result<crate::json::Json, String> { let wiring = server_hook_wiring();
+    match wiring { Some((ctx, _, _)) => { generate_for_session(ctx, session_id, prompt, payload.clone()) }
+        None => Err("generate unavailable".to_string()), } }
+pub fn browser_write_permissions( ctx: &Context, session_id: &str, allow: bool, ) -> bool {
+    match crate::session_store::get(&ctx.store, session_id) { None => false, Some(mut session) => {
+            let current = match &session.permissions { None => None, Some(_) => Some(crate::permission::rules_of_json(
+                    session.permissions.as_ref(), )), };
+            match crate::browser_connection::reconcile_browser_permissions( current, allow, ) { None => true,
+                Some(rules) => { session.permissions = Some(crate::json::Json::Array( rules .into_iter() .map(|rule| {
+                                    crate::json::Json::Object(vec![ ( "action".to_string(), crate::json::Json::String(
+                                                rule.action, ), ), ( "resource".to_string(),
+                                            crate::json::Json::String( rule.resource, ), ), ( "effect".to_string(),
+                                            crate::json::Json::String( crate::permission::effect_to_string(
+                                                    rule.effect, ) .to_string(), ), ), ]) }) .collect(), ));
+                    // persist_session sibling is RtAny; write
+                    // through the store + wired db directly.
+                    let _ = crate::session_store::put(&ctx.store, &session);
+                    if let Some(wired) = &ctx.wired { let _ = crate::store_wiring::put_session( wired, &session, ); }
+                    true } } } } }
+pub fn configure_server_hooks( ctx: std::sync::Arc<Context>, directory: &str,
+    mcp_registry: crate::mcp_wiring::Registry, ) { configure_automation_hooks(ctx.clone(), mcp_registry.clone());
+    server_hook_ctx.with(|slot| {
+        *slot.borrow_mut() = Some((ctx.clone(), directory.to_string(), mcp_registry)); });
+    *crate::server_handlers::command_hook.lock() = Some(server_command_hook);
+    *crate::server_handlers::generate_hook.lock() = Some(server_generate_hook);
+    { let ctx = ctx.clone();
+        *crate::server_gap::websearch_executor_hook.lock() = Some(std::sync::Arc::new(
+                move |payload: crate::json::Json| { match crate::cli::p36::json_string_field( &payload, "query", ) {
+                        None => Err(crate::server_gap::WebsearchError::Websearch_provider_required), Some(query) => {
+                            let service = websearch_service_of(ctx.clone());
+                            let provider_id = crate::cli::p36::json_string_field( &payload, "providerID", );
+                            match crate::tool_hooks::websearch::query( &service, provider_id.as_deref(), None,
+                                None::<fn(&str)>, &query, ) { Ok(response) => { Ok(crate::json::Json::Object(vec![ (
+                                            "providerID".to_string(), crate::json::Json::String( response.provider_id,
+                                            ), ), ( "results".to_string(), crate::json::Json::Array( response .results
+                                                    .into_iter() .map(|result| { let mut fields = vec![(
+                                                            "url".to_string(), crate::json::Json::String(result.url),
+                                                        )];
+                                                        if let Some(title) = result.title { fields.push((
+                                                                "title".to_string(), crate::json::Json::String(title),
+                                                            )); }
+                                                        if let Some(content) = result.content { fields.push((
+                                                                "content".to_string(),
+                                                                crate::json::Json::String(content), )); }
+                                                        fields.push(( "time".to_string(), crate::json::Json::Object(
+                                                                match result.published { Some(published) => vec![(
+                                                                        "published".to_string(),
+                                                                        crate::json::Json::Number(
+                                                                            format!("{}", published), ), )],
+                                                                    None => Vec::new(), }, ), ));
+                                                        crate::json::Json::Object(fields) }) .collect(), ), ), ])) }
+                                Err(error) => Err(match error {
+                                    crate::tool_web::websearch::SearchError::Provider_required => {
+                                        crate::server_gap::WebsearchError::Websearch_provider_required }
+                                    crate::tool_web::websearch::SearchError::Provider_not_found(id) => {
+                                        crate::server_gap::WebsearchError::Websearch_provider_not_found(id) }
+                                    crate::tool_web::websearch::SearchError::Disabled => {
+                                        crate::server_gap::WebsearchError::Websearch_disabled }
+                                    crate::tool_web::websearch::SearchError::Request { provider_id, .. } => {
+                                        crate::server_gap::WebsearchError::Websearch_request_failed(provider_id) } }),
+                            } } } }, )); }
+    crate::server_gap::seed( &mut crate::server_gap::default_state.lock(), "websearch".to_string(),
+        crate::tool_hooks::websearch::providers_sorted() .into_iter() .map(|provider| {
+                crate::json::Json::Object(vec![ ( "id".to_string(), crate::json::Json::String(provider.id), ), (
+                        "name".to_string(), crate::json::Json::String(provider.name), ), ]) }) .collect(), );
+    /* plugin-browser (opencode.browser, connection.ts): grant/revoke
+       write the ACCESS allow rules into session.permissions
+       (machine.ts reconcileBrowserPermissions), recording the grant
+       owner in plugin storage first / forgetting it after revoke so
+       a crash's stale grant is reconciled at startup; refuse reads
+       config/agent/session rules minus the grant, deny only, never
+       prompts. */
+    let browser_storage_namespace = crate::cli_wire::plugin_storage_namespace("opencode.browser");
+    let browser_db = ctx .wired .as_ref() .map(|wired| crate::store_wiring::db(wired));
+    let browser_owner_json = crate::json::Json::Object(vec![ ( "host".to_string(),
+            crate::json::Json::String(rt_unix_gethostname()), ), ( "pid".to_string(), crate::json::Json::Number(
+                (std::process::id() as i64).to_string(), ), ), ( "location".to_string(),
+            crate::json::Json::Object(vec![( "directory".to_string(),
+                crate::json::Json::String(directory.to_string()), )]), ), ]);
+    /* reconcileStaleGrants: a crash or SIGKILL skips the revokes, so
+       a session keeps its grant with no attachment behind it.
+       Revoke this location's recorded grants except those of a
+       process that still runs (several servers can share one
+       database). Runs before the RPC registers, so no attach here
+       can race it. */
+    if let Some(db) = &browser_db { let prefix = format!("{}grant:", browser_storage_namespace);
+        for entry in crate::kv::scan_all(db.clone(), &prefix) { let owner = (|| {
+                let host = crate::json::find("host", &entry.value) .and_then(|value| crate::json::as_string(&value))?;
+                let pid = crate::json::find("pid", &entry.value) .and_then(|value| crate::json::as_int(&value))?;
+                let location = crate::json::find("location", &entry.value)?;
+                let owner_directory = crate::json::find("directory", &location).and_then(
+                        |value| crate::json::as_string(&value), )?;
+                let workspace_id = crate::json::find("workspaceID", &location) .and_then(|value| {
+                            crate::json::as_string(&value) });
+                Some((host, pid, owner_directory, workspace_id)) })();
+            if let Some((host, pid, owner_directory, workspace_id)) = owner
+            { let running = if host != rt_unix_gethostname() { true } else {
+                    // Probe: EPERM also means the process exists.
+                    match crate::cshim::kill_pid(pid as i32, 0) { Ok(()) => true, Err(error) => error.errno == 1, } };
+                if owner_directory == directory && workspace_id.is_none() && !running
+                { let session_id = entry.key[prefix.len()..].to_string();
+                    let _ = browser_write_permissions( &ctx, &session_id, false, );
+                    crate::kv::remove(db.clone(), &entry.key); } } } }
+    { let ctx = ctx.clone();
+        let namespace = browser_storage_namespace.clone();
+        let db = browser_db.clone();
+        let owner = browser_owner_json.clone();
+        *crate::browser_tools::grant_hook().lock() = Some(std::sync::Arc::new(
+                move |session_id: String, _connection_id: String| {
+                    /* The owner is recorded before the grant, so a
+                       stored grant always has one. */
+                    if let Some(db) = &db { crate::kv::set( db.clone(), &format!("{}grant:{}", namespace, session_id),
+                            owner.clone(), ); }
+                    browser_write_permissions(&ctx, &session_id, true) }, )); }
+    { let ctx = ctx.clone();
+        let namespace = browser_storage_namespace.clone();
+        let db = browser_db.clone();
+        *crate::browser_tools::revoke_hook().lock() = Some(std::sync::Arc::new(
+                move |session_id: String, _connection_id: String| { let _ =
+                        browser_write_permissions(&ctx, &session_id, false);
+                    if let Some(db) = &db { crate::kv::remove( db.clone(),
+                            &format!("{}grant:{}", namespace, session_id), ); } }, )); }
+    { let namespace = browser_storage_namespace.clone();
+        let db = browser_db.clone();
+        *crate::browser_tools::grant_forget_hook().lock() = Some(std::sync::Arc::new(move |session_id: String| {
+                if let Some(db) = &db { crate::kv::remove( db.clone(), &format!("{}grant:{}", namespace, session_id),
+                    ); }
+                Ok(()) })); }
+    { let ctx = ctx.clone();
+        *crate::browser_tools::refuse_hook().lock() = Some(std::sync::Arc::new(
+                move |session_id: String, operations: Vec<String>| { match crate::session_store::get( &ctx.store,
+                        &session_id, ) { None => { Some(format!("Session not found: {}", session_id)) }
+                        Some(session) => {
+                            /* rulesFor: the agent's configured rules
+                               (an agent core cannot resolve is denied
+                               everything), then the session's own
+                               rules minus the grant. The ACCESS deny
+                               appended for listing is not part of
+                               this read. */
+                            let configured = match &session.agent { Some(agent_id) => { match crate::agent::resolve(
+                                        &ctx.agents, Some(agent_id), ) { Some(agent) => agent.permissions,
+                                        None => vec![ crate::permission::Rule { action: "*".to_string(),
+                                                resource: "*".to_string(), effect: crate::permission::Effect::Deny, },
+                                        ], } }
+                                None => agent_info( ctx.clone(), &default_agent_id(ctx.clone()), ) .permissions, };
+                            let session_rules: Vec<
+                                crate::permission::Rule, > = crate::permission::rules_of_json(
+                                session.permissions.as_ref(), ) .into_iter() .filter(|rule| {
+                                !crate::browser_connection::is_grant_rule( rule, ) }) .collect();
+                            let mut rules = configured;
+                            rules.extend(session_rules);
+                            crate::browser_connection::denial( rules, operations, ) } } }, )); }
+    { let ctx = ctx.clone();
+        let directory = directory.to_string();
+        *crate::browser_tools::attach_guard_hook().lock() = Some(std::sync::Arc::new(move |session_id: String| {
+                match crate::session_store::get(&ctx.store, &session_id) {
+                    None => Err("Session not found.".to_string()), Some(session) => {
+                        if session.location.directory != directory { Err("Session belongs to another location."
+                                .to_string()) } else { Ok(()) } } } })); }
+    { let ctx = ctx.clone();
+        *crate::browser_tools::prompt_hook().lock() = Some(std::sync::Arc::new(move |session_id: String| {
+                /* A child copies its parent's permissions, grant
+                   included, but not the attachment: revoke while its
+                   prompt is admitted, unless it has an attachment of
+                   its own. */
+                if let Some(session) = crate::session_store::get(&ctx.store, &session_id)
+                { if session.parentID.is_some() && crate::permission::rules_of_json( session.permissions.as_ref(), )
+                        .iter() .any(|rule| { crate::browser_connection::is_grant_rule(rule) })
+                        && !crate::browser_tools::has_session( session_id.clone(), )
+                    { let _ = browser_write_permissions( &ctx, &session_id, false, ); } }
+                Ok(()) })); }
+    { let ctx = ctx.clone();
+        *crate::browser_tools::stream_enabled_hook().lock() = Some(std::sync::Arc::new(move || {
+                flag_of(ctx.clone(), "browser_stream_tunnel") })); }
+    *crate::browser_tools::reserved_local_ports_hook().lock() = Some(std::sync::Arc::new(|| {
+            crate::server_gap::browser_reserved_ports( &mut crate::server_gap::default_state.lock(), ) }));
+    *crate::browser_tools::revoke_attachment_hook().lock() = Some(std::sync::Arc::new(
+            |session_id: String, connection_id: String, attempt: i64| { crate::server_gap::revoke_browser_attachment(
+                    &mut crate::server_gap::default_state.lock(), session_id, connection_id, attempt, ); }, ));
+    { let directory = directory.to_string();
+        *crate::browser_tools::issue_ticket_hook().lock() = Some(std::sync::Arc::new( move |session_id: String,
+                      connection_id: String, attempt: i64, _protocol: i64,
+                      on_upgrade: crate::browser_tools::OnUpgrade| { crate::server_gap::issue_browser_ticket(
+                        &mut crate::server_gap::default_state.lock(), session_id, connection_id, attempt,
+                        directory.clone(), None, std::sync::Arc::new(
+                            move |socket: crate::server_gap::BrowserSocket| { let mux_socket =
+                                    crate::browser_stream_mux::Socket { send: { let send_binary =
+                                                socket.send_binary.clone();
+                                            std::sync::Arc::new( move |data: String| { send_binary(data);
+                                                    Ok(()) }, ) }, buffered_amount: { let buffered =
+                                                socket.buffered_amount.clone();
+                                            std::sync::Arc::new( move || buffered(()), ) }, ready_state: { let ready =
+                                                socket.ready_state.clone();
+                                            std::sync::Arc::new( move || ready(()), ) }, ping: {
+                                            let ping = socket.ping.clone();
+                                            std::sync::Arc::new( move || ping(()), ) }, close: socket.close.clone(),
+                                        terminate: { let terminate = socket.terminate.clone();
+                                            std::sync::Arc::new( move || terminate(()), ) }, };
+                                match on_upgrade(mux_socket) { Some(mux) => { let mux = std::sync::Arc::new(mux);
+                                        crate::server_gap::BrowserHandlers { on_binary: { let mux = mux.clone();
+                                                std::sync::Arc::new( move |data: String| {
+                                                        crate::browser_stream_mux::feed_binary( &mux, &data, ); }, )
+                                            }, on_text: { let mux = mux.clone();
+                                                std::sync::Arc::new( move |_text: String| {
+                                                        crate::browser_stream_mux::feed_text(&mux); }, ) },
+                                            on_close: { let mux = mux.clone();
+                                                std::sync::Arc::new( move |code: i64, reason: String| {
+                                                        crate::browser_stream_mux::socket_closed( &mux, code, &reason,
+                                                        ); }, ) }, on_pong: { let mux = mux.clone();
+                                                std::sync::Arc::new( move |_unit: ()| {
+                                                        crate::browser_stream_mux::pong(&mux); }, ) }, } }
+                                    None => { (socket.close)( crate::browser_stream_mux::close_attachment_closed,
+                                            "attachment closed".to_string(), );
+                                        crate::server_gap::BrowserHandlers { on_binary: std::sync::Arc::new(
+                                                |_data: String| (), ), on_text: std::sync::Arc::new(
+                                                |_text: String| (), ), on_close: std::sync::Arc::new( |_code: i64,
+                                                 _reason: String| (), ), on_pong: std::sync::Arc::new( |_unit: ()| (),
+                                            ), } } } }, ), ) }, )); }
+    { let ctx = ctx.clone();
+        *crate::server_gap::rpc_handler_hook.lock() = Some(std::sync::Arc::new( move |rpc_id: String, method: String,
+                      input: Option<crate::json::Json>| { if rpc_id == "experimental.browser" {
+                        return crate::browser_tools::rpc_call( method, input, ); }
+                    /* builtin goal plugin RPC (schema/goal.ts
+                       Definition): get -> State | null */
+                    if rpc_id == crate::goal::plugin_id() && method == "get"
+                    { let session_id = input.as_ref().and_then(|input| { crate::json::find("sessionID", input)
+                                .and_then(|value| { crate::json::as_string(&value) }) });
+                        return match session_id { Some(session_id) => {
+                                // goal_of sibling is RtAny; read the
+                                // wired goal directly.
+                                let goal = ctx.goal.lock().clone();
+                                match goal { Some(goal) => Ok(Some( match crate::goal_wire::rpc_get( &goal,
+                                            &session_id, ) { Some(state) => { crate::goal::state_to_json( &state, ) }
+                                            None => { crate::json::Json::Null } }, )), None => Err((
+                                        "rpc.unavailable".to_string(), format!( "RPC is unavailable: {}", rpc_id ),
+                                        None, )), } }
+                            None => Err(( "rpc.invalid_input".to_string(), "Invalid RPC input".to_string(), None, )),
+                        }; }
+                    match ctx.plugin_wiring.as_ref().and_then(|wiring| {
+                        crate::plugin_wiring::host_for_rpc(wiring, &rpc_id) }) { Some(host) => {
+                            match crate::plugin_js::rpc_call( None, &host, &rpc_id, &method, input
+                                    .unwrap_or(crate::json::Json::Null), ) { Ok(crate::json::Json::Null) => Ok(None),
+                                Ok(output) => Ok(Some(output)), Err(failure) => Err(( failure.type_, failure.message,
+                                    failure.data, )), } }
+                        None => Err(( "rpc.unavailable".to_string(), format!("RPC is unavailable: {}", rpc_id), None,
+                        )), } }, )); } }
+// make_context hooks are plain fn pointers; stash ctx for them.
+thread_local! { pub static serve_ctx_stash: std::cell::RefCell<Option<std::sync::Arc<Context>>> =
+        std::cell::RefCell::new(None); }
+pub fn serve_stashed_ctx() -> Option<std::sync::Arc<Context>> { serve_ctx_stash.with(|slot| slot.borrow().clone()) }
+pub fn serve_compaction_wake(session_id: &str) {
+    /* Original execution.wake is async: the compact response
+       returns with the item still in the inbox, drain settles
+       after (par189 dual-serve). */
+    if let Some(ctx) = serve_stashed_ctx() { let session_id = session_id.to_string();
+        std::thread::spawn(move || { compaction_executor(ctx).wake( &session_id,
+                crate::session_runner::PromotableKind::PromotableInput, ); }); } }
+pub fn serve_prompt_wake(session_id: &str) { if let Some(ctx) = serve_stashed_ctx() {
+        wake_session(ctx, None, session_id.to_string()); } }
+pub fn serve_on_inbox_enqueued( session_id: &str, inbox_id: &str, item: &crate::json::Json, location: bool, ) {
+    if let Some(producer) = serve_event_producer.lock().clone() { crate::server_events::inbox_enqueued( &producer,
+            location, session_id, inbox_id, item.clone(), ); } }
+pub fn serve_prompt_wake_inbox(session_id: &str, inbox_id: &str) { if let Some(ctx) = serve_stashed_ctx() {
+        wake_session_ids( ctx, None, vec![inbox_id.to_string()], session_id.to_string(), ); } }
+pub fn serve_on_inbox_cancelled(session_id: &str, inbox_id: &str) {
+    if let Some(producer) = serve_event_producer.lock().clone() { crate::server_events::inbox_cancelled( &producer,
+            session_id, inbox_id, ); } }
+pub fn serve_on_inbox_delivery_changed( session_id: &str, inbox_id: &str, delivery: &str, ) {
+    if let Some(producer) = serve_event_producer.lock().clone() { crate::server_events::inbox_delivery_changed(
+            &producer, session_id, inbox_id, delivery, ); } }
+pub fn serve_on_skill_activated( session_id: &str, id: &str, name: &str, text: &str, ) {
+    if let Some(producer) = serve_event_producer.lock().clone() { crate::server_events::publish( &producer,
+            "session.skill.activated", crate::json::Json::Object(vec![ ( "sessionID".to_string(),
+                    crate::json::Json::String(session_id.to_string()), ), ( "id".to_string(),
+                    crate::json::Json::String(id.to_string()), ), ( "name".to_string(),
+                    crate::json::Json::String(name.to_string()), ), ( "text".to_string(),
+                    crate::json::Json::String(text.to_string()), ), ]), ); } }
+pub fn serve_skill_registry( directory: &str, ) -> Vec<crate::instructions::Skill> { match serve_stashed_ctx() {
+        Some(ctx) => skills_of(Some(directory.to_string()), ctx), None => Vec::new(), } }
+pub fn serve_skill_resolve( directory: &str, id: &str, ) -> Result<Option<crate::instructions::Skill>, String> {
+    if let Some(ctx) = serve_stashed_ctx() { if let Some(found) = skills_of(Some(directory.to_string()), ctx)
+                .into_iter() .find(|skill| skill.id == id)
+        { return Ok(Some(found)); } }
+    match mcp_skill_registry() { None => Ok(None), Some(registry) => match crate::mcp_skill::resolve(&registry, id) {
+            Err(message) => Err(message), Ok(None) => Ok(None),
+            Ok(Some(resolved)) => Ok(crate::mcp_skill::skills(&registry) .into_iter()
+                .find(|skill| skill.id == resolved)), }, } }
+pub fn serve_prompt_hook( _session_id: &str, _message_id: &str, event: &crate::json::Json, ) -> crate::json::Json {
+    match serve_stashed_ctx() { Some(ctx) => match &ctx.plugin_wiring { None => event.clone(), Some(wiring) => {
+                match crate::plugin_wiring::trigger( wiring, "session", "prompt", event.clone(), ) {
+                    Ok(edited) => edited, Err(_) => event.clone(), } } }, None => event.clone(), } }
+pub fn serve_persist_session(session: &crate::session::T) { if let Some(ctx) = serve_stashed_ctx() {
+        let _ = crate::session_store::put(&ctx.store, session);
+        if let Some(wired) = &ctx.wired { let _ = crate::store_wiring::put_session(wired, session); } } }
+pub fn serve_remove_session(session_id: &str) -> Result<(), String> { let ctx = match serve_stashed_ctx() {
+        Some(ctx) => ctx, None => return Err("Session not found".to_string()), };
+    let result = match &ctx.wired { Some(wired) => crate::store_wiring::remove_session( wired, session_id, )
+        .map_err(|error| { crate::store_wiring::error_to_string(&error) }),
+        None => match crate::session_store::remove( &ctx.store, session_id, ) { Ok(()) => Ok(()),
+            Err(crate::session_store::Error::Not_found(id)) => { Err(format!("Session not found: {}", id)) }
+            Err(error) => Err(format!("{:?}", error)), }, };
+    if result.is_ok() { crate::console_watch::on_session_deleted( session_id.to_string(), );
+        crate::browser_tools::on_session_deleted( session_id.to_string(), );
+        ctx.priten_auto_mutex.lock();
+        // priten_auto is a plain HashMap on Context; removal needs
+        // &mut Context (RT-TODO with the reload boundary).
+    }
+    result }
+pub fn serve_with_ctx( ctx: std::sync::Arc<Context>, options: crate::service::ServeOptions, ) -> i64 {
+    serve_ctx_stash.with(|slot| {
+        *slot.borrow_mut() = Some(ctx.clone()); });
+    let paths = crate::platform::paths::current();
+    let directory = rt_sys_getcwd();
+    /* Database-backed services attach before serving: space
+       rows/epoch, machine registry/invitations and session deep
+       inbox/location/fork/revert. */
+    crate::cli_wire::attach_serve_db( &ctx.deep, ctx.wired .as_ref() .map(|wired| crate::store_wiring::db(wired)),
+        directory.clone(), crate::project_id::resolve(&directory), );
+    /* handlers/machine.ts machineRelays + cli/server-process.ts
+       OPENCODE_PTY_HANDOFF: the inherited handoff is consumed once
+       (deleted from the environment tools inherit), an invalid one
+       warns and terminals start fresh. */
+    let pty_handoff = match rt_sys_getenv_opt("OPENCODE_PTY_HANDOFF") { None => None, Some(inherited) => {
+            std::env::set_var("OPENCODE_PTY_HANDOFF", "");
+            match crate::cli_wire::pty_handoff_of_string(&inherited) { Some(handoff) => Some(handoff), None => {
+                    eprintln!( "{}", crate::cli_wire::pty_handoff_warning );
+                    None } } } };
+    crate::server_gap::configure( None, None, None, Some(directory.clone()),
+        Some(crate::project_id::resolve(&directory)), None, Some(crate::cli_wire::machine_relays_of_entries(
+            &ctx.config_entries, )), pty_handoff, (), );
+    /* V1Migration.layer fork + goal plugin load (startup sweep)
+       beside the server. RT-TODO: goal_of sibling is RtAny; the
+       wired goal is read directly where needed. */
+    crate::cli_wire::start_v1_migration( paths.db.clone(), paths.data.clone(), );
+    // RT-TODO: claim_video_recovery sibling is RtAny; sweep runs.
+    configure_generate_ops(true, ctx.clone());
+    let mcp_registry = seed_server_lists(ctx.clone(), paths.clone(), &directory);
+    configure_server_hooks(ctx.clone(), &directory, mcp_registry);
+    let (worktree, _project) = worktree_wiring(ctx.clone(), &directory);
+    let (models, providers, all_providers, default_model) = server_catalog_lists(&ctx);
+    /* Artifact providers for the server routes too: local plus
+       Console while connected, Console default then (artifact.ts
+       registry). */
+    refresh_artifact_providers(ctx.clone());
+    { let ctx = ctx.clone();
+        *compaction_wake_hook.lock() = Some(std::sync::Arc::new(move |session_id: String| {
+                compaction_executor(ctx.clone()).wake( &session_id,
+                    crate::session_runner::PromotableKind::PromotableInput, ); })); }
+    { let ctx = ctx.clone();
+        crate::server_gap::default_state.lock().automation_wake = Some(std::sync::Arc::new(move |session_id: String| {
+                wake_session(ctx.clone(), None, session_id); })); }
+    let mut server_ctx = crate::server_handlers::make_context( Some(directory.clone()),
+        Some(crate::project_id::resolve(&directory)), Some(version()), None, Some(paths.tmp.clone()), None,
+        Some(models), default_model, Some(providers), Some(all_providers), Some( crate::agent::list(&ctx.agents)
+                .into_iter() .map(server_agent_json) .collect(), ),
+        Some(crate::server_seed::entries_json(&ctx.config_entries)), Some(worktree), Some(ctx.deep.clone()),
+        Some(serve_compaction_wake), Some(serve_prompt_wake), Some(serve_on_inbox_enqueued),
+        Some(serve_prompt_wake_inbox), Some(serve_on_inbox_cancelled), Some(serve_on_inbox_delivery_changed),
+        Some(serve_on_skill_activated), Some(serve_skill_registry), Some(serve_skill_resolve),
+        Some(serve_prompt_hook), Some(serve_persist_session), Some(serve_remove_session),
+        // RT-TODO: serve_config_defect sibling is RtAny.
+        None,
+        // RT-TODO: project_worktree_of sibling is RtAny.
+        None, ctx.store.clone(), );
+    // refresh_catalog_lists/config_entries_for are fn pointers;
+    // the stash carries ctx for the former.
+    server_ctx.refresh_catalog_lists = Some(|| match serve_stashed_ctx()
+    { Some(ctx) => server_catalog_lists(&ctx), None => (Vec::new(), Vec::new(), Vec::new(), None), });
+    server_ctx.config_entries_for = Some(config_entries_json_for);
+    /* RT-TODO: start_config_watcher/reload_config_now take AuthCtx
+       (mutable Context); serve holds Arc<Context>, so the watcher
+       and config-reload hook cannot be wired until load_context
+       hands out the mutable handle. The reload logic itself is
+       restored in p35. */
+    let result = serve_with_events(&paths, options, server_ctx);
+    match result { Ok(()) => *serve_signal_exit_code.lock().lock(), Err(message) => { eprintln!("{}", message);
+            1 } } }
+pub fn serve_command(args: Vec<String>) -> i64 {
+    *form_client_attached.lock() = true;
+    if has_help(args.clone()) { print_string(&serve_help());
+        return 0; }
+    if has_version(args.clone()) { return print_version(()); }
+    let parsed = match rt_parse_spec( vec![ ("--hostname", "--hostname"), ("--port", "--port"), ("--cors", "--cors"),
+        ], vec!["--service", "--stdio"], args, ) { Err(message) => return rt_error_exit(&serve_help(), &message),
+        Ok(parsed) => parsed, };
+    let port = match rt_value_of(&parsed, "--port") { None => Ok(None),
+        Some(text) => rt_parse_int_flag("--port", &text).map(Some), };
+    let port = match port { Err(message) => return rt_error_exit(&serve_help(), &message), Ok(port) => port, };
+    let options = crate::service::ServeOptions { hostname: rt_value_of(&parsed, "--hostname"), port, cors: parsed
+            .values .iter() .filter(|(name, _)| name == "--cors") .map(|(_, value)| value.clone()) .collect(),
+        service: rt_has_bool(&parsed, "--service"), stdio: rt_has_bool(&parsed, "--stdio"), };
+    if let Err(message) = crate::service::validate_serve_options(&options)
+    { eprintln!("Error: {}", message);
+        eprintln!( "at <anonymous> (/$bunfs/root/chunk-myhqv5h9.js:3:9409)" );
+        return 1; }
+    if let Some(message) = rt_positional_error(0, &parsed) { return rt_error_exit(&serve_help(), &message); }
+    flush_deps_gate(());
+    // RT-STUB: load_context sibling is still RtAny; serve_with_ctx
+    // above is the restored flow.
+    panic!("RT-STUB: serve_command load_context sibling") }
 // RT-STUB-BODY: /* --- mcp --- */
 // RT-STUB-BODY: 
-// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-
-pub fn mcp_list_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: mcp_list_command body stitch")
+// Local config for mcp list: the same discover+load load_context
+// builds ctx.config from (sibling load_context is still RtAny).
+pub fn mcp_local_config() -> crate::config::Config { let truthy = |name: &str| match rt_sys_getenv_opt(name) {
+        Some(value) => value == "1" || value.to_lowercase() == "true", None => false, };
+    let truthy_fallback = |first: &str, second: &str| { if rt_sys_getenv_opt(first).is_some() { truthy(first) } else {
+            truthy(second) } };
+    let paths = crate::platform::paths::current();
+    let start = rt_sys_getcwd();
+    let sources = crate::config_discovery::discover( &paths, &start, !truthy_fallback(
+            "OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_PROJECT_CONFIG", ),
+        !(truthy("OPENCODE_DISABLE_CLAUDE_CODE") || truthy("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS")),
+        rt_sys_getenv_opt("OPENCODE_CONFIG") .filter(|value| !value.is_empty()), (), );
+    crate::config_load::load( None, rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT"), &paths, &sources, &start, ) .config
 }
-// RT-STUB-BODY: pub fn mcp_list_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help args then {
-// RT-STUB-BODY:         print_string mcp_list_help;
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       else if has_version args then print_version()
-// RT-STUB-BODY:       else
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec command: "opencode Vec<mcp>" value_flags: [] bool_flags: []
-// RT-STUB-BODY:             args
-// RT-STUB-BODY:         with
-// RT-STUB-BODY:         | Error message -> error_exit mcp_list_help message
-// RT-STUB-BODY:         | Ok(parsed) ->
-// RT-STUB-BODY:             require_positionals help: mcp_list_help max: 0 parsed;
-// RT-STUB-BODY:             match explicit_server_endpoint parsed with
-// RT-STUB-BODY:             | Error message ->
-// RT-STUB-BODY:                 raise
-// RT-STUB-BODY:                   (server_connection_error handler: "mcp.list"
-// RT-STUB-BODY:                      chunk: "chunk-0kyyhqd9.js" resolve_at: "2:1022"
-// RT-STUB-BODY:                      definition_at: "2:969" message)
-// RT-STUB-BODY:             | Ok(Some(endpoint)) -> (
-// RT-STUB-BODY:                 match remote_data endpoint method_: "GET" "/api/mcp" None with
-// RT-STUB-BODY:                 | Error message -> prerr_endline message; 1
-// RT-STUB-BODY:                 | Ok(crate::json::Json::Array rows) ->
-// RT-STUB-BODY:                     let servers =
-// RT-STUB-BODY:                       rt_list_filter_map
-// RT-STUB-BODY:                         (|row|
-// RT-STUB-BODY:                           match remote_string row "name" with
-// RT-STUB-BODY:                           | None -> None
-// RT-STUB-BODY:                           | Some(name) ->
-// RT-STUB-BODY:                               let status =
-// RT-STUB-BODY:                                 match crate::json::find "status" row with
-// RT-STUB-BODY:                                 | Some(crate::json::Json::Object _ as st) -> (
-// RT-STUB-BODY:                                     match remote_string st "status" with
-// RT-STUB-BODY:                                     | Some "connected" -> crate::mcp::Status::Connected
-// RT-STUB-BODY:                                     | Some "disabled" -> crate::mcp::Status::Disabled
-// RT-STUB-BODY:                                     | Some "failed" ->
-// RT-STUB-BODY:                                         crate::mcp::Status::Failed
-// RT-STUB-BODY:                                           (rt_option_value
-// RT-STUB-BODY:                                              (remote_string st "error")
-// RT-STUB-BODY:                                              default: "")
-// RT-STUB-BODY:                                     | Some "needs_auth" ->
-// RT-STUB-BODY:                                         crate::mcp::Status::Needs_auth
-// RT-STUB-BODY:                                           (rt_option_value
-// RT-STUB-BODY:                                              (remote_string st "error")
-// RT-STUB-BODY:                                              default: "")
-// RT-STUB-BODY:                                     | _ -> crate::mcp::Pending)
-// RT-STUB-BODY:                                 | Some(crate::json::Json::String "connected") -> crate::mcp::Status::Connected
-// RT-STUB-BODY:                                 | Some(crate::json::Json::String "disabled") -> crate::mcp::Status::Disabled
-// RT-STUB-BODY:                                 | _ -> crate::mcp::Pending
-// RT-STUB-BODY:                               ;
-// RT-STUB-BODY:                               Some
-// RT-STUB-BODY:                                 {
-// RT-STUB-BODY:                                   crate::mcp::name;
-// RT-STUB-BODY:                                   status;
-// RT-STUB-BODY:                                   title = remote_string row "title";
-// RT-STUB-BODY:                                 })
-// RT-STUB-BODY:                         rows
-// RT-STUB-BODY:                     ;
-// RT-STUB-BODY:                     print_string ( crate::mcp::render_list servers);
-// RT-STUB-BODY:                     0
-// RT-STUB-BODY:                 | Ok(_) -> prerr_endline "Invalid response from server"; 1)
-// RT-STUB-BODY:             | Ok None ->
-// RT-STUB-BODY:             let ctx = load_context() ;
-// RT-STUB-BODY:             let config = crate::mcp::of_config ctx.config ;
-// RT-STUB-BODY:             let servers =
-// RT-STUB-BODY:               rt_list_map
-// RT-STUB-BODY:                 (|(name, server)|
-// RT-STUB-BODY:                   {
-// RT-STUB-BODY:                     crate::mcp::name;
-// RT-STUB-BODY:                     status =
-// RT-STUB-BODY:                       (if crate::mcp::server_disabled server then crate::mcp::Status::Disabled
-// RT-STUB-BODY:                        else crate::mcp::Pending);
-// RT-STUB-BODY:                     title = None;
-// RT-STUB-BODY:                   })
-// RT-STUB-BODY:                 config.servers
-// RT-STUB-BODY:             ;
-// RT-STUB-BODY:             print_string ( crate::mcp::render_list servers);
-// RT-STUB-BODY:             close_context ctx;
-// RT-STUB-BODY:             0
-// RT-STUB-BODY: }
+pub fn mcp_list_command(args: Vec<String>) -> i64 { if has_help(args.clone()) { print_string(&mcp_list_help());
+        return 0; }
+    if has_version(args.clone()) { rt_ignore(print_version(()));
+        return 0; }
+    let parsed = match rt_parse_spec(Vec::new(), Vec::new(), args) {
+        Err(message) => return rt_error_exit(&mcp_list_help(), &message), Ok(parsed) => parsed, };
+    if let Some(message) = rt_positional_error(0, &parsed) { return rt_error_exit(&mcp_list_help(), &message); }
+    match explicit_server_endpoint(&parsed) { Err(message) => {
+            // Handler_pretty raise in the original; panic is abort
+            // here, so print the pretty text and exit 1 directly
+            // (print_logs_failed sibling is still RtAny).
+            let pretty = server_connection_error( true, "mcp.list", "chunk-0kyyhqd9.js", "2:1022", "2:969", &message,
+            );
+            prerr_endline(&pretty.0.1);
+            1 }
+        Ok(Some(endpoint)) => { match remote_data(&endpoint, "GET", "/api/mcp", None) { Err(message) => {
+                    prerr_endline(&message);
+                    1 }
+                Ok(crate::json::Json::Array(rows)) => { let servers: Vec<crate::mcp::ServerStatus> = rows .iter()
+                        .filter_map(|row| { let name = remote_string(row, "name")?;
+                            let status = match crate::json::find( "status", row, ) { Some(crate::json::Json::Object(
+                                    fields, )) => { let st = crate::json::Json::Object(fields);
+                                    match remote_string(&st, "status") .as_deref()
+                                    { Some("connected") => { crate::mcp::Status::Connected }
+                                        Some("disabled") => { crate::mcp::Status::Disabled }
+                                        Some("failed") => { crate::mcp::Status::Failed( remote_string(&st, "error")
+                                                    .unwrap_or_default(), ) }
+                                        Some("needs_auth") => { crate::mcp::Status::Needs_auth(
+                                                remote_string(&st, "error") .unwrap_or_default(), ) }
+                                        _ => crate::mcp::Status::Pending, } }
+                                Some(crate::json::Json::String(text))
+                                    if text == "connected" => { crate::mcp::Status::Connected }
+                                Some(crate::json::Json::String(text))
+                                    if text == "disabled" => { crate::mcp::Status::Disabled }
+                                _ => crate::mcp::Status::Pending, };
+                            Some(crate::mcp::ServerStatus { name, status, title: remote_string(row, "title"), }) })
+                        .collect();
+                    print_string(&crate::mcp::render_list(&servers));
+                    0 }
+                Ok(_) => { prerr_endline("Invalid response from server");
+                    1 } } }
+        Ok(None) => { let config = mcp_local_config();
+            let mcp_config = crate::mcp::of_config(&config.extra);
+            let servers: Vec<crate::mcp::ServerStatus> = mcp_config .servers .iter()
+                .map(|(name, server)| crate::mcp::ServerStatus { name: name.clone(),
+                    status: if crate::mcp::server_disabled(server) { crate::mcp::Status::Disabled } else {
+                        crate::mcp::Status::Pending }, title: None, }) .collect();
+            print_string(&crate::mcp::render_list(&servers));
+            0 } } }
 // RT-STUB-BODY: 
 // RT-STUB-BODY: // RT-TODO: compile-loop fix: match arms/application
-
-pub fn split_key_value(text: &str) -> Option<(String, String)> {
-    text.find('=').map(|index| {
-        (
-            text[..index].to_string(),
-            text[index + 1..].to_string(),
-        )
-    })
-}
-
-pub fn mcp_add_command(_args: Vec<String>) -> i64 {
-    panic!("RT-STUB: mcp_add_command body stitch")
-}
-// RT-STUB-BODY: pub fn mcp_add_command(args: Vec<String>) -> RtAny {
-// RT-STUB-BODY:       if has_help args then {
-// RT-STUB-BODY:         print_string mcp_add_help;
-// RT-STUB-BODY:         0
-// RT-STUB-BODY:       }
-// RT-STUB-BODY:       else if has_version args then print_version()
-// RT-STUB-BODY:       else
-// RT-STUB-BODY:         match
-// RT-STUB-BODY:           parse_spec server_flags: false command: "opencode mcp add"
-// RT-STUB-BODY:             value_flags: 
-// RT-STUB-BODY:               [
-// RT-STUB-BODY:                 ("--url", "--url"); ("--header", "--header");
-// RT-STUB-BODY:                 ("--env", "--env");
-// RT-STUB-BODY:               ]
-// RT-STUB-BODY:             bool_flags: [ "--global" ] args
-// RT-STUB-BODY:         with
-// RT-STUB-BODY:         | Error message -> error_exit mcp_add_help message
-// RT-STUB-BODY:         | Ok(parsed) -> (
-// RT-STUB-BODY:             match parsed.positionals with
-// RT-STUB-BODY:             | [] -> error_exit mcp_add_help "Missing required argument: name"
-// RT-STUB-BODY:             | name :: command ->
-// RT-STUB-BODY:                 let collect = |flag|
-// RT-STUB-BODY:                   let values =
-// RT-STUB-BODY:                     rt_list_filter_map
-// RT-STUB-BODY:                       (|(n, v)| if n = flag then Some(v) else None)
-// RT-STUB-BODY:                       parsed.values
-// RT-STUB-BODY:                   ;
-// RT-STUB-BODY:                   match values with
-// RT-STUB-BODY:                   | [] -> None
-// RT-STUB-BODY:                   | _ -> Some(rt_list_filter_map split_key_value values)
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 let input =
-// RT-STUB-BODY:                   {
-// RT-STUB-BODY:                     crate::mcp::name;
-// RT-STUB-BODY:                     command;
-// RT-STUB-BODY:                     url = value_of parsed "--url";
-// RT-STUB-BODY:                     headers = collect "--header";
-// RT-STUB-BODY:                     environment = collect "--env";
-// RT-STUB-BODY:                     global = has_bool parsed "--global";
-// RT-STUB-BODY:                   }
-// RT-STUB-BODY:                 ;
-// RT-STUB-BODY:                 (match crate::mcp::add_server input with
-// RT-STUB-BODY:                  | Error message ->
-// RT-STUB-BODY:                      let site =
-// RT-STUB-BODY:                        if rt_string_length message >= 11 && rt_string_sub message 0 11 = "Invalid URL" then "2:733"
-// RT-STUB-BODY:                        else if message = "Provide either --url <url> or a command after --, not both" then "2:542"
-// RT-STUB-BODY:                        else if message = "--env is only valid for local MCP servers" then "2:784"
-// RT-STUB-BODY:                        else if message = "--header is only valid for remote MCP servers" then "2:859"
-// RT-STUB-BODY:                        else "2:636"
-// RT-STUB-BODY:                      ;
-// RT-STUB-BODY:                      raise
-// RT-STUB-BODY:                        (handler_fail message
-// RT-STUB-BODY:                             [ "at <anonymous> (/$bunfs/root/chunk-8zpbk6kj.js:"
-// RT-STUB-BODY:                               + site + ")";
-// RT-STUB-BODY:                               "at cli.mcp.add \
-// RT-STUB-BODY:                                (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-// RT-STUB-BODY:                               "at cli.mcp.add (definition) \
-// RT-STUB-BODY:                                (/$bunfs/root/chunk-8zpbk6kj.js:2:352)" ])
-// RT-STUB-BODY:                  | Ok(server) ->
-// RT-STUB-BODY:                      let directory =
-// RT-STUB-BODY:                        if input.global then ( crate::platform::paths::current()).config
-// RT-STUB-BODY:                        else rt_sys_getcwd()
-// RT-STUB-BODY:                      in
-// RT-STUB-BODY:                      let config_path = crate::mcp::resolve_config_path directory;
-// RT-STUB-BODY:                      let existing =
-// RT-STUB-BODY:                        /* add.ts: only ENOENT means start from {}; any
-// RT-STUB-BODY:                           other read error propagates instead of
-// RT-STUB-BODY:                           truncating the existing config. */
-// RT-STUB-BODY:                        try read_file config_path
-// RT-STUB-BODY:                        with Sys_error message ->
-// RT-STUB-BODY:                          if rt_sys_file_exists config_path then
-// RT-STUB-BODY:                            raise
-// RT-STUB-BODY:                              (handler_fail
-// RT-STUB-BODY:                                 ("Failed to read config: " + message)
-// RT-STUB-BODY:                                 [ "at cli.mcp.add \
-// RT-STUB-BODY:                                    (/$bunfs/root/chunk-q3t3fa98.js:7:24446)" ])
-// RT-STUB-BODY:                          else "{}"
-// RT-STUB-BODY:                      ;
-// RT-STUB-BODY:                      (try
-// RT-STUB-BODY:                         let channel = open_out_bin config_path ;
-// RT-STUB-BODY:                         output_string channel
-// RT-STUB-BODY:                           ( crate::mcp::add_to_config_text existing name server);
-// RT-STUB-BODY:                         close_out channel;
-// RT-STUB-BODY:                         print_string ( crate::mcp::added_message name config_path);
-// RT-STUB-BODY:                         0
-// RT-STUB-BODY:                       with Sys_error message ->
-// RT-STUB-BODY:                         prerr_endline message;
-// RT-STUB-BODY:                         1)))
-// RT-STUB-BODY: }
+pub fn split_key_value(text: &str) -> Option<(String, String)> { text.find('=').map(|index| { (
+            text[..index].to_string(), text[index + 1..].to_string(), ) }) }
+pub fn mcp_add_command(args: Vec<String>) -> i64 { if has_help(args.clone()) { print_string(&mcp_add_help());
+        return 0; }
+    if has_version(args.clone()) { rt_ignore(print_version(()));
+        return 0; }
+    // RT-TODO: parse_spec server_flags=false in the original;
+    // rt_parse_spec always accepts the global server flags.
+    let parsed = match rt_parse_spec( vec![ ("--url", "--url"), ("--header", "--header"), ("--env", "--env"), ],
+        vec!["--global"], args, ) { Err(message) => return rt_error_exit(&mcp_add_help(), &message),
+        Ok(parsed) => parsed, };
+    if parsed.positionals.is_empty() { return rt_error_exit( &mcp_add_help(), "Missing required argument: name", ); }
+    let name = parsed.positionals[0].clone();
+    let command = parsed.positionals[1..].to_vec();
+    let collect = |flag: &str| -> Option<Vec<(String, String)>> { let values: Vec<String> = parsed .values .iter()
+            .filter(|(name, _)| name == flag) .map(|(_, value)| value.clone()) .collect();
+        if values.is_empty() { None } else { Some( values .iter() .filter_map(|value| split_key_value(value))
+                    .collect(), ) } };
+    let input = crate::mcp::AddInput { name: name.clone(), command, url: rt_value_of(&parsed, "--url"),
+        headers: collect("--header"), environment: collect("--env"), global: rt_has_bool(&parsed, "--global"), };
+    match crate::mcp::add_server(&input) { Err(message) => { let site = if message.starts_with("Invalid URL") {
+                "2:733" } else if message
+                == "Provide either --url <url> or a command after --, not both"
+            { "2:542" } else if message
+                == "--env is only valid for local MCP servers"
+            { "2:784" } else if message
+                == "--header is only valid for remote MCP servers"
+            { "2:859" } else { "2:636" };
+            // Handler_error raise in the original; print its guard
+            // shape and exit 1 (panic is abort, no catch_unwind).
+            prerr_endline(&format!(
+                "Error: {}\n    at <anonymous> (/$bunfs/root/chunk-8zpbk6kj.js:{})\n    at cli.mcp.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.mcp.add (definition) (/$bunfs/root/chunk-8zpbk6kj.js:2:352)",
+                message, site ));
+            1 }
+        Ok(server) => { let directory = if input.global { crate::platform::paths::current().config } else {
+                rt_sys_getcwd() };
+            let config_path = crate::mcp::resolve_config_path(&directory);
+            let existing = match std::fs::read_to_string(&config_path) { Ok(text) => text, Err(error) => {
+                    /* add.ts: only ENOENT means start from {}; any
+                       other read error propagates instead of
+                       truncating the existing config. */
+                    if std::path::Path::new(&config_path).exists() { prerr_endline(&format!(
+                            "Error: Failed to read config: {}\n    at cli.mcp.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)",
+                            error ));
+                        return 1; }
+                    "{}".to_string() } };
+            match std::fs::write( &config_path, crate::mcp::add_to_config_text(&existing, &name, &server), ) {
+                Ok(()) => { print_string(&crate::mcp::added_message( &name, &config_path, ));
+                    0 }
+                Err(error) => { prerr_endline(&error.to_string());
+                    1 } } } } }
 // RT-STUB-BODY: 
 // RT-STUB-BODY: /* --- mcp auth / logout (handlers/mcp/auth.ts, logout.ts) --- */
-
-pub fn interactive_terminal(_unit: ()) -> bool {
-    rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stdout)
-}
-
+pub fn interactive_terminal(_unit: ()) -> bool { rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stdout) }
 /* clack intro/outro/log rendering as the original prints it. */
-pub fn clack_intro(message: &str) {
-     print!("┌  {}\n│\n", message)
-}
-
-pub fn clack_outro(message: &str) {
-     print!("│\n└  {}\n\n", message)
-}
-
-pub fn clack_log(symbol: &str, message: &str) {
-     print!("{}  {}\n", symbol, message)
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn mcp_registry(_ctx: &mut Context) -> RtAny {
-    panic!("RT-STUB: mcp_registry body stitch")
-}
-// RT-STUB-BODY: pub fn mcp_registry(ctx: RtAny) -> RtAny {
-// RT-STUB-BODY:       crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
-// RT-STUB-BODY:         directory: (rt_sys_getcwd()) ~version
-// RT-STUB-BODY:         managed: ( crate::managed_policy::statements_of_entries ctx.config_entries)
-// RT-STUB-BODY:         apps: (flag_enabled ctx "mcp_apps"), ctx.deep, (rt_option_map(crate::store_wiring::db, ctx.wired)))
-// RT-STUB-BODY:         workspace_id: None /* local location: workspaceID undefined */
-// RT-STUB-BODY:         credentials: ctx.credentials
-// RT-STUB-BODY:         identity_service: (identity_service_of(ctx))
-// RT-STUB-BODY:         identities: 
-// RT-STUB-BODY:           ( crate::identity_wire::configured(( crate::cli_wire::entries_configs(ctx.config_entries))))
-// RT-STUB-BODY:         ctx.config
-// RT-STUB-BODY: }
+pub fn clack_intro(message: &str) { print!("┌  {}\n│\n", message) }
+pub fn clack_outro(message: &str) { print!("│\n└  {}\n\n", message) }
+pub fn clack_log(symbol: &str, message: &str) { print!("{}  {}\n", symbol, message) }
+pub fn mcp_registry( ctx: std::sync::Arc<Context>, ) -> crate::mcp_wiring::Registry { crate::mcp_wiring::of_config(
+        rt_sys_getcwd(), version(),
+        // RT-TODO: credentials clone, as in oauth_env; wired writes
+        // go through the shared store, unwired in-memory writes do
+        // not write back into ctx yet.
+        std::sync::Arc::new(std::sync::Mutex::new( ctx.credentials.clone(), )), std::sync::Arc::new(
+            |request: &crate::oauth_refresh::TokenRequest| { mcp_refresh_send(request.clone()) }, ), None, None,
+        Some(ctx.deep.clone()), ctx.wired .as_ref() .map(|wired| crate::store_wiring::db(wired)),
+        None, /* local location: workspaceID undefined */
+        identity_service_of(ctx.clone()).map(std::sync::Arc::new), crate::identity_wire::configured(
+            crate::cli_wire::entries_configs(ctx.config_entries.clone()), ), flag_of(ctx.clone(), "mcp_apps"),
+        crate::managed_policy::statements_of_entries(&ctx.config_entries), &ctx.config.extra, ) }
 // RT-STUB-BODY: 
 // RT-STUB-BODY: /* Mcp_wiring mutates the in-memory credential store; write the
 // RT-STUB-BODY:    difference through to sqlite so logout/re-auth persist. Any
@@ -874,4 +591,3 @@ pub fn mcp_registry(_ctx: &mut Context) -> RtAny {
 // RT-STUB-BODY:           *result
 // RT-STUB-BODY: ) } }
 // RT-STUB-BODY: ) } ) }
-

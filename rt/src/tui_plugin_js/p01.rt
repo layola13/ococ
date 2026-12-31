@@ -200,14 +200,17 @@ pub struct Loaded {
        loop and the dialog clear_poll drain -- otherwise the
        reply never comes and the dialog sticks forever. */
     pub on_reverse: Option<Box<dyn Fn(String, Json) -> Result<Json, String> + Drop>>,
-    pub request_mutex: std::sync::Mutex<()>,
+    // Arc so a guard can be held across &mut Loaded calls
+    // (request/render_slots/host_poll_dialog): the guard
+    // borrows the cloned Arc, not Loaded itself.
+    pub request_mutex: std::sync::Arc<std::sync::Mutex<()>>,
     pub next_request_id: i64, // mutable
     /* Serializes pipe writes only (not whole requests): a
        pending-dialog answer from the idle tick can land
        while a panel dispatch owns the request on another
        thread, and two output_string+flush pairs must never
        interleave bytes mid-line. */
-    pub write_mutex: std::sync::Mutex<()>,
+    pub write_mutex: std::sync::Arc<std::sync::Mutex<()>>,
     /* Serializes pipe reads (inbuf/pending_lines): the
        dialog clear_poll runs on the ticker thread while a
        mid-turn panel dispatch presents its dialog on the
@@ -216,7 +219,7 @@ pub struct Loaded {
        lines between them and the round-trip never rechecks
        pending_lines, freezing search for its 120s deadline.
        clear_poll try-locks and skips while a reader waits. */
-    pub read_mutex: std::sync::Mutex<()>,
+    pub read_mutex: std::sync::Arc<std::sync::Mutex<()>>,
 }
 
 pub fn assoc(fields: &[(String, Json)], name: &str) -> Option<Json> {
@@ -241,13 +244,24 @@ fn int_field(fields: &[(String, Json)], name: &str) -> Option<i64> {
     }
 }
 
-pub fn write_line(loaded: &mut Loaded, text: &str) {
-    let _guard = loaded.write_mutex.lock();
-    // Sys_error propagates as a panic until the C shim gives
-    // fd IO a Result shape; never silently drop a protocol line.
+// Fallible pipe write: the OCaml Sys_error shape. Callers
+// that swallow Sys_error (answer_pending_dialog, reverse-RPC
+// replies) use this; everyone else uses write_line, which
+// panics loudly -- never silently drop a protocol line.
+pub fn try_write_line(loaded: &mut Loaded, text: &str)
+        -> Result<(), String> {
+    let mutex = std::sync::Arc::clone(&loaded.write_mutex);
+    let _guard = mutex.lock();
     loaded.oc.write_all(text.as_bytes())
-        .expect("TUI plugin pipe write failed");
-    loaded.oc.flush().expect("TUI plugin pipe flush failed");
+        .map_err(|e| format!("TUI plugin pipe write failed: {}", e))?;
+    loaded.oc.flush()
+        .map_err(|e| format!("TUI plugin pipe flush failed: {}", e))
+}
+
+pub fn write_line(loaded: &mut Loaded, text: &str) {
+    if let Err(message) = try_write_line(loaded, text) {
+        panic!("{}", message);
+    }
 }
 
 pub fn toasts_of_json(value: &Json) -> Vec<Toast> {
@@ -609,7 +623,11 @@ pub fn service_reverse_line(loaded: &mut Loaded, line: &str) -> bool {
    the fd drain is one non-blocking read (crate::cshim). */
 // OCaml default seq = 0.
 pub fn host_poll_dialog(seq: i64, loaded: &mut Loaded) -> ClearPoll {
-    let guard = match loaded.read_mutex.try_lock() {
+    // Held across the whole drain (OCaml Mutex.protect shape):
+    // the guard borrows the cloned Arc, so &mut Loaded calls
+    // below (service_reverse_line) stay legal.
+    let mutex = std::sync::Arc::clone(&loaded.read_mutex);
+    let _guard = match mutex.try_lock() {
         Ok(guard) => guard,
         Err(_) => return ClearPoll::PolyNone,
     };
@@ -657,7 +675,6 @@ pub fn host_poll_dialog(seq: i64, loaded: &mut Loaded) -> ClearPoll {
        read result+clear in one chunk, leaving the clear in
        inbuf with the fd empty -- select alone would never
        see it and the dialog would never close */
-    drop(guard);
     loop {
         let Some(at) = loaded.inbuf.find('\n') else {
             // drain(): one non-blocking read; nothing ready is

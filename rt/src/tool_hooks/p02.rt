@@ -280,15 +280,15 @@ pub mod env_secret {
     // [ask] the form. Permission refusal settles Permission denied:
     // request_secret, as the leaf maps it.
     // OCaml: execute_with_metadata ~authorize ~list ~ask input
-    pub fn execute_with_metadata<A, L, Ask>(
-        authorize: A,
-        list: L,
+    pub fn execute_with_metadata<Authorize, ListSummaries, Ask>(
+        authorize: Authorize,
+        list: ListSummaries,
         ask: Ask,
         input: &Input,
     ) -> Result<EnvSecretResult, (String, Option<Json>)>
     where
-        A: Fn(&PermissionRequest) -> bool + Drop,
-        L: Fn() -> Vec<Summary> + Drop,
+        Authorize: Fn(&PermissionRequest) -> bool + Drop,
+        ListSummaries: Fn() -> Vec<Summary> + Drop,
         Ask: Fn(&FormRequest) -> FormState + Drop,
     {
         *last_error_metadata().lock() = None;
@@ -374,15 +374,15 @@ pub mod env_secret {
     }
 
     // OCaml: execute ~authorize ~list ~ask input
-    pub fn execute<A, L, Ask>(
-        authorize: A,
-        list: L,
+    pub fn execute<Authorize, ListSummaries, Ask>(
+        authorize: Authorize,
+        list: ListSummaries,
         ask: Ask,
         input: &Input,
     ) -> Result<EnvSecretResult, String>
     where
-        A: Fn(&PermissionRequest) -> bool + Drop,
-        L: Fn() -> Vec<Summary> + Drop,
+        Authorize: Fn(&PermissionRequest) -> bool + Drop,
+        ListSummaries: Fn() -> Vec<Summary> + Drop,
         Ask: Fn(&FormRequest) -> FormState + Drop,
     {
         match execute_with_metadata(authorize, list, ask, input) {

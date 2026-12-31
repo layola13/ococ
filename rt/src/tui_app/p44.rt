@@ -13,14 +13,14 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, theme: crate::tui_theme::TuiTheme, width: i64, height: i64, base: Box<dyn Fn(()) -> crate::tui_pixel::notty_image::Image>) -> crate::tui_pixel::notty_image::Image {
-{ // stitch: image_of_state panel arms continued from p43
+pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, theme: crate::tui_theme::TuiTheme, width: i64, height: i64, base: Box<dyn Fn(()) -> crate::tui_pixel::notty_image::Image + Drop>, base_lines: Box<dyn Fn(super::State) -> crate::tui_pixel::notty_image::Image + Drop>, dim_base_lines: Box<dyn Fn(super::State) -> crate::tui_pixel::notty_image::Image + Drop>) -> crate::tui_pixel::notty_image::Image {
+match state.panel.clone() { Some((Image_preview, _)) => { // stitch: image_of_state panel arms continued from p43
 /* media viewer zIndex 2500 < toast 2600 (ui/toast.tsx);
       pip zIndex 2000 draws under the viewer */
                  let viewer = if state.media_viewer {
                      crate::tui_pixel::media_viewer_image(
-                         /*new_designs=*/ new_designs(state.clone()),
-                         /*theme=*/ theme,
+                         /*new_designs=*/ Some(new_designs(state.clone())),
+                         /*theme=*/ theme.clone(),
                          /*width=*/ width,
                          /*height=*/ height,
                          /*index=*/ state.image_index.clone(),
@@ -38,120 +38,120 @@ pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                          state.media_items.clone(),
                      )
                  } else {
-                     crate::tui_pixel::image_preview_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*failed=*/ state.image_failed.clone(), /*index=*/ state.image_index.clone(), /*images=*/ state.screens.images.clone())
+                     crate::tui_pixel::image_preview_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*failed=*/ state.image_failed.clone(), /*index=*/ state.image_index.clone(), /*images=*/ state.screens.images.clone())
                  };
-                 crate::tui_pixel::overlay_toast_image(/*hovered=*/ Some(state.toast_hovered.clone()), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*state=*/ state.toast_queue.clone(), /*base=*/ viewer)
+                 crate::tui_pixel::overlay_toast_image(/*hovered=*/ Some(state.toast_hovered.clone()), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*state=*/ state.toast_queue.clone(), /*base=*/ viewer)
              }
              Some((Help, _)) => {
-                 crate::tui_pixel::help_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*palette_shortcut=*/ palette_shortcut(state.clone()))
+                 crate::tui_pixel::help_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*palette_shortcut=*/ palette_shortcut(state.clone()))
              }
              Some((Icon_mean, panel)) => {
                  crate::tui_pixel::panel_image(
-                     /*base=*/ base(()),
-                     /*theme=*/ theme,
+                     /*base=*/ Some(base(())),
+                     /*offset=*/ Some(state.screen_scroll.clone()),
+                     /*max_body_height=*/ Some(std::cmp::max(5, (height - 12))),
+                     /*theme=*/ theme.clone(),
                      /*width=*/ width,
                      /*height=*/ height,
-                     /*offset=*/ state.screen_scroll.clone(),
-                     /*max_body_height=*/ std::cmp::max(5, (height - 12)),
-                     panel,
+                     /*panel=*/ panel,
                  )
              }
              Some((File_preview | File_list, panel)) => {
 /* lines are pre-sliced at open_panel time */
-                 crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*panel=*/ panel)
+                 crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ panel)
              }
              Some((Status, _)) => {
-                 crate::tui_pixel::status_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*servers=*/ state.mcp_servers.clone())
+                 crate::tui_pixel::status_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*servers=*/ state.mcp_servers.clone())
              }
              Some((Debug, _)) => {
-                 crate::tui_pixel::debug_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*copied=*/ state.debug_copied.clone(), /*entries=*/ state.debug_entries.clone())
+                 crate::tui_pixel::debug_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*copied=*/ state.debug_copied.clone(), /*entries=*/ state.debug_entries.clone())
              }
-             Some((crate::home_memory::Command::Usage, _)) => {
-                 crate::tui_pixel::usage_view_image(/*base=*/ Some(base(())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*footer_hovered=*/ None, /*view=*/ state.usage_view.clone())
+             Some((Usage, _)) => {
+                 crate::tui_pixel::usage_view_image(/*base=*/ Some(base(())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*footer_hovered=*/ None, /*view=*/ state.usage_view.clone())
              }
              Some((Usage_model, _)) => {
                  match state.usage_model.clone() {
                      Some(detail) => {
-                         crate::tui_pixel::usage_model_image(/*base=*/ Some(base(())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*detail=*/ detail)
+                         crate::tui_pixel::usage_model_image(/*base=*/ Some(base(())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*detail=*/ detail)
                      }
                      None => {
-                         crate::tui_pixel::usage_image(/*base=*/ Some(base(())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*lines=*/ Vec::new())
+                         crate::tui_pixel::usage_image(/*base=*/ Some(base(())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*lines=*/ Vec::new())
                      }
                  }
              }
              Some((Highlights, _)) => {
-                 crate::tui_pixel::highlights_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*version=*/ state.screens.highlights_version.clone(), /*items=*/ state.screens.highlights_items.clone())
+                 crate::tui_pixel::highlights_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*version=*/ state.screens.highlights_version.clone(), /*items=*/ state.screens.highlights_items.clone())
              }
              Some((Shell_output, _)) => {
-                 match state.screens.shell_view {
+                 match state.screens.shell_view.clone() {
                      Some(view) => {
-                         crate::tui_pixel::shell_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*copied=*/ state.shell_copied.clone(), /*view=*/ view)
+                         crate::tui_pixel::shell_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*copied=*/ state.shell_copied.clone(), /*view=*/ view.clone())
                      }
                      None => {
-                         crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*panel=*/ crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel { theme, title: crate::tui_screens::shell_title(), lines: vec![crate::tui_screens::shell_loading()], ..Default::default() }))
+                         crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel { theme: theme.clone(), title: crate::tui_screens::shell_title(), lines: vec![crate::tui_screens::shell_loading()], ..Default::default() }))
                      }
                  }
              }
              Some((Error_details, _)) => {
-                 match state.screens.error_details {
+                 match state.screens.error_details.clone() {
                      Some(details) => {
                          crate::tui_pixel::error_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*size=*/ Some(if state.mcp_detail.is_some() {
                              crate::tui_dialog::Size::Medium
                              } else {
                              crate::tui_dialog::Size::Large
-                             }), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*copied=*/ state.error_copied.clone(), /*details=*/ details)
+                             }), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*copied=*/ state.error_copied.clone(), /*details=*/ details)
                      }
                      None => {
-                         crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*panel=*/ crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel { theme, title: "Error".to_string(), lines: Vec::new(), ..Default::default() }))
+                         crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ crate::tui_dialogs::make_panel(crate::tui_dialogs::MakePanel { theme: theme.clone(), title: "Error".to_string(), lines: Vec::new(), ..Default::default() }))
                      }
                  }
              }
              Some((Rename, _)) => {
-                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ crate::tui_dialogs::rename_title, /*placeholder=*/ crate::tui_dialogs::rename_placeholder, /*value=*/ state.rename_text.clone(), /*cursor=*/ state.rename_cursor.clone())
+                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ crate::tui_dialogs::rename_title.to_string(), /*placeholder=*/ crate::tui_dialogs::rename_placeholder.to_string(), /*value=*/ state.rename_text.clone(), /*cursor=*/ state.rename_cursor.clone())
              }
              Some((Secret, _)) => {
-                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ (format!("{}{}", "Provide ".to_string(), state.secret_name.clone())), /*placeholder=*/ "Secret value".to_string(), /*value=*/ std::iter::repeat((b'*') as char).take(((state.rename_text.clone()).len() as i64) as usize).collect::<String>(), /*cursor=*/ state.rename_cursor.clone())
+                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ (format!("{}{}", "Provide ".to_string(), state.secret_name.clone())), /*placeholder=*/ "Secret value".to_string(), /*value=*/ std::iter::repeat((b'*') as char).take(((state.rename_text.clone()).len() as i64) as usize).collect::<String>(), /*cursor=*/ state.rename_cursor.clone())
              }
-             Some((crate::tui_dialogs::McpSelect::Mcp_detail, panel)) => {
-                 crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*panel=*/ panel)
+             Some((Mcp_detail, panel)) => {
+                 crate::tui_pixel::panel_image(/*base=*/ Some(base(())), /*offset=*/ None, /*max_body_height=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*panel=*/ panel)
              }
              Some((Go_upsell, _)) => {
-                 crate::tui_pixel::go_upsell_image(/*base=*/ Some(base(())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*selected=*/ Some(state.go_selected.clone()), /*reset=*/ None, /*elapsed_ms=*/ Some(((state.live.frame.clone()) as f64 * 40.0)), /*animate=*/ match
-                         state.settings_stored(
-                             (crate::tui_dialogs::settings()).iter().find(|__x| ((|setting| setting.path == vec!["animations".to_string()]))((*__x).clone())).cloned().unwrap(),
+                 crate::tui_pixel::go_upsell_image(/*base=*/ Some(base(())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*selected=*/ Some(state.go_selected.clone()), /*reset=*/ None, /*elapsed_ms=*/ Some(((state.live.frame.clone()) as f64 * 40.0)), /*animate=*/ Some(match
+                         (state.settings_stored)(
+                             (crate::tui_dialogs::settings()).iter().find(|__x| ((|setting: crate::tui_dialogs::Setting| setting.path == vec!["animations".to_string()]))((*__x).clone())).cloned().unwrap(),
                          )
                      {
                          Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                          _ => true,
-                     })
+                     }))
              }
              Some((Go_upsell_connect, _)) => {
-                 crate::tui_pixel::go_upsell_connect_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*attempt=*/ state.go_attempt.clone(), /*title=*/ Some(state.go_connect_title.clone()))
+                 crate::tui_pixel::go_upsell_connect_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*attempt=*/ state.go_attempt.clone(), /*title=*/ Some(state.go_connect_title.clone()))
              }
              Some((Btw_prompt, _)) => {
-                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ crate::tui_screens::btw_title(), /*placeholder=*/ crate::i18n::tr("Ask anything".to_string()), /*value=*/ state.rename_text.clone(), /*cursor=*/ state.rename_cursor.clone())
+                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ crate::tui_screens::btw_title(), /*placeholder=*/ crate::i18n::tr("Ask anything"), /*value=*/ state.rename_text.clone(), /*cursor=*/ state.rename_cursor.clone())
              }
              Some((Worktree_name, _)) => {
-                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ crate::worktree::name_dialog_title.to_string(), /*placeholder=*/ crate::worktree::name_dialog_placeholder.to_string(), /*value=*/ state.rename_text.clone(), /*cursor=*/ state.rename_cursor.clone())
+                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ None, /*hints=*/ None, /*fit=*/ None, /*size=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ crate::worktree::name_dialog_title.to_string(), /*placeholder=*/ crate::worktree::name_dialog_placeholder.to_string(), /*value=*/ state.rename_text.clone(), /*cursor=*/ state.rename_cursor.clone())
              }
              Some((super::PanelKind::Open_new_worktree, _)) => {
                  let project_name = match state.open_view_project.clone() {
                      Some(project_id) => {
-                         match (state.screens.open_projects.clone()).iter().find(|__x| ((|p| p.project_id == Some(project_id)))((*__x).clone())).cloned() { Some(__x) => ((|p| p.name))(__x), None => None }
+                         match (state.screens.open_projects.clone()).iter().find(|__x| ((|p: crate::tui_screens::OpenProject| p.project_id == Some(project_id.clone())))((*__x).clone())).cloned() { Some(__x) => ((|p: crate::tui_screens::OpenProject| p.name))(__x), None => None }
                      }
                      None => None,
                  };
-                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ Some(|width| {
-                         crate::tui_pixel::paragraph(/*fg=*/ Some(theme.text_muted), /*bg=*/ Some(theme.dialog_background_base), /*bold=*/ None, /*width=*/ width, /*s=*/ crate::tui_screens::open_new_worktree_description())
-                     }), /*hints=*/ None, /*fit=*/ None, /*size=*/ Some(crate::tui_dialog::Size::Large), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ crate::tui_screens::open_new_worktree_title(project_name), /*placeholder=*/ crate::tui_screens::open_new_worktree_placeholder(), /*value=*/ state.rename_text.clone(), /*cursor=*/ state.rename_cursor.clone())
+                 crate::tui_pixel::prompt_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*description=*/ Some(std::sync::Arc::new({ let fg = theme.text_muted.clone(); let bg = theme.dialog_background_base.clone(); move |width| {
+                         crate::tui_pixel::paragraph(/*fg=*/ Some(fg.clone()), /*bg=*/ Some(bg.clone()), /*bold=*/ None, /*width=*/ width, /*s=*/ crate::tui_screens::open_new_worktree_description())
+                     } })), /*hints=*/ None, /*fit=*/ None, /*size=*/ Some(crate::tui_dialog::Size::Large), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*busy=*/ None, /*busy_text=*/ None, /*title=*/ crate::tui_screens::open_new_worktree_title(project_name), /*placeholder=*/ crate::tui_screens::open_new_worktree_placeholder(), /*value=*/ state.rename_text.clone(), /*cursor=*/ state.rename_cursor.clone())
              }
              Some((Btw, _)) => {
-                 crate::tui_pixel::btw_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*session_label=*/ Some(session_link_label_of(state.clone())), /*copied=*/ state.btw_copied.clone(), /*question=*/ state.btw_question.clone(), /*answer=*/ state.btw_answer.clone())
+                 crate::tui_pixel::btw_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*session_label=*/ Some(session_label_arc(state.clone())), /*copied=*/ state.btw_copied.clone(), /*question=*/ state.btw_question.clone(), /*answer=*/ state.btw_answer.clone())
              }
              Some((Goal_panel, _)) => {
                  match state.goal_view.clone() {
                      Some(goal) => {
-                         crate::tui_pixel::goal_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*goal=*/ goal)
+                         crate::tui_pixel::goal_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*goal=*/ goal)
                      }
                      None => base(()),
                  }
@@ -159,41 +159,41 @@ pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::Te
              Some((Automation_detail, panel)) => {
                  let view = automations_view_of(state.clone());
                  crate::tui_pixel::panel_image(
-                     /*base=*/ base(()),
-                     /*theme=*/ theme,
-                     /*width=*/ width,
-                     /*height=*/ height,
-                     /*offset=*/ view.av_scroll,
-                     /*max_body_height=*/ std::cmp::max(3, (height - (height / 4) - 10)),
-                     panel,
-                 )
+                      /*base=*/ Some(base(())),
+                      /*offset=*/ Some(view.av_scroll),
+                      /*max_body_height=*/ Some(std::cmp::max(3, (height - (height / 4) - 10))),
+                      /*theme=*/ theme.clone(),
+                      /*width=*/ width,
+                      /*height=*/ height,
+                      /*panel=*/ panel,
+                  )
              }
              Some((Execute_panel, _)) => {
                  match execute_view_of(state.clone()) {
                      Some(view) => {
-                         crate::tui_pixel::execute_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*title=*/ Some((state.execute_given.clone()).map(|__x| (fst)(__x))), /*label=*/ Some(((state.execute_given.clone()).map(|__x| (snd)(__x))).unwrap_or("Code".to_string())), /*copied=*/ state.execute_copied.clone(), /*view=*/ view)
+                         crate::tui_pixel::execute_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*offset=*/ Some(state.screen_scroll.clone()), /*title=*/ (state.execute_given.clone()).map(|__x| (fst)(__x)), /*label=*/ Some(((state.execute_given.clone()).map(|__x| (snd)(__x))).unwrap_or("Code".to_string())), /*copied=*/ state.execute_copied.clone(), /*view=*/ view.clone())
                      }
                      None => base(()),
                  }
              }
              Some((Alert, _)) => {
-                 crate::tui_pixel::alert_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ state.alert_title.clone(), /*message=*/ state.alert_message.clone())
+                 crate::tui_pixel::alert_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*title=*/ state.alert_title.clone(), /*message=*/ state.alert_message.clone())
              }
              Some((Export_options, _)) => {
                  if new_designs(state.clone()) {
-                     crate::tui_pixel::select_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(true), /*frame=*/ None, /*animations=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*footer_hovered=*/ None, /*state=*/ crate::tui_screens::export_dialog(/*theme=*/ theme, /*color_enabled=*/ tui(state.clone()).color_enabled, /*selected_row=*/ state.export_row.clone(), /*options=*/ state.export_options.clone()))
+                     crate::tui_pixel::select_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(true), /*frame=*/ None, /*animations=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*footer_hovered=*/ None, /*state=*/ crate::tui_screens::export_dialog(/*theme=*/ theme.clone(), /*color_enabled=*/ tui(state.clone()).color_enabled, /*selected_row=*/ state.export_row.clone(), /*options=*/ state.export_options.clone()))
                  } else {
-                     crate::tui_pixel::export_options_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(false), /*selected_row=*/ None, /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*options=*/ state.export_options.clone())
+                     crate::tui_pixel::export_options_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(false), /*selected_row=*/ None, /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*options=*/ state.export_options.clone())
                  }
              }
              Some((Export_result, _)) => {
-                 crate::tui_pixel::export_result_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*copied=*/ state.export_copied.clone(), /*path=*/ state.export_path.clone())
+                 crate::tui_pixel::export_result_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*copied=*/ state.export_copied.clone(), /*path=*/ state.export_path.clone())
              }
              Some((Workspace_changes, _)) => {
-                 crate::tui_pixel::workspace_file_changes_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*title=*/ state.workspace_changes_title.clone(), /*message=*/ state.workspace_changes_message.clone(), /*confirm=*/ Some(state.workspace_changes_confirm.clone()), /*active=*/ Some(state.workspace_changes_active.clone()), /*offset=*/ Some(state.screen_scroll.clone()), /*files=*/ state.workspace_changes.clone())
+                 crate::tui_pixel::workspace_file_changes_image(/*base=*/ Some(base(())), /*new_designs=*/ Some(new_designs(state.clone())), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*title=*/ state.workspace_changes_title.clone(), /*message=*/ state.workspace_changes_message.clone(), /*confirm=*/ Some(state.workspace_changes_confirm.clone()), /*active=*/ Some(state.workspace_changes_active.clone()), /*offset=*/ Some(state.screen_scroll.clone()), /*files=*/ state.workspace_changes.clone())
              }
              Some((Diff, _)) => diff_image_overlay(state.clone(), base_lines(state.clone())),
-             Some((Compact | Plugins | crate::tui_data::Timed::Stats | Terminal, _)) => base_lines(state.clone()),
+             Some((Compact | Plugins | Stats | Terminal, _)) => base_lines(state.clone()),
              None => {
                  match state.dialog.clone() {
                      Some((_, _)) if state.text_selection.is_some() => base_lines(state.clone()),
@@ -201,21 +201,21 @@ pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::Te
           pixel select image has no reverse-video overlay */
                      Some((_, dialog)) => {
                          crate::tui_pixel::select_image(
-                             /*new_designs=*/ new_designs(state.clone()),
-                             /*frame=*/ ((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() / 0.08)) as i64,
-                             /*animations=*/ state.sidebar.animations.clone(),
-                             /*base=*/ dim_base_lines(
+                              /*base=*/ Some(dim_base_lines(
                              State {
                              dialog: None,
                              toast_queue: crate::tui_screens::toast_empty(),
                              ..state.clone()
                              },
-                             ),
-                             /*theme=*/ theme,
+                              )),
+                              /*new_designs=*/ Some(new_designs(state.clone())),
+                              /*frame=*/ Some(((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() / 0.08)) as i64),
+                              /*animations=*/ Some(state.sidebar.animations.clone()),
+                              /*theme=*/ theme.clone(),
                              /*width=*/ width,
                              /*height=*/ height,
-                             /*footer_hovered=*/ Some(state.footer_hover.clone()),
-                             dialog,
+                              /*footer_hovered=*/ state.footer_hover.clone(),
+                              /*state=*/ dialog,
                          )
                      }
                      None => {
@@ -235,7 +235,7 @@ pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                              crate::tui_pixel::overlay(
                              /*x=*/ (layout.tabs_width + layout.content_width - 1),
                              /*y=*/ (if layout.tabs_horizontal { 1 } else { 0 }),
-                             crate::tui_pixel::scrollbar_image(/*theme=*/ theme, /*height=*/ view, /*total=*/ total, /*view=*/ view, /*offset=*/ offset),
+                             crate::tui_pixel::scrollbar_image(/*theme=*/ theme.clone(), /*height=*/ view, /*total=*/ total, /*view=*/ view, /*offset=*/ offset),
                              base,
                              )
                          };
@@ -245,7 +245,7 @@ pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                              None => base,
                              Some(item) => {
                              let (x, y, pip) = crate::tui_pixel::media_pip_image(
-                             /*theme=*/ theme,
+                             /*theme=*/ theme.clone(),
                              /*width=*/ width,
                              /*height=*/ height,
                              /*item=*/ item,
@@ -260,10 +260,12 @@ pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                              }
                          };
                          let base = draft_strip_overlay(state.clone(), base);
-                         crate::tui_pixel::overlay_toast_image(/*hovered=*/ Some(state.toast_hovered.clone()), /*theme=*/ theme, /*width=*/ width, /*height=*/ height, /*state=*/ state.toast_queue.clone(), /*base=*/ base)
+                         crate::tui_pixel::overlay_toast_image(/*hovered=*/ Some(state.toast_hovered.clone()), /*theme=*/ theme.clone(), /*width=*/ width, /*height=*/ height, /*state=*/ state.toast_queue.clone(), /*base=*/ base)
                      }
                  }
              }
+            _ => base(()),
+        }
          }
 
 /* Kitty/Sixel escape overlay for the image preview dialog, to be
@@ -289,26 +291,26 @@ pub fn form_cursor(state: State) -> Option<(i64, i64)> {
  match visible_form(state.clone()) {
      None => None,
      Some(view) => {
-         if crate::form_present::confirm(view) {
+         if crate::form_present::confirm(view.clone()) {
              None
          } else {
-             match crate::form_present::current_field(view) {
+             match crate::form_present::current_field(view.clone()) {
                  None => None,
                  Some(field) => {
                      let layout = layout(state.clone());
                      let strip = if layout.tabs_horizontal { 1 } else { 0 };
                      let pad = if is_home(state.clone()) { 2 } else { narrow_pad(width(state.clone())) };
                      let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
-                     let form_len = (form_lines(/*color=*/ Some(false), /*height=*/ Some(height(state.clone())), /*width=*/ inner, /*state=*/ state.clone(), /*view=*/ view)).len() as i64;
+                     let form_len = (form_lines(/*color=*/ Some(false), /*height=*/ Some(height(state.clone())), /*width=*/ inner, /*state=*/ state.clone(), /*view=*/ view.clone())).len() as i64;
                      let form_top = strip + (height(state.clone()) - strip) - 1 - form_len;
                      let origin_rows = match state.form_owner.clone() {
-                         Some(owner) if ask_origin(state.clone(), owner).is_some() => 1,
+                         Some(owner) if ask_origin(state.clone(), owner.clone()).is_some() => 1,
                          _ => 0,
                      };
-                     let body_top = 1 + 2 + origin_rows + (if crate::form_present::single(view) { 0 } else { 2 }) + 2;
+                     let body_top = 1 + 2 + origin_rows + (if crate::form_present::single(view.clone()) { 0 } else { 2 }) + 2;
 /* heading + blank */
                      let clamp_x = |x| std::cmp::max(0, std::cmp::min(x, (width(state.clone()) - 1)));
-                     if crate::form_present::textual(field) {
+                     if crate::form_present::textual(field.clone()) {
                          let text_lines = (view.text).split((b'\n') as char).map(|__p| __p.to_string()).collect::<Vec<_>>();
                          let last = (text_lines).iter().rev().cloned().next().unwrap_or_default();
                          Some(
@@ -317,9 +319,9 @@ pub fn form_cursor(state: State) -> Option<(i64, i64)> {
                              form_top + body_top + (text_lines).len() as i64 - 1,
                              ),
                          )
-                     } else if view.editing && crate::form_present::has_custom(field) {
-                         let rows = crate::form_present::rows_of(view, field);
-                         let spans = (rows).iter().fold(0, |__acc, __x| ((|acc, (_, _, description)| acc + 1 + (match description { Some(d) if d != "".to_string() => 1, _ => 0 })))(__acc, __x.clone()));
+                     } else if view.editing && crate::form_present::has_custom(field.clone()) {
+                         let rows = crate::form_present::rows_of(view.clone(), field.clone());
+                         let spans: i64 = (rows).iter().fold(0i64, |__acc: i64, __x: &(crate::json::Json, String, Option<String>)| ((|acc: i64, (_, _, description): (crate::json::Json, String, Option<String>)| acc + 1 + (match description { Some(d) if d != "".to_string() => 1, _ => 0 })))(__acc, __x.clone()));
                          let multi = field.type_ == "multiselect".to_string();
                          let prefix = 2
                              + (format!("{}. ", ((rows).len() as i64 + 1))).len() as i64
@@ -331,7 +333,7 @@ pub fn form_cursor(state: State) -> Option<(i64, i64)> {
                              + pad
                              + 1
                              + prefix
-                             + crate::tui::text_width(view.text),
+                             + crate::tui::text_width(view.text.as_str()),
                              ),
                              form_top + body_top + spans,
                              ),
@@ -369,8 +371,8 @@ pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
          && state.terminal_failure.is_none()
   {
      match state.terminal_screen.clone() {
-         Some(screen) if crate::tui_feature::vt_cursor_visible(screen) => {
-             let (cx, cy) = crate::tui_feature::vt_cursor(screen);
+         Some(screen) if crate::tui_feature::vt_cursor_visible(&screen) => {
+             let (cx, cy) = crate::tui_feature::vt_cursor(&screen);
              let layout = layout(state.clone());
              let pane_x = layout.tabs_width + layout.content_width;
              let strip = if layout.tabs_horizontal { 1 } else { 0 };
@@ -399,15 +401,14 @@ pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
      let bw = crate::tui_pixel::box_width(/*width=*/ w, /*size=*/ crate::tui_dialog::Size::Medium);
      let inner = std::cmp::max(1, (bw - (2 * crate::tui_dialog::dialog_inset())));
      let wrap = |text: String| crate::tui_dialog::wrap_line_count(inner, text);
-     let cursor_at = |description_parts: Vec<Vec<i64>>, value: String, cursor: i64| {
+     let cursor_at = |description_parts: Vec<i64>, value: String, cursor: i64| {
          let lay = crate::tui_pixel::prompt_layout(/*width=*/ w, /*height=*/ h, /*busy=*/ None);
-         let offset = match description_parts {
-             [] => 0,
-             parts => {
-                 (parts).iter().fold(0, |__acc, __x| (|a, b| a + b)(__acc, __x.clone()))
-                     + ((parts).len() as i64 - 1)
-                     + 1
-             }
+         let offset = if description_parts.is_empty() {
+             0
+         } else {
+             description_parts.iter().fold(0i64, |acc, part| acc + part)
+                 + (description_parts.len() as i64 - 1)
+                 + 1
          };
          let (x, _y) = crate::tui_pixel::prompt_cursor(/*width=*/ w, /*height=*/ h, /*value=*/ value, /*cursor=*/ cursor);
          Some((x, lay.prompt_input_y + offset))
@@ -433,7 +434,7 @@ pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
                              ],
                              [
                              if paste {
-                             vec![wrap(crate::connect::paste_waiting_text)]
+                             vec![wrap(crate::connect::paste_waiting_text.to_string())]
                              } else {
                              Vec::new()
                              },
@@ -449,9 +450,9 @@ pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
                  prompt.cp_cursor,
              )
          }
-         Some(Connect_rename_account(rename)) => cursor_at(Vec::new(), rename.text, rename.cursor),
+         Some(Connect_rename_account { text, cursor, .. }) => cursor_at(Vec::new(), text, cursor),
          Some(Connect_form(form)) => {
-             match connect_form_current(form) {
+             match connect_form_current(form.clone()) {
                  Some(field) if 
                      form.cf_editing
                          || field.field_type != "boolean".to_string()
@@ -462,9 +463,9 @@ pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
                      cursor_at(
                          [
                              match field.description { Some(text) => vec![wrap(text)], None => Vec::new() },
-                             match form.cf_error { Some(error) => vec![wrap(error)], None => Vec::new() },
+                             match form.cf_error.clone() { Some(error) => vec![wrap(error)], None => Vec::new() },
                          ].concat(),
-                         form.cf_text,
+                         form.cf_text.clone(),
                          form.cf_cursor,
                      )
                  }
@@ -482,16 +483,16 @@ pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
         dialog_inset, select dialogs to the list inset --
         using the list inset for both put the cursor one
         cell past the text, beside the old drawn block. */
-             let lay = crate::tui_dialog::layout(/*width=*/ width(state.clone()), /*height=*/ height(state.clone()), dialog);
-             let y = if crate::tui_dialog::search_in_title(dialog) {
+             let lay = crate::tui_dialog::layout(/*width=*/ width(state.clone()), /*height=*/ height(state.clone()), dialog.clone());
+             let y = if crate::tui_dialog::search_in_title(dialog.clone()) {
                  lay.header_y
              } else {
-                 lay.header_y + lay.header_height - crate::tui_dialog::prompt_row_count(dialog)
-                     + crate::tui_dialog::prompt_cursor_row(dialog)
+                 lay.header_y + lay.header_height - crate::tui_dialog::prompt_row_count(dialog.clone())
+                     + crate::tui_dialog::prompt_cursor_row(dialog.clone())
              };
-             let inset = crate::tui_dialog::inset_of(dialog);
+             let inset = crate::tui_dialog::inset_of(dialog.clone());
              let inner = std::cmp::max(1, (lay.box_width - (2 * inset)));
-             let col = std::cmp::min(crate::tui_dialog::prompt_cursor_col(dialog), (inner - 1));
+             let col = std::cmp::min(crate::tui_dialog::prompt_cursor_col(dialog.clone()), (inner - 1));
              Some((lay.box_x + inset + col, y))
          }
          _ => None,
@@ -532,7 +533,7 @@ pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
          let inner = std::cmp::max(0, (prompt_width - 1 - (2 * padding)));
          let cursor = std::cmp::max(0, std::cmp::min(state.find_cursor.clone(), (state.find_query.clone()).len() as i64));
          (
-             std::cmp::min(inner, crate::tui::text_width((state.find_query.clone())[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */)),
+             std::cmp::min(inner, crate::tui::text_width(((state.find_query.clone())[((0) as usize)..(((0) + (cursor)) as usize)].to_string()).as_str())),
              1,
              0,
          )

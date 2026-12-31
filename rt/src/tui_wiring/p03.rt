@@ -405,18 +405,18 @@ pub fn create_state(mut width: Option<i64>, mut height: Option<i64>, mut agent: 
                                     id
                                 }, [] => { "build"
                                 }
-                            })); { let mut agent_index = { fn go(mut i: String /* RT-TODO: param type */) {
-                                    (| __arg | match __arg {
+                            })); { let mut agent_index = { fn go(mut i: String /* RT-TODO: param type */, mut __arg: String /* RT-TODO: param type */, mut agent_id: String /* RT-TODO: param type */) {
+                                    match __arg {
                                             [] => { 0
                                             }, /* RT-TODO: cons pattern */ [(id, _), _ @ ..] if (id == agent_id) =>
                                             { i
                                             }, /* RT-TODO: cons pattern */ [_, rest @ ..] => {
-                                            go(((i + 1)), rest)
+                                            go(((i + 1)), rest, agent_id)
                                             }
-                                        })
+                                        }
                                 }
-                                /* RT-TODO: local rec captures */;
-                                go(0, data.agent_colors)
+                                
+                                go(0, data.agent_colors, agent_id)
                             }; { let mut tui = crate::tui::create(agent_id, model, provider, Some((option_value((list_assoc_opt(agent_id,
                                     data.agent_colors)), None))), agent_index, data.agent_colors, model_label,
                                     provider_label, variant, directory, theme, color_enabled, auto, Some((match (provider,

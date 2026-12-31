@@ -277,9 +277,7 @@ pub mod extraction {
                 }
             }
         };
-        fn estimate(
-            fields: &[(String, Json)],
-        ) -> Result<Json, ()> {
+        let estimate = |fields: &[(String, Json)]| -> Result<Json, ()> {
             let get = |k: &str| -> Option<Json> {
                 fields
                     .iter()
@@ -331,7 +329,7 @@ pub mod extraction {
                 }
                 _ => Err(()),
             }
-        }
+        };
         match type_ {
             "text" | "date" | "time" | "datetime" => {
                 value_answer(&is_string)

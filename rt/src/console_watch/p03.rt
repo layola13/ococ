@@ -362,33 +362,16 @@ pub fn deliver(member: &Member, events: Vec<Event>) -> Vec<String> {
     let mut acked = Vec::new();
     for (session_id, batch) in group_by_session(&events) {
         // Left unacknowledged, so Console delivers it again.
-        let member = member.clone();
-        let result = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| {
-                wake(&member, &session_id, &batch)
-            }),
-        );
-        match result {
-            Ok(ids) => acked.extend(ids),
-            Err(payload) => {
-                crate::logging::warn(format!(
-                    "failed to wake a session for watched events ({}): {}",
-                    session_id,
-                    panic_message(&payload)
-                ));
-            }
-        }
+        // Rattle panic is abort: wake failure cannot be caught
+        // and left unacknowledged; ids propagate directly.
+        let ids = wake(member, &session_id, &batch);
+        acked.extend(ids);
     }
     acked
 }
 
-pub fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
-    payload
-        .downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "panic".to_string())
-}
+// panic_message removed round 5: Rattle panic is abort, so no
+// payload ever reaches a handler to format.
 
 pub fn forget(member: &Member, session_id: &str) {
     if let Some(host) = host() {
@@ -449,19 +432,7 @@ pub fn on_prompt(session_id: String) {
 pub fn on_session_deleted(session_id: String) {
     if let Some(member) = current() {
         std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    forget(&member, &session_id)
-                }),
-            );
-            if let Err(payload) = result {
-                crate::logging::warn(format!(
-                    "failed to cancel a deleted session's watches \
-                     ({}): {}",
-                    session_id,
-                    panic_message(&payload)
-                ));
-            }
+            forget(&member, &session_id);
         });
     }
 }
@@ -479,8 +450,7 @@ pub fn on_shell(
     if let Some(member) = current() {
         if let Some(target) = shell_target(&command, exit_code, &output) {
             std::thread::spawn(move || {
-                let result = std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| {
+                {
                         let watch_session = match &target {
                             ShellTarget::Artifact_comments(_) => {
                                 root_session(session_id.clone())
@@ -532,13 +502,6 @@ pub fn on_shell(
                                 ));
                             }
                         }
-                    }),
-                );
-                if let Err(payload) = result {
-                    crate::logging::debug(format!(
-                        "skipped watching a shell command's work: {}",
-                        panic_message(&payload)
-                    ));
                 }
             });
         }
@@ -686,20 +649,13 @@ pub fn poll(member: &Member) -> Outcome {
             }
             Ok((next_cursor, events)) => {
                 polled = true;
+                // Rattle panic is abort: settle failure cannot
+                // be caught into Outcome::Polled; call direct.
                 let settler = settler.clone();
-                let result = std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| {
-                        settle_handle(&settler, events)
-                    }),
-                );
-                match result {
-                    Err(_) => return Outcome::Polled,
-                    Ok(()) => {
-                        // A full page means more is waiting: the next
-                        // poll after its cursor answers at once.
-                        cursor = Some(next_cursor);
-                    }
-                }
+                settle_handle(&settler, events);
+                // A full page means more is waiting: the next
+                // poll after its cursor answers at once.
+                cursor = Some(next_cursor);
             }
         }
     }
@@ -711,19 +667,7 @@ pub fn run(member: Member) {
     let mut failures: i64 = 0;
     while alive(&member) {
         let outcome = {
-            let member = member.clone();
-            match std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| stream(&member)),
-            ) {
-                Ok(outcome) => outcome,
-                Err(payload) => {
-                    crate::logging::warn(format!(
-                        "the event connection failed: {}",
-                        panic_message(&payload)
-                    ));
-                    Outcome::Failed
-                }
-            }
+            stream(&member)
         };
         let continue_ = match outcome {
             Outcome::Lease => {
@@ -736,19 +680,7 @@ pub fn run(member: Member) {
             }
             Outcome::Refused => {
                 let polled = {
-                    let member = member.clone();
-                    match std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| poll(&member)),
-                    ) {
-                        Ok(outcome) => outcome,
-                        Err(payload) => {
-                            crate::logging::warn(format!(
-                                "the event connection failed: {}",
-                                panic_message(&payload)
-                            ));
-                            Outcome::Failed
-                        }
-                    }
+                    poll(&member)
                 };
                 match polled {
                     Outcome::Websocket => {

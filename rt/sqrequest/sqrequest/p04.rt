@@ -63,20 +63,19 @@ pub fn perform(
     body: &[u8],
     redirects: i64,
     cb: &mut Callbacks,
-) {
-    check_cancelled(cb);
+) -> Result<(), String> {
+    check_cancelled(cb)?;
     let meth = normalize_method(meth);
     // fetch rejects a body on GET/HEAD outright (TypeError in
     // Bun); silently dropping it would send a different request
     // than the caller asked for. An empty body is the protocol's
     // spelling of no body and stays allowed.
     if (meth == "GET" || meth == "HEAD") && !body.is_empty() {
-        panic!("Request with GET/HEAD method cannot have body");
+        return Err(
+            "Request with GET/HEAD method cannot have body".to_string()
+        );
     }
-    let url = match parse_url(url_s) {
-        Ok(u) => u,
-        Err(e) => panic!("{}", e),
-    };
+    let url = parse_url(url_s)?;
     // URL credentials become Basic Authorization unless the
     // caller set the header (Bun fetch).
     let mut headers = headers;
@@ -88,7 +87,7 @@ pub fn perform(
             headers.push(("Authorization".to_string(), auth));
         }
     }
-    let (ch, target, proxy_headers) = connect_target(&url);
+    let (ch, target, proxy_headers) = connect_target(&url)?;
     // a caller Proxy-Authorization wins over the proxy URL's
     if !headers
         .iter()
@@ -101,18 +100,22 @@ pub fn perform(
         close_ch.shutdown();
         close_ch.close();
     }));
-    let result = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| {
+    // On error the channel closes before the error propagates,
+    // as the OCaml try/with did.
+    let result = (|| -> Result<(), String> {
             ch.write_all(&build_request(
                 &meth, &url, &target, &headers, body,
-            ));
+            ))?;
             let mut r = make_reader(ch.clone());
             let (status, text, resp_headers) = loop {
-                let head = read_head(&mut r);
+                let head = read_head(&mut r)?;
                 if head.is_empty() {
-                    panic!("sqrequest: empty response from server");
+                    return Err(
+                        "sqrequest: empty response from server"
+                            .to_string(),
+                    );
                 }
-                let (status, text, resp_headers) = parse_head(&head);
+                let (status, text, resp_headers) = parse_head(&head)?;
                 if status >= 100 && status < 200 && status != 101 {
                     continue;
                 }
@@ -122,7 +125,7 @@ pub fn perform(
             // chunk budget instead of the 60s connect/head phase
             // timeout.
             ch.set_read_timeout(900.0);
-            let mut src = body_source(r, &meth, status, &resp_headers);
+            let mut src = body_source(r, &meth, status, &resp_headers)?;
             let location = resp_headers
                 .iter()
                 .find(|(key, _)| key == "location")
@@ -132,7 +135,7 @@ pub fn perform(
                 && location.is_some()
             {
                 let loc = location.unwrap_or_default();
-                drain_source(cb, &mut src);
+                drain_source(cb, &mut src)?;
                 ch.close();
                 let next_url_s = resolve_location(&url, &loc);
                 let (meth_next, body_next) =
@@ -175,55 +178,56 @@ pub fn perform(
                     &body_next,
                     redirects - 1,
                     cb,
-                );
+                )?;
             } else {
-                check_cancelled(cb);
-                (cb.on_head)(status, text, resp_headers.clone());
+                check_cancelled(cb)?;
+                (cb.on_head)(status, text, resp_headers.clone())?;
                 let mut decoded =
-                    decoded_source(&resp_headers, src);
-                stream_source(cb, &mut decoded);
+                    decoded_source(&resp_headers, src)?;
+                stream_source(cb, &mut decoded)?;
                 ch.close();
             }
-        }),
-    );
-    if let Err(payload) = result {
+            Ok(())
+    })();
+    if result.is_err() {
         ch.close();
-        std::panic::resume_unwind(payload);
     }
+    result
 }
 
 // ---------- stdout ----------
 
-pub fn write_stdout(s: &str) {
+pub fn write_stdout(s: &str) -> Result<(), String> {
     write_stdout_bytes(s.as_bytes())
 }
 
-pub fn write_stdout_bytes(bytes: &[u8]) {
+pub fn write_stdout_bytes(bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let mut out = std::io::stdout().lock();
     if let Err(e) = out.write_all(bytes) {
-        panic!("{}", e);
+        return Err(format!("{}", e));
     }
     if let Err(e) = out.flush() {
-        panic!("{}", e);
+        return Err(format!("{}", e));
     }
+    Ok(())
 }
 
 // ---------- one-shot (--curl-compat) ----------
 
-pub fn read_all_stdin() -> String {
+pub fn read_all_stdin() -> Result<String, String> {
     use std::io::Read;
     let mut buf = String::new();
     if let Err(e) = std::io::stdin().lock().read_to_string(&mut buf) {
-        panic!("{}", e);
+        return Err(format!("{}", e));
     }
-    buf
+    Ok(buf)
 }
 
 // OCaml exception -> message: Unix_error EAGAIN/EWOULDBLOCK and
 // ETIMEDOUT get the ETIMEDOUT wordings, other Unix_error its
 // error_message, Failure its message, anything else
-// Printexc.to_string. Panic payloads here are already message
+// Printexc.to_string. Err values here are already message
 // strings.
 pub fn error_message_of(message: &str) -> String {
     match message {
@@ -259,16 +263,18 @@ pub fn error_code_of(message: &str) -> Option<String> {
     .map(|code| code.to_string())
 }
 
-pub fn run_one_shot() {
-    let input = read_all_stdin();
+pub fn run_one_shot() -> Result<(), String> {
+    let input = read_all_stdin()?;
     let (meta, body) = match input.find('\n') {
         Some(i) => (&input[..i], input[i + 1..].to_string()),
-        None => panic!("sqrequest: missing meta line"),
+        None => {
+            return Err("sqrequest: missing meta line".to_string())
+        }
     };
     let meta = parse_json(meta);
     let url_s = match json_string_field(&meta, "url") {
         Some(u) => u,
-        None => panic!("sqrequest: meta missing url"),
+        None => return Err("sqrequest: meta missing url".to_string()),
     };
     let meth =
         json_string_field(&meta, "method").unwrap_or_else(|| "GET".to_string());
@@ -284,13 +290,13 @@ pub fn run_one_shot() {
                 head.push_str("\r\n");
             }
             head.push_str("\r\n");
-            write_stdout(&head);
+            write_stdout(&head)
         }),
         on_chunk: Box::new(|chunk| write_stdout_bytes(&chunk)),
         is_cancelled: Box::new(|| false),
         register_close: Box::new(|_| {}),
     };
-    perform(&meth, &url_s, headers, body.as_bytes(), redirects, &mut cb);
+    perform(&meth, &url_s, headers, body.as_bytes(), redirects, &mut cb)
 }
 
 // ---------- resident host mode ----------
@@ -333,24 +339,26 @@ pub fn tune_gc() {
 
 pub fn stdin_channel() -> Channel {
     Channel::new(ChannelInner {
-        read: Box::new(|buf: &mut [u8], off: i64, len: i64| -> i64 {
-            use std::io::Read;
-            match std::io::stdin()
-                .lock()
-                .read(&mut buf[off as usize..(off + len) as usize])
-            {
-                Ok(n) => n as i64,
-                Err(e) => panic!("{}", e),
-            }
-        }),
-        write_all: Box::new(|_| {}),
+        read: Box::new(
+            |buf: &mut [u8], off: i64, len: i64| -> Result<i64, String> {
+                use std::io::Read;
+                match std::io::stdin()
+                    .lock()
+                    .read(&mut buf[off as usize..(off + len) as usize])
+                {
+                    Ok(n) => Ok(n as i64),
+                    Err(e) => Err(format!("{}", e)),
+                }
+            },
+        ),
+        write_all: Box::new(|_| Ok(())),
         close: Box::new(|| {}),
         shutdown: Box::new(|| {}),
         set_read_timeout: Box::new(|_| {}),
     })
 }
 
-pub fn run_host() {
+pub fn run_host() -> Result<(), String> {
     tune_gc();
     let stdout_mutex =
         std::sync::Arc::new(std::sync::Mutex::new(()));
@@ -366,19 +374,22 @@ pub fn run_host() {
     ));
     let send_frame = {
         let stdout_mutex = stdout_mutex.clone();
-        move |line: String, payload: Option<Vec<u8>>| {
+        move |line: String,
+              payload: Option<Vec<u8>>|
+              -> Result<(), String> {
             let _guard = stdout_mutex.lock();
-            write_stdout(&line);
+            write_stdout(&line)?;
             if let Some(p) = payload {
-                write_stdout_bytes(&p);
+                write_stdout_bytes(&p)?;
             }
+            Ok(())
         }
     };
     let send_frame =
         std::sync::Arc::new(std::sync::Mutex::new(send_frame));
     let mut stdin_reader = make_reader(stdin_channel());
     loop {
-        let line = read_line(&mut stdin_reader);
+        let line = read_line(&mut stdin_reader)?;
         if line.is_empty() && stdin_reader.eof && stdin_reader.len == 0 {
             break;
         }
@@ -392,9 +403,10 @@ pub fn run_host() {
                     std::sync::atomic::Ordering::SeqCst,
                 );
                 if let Some(close) = entry.close_fn.lock().as_mut() {
-                    let _ = std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| close()),
-                    );
+                    // Best-effort close: OCaml ignored its
+                    // exceptions here; close is infallible now
+                    // (panic is abort in Rattle, never caught).
+                    close();
                 }
             }
             continue;
@@ -406,9 +418,11 @@ pub fn run_host() {
         while remaining > 0 {
             let want = remaining.min(chunk.len() as i64);
             let got =
-                reader_read(&mut stdin_reader, &mut chunk, 0, want);
+                reader_read(&mut stdin_reader, &mut chunk, 0, want)?;
             if got == 0 {
-                panic!("sqrequest: truncated request frame");
+                return Err(
+                    "sqrequest: truncated request frame".to_string()
+                );
             }
             body_bytes.extend_from_slice(&chunk[..got as usize]);
             remaining -= got;
@@ -440,11 +454,15 @@ pub fn run_host() {
                 // sq_malloc_trim) is RT-STUB territory; not
                 // called here so the host stays up.
             };
-            let result = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
+            let result = (|| -> Result<(), String> {
                     let url_s = match json_string_field(&meta, "url") {
                         Some(u) => u,
-                        None => panic!("sqrequest: meta missing url"),
+                        None => {
+                            return Err(
+                                "sqrequest: meta missing url"
+                                    .to_string(),
+                            )
+                        }
                     };
                     let meth = json_string_field(&meta, "method")
                         .unwrap_or_else(|| "GET".to_string());
@@ -478,7 +496,7 @@ pub fn run_host() {
                                         headers_json
                                     ),
                                     None,
-                                );
+                                )
                             },
                         ),
                         on_chunk: Box::new(move |chunk: Vec<u8>| {
@@ -489,7 +507,7 @@ pub fn run_host() {
                                     chunk.len()
                                 ),
                                 Some(chunk),
-                            );
+                            )
                         }),
                         is_cancelled: Box::new(move || {
                             cancelled_entry.cancelled.load(
@@ -522,7 +540,7 @@ pub fn run_host() {
                     perform(
                         &meth, &url_s, headers, &body, redirects,
                         &mut cb,
-                    );
+                    )?;
                     if !entry.cancelled.load(
                         std::sync::atomic::Ordering::SeqCst,
                     ) {
@@ -532,18 +550,11 @@ pub fn run_host() {
                                 id
                             ),
                             None,
-                        );
+                        )?;
                     }
-                }),
-            );
-            if let Err(payload) = result {
-                let message = match payload.downcast_ref::<String>() {
-                    Some(m) => m.clone(),
-                    None => match payload.downcast_ref::<&str>() {
-                        Some(m) => m.to_string(),
-                        None => "sqrequest: panicked".to_string(),
-                    },
-                };
+                    Ok(())
+            })();
+            if let Err(message) = result {
                 // Cancelled: no end/error frame, like the Bun
                 // host aborting its fetch.
                 if message != "Cancelled"
@@ -557,26 +568,24 @@ pub fn run_host() {
                         }
                         None => String::new(),
                     };
-                    let _ = std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| {
-                            (send_frame.lock())(
-                                format!(
-                                    "{{\"id\":{},\"type\":\"error\",\"message\":\"{}\"{}}}\n",
-                                    id,
-                                    json_escape(&error_message_of(
-                                        &message
-                                    )),
-                                    code
-                                ),
-                                None,
-                            );
-                        }),
+                    // Best-effort error frame: OCaml ignored
+                    // write exceptions here; ignore the Result
+                    // (panic is abort in Rattle, never caught).
+                    let _ = (send_frame.lock())(
+                        format!(
+                            "{{\"id\":{},\"type\":\"error\",\"message\":\"{}\"{}}}\n",
+                            id,
+                            json_escape(&error_message_of(&message)),
+                            code
+                        ),
+                        None,
                     );
                 }
             }
             finish(&registry);
         });
     }
+    Ok(())
 }
 
 // ---------- WebSocket client mode (--ws) ----------
@@ -591,7 +600,7 @@ pub fn ws_base64(s: &[u8]) -> String {
     base64_encode(s)
 }
 
-pub fn ws_random_bytes(n: i64) -> Vec<u8> {
+pub fn ws_random_bytes(n: i64) -> Result<Vec<u8>, String> {
     // OCaml Sq_platform.Random.bytes; /dev/urandom is the std
     // route here, loud on failure rather than fake randomness.
     use std::io::Read;
@@ -599,16 +608,28 @@ pub fn ws_random_bytes(n: i64) -> Vec<u8> {
     match std::fs::File::open("/dev/urandom") {
         Ok(mut f) => {
             if let Err(e) = f.read_exact(&mut buf) {
-                panic!("RT-STUB: Sq_platform.Random.bytes ({})", e);
+                return Err(format!(
+                    "RT-STUB: Sq_platform.Random.bytes ({})",
+                    e
+                ));
             }
         }
-        Err(e) => panic!("RT-STUB: Sq_platform.Random.bytes ({})", e),
+        Err(e) => {
+            return Err(format!(
+                "RT-STUB: Sq_platform.Random.bytes ({})",
+                e
+            ))
+        }
     }
-    buf
+    Ok(buf)
 }
 
-pub fn ws_send_frame(ch: &Channel, opcode: i64, payload: &[u8]) {
-    let mask = ws_random_bytes(4);
+pub fn ws_send_frame(
+    ch: &Channel,
+    opcode: i64,
+    payload: &[u8],
+) -> Result<(), String> {
+    let mask = ws_random_bytes(4)?;
     let len = payload.len();
     let mut buf: Vec<u8> = vec![(0x80 | opcode) as u8];
     if len < 126 {
@@ -630,56 +651,54 @@ pub fn ws_send_frame(ch: &Channel, opcode: i64, payload: &[u8]) {
             .enumerate()
             .map(|(i, c)| c ^ mask[i % 4]),
     );
-    ch.write_all(&buf);
+    ch.write_all(&buf)
 }
 
-pub fn ws_read_exact(reader: &mut Reader, n: i64) -> Vec<u8> {
+pub fn ws_read_exact(
+    reader: &mut Reader,
+    n: i64,
+) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; n as usize];
     let mut off = 0i64;
     while off < n {
-        let got = reader_read(reader, &mut buf, off, n - off);
+        let got = reader_read(reader, &mut buf, off, n - off)?;
         if got == 0 {
-            panic!("sqrequest ws: connection closed");
+            return Err("sqrequest ws: connection closed".to_string());
         }
         off += got;
     }
-    buf
+    Ok(buf)
 }
 
-pub fn run_ws() {
+pub fn run_ws() -> Result<(), String> {
     let stdout_mutex =
         std::sync::Arc::new(std::sync::Mutex::new(()));
     let emit = {
         let stdout_mutex = stdout_mutex.clone();
         move |line: &str| {
             let _guard = stdout_mutex.lock();
-            let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    write_stdout(&format!("{}\n", line))
-                }),
-            );
+            // Best-effort emit: OCaml ignored write exceptions
+            // here; ignore the Result (panic is abort in
+            // Rattle, never caught).
+            let _ = write_stdout(&format!("{}\n", line));
         }
     };
     let emit = std::sync::Arc::new(std::sync::Mutex::new(emit));
     let stdin_reader = std::sync::Arc::new(std::sync::Mutex::new(
         make_reader(stdin_channel()),
     ));
-    let init_line = read_line(&mut stdin_reader.lock());
+    let init_line = read_line(&mut stdin_reader.lock())?;
     let init = parse_json(&init_line);
     let url_s = match json_string_field(&init, "url") {
         Some(u) => u,
-        None => panic!("sqrequest ws: init missing url"),
+        None => {
+            return Err("sqrequest ws: init missing url".to_string())
+        }
     };
     let headers = json_headers(&init);
-    let url = match parse_url(&url_s) {
-        Ok(url) => url,
-        Err(e) => panic!("{}", e),
-    };
-    let ch = match connect(&url) {
-        Ok(ch) => ch,
-        Err(e) => panic!("{}", e),
-    };
-    let key = ws_base64(&ws_random_bytes(16));
+    let url = parse_url(&url_s)?;
+    let ch = connect(&url)?;
+    let key = ws_base64(&ws_random_bytes(16)?);
     let mut request = format!("GET {} HTTP/1.1\r\n", url.path);
     request.push_str(&format!("Host: {}\r\n", url.host_header));
     request.push_str("Upgrade: websocket\r\nConnection: Upgrade\r\n");
@@ -701,12 +720,15 @@ pub fn run_ws() {
         }
     }
     request.push_str("\r\n");
-    ch.write_str(&request);
+    ch.write_str(&request)?;
     let mut reader = make_reader(ch.clone());
-    let head = read_head(&mut reader);
-    let (status, _text, _resp_headers) = parse_head(&head);
+    let head = read_head(&mut reader)?;
+    let (status, _text, _resp_headers) = parse_head(&head)?;
     if status != 101 {
-        panic!("sqrequest ws: handshake status {}", status);
+        return Err(format!(
+            "sqrequest ws: handshake status {}",
+            status
+        ));
     }
     ch.set_read_timeout(900.0);
     (emit.lock())("{\"ready\":true}");
@@ -716,11 +738,10 @@ pub fn run_ws() {
         let ch = ch.clone();
         move |opcode: i64, payload: &[u8]| {
             let _guard = send_mutex.lock();
-            let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
-                    ws_send_frame(&ch, opcode, payload)
-                }),
-            );
+            // Best-effort send: OCaml ignored write exceptions
+            // here; ignore the Result (panic is abort in
+            // Rattle, never caught).
+            let _ = ws_send_frame(&ch, opcode, payload);
         }
     };
     let send_frame =
@@ -731,9 +752,12 @@ pub fn run_ws() {
         let send_frame = send_frame.clone();
         let ch = ch.clone();
         std::thread::spawn(move || {
-            let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| loop {
-                    let line = read_line(&mut stdin_reader.lock());
+            // Best-effort stdin pump: OCaml ignored exceptions
+            // here and the thread just ends; ignore the Result
+            // (panic is abort in Rattle, never caught).
+            let _ = (|| -> Result<(), String> {
+                loop {
+                    let line = read_line(&mut stdin_reader.lock())?;
                     let (eof, len) = {
                         let guard = stdin_reader.lock();
                         (guard.eof, guard.len)
@@ -754,17 +778,18 @@ pub fn run_ws() {
                     {
                         (send_frame.lock())(1, text.as_bytes());
                     }
-                }),
-            );
+                }
+                Ok(())
+            })();
         });
     }
     // socket -> stdout, reassembling fragmented messages
     // Reassemble as bytes: a fragment boundary may split a
     // UTF-8 sequence, and ping payloads echo byte-exact.
     let mut fragment: Vec<u8> = Vec::new();
-    let result = std::panic::catch_unwind(
-        std::panic::AssertUnwindSafe(|| loop {
-            let header = ws_read_exact(&mut reader, 2);
+    let result = (|| -> Result<(), String> {
+        loop {
+            let header = ws_read_exact(&mut reader, 2)?;
             let b0 = header[0] as i64;
             let b1 = header[1] as i64;
             let fin = b0 & 0x80 != 0;
@@ -774,22 +799,22 @@ pub fn run_ws() {
             let payload_len = if short_len < 126 {
                 short_len
             } else if short_len == 126 {
-                let ext = ws_read_exact(&mut reader, 2);
+                let ext = ws_read_exact(&mut reader, 2)?;
                 ((ext[0] as i64) << 8) | ext[1] as i64
             } else {
-                let ext = ws_read_exact(&mut reader, 8);
+                let ext = ws_read_exact(&mut reader, 8)?;
                 ext.iter()
                     .fold(0i64, |value, c| (value << 8) | *c as i64)
             };
             if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
-                panic!("sqrequest ws: frame too large");
+                return Err("sqrequest ws: frame too large".to_string());
             }
             let mask = if masked {
-                ws_read_exact(&mut reader, 4)
+                ws_read_exact(&mut reader, 4)?
             } else {
                 Vec::new()
             };
-            let payload = ws_read_exact(&mut reader, payload_len);
+            let payload = ws_read_exact(&mut reader, payload_len)?;
             let payload: Vec<u8> = if masked {
                 payload
                     .iter()
@@ -828,20 +853,14 @@ pub fn run_ws() {
                 }
                 _ => {}
             }
-        }),
-    );
-    if let Err(payload) = result {
-        let message = match payload.downcast_ref::<String>() {
-            Some(m) => m.clone(),
-            None => match payload.downcast_ref::<&str>() {
-                Some(m) => m.to_string(),
-                None => "sqrequest ws: panicked".to_string(),
-            },
-        };
+        }
+    })();
+    if let Err(message) = result {
         (emit.lock())(&format!(
             "{{\"error\":\"{}\"}}",
             json_escape(&error_message_of(&message))
         ));
         (emit.lock())("{\"closed\":1006}");
     }
+    Ok(())
 }

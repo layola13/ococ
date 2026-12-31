@@ -1,897 +1,991 @@
-// Ported from lib/tool_web.ml (ococ 0.1.249)
-use crate::json::Json;
+// Ported from lib/tool_web.ml Webfetch.convert_html_to_markdown
+// (ococ 0.1.249): 1:1 from the original
+// packages/core/src/tool/html-markdown.ts state machine. The OCaml
+// closures over refs become methods on Md; shared records stay
+// shared through Rc (types in p02).
 use super::super::p01::*;
 use super::p02::*;
-use super::p04::*;
+use std::rc::Rc;
 
-pub fn convert_html_to_markdown(mut html: String) {
-    let mut chunks = (array_make(1024, MdChunk { text: "", raw: false }));
-    let mut chunk_count = 0;
-    let mut push_chunk = |mut text: String| {
-        if ((chunk_count).clone() /* deref */ >= array_length((chunks).clone() /* deref */)) {
-            let mut grown = array_make(((array_length((chunks).clone() /* deref */) * 2)), MdChunk { text: "", raw: false });
-            array_blit((chunks).clone() /* deref */, 0, grown, 0, (chunk_count).clone() /* deref */);
-            chunks = grown;
-        };
-        (chunks[((chunk_count).clone() /* deref */) as usize].clone()).clone() /* deref */ = MdChunk { text: text, raw: false };
-        incr_ref(chunk_count)
-    };
-    let mut stack = Vec::new();
-    let mut pending_space = false;
-    let mut pending_indent = "";
-    let mut last = "";
-    let mut quote_depth = 0;
-    let mut needs_quote_prefix = false;
-    let mut block_count = 0;
-    let mut depth = 0;
-    let mut stopped = false;
-    let mut output_bytes = 0;
-    let mut active_code = None;
-    let mut active_link = None;
-    let mut link_open = false;
-    let mut active_marker = None;
-    let mut active_list = None;
-    let mut active_item = None;
-    let mut active_table = None;
-    let mut active_cell = false;
-    let mut table_depth = 0;
-    let mut fallback_suppressed_depth = 0;
-    let mut fallback_omitted_depth = 0;
-    let mut active_details = None;
-    let mut append = |mut content: Option<String>, mut value: String /* RT-TODO: param type */| {
-        let mut content = content.unwrap_or(false);
-        let mut limit = if content { content_bytes }
-        else { max_response_bytes };
-        if ((value != "") && ((output_bytes_stub).clone() /* deref */ < limit)) {
-            let mut bytes = string_length(value);
-            let mut remaining = (limit - (output_bytes_stub).clone() /* deref */);
-            let mut next = if (bytes <= remaining) { value }
-            else { slice_bytes(value, remaining) };
-            if (next != "") {
-                push_chunk(next);
-                output_bytes_stub = ((output_bytes_stub).clone() /* deref */ + string_length(next));
-                last = string_sub(next, ((string_length(next) - 1)), 1);
+#[derive(Drop)]
+struct Md {
+    chunks: Vec<MdChunk>,
+    // innermost frame last (OCaml list head)
+    stack: Vec<Rc<MdFrame>>,
+    pending_space: bool,
+    pending_indent: String,
+    // last byte appended; OCaml keeps a 1-byte string compared
+    // only against "", " " and "\n"
+    last: Option<u8>,
+    quote_depth: i64,
+    needs_quote_prefix: bool,
+    block_count: i64,
+    depth: i64,
+    stopped: bool,
+    output_bytes: i64,
+    active_code: Option<Rc<MdCode>>,
+    active_link: Option<Rc<MdLink>>,
+    link_open: bool,
+    active_marker: Option<Rc<MdMarker>>,
+    active_list: Option<Rc<MdList>>,
+    active_item: Option<Rc<MdItem>>,
+    active_table: Option<Rc<MdTable>>,
+    active_cell: bool,
+    table_depth: i64,
+    fallback_suppressed_depth: i64,
+    fallback_omitted_depth: i64,
+    active_details: Option<Rc<MdDetails>>,
+}
+
+impl Md {
+    fn append(&mut self, content: bool, value: &str) {
+        let limit = if content { content_bytes } else { max_response_bytes };
+        if !value.is_empty() && self.output_bytes < limit {
+            let remaining = limit - self.output_bytes;
+            let next = if value.len() as i64 <= remaining {
+                value.to_string()
+            } else {
+                slice_bytes(value, remaining)
             };
-        }
-    };
-    let mut append_raw = |mut value: String /* RT-TODO: param type */| {
-        let mut before = (chunk_count).clone() /* deref */;
-        append(value);
-        if ((chunk_count).clone() /* deref */ > before) { (chunks[(((chunk_count).clone() /* deref */ - 1)) as usize].clone().raw).clone() /* deref */ = true; }
-    };
-    let mut take = |mut start: i64| {
-        let mut parts = Vec::new();
-        {
-            for i in ((start)..=(((chunk_count).clone() /* deref */ - 1))).rev() {
-                parts = cons((chunks[(i) as usize].clone().text).clone() /* deref */, (parts).clone() /* deref */);
-            }
-        };
-        {
-            let mut value = string_concat("", (parts).clone() /* deref */);
-            chunk_count = start;
-            output_bytes_stub = ((output_bytes_stub).clone() /* deref */ - string_length(value));
-            value
-        }
-    };
-    let mut quote_prefix = || { string_concat("", (list_init((min_generic(8, (quote_depth).clone() /* deref */)), (|_: String /* RT-TODO: param type */| { "> " })))) };
-    let mut prefix_quote = || {
-        if (((needs_quote_prefix).clone() /* deref */ && ((quote_depth).clone() /* deref */ > 0)) && (!(active_cell).clone() /* deref */)) {
-            append((quote_prefix()));
-            needs_quote_prefix = false;
-        }
-    };
-    fn flush_space() {
-        if (pending_space).clone() /* deref */ {
-            let mut handled = match (active_marker).clone() /* deref */ {
-                Some(marker) if (((((chunk_count).clone() /* deref */ == (marker.index + 1)) && ((last).clone() /* deref */ != " ")) && ((last).clone() /* deref */ != "\n")) && (marker.index >= 0)) => {
-                    let mut chunk = (chunks[(marker.index) as usize].clone()).clone() /* deref */;
-                    if (!chunk.raw) { chunk.text = string_cat(" ", chunk.text); };
-                    incr_ref(output_bytes_stub);
-                    marker.leading_space = true;
-                    true
-                },
-                _ => { false }
-            };
-            if ((((!handled) && ((last).clone() /* deref */ != "")) && ((last).clone() /* deref */ != "\n")) && ((last).clone() /* deref */ != " ")) { append(" "); };
-            pending_space = false;
-        }
-    }
-    /* RT-TODO: local rec captures */;
-    fn inline(mut open_: Option<String> /* RT-TODO: param type */, mut content: Option<String>, mut value: String /* RT-TODO: param type */) {
-        if open_ { flush_space(); };
-        prefix_quote();
-        if ((pending_indent).clone() /* deref */ != "") { append((pending_indent).clone() /* deref */); pending_indent = ""; };
-        (match (active_link).clone() /* deref */ { Some(_) if (!(link_open).clone() /* deref */) => { append("["); link_open = true }, _ => { () } });
-        append(content, value)
-    }
-    /* RT-TODO: local rec captures */;
-    fn destination(mut value: String /* RT-TODO: param type */) { replace_ws_runs((escape_with(value, vec!['\\', '(', ')'])), "%20") }
-    /* RT-TODO: local rec captures */;
-    let mut title_text = (|__arg: String /* RT-TODO: param type */| match __arg {
-        None => { "" },
-        Some(value) => {
-            let mut normalized = trim_js((replace_ws_runs(value, " ")));
-            if ((normalized == "") && (value == "")) { "" }
-            else { string_cat(" \"", string_cat(escape_with(normalized, vec!['\\', '"']), "\"")) }
-        }
-    });
-    fn close_link(mut link: String /* RT-TODO: param type */) { append((string_cat("](", string_cat(destination(link.href), string_cat(title_text(link.title), ")"))))) }
-    /* RT-TODO: local rec captures */;
-    fn block() {
-        (match (active_link).clone() /* deref */ { Some(link) if (link_open).clone() /* deref */ => { close_link(link); link_open = false }, _ => { () } });
-        pending_space = false;
-        append("\n\n");
-        incr_ref(block_count);
-        needs_quote_prefix = ((quote_depth).clone() /* deref */ > 0);
-        pending_indent = (match (active_item).clone() /* deref */ { Some(item) => { item.indent }, None => { "" } })
-    }
-    /* RT-TODO: local rec captures */;
-    fn suspend_link(mut frame: String /* RT-TODO: param type */) {
-        match (active_link).clone() /* deref */ { None => { () }, Some(link) => { frame.suspended_link = Some(link); block(); active_link = None; link_open = false } }
-    }
-    /* RT-TODO: local rec captures */;
-    fn text(mut value: String /* RT-TODO: param type */) {
-        match (active_code).clone() /* deref */ {
-            Some(code) => { buffer_add_string(code.text, value) },
-            None => {
-                let mut len = string_length(value);
-                fn go(mut i: i64) {
-                    if (i < len) {
-                        let mut c = string_get(value, i);
-                        if (((((c == '\t') || (c == '\n')) || (c == '\x0c')) || (c == '\r')) || (c == ' ')) { pending_space = true; go(((i + 1))) }
-                        else {
-                            fn part_end(mut j: i64) {
-                                if ((j < len) && (!(list_mem(string_get(value, j), vec!['\t', '\n', '\x0c', '\r', ' '])))) { part_end(((j + 1))) }
-                                else { j }
-                            }
-                            /* RT-TODO: local rec captures */;
-                            let mut j = part_end(i);
-                            let mut part = string_sub(value, i, ((j - i)));
-                            let mut escaped = escape_with(part, vec!['\\', '`', '*', '_', '[', ']', '<', '>', '|', '~']);
-                                                        let mut escaped = if ((string_length(part) > 0) && list_mem(string_get(part,
-                                0), vec!['#', '+', '-'])) { string_cat("\\", escaped) }
-                            else { escaped };
-                            let mut escaped = {
-                                fn digits(mut k: i64) {
-                                                                        if (((k < string_length(part)) && (string_get(part, k) >= '0')) && (string_get(part,
-                                        k) <= '9')) { digits(((k + 1))) }
-                                    else { k }
-                                }
-                                /* RT-TODO: local rec captures */;
-                                let mut k = digits(0);
-                                if (((k > 0) && (k < string_length(part))) && (string_get(part, k) == '.')) {
-                                                                        string_cat(string_sub(escaped,
-                                        0, k), string_cat("\\.", string_sub(escaped, ((k + 1)), (((string_length(escaped) - k) - 1)))))
-                                }
-                                else { escaped }
-                            };
-                            inline(true, true, escaped);
-                            go(j)
-                        };
-                    }
-                }
-                /* RT-TODO: local rec captures */;
-                go(0)
+            if !next.is_empty() {
+                self.output_bytes += next.len() as i64;
+                self.last = next.bytes().last();
+                self.chunks.push(MdChunk { text: next, raw: false });
             }
         }
     }
-    /* RT-TODO: local rec captures */;
-    fn finish_code(mut code: MdCode) {
-        let mut code_text = buffer_contents(code.text);
-        if (code.inline && (code_text == "")) { () }
-        else {
-            let mut backticks = 0;
-            let mut tildes = 0;
-            let mut current_backticks = 0;
-            let mut current_tildes = 0;
-            string_iter(|mut c: String /* RT-TODO: param type */| {
-                current_backticks = if (c == '`') { ((current_backticks).clone() /* deref */ + 1) }
-                else { 0 };
-                current_tildes = if (c == '~') { ((current_tildes).clone() /* deref */ + 1) }
-                else { 0 };
-                backticks = max_generic((backticks).clone() /* deref */, (current_backticks).clone() /* deref */);
-                tildes = max_generic((tildes).clone() /* deref */, (current_tildes).clone() /* deref */)
-            }, code_text);
-            if code.inline {
-                let mut fence = string_make((max_generic(1, (((backticks).clone() /* deref */ + 1)))), '`');
-                flush_space();
-                prefix_quote();
+
+    fn append_raw(&mut self, value: &str) {
+        let before = self.chunks.len();
+        self.append(false, value);
+        if self.chunks.len() > before {
+            let last = self.chunks.len() - 1;
+            self.chunks[last].raw = true;
+        }
+    }
+
+    fn take(&mut self, start: usize) -> String {
+        let value: String = self.chunks[start..]
+            .iter()
+            .map(|chunk| chunk.text.as_str())
+            .collect();
+        self.chunks.truncate(start);
+        self.output_bytes -= value.len() as i64;
+        value
+    }
+
+    fn quote_prefix(&self) -> String {
+        "> ".repeat(self.quote_depth.min(8).max(0) as usize)
+    }
+
+    fn prefix_quote(&mut self) {
+        if self.needs_quote_prefix && self.quote_depth > 0 && !self.active_cell {
+            let prefix = self.quote_prefix();
+            self.append(false, &prefix);
+            self.needs_quote_prefix = false;
+        }
+    }
+
+    fn flush_space(&mut self) {
+        if self.pending_space {
+            let mut handled = false;
+            if let Some(marker) = self.active_marker.clone() {
+                if self.chunks.len() as i64 == marker.index + 1
+                    && self.last != Some(b' ')
+                    && self.last != Some(b'\n')
+                    && marker.index >= 0
                 {
-                    let mut available = max_generic(0, (((content_bytes - (output_bytes_stub).clone() /* deref */) - ((string_length(fence) * 2)))));
-                    fn fit(mut payload: String) {
-                        if (payload != "") {
-                            let mut all_spaces = {
-                                fn go(mut i: i64) { ((i >= string_length(payload)) || (((string_get(payload, i) == ' ') && go(((i + 1)))))) }
-                                /* RT-TODO: local rec captures */;
-                                go(0)
-                            };
-                            let mut padding = if (((!all_spaces)) && (((((string_get(payload, 0) == ' ') || (string_get(payload, 0) == '`')) || (string_get(payload, (string_length(payload) - 1)) == ' ')) || (string_get(payload, (string_length(payload) - 1)) == '`')))) {
-                                " "
-                            }
-                            else { "" };
-                            let mut bytes = string_length(payload);
-                            if ((bytes + ((string_length(padding) * 2))) <= available) {
-                                append_raw((string_cat(fence, string_cat(padding, string_cat(payload, string_cat(padding, fence))))))
-                            }
-                            else { fit((slice_bytes(payload, ((bytes - 1))))) };
-                        }
+                    let chunk = &mut self.chunks[marker.index as usize];
+                    if !chunk.raw {
+                        chunk.text = format!(" {}", chunk.text);
                     }
-                    /* RT-TODO: local rec captures */;
-                    fit((slice_bytes(code_text, available)))
+                    self.output_bytes += 1;
+                    marker.leading_space.set(true);
+                    handled = true;
                 }
             }
-            else {
-                if (active_cell).clone() /* deref */ { text(code_text) }
-                else {
-                    let mut marker = if ((backticks).clone() /* deref */ <= (tildes).clone() /* deref */) { '`' }
-                    else { '~' };
-                    let mut run = if (marker == '`') { (backticks).clone() /* deref */ }
-                    else { (tildes).clone() /* deref */ };
-                    let mut fence = string_make((max_generic(3, ((run + 1)))), marker);
-                    block();
-                    {
-                        let mut prefix = string_cat(fence, string_cat(option_value(code.language, ""), "\n"));
-                        let mut quote = if ((quote_depth).clone() /* deref */ > 0) { quote_prefix() }
-                        else { "" };
-                        fn fit(mut payload: String) {
-                            let mut candidate = string_cat(prefix, string_cat(payload, string_cat((if ends_with(payload, "\n") { "" }
-                            else { "\n" }),
-                            fence)));
-                            let mut value = if (quote == "") { candidate }
-                                                        else { string_concat("\n", list_map(|mut line: String| { string_cat(quote, line) },
-                                string_split_on_char('\n', candidate))) };
-                            let mut value_bytes = string_length(value);
-                            if (((output_bytes_stub).clone() /* deref */ + value_bytes) <= content_bytes) { append_raw(value); block() }
-                            else {
-                                if (payload != "") {
-                                                                        let mut excess = (value_bytes - max_generic(0,
-                                        ((content_bytes - (output_bytes_stub).clone() /* deref */))));
-                                    fit((slice_bytes(payload, (max_generic(0, ((string_length(payload) - excess)))))));
-                                }
-                            }
-                        }
-                        /* RT-TODO: local rec captures */;
-                        fit(code_text)
-                    }
-                }
-            }
-        }
-    }
-    /* RT-TODO: local rec captures */;
-    let mut inline_marker = (|__arg: String /* RT-TODO: param type */| match __arg {
-        "strong" | "b" => { Some("**") },
-        "em" | "i" => { Some("*") },
-        "s" | "strike" | "del" => { Some("~~") },
-        _ => { None }
-    });
-    let mut language_of_class = |mut value: String /* RT-TODO: param type */| {
-        let mut capture_at = |mut i: i64| {
-            fn go(mut j: i64) { if ((j < string_length(value)) && (!(list_mem(string_get(value, j), vec![' ', '\t', '\n', '\x0c', '\r'])))) { go(((j + 1))) } else { j } }
-            /* RT-TODO: local rec captures */;
-            let mut j = go(i);
-            if (j == i) { None }
-            else { Some((string_sub(value, i, ((j - i))))) }
-        };
-        fn search(mut i: i64) {
-            if (i >= string_length(value)) { None }
-            else {
-                                if starts_with((string_sub(value, i, (min_generic(9, ((string_length(value) - i)))))),
-                    "language-") { capture_at(((i + 9))) }
-                else {
-                                        if starts_with((string_sub(value, i, (min_generic(5, ((string_length(value) - i)))))),
-                        "lang-") { capture_at(((i + 5))) }
-                    else { search(((i + 1))) }
-                }
-            }
-        }
-        /* RT-TODO: local rec captures */;
-        search(0)
-    };
-    let mut find_frame = |mut predicate: String /* RT-TODO: param type */| { list_find_opt(predicate, (stack).clone() /* deref */) };
-    let mut on_open = |mut name: String, mut attrs: String /* RT-TODO: param type */| {
-        incr_ref(depth);
-        if ((depth).clone() /* deref */ > 10_000) {
-            (match (stack).clone() /* deref */ {
-                /* RT-TODO: cons pattern */ [top, _ @ ..] if top.suppressed => {
-                    let mut total = list_length((stack).clone() /* deref */);
-                    fn visible(mut index: i64) {
-                        (|__arg: String /* RT-TODO: param type */| match __arg {
-                            [] => { (-1) },
-                            /* RT-TODO: cons pattern */ [frame, _ @ ..] if (!frame.suppressed) => { ((total - 1) - index) },
-                            /* RT-TODO: cons pattern */ [_, rest @ ..] => { visible(((index + 1)), rest) }
-                        })
-                    }
-                    /* RT-TODO: local rec captures */;
-                    fallback_suppressed_depth = (visible(0, (stack).clone() /* deref */) + 2)
-                },
-                _ => { () }
-            });
-            active_code = None;
-            stopped = true;
-        };
-        if (stopped).clone() /* deref */ { if list_mem(name, markdown_omitted) { incr_ref(fallback_omitted_depth) } else { pending_space = true } }
-        else {
-            let mut parent_suppressed = match (stack).clone() /* deref */ { /* RT-TODO: cons pattern */ [top, _ @ ..] => { top.suppressed }, [] => { false } };
-            let mut frame = new_frame(((parent_suppressed || list_mem(name, markdown_omitted))));
-            let mut hidden = (((attr("hidden", attrs) != None) || (match attr("aria-hidden", attrs) {
-                Some(value) => { (string_lowercase_ascii(value) == "true") },
-                None => { false }
-            })) || (name == "head"));
-            let mut details = (active_details).clone() /* deref */;
-            if (hidden || (match details {
-                Some(details) => { ((((!details.open_)) && ((!details.summary))) && (name != "summary")) },
-                None => { false }
-            })) { frame.suppressed = true;
-            };
-            stack = cons(frame, (stack).clone() /* deref */);
-            if (!frame.suppressed) {
-                match (active_code).clone() /* deref */ {
-                    Some(code) if (!code.inline) => {
-                        if (name == "br") { buffer_add_char(code.text, '\n'); };
-                        if (name == "code") {
-                            (match attr("class", attrs) {
-                                                                Some(class_) => { (match language_of_class(class_) { Some(language) => { code.language = Some(language) },
-                                    None => { () } }) },
-                                None => { () }
-                            });
-                        }
-                    },
-                    _ => {
-                        (match name {
-                            "details" => {
-                                                                let mut details = MdDetails { open_: (attr("open",
-                                    attrs) != None), summary: false, previous: (active_details).clone() /* deref */ };
-                                frame.details = Some(details);
-                                active_details = Some(details);
-                                block()
-                            },
-                            "summary" => { (match details { Some(details) => { details.summary = true }, None => { () } }); block() },
-                            "pre" => {
-                                suspend_link(frame);
-                                                                { let mut code = MdCode { inline: false,
-                                    text: buffer_create(64), language: None }; frame.code = Some(code); active_code = Some(code) }
-                            },
-                            "code" => {
-                                (match (active_code).clone() /* deref */ {
-                                    Some(code) if code.inline => { () },
-                                    _ => {
-                                        let mut code = MdCode { inline: true, text: buffer_create(64), language: None };
-                                        frame.code = Some(code);
-                                        active_code = Some(code)
-                                    }
-                                })
-                            },
-                            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                                block();
-                                inline((string_cat(string_make(((char_code(string_get(name, 1)) - char_code('0'))), '#'), " ")))
-                            },
-                            _ if list_mem(name, markdown_blocks) => { suspend_link(frame); if (!(((name == "p") && ((last).clone() /* deref */ == " ")))) { block(); } },
-                            "br" => { pending_space = false; inline("  \n"); needs_quote_prefix = ((quote_depth).clone() /* deref */ > 0) },
-                            "hr" => { block(); inline("---"); block() },
-                            _ if (inline_marker(name) != None) => {
-                                let mut marker = option_get((inline_marker(name)));
-                                inline(true, marker);
-                                {
-                                    let mut frame_marker = MdMarker {
-                                        index: ((chunk_count).clone() /* deref */ - 1), block: (block_count).clone() /* deref */, leading_space: false, previous: (active_marker).clone() /* deref */
-                                    };
-                                    frame.marker = Some(frame_marker);
-                                    active_marker = Some(frame_marker)
-                                }
-                            },
-                            "a" => {
-                                (match ((active_link).clone() /* deref */, (active_code).clone() /* deref */) {
-                                    (Some(link), Some(code)) if code.inline => {
-                                        ( {
-                                            let mut parent = find_frame(|mut candidate: String| {
-                                                ((match candidate.link {
-                                                    Some(candidate_link) => { (candidate_link == link) },
-                                                    None => { false }
-                                                }) && match candidate.link_code { Some(candidate_code) => { (candidate_code == code) },
-                                                    None => { false }
-                                                })
-                                            });
-                                            match parent {
-                                                Some(parent) => {
-                                                    finish_code(code);
-                                                    if (link_open).clone() /* deref */ { close_link(link); };
-                                                    active_code = parent.resumed_code;
-                                                    parent.link = None;
-                                                    parent.link_code = None;
-                                                    active_link = None;
-                                                    link_open = false
-                                                },
-                                                None => { () }
-                                            }
-                                        })
-                                    },
-                                    _ => { () }
-                                });
-                                (match (active_code).clone() /* deref */ {
-                                    Some(code) if code.inline => {
-                                        frame.resumed_code = Some(code);
-                                        if (buffer_length(code.text) > 0) { finish_code(code); };
-                                        buffer_clear(code.text);
-                                        active_code = None;
-                                        {
-                                                                                        let mut link = MdLink { href: option_value((attr("href", attrs)),
-                                                ""), title: attr("title", attrs) };
-                                            frame.link = Some(link);
-                                            active_link = Some(link);
-                                            link_open = true;
-                                            inline(true, "[");
-                                            {
-                                                let mut link_code = MdCode { inline: true, text: buffer_create(64), language: None };
-                                                frame.link_code = Some(link_code);
-                                                active_code = Some(link_code)
-                                            }
-                                        }
-                                    },
-                                    _ => {
-                                        (match (active_link).clone() /* deref */ {
-                                            Some(link) => {
-                                                if (link_open).clone() /* deref */ { close_link(link); };
-                                                (match find_frame(|mut candidate: String| {
-                                                                                                        match candidate.link { Some(candidate_link) => { (candidate_link == link) },
-                                                        None => { false } }
-                                                }) { Some(parent) => { parent.link = None },
-                                                    None => { () }
-                                                });
-                                                active_link = None;
-                                                link_open = false
-                                            },
-                                            None => { () }
-                                        });
-                                        {
-                                                                                        let mut link = MdLink { href: option_value((attr("href", attrs)),
-                                                ""), title: attr("title", attrs) };
-                                            frame.link = Some(link);
-                                            active_link = Some(link);
-                                            link_open = true;
-                                            inline(true, "[")
-                                        }
-                                    }
-                                })
-                            },
-                            "img" => {
-                                let mut alt = escape_with((option_value((attr("alt", attrs)), "")), vec!['\\', ']']);
-                                                                let mut close = string_cat("](", string_cat(destination((option_value((attr("src", attrs)), ""))),
-                                    string_cat(title_text((attr("title", attrs))), ")")));
-                                let mut available = ((content_bytes - (output_bytes_stub).clone() /* deref */) - string_length((string_cat("![", close))));
-                                inline(true, (string_cat("![", string_cat(slice_bytes(alt, (max_generic(0, available))), close))))
-                            },
-                            "blockquote" => { suspend_link(frame); block(); incr_ref(quote_depth); needs_quote_prefix = true },
-                            "ul" | "ol" => {
-                                suspend_link(frame);
-                                {
-                                                                        let mut start = match attr("start",
-                                        attrs) { Some(value) => { option_value((parse_int_js(value)), 1) },
-                                        None => { 1 } };
-                                                                        let mut list = MdList { ordered: (name == "ol"),
-                                        next: start, previous: (active_list).clone() /* deref */ };
-                                    frame.list = Some(list);
-                                    active_list = Some(list);
-                                    block()
-                                }
-                            },
-                            "li" => {
-                                block();
-                                (match (attr("value", attrs), (active_list).clone() /* deref */) {
-                                    (Some(value), Some(list)) if list.ordered => {
-                                        (match parse_int_js(value) { Some(parsed) => { list.next = parsed }, None => { () } })
-                                    },
-                                    _ => { () }
-                                });
-                                {
-                                    let mut marker = match (active_list).clone() /* deref */ {
-                                                                                Some(list) if list.ordered => { let mut marker = string_cat(string_of_int(list.next),
-                                            "."); list.next = (list.next + 1); marker },
-                                        _ => { "-" }
-                                    };
-                                    let mut parent_indent = match (active_item).clone() /* deref */ {
-                                        Some(item) => { string_sub(item.indent, 0, (min_generic(24, (string_length(item.indent))))) },
-                                        None => { "" }
-                                    };
-                                    let mut prefix = string_cat(parent_indent, string_cat(marker, " "));
-                                                                        let mut item = MdItem { indent: string_make((string_length(prefix)),
-                                        ' '), previous: (active_item).clone() /* deref */ };
-                                    frame.item = Some(item);
-                                    active_item = Some(item);
-                                    pending_indent = "";
-                                    inline(prefix)
-                                }
-                            },
-                            "table" => {
-                                suspend_link(frame);
-                                incr_ref(table_depth);
-                                if ((table_depth).clone() /* deref */ == 1) {
-                                    block();
-                                    {
-                                        let mut table = MdTable {
-                                            start: (chunk_count).clone() /* deref */, rows: ref_new(Vec::new()), row: None, caption: None, fallback: false, previous: (active_table).clone() /* deref */
-                                        };
-                                        frame.table = Some(table);
-                                        active_table = Some(table)
-                                    }
-                                }
-                                else { pending_space = true }
-                            },
-                            "tr" => {
-                                if ((table_depth).clone() /* deref */ != 1) { pending_space = true }
-                                else { (match (active_table).clone() /* deref */ { Some(table) => { table.row = Some((ref_new(Vec::new()))) }, None => { () } }) }
-                            },
-                            "th" | "td" => {
-                                if ((table_depth).clone() /* deref */ != 1) { pending_space = true }
-                                else {
-                                    if ((attr("colspan", attrs) != None) || (attr("rowspan", attrs) != None)) {
-                                        (match (active_table).clone() /* deref */ { Some(table) => { table.fallback = true }, None => { () } });
-                                    };
-                                    frame.cell_start = Some((chunk_count).clone() /* deref */);
-                                    active_cell = true
-                                }
-                            },
-                            "caption" => { frame.caption_start = Some((chunk_count).clone() /* deref */) },
-                            "dt" => { block(); inline("**") },
-                            "dd" => { inline("\n: ") },
-                            _ => { () }
-                        })
-                    }
-                };
-            }
-        }
-    };
-    let mut on_text = |mut value: String /* RT-TODO: param type */| {
-        if (stopped).clone() /* deref */ {
-            if (((fallback_suppressed_depth).clone() /* deref */ == 0) && ((fallback_omitted_depth).clone() /* deref */ == 0)) { text(value); }
-        }
-        else { match (stack).clone() /* deref */ { /* RT-TODO: cons pattern */ [top, _ @ ..] if top.suppressed => { () }, _ => { text(value) } } }
-    };
-    let mut normalize_cell = |mut value: String /* RT-TODO: param type */| {
-        let mut value = trim_js((replace_ws_runs(value, " ")));
-        let mut buf = buffer_create(((string_length(value) + 4)));
-        string_iteri(|mut i: i64, mut c: String /* RT-TODO: param type */| {
-            if ((c == '|') && (((i == 0) || (string_get(value, (i - 1)) != '\\')))) { buffer_add_char(buf, '\\'); };
-            buffer_add_char(buf, c)
-        }, value);
-        buffer_contents(buf)
-    };
-    let mut on_close = |mut name: String| {
-        decr_ref(depth);
-        if (stopped).clone() /* deref */ {
-            if (((fallback_omitted_depth).clone() /* deref */ > 0) && list_mem(name, markdown_omitted)) { decr_ref(fallback_omitted_depth); };
-            if (((fallback_suppressed_depth).clone() /* deref */ > 0) && ((depth).clone() /* deref */ < (fallback_suppressed_depth).clone() /* deref */)) {
-                fallback_suppressed_depth = 0;
-            }
-        }
-        else {
-            match (stack).clone() /* deref */ {
-                [] => { () },
-                /* RT-TODO: cons pattern */ [frame, rest @ ..] => {
-                    stack = rest;
-                    if (!frame.suppressed) {
-                        match frame.link_code {
-                            Some(link_code) => {
-                                ( {
-                                    let mut link_matches = match (frame.link, (active_link).clone() /* deref */) {
-                                        (Some(link), Some(active)) => { (link == active) },
-                                        _ => { false }
-                                    };
-                                    if (((!link_matches)) || (!(link_open).clone() /* deref */)) {
-                                                                                (match frame.resumed_code { Some(resumed) => { buffer_add_buffer(resumed.text, link_code.text) },
-                                            None => { () } });
-                                        active_code = frame.resumed_code;
-                                        if link_matches { active_link = None; };
-                                        link_open = false
-                                    }
-                                    else {
-                                        active_code = None;
-                                        finish_code(link_code);
-                                        (match frame.link { Some(link) if (link_open).clone() /* deref */ => { close_link(link) }, _ => { () } });
-                                        active_link = None;
-                                        link_open = false;
-                                        active_code = frame.resumed_code
-                                    }
-                                })
-                            },
-                            None => {
-                                (match ((active_code).clone() /* deref */, frame.code) {
-                                    (Some(code), None) if (!code.inline) => { () },
-                                    (_, Some(code)) => {
-                                        active_code = None;
-                                        finish_code(code);
-                                        (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
-                                    },
-                                    _ => {
-                                        (match name {
-                                            "summary" => {
-                                                (match (active_details).clone() /* deref */ { Some(details) => { details.summary = false }, None => { () } });
-                                                block()
-                                            },
-                                                                                        "details" => { active_details = (match frame.details { Some(details) => { details.previous },
-                                                None => { None } }); block() },
-                                            "dt" => { inline("**") },
-                                            "dd" => { block() },
-                                            _ if (inline_marker(name) != None) => {
-                                                let mut marker = option_get((inline_marker(name)));
-                                                let mut trailing_space = (pending_space).clone() /* deref */;
-                                                pending_space = false;
-                                                                                                (match frame.marker { Some(frame_marker) => { active_marker = frame_marker.previous },
-                                                    None => { () } });
-                                                {
-                                                    let mut removed = match frame.marker {
-                                                        Some(frame_marker) if ((frame_marker.block != (block_count).clone() /* deref */) || ((chunk_count).clone() /* deref */ == (frame_marker.index + 1))) => {
-                                                            if ((frame_marker.index >= 0) && (frame_marker.index < (chunk_count).clone() /* deref */)) {
-                                                                (chunks[(frame_marker.index) as usize].clone().text).clone() /* deref */ = "";
-                                                            };
-                                                            pending_space = (trailing_space || frame_marker.leading_space);
-                                                            true
-                                                        },
-                                                        _ => { false }
-                                                    };
-                                                    if (!removed) {
-                                                        inline(marker);
-                                                        pending_space = (trailing_space || match frame.marker {
-                                                            Some(frame_marker) => { frame_marker.leading_space },
-                                                            None => { false }
-                                                        });
-                                                    }
-                                                }
-                                            },
-                                            "a" => {
-                                                (match frame.link {
-                                                    Some(link) if (match (active_link).clone() /* deref */ {
-                                                        Some(active) => { (active == link) },
-                                                        None => { true }
-                                                    }) => { active_link = Some(link);
-                                                        if ((link_open).clone() /* deref */ || ((((last).clone() /* deref */ != "") && ((last).clone() /* deref */ != "\n")))) {
-                                                            close_link(link);
-                                                        };
-                                                        link_open = false;
-                                                        active_link = None
-                                                    },
-                                                    _ => { () }
-                                                })
-                                            },
-                                            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                                                block();
-                                                (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
-                                            },
-                                            _ if list_mem(name, markdown_blocks) => {
-                                                block();
-                                                (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
-                                            },
-                                            "blockquote" => {
-                                                decr_ref(quote_depth);
-                                                block();
-                                                (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
-                                            },
-                                                                                        "li" => { active_item = (match frame.item { Some(item) => { item.previous },
-                                                None => { None } }); block() },
-                                            "ul" | "ol" => {
-                                                active_list = (match frame.list { Some(list) => { list.previous }, None => { None } });
-                                                block();
-                                                (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
-                                            },
-                                            "th" | "td" if ((table_depth).clone() /* deref */ == 1) => {
-                                                active_cell = false;
-                                                (match frame.cell_start {
-                                                    Some(start) => {
-                                                        let mut value = normalize_cell((take(start)));
-                                                        (match (active_table).clone() /* deref */ {
-                                                            Some(table) => {
-                                                                (match table.row {
-                                                                    Some(row) => { row = list_append((row).clone() /* deref */, vec![value]) },
-                                                                    None => { () }
-                                                                })
-                                                            },
-                                                            None => { () }
-                                                        })
-                                                    },
-                                                    None => { () }
-                                                })
-                                            },
-                                            "tr" => {
-                                                if ((table_depth).clone() /* deref */ == 1) {
-                                                    (match (active_table).clone() /* deref */ {
-                                                        Some(table) => {
-                                                            ( {
-                                                                (match table.row {
-                                                                    Some(row) => {
-                                                                        table.rows = list_append(((table.rows)).clone() /* deref */, vec![(row).clone() /* deref */])
-                                                                    },
-                                                                    None => { () }
-                                                                });
-                                                                table.row = None
-                                                            })
-                                                        },
-                                                        None => { () }
-                                                    });
-                                                    pending_space = true;
-                                                }
-                                            },
-                                            "caption" => {
-                                                (match (frame.caption_start, (active_table).clone() /* deref */) {
-                                                                                                        (Some(start),
-                                                        Some(table)) => { table.caption = Some((trim_js((replace_ws_runs((take(start)), " "))))) },
-                                                    _ => { () }
-                                                })
-                                            },
-                                            "table" => {
-                                                decr_ref(table_depth);
-                                                if ((table_depth).clone() /* deref */ == 0) {
-                                                    let mut table = frame.table;
-                                                    active_table = (match table { Some(table) => { table.previous }, None => { None } });
-                                                    (match table {
-                                                        Some(table) => {
-                                                            let mut loose = trim_js((replace_ws_runs((take(table.start)), " ")));
-                                                            let mut rows = ((table.rows)).clone() /* deref */;
-                                                            let mut width = match rows {
-                                                                /* RT-TODO: cons pattern */ [first, _ @ ..] => { list_length(first) },
-                                                                [] => { 0 }
-                                                            };
-                                                                                                                        let mut rectangular = ((width > 0) && list_for_all(|mut row: i64| { (list_length(row) == width) },
-                                                                rows));
-                                                            if (loose != "") { append(loose); block(); };
-                                                                                                                        (match table.caption { Some(caption) if (caption != "") => { append(caption); block() },
-                                                                _ => { () } });
-                                                            if (((!table.fallback)) && rectangular) {
-                                                                let mut prefix = string_cat((if ((quote_depth).clone() /* deref */ > 0) { quote_prefix() }
-                                                                else { "" }),
-                                                                (pending_indent).clone() /* deref */);
-                                                                pending_indent = "";
-                                                                {
-                                                                                                                                        let mut separator = string_concat("",
-                                                                        (list_init(width, (|_: String /* RT-TODO: param type */| {
-                                                                        " --- |"
-                                                                    }))));
-                                                                    (match rows {
-                                                                        /* RT-TODO: cons pattern */ [first, rest @ ..] => {
-                                                                                                                                                        append((string_cat(prefix,
-                                                                                string_cat("| ", string_cat(string_concat(" | ", first), string_cat(" |\n", string_cat(prefix, string_cat("|", separator))))))));
-                                                                            list_iter(|mut row: i64| {
-                                                                                                                                                                append((string_cat("\n",
-                                                                                    string_cat(prefix, string_cat("| ", string_cat(string_concat(" | ", row), " |"))))))
-                                                                            }, rest)
-                                                                        },
-                                                                        [] => { () }
-                                                                    })
-                                                                }
-                                                            }
-                                                            else {
-                                                                list_iteri(|mut index: i64, mut row: i64| {
-                                                                    if (index > 0) { block(); };
-                                                                    append((string_concat(" | ", row)))
-                                                                }, rows)
-                                                            }
-                                                        },
-                                                        None => { () }
-                                                    });
-                                                    block();
-                                                                                                        (match frame.suspended_link { Some(link) => { active_link = Some(link) },
-                                                        None => { () } })
-                                                }
-                                                else { pending_space = true }
-                                            },
-                                            _ => { () }
-                                        })
-                                    }
-                                })
-                            }
-                        };
-                    }
-                }
-            }
-        }
-    };
-    list_iter(|__arg: String /* RT-TODO: param type */| match __arg {
-        Open_tag((name, attrs, _)) => { on_open(name, attrs) },
-        Close_tag(name) => { on_close(name) },
-        Html_text(value) => { on_text(value) }
-    }, (html_events(html)));
-    {
-        let mut normalize_prose = |mut pending: String /* RT-TODO: param type */| {
-            let mut buf = buffer_create((string_length(pending)));
-            let mut len = string_length(pending);
-            fn go(mut i: i64) {
-                if (i < len) {
-                    let mut c = string_get(pending, i);
-                    if ((c == ' ') || (c == '\t')) {
-                        fn run_end(mut j: i64) {
-                            if ((j < len) && (((string_get(pending, j) == ' ') || (string_get(pending, j) == '\t')))) { run_end(((j + 1))) }
-                            else { j }
-                        }
-                        /* RT-TODO: local rec captures */;
-                        let mut j = run_end(i);
-                        if ((j < len) && (string_get(pending, j) == '\n')) {
-                                                        if ((((j - i) >= 2) && (string_get(pending, i) == ' ')) && (string_get(pending,
-                                (i + 1)) == ' ')) { buffer_add_string(buf, "  \n") }
-                            else { buffer_add_char(buf, '\n') };
-                            go(((j + 1)))
-                        }
-                        else { buffer_add_substring(buf, pending, i, ((j - i))); go(j) }
-                    }
-                    else {
-                        fn run_end(mut j: i64) {
-                            if (((j < len) && (string_get(pending, j) != ' ')) && (string_get(pending, j) != '\t')) { run_end(((j + 1))) }
-                            else { j }
-                        }
-                        /* RT-TODO: local rec captures */;
-                        let mut j = run_end(i);
-                        buffer_add_substring(buf, pending, i, ((j - i)));
-                        go(j)
-                    };
-                }
-            }
-            /* RT-TODO: local rec captures */;
-            go(0);
+            if !handled
+                && self.last.is_some()
+                && self.last != Some(b'\n')
+                && self.last != Some(b' ')
             {
-                let mut collapsed = {
-                    let mut text = buffer_contents(buf);
-                    let mut buf = buffer_create((string_length(text)));
-                    fn go(mut i: i64) {
-                        if (i < string_length(text)) {
-                            if (string_get(text, i) == '\n') {
-                                fn run_end(mut j: i64) { if ((j < string_length(text)) && (string_get(text, j) == '\n')) { run_end(((j + 1))) } else { j } }
-                                /* RT-TODO: local rec captures */;
-                                let mut j = run_end(i);
-                                buffer_add_string(buf, (if ((j - i) >= 3) { "\n\n" }
-                                else { string_sub(text, i, ((j - i))) }));
-                                go(j)
-                            }
-                            else {
-                                fn run_end(mut j: i64) { if ((j < string_length(text)) && (string_get(text, j) != '\n')) { run_end(((j + 1))) } else { j } }
-                                /* RT-TODO: local rec captures */;
-                                let mut j = run_end(i);
-                                buffer_add_substring(buf, text, i, ((j - i)));
-                                go(j)
-                            };
-                        }
-                    }
-                    /* RT-TODO: local rec captures */;
-                    go(0);
-                    buffer_contents(buf)
-                };
-                let mut quote_len = |mut line: String| {
-                    fn go(mut i: i64) {
-                                                if ((((i + 1) < string_length(line)) && (string_get(line, i) == '>')) && (string_get(line,
-                            (i + 1)) == ' ')) { go(((i + 2))) }
-                        else { i }
-                    }
-                    /* RT-TODO: local rec captures */;
-                    go(0)
-                };
-                let mut lines = array_of_list((string_split_on_char('\n', collapsed)));
-                string_concat("\n", array_to_list(array_mapi(|mut index: i64, mut line: String| {
-                    if (line != "") { line }
-                    else {
-                        let mut before = if (index > 0) { quote_len(lines[((index - 1)) as usize].clone()) }
-                        else { 0 };
-                        let mut after = if ((index + 1) < array_length(lines)) { quote_len(lines[((index + 1)) as usize].clone()) }
-                        else { 0 };
-                        if (((before == 0) || (after == 0)) || (before == after)) { line }
-                        else {
-                            let mut depth = (min_generic(before, after) / 2);
-                            string_concat(" ", (list_init(depth, (|_: String /* RT-TODO: param type */| { ">" }))))
-                        }
-                    }
-                }, lines)))
+                self.append(false, " ");
             }
-        };
-        let mut normalized = buffer_create(1024);
-        let mut pending = buffer_create(1024);
-        let mut flush_pending = || {
-            if (buffer_length(pending) > 0) { buffer_add_string(normalized, (normalize_prose((buffer_contents(pending))))); buffer_clear(pending); }
-        };
-        {
-            for i in (0)..=(((chunk_count).clone() /* deref */ - 1)) {
-                {
-                    let mut chunk = (chunks[(i) as usize].clone()).clone() /* deref */;
-                    if chunk.raw { flush_pending(); buffer_add_string(normalized, chunk.text) }
-                    else { buffer_add_string(pending, chunk.text) }
-                };
-            }
-        };
-        flush_pending();
-        slice_bytes((trim_js((buffer_contents(normalized)))), max_response_bytes)
+            self.pending_space = false;
+        }
     }
+
+    fn inline(&mut self, open_: bool, content: bool, value: &str) {
+        if open_ {
+            self.flush_space();
+        }
+        self.prefix_quote();
+        if !self.pending_indent.is_empty() {
+            let indent = std::mem::take(&mut self.pending_indent);
+            self.append(false, &indent);
+        }
+        if self.active_link.is_some() && !self.link_open {
+            self.append(false, "[");
+            self.link_open = true;
+        }
+        self.append(content, value);
+    }
+
+    fn close_link(&mut self, link: &Rc<MdLink>) {
+        let text = format!(
+            "]({}{})",
+            md_destination(&link.href),
+            md_title_text(&link.title)
+        );
+        self.append(false, &text);
+    }
+
+    fn block(&mut self) {
+        if let Some(link) = self.active_link.clone() {
+            if self.link_open {
+                self.close_link(&link);
+                self.link_open = false;
+            }
+        }
+        self.pending_space = false;
+        self.append(false, "\n\n");
+        self.block_count += 1;
+        self.needs_quote_prefix = self.quote_depth > 0;
+        self.pending_indent = match &self.active_item {
+            Some(item) => item.indent.clone(),
+            None => String::new(),
+        };
+    }
+
+    fn suspend_link(&mut self, frame: &Rc<MdFrame>) {
+        if let Some(link) = self.active_link.clone() {
+            *frame.suspended_link.borrow_mut() = Some(link);
+            self.block();
+            self.active_link = None;
+            self.link_open = false;
+        }
+    }
+
+    fn text(&mut self, value: &str) {
+        if let Some(code) = self.active_code.clone() {
+            code.text.borrow_mut().push_str(value);
+            return;
+        }
+        let bytes = value.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if matches!(bytes[i], b'\t' | b'\n' | 0x0c | b'\r' | b' ') {
+                self.pending_space = true;
+                i += 1;
+            } else {
+                let mut j = i;
+                while j < bytes.len()
+                    && !matches!(bytes[j], b'\t' | b'\n' | 0x0c | b'\r' | b' ')
+                {
+                    j += 1;
+                }
+                let part = &value[i..j];
+                let mut escaped = escape_with(part, b"\\`*_[]<>|~");
+                if matches!(part.as_bytes()[0], b'#' | b'+' | b'-') {
+                    escaped = format!("\\{}", escaped);
+                }
+                let mut k = 0;
+                while k < part.len() && part.as_bytes()[k].is_ascii_digit() {
+                    k += 1;
+                }
+                if k > 0 && k < part.len() && part.as_bytes()[k] == b'.' {
+                    // the dot is unescaped in [escaped] at the same
+                    // offset, since digits are never escaped
+                    escaped =
+                        format!("{}\\.{}", &escaped[..k], &escaped[k + 1..]);
+                }
+                self.inline(true, true, &escaped);
+                i = j;
+            }
+        }
+    }
+
+    fn finish_code(&mut self, code: &Rc<MdCode>) {
+        let code_text = code.text.borrow().clone();
+        if code.inline && code_text.is_empty() {
+            return;
+        }
+        let (mut backticks, mut tildes) = (0i64, 0i64);
+        let (mut cur_back, mut cur_tilde) = (0i64, 0i64);
+        for c in code_text.bytes() {
+            cur_back = if c == b'`' { cur_back + 1 } else { 0 };
+            cur_tilde = if c == b'~' { cur_tilde + 1 } else { 0 };
+            backticks = backticks.max(cur_back);
+            tildes = tildes.max(cur_tilde);
+        }
+        if code.inline {
+            let fence = "`".repeat((backticks + 1).max(1) as usize);
+            self.flush_space();
+            self.prefix_quote();
+            let available =
+                (content_bytes - self.output_bytes - fence.len() as i64 * 2).max(0);
+            let mut payload = slice_bytes(&code_text, available);
+            while !payload.is_empty() {
+                let all_spaces = payload.bytes().all(|c| c == b' ');
+                let bytes = payload.as_bytes();
+                let padding = if !all_spaces
+                    && (bytes[0] == b' ' || bytes[0] == b'`'
+                        || bytes[bytes.len() - 1] == b' '
+                        || bytes[bytes.len() - 1] == b'`')
+                {
+                    " "
+                } else {
+                    ""
+                };
+                if payload.len() as i64 + padding.len() as i64 * 2 <= available {
+                    let text =
+                        format!("{}{}{}{}{}", fence, padding, payload, padding, fence);
+                    self.append_raw(&text);
+                    break;
+                } else {
+                    payload = slice_bytes(&payload, payload.len() as i64 - 1);
+                }
+            }
+        } else if self.active_cell {
+            self.text(&code_text);
+        } else {
+            let (marker, run) = if backticks <= tildes {
+                ('`', backticks)
+            } else {
+                ('~', tildes)
+            };
+            let fence = marker.to_string().repeat((run + 1).max(3) as usize);
+            self.block();
+            let language = code.language.borrow().clone().unwrap_or_default();
+            let prefix = format!("{}{}\n", fence, language);
+            let quote = if self.quote_depth > 0 {
+                self.quote_prefix()
+            } else {
+                String::new()
+            };
+            let mut payload = code_text;
+            loop {
+                let candidate = format!(
+                    "{}{}{}{}",
+                    prefix,
+                    payload,
+                    if payload.ends_with('\n') { "" } else { "\n" },
+                    fence
+                );
+                let value = if quote.is_empty() {
+                    candidate
+                } else {
+                    candidate
+                        .split('\n')
+                        .map(|line| format!("{}{}", quote, line))
+                        .collect::<Vec<String>>()
+                        .join("\n")
+                };
+                if self.output_bytes + value.len() as i64 <= content_bytes {
+                    self.append_raw(&value);
+                    self.block();
+                    break;
+                } else if !payload.is_empty() {
+                    let excess =
+                        value.len() as i64 - (content_bytes - self.output_bytes).max(0);
+                    payload = slice_bytes(
+                        &payload,
+                        (payload.len() as i64 - excess).max(0),
+                    );
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+impl Md {
+    fn find_frame<F: Fn(&Rc<MdFrame>) -> bool + Drop>(&self, predicate: F) -> Option<Rc<MdFrame>> {
+        self.stack.iter().rev().find(|frame| predicate(frame)).cloned()
+    }
+
+    fn on_open(&mut self, tag: &str, attrs: &[(String, String)]) {
+        self.depth += 1;
+        if self.depth > 10_000 {
+            if let Some(top) = self.stack.last() {
+                if top.suppressed.get() {
+                    let total = self.stack.len() as i64;
+                    let mut visible = -1i64;
+                    for (index, frame) in self.stack.iter().rev().enumerate() {
+                        if !frame.suppressed.get() {
+                            visible = total - 1 - index as i64;
+                            break;
+                        }
+                    }
+                    self.fallback_suppressed_depth = visible + 2;
+                }
+            }
+            self.active_code = None;
+            self.stopped = true;
+        }
+        if self.stopped {
+            if markdown_omitted.contains(&tag) {
+                self.fallback_omitted_depth += 1;
+            } else {
+                self.pending_space = true;
+            }
+            return;
+        }
+        let parent_suppressed = self
+            .stack
+            .last()
+            .map(|top| top.suppressed.get())
+            .unwrap_or(false);
+        let frame = new_frame(parent_suppressed || markdown_omitted.contains(&tag));
+        let hidden = attr("hidden", attrs).is_some()
+            || attr("aria-hidden", attrs)
+                .map(|value| value.to_ascii_lowercase() == "true")
+                .unwrap_or(false)
+            || tag == "head";
+        let details = self.active_details.clone();
+        if hidden
+            || match &details {
+                Some(details) => {
+                    !details.open_ && !details.summary.get() && tag != "summary"
+                }
+                None => false,
+            }
+        {
+            frame.suppressed.set(true);
+        }
+        self.stack.push(frame.clone());
+        if frame.suppressed.get() {
+            return;
+        }
+        if let Some(code) = self.active_code.clone() {
+            if !code.inline {
+                if tag == "br" {
+                    code.text.borrow_mut().push('\n');
+                }
+                if tag == "code" {
+                    if let Some(class) = attr("class", attrs) {
+                        if let Some(language) = md_language_of_class(&class) {
+                            *code.language.borrow_mut() = Some(language);
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        match tag {
+            "details" => {
+                let details = Rc::new(MdDetails {
+                    open_: attr("open", attrs).is_some(),
+                    summary: std::cell::Cell::new(false),
+                    previous: self.active_details.clone(),
+                });
+                *frame.details.borrow_mut() = Some(details.clone());
+                self.active_details = Some(details);
+                self.block();
+            }
+            "summary" => {
+                if let Some(details) = &details {
+                    details.summary.set(true);
+                }
+                self.block();
+            }
+            "pre" => {
+                self.suspend_link(&frame);
+                let code = MdCode::new(false);
+                *frame.code.borrow_mut() = Some(code.clone());
+                self.active_code = Some(code);
+            }
+            "code" => {
+                let already_inline = self
+                    .active_code
+                    .as_ref()
+                    .map(|code| code.inline)
+                    .unwrap_or(false);
+                if !already_inline {
+                    let code = MdCode::new(true);
+                    *frame.code.borrow_mut() = Some(code.clone());
+                    self.active_code = Some(code);
+                }
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                self.block();
+                let level = (tag.as_bytes()[1] - b'0') as usize;
+                let text = format!("{} ", "#".repeat(level));
+                self.inline(false, false, &text);
+            }
+            _ if markdown_blocks.contains(&tag) => {
+                self.suspend_link(&frame);
+                if !(tag == "p" && self.last == Some(b' ')) {
+                    self.block();
+                }
+            }
+            "br" => {
+                self.pending_space = false;
+                self.inline(false, false, "  \n");
+                self.needs_quote_prefix = self.quote_depth > 0;
+            }
+            "hr" => {
+                self.block();
+                self.inline(false, false, "---");
+                self.block();
+            }
+            _ if md_inline_marker(tag).is_some() => {
+                let marker = md_inline_marker(tag).unwrap();
+                self.inline(true, false, marker);
+                let frame_marker = Rc::new(MdMarker {
+                    index: self.chunks.len() as i64 - 1,
+                    block: self.block_count,
+                    leading_space: std::cell::Cell::new(false),
+                    previous: self.active_marker.clone(),
+                });
+                *frame.marker.borrow_mut() = Some(frame_marker.clone());
+                self.active_marker = Some(frame_marker);
+            }
+            "a" => self.on_open_a(&frame, attrs),
+            "img" => {
+                let alt = escape_with(
+                    &attr("alt", attrs).unwrap_or_default(),
+                    b"\\]",
+                );
+                let close = format!(
+                    "]({}{})",
+                    md_destination(&attr("src", attrs).unwrap_or_default()),
+                    md_title_text(&attr("title", attrs))
+                );
+                let available = content_bytes - self.output_bytes
+                    - (2 + close.len() as i64);
+                let text = format!(
+                    "![{}{}",
+                    slice_bytes(&alt, available.max(0)),
+                    close
+                );
+                self.inline(true, false, &text);
+            }
+            "blockquote" => {
+                self.suspend_link(&frame);
+                self.block();
+                self.quote_depth += 1;
+                self.needs_quote_prefix = true;
+            }
+            "ul" | "ol" => {
+                self.suspend_link(&frame);
+                let start = match attr("start", attrs) {
+                    Some(value) => parse_int_js(&value).unwrap_or(1),
+                    None => 1,
+                };
+                let list = Rc::new(MdList {
+                    ordered: tag == "ol",
+                    next: std::cell::Cell::new(start),
+                    previous: self.active_list.clone(),
+                });
+                *frame.list.borrow_mut() = Some(list.clone());
+                self.active_list = Some(list);
+                self.block();
+            }
+            "li" => {
+                self.block();
+                if let (Some(value), Some(list)) =
+                    (attr("value", attrs), self.active_list.clone())
+                {
+                    if list.ordered {
+                        if let Some(parsed) = parse_int_js(&value) {
+                            list.next.set(parsed);
+                        }
+                    }
+                }
+                let marker = match &self.active_list {
+                    Some(list) if list.ordered => {
+                        let marker = format!("{}.", list.next.get());
+                        list.next.set(list.next.get() + 1);
+                        marker
+                    }
+                    _ => "-".to_string(),
+                };
+                let parent_indent = match &self.active_item {
+                    Some(item) => {
+                        item.indent[..item.indent.len().min(24)].to_string()
+                    }
+                    None => String::new(),
+                };
+                let prefix = format!("{}{} ", parent_indent, marker);
+                let item = Rc::new(MdItem {
+                    indent: " ".repeat(prefix.len()),
+                    previous: self.active_item.clone(),
+                });
+                *frame.item.borrow_mut() = Some(item.clone());
+                self.active_item = Some(item);
+                self.pending_indent = String::new();
+                self.inline(false, false, &prefix);
+            }
+            "table" => {
+                self.suspend_link(&frame);
+                self.table_depth += 1;
+                if self.table_depth == 1 {
+                    self.block();
+                    let table = Rc::new(MdTable {
+                        start: self.chunks.len(),
+                        rows: std::cell::RefCell::new(Vec::new()),
+                        row: std::cell::RefCell::new(None),
+                        caption: std::cell::RefCell::new(None),
+                        fallback: std::cell::Cell::new(false),
+                        previous: self.active_table.clone(),
+                    });
+                    *frame.table.borrow_mut() = Some(table.clone());
+                    self.active_table = Some(table);
+                } else {
+                    self.pending_space = true;
+                }
+            }
+            "tr" => {
+                if self.table_depth != 1 {
+                    self.pending_space = true;
+                } else if let Some(table) = &self.active_table {
+                    *table.row.borrow_mut() = Some(Vec::new());
+                }
+            }
+            "th" | "td" => {
+                if self.table_depth != 1 {
+                    self.pending_space = true;
+                } else {
+                    if attr("colspan", attrs).is_some()
+                        || attr("rowspan", attrs).is_some()
+                    {
+                        if let Some(table) = &self.active_table {
+                            table.fallback.set(true);
+                        }
+                    }
+                    frame.cell_start.set(Some(self.chunks.len()));
+                    self.active_cell = true;
+                }
+            }
+            "caption" => {
+                frame.caption_start.set(Some(self.chunks.len()));
+            }
+            "dt" => {
+                self.block();
+                self.inline(false, false, "**");
+            }
+            "dd" => {
+                self.inline(false, false, "\n: ");
+            }
+            _ => {}
+        }
+    }
+
+    fn on_open_a(&mut self, frame: &Rc<MdFrame>, attrs: &[(String, String)]) {
+        if let (Some(link), Some(code)) =
+            (self.active_link.clone(), self.active_code.clone())
+        {
+            if code.inline {
+                let parent = self.find_frame(|candidate| {
+                    let link_matches = match &*candidate.link.borrow() {
+                        Some(candidate_link) => Rc::ptr_eq(candidate_link, &link),
+                        None => false,
+                    };
+                    let code_matches = match &*candidate.link_code.borrow() {
+                        Some(candidate_code) => Rc::ptr_eq(candidate_code, &code),
+                        None => false,
+                    };
+                    link_matches && code_matches
+                });
+                if let Some(parent) = parent {
+                    self.finish_code(&code);
+                    if self.link_open {
+                        self.close_link(&link);
+                    }
+                    self.active_code = parent.resumed_code.borrow().clone();
+                    *parent.link.borrow_mut() = None;
+                    *parent.link_code.borrow_mut() = None;
+                    self.active_link = None;
+                    self.link_open = false;
+                }
+            }
+        }
+        let inline_code = match self.active_code.clone() {
+            Some(code) if code.inline => Some(code),
+            _ => None,
+        };
+        if let Some(code) = inline_code {
+            *frame.resumed_code.borrow_mut() = Some(code.clone());
+            if !code.text.borrow().is_empty() {
+                self.finish_code(&code);
+            }
+            code.text.borrow_mut().clear();
+            self.active_code = None;
+            let link = Rc::new(MdLink {
+                href: attr("href", attrs).unwrap_or_default(),
+                title: attr("title", attrs),
+            });
+            *frame.link.borrow_mut() = Some(link.clone());
+            self.active_link = Some(link);
+            self.link_open = true;
+            self.inline(true, false, "[");
+            let link_code = MdCode::new(true);
+            *frame.link_code.borrow_mut() = Some(link_code.clone());
+            self.active_code = Some(link_code);
+        } else {
+            if let Some(link) = self.active_link.clone() {
+                if self.link_open {
+                    self.close_link(&link);
+                }
+                let parent = self.find_frame(|candidate| {
+                    match &*candidate.link.borrow() {
+                        Some(candidate_link) => Rc::ptr_eq(candidate_link, &link),
+                        None => false,
+                    }
+                });
+                if let Some(parent) = parent {
+                    *parent.link.borrow_mut() = None;
+                }
+                self.active_link = None;
+                self.link_open = false;
+            }
+            let link = Rc::new(MdLink {
+                href: attr("href", attrs).unwrap_or_default(),
+                title: attr("title", attrs),
+            });
+            *frame.link.borrow_mut() = Some(link.clone());
+            self.active_link = Some(link);
+            self.link_open = true;
+            self.inline(true, false, "[");
+        }
+    }
+
+    fn on_text(&mut self, value: &str) {
+        if self.stopped {
+            if self.fallback_suppressed_depth == 0
+                && self.fallback_omitted_depth == 0
+            {
+                self.text(value);
+            }
+        } else {
+            let suppressed = self
+                .stack
+                .last()
+                .map(|top| top.suppressed.get())
+                .unwrap_or(false);
+            if !suppressed {
+                self.text(value);
+            }
+        }
+    }
+}
+
+impl Md {
+    fn resume_suspended(&mut self, frame: &Rc<MdFrame>) {
+        if let Some(link) = frame.suspended_link.borrow().clone() {
+            self.active_link = Some(link);
+        }
+    }
+
+    fn on_close(&mut self, tag: &str) {
+        self.depth -= 1;
+        if self.stopped {
+            if self.fallback_omitted_depth > 0
+                && markdown_omitted.contains(&tag)
+            {
+                self.fallback_omitted_depth -= 1;
+            }
+            if self.fallback_suppressed_depth > 0
+                && self.depth < self.fallback_suppressed_depth
+            {
+                self.fallback_suppressed_depth = 0;
+            }
+            return;
+        }
+        let frame = match self.stack.pop() {
+            Some(frame) => frame,
+            None => return,
+        };
+        if frame.suppressed.get() {
+            return;
+        }
+        if let Some(link_code) = frame.link_code.borrow().clone() {
+            let link_matches = match (
+                frame.link.borrow().clone(),
+                self.active_link.clone(),
+            ) {
+                (Some(link), Some(active)) => Rc::ptr_eq(&link, &active),
+                _ => false,
+            };
+            if !link_matches || !self.link_open {
+                if let Some(resumed) = frame.resumed_code.borrow().clone() {
+                    let text = link_code.text.borrow().clone();
+                    resumed.text.borrow_mut().push_str(&text);
+                }
+                self.active_code = frame.resumed_code.borrow().clone();
+                if link_matches {
+                    self.active_link = None;
+                }
+                self.link_open = false;
+            } else {
+                self.active_code = None;
+                self.finish_code(&link_code);
+                if let Some(link) = frame.link.borrow().clone() {
+                    if self.link_open {
+                        self.close_link(&link);
+                    }
+                }
+                self.active_link = None;
+                self.link_open = false;
+                self.active_code = frame.resumed_code.borrow().clone();
+            }
+            return;
+        }
+        let frame_code = frame.code.borrow().clone();
+        match (self.active_code.clone(), frame_code) {
+            (Some(code), None) if !code.inline => return,
+            (_, Some(code)) => {
+                self.active_code = None;
+                self.finish_code(&code);
+                self.resume_suspended(&frame);
+                return;
+            }
+            _ => {}
+        }
+        match tag {
+            "summary" => {
+                if let Some(details) = &self.active_details {
+                    details.summary.set(false);
+                }
+                self.block();
+            }
+            "details" => {
+                self.active_details = match frame.details.borrow().clone() {
+                    Some(details) => details.previous.clone(),
+                    None => None,
+                };
+                self.block();
+            }
+            "dt" => self.inline(false, false, "**"),
+            "dd" => self.block(),
+            _ if md_inline_marker(tag).is_some() => {
+                let marker = md_inline_marker(tag).unwrap();
+                let trailing_space = self.pending_space;
+                self.pending_space = false;
+                let frame_marker = frame.marker.borrow().clone();
+                if let Some(frame_marker) = &frame_marker {
+                    self.active_marker = frame_marker.previous.clone();
+                }
+                let removed = match &frame_marker {
+                    Some(frame_marker)
+                        if frame_marker.block != self.block_count
+                            || self.chunks.len() as i64
+                                == frame_marker.index + 1 =>
+                    {
+                        if frame_marker.index >= 0
+                            && (frame_marker.index as usize) < self.chunks.len()
+                        {
+                            self.chunks[frame_marker.index as usize].text =
+                                String::new();
+                        }
+                        self.pending_space =
+                            trailing_space || frame_marker.leading_space.get();
+                        true
+                    }
+                    _ => false,
+                };
+                if !removed {
+                    self.inline(false, false, marker);
+                    self.pending_space = trailing_space
+                        || frame_marker
+                            .map(|m| m.leading_space.get())
+                            .unwrap_or(false);
+                }
+            }
+            "a" => {
+                if let Some(link) = frame.link.borrow().clone() {
+                    let matches_active = match &self.active_link {
+                        Some(active) => Rc::ptr_eq(active, &link),
+                        None => true,
+                    };
+                    if matches_active {
+                        self.active_link = Some(link.clone());
+                        if self.link_open
+                            || (self.last.is_some()
+                                && self.last != Some(b'\n'))
+                        {
+                            self.close_link(&link);
+                        }
+                        self.link_open = false;
+                        self.active_link = None;
+                    }
+                }
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                self.block();
+                self.resume_suspended(&frame);
+            }
+            _ if markdown_blocks.contains(&tag) => {
+                self.block();
+                self.resume_suspended(&frame);
+            }
+            "blockquote" => {
+                self.quote_depth -= 1;
+                self.block();
+                self.resume_suspended(&frame);
+            }
+            "li" => {
+                self.active_item = match frame.item.borrow().clone() {
+                    Some(item) => item.previous.clone(),
+                    None => None,
+                };
+                self.block();
+            }
+            "ul" | "ol" => {
+                self.active_list = match frame.list.borrow().clone() {
+                    Some(list) => list.previous.clone(),
+                    None => None,
+                };
+                self.block();
+                self.resume_suspended(&frame);
+            }
+            "th" | "td" if self.table_depth == 1 => {
+                self.active_cell = false;
+                if let Some(start) = frame.cell_start.get() {
+                    let value = md_normalize_cell(&self.take(start));
+                    if let Some(table) = &self.active_table {
+                        if let Some(row) = &mut *table.row.borrow_mut() {
+                            row.push(value);
+                        }
+                    }
+                }
+            }
+            "tr" => {
+                if self.table_depth == 1 {
+                    if let Some(table) = &self.active_table {
+                        if let Some(row) = table.row.borrow_mut().take() {
+                            table.rows.borrow_mut().push(row);
+                        }
+                    }
+                    self.pending_space = true;
+                }
+            }
+            "caption" => {
+                if let (Some(start), Some(table)) =
+                    (frame.caption_start.get(), self.active_table.clone())
+                {
+                    let caption = trim_js(&replace_ws_runs(&self.take(start), " "));
+                    *table.caption.borrow_mut() = Some(caption);
+                }
+            }
+            "table" => self.on_close_table(&frame),
+            _ => {}
+        }
+    }
+
+    fn on_close_table(&mut self, frame: &Rc<MdFrame>) {
+        self.table_depth -= 1;
+        if self.table_depth != 0 {
+            self.pending_space = true;
+            return;
+        }
+        let table = frame.table.borrow().clone();
+        self.active_table = match &table {
+            Some(table) => table.previous.clone(),
+            None => None,
+        };
+        if let Some(table) = table {
+            let loose = trim_js(&replace_ws_runs(&self.take(table.start), " "));
+            let rows = table.rows.borrow().clone();
+            let width = rows.first().map(|first| first.len()).unwrap_or(0);
+            let rectangular = width > 0
+                && rows.iter().all(|row| row.len() == width);
+            if !loose.is_empty() {
+                self.append(false, &loose);
+                self.block();
+            }
+            if let Some(caption) = table.caption.borrow().clone() {
+                if !caption.is_empty() {
+                    self.append(false, &caption);
+                    self.block();
+                }
+            }
+            if !table.fallback.get() && rectangular {
+                let prefix = format!(
+                    "{}{}",
+                    if self.quote_depth > 0 { self.quote_prefix() } else { String::new() },
+                    self.pending_indent
+                );
+                self.pending_indent = String::new();
+                let separator = " --- |".repeat(width);
+                if let Some((first, rest)) = rows.split_first() {
+                    let head = format!(
+                        "{}| {} |\n{}|{}",
+                        prefix,
+                        first.join(" | "),
+                        prefix,
+                        separator
+                    );
+                    self.append(false, &head);
+                    for row in rest {
+                        let text = format!("\n{}| {} |", prefix, row.join(" | "));
+                        self.append(false, &text);
+                    }
+                }
+            } else {
+                for (index, row) in rows.iter().enumerate() {
+                    if index > 0 {
+                        self.block();
+                    }
+                    self.append(false, &row.join(" | "));
+                }
+            }
+        }
+        self.block();
+        self.resume_suspended(frame);
+    }
+}
+
+pub fn convert_html_to_markdown(html: &str) -> String {
+    let mut md = Md {
+        chunks: Vec::new(),
+        stack: Vec::new(),
+        pending_space: false,
+        pending_indent: String::new(),
+        last: None,
+        quote_depth: 0,
+        needs_quote_prefix: false,
+        block_count: 0,
+        depth: 0,
+        stopped: false,
+        output_bytes: 0,
+        active_code: None,
+        active_link: None,
+        link_open: false,
+        active_marker: None,
+        active_list: None,
+        active_item: None,
+        active_table: None,
+        active_cell: false,
+        table_depth: 0,
+        fallback_suppressed_depth: 0,
+        fallback_omitted_depth: 0,
+        active_details: None,
+    };
+    for event in html_events(html) {
+        match event {
+            HtmlEvent::Open_tag(tag, attrs, _) => md.on_open(&tag, &attrs),
+            HtmlEvent::Close_tag(tag) => md.on_close(&tag),
+            HtmlEvent::Html_text(value) => md.on_text(&value),
+        }
+    }
+    let mut normalized = String::new();
+    let mut pending = String::new();
+    for chunk in &md.chunks {
+        if chunk.raw {
+            if !pending.is_empty() {
+                normalized.push_str(&md_normalize_prose(&pending));
+                pending.clear();
+            }
+            normalized.push_str(&chunk.text);
+        } else {
+            pending.push_str(&chunk.text);
+        }
+    }
+    if !pending.is_empty() {
+        normalized.push_str(&md_normalize_prose(&pending));
+    }
+    slice_bytes(&trim_js(&normalized), max_response_bytes)
 }

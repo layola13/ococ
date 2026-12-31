@@ -1,0 +1,275 @@
+// Ported from lib/platform.ml (ococ 0.1.249)
+// part 05 of platform
+//
+// Process readiness half of Platform.Process (select, fd
+// classification, wait_handles, sockopt timeout), split from
+// p02 for the file line cap and re-exported through
+// platform::process so caller paths are unchanged.
+
+pub mod process_io {
+    pub type Fd = i32;
+
+    #[derive(Drop)]
+    struct Timeval {
+        tv_sec: i64,
+        tv_usec: i64,
+    }
+
+    unsafe extern "C" {
+        #[link_name = "select"]
+        fn libc_select(
+            nfds: i32,
+            readfds: *mut u64,
+            writefds: *mut u64,
+            exceptfds: *mut u64,
+            timeout: *mut Timeval,
+        ) -> i32;
+        #[link_name = "__errno_location"]
+        fn errno_location() -> *mut i32;
+        #[link_name = "dup"]
+        fn libc_dup(fd: i32) -> i32;
+        #[link_name = "setsockopt"]
+        fn libc_setsockopt(
+            fd: i32,
+            level: i32,
+            name: i32,
+            value: *const u8,
+            len: u32,
+        ) -> i32;
+    }
+
+    fn errno() -> i32 {
+        unsafe { *errno_location() }
+    }
+
+    fn now_seconds() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64())
+            .unwrap_or(0.0)
+    }
+
+    // fd_set is 1024 bits on Linux/glibc (FD_SETSIZE); a larger
+    // fd cannot be represented and FD_SET would write out of
+    // bounds, so refuse loudly instead.
+    fn fd_set_of(fds: &[Fd]) -> [u64; 16] {
+        let mut set = [0u64; 16];
+        for fd in fds {
+            if *fd < 0 || *fd >= 1024 {
+                panic!(
+                    "Unix_error(EINVAL, \"select\", \"fd {} out of fd_set range\")",
+                    fd
+                );
+            }
+            set[(*fd / 64) as usize] |= 1u64 << (*fd % 64);
+        }
+        set
+    }
+
+    fn fd_set_contains(set: &[u64; 16], fd: Fd) -> bool {
+        fd >= 0
+            && fd < 1024
+            && set[(fd / 64) as usize] & (1u64 << (fd % 64)) != 0
+    }
+
+    // external fd_is_pipe / fd_kind / pipe_available /
+    // console_available / console_event_kind /
+    // console_take_focus_in / process_alive / real_pid
+    // (spawn_stubs.c). POSIX shapes below are the stub's POSIX
+    // half verbatim; the Windows GetFileType/PeekNamedPipe/
+    // PeekConsoleInput half stays a loud RT-STUB.
+    fn fd_file_type(fd: Fd) -> Option<std::fs::FileType> {
+        // fstat without owning the caller's fd: dup it, let the
+        // File close the dup. st_mode offsets are arch-specific,
+        // std metadata is not.
+        let dup = unsafe { libc_dup(fd) };
+        if dup < 0 {
+            return None;
+        }
+        use std::os::unix::io::FromRawFd;
+        let file = unsafe { std::fs::File::from_raw_fd(dup) };
+        file.metadata().ok().map(|metadata| metadata.file_type())
+    }
+
+    pub fn fd_is_pipe(fd: Fd) -> bool {
+        if crate::platform::is_windows() {
+            panic!("RT-STUB: fd_is_pipe (GetFileType), Windows spawn_stubs not landed")
+        }
+        use std::os::unix::fs::FileTypeExt;
+        fd_file_type(fd).map(|kind| kind.is_fifo()).unwrap_or(false)
+    }
+    // 0 other/socket, 1 pipe, 2 console, 3 always-ready (disk/char)
+    pub fn fd_kind(fd: Fd) -> i64 {
+        if crate::platform::is_windows() {
+            panic!("RT-STUB: fd_kind (GetFileType/GetConsoleMode), Windows spawn_stubs not landed")
+        }
+        use std::os::unix::fs::FileTypeExt;
+        match fd_file_type(fd) {
+            Some(kind) if kind.is_fifo() => 1,
+            Some(kind) if kind.is_file() || kind.is_char_device() => 3,
+            _ => 0,
+        }
+    }
+    pub fn pipe_available(fd: Fd) -> bool {
+        if crate::platform::is_windows() {
+            panic!("RT-STUB: pipe_available (PeekNamedPipe), Windows spawn_stubs not landed")
+        }
+        // POSIX stub: zero-timeout select, readable or EOF.
+        !unix_select(&[fd], &[], &[], 0.0).0.is_empty()
+    }
+    pub fn console_available(fd: Fd) -> bool {
+        if crate::platform::is_windows() {
+            panic!("RT-STUB: console_available (PeekConsoleInput), Windows spawn_stubs not landed")
+        }
+        // POSIX: a tty is readable exactly when select says so.
+        pipe_available(fd)
+    }
+    pub fn console_event_kind(fd: Fd) -> i64 {
+        if crate::platform::is_windows() {
+            panic!("RT-STUB: console_event_kind (PeekConsoleInput), Windows spawn_stubs not landed")
+        }
+        if pipe_available(fd) { 1 } else { 0 }
+    }
+    // Blocking wait stub: console handles + high-resolution timer
+    // (spawn_stubs.c). Returns signaled index, -1 timeout, -2
+    // error. Empty array = precise slice sleep. POSIX stub shape:
+    // Spawn.select never calls it there, it is a plain sleep
+    // keeping the symbol present; the Windows console-handle
+    // wait stays a loud RT-STUB.
+    pub fn wait_handles(_fds: &[Fd], timeout_ms: i64) -> i64 {
+        if crate::platform::is_windows() {
+            panic!(
+                "RT-STUB: process::wait_handles (console handles), Windows spawn_stubs not landed"
+            );
+        }
+        if timeout_ms > 0 {
+            let _ = unix_select(&[], &[], &[], timeout_ms as f64 / 1000.0);
+        }
+        -1
+    }
+
+    // EINTR-safe Unix.select: a signal (SIGWINCH on terminal
+    // resize, SIGCHLD, ...) interrupting the wait must not crash
+    // the caller. Retry with the remaining timeout so the
+    // deadline is kept; timeout < 0 waits forever.
+    pub fn unix_select(
+        readers: &[Fd],
+        writers: &[Fd],
+        except: &[Fd],
+        timeout: f64,
+    ) -> (Vec<Fd>, Vec<Fd>, Vec<Fd>) {
+        let deadline = if timeout < 0.0 {
+            None
+        } else {
+            Some(now_seconds() + timeout)
+        };
+        loop {
+            let remaining = match deadline {
+                None => None,
+                Some(deadline) => Some((deadline - now_seconds()).max(0.0)),
+            };
+            let mut read_set = fd_set_of(readers);
+            let mut write_set = fd_set_of(writers);
+            let mut except_set = fd_set_of(except);
+            let nfds = readers
+                .iter()
+                .chain(writers.iter())
+                .chain(except.iter())
+                .max()
+                .map(|fd| fd + 1)
+                .unwrap_or(0);
+            let mut timeval = remaining.map(|seconds| Timeval {
+                tv_sec: seconds as i64,
+                tv_usec: ((seconds - seconds as i64 as f64) * 1_000_000.0) as i64,
+            });
+            let rc = unsafe {
+                libc_select(
+                    nfds,
+                    read_set.as_mut_ptr(),
+                    write_set.as_mut_ptr(),
+                    except_set.as_mut_ptr(),
+                    match &mut timeval {
+                        Some(timeval) => timeval as *mut Timeval,
+                        None => std::ptr::null_mut(),
+                    },
+                )
+            };
+            if rc >= 0 {
+                let ready = |fds: &[Fd], set: &[u64; 16]| -> Vec<Fd> {
+                    fds.iter()
+                        .filter(|fd| fd_set_contains(set, **fd))
+                        .cloned()
+                        .collect()
+                };
+                return (
+                    ready(readers, &read_set),
+                    ready(writers, &write_set),
+                    ready(except, &except_set),
+                );
+            }
+            if errno() != 4 {
+                // Not EINTR: raise the Unix_error shape.
+                panic!("Unix_error(errno {}, \"select\", \"\")", errno());
+            }
+        }
+    }
+
+    // Pipe/console-safe select. Returns (readable, writable,
+    // exceptional) like [Unix.select]. On POSIX it is
+    // unix_select verbatim; the Windows pipe/console polling
+    // shape (PeekNamedPipe/PeekConsoleInput slices) stays a loud
+    // RT-STUB rather than silently misreporting readiness.
+    pub fn select(
+        readers: &[Fd],
+        writers: &[Fd],
+        except: &[Fd],
+        timeout: f64,
+    ) -> (Vec<Fd>, Vec<Fd>, Vec<Fd>) {
+        if crate::platform::is_windows() {
+            panic!(
+                "RT-STUB: process::select (Windows pipe/console polling), spawn_stubs not landed"
+            );
+        }
+        unix_select(readers, writers, except, timeout)
+    }
+
+    // [option] is the raw SOL_SOCKET optname (SO_RCVTIMEO=20,
+    // SO_SNDTIMEO=21 on Linux); the OCaml socket_float_option
+    // constructor encoding was never pinned in the port and
+    // there are no callers yet, so anything else is loud rather
+    // than guessed. Windows DWORD-millisecond encoding stays a
+    // loud RT-STUB with the rest of the Winsock surface.
+    pub fn set_sockopt_timeout(fd: Fd, option: i64, secs: f64) {
+        if crate::platform::is_windows() {
+            panic!(
+                "RT-STUB: process::set_sockopt_timeout (Winsock DWORD timeout), not landed"
+            );
+        }
+        if option != 20 && option != 21 {
+            panic!(
+                "RT-STUB: process::set_sockopt_timeout option {} (only SO_RCVTIMEO=20/SO_SNDTIMEO=21 pinned)",
+                option
+            );
+        }
+        let value = Timeval {
+            tv_sec: secs as i64,
+            tv_usec: ((secs - secs as i64 as f64) * 1_000_000.0) as i64,
+        };
+        let rc = unsafe {
+            libc_setsockopt(
+                fd,
+                1, // SOL_SOCKET
+                option as i32,
+                &value as *const Timeval as *const u8,
+                std::mem::size_of::<Timeval>() as u32,
+            )
+        };
+        if rc != 0 {
+            panic!(
+                "Unix_error(errno {}, \"setsockopt\", \"{}\")",
+                errno(),
+                fd
+            );
+        }
+    }
+}

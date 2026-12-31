@@ -1,19 +1,17 @@
 // Ported from lib/server_gap.ml (ococ 0.1.249)
 use super::*;
-
-pub fn websearch_query(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+pub fn websearch_query(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
 let directory = location_directory(state, request); match 
         parse_body(request) { 
     Err(response) => { response } 
     Ok(payload) => { (
-      { let providers = (*((collection(state, "websearch"))).lock()).clone(); 
+      { let providers = (*((collection(state, "websearch".to_string()))).lock()).clone(); 
           let provider_id = string_field(&payload, "providerID"); 
-            match provider_id { 
+            match provider_id.clone() { 
         Some(id) if 
              !(
                (rt_list_exists(
-                  (move |item| { (string_field(&item, "id") == Some(id)) }), 
-                  providers))) => { 
+                  ({ let id = id.clone(); move |item| { (string_field(&item, "id") == Some(id.clone())) } }), providers))) => { 
           invalid(Some("providerID".to_string()), Some("websearch_provider_not_found".to_string()), 
             (rt_concat(&("Web search provider not found: "), &(id)))) } 
         _ => { (
@@ -23,34 +21,29 @@ let directory = location_directory(state, request); match
                 Ok(result) => { location_data_at(directory, result) } 
                 Err(WebsearchError::Websearch_provider_required) => { 
                   invalid(Some(
-                           "providerID"), Some("websearch_provider_required"), "Web search provider is required") } 
+                           "providerID".to_string()), Some("websearch_provider_required".to_string()), "Web search provider is required".to_string()) } 
                 Err(WebsearchError::Websearch_provider_not_found(id)) => { 
                   invalid(Some(
-                           "providerID"), Some("websearch_provider_not_found"), 
+                           "providerID".to_string()), Some("websearch_provider_not_found".to_string()), 
                     (rt_concat(&("Web search provider not found: "), &(id)))) } 
                 Err(WebsearchError::Websearch_disabled) => { 
-                  invalid(None, Some("websearch_disabled".to_string()), "Web search is disabled") } 
+                  invalid(None, Some("websearch_disabled".to_string()), "Web search is disabled".to_string()) } 
                 Err(WebsearchError::Websearch_request_failed(id)) => { 
-                  unavailable(id, (rt_concat(&("Web search request failed: "), &(id)))) }  }) } 
+                  unavailable(&id, (rt_concat(&("Web search request failed: "), &(id)))) }  }) } 
             None => { 
               if (provider_id == None) { 
                 invalid(Some(
-                         "providerID"), Some("websearch_provider_required"), "Web search provider is required") } else { 
-
-                    let id = rt_option_value(provider_id, ""); 
-                unavailable(id, (rt_concat(&("Web search request failed: "), &(id)))) } }  }) }  } }) }  }
+                         "providerID".to_string()), Some("websearch_provider_required".to_string()), "Web search provider is required".to_string()) } else { 
+                    let id = rt_option_value(provider_id, "".to_string()); 
+                unavailable(&id, (rt_concat(&("Web search request failed: "), &(id)))) } }  }) }  } }) }  }
 }
-
 // --- rpc.call (handlers/rpc.ts) ---
-
 pub static rpc_handler_hook: std::sync::LazyLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String, Option<crate::json::Json>) -> Result<Option<crate::json::Json>, (String, String, Option<crate::json::Json>)> + Send + Sync + Drop>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
-
       None));
-
-pub fn rpc_call(state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> RtValue {
+pub fn rpc_call(state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> crate::http_server::Response {
 { let _ = state; }; 
-      let rpc_id = rt_option_value((rt_list_assoc_opt("rpcID", params)), ""); 
-      let method_ = rt_option_value((rt_list_assoc_opt("method", params)), ""); match 
+      let rpc_id = rt_option_value((rt_list_assoc_opt("rpcID", params)), "".to_string()); 
+      let method_ = rt_option_value((rt_list_assoc_opt("method", params)), "".to_string()); match 
         parse_body(request) { 
     Err(response) => { response } 
     Ok(payload) => { (
@@ -60,82 +53,65 @@ pub fn rpc_call(state: &mut State, request: &crate::http_server::Request, params
           Some(handler) => { handler(rpc_id, method_, input) } 
           None => { 
             Err(
-              ("rpc.unavailable", 
+              ("rpc.unavailable".to_string(), 
                                 rt_concat(&("RPC is unavailable: "), &(rpc_id)), 
                 None)) }  }; 
-
             match result { 
         Ok(None) => { json(None, (crate::json::Json::Object(vec![]))) } 
-        Ok(Some(output)) => { json(None, (crate::json::Json::Object(vec![("output", output)]))) } 
+        Ok(Some(output)) => { json(None, (crate::json::Json::Object(vec![("output".to_string(), output)]))) } 
         Err((type_, message, data)) => { 
           if ((type_ == "rpc.invalid_output") || (type_ == "rpc.internal")) { 
             error("RpcInternalError", vec![("type".to_string(), crate::json::Json::String(type_))], message) } else { 
-
             error("RpcError", 
               (
               rt_list_append(vec![("type".to_string(), crate::json::Json::String(type_))], match data { 
-                  Some(data) => { vec![("data", data)] } 
+                  Some(data) => { vec![("data".to_string(), data)] } 
                   None => { vec![] }  })), 
               message) } }  } }) }  }
 }
-
 // --- job.cancel (handlers/job.ts): cancelling a finished or
 // unknown job does nothing. ---
 // schema/job.ts Info: id/kind/sessionID/status/title?/time +
 // kind fields (shellID+command, path+model, path).
-
 pub fn job_json(job: crate::background_jobs::Job) -> crate::json::Json {
 crate::json::Json::Object(
     (
-
-    rt_list_append(vec![("id".to_string(), crate::json::Json::String(job.id)), ("kind".to_string(), crate::json::Json::String((crate::background_jobs::kind_to_string(job.kind)))), 
-       ("sessionID".to_string(), crate::json::Json::String(job.session_id)), 
-       ("status".to_string(), crate::json::Json::String((crate::background_jobs::status_to_string(job.status))))], 
-
-    rt_list_append((match job.command { 
+    rt_list_append(vec![("id".to_string(), crate::json::Json::String(job.id.clone())), ("kind".to_string(), crate::json::Json::String(crate::background_jobs::kind_to_string(job.kind).to_string())), 
+       ("sessionID".to_string(), crate::json::Json::String(job.session_id.clone())), 
+       ("status".to_string(), crate::json::Json::String(crate::background_jobs::status_to_string(job.status()).to_string()))], 
+    rt_list_append((match job.command.clone() { 
          Some(command) => { vec![("title".to_string(), crate::json::Json::String(command))] } 
          None => { vec![] }  }), 
-
     rt_list_append(vec![("time".to_string(), crate::json::Json::Object(
             (
-
             rt_list_append(vec![("started".to_string(), crate::json::Json::Number(
                    ((((((job.started_at * 1000.0)) as i64))).to_string())))], 
-
                      match 
-                  job.completed_at { 
+                  job.completed_at() { 
               Some(at) => { 
                 vec![
                   ("completed".to_string(), crate::json::Json::Number(((((((at * 1000.0)) as i64))).to_string())))] } 
-
               None => { vec![] }  }))))], 
-
-    rt_list_append((match job.progress { 
-         Some(progress) => { vec![("progress", progress)] } 
+    rt_list_append((match job.progress() { 
+         Some(progress) => { vec![("progress".to_string(), progress)] } 
          None => { vec![] }  }), 
-
-    rt_list_append((match job.kind { crate::background_jobs::Shell => { vec![("shellID".to_string(), crate::json::Json::String(job.id))] } 
+    rt_list_append((match job.kind { crate::background_jobs::Shell => { vec![("shellID".to_string(), crate::json::Json::String(job.id.clone()))] } 
          _ => { vec![] }  }), 
-
     rt_list_append((if job.persistent { vec![("persistent".to_string(), crate::json::Json::Bool(true))] } else { vec![] }), 
     // schema/job.ts: path rides image/video only (a shell job's
 // stored path is its output file, never listed), model
 // rides image only.
-
-
-    rt_list_append((match job.command { Some(command) => { vec![("command".to_string(), crate::json::Json::String(command))] } None => { vec![] }  }), 
-
-    rt_list_append((match (job.kind, job.path) { (crate::background_jobs::Image | crate::background_jobs::Video, Some(path)) => { vec![("path".to_string(), crate::json::Json::String(path))] } 
+    rt_list_append((match job.command.clone() { Some(command) => { vec![("command".to_string(), crate::json::Json::String(command))] } None => { vec![] }  }), 
+    rt_list_append((match (job.kind, job.path.clone()) { (crate::background_jobs::Image | crate::background_jobs::Video, Some(path)) => { vec![("path".to_string(), crate::json::Json::String(path))] } 
          _ => { vec![] }  }), 
-            match (job.kind, job.model) { (
+            match (job.kind, job.model.clone()) { (
         crate::background_jobs::Image, Some(model)) => { 
           vec![("model".to_string(), crate::json::Json::String(model))] } 
         _ => { vec![] }  }))))))))))
 }
-
 // schema/job.ts CodeMode: kind/id/sessionID/status/title/time.
 // Title is codemode/job.ts "Code Mode script".
-pub fn codemode_job_json(id: String, session_id: String, status: i64, started_at: i64, completed_at: i64) -> crate::json::Json {
+pub fn codemode_job_json(id: String, session_id: String, status: String, started_at: f64, completed_at: Option<f64>) -> crate::json::Json {
 crate::json::Json::Object(
     vec![
       ("kind".to_string(), crate::json::Json::String("codemode".to_string())), 
@@ -145,245 +121,277 @@ crate::json::Json::Object(
       ("title".to_string(), crate::json::Json::String("Code Mode script".to_string())), 
       ("time".to_string(), crate::json::Json::Object(
           (
-
           rt_list_append(vec![("started".to_string(), crate::json::Json::Number(((((((started_at * 1000.0)) as i64))).to_string())))], 
-
                 match 
                 completed_at { 
             Some(at) => { 
               vec![
                 ("completed".to_string(), crate::json::Json::Number(((((((at * 1000.0)) as i64))).to_string())))] } 
-
             None => { vec![] }  }))))])
 }
-
 // Subagent jobs live in the cli registry; the host installs these
 // so job.list/job.cancel cover all five Job.Kind values.
 pub static extra_job_items: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(()) -> Vec<crate::json::Json> + Send + Sync + Drop>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new((std::sync::Arc::new(move |_rt_unit| { vec![] }))));
-
 pub static extra_job_cancel: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String, bool) -> bool + Send + Sync + Drop>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
       (std::sync::Arc::new(move |_, _| { false }))));
-
 // job.cancel quiet query (243b76b9): BooleanFromString, absent
 // means false (the cancelled notice is delivered); anything but
 // "true"/"false" is a Query decode error.
-pub fn job_cancel(_state: RtValue, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> RtValue {
-let id = rt_option_value((rt_list_assoc_opt("id", params)), ""); match 
-        crate::http_server::query_param(request, "quiet") { 
-    None | Some("true" | "false") => { 
-          let quiet = (crate::http_server::query_param(request, "quiet") == Some("true")); 
-      (match crate::background_jobs::cancel_any(quiet, id) { 
+pub fn job_cancel(_state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> crate::http_server::Response {
+let id = rt_option_value((rt_list_assoc_opt("id", params)), "".to_string()); match crate::http_server::query_param(request, "quiet").as_deref() { None | Some("true" | "false") => { let quiet = (crate::http_server::query_param(request, "quiet").as_deref() == Some("true")); 
+      (match crate::background_jobs::cancel_any(quiet, &id) { 
          crate::background_jobs::Cancelled_now => { () } 
          _ => { 
-           if !((crate::codemode_exec::cancel_job(quiet, id))) { 
-             { let _ = (((*extra_job_cancel.lock()).clone())(id, quiet)); } } }  }); 
+           if !((crate::codemode_exec::cancel_job(quiet, &id))) { 
+             { let _ = (((*extra_job_cancel.lock()).clone())(id.clone(), quiet)); } } }  }); 
       (*no_content.lock()).clone() } 
     Some(_) => { 
       json(Some(400), 
         (crate::json::Json::Object(
            vec![
              ("_tag".to_string(), crate::json::Json::String("InvalidRequestError".to_string())), 
-             ("message".to_string(), crate::json::Json::String("Expected \"true\" | \"false\"\n  at [\"quiet\"]")), 
-
+             ("message".to_string(), crate::json::Json::String("Expected \"true\" | \"false\"\n  at [\"quiet\"]".to_string())), 
              ("kind".to_string(), crate::json::Json::String("Query".to_string()))]))) }  }
 }
-
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:5118)
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:5137)
 // --- skill.file (handlers/skill.ts) ---
 // decodeURIComponent: strict %XX and UTF-8, None on failure.
-
-pub fn decode_uri_component(s: String) -> RtValue {
-let n = rt_string_length(s); 
-      let hex = std::sync::Arc::new(move |c| { 
-          match c { 
-      b'0'..=b'9' => { ((c as i64) - (b'0' as i64)) } 
-      b'a'..=b'f' => { (((c as i64) - (b'a' as i64)) + 10) } 
-      b'A'..=b'F' => { (((c as i64) - (b'A' as i64)) + 10) } 
-      _ => { -1 }  } }); 
-
-      let buf = rt_buffer_create(n); 
-          fn go(i: RtValue) -> RtValue { 
-    if (i >= n) { Some((rt_buffer_contents(buf))) } else { 
-         if (rt_byte_at(&(s), i) == b'%') { 
-      if ((((i + 2) < n) && (hex(rt_byte_at(&(s), (i + 1))) >= 0)) && (hex(rt_byte_at(&(s), (i + 2))) >= 0)) { { 
-        rt_buffer_add_char(&mut (buf), ((((((hex(rt_byte_at(&(s), (i + 1))) * 16)) + hex(rt_byte_at(&(s), (i + 2))))) as u8))); 
-        go(((i + 3))) } } else { 
-
-           None } } else { 
-         { 
-      rt_buffer_add_char(&mut (buf), rt_byte_at(&(s), i)); 
-      go(((i + 1))) } } } } match 
-
-        go(
-           0) { 
-    None => { None } 
-    Some(text) => { 
-      // UTF-8 validity (decodeURIComponent rejects lone surrogates /
-// invalid sequences).
-let m = rt_string_length(text); 
-              fn valid(i: RtValue) -> RtValue { 
-        if (i >= m) { true } else { 
-
-              let c = (rt_byte_at(&(text), i) as i64); 
-              let cont = std::sync::Arc::new(move |j| { 
-                  ((j < m) && (((rt_byte_at(&(text), j) as i64) & 0xc0) == 0x80)) }); 
-
-          if (c < 0x80) { valid(((i + 1))) } else { 
-               if ((c >= 0xc2) && (c <= 0xdf)) { (cont(((i + 1))) && valid(((i + 2)))) } else { 
-               if ((c >= 0xe0) && (c <= 0xef)) { 
-                                ((cont(((i + 1))) && cont(((i + 2)))) && valid(((i + 3)))) } else { 
-               if ((c >= 0xf0) && (c <= 0xf4)) { 
-                                (((cont(((i + 1))) && cont(((i + 2)))) && cont(((i + 3)))) && valid(((i + 4)))) } else { 
-               false } } } } } } 
-
-      if valid(0) { Some(text) } else { None } }  }
+pub fn decode_uri_component(s: String) -> Option<String> {
+    fn hex(c: u8) -> i64 {
+        match c {
+            b'0'..=b'9' => (c as i64) - (b'0' as i64),
+            b'a'..=b'f' => ((c as i64) - (b'a' as i64)) + 10,
+            b'A'..=b'F' => ((c as i64) - (b'A' as i64)) + 10,
+            _ => -1,
+        }
+    }
+    let n = rt_string_length(&s);
+    let mut buf = rt_buffer_create(n);
+    let mut i: i64 = 0;
+    while i < n {
+        if rt_byte_at(&s, i) == b'%' {
+            if (i + 2) < n && hex(rt_byte_at(&s, i + 1)) >= 0 && hex(rt_byte_at(&s, i + 2)) >= 0 {
+                rt_buffer_add_char(&mut buf, ((hex(rt_byte_at(&s, i + 1)) * 16) + hex(rt_byte_at(&s, i + 2))) as u8);
+                i += 3;
+            } else {
+                return None;
+            }
+        } else {
+            rt_buffer_add_char(&mut buf, rt_byte_at(&s, i));
+            i += 1;
+        }
+    }
+    let text = rt_buffer_contents(buf);
+    // UTF-8 validity (decodeURIComponent rejects lone surrogates /
+    // invalid sequences).
+    let m = rt_string_length(&text);
+    fn cont(text: &String, m: i64, j: i64) -> bool {
+        (j < m) && (((rt_byte_at(text, j) as i64) & 0xc0) == 0x80)
+    }
+    let mut i: i64 = 0;
+    let mut valid = true;
+    while valid && i < m {
+        let c = rt_byte_at(&text, i) as i64;
+        if c < 0x80 {
+            i += 1;
+        } else if (0xc2..=0xdf).contains(&c) {
+            valid = cont(&text, m, i + 1);
+            i += 2;
+        } else if (0xe0..=0xef).contains(&c) {
+            valid = cont(&text, m, i + 1) && cont(&text, m, i + 2);
+            i += 3;
+        } else if (0xf0..=0xf4).contains(&c) {
+            valid = cont(&text, m, i + 1) && cont(&text, m, i + 2) && cont(&text, m, i + 3);
+            i += 4;
+        } else {
+            valid = false;
+        }
+    }
+    if valid { Some(text) } else { None }
 }
-
 // SkillDiscovery.isSafeRelativePath over the decoded value.
-pub fn skill_safe_relative_path(value: crate::json::Json) -> RtValue {
-let has = std::sync::Arc::new(move |c| { rt_string_contains(value, c) }); 
-      let url_parseable = match 
+pub fn skill_safe_relative_path(value: String) -> bool {
+    let has = |c: u8| rt_string_contains(&value, c);
     // URL.canParse: scheme ':' with a valid scheme.
-rt_string_index_opt(value, b':') { 
-      Some(i) if (i > 0) => { 
-            let scheme = rt_string_sub(value, 0, i); 
-            let first = rt_byte_at(&(scheme), 0); 
-
-        (((((first >= b'a') && (first <= b'z')) || ((first >= b'A') && (first <= b'Z')))) && rt_string_for_all(
-             (move |c| { 
-
-                                (
-
-                          ((((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'+')) || (c == b'-')) || (c == b'.')) }), 
-             scheme)) } 
-      _ => { false }  }; 
-
-      let win_absolute = 
-
-    (
-    (((rt_string_length(value) >= 3) && (rt_byte_at(&(value), 1) == b':')) && (((rt_byte_at(&(value), 2) == b'/') || (rt_byte_at(&(value), 2) == b'\\')))) && 
-       (
-        (((rt_byte_at(&(value), 0) >= b'a') && (rt_byte_at(&(value), 0) <= b'z')) || ((rt_byte_at(&(value), 0) >= b'A') && (rt_byte_at(&(value), 0) <= b'Z'))))); 
-
-  (
-
-  ((((((((value != "") && !((has(b'\\')))) && !((has(b'\x00')))) && !((has(b'?')))) && !((has(b'#')))) && !(url_parseable)) && !((((rt_string_length(value) > 0) && (rt_byte_at(&(value), 0) == b'/'))))) && 
-     !(win_absolute)) && 
-     rt_list_for_all(
-       (move |segment| { match 
-               decode_uri_component(segment) { 
-           None => { false } 
-           Some(decoded) => { 
-
-             (
-             (((((decoded != "") && (decoded != ".")) && (decoded != "..")) && !((rt_string_contains(decoded, b'/')))) && !((rt_string_contains(decoded, b'\\')))) && 
-                !((rt_string_contains(decoded, b'\x00')))) }  } }), 
-       (rt_split_on_char(b'/', value))))
+    let url_parseable = match rt_string_index_opt(&value, b':') {
+        Some(i) if i > 0 => {
+            let scheme = rt_string_sub(&value, 0, i);
+            let first = rt_byte_at(&scheme, 0);
+            (((first >= b'a') && (first <= b'z')) || ((first >= b'A') && (first <= b'Z')))
+                && rt_string_for_all(
+                    (move |c| {
+                        ((c >= b'a') && (c <= b'z'))
+                            || ((c >= b'A') && (c <= b'Z'))
+                            || ((c >= b'0') && (c <= b'9'))
+                            || (c == b'+')
+                            || (c == b'-')
+                            || (c == b'.')
+                    }),
+                    &scheme,
+                )
+        }
+        _ => false,
+    };
+    let win_absolute = ((rt_string_length(&value) >= 3)
+        && (rt_byte_at(&value, 1) == b':')
+        && ((rt_byte_at(&value, 2) == b'/') || (rt_byte_at(&value, 2) == b'\\')))
+        && (((rt_byte_at(&value, 0) >= b'a') && (rt_byte_at(&value, 0) <= b'z'))
+            || ((rt_byte_at(&value, 0) >= b'A') && (rt_byte_at(&value, 0) <= b'Z')));
+    let segments_ok = rt_list_for_all(
+        (move |segment: &String| match decode_uri_component(segment.clone()) {
+            None => false,
+            Some(decoded) => {
+                (decoded != "")
+                    && (decoded != ".")
+                    && (decoded != "..")
+                    && !rt_string_contains(&decoded, b'/')
+                    && !rt_string_contains(&decoded, b'\\')
+                    && !rt_string_contains(&decoded, b'\x00')
+            }
+        }),
+        rt_split_on_char(b'/', &value),
+    );
+    (value != "")
+        && !has(b'\\')
+        && !has(b'\x00')
+        && !has(b'?')
+        && !has(b'#')
+        && !url_parseable
+        && !((rt_string_length(&value) > 0) && (rt_byte_at(&value, 0) == b'/'))
+        && !win_absolute
+        && segments_ok
 }
-
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:5219)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:5220)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:5225)
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:5231)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:5232)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:5236)
-pub fn skill_file(state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> RtValue {
-let skill_id = 
-    rt_option_value((rt_list_assoc_opt("skillID", params)), ""); 
-  // handlers/skill.ts reads the raw URL pathname: WHATWG URL
-// normalization (backslash separators, dot segments incl. %2e
-// spellings) applies before slicing off the route prefix, and
-// percent-encoding survives in the raw remainder.
-
-      let (raw_id, raw) = 
-    { let path = 
-      rt_option_value(
-        (crate::http_server::header(request, "x-raw-path")), 
-                 request.path); 
-
-        let path = rt_string_map((move |c| { if (c == b'\\') { b'/' } else { c } }), path); 
-        let is_dot = std::sync::Arc::new(move |segment| { 
-          let lower = rt_lowercase_ascii(segment); 
-                  ((lower == ".") || (lower == "%2e")) }); 
-
-        let is_dotdot = std::sync::Arc::new(move |segment| { 
-          let lower = rt_lowercase_ascii(segment); 
-                                ((((lower == "..") || (lower == "%2e%2e")) || (lower == "%2e.")) || (lower == ".%2e")) }); 
-
-        let parts = rt_split_on_char(b'/', path); 
-            fn normalize(acc: RtValue) -> RtValue { std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
-        [] => { rt_list_rev(acc) } 
-                [segment, rest @ ..] if is_dot(segment) => { 
-          normalize((if (rest == vec![]) { rt_cons("", acc) } else { acc }), rest) } 
-                [segment, rest @ ..] if is_dotdot(segment) => { 
-              let acc = 
-                  match (acc).as_slice() { [_, tail @ ..] => { tail } [] => { vec![] }  }; 
-
-          normalize((if (rest == vec![]) { rt_cons("", acc) } else { acc }), rest) } 
-                [segment, rest @ ..] => { normalize((rt_cons(segment, acc)), rest) }  }) } 
-
-        let parts = normalize(vec![], parts); 
-            fn drop(n: i64) -> RtValue { std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
-        [] => { vec![] } 
-          [_, rest @ ..] if (n > 0) => { drop(((n - 1)), rest) } 
-        list => { list }  }) } 
-
-    ((match (drop(4, parts)).as_slice() { [id, ..] => { id } [] => { "" }  }), 
-      rt_string_concat("/", (drop(6, parts)))) }; match 
-  // The router strict-decodes the skillID segment too: an
-// undecodable id (%zz, %c3%28, alpha%2) is a bare 404, not
-// SkillNotFoundError (par141 dual-serve).
-
-        decode_uri_component(raw_id) { 
-    None => { crate::http_server::Response { status: 404, headers: vec![], body: "" } } 
-    Some(_) => { (match 
-        decode_uri_component(raw) { 
-    None => { 
-      // The router rejects an undecodable wildcard before the
-// handler: bare 404.
-crate::http_server::Response { status: 404, headers: vec![], body: "" } } 
-    Some(relative) => { 
-      if !((skill_safe_relative_path(relative))) { file_not_found(raw) } else { 
-
-            let skills = skill_rows(state, request); 
-            let skill = 
-          rt_list_find_opt(
-            (move |item| { (item_id(item) == Some(skill_id)) }), 
-            skills); 
-
-        (match skill { 
-          None => { 
-            error("SkillNotFoundError", 
-              vec![("skill".to_string(), crate::json::Json::String(skill_id))], 
-              (rt_concat(&("Skill not found: "), &(skill_id)))) } 
-          Some(skill) => { 
-            // Skill.read serves only the manifest (SKILL.md body,
-// frontmatter stripped) plus files registered by whoever
-// added the skill; directory skills register none, so
-// sibling files on disk are not served. The Uint8Array
-// success is plain application/octet-stream: no ETag,
-// range, or disposition handling.
-if (relative == "SKILL.md") { match 
-                    string_field(&skill, "content") { 
-                Some(body) => { 
-                  crate::http_server::Response { 
-                                status: 200, 
-
-                      headers: vec![
-                        ("content-type", "application/octet-stream"), 
-                        // The Uint8Array success bypasses the
-// compression middleware in the original:
-// vary Origin only, never gzip (par152
-// dual-serve).
-("x-no-compress", "")], body: body } } 
-
-                None => { 
-
-                        file_not_found(relative) }  } } else { 
-                 file_not_found(relative) } }  }) } }  }) }  }
+pub fn skill_file(state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> crate::http_server::Response {
+    let skill_id = rt_option_value(rt_list_assoc_opt("skillID", params), "".to_string());
+    // handlers/skill.ts reads the raw URL pathname: WHATWG URL
+    // normalization (backslash separators, dot segments incl. %2e
+    // spellings) applies before slicing off the route prefix, and
+    // percent-encoding survives in the raw remainder.
+    let (raw_id, raw) = {
+        let path = rt_option_value(
+            crate::http_server::header(request, "x-raw-path"),
+            request.path.clone(),
+        );
+        let path = rt_string_map((move |c| if c == b'\\' { b'/' } else { c }), &path);
+        fn is_dot(segment: &String) -> bool {
+            let lower = rt_lowercase_ascii(segment);
+            (lower == ".") || (lower == "%2e")
+        }
+        fn is_dotdot(segment: &String) -> bool {
+            let lower = rt_lowercase_ascii(segment);
+            (((lower == "..") || (lower == "%2e%2e")) || (lower == "%2e.")) || (lower == ".%2e")
+        }
+        fn normalize(mut acc: Vec<String>, parts: Vec<String>) -> Vec<String> {
+            // acc is reversed (head = last kept segment)
+            let mut rest = parts;
+            loop {
+                if rest.is_empty() {
+                    return rt_list_rev(acc);
+                }
+                let segment = rest[0].clone();
+                let tail: Vec<String> = rest[1..].to_vec();
+                if is_dot(&segment) {
+                    if tail.is_empty() {
+                        acc = rt_cons("".to_string(), acc);
+                    }
+                    rest = tail;
+                } else if is_dotdot(&segment) {
+                    if !acc.is_empty() {
+                        acc = acc[1..].to_vec();
+                    }
+                    if tail.is_empty() {
+                        acc = rt_cons("".to_string(), acc);
+                    }
+                    rest = tail;
+                } else {
+                    acc = rt_cons(segment, acc);
+                    rest = tail;
+                }
+            }
+        }
+        fn drop_n(n: i64, parts: Vec<String>) -> Vec<String> {
+            if n > 0 && !parts.is_empty() {
+                drop_n(n - 1, parts[1..].to_vec())
+            } else {
+                parts
+            }
+        }
+        let parts = normalize(vec![], rt_split_on_char(b'/', &path));
+        let raw_id = match drop_n(4, parts.clone()).first() {
+            Some(id) => id.clone(),
+            None => "".to_string(),
+        };
+        (raw_id, rt_string_concat("/", drop_n(6, parts)))
+    };
+    // The router strict-decodes the skillID segment too: an
+    // undecodable id (%zz, %c3%28, alpha%2) is a bare 404, not
+    // SkillNotFoundError (par141 dual-serve).
+    match decode_uri_component(raw_id) {
+        None => crate::http_server::Response { status: 404, headers: vec![], body: "".to_string() },
+        Some(_) => match decode_uri_component(raw.clone()) {
+            None => {
+                // The router rejects an undecodable wildcard before
+                // the handler: bare 404.
+                crate::http_server::Response { status: 404, headers: vec![], body: "".to_string() }
+            }
+            Some(relative) => {
+                if !skill_safe_relative_path(relative.clone()) {
+                    file_not_found(raw)
+                } else {
+                    let skills = skill_rows(state, request);
+                    let skill = rt_list_find_opt(
+                        ({ let skill_id = skill_id.clone(); move |item: &crate::json::Json| item_id(item) == Some(skill_id.clone()) }),
+                        skills,
+                    );
+                    match skill {
+                        None => error(
+                            "SkillNotFoundError",
+                            vec![("skill".to_string(), crate::json::Json::String(skill_id.clone()))],
+                            rt_concat(&"Skill not found: ".to_string(), &skill_id),
+                        ),
+                        Some(skill) => {
+                            // Skill.read serves only the manifest
+                            // (SKILL.md body, frontmatter stripped)
+                            // plus files registered by whoever added
+                            // the skill; directory skills register
+                            // none, so sibling files on disk are not
+                            // served. The Uint8Array success is plain
+                            // application/octet-stream: no ETag,
+                            // range, or disposition handling.
+                            if relative == "SKILL.md" {
+                                match string_field(&skill, "content") {
+                                    Some(body) => crate::http_server::Response {
+                                        status: 200,
+                                        headers: vec![
+                                            ("content-type".to_string(), "application/octet-stream".to_string()),
+                                            // The Uint8Array success bypasses
+                                            // the compression middleware in
+                                            // the original: vary Origin
+                                            // only, never gzip (par152
+                                            // dual-serve).
+                                            ("x-no-compress".to_string(), "".to_string()),
+                                        ],
+                                        body: body,
+                                    },
+                                    None => file_not_found(relative),
+                                }
+                            } else {
+                                file_not_found(relative)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    }
 }
-
 // --- integration / mcp / plugin / push ---
 // handlers/{integration,mcp,plugin,push}.ts. Integration and MCP
 // inventories are the seeded collections; connect attempts live in
@@ -391,8 +399,7 @@ if (relative == "SKILL.md") { match
 // location service). Push state is the PushList shape from
 // schema/push.ts, held in process and never echoing callback
 // URLs or keys.
-
-#[derive(Drop)]
+#[derive(Clone, Drop)]
 pub struct ConnectAttempt {
     pub integration_id: String,
     pub kind: String,
@@ -406,397 +413,504 @@ pub struct ConnectAttempt {
     pub instructions: String,
     pub mode: String,
 }
-
 pub static connect_attempts: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, ConnectAttempt>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-
 pub fn integration_not_found(id: String) -> crate::http_server::Response {
 error("IntegrationNotFoundError", 
-    vec![("integrationID".to_string(), crate::json::Json::String(id))], 
+    vec![("integrationID".to_string(), crate::json::Json::String(id.clone()))], 
     (rt_concat(&("Integration not found: "), &(id))))
 }
-
-pub fn find_integration(state: &mut State, id: String) -> RtValue {
+pub fn find_integration(state: &mut State, id: String) -> Option<crate::json::Json> {
 rt_list_find_opt(
-    (move |item| { (string_field(&item, "id") == Some(id)) }), 
-    (*((collection(state, "integration"))).lock()).clone())
+    ({ let id = id.clone(); move |item| { (string_field(&item, "id") == Some(id.clone())) } }), 
+    (*((collection(state, "integration".to_string()))).lock()).clone())
 }
-
 pub fn attempt_time_json(attempt: &ConnectAttempt) -> crate::json::Json {
 crate::json::Json::Object(
     vec![
       ("created".to_string(), crate::json::Json::Number(((attempt.created).to_string()))), 
       ("expires".to_string(), crate::json::Json::Number(((attempt.expires).to_string())))])
 }
-
-pub fn new_attempt(state: &mut State, integration_id: String, kind: String, url: String, instructions: RtValue, mode: RtValue) -> RtValue {
-let attempt_id = next_id(state, "attempt"); 
+pub fn new_attempt(state: &mut State, integration_id: String, kind: String, url: String, instructions: String, mode: String) -> (String, ConnectAttempt) {
+let attempt_id = next_id(state, "attempt".to_string()); 
       let now = now_ms(()); 
       let attempt = 
     ConnectAttempt { integration_id: integration_id, kind: kind, 
-
                status: 
-               "pending", 
+               "pending".to_string(), 
                 message: None, 
                 created: now, 
                     expires: (now + 600_000), url: url, instructions: instructions, mode: mode }; 
-
-  rt_hashtbl_replace(&connect_attempts, 
-
-                                attempt_id, 
-
-                                attempt); 
+  rt_hashtbl_replace(&connect_attempts, attempt_id.clone(), attempt.clone());
   (attempt_id, attempt)
 }
-
 pub fn attempt_status_json(attempt: &ConnectAttempt) -> crate::json::Json {
-let status = 
-    if ((attempt.status == "pending") && (now_ms(()) > attempt.expires)) { 
-      "expired" } else { 
-         attempt.status }; 
-
+let status =
+    if ((attempt.status == "pending") && (now_ms(()) > attempt.expires)) {
+      "expired".to_string() } else {
+         attempt.status.clone() }; 
   crate::json::Json::Object(
     (
-    rt_list_append(vec![("status".to_string(), crate::json::Json::String(status))], 
-
-    rt_list_append((match (status, attempt.message) { ("failed", Some(message)) => { vec![("message".to_string(), crate::json::Json::String(message))] } _ => { vec![] }  }), 
-      vec![("time", attempt_time_json(attempt))]))))
+    rt_list_append(vec![("status".to_string(), crate::json::Json::String(status.clone()))], 
+    rt_list_append((match (status.as_str(), attempt.message.clone()) { ("failed", Some(message)) => { vec![("message".to_string(), crate::json::Json::String(message))] } _ => { vec![] }  }), 
+      vec![("time".to_string(), attempt_time_json(attempt))]))))
 }
-
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:5380)
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:5388)
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:5389)
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:5395)
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:5417)
-pub fn run_capture_stdin(argv: Vec<String>, stdin_text: String) -> () {
-match rt_try(|| { 
-        let (in_r, in_w) = rt_unix_pipe(true, ()); 
-        let (out_r, out_w) = rt_unix_pipe(true, ()); 
-        let (err_r, err_w) = rt_unix_pipe(true, ()); 
-        let pid = 
-      crate::platform::process::create_process_env((argv)[(0) as usize].clone(), argv, (rt_environment(())), in_r, 
-        out_w, err_w); 
-
-    rt_unix_close(in_r); 
-    rt_unix_close(out_w); 
-    rt_unix_close(err_w); 
-        let writer = 
-      rt_thread_create(
-        (move |_rt_unit| { 
-          (match rt_try(|| { 
-                     fn loop_(pos: i64) -> RtValue { 
-               if (pos < rt_string_length(stdin_text)) { 
-                 loop_(
-                   (
-                   (pos + rt_unix_write_substring(in_w, stdin_text, pos, 
-                       ((rt_string_length(stdin_text) - pos)))))) } } 
-
-             loop_(0) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
-                                () }  } }); 
-          match rt_try(|| { rt_unix_close(in_w) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () }  } } }), 
-        ()); 
-
-        let read_all = std::sync::Arc::new(move |fd| { 
-          let buffer = rt_buffer_create(4096); 
-          let chunk = rt_bytes_create(8192); 
-              fn loop_(_rt_unit: ()) -> RtValue { match 
-              rt_unix_read(fd, chunk, 0, (rt_bytes_length(chunk))) { 
-          0 => { () } 
-          n => { 
-            rt_buffer_add_subbytes(&mut (buffer), chunk, 0, n); 
-            loop_(()) }  } } 
-
-      (match rt_try(|| { loop_(()) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } }); 
-      rt_unix_close(fd); 
-      rt_buffer_contents(buffer) }); 
-
-        let mut stderr_ref = std::sync::Arc::new(std::sync::Mutex::new("")); 
-        let err_thread = 
-      rt_thread_create((move |_rt_unit| { *stderr_ref.lock() = read_all(err_r) }), ()); 
-
-        let stdout = read_all(out_r); 
-    rt_thread_join(writer); 
-    rt_thread_join(err_thread); 
-        let stderr = (*stderr_ref.lock()).clone(); 
-        let (_, status) = rt_unix_waitpid(vec![], pid); 
-        let exit_code = match status { RtUnixConst::Wexited(code) => { code } _ => { 1 }  }; 
-    (exit_code, stdout, stderr) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
-                            (1, "", "") }  } }
+pub fn run_capture_stdin(argv: Vec<String>, stdin_text: String) -> (i64, String, String) {
+    fn read_all(fd: i64) -> String {
+        let mut buffer = rt_buffer_create(4096);
+        let chunk = rt_bytes_create(8192);
+        let _ = match rt_try(|| {
+            Ok({
+                loop {
+                    let n = rt_unix_read(fd, chunk.clone(), 0, rt_bytes_length(&chunk));
+                    if n == 0 {
+                        break;
+                    }
+                    rt_buffer_add_subbytes(&mut buffer, &chunk, 0, n);
+                }
+            })
+        }) {
+            Ok(rt_v) => rt_v,
+            Err(rt_exn) => match rt_exn.as_str() {
+                _ => (),
+            },
+        };
+        rt_unix_close(fd);
+        rt_buffer_contents(buffer)
+    }
+    match rt_try(|| {
+        Ok({
+            let (in_r, in_w) = rt_unix_pipe(true);
+            let (out_r, out_w) = rt_unix_pipe(true);
+            let (err_r, err_w) = rt_unix_pipe(true);
+            let pid = crate::platform::process::create_process_env(
+                &argv[0],
+                &argv,
+                &rt_environment(()),
+                in_r as i32,
+                out_w as i32,
+                err_w as i32,
+            );
+            rt_unix_close(in_r);
+            rt_unix_close(out_w);
+            rt_unix_close(err_w);
+            let writer = rt_thread_create(
+                (move |_rt_unit: ()| {
+                    let _ = match rt_try(|| {
+                        Ok({
+                            let mut pos: i64 = 0;
+                            while pos < rt_string_length(&stdin_text) {
+                                pos += rt_unix_write_substring(
+                                    in_w,
+                                    stdin_text.clone(),
+                                    pos,
+                                    rt_string_length(&stdin_text) - pos,
+                                );
+                            }
+                        })
+                    }) {
+                        Ok(rt_v) => rt_v,
+                        Err(rt_exn) => match rt_exn.as_str() {
+                            _ if rt_exn.contains("Unix_error") => (),
+                            _ => panic!("{}", rt_exn),
+                        },
+                    };
+                    let _ = match rt_try(|| Ok({ rt_unix_close(in_w) })) {
+                        Ok(rt_v) => rt_v,
+                        Err(rt_exn) => match rt_exn.as_str() {
+                            _ if rt_exn.contains("Unix_error") => (),
+                            _ => panic!("{}", rt_exn),
+                        },
+                    };
+                }),
+                (),
+            );
+            let stderr_ref = std::sync::Arc::new(std::sync::Mutex::new("".to_string()));
+            let err_thread = {
+                let stderr_ref = stderr_ref.clone();
+                rt_thread_create(
+                    (move |_rt_unit: ()| {
+                        *stderr_ref.lock() = read_all(err_r);
+                    }),
+                    (),
+                )
+            };
+            let stdout = read_all(out_r);
+            rt_thread_join(writer);
+            rt_thread_join(err_thread);
+            let stderr = (*stderr_ref.lock()).clone();
+            let (_, status) = rt_unix_waitpid(vec![], pid);
+            let exit_code = match status {
+                RtProcessStatus::WEXITED(code) => code,
+                _ => 1,
+            };
+            (exit_code, stdout, stderr)
+        })
+    }) {
+        Ok(rt_v) => rt_v,
+        Err(rt_exn) => match rt_exn.as_str() {
+            _ if rt_exn.contains("Unix_error") => (1, "".to_string(), "".to_string()),
+            _ => panic!("{}", rt_exn),
+        },
+    }
 }
-
 // --- real integration executor over this state's credentials ---
-
-pub fn oauth_answer(payload: crate::json::Json) -> RtValue {
+pub fn oauth_answer(payload: crate::json::Json) -> Option<Vec<(String, crate::json::Json)>> {
 match crate::json::find("answer", &payload) { 
     Some(crate::json::Json::Object(fields)) => { Some(fields) } 
     _ => { None }  }
 }
-
 pub static oauth_storage: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-
 // RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:5430)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:5456)
-pub fn oauth_env(state: &mut State) -> crate::oauth_exec::Env {
-let storage = (*oauth_storage.lock()).clone(); 
-  crate::oauth_exec::RtRecord { 
-                                transport: crate::oauth_exec::curl_transport, 
-                       user_agent: "opencode/latest/2.6.6/cli", now_ms: std::sync::Arc::new(move |rt_a0| now_ms(rt_a0)), 
-
-                     sleep_ms: (std::sync::Arc::new(move |ms| { rt_sleepf((((ms as f64) / 1000.0))) })), 
-                   getenv: std::sync::Arc::new(move |rt_a0| rt_getenv_opt(rt_a0)), 
-
-            save: (std::sync::Arc::new(move |integration_id, label, value| { 
-              store_connect_credential(state, integration_id, label, value) })), 
-
-            storage_get: (std::sync::Arc::new(move |key| { 
-                         match state.db { 
-                Some(db) => { crate::kv::get(db, (rt_concat(&("plugin-storage:"), &(key)))) } 
-                None => { rt_hashtbl_find_opt(&(storage), key) }  } })), 
-
-            storage_set: (std::sync::Arc::new(move |key, value| { 
-                         match state.db { 
-                Some(db) => { crate::kv::set(db, (rt_concat(&("plugin-storage:"), &(key))), value) } 
-                None => { rt_hashtbl_replace(&(storage), key, value) }  } })), 
-
-            active_credential: (std::sync::Arc::new(move |integration_id| { 
-
-                 (
-
-                 std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
-
-                     [item, ..] => { 
-                  rt_option_bind((crate::json::find("value", &item)), (std::sync::Arc::new(move |value| { 
-                      crate::result::to_option((crate::credential::value_of_json(value))) }))) } 
-                [] => { None }  }))(rt_list_filter((move |item| { ((string_field(&item, "integrationID") == Some(integration_id)) && (crate::json::find("active", &item) == Some((crate::json::Json::Bool(true))))) }), (*((collection(state, "credential"))).lock()).clone())) })), 
-
-            command_of: (std::sync::Arc::new(move |integration_id, method_id| { match 
-                    find_integration(state, integration_id) { 
-                None => { None } 
-                Some(item) => { (match 
-                        crate::json::find("methods", &item) { 
-                    Some(crate::json::Json::Array(methods)) => { 
-                      rt_list_find_map(
-                        (move |method_| { 
-                          if 
-
-                            ((string_field(&method_, "type") == Some("command")) && (string_field(&method_, "id") == Some(method_id))) { match 
-
-                                crate::json::find("command", &method_) { 
-                              Some(crate::json::Json::Array(parts)) => { 
-                                let argv = 
-                                rt_list_filter_map(crate::json::as_string, parts); 
-
-                                if (argv == vec![]) { None } else { Some(argv) } } 
-                              _ => { None }  } } else { 
-                               None } }), 
-                        methods) } 
-                    _ => { None }  }) }  } })), 
-                       litellm_base_url: None }
+pub fn oauth_env(state: &mut State) -> crate::oauth_exec::Env { let state_ptr = RtPtr::from_mut(state);
+    crate::oauth_exec::Env {
+        transport: std::rc::Rc::new(move |request| crate::oauth_exec::curl_transport(request)),
+        user_agent: "opencode/latest/2.6.6/cli".to_string(),
+        now_ms: std::rc::Rc::new(move || now_ms(())),
+        sleep_ms: std::rc::Rc::new(move |ms: i64| rt_sleepf((ms as f64) / 1000.0)),
+        getenv: std::rc::Rc::new(move |name: &str| rt_getenv_opt(name)),
+        save: { let state_ptr = state_ptr.clone();
+            std::rc::Rc::new(move |integration_id: String, label: Option<String>, value: crate::credential::Value| {
+                store_connect_credential(state_ptr.get_mut(), integration_id, label, value)
+            })
+        },
+        storage_get: { let state_ptr = state_ptr.clone();
+            std::rc::Rc::new(move |key: &str| {
+                let state = state_ptr.get_mut();
+                match state.db.clone() {
+                    Some(db) => crate::kv::get(db, &rt_concat(&"plugin-storage:".to_string(), &key.to_string())),
+                    None => oauth_storage.lock().get(key).cloned(),
+                }
+            })
+        },
+        storage_set: { let state_ptr = state_ptr.clone();
+            std::rc::Rc::new(move |key: String, value: crate::json::Json| {
+                let state = state_ptr.get_mut();
+                match state.db.clone() {
+                    Some(db) => crate::kv::set(db, &rt_concat(&"plugin-storage:".to_string(), &key), value),
+                    None => {
+                        oauth_storage.lock().insert(key, value);
+                    }
+                }
+            })
+        },
+        active_credential: { let state_ptr = state_ptr.clone();
+            std::rc::Rc::new(move |integration_id: &str| {
+                let state = state_ptr.get_mut();
+                let items = rt_list_filter(
+                    ({ let integration_id = integration_id.to_string(); move |item: &crate::json::Json| {
+                        (string_field(item, "integrationID") == Some(integration_id.clone()))
+                            && (crate::json::find("active", item) == Some(crate::json::Json::Bool(true)))
+                    } }),
+                    (*collection(state, "credential".to_string()).lock()).clone(),
+                );
+                match items.first() {
+                    Some(item) => rt_option_bind(
+                        crate::json::find("value", item),
+                        (move |value: crate::json::Json| crate::credential::value_of_json(&value).ok()),
+                    ),
+                    None => None,
+                }
+            })
+        },
+        command_of: { let state_ptr = state_ptr.clone();
+            std::rc::Rc::new(move |integration_id: String, method_id: String| {
+                let state = state_ptr.get_mut();
+                match find_integration(state, integration_id) {
+                    None => None,
+                    Some(item) => match crate::json::find("methods", &item) {
+                        Some(crate::json::Json::Array(methods)) => rt_list_find_map(
+                            ({ let method_id = method_id.clone(); move |method_: crate::json::Json| {
+                                if (string_field(&method_, "type") == Some("command".to_string()))
+                                    && (string_field(&method_, "id") == Some(method_id.clone()))
+                                {
+                                    match crate::json::find("command", &method_) {
+                                        Some(crate::json::Json::Array(parts)) => {
+                                            let argv = rt_list_filter_map((move |v: crate::json::Json| crate::json::as_string(&v)), parts);
+                                            if argv.is_empty() { None } else { Some(argv) }
+                                        }
+                                        _ => None,
+                                    }
+                                } else {
+                                    None
+                                }
+                            } }),
+                            methods,
+                        ),
+                        _ => None,
+                    },
+                }
+            })
+        },
+        litellm_base_url: None,
+    }
 }
-
-pub fn oauth_executor(state: &mut State) -> RtValue {
-match state.oauth_executor { 
-    Some(executor) => { executor } 
-    None => { 
-          let executor = crate::oauth_exec::create((oauth_env(state))); 
-      state.oauth_executor = Some(executor); 
-      executor }  }
+pub fn oauth_executor(state: &mut State) -> RtShared<crate::oauth_exec::Executor> {
+    match state.oauth_executor.clone() {
+        Some(executor) => executor,
+        None => {
+            let env = RtShared::new(std::rc::Rc::new(oauth_env(state)));
+            let executor = RtShared::new(crate::oauth_exec::create(env.get()));
+            state.oauth_executor = Some(executor.clone());
+            executor
+        }
+    }
 }
-
-pub fn remember_attempt(integration_id: String, kind: String, attempt_id: RtValue, created: i64, expires: i64, url: String, instructions: RtValue, mode: RtValue) -> () {
-
-  rt_hashtbl_replace(&connect_attempts, attempt_id, 
-    ConnectAttempt { integration_id: integration_id, kind: kind, 
-
-               status: 
-               "pending", 
-                message: None, created: created, expires: expires, url: url, instructions: instructions, mode: mode })
+pub fn remember_attempt(integration_id: String, kind: String, attempt_id: String, created: i64, expires: i64, url: String, instructions: String, mode: String) -> () {
+    rt_hashtbl_replace(
+        &connect_attempts,
+        attempt_id,
+        ConnectAttempt {
+            integration_id: integration_id,
+            kind: kind,
+            status: "pending".to_string(),
+            message: None,
+            created: created,
+            expires: expires,
+            url: url,
+            instructions: instructions,
+            mode: mode,
+        },
+    )
 }
-
 // --- push sender/watcher over this state's devices ---
-
-pub fn push_level(state: &mut State, device: PushDevice, session_id: String) -> RtValue {
-let bell_level = std::sync::Arc::new(move |bell| { 
-    rt_option_bind(bell, (std::sync::Arc::new(move |bell| { string_field(&bell, "level") }))) }); match 
-
-        bell_level((rt_list_assoc_opt(session_id, device.sessions))) { 
-    Some(level) => { level } 
-    None => { (match 
-
-        bell_level((rt_hashtbl_find_opt(&(state.push_session_bells), session_id))) { 
-
-        Some(level) => { level } 
-        None => { device.default_level }  }) }  }
+pub fn push_level(state: &mut State, device: &PushDevice, session_id: String) -> String {
+    fn bell_level(bell: Option<crate::json::Json>) -> Option<String> {
+        rt_option_bind(bell, (move |bell: crate::json::Json| string_field(&bell, "level")))
+    }
+    match bell_level(rt_list_assoc_opt(&session_id, &device.sessions)) {
+        Some(level) => level,
+        None => match bell_level(rt_hashtbl_find_opt(&state.push_session_bells, session_id)) {
+            Some(level) => level,
+            None => device.default_level.clone(),
+        },
+    }
 }
-
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:5526)
-pub fn push_target(state: &mut State, session_id: String, device: PushDevice) -> crate::push_sender::Target {
-
-  crate::push_sender::RtRecord { 
-                                device_id: device.id, 
-                         callback_url: device.callback_url, 
-                   secret: device.secret, level: 
-            push_level(state, device, session_id), 
-                   paused: device.paused }
+pub fn push_target(state: &mut State, session_id: String, device: &PushDevice) -> crate::push_sender::Target {
+    crate::push_sender::Target {
+        device_id: device.id.clone(),
+        callback_url: device.callback_url.clone(),
+        secret: device.secret.clone(),
+        level: push_level(state, device, session_id),
+        paused: device.paused,
+    }
 }
-
-// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:5560)
-pub fn push_post(url: String, body: String) -> RtValue {
-  // sender.ts post: manual redirect, 10s timeout, {box} JSON.
-// Http_engine: sqrequest, curl fallback (curl argv keeps the
-// -w http_code trailer shape).
-let curl_argv = std::sync::Arc::new(move |_config| { 
-    vec![
-      "curl", "-sS", "--max-time", "10", "--max-redirs", "0", "-X", 
-      "POST", "-H", "content-type: application/json", "--data-binary", 
-      "@-", "-w", "\n%{http_code}", url] }); match 
-
-    crate::http_engine::request(
-
-                                "POST", url, 
-               vec![("content-type", "application/json")], 
-            (Some(body)), 0, curl_argv, 
-                ((rt_gettimeofday(()) + 10.0)), 
-      ()) { 
-
-    Err(_) => { Err("push post failed") } 
-    Ok(collected) => { (
-                     match collected.engine { 
-        crate::sqrequest::Curl => { 
-          if (crate::http_engine::exit_code(collected.status) != 0) { 
-            Err("push post failed") } else { 
-
-            (match (rt_list_rev((rt_split_on_char(b'\n', collected.raw)))).as_slice() { 
-                      [status, ..] => { (match 
-                       rt_int_of_string_opt((crate::http_server::trim(status))) { 
-                   Some(status) => { Ok(status) } 
-                   None => { Err("push post failed") }  }) } 
-               [] => { Err("push post failed") }  }) } } 
-        crate::sqrequest::Sqrequest(_) => { (match 
-                crate::http_engine::split_head(collected.raw) { 
-            Some((status, _headers, _body)) => { Ok(status) } 
-            None => { Err("push post failed") }  }) }  }) }  }
+pub fn push_post(url: String, body: String) -> Result<i64, String> {
+    // sender.ts post: manual redirect, 10s timeout, {box} JSON.
+    // Http_engine: sqrequest, curl fallback (curl argv keeps the
+    // -w http_code trailer shape).
+    let curl_argv = {
+        let url = url.clone();
+        move |_config: &str| {
+            vec![
+                "curl".to_string(), "-sS".to_string(), "--max-time".to_string(), "10".to_string(),
+                "--max-redirs".to_string(), "0".to_string(), "-X".to_string(), "POST".to_string(),
+                "-H".to_string(), "content-type: application/json".to_string(),
+                "--data-binary".to_string(), "@-".to_string(), "-w".to_string(),
+                "\n%{http_code}".to_string(), url.clone(),
+            ]
+        }
+    };
+    match crate::http_engine::request(
+        None,
+        None,
+        Some(rt_gettimeofday(()) + 10.0),
+        None,
+        None,
+        "POST",
+        &url,
+        &vec![("content-type".to_string(), "application/json".to_string())],
+        Some(&body),
+        0,
+        &curl_argv,
+    ) {
+        Err(_) => Err("push post failed".to_string()),
+        Ok(collected) => match collected.engine {
+            crate::sqrequest::Engine::Curl => {
+                if crate::http_engine::exit_code(collected.status) != 0 {
+                    Err("push post failed".to_string())
+                } else {
+                    match rt_list_rev(rt_split_on_char(b'\n', &collected.raw)).first() {
+                        Some(status) => match rt_int_of_string_opt(crate::http_server::trim(status)) {
+                            Some(status) => Ok(status),
+                            None => Err("push post failed".to_string()),
+                        },
+                        None => Err("push post failed".to_string()),
+                    }
+                }
+            }
+            crate::sqrequest::Engine::Sqrequest(_) => match crate::http_engine::split_head(&collected.raw) {
+                Some((status, _headers, _body)) => Ok(status),
+                None => Err("push post failed".to_string()),
+            },
+        },
+    }
 }
-
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:5571)
-pub fn push_sender_env(state: &mut State) -> crate::push_sender::Env {
-crate::push_sender::RtRecord { 
-
-      paused: (std::sync::Arc::new(move |_rt_unit| { 
-                                (crate::json::find("paused", state.push_settings) == Some((crate::json::Json::Bool(true)))) })), 
-
-      targets: (std::sync::Arc::new(move |session_id| { 
-        rt_hashtbl_fold(
-          (move |_, device, acc| { rt_cons(push_target(state, session_id, device), acc) }), &(
-          state.push_devices), vec![]) })), 
-
-      device: (std::sync::Arc::new(move |device_id| { 
-        rt_option_map(
-          (move |rt_a0| push_target(state, "", rt_a0)), 
-          (rt_hashtbl_find_opt(&(state.push_devices), device_id))) })), 
-
-      kv_get: (std::sync::Arc::new(move |key| { 
-                   match state.db { 
-          Some(db) => { crate::kv::get(db, key) } 
-          None => { rt_hashtbl_find_opt(&(state.push_sent), key) }  } })), 
-
-      kv_set: (std::sync::Arc::new(move |key, value| { 
-                   match state.db { 
-          Some(db) => { crate::kv::set(db, key, value) } 
-          None => { rt_hashtbl_replace(&(state.push_sent), key, value) }  } })), 
-
-      kv_remove: (std::sync::Arc::new(move |key| { 
-                   match state.db { 
-          Some(db) => { crate::kv::remove(db, key) } 
-          None => { rt_hashtbl_remove(&(state.push_sent), key) }  } })), 
-
-      kv_scan: (std::sync::Arc::new(move |prefix| { 
-                   match state.db { 
-          Some(db) => { 
-
-               rt_list_map((move |entry| { (entry.key, entry.value) }), crate::kv::scan_all(db, 1000.0, prefix)) } 
-          None => { 
-            rt_hashtbl_fold(
-              (move |key, value, acc| { 
-                if 
-
-                  ((rt_string_length(key) >= rt_string_length(prefix)) && (rt_string_sub(key, 0, (rt_string_length(prefix))) == prefix)) { 
-                                rt_cons((key, value), acc) } else { 
-                     acc } }), &(
-              state.push_sent), vec![]) }  } })), 
-           post: std::sync::Arc::new(move |rt_a0, rt_a1| push_post(rt_a0, rt_a1)), 
-
-      remove_gone: (std::sync::Arc::new(move |device_id, callback_url| { match 
-              rt_hashtbl_find_opt(&(state.push_devices), device_id) { 
-          Some(device) if (device.callback_url == callback_url) => { 
-            rt_hashtbl_remove(&(state.push_devices), device_id); 
-            persist_push(state) } 
-          _ => { () }  } })), 
-               sleep_ms: (std::sync::Arc::new(move |ms| { rt_sleepf((((ms as f64) / 1000.0))) })) }
+pub fn push_sender_env(state: &mut State) -> crate::push_sender::Env { let state_ptr = RtPtr::from_mut(state);
+    crate::push_sender::Env {
+        paused: { let state_ptr = state_ptr.clone(); Box::new(move || {
+                let state = state_ptr.get_mut();
+                crate::json::find("paused", &state.push_settings) == Some(crate::json::Json::Bool(true))
+            })
+        },
+        targets: { let state_ptr = state_ptr.clone(); Box::new(move |session_id: &str| {
+                let state = state_ptr.get_mut();
+                let session_id = session_id.to_string();
+                rt_hashtbl_fold(
+                    ({ let session_id = session_id.clone(); let state_ptr = state_ptr.clone(); move |_, device: PushDevice, acc: Vec<crate::push_sender::Target>| {
+                        // state_ptr is Copy; reborrow per device
+                        rt_cons(push_target(state_ptr.get_mut(), session_id.clone(), &device), acc)
+                    } }),
+                    &state.push_devices,
+                    vec![],
+                )
+            })
+        },
+        device: { let state_ptr = state_ptr.clone(); Box::new(move |device_id: &str| {
+                let state = state_ptr.get_mut();
+                rt_option_map(
+                    ({ let state_ptr = state_ptr.clone(); move |device: PushDevice| push_target(state_ptr.get_mut(), "".to_string(), &device) }),
+                    rt_hashtbl_find_opt(&state.push_devices, device_id.to_string()),
+                )
+            })
+        },
+        kv_get: { let state_ptr = state_ptr.clone(); Box::new(move |key: &str| {
+                let state = state_ptr.get_mut();
+                match state.db.clone() {
+                    Some(db) => crate::kv::get(db, key),
+                    None => rt_hashtbl_find_opt(&state.push_sent, key.to_string()),
+                }
+            })
+        },
+        kv_set: { let state_ptr = state_ptr.clone(); Box::new(move |key: &str, value: crate::json::Json| {
+                let state = state_ptr.get_mut();
+                match state.db.clone() {
+                    Some(db) => crate::kv::set(db, key, value),
+                    None => rt_hashtbl_replace(&state.push_sent, key.to_string(), value),
+                }
+            })
+        },
+        kv_remove: { let state_ptr = state_ptr.clone(); Box::new(move |key: &str| {
+                let state = state_ptr.get_mut();
+                match state.db.clone() {
+                    Some(db) => crate::kv::remove(db, key),
+                    None => rt_hashtbl_remove(&state.push_sent, key.to_string()),
+                }
+            })
+        },
+        kv_scan: { let state_ptr = state_ptr.clone(); Box::new(move |prefix: &str| {
+                let state = state_ptr.get_mut();
+                match state.db.clone() {
+                    Some(db) => rt_list_map(
+                        (move |entry: crate::kv::Entry| (entry.key, entry.value)),
+                        crate::kv::scan_all(db, prefix),
+                    ),
+                    None => {
+                        let prefix = prefix.to_string();
+                        rt_hashtbl_fold(
+                            ({ let prefix = prefix.clone(); move |key: String, value: crate::json::Json, acc: Vec<(String, crate::json::Json)>| {
+                                if (rt_string_length(&key) >= rt_string_length(&prefix))
+                                    && (rt_string_sub(&key, 0, rt_string_length(&prefix)) == prefix)
+                                {
+                                    rt_cons((key, value), acc)
+                                } else {
+                                    acc
+                                }
+                            } }),
+                            &state.push_sent,
+                            vec![],
+                        )
+                    }
+                }
+            })
+        },
+        post: Box::new(move |url: &str, body: &str| push_post(url.to_string(), body.to_string())),
+        remove_gone: { let state_ptr = state_ptr.clone(); Box::new(move |device_id: &str, callback_url: &str| {
+                let state = state_ptr.get_mut();
+                match rt_hashtbl_find_opt(&state.push_devices, device_id.to_string()) {
+                    Some(device) if device.callback_url == callback_url => {
+                        rt_hashtbl_remove(&state.push_devices, device_id.to_string());
+                        persist_push(state)
+                    }
+                    _ => (),
+                }
+            })
+        },
+        sleep_ms: Box::new(move |ms: i64| rt_sleepf((ms as f64) / 1000.0)),
+    }
 }
-
-pub fn push_send(state: &mut State, notification: RtValue) -> RtValue {
-crate::push_sender::send((push_sender_env(state)), notification)
+pub fn push_send(state: &mut State, notification: &crate::push_sender::Notification) -> () {
+    crate::push_sender::send(&push_sender_env(state), notification)
 }
-
-pub fn push_clear(state: &mut State, ids: Vec<String>, time: f64) -> RtValue {
-crate::push_sender::clear((push_sender_env(state)), ids, time)
+pub fn push_clear(state: &mut State, ids: &Vec<String>, time: i64) -> () {
+    crate::push_sender::clear(&push_sender_env(state), ids, time)
 }
-
-pub fn push_clear_session(state: &mut State, session_id: String, time: f64) -> RtValue {
-crate::push_sender::clear_session((push_sender_env(state)), session_id, time)
+pub fn push_clear_session(state: &mut State, session_id: String, time: i64) -> () {
+    crate::push_sender::clear_session(&push_sender_env(state), &session_id, time)
 }
-
-pub fn set_push_session_lookup(state: &mut State, lookup: RtValue) -> () {
-state.push_session_lookup = Some(lookup); 
-  state.push_watcher = None
+pub fn set_push_session_lookup(state: &mut State, lookup: std::sync::Arc<dyn Fn(String) -> Option<crate::push_sender::SessionInfo> + Send + Sync + Drop>) -> () {
+    state.push_session_lookup = Some(lookup);
+    state.push_watcher = None
 }
-
-pub fn set_push_hook(state: &mut State, hook: RtValue) -> () {
-state.push_hook = Some(hook); 
-  state.push_watcher = None
+pub fn set_push_hook(state: &mut State, hook: std::sync::Arc<dyn Fn(crate::push_sender::Notification) -> Result<Option<crate::push_sender::Notification>, String> + Send + Sync + Drop>) -> () {
+    state.push_hook = Some(hook);
+    state.push_watcher = None
 }
-
 pub fn clear_push_hook(state: &mut State) -> () {
-state.push_hook = None; 
-  state.push_watcher = None
+    state.push_hook = None;
+    state.push_watcher = None
 }
-
-pub fn set_automation_prompt(state: &mut State, hook: RtValue) -> () {
-state.automation_prompt = Some(hook)
+pub fn set_automation_prompt(state: &mut State, hook: std::sync::Arc<dyn Fn(crate::json::Json, i64, String, crate::json::Json) -> Result<(String, Option<String>, Option<String>), String> + Send + Sync + Drop>) -> () {
+    state.automation_prompt = Some(hook)
 }
-
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:5655)
-pub fn push_watcher(state: &mut State) -> RtValue {
-match state.push_watcher { 
-    Some(watcher) => { watcher } 
-    None => { 
-          let watcher = 
-        crate::push_sender::make_watcher(
-          crate::push_sender::RtRecord { 
-
-              has_devices: (std::sync::Arc::new(move |_rt_unit| { (rt_hashtbl_length(&(state.push_devices)) > 0) })), 
-
-              lookup: (std::sync::Arc::new(move |session_id| { 
-                rt_option_bind(state.push_session_lookup, (std::sync::Arc::new(move |lookup| { 
-                    lookup(session_id) }))) })), send: 
-                   std::sync::Arc::new(move |rt_a0| push_send(state, rt_a0)), 
-                    clear: (std::sync::Arc::new(move |ids, time| { push_clear(state, ids, time) })), 
-                        hook: state.push_hook, now_ms: std::sync::Arc::new(move |rt_a0| now_ms(rt_a0)) }); 
-
-      state.push_watcher = 
-
-                            Some(watcher); 
-      watcher }  }
+pub fn push_watcher(state: &mut State) -> std::sync::Arc<std::sync::Mutex<crate::push_sender::Watcher>> {
+    match state.push_watcher.clone() {
+        Some(watcher) => watcher,
+        None => { let state_ptr = RtPtr::from_mut(state);
+            let lookup = state.push_session_lookup.clone();
+            let hook = state.push_hook.clone();
+            let watcher = std::sync::Arc::new(std::sync::Mutex::new(crate::push_sender::make_watcher(
+                crate::push_sender::WatcherEnv {
+                    has_devices: { let state_ptr = state_ptr.clone(); Box::new(move || rt_hashtbl_length(&state_ptr.get_mut().push_devices) > 0)
+                    },
+                    lookup: Box::new(move |session_id: &str| match lookup.clone() {
+                        Some(lookup) => lookup(session_id.to_string()),
+                        None => None,
+                    }),
+                    send: { let state_ptr = state_ptr.clone(); Box::new(move |notification: &crate::push_sender::Notification| {
+                            push_send(state_ptr.get_mut(), notification)
+                        })
+                    },
+                    clear: { let state_ptr = state_ptr.clone(); Box::new(move |ids: &Vec<String>, time: i64| {
+                            push_clear(state_ptr.get_mut(), ids, time)
+                        })
+                    },
+                    hook: match hook {
+                        Some(hook) => Some(Box::new(move |notification: &crate::push_sender::Notification| {
+                            hook(notification.clone())
+                        }) as Box<dyn Fn(&crate::push_sender::Notification) -> Result<Option<crate::push_sender::Notification>, String> + Drop>),
+                        None => None,
+                    },
+                    now_ms: Box::new(move || now_ms(())),
+                },
+            )));
+            state.push_watcher = Some(watcher.clone());
+            watcher
+        }
+    }
 }
-
-pub fn push_watch(state: &mut State, event: crate::json::Json) -> RtValue {
-crate::push_sender::watch((push_watcher(state)), event)
+pub fn push_watch(state: &mut State, event: &crate::push_sender::Event) -> () {
+    let watcher = push_watcher(state);
+    crate::push_sender::watch(&mut watcher.lock(), event)
 }
-
-pub fn db_of(state: &mut State) -> RtValue {
-state.db
+pub fn db_of(state: &mut State) -> Option<crate::sqlite_store::SqliteStore> {
+    state.db.clone()
 }
-
 // --- session asset follow (session/asset.ts) ---
 // Sessions a client listed are followed: durable session events
 // keep their asset index current without waiting for the next
@@ -805,66 +919,76 @@ state.db
 // same incremental catchUp; unchecked messages retry on a later
 // event once RETRY_AFTER has passed. Diff publication hides
 // staged-revert rows, as in list.
-
-pub fn asset_follow_lock(state: &mut State, session_id: String) -> RtValue {
-match rt_hashtbl_find_opt(&(state.asset_follow_locks), session_id) { 
-    Some(lock) => { lock } 
-    None => { 
-          let lock = std::sync::Arc::new(std::sync::Mutex::new(())); 
-      rt_hashtbl_replace(&(state.asset_follow_locks), session_id, lock); 
-      lock }  }
+pub fn asset_follow_lock(state: &mut State, session_id: String) -> std::sync::Arc<std::sync::Mutex<()>> {
+    match rt_hashtbl_find_opt(&state.asset_follow_locks, session_id.clone()) {
+        Some(lock) => lock,
+        None => {
+            let lock = std::sync::Arc::new(std::sync::Mutex::new(()));
+            rt_hashtbl_replace(&state.asset_follow_locks, session_id, lock.clone());
+            lock
+        }
+    }
 }
-
-pub fn asset_follow(state: &mut State, session_id: String) -> RtValue {
-match rt_hashtbl_find_opt(&(state.asset_follows), session_id) { 
-    Some(follow) => { follow } 
-    None => { 
-          let follow = crate::server9::make_follow(()); 
-      (match state.db { 
-         Some(db) => { (match 
-                 crate::sqlite_store::event_latest_seq(db, session_id) { 
-             Some(seq) => { crate::server9::set_follow_seq(follow, seq) } 
-             None => { () }  }) } 
-         None => { () }  }); 
-      rt_hashtbl_replace(&(state.asset_follows), session_id, follow); 
-      follow }  }
+pub fn asset_follow(state: &mut State, session_id: String) -> RtShared<crate::server9::Follow> {
+    match rt_hashtbl_find_opt(&state.asset_follows, session_id.clone()) {
+        Some(follow) => follow,
+        None => {
+            let follow = RtShared::new(crate::server9::make_follow());
+            match state.db.clone() {
+                Some(db) => match crate::sqlite_store::event_latest_seq(db, session_id.clone()) {
+                    Some(seq) => crate::server9::set_follow_seq(follow.get(), seq),
+                    None => (),
+                },
+                None => (),
+            }
+            rt_hashtbl_replace(&state.asset_follows, session_id, follow.clone());
+            follow
+        }
+    }
 }
-
-pub fn asset_following(state: &mut State, session_id: String) -> RtValue {
-rt_hashtbl_mem(&(state.asset_follows), session_id)
+pub fn asset_following(state: &mut State, session_id: String) -> bool {
+    rt_hashtbl_mem(&state.asset_follows, session_id)
 }
-
-pub fn set_asset_publish(state: &mut State, hook: RtValue) -> () {
-state.asset_publish = Some(hook)
+pub fn set_asset_publish(state: &mut State, hook: std::sync::Arc<dyn Fn(String, String, crate::sqlite_store::AssetRow) -> () + Send + Sync + Drop>) -> () {
+    state.asset_publish = Some(hook)
 }
-
-pub fn asset_publish_diff(state: &mut State, session_id: String, shown_before: RtValue, shown_after: RtValue, diff: crate::sqlite_store::AssetDiff) -> RtValue {
-
-      let publish = std::sync::Arc::new(move |type_, row| { 
-               match state.asset_publish { 
-      Some(hook) => { hook(type_, session_id, row) } 
-      None => { 
-        record_event(state, type_, 
-          (crate::json::Json::Object(
-             vec![
-               ("sessionID".to_string(), crate::json::Json::String(session_id)), 
-               ("assetID".to_string(), crate::json::Json::String(row.asset_id))]))) }  } }); 
-
-  rt_list_iter(
-
-    (move |row| { 
-      if rt_list_mem(row.asset_id, shown_after) { 
-        publish("session.asset.added", row) } }), 
-    diff.added); 
-  rt_list_iter(
-    (move |row| { 
-      if rt_list_mem(row.asset_id, shown_after) { 
-        publish("session.asset.updated", row) } }), 
-    diff.updated); 
-  rt_list_iter(
-    (move |row| { 
-      if rt_list_mem(row.asset_id, shown_before) { 
-        publish("session.asset.removed", row) } }), 
-    diff.removed)
+pub fn asset_publish_diff(state: &mut State, session_id: String, shown_before: Vec<String>, shown_after: Vec<String>, diff: crate::sqlite_store::AssetDiff) -> () { let state_ptr = RtPtr::from_mut(state);
+    let publish = move |type_: &str, row: crate::sqlite_store::AssetRow| {
+        let state = state_ptr.get_mut();
+        match state.asset_publish.clone() {
+            Some(hook) => hook(type_.to_string(), session_id.clone(), row),
+            None => record_event(
+                state,
+                type_.to_string(),
+                crate::json::Json::Object(vec![
+                    ("sessionID".to_string(), crate::json::Json::String(session_id.clone())),
+                    ("assetID".to_string(), crate::json::Json::String(row.asset_id.clone())),
+                ]),
+            ),
+        }
+    };
+    rt_list_iter(
+        ({ let shown_after = shown_after.clone(); let publish = &publish; move |row: crate::sqlite_store::AssetRow| {
+            if rt_list_mem(row.asset_id.clone(), shown_after.clone()) {
+                publish("session.asset.added", row)
+            }
+        } }),
+        diff.added,
+    );
+    rt_list_iter(
+        ({ let shown_after = shown_after.clone(); let publish = &publish; move |row: crate::sqlite_store::AssetRow| {
+            if rt_list_mem(row.asset_id.clone(), shown_after.clone()) {
+                publish("session.asset.updated", row)
+            }
+        } }),
+        diff.updated,
+    );
+    rt_list_iter(
+        (move |row: crate::sqlite_store::AssetRow| {
+            if rt_list_mem(row.asset_id.clone(), shown_before.clone()) {
+                publish("session.asset.removed", row)
+            }
+        }),
+        diff.removed,
+    )
 }
-

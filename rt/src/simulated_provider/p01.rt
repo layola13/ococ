@@ -169,7 +169,7 @@ pub fn invocation_json(inv: &Invocation) -> Json {
 
 // with_lock t f — callers lock t.inner directly; this helper keeps
 // the OCaml shape for simple closures.
-pub fn with_lock<R: Drop, F: FnOnce(&mut Inner) -> R + Drop>(t: &SimulatedProvider, f: F) -> R {
+pub fn with_lock<Ret: Drop, F: FnOnce(&mut Inner) -> Ret + Drop>(t: &SimulatedProvider, f: F) -> Ret {
     let mut inner = t.inner.lock();
     f(&mut inner)
 }

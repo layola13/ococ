@@ -10,15 +10,15 @@ pub struct UnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_m
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
 pub fn array_blit<T: Clone + Drop>(src: Vec<T>, sstart: i64, dst: &mut Vec<T>, dstart: i64, len: i64) { for k in 0..len.max(0) { let si = (sstart + k) as usize; let di = (dstart + k) as usize; if si < src.len() && di < dst.len() { dst[di] = src[si].clone(); } } }
-pub fn array_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn array_length<T: Drop>(xs: Vec<T>) -> i64 { xs.len() as i64 }
 pub fn array_make<T: Clone + Drop>(n: i64, v: T) -> Vec<T> { vec![v; n.max(0) as usize] }
-pub fn array_mapi<T, U, F: Fn(i64, T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> { list_mapi(f, xs) }
-pub fn array_of_list<T>(xs: Vec<T>) -> Vec<T> { xs }
-pub fn array_to_list<T>(xs: Vec<T>) -> Vec<T> { xs }
+pub fn array_mapi<T: Drop, U: Drop, F: Fn(i64, T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> { list_mapi(f, xs) }
+pub fn array_of_list<T: Drop>(xs: Vec<T>) -> Vec<T> { xs }
+pub fn array_to_list<T: Drop>(xs: Vec<T>) -> Vec<T> { xs }
 pub fn buffer_add_buffer(buf: &mut String, other: String) { buf.push_str(&other); }
 pub fn buffer_add_char(buf: &mut String, c: u8) { buf.push(c as char); }
-pub fn buffer_add_string(buf: &mut String, s: impl AsRef<str>) { buf.push_str(s.as_ref()); }
-pub fn buffer_add_substring(buf: &mut String, s: impl AsRef<str>, start: i64, len: i64) { buf.push_str(&string_sub(s, start, len)); }
+pub fn buffer_add_string(buf: &mut String, s: impl AsRef<str> + Drop) { buf.push_str(s.as_ref()); }
+pub fn buffer_add_substring(buf: &mut String, s: impl AsRef<str> + Drop, start: i64, len: i64) { buf.push_str(&string_sub(s, start, len)); }
 pub fn buffer_clear(buf: &mut String) { buf.clear(); }
 pub fn buffer_contents(buf: String) -> String { buf }
 pub fn buffer_create(_n: i64) -> String { String::new() }
@@ -27,62 +27,63 @@ pub fn char_chr(n: i64) -> u8 { n as u8 }
 pub fn char_code(c: u8) -> i64 { c as i64 }
 pub fn cons<T: Clone + Drop>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
 pub fn decr_ref(n: &mut i64) { *n -= 1; }
-pub fn filename_basename(p: impl AsRef<str>) -> String { std::path::Path::new(p.as_ref()).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.as_ref().to_string()) }
+pub fn filename_basename(p: impl AsRef<str> + Drop) -> String { std::path::Path::new(p.as_ref()).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.as_ref().to_string()) }
 pub fn float_is_finite(x: f64) -> bool { x.is_finite() }
 pub fn float_is_integer(x: f64) -> bool { x.fract() == 0.0 }
 pub fn incr_ref(n: &mut i64) { *n += 1; }
 pub fn int_of_float(x: f64) -> i64 { x as i64 }
-pub fn int_of_string_opt(s: impl AsRef<str>) -> Option<i64> { s.as_ref().trim().parse().ok() /* RT-TODO: OCaml int syntax */ }
+pub fn int_of_string_opt(s: impl AsRef<str> + Drop) -> Option<i64> { s.as_ref().trim().parse().ok() /* RT-TODO: OCaml int syntax */ }
 pub fn list_append<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
-pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
-pub fn list_concat_map<T, U, F: Fn(T) -> Vec<U> + Drop>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(f).collect() }
-pub fn list_exists<T, F: Fn(T) -> bool + Drop>(f: F, xs: Vec<T>) -> bool { xs.into_iter().any(f) }
-pub fn list_filter_map<T, U, F: Fn(T) -> Option<U> + Drop>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(f).collect() }
+pub fn list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn list_concat_map<T: Drop, U: Drop, F: Fn(T) -> Vec<U> + Drop>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(f).collect() }
+pub fn list_exists<T: Drop, F: Fn(T) -> bool + Drop>(f: F, xs: Vec<T>) -> bool { xs.into_iter().any(f) }
+pub fn list_filter_map<T: Drop, U: Drop, F: Fn(T) -> Option<U> + Drop>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(f).collect() }
 pub fn list_find_opt<T: Clone + Drop, F: Fn(T) -> bool + Drop>(f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x.clone())) }
-pub fn list_fold_left<A, T, F: Fn(A, T) -> A + Drop>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
-pub fn list_for_all<T, F: Fn(T) -> bool + Drop>(f: F, xs: Vec<T>) -> bool { xs.into_iter().all(f) }
+pub fn list_fold_left<A: Drop, T: Drop, F: Fn(A, T) -> A + Drop>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
+pub fn list_for_all<T: Drop, F: Fn(T) -> bool + Drop>(f: F, xs: Vec<T>) -> bool { xs.into_iter().all(f) }
 pub fn list_hd<T: Clone + Drop>(xs: Vec<T>) -> T { xs.first().cloned().expect("List.hd") }
-pub fn list_init<T, F: Fn(i64) -> T + Drop>(n: i64, f: F) -> Vec<T> { (0..n).map(f).collect() }
-pub fn list_iter<T, F: Fn(T) + Drop>(f: F, xs: Vec<T>) { for x in xs { f(x); } }
-pub fn list_iteri<T, F: Fn(i64, T) + Drop>(f: F, xs: Vec<T>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
-pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
-pub fn list_map<T, U, F: Fn(T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
-pub fn list_mapi<T, U, F: Fn(i64, T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
-pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
-pub fn list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
-pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
-pub fn max_generic<T: PartialOrd>(a: T, b: T) -> T { if a >= b { a } else { b } }
-pub fn min_generic<T: PartialOrd>(a: T, b: T) -> T { if a <= b { a } else { b } }
-pub fn option_get<T>(opt: Option<T>) -> T { opt.expect("Option.get") }
-pub fn option_value<T>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
+pub fn list_init<T: Drop, F: Fn(i64) -> T + Drop>(n: i64, f: F) -> Vec<T> { (0..n).map(f).collect() }
+pub fn list_iter<T: Drop, F: Fn(T) + Drop>(f: F, xs: Vec<T>) { for x in xs { f(x); } }
+pub fn list_iteri<T: Drop, F: Fn(i64, T) + Drop>(f: F, xs: Vec<T>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn list_map<T: Drop, U: Drop, F: Fn(T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
+pub fn list_mapi<T: Drop, U: Drop, F: Fn(i64, T) -> U + Drop>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn list_rev<T: Drop>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
+pub fn max_generic<T: PartialOrd + Drop>(a: T, b: T) -> T { if a >= b { a } else { b } }
+pub fn min_generic<T: PartialOrd + Drop>(a: T, b: T) -> T { if a <= b { a } else { b } }
+pub fn option_get<T: Drop>(opt: Option<T>) -> T { opt.expect("Option.get") }
+pub fn option_value<T: Drop>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
 // RT-STUB: output_bytes
-pub fn output_bytes_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: output_bytes") }
-pub fn ref_new<T>(v: T) -> T { v }
-pub fn result_map_error<T, E, G, F: Fn(E) -> G + Drop>(f: F, r: Result<T, E>) -> Result<T, G> { r.map_err(f) }
-pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
-pub fn string_concat(sep: impl AsRef<str>, parts: Vec<String>) -> String { parts.join(sep.as_ref()) }
-pub fn string_contains(s: impl AsRef<str>, c: u8) -> bool { s.as_ref().as_bytes().contains(&c) }
-pub fn string_fold_left<A, F: Fn(A, u8) -> A + Drop>(f: F, init: A, s: impl AsRef<str>) -> A { s.as_ref().bytes().fold(init, f) }
-pub fn string_for_all<F: Fn(u8) -> bool + Drop>(f: F, s: impl AsRef<str>) -> bool { s.as_ref().bytes().all(f) }
-pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
-pub fn string_index_from_opt(s: impl AsRef<str>, start: i64, c: u8) -> Option<i64> { let b = s.as_ref().as_bytes(); let st = start.max(0) as usize; b.get(st..).and_then(|t| t.iter().position(|x| *x == c)).map(|i| (st + i) as i64) }
-pub fn string_index_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
-pub fn string_iter<F: Fn(u8) + Drop>(f: F, s: impl AsRef<str>) { for b in s.as_ref().bytes() { f(b); } }
-pub fn string_iteri<F: Fn(i64, u8) + Drop>(f: F, s: impl AsRef<str>) { for (i, b) in s.as_ref().bytes().enumerate() { f(i as i64, b); } }
-pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
-pub fn string_lowercase_ascii(s: impl AsRef<str>) -> String { s.as_ref().to_ascii_lowercase() }
+pub fn output_bytes_stub<A0: Drop, T>(_a0: A0) -> T { panic!("RT-STUB: output_bytes") }
+pub fn ref_new<T: Drop>(v: T) -> T { v }
+pub fn result_map_error<T: Drop, E: Drop, G: Drop, F: Fn(E) -> G + Drop>(f: F, r: Result<T, E>) -> Result<T, G> { r.map_err(f) }
+pub fn string_cat(a: impl AsRef<str> + Drop, b: impl AsRef<str> + Drop) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
+pub fn string_concat(sep: impl AsRef<str> + Drop, parts: Vec<String>) -> String { parts.join(sep.as_ref()) }
+pub fn string_contains(s: impl AsRef<str> + Drop, c: u8) -> bool { s.as_ref().as_bytes().contains(&c) }
+pub fn string_fold_left<A: Drop, F: Fn(A, u8) -> A + Drop>(f: F, init: A, s: impl AsRef<str> + Drop) -> A { s.as_ref().bytes().fold(init, f) }
+pub fn string_for_all<F: Fn(u8) -> bool + Drop>(f: F, s: impl AsRef<str> + Drop) -> bool { s.as_ref().bytes().all(f) }
+pub fn string_get(s: impl AsRef<str> + Drop, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
+pub fn string_index_from_opt(s: impl AsRef<str> + Drop, start: i64, c: u8) -> Option<i64> { let b = s.as_ref().as_bytes(); let st = start.max(0) as usize; b.get(st..).and_then(|t| t.iter().position(|x| *x == c)).map(|i| (st + i) as i64) }
+pub fn string_index_opt(s: impl AsRef<str> + Drop, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
+pub fn string_iter<F: Fn(u8) + Drop>(f: F, s: impl AsRef<str> + Drop) { for b in s.as_ref().bytes() { f(b); } }
+pub fn string_iteri<F: Fn(i64, u8) + Drop>(f: F, s: impl AsRef<str> + Drop) { for (i, b) in s.as_ref().bytes().enumerate() { f(i as i64, b); } }
+pub fn string_length(s: impl AsRef<str> + Drop) -> i64 { s.as_ref().len() as i64 }
+pub fn string_lowercase_ascii(s: impl AsRef<str> + Drop) -> String { s.as_ref().to_ascii_lowercase() }
 pub fn string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n.max(0) as usize).collect() }
-pub fn string_map<F: Fn(u8) -> u8 + Drop>(f: F, s: impl AsRef<str>) -> String { s.as_ref().bytes().map(|b| f(b) as char).collect() }
+pub fn string_map<F: Fn(u8) -> u8 + Drop>(f: F, s: impl AsRef<str> + Drop) -> String { s.as_ref().bytes().map(|b| f(b) as char).collect() }
 pub fn string_of_float(x: f64) -> String { format!("{}", x) /* RT-TODO: exact OCaml float formatting */ }
 pub fn string_of_int(n: i64) -> String { n.to_string() }
-pub fn string_rindex_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().rposition(|b| *b == c).map(|i| i as i64) }
-pub fn string_split_on_char(c: u8, s: impl AsRef<str>) -> Vec<String> { s.as_ref().split(c as char).map(|p| p.to_string()).collect() }
-pub fn string_starts_with(prefix: impl AsRef<str>, s: impl AsRef<str>) -> bool { s.as_ref().starts_with(prefix.as_ref()) }
-pub fn string_sub(s: impl AsRef<str>, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
-pub fn string_trim(s: impl AsRef<str>) -> String { s.as_ref().trim().to_string() }
+pub fn string_rindex_opt(s: impl AsRef<str> + Drop, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().rposition(|b| *b == c).map(|i| i as i64) }
+pub fn string_split_on_char(c: u8, s: impl AsRef<str> + Drop) -> Vec<String> { s.as_ref().split(c as char).map(|p| p.to_string()).collect() }
+pub fn string_starts_with(prefix: impl AsRef<str> + Drop, s: impl AsRef<str> + Drop) -> bool { s.as_ref().starts_with(prefix.as_ref()) }
+pub fn string_sub(s: impl AsRef<str> + Drop, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
+pub fn string_trim(s: impl AsRef<str> + Drop) -> String { s.as_ref().trim().to_string() }
 pub fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
-// RT-STUB: Unix.localtime
-pub fn unix_localtime<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.localtime") }
+// RT-STUB: Unix.localtime (no crate::cshim localtime/TZ yet; loud
+// rather than faking a UTC year)
+pub fn unix_localtime(_seconds: f64) -> UnixTm { panic!("RT-STUB: Unix.localtime via C shim (localtime/TZ not landed)") }
 pub fn unix_time() -> f64 { unix_gettimeofday() }
 use crate::json::Json;
 

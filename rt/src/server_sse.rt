@@ -376,13 +376,14 @@ pub fn publish(bus: &Bus, event: &crate::json::Json) {
         None => vec![None],
     };
     if is_public_event(event) {
+        // encode returns String directly; OCaml turned a raised
+        // encode into Error::Encoding_error for every subscriber,
+        // but Rattle panic aborts -- no fake encoding-error
+        // recovery.
         let mut encoded: Option<String> = None;
-        let mut failed = false;
         let subscribers = bus.subscribers.lock().clone();
         for sub in &subscribers {
-            if !failed
-                && crate::bus::routing::scope_matches(&scopes, sub.scope.as_ref())
-            {
+            if crate::bus::routing::scope_matches(&scopes, sub.scope.as_ref()) {
                 let filtered = match &sub.types {
                     Some(types) => {
                         !types.contains(&event_type(event).unwrap_or_default())
@@ -393,22 +394,9 @@ pub fn publish(bus: &Bus, event: &crate::json::Json) {
                     match &encoded {
                         Some(text) => offer(bus, sub, text.clone()),
                         None => {
-                            match std::panic::catch_unwind(
-                                std::panic::AssertUnwindSafe(|| (bus.encode)(event)))
-                            {
-                                Ok(text) => {
-                                    encoded = Some(text.clone());
-                                    offer(bus, sub, text);
-                                }
-                                Err(_) => {
-                                    failed = true;
-                                    fail_all(bus, Error::Encoding_error {
-                                        event_id: event_id(event),
-                                        event_type: event_type(event)
-                                            .unwrap_or_default(),
-                                    });
-                                }
-                            }
+                            let text = (bus.encode)(event);
+                            encoded = Some(text.clone());
+                            offer(bus, sub, text);
                         }
                     }
                 }
@@ -441,17 +429,14 @@ pub fn subscribe(bus: &Bus, types: Option<Vec<String>>,
     let send_sub = sub.clone();
     let send: ExtensionSend = std::sync::Arc::new(move |event: crate::json::Json| {
         if send_bus.subscribers.lock().iter().any(|other| other.id == send_sub.id) {
-            if let Ok(text) = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| (send_bus.encode)(&event)))
-            {
-                offer(&send_bus, &send_sub, text);
-            }
+            // Rattle panic aborts; encode/open directly, no fake
+            // exception-swallowing recovery.
+            let text = (send_bus.encode)(&event);
+            offer(&send_bus, &send_sub, text);
         }
     });
     for extension in &bus.extensions {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            (extension.open_)(&sub.id, send.clone())
-        }));
+        (extension.open_)(&sub.id, send.clone());
     }
     sub
 }
@@ -765,7 +750,9 @@ pub fn serve_connection(heartbeat: Option<f64>,
         Some(f) => f(),
         None => false,
     };
-    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // OCaml: try loop () with _ -> (); Rattle panic aborts, so run
+    // the loop directly and clean up on the normal path only.
+    {
         loop {
             pump(&mut conn);
             flush(&mut conn);
@@ -789,8 +776,7 @@ pub fn serve_connection(heartbeat: Option<f64>,
                 }
             }
         }
-    }));
-    let _ = run; // OCaml: try loop () with _ -> ()
+    }
     close(bus, &sub);
     unix_clear_nonblock(fd);
 }
@@ -849,8 +835,10 @@ pub fn serve_fd(password: Option<&str>, heartbeat: Option<f64>,
             crate::platform::process::select(&fds, &[], &[], 0.02);
         if readable.contains(&fd) {
             let client = unix_accept(fd);
-            let accepted = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| {
+            // Rattle panic aborts (no fake close-on-panic recovery);
+            // the directly-called closure keeps its early returns
+            // scoped to this accept, not the serve loop.
+            (|| {
                     let raw = match crate::http_server::read_request(password, client) {
                         Ok(raw) => raw,
                         Err(crate::http_server::ReadRequestError::ExpectationFailed(
@@ -929,10 +917,7 @@ pub fn serve_fd(password: Option<&str>, heartbeat: Option<f64>,
                             unix_close(client);
                         }
                     }
-                }));
-            if accepted.is_err() {
-                unix_close(client);
-            }
+            })();
         }
         let now = gettimeofday();
         let mut i = 0;

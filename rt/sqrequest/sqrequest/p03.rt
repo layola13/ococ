@@ -7,7 +7,7 @@ pub fn body_source(
     meth: &str,
     status: i64,
     headers: &[(String, String)],
-) -> Source {
+) -> Result<Source, String> {
     let header = |name: &str| {
         headers
             .iter()
@@ -19,7 +19,7 @@ pub fn body_source(
         || status == 304
         || (status >= 100 && status < 200)
     {
-        return empty_source();
+        return Ok(empty_source());
     }
     let r = std::sync::Arc::new(std::sync::Mutex::new(r));
     if let Some(te) = header("transfer-encoding") {
@@ -27,29 +27,28 @@ pub fn body_source(
             let state = std::sync::Arc::new(std::sync::Mutex::new((
                 0i64, false, false,
             )));
-            return Source {
+            return Ok(Source {
                 read: Box::new(
-                    move |out: &mut [u8], off: i64, len: i64| -> i64 {
+                    move |out: &mut [u8], off: i64, len: i64|
+                          -> Result<i64, String> {
                         let mut guard = state.lock();
                         let (remaining, finished, need_crlf) =
                             &mut *guard;
                         if *finished || len == 0 {
-                            return 0;
+                            return Ok(0);
                         }
                         let mut reader = r.lock();
                         if *need_crlf {
-                            let _ = read_line(&mut reader);
+                            let _ = read_line(&mut reader)?;
                             *need_crlf = false;
                         }
                         if *remaining == 0 {
-                            let line = read_line(&mut reader);
+                            let line = read_line(&mut reader)?;
                             if line.is_empty()
                                 && reader.eof
                                 && reader.len == 0
                             {
-                                panic!(
-                                    "sqrequest: truncated chunked response body"
-                                );
+                                return Err("sqrequest: truncated chunked response body".to_string());
                             }
                             let size_s = match line.find(';') {
                                 Some(i) => &line[..i],
@@ -67,36 +66,34 @@ pub fn body_source(
                                 None
                             } {
                                 Some(0) => {
-                                    while !read_line(&mut reader)
+                                    while !read_line(&mut reader)?
                                         .is_empty()
                                     {}
                                     *finished = true;
                                 }
                                 Some(size) => *remaining = size,
                                 None => {
-                                    panic!("sqrequest: bad chunk size")
+                                    return Err("sqrequest: bad chunk size".to_string())
                                 }
                             }
                         }
                         if *finished {
-                            return 0;
+                            return Ok(0);
                         }
                         let want = len.min(*remaining);
                         let n =
-                            reader_read(&mut reader, out, off, want);
+                            reader_read(&mut reader, out, off, want)?;
                         if n == 0 {
-                            panic!(
-                                "sqrequest: truncated chunked response body"
-                            );
+                            return Err("sqrequest: truncated chunked response body".to_string());
                         }
                         *remaining -= n;
                         if *remaining == 0 {
                             *need_crlf = true;
                         }
-                        n
+                        Ok(n)
                     },
                 ),
-            };
+            });
         }
     }
     match header("content-length") {
@@ -108,15 +105,13 @@ pub fn body_source(
                 Some(total) => {
                     let remaining =
                         std::sync::Arc::new(std::sync::Mutex::new(total));
-                    Source {
+                    Ok(Source {
                         read: Box::new(
-                            move |out: &mut [u8],
-                                  off: i64,
-                                  len: i64|
-                                  -> i64 {
+                            move |out: &mut [u8], off: i64, len: i64|
+                                  -> Result<i64, String> {
                                 let mut remaining = remaining.lock();
                                 if *remaining <= 0 || len == 0 {
-                                    return 0;
+                                    return Ok(0);
                                 }
                                 let mut reader = r.lock();
                                 let n = reader_read(
@@ -124,29 +119,30 @@ pub fn body_source(
                                     out,
                                     off,
                                     len.min(*remaining),
-                                );
+                                )?;
                                 if n == 0 {
-                                    panic!(
+                                    return Err(format!(
                                         "sqrequest: truncated response body ({} of {} bytes missing)",
                                         *remaining, total
-                                    );
+                                    ));
                                 }
                                 *remaining -= n;
-                                n
+                                Ok(n)
                             },
                         ),
-                    }
+                    })
                 }
-                None => {
-                    panic!("sqrequest: invalid content-length: {}", cl)
-                }
+                None => Err(format!(
+                    "sqrequest: invalid content-length: {}",
+                    cl
+                )),
             }
         }
-        None => Source {
+        None => Ok(Source {
             read: Box::new(move |out: &mut [u8], off: i64, len: i64| {
                 reader_read(&mut r.lock(), out, off, len)
             }),
-        },
+        }),
     }
 }
 
@@ -289,66 +285,66 @@ struct Inflate {
 }
 
 impl Inflate {
-    fn truncated(&self) -> ! {
-        panic!("sqrequest: truncated compressed stream")
+    fn truncated(&self) -> String {
+        "sqrequest: truncated compressed stream".to_string()
     }
-    fn next_byte_opt(&mut self) -> Option<i64> {
+    fn next_byte_opt(&mut self) -> Result<Option<i64>, String> {
         if !self.pushback.is_empty() {
-            return Some(self.pushback.remove(0));
+            return Ok(Some(self.pushback.remove(0)));
         }
         if self.in_pos >= self.in_len {
             if self.in_eof {
-                return None;
+                return Ok(None);
             }
             let cap = self.in_buf.len() as i64;
-            let n = self.src.read(&mut self.in_buf, 0, cap);
+            let n = self.src.read(&mut self.in_buf, 0, cap)?;
             if n == 0 {
                 self.in_eof = true;
-                return None;
+                return Ok(None);
             }
             self.in_pos = 1;
             self.in_len = n as usize;
-            Some(self.in_buf[0] as i64)
+            Ok(Some(self.in_buf[0] as i64))
         } else {
             let b = self.in_buf[self.in_pos] as i64;
             self.in_pos += 1;
-            Some(b)
+            Ok(Some(b))
         }
     }
-    fn next_byte(&mut self) -> i64 {
-        match self.next_byte_opt() {
-            Some(b) => b,
-            None => self.truncated(),
+    fn next_byte(&mut self) -> Result<i64, String> {
+        match self.next_byte_opt()? {
+            Some(b) => Ok(b),
+            None => Err(self.truncated()),
         }
     }
-    fn bits(&mut self, n: i64) -> i64 {
+    fn bits(&mut self, n: i64) -> Result<i64, String> {
         while self.bitcnt < n {
-            let b = self.next_byte();
+            let b = self.next_byte()?;
             self.bitbuf |= b << self.bitcnt;
             self.bitcnt += 8;
         }
         let v = self.bitbuf & ((1 << n) - 1);
         self.bitbuf >>= n;
         self.bitcnt -= n;
-        v
+        Ok(v)
     }
-    fn decode(&mut self, h: &Huff) -> i64 {
+    fn decode(&mut self, h: &Huff) -> Result<i64, String> {
         let mut code = 0i64;
         let mut first = 0i64;
         let mut index = 0i64;
         let mut len = 1usize;
         while len <= 15 {
-            code |= self.bits(1);
+            code |= self.bits(1)?;
             let count = h.counts[len];
             if code - first < count {
-                return h.symbols[(index + code - first) as usize];
+                return Ok(h.symbols[(index + code - first) as usize]);
             }
             index += count;
             first = (first + count) << 1;
             code <<= 1;
             len += 1;
         }
-        panic!("sqrequest: invalid deflate Huffman code")
+        Err("sqrequest: invalid deflate Huffman code".to_string())
     }
     fn emit(&mut self, b: i64) {
         self.out_buf[self.out_len] = b as u8;
@@ -359,49 +355,54 @@ impl Inflate {
             ^ (self.crc >> 8);
         self.member_total += 1;
     }
-    fn parse_gzip_header(&mut self, first: i64) {
-        if first != 0x1F || self.next_byte() != 0x8B {
-            panic!("sqrequest: bad gzip header");
+    fn parse_gzip_header(&mut self, first: i64)
+        -> Result<(), String> {
+        if first != 0x1F || self.next_byte()? != 0x8B {
+            return Err("sqrequest: bad gzip header".to_string());
         }
-        if self.next_byte() != 8 {
-            panic!("sqrequest: bad gzip method");
+        if self.next_byte()? != 8 {
+            return Err("sqrequest: bad gzip method".to_string());
         }
-        let flags = self.next_byte();
+        let flags = self.next_byte()?;
         for _ in 0..6 {
-            let _ = self.next_byte();
+            let _ = self.next_byte()?;
         }
         if flags & 0x04 != 0 {
-            let xlen_lo = self.next_byte();
-            let xlen = xlen_lo | (self.next_byte() << 8);
+            let xlen_lo = self.next_byte()?;
+            let xlen = xlen_lo | (self.next_byte()? << 8);
             for _ in 0..xlen {
-                let _ = self.next_byte();
+                let _ = self.next_byte()?;
             }
         }
         if flags & 0x08 != 0 {
-            while self.next_byte() != 0 {}
+            while self.next_byte()? != 0 {}
         }
         if flags & 0x10 != 0 {
-            while self.next_byte() != 0 {}
+            while self.next_byte()? != 0 {}
         }
         if flags & 0x02 != 0 {
-            let _ = self.next_byte();
-            let _ = self.next_byte();
+            let _ = self.next_byte()?;
+            let _ = self.next_byte()?;
         }
         self.crc = 0xFFFFFFFF;
         self.member_total = 0;
         self.win_pos = 0;
         self.stage = InflateStage::Need_block_header;
+        Ok(())
     }
-    fn parse_wrapper_header(&mut self) {
+    fn parse_wrapper_header(&mut self) -> Result<(), String> {
         match self.wrapper {
             Wrapper::Gzip => {
-                let first = self.next_byte();
-                self.parse_gzip_header(first);
+                let first = self.next_byte()?;
+                self.parse_gzip_header(first)
             }
-            Wrapper::Zlib_or_raw => match self.next_byte_opt() {
-                None => self.stage = InflateStage::Done,
-                Some(b0) => match self.next_byte_opt() {
-                    None => self.truncated(),
+            Wrapper::Zlib_or_raw => match self.next_byte_opt()? {
+                None => {
+                    self.stage = InflateStage::Done;
+                    Ok(())
+                }
+                Some(b0) => match self.next_byte_opt()? {
+                    None => Err(self.truncated()),
                     Some(b1) => {
                         if b0 & 0x0F == 8
                             && ((b0 << 8) | b1) % 31 == 0
@@ -411,23 +412,26 @@ impl Inflate {
                             self.pushback = vec![b0, b1];
                         }
                         self.stage = InflateStage::Need_block_header;
+                        Ok(())
                     }
                 },
             },
         }
     }
-    fn parse_block_header(&mut self) {
-        self.block_final = self.bits(1) == 1;
-        match self.bits(2) {
+    fn parse_block_header(&mut self) -> Result<(), String> {
+        self.block_final = self.bits(1)? == 1;
+        match self.bits(2)? {
             0 => {
                 self.bitbuf = 0;
                 self.bitcnt = 0;
-                let len_lo = self.next_byte();
-                let len = len_lo | (self.next_byte() << 8);
-                let nlen_lo = self.next_byte();
-                let nlen = nlen_lo | (self.next_byte() << 8);
+                let len_lo = self.next_byte()?;
+                let len = len_lo | (self.next_byte()? << 8);
+                let nlen_lo = self.next_byte()?;
+                let nlen = nlen_lo | (self.next_byte()? << 8);
                 if len ^ nlen != 0xFFFF {
-                    panic!("sqrequest: bad stored block length");
+                    return Err(
+                        "sqrequest: bad stored block length".to_string()
+                    );
                 }
                 self.stage = InflateStage::Stored(len);
             }
@@ -438,33 +442,31 @@ impl Inflate {
                 )
             }
             2 => {
-                let hlit = (self.bits(5) + 257) as usize;
-                let hdist = (self.bits(5) + 1) as usize;
-                let hclen = (self.bits(4) + 4) as usize;
+                let hlit = (self.bits(5)? + 257) as usize;
+                let hdist = (self.bits(5)? + 1) as usize;
+                let hclen = (self.bits(4)? + 4) as usize;
                 let order = [
                     16usize, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12,
                     3, 13, 2, 14, 1, 15,
                 ];
                 let mut code_lengths = vec![0i64; 19];
                 for i in 0..hclen {
-                    code_lengths[order[i]] = self.bits(3);
+                    code_lengths[order[i]] = self.bits(3)?;
                 }
                 let code_huff = build_huff(&code_lengths);
                 let mut lengths = vec![0i64; hlit + hdist];
                 let mut i = 0usize;
                 while i < hlit + hdist {
-                    let sym = self.decode(&code_huff.clone());
+                    let sym = self.decode(&code_huff.clone())?;
                     if sym < 16 {
                         lengths[i] = sym;
                         i += 1;
                     } else if sym == 16 {
                         if i == 0 {
-                            panic!(
-                                "sqrequest: bad dynamic Huffman repeat"
-                            );
+                            return Err("sqrequest: bad dynamic Huffman repeat".to_string());
                         }
                         let prev = lengths[i - 1];
-                        let repeat = 3 + self.bits(2);
+                        let repeat = 3 + self.bits(2)?;
                         for _ in 0..repeat {
                             if i < lengths.len() {
                                 lengths[i] = prev;
@@ -472,53 +474,65 @@ impl Inflate {
                             i += 1;
                         }
                     } else if sym == 17 {
-                        i += (3 + self.bits(3)) as usize;
+                        i += (3 + self.bits(3)?) as usize;
                     } else {
-                        i += (11 + self.bits(7)) as usize;
+                        i += (11 + self.bits(7)?) as usize;
                     }
                 }
                 let lit = build_huff(&lengths[..hlit]);
                 let dist = build_huff(&lengths[hlit..hlit + hdist]);
                 self.stage = InflateStage::Compressed(lit, dist);
             }
-            _ => panic!("sqrequest: invalid deflate block type"),
+            _ => {
+                return Err(
+                    "sqrequest: invalid deflate block type".to_string()
+                )
+            }
         }
+        Ok(())
     }
-    fn parse_trailer(&mut self) {
+    fn parse_trailer(&mut self) -> Result<(), String> {
         self.bitbuf = 0;
         self.bitcnt = 0;
         if self.is_gzip {
-            let read_u32 = |s: &mut Inflate| -> i64 {
-                let b0 = s.next_byte();
-                let b1 = s.next_byte();
-                let b2 = s.next_byte();
-                let b3 = s.next_byte();
-                b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+            let read_u32 = |s: &mut Inflate| -> Result<i64, String> {
+                let b0 = s.next_byte()?;
+                let b1 = s.next_byte()?;
+                let b2 = s.next_byte()?;
+                let b3 = s.next_byte()?;
+                Ok(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
             };
-            let expected_crc = read_u32(self);
-            let isize = read_u32(self);
+            let expected_crc = read_u32(self)?;
+            let isize = read_u32(self)?;
             if expected_crc != (self.crc ^ 0xFFFFFFFF) & 0xFFFFFFFF
                 || isize != self.member_total & 0xFFFFFFFF
             {
-                panic!("sqrequest: gzip CRC/size mismatch");
+                return Err(
+                    "sqrequest: gzip CRC/size mismatch".to_string()
+                );
             }
             // concatenated members: another header may follow
-            match self.next_byte_opt() {
-                None => self.stage = InflateStage::Done,
+            match self.next_byte_opt()? {
+                None => {
+                    self.stage = InflateStage::Done;
+                    Ok(())
+                }
                 Some(first) => self.parse_gzip_header(first),
             }
         } else if self.is_zlib {
             for _ in 0..4 {
-                let _ = self.next_byte();
+                let _ = self.next_byte()?;
             }
             self.stage = InflateStage::Done;
+            Ok(())
         } else {
             self.stage = InflateStage::Done;
+            Ok(())
         }
     }
-    fn step(&mut self) {
+    fn step(&mut self) -> Result<(), String> {
         match self.stage.clone() {
-            InflateStage::Done => {}
+            InflateStage::Done => Ok(()),
             InflateStage::Need_wrapper_header => {
                 self.parse_wrapper_header()
             }
@@ -537,12 +551,13 @@ impl Inflate {
                     let space = self.out_buf.len() - self.out_len;
                     let want = space.min(remaining as usize);
                     for _ in 0..want {
-                        let b = self.next_byte();
+                        let b = self.next_byte()?;
                         self.emit(b);
                     }
                     self.stage =
                         InflateStage::Stored(remaining - want as i64);
                 }
+                Ok(())
             }
             InflateStage::Compressed(lit, dist) => {
                 match self.pending_match {
@@ -561,9 +576,10 @@ impl Inflate {
                         } else {
                             Some((len - n as i64, distance))
                         };
+                        Ok(())
                     }
                     None => {
-                        let sym = self.decode(&lit);
+                        let sym = self.decode(&lit)?;
                         if sym < 256 {
                             self.emit(sym);
                         } else if sym == 256 {
@@ -576,41 +592,37 @@ impl Inflate {
                             let idx = (sym - 257) as usize;
                             let bases = length_bases();
                             if idx >= bases.len() {
-                                panic!(
-                                    "sqrequest: bad deflate length symbol"
-                                );
+                                return Err("sqrequest: bad deflate length symbol".to_string());
                             }
                             let len = bases[idx]
-                                + self.bits(length_extra()[idx]);
-                            let dsym = self.decode(&dist);
+                                + self.bits(length_extra()[idx])?;
+                            let dsym = self.decode(&dist)?;
                             let dbases = dist_bases();
                             if dsym as usize >= dbases.len() {
-                                panic!(
-                                    "sqrequest: bad deflate distance symbol"
-                                );
+                                return Err("sqrequest: bad deflate distance symbol".to_string());
                             }
                             let distance = dbases[dsym as usize]
-                                + self.bits(dist_extra()[dsym as usize]);
+                                + self.bits(dist_extra()[dsym as usize])?;
                             if distance > self.member_total {
-                                panic!(
-                                    "sqrequest: deflate distance too far back"
-                                );
+                                return Err("sqrequest: deflate distance too far back".to_string());
                             }
                             self.pending_match = Some((len, distance));
                         }
+                        Ok(())
                     }
                 }
             }
         }
     }
-    fn fill_out(&mut self) {
+    fn fill_out(&mut self) -> Result<(), String> {
         self.out_pos = 0;
         self.out_len = 0;
         while self.out_len < self.out_buf.len()
             && !matches!(self.stage, InflateStage::Done)
         {
-            self.step();
+            self.step()?;
         }
+        Ok(())
     }
 }
 
@@ -640,21 +652,25 @@ pub fn inflate_source(wrapper: Wrapper, src: Source) -> Source {
         wrapper,
     }));
     Source {
-        read: Box::new(move |out: &mut [u8], off: i64, len: i64| -> i64 {
-            if len == 0 {
-                return 0;
-            }
-            let mut guard = state.lock();
-            if guard.out_pos >= guard.out_len {
-                guard.fill_out();
-            }
-            let take = (len as usize).min(guard.out_len - guard.out_pos);
-            let start = guard.out_pos;
-            out[off as usize..off as usize + take]
-                .copy_from_slice(&guard.out_buf[start..start + take]);
-            guard.out_pos += take;
-            take as i64
-        }),
+        read: Box::new(
+            move |out: &mut [u8], off: i64, len: i64|
+                  -> Result<i64, String> {
+                if len == 0 {
+                    return Ok(0);
+                }
+                let mut guard = state.lock();
+                if guard.out_pos >= guard.out_len {
+                    guard.fill_out()?;
+                }
+                let take =
+                    (len as usize).min(guard.out_len - guard.out_pos);
+                let start = guard.out_pos;
+                out[off as usize..off as usize + take]
+                    .copy_from_slice(&guard.out_buf[start..start + take]);
+                guard.out_pos += take;
+                Ok(take as i64)
+            },
+        ),
     }
 }
 
@@ -683,34 +699,23 @@ pub fn dl_decoder_source(kind: &str, mut src: Source) -> Source {
     let worker_queue = queue.clone();
     let worker = std::thread::spawn(move || {
         let write_queue = worker_queue.clone();
-        let result = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| {
-                decode_dl(
-                    &kind,
-                    Box::new(move |buf: &mut [u8]| {
-                        src.read(buf, 0, buf.len() as i64)
-                    }),
-                    Box::new(move |chunk: String| {
-                        let (lock, not_empty, not_full) =
-                            &*write_queue;
-                        let mut guard = lock.lock();
-                        while guard.0.len() >= 4 {
-                            guard = not_full.wait(guard);
-                        }
-                        guard.0.push_back(chunk);
-                        not_empty.notify_one();
-                    }),
-                )
+        let result = decode_dl(
+            &kind,
+            Box::new(move |buf: &mut [u8]| {
+                src.read(buf, 0, buf.len() as i64)
+            }),
+            Box::new(move |chunk: String| {
+                let (lock, not_empty, not_full) = &*write_queue;
+                let mut guard = lock.lock();
+                while guard.0.len() >= 4 {
+                    guard = not_full.wait(guard);
+                }
+                guard.0.push_back(chunk);
+                not_empty.notify_one();
+                Ok(())
             }),
         );
-        if let Err(payload) = result {
-            let message = match payload.downcast_ref::<String>() {
-                Some(m) => m.clone(),
-                None => match payload.downcast_ref::<&str>() {
-                    Some(m) => m.to_string(),
-                    None => "sqrequest: decoder panicked".to_string(),
-                },
-            };
+        if let Err(message) = result {
             *worker_error.lock() = Some(message);
         }
         let (lock, not_empty, _) = &*worker_queue;
@@ -724,7 +729,9 @@ pub fn dl_decoder_source(kind: &str, mut src: Source) -> Source {
         Some(worker),
     )));
     Source {
-        read: Box::new(move |out: &mut [u8], off: i64, len: i64| -> i64 {
+        read: Box::new(
+            move |out: &mut [u8], off: i64, len: i64|
+                  -> Result<i64, String> {
             let mut guard = state.lock();
             let (pending, pos, joined, worker) = &mut *guard;
             loop {
@@ -736,7 +743,7 @@ pub fn dl_decoder_source(kind: &str, mut src: Source) -> Source {
                             &pending.as_bytes()[*pos..*pos + take],
                         );
                     *pos += take;
-                    return take as i64;
+                    return Ok(take as i64);
                 }
                 let chunk = {
                     let (lock, not_empty, not_full) = &*queue;
@@ -766,49 +773,50 @@ pub fn dl_decoder_source(kind: &str, mut src: Source) -> Source {
                             if let Some(message) =
                                 error.lock().clone()
                             {
-                                panic!("{}", message);
+                                return Err(message);
                             }
                         }
-                        return 0;
+                        return Ok(0);
                     }
                 }
             }
-        }),
+            },
+        ),
     }
 }
 
-pub fn decoder_source(encoding: &str, src: Source) -> Source {
+pub fn decoder_source(encoding: &str, src: Source)
+    -> Result<Source, String> {
     match encoding.trim().to_ascii_lowercase().as_str() {
-        "" | "identity" => src,
-        "gzip" | "x-gzip" => inflate_source(Wrapper::Gzip, src),
-        "deflate" => inflate_source(Wrapper::Zlib_or_raw, src),
-        "br" => dl_decoder_source("br", src),
-        "zstd" => dl_decoder_source("zstd", src),
-        other => panic!(
+        "" | "identity" => Ok(src),
+        "gzip" | "x-gzip" => Ok(inflate_source(Wrapper::Gzip, src)),
+        "deflate" => Ok(inflate_source(Wrapper::Zlib_or_raw, src)),
+        "br" => Ok(dl_decoder_source("br", src)),
+        "zstd" => Ok(dl_decoder_source("zstd", src)),
+        other => Err(format!(
             "sqrequest: unsupported content-encoding {}",
             other
-        ),
+        )),
     }
 }
 
 // fetch decompresses transparently; encodings list in the order
 // they were applied, so decode in reverse.
-pub fn decoded_source(
-    headers: &[(String, String)],
-    src: Source,
-) -> Source {
+pub fn decoded_source(headers: &[(String, String)], src: Source)
+    -> Result<Source, String> {
     match headers
         .iter()
         .find(|(key, _)| key == "content-encoding")
     {
-        None => src,
+        None => Ok(src),
         Some((_, value)) => {
             let encodings: Vec<String> =
                 value.split(',').map(|s| s.to_string()).collect();
-            encodings
-                .into_iter()
-                .rev()
-                .fold(src, |s, enc| decoder_source(&enc, s))
+            let mut src = src;
+            for enc in encodings.into_iter().rev() {
+                src = decoder_source(&enc, src)?;
+            }
+            Ok(src)
         }
     }
 }
@@ -817,45 +825,54 @@ pub fn decoded_source(
 
 #[derive(Drop)]
 pub struct Callbacks {
-    pub on_head:
-        Box<dyn FnMut(i64, String, Vec<(String, String)>) + Send + Drop>,
+    pub on_head: Box<
+        dyn FnMut(i64, String, Vec<(String, String)>) -> Result<(), String>
+            + Send + Drop,
+    >,
     // Response body chunks are raw bytes (binary bodies must
     // not round-trip through UTF-8).
-    pub on_chunk: Box<dyn FnMut(Vec<u8>) + Send + Drop>,
+    pub on_chunk:
+        Box<dyn FnMut(Vec<u8>) -> Result<(), String> + Send + Drop>,
     pub is_cancelled: Box<dyn FnMut() -> bool + Send + Drop>,
     pub register_close:
         Box<dyn FnMut(Box<dyn FnMut() + Send + Drop>) + Send + Drop>,
 }
 
-pub fn check_cancelled(cb: &mut Callbacks) {
+pub fn check_cancelled(cb: &mut Callbacks) -> Result<(), String> {
     if (cb.is_cancelled)() {
-        panic!("Cancelled");
+        Err("Cancelled".to_string())
+    } else {
+        Ok(())
     }
 }
 
-pub fn drain_source(cb: &mut Callbacks, src: &mut Source) {
+pub fn drain_source(cb: &mut Callbacks, src: &mut Source)
+    -> Result<(), String> {
     let mut buf = vec![0u8; 65536];
     loop {
-        check_cancelled(cb);
+        check_cancelled(cb)?;
         let cap = buf.len() as i64;
-        if src.read(&mut buf, 0, cap) == 0 {
+        if src.read(&mut buf, 0, cap)? == 0 {
             break;
         }
     }
+    Ok(())
 }
 
-pub fn stream_source(cb: &mut Callbacks, src: &mut Source) {
+pub fn stream_source(cb: &mut Callbacks, src: &mut Source)
+    -> Result<(), String> {
     let mut buf = vec![0u8; 65536];
     loop {
-        check_cancelled(cb);
+        check_cancelled(cb)?;
         let cap = buf.len() as i64;
-        let n = src.read(&mut buf, 0, cap);
+        let n = src.read(&mut buf, 0, cap)?;
         if n > 0 {
-            (cb.on_chunk)(buf[..n as usize].to_vec());
+            (cb.on_chunk)(buf[..n as usize].to_vec())?;
         } else {
             break;
         }
     }
+    Ok(())
 }
 
 // Fetch normalizes the standard methods to uppercase; custom

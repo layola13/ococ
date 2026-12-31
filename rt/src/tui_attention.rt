@@ -591,7 +591,10 @@ pub fn notify<F: Fn(String, String) -> bool + Drop,
         disposed: Option<bool>, config: &Config, focus: Focus,
         trigger: F, play: G, request: &Request) -> Result_ {
     let disposed = disposed.unwrap_or(false);
-    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // Rattle panic aborts: trigger/play already return bool, so
+    // call them (and this body) directly -- no fake
+    // panic-to-false / panic-to-not-ok recovery.
+    {
         if !config.notifications && !config.sound {
             return skipped(SkipReason::Attention_disabled);
         }
@@ -610,9 +613,7 @@ pub fn notify<F: Fn(String, String) -> bool + Drop,
                 && notification_skip.is_none() {
             let title = normalize_text(request.title.clone(), default_title,
                 title_limit);
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                trigger(message.clone(), title)
-            })).unwrap_or(false)
+            trigger(message.clone(), title)
         } else { false };
         let volume = sound_volume(config, request);
         let (sound_when, sound_name) = match &request.sound {
@@ -626,10 +627,7 @@ pub fn notify<F: Fn(String, String) -> bool + Drop,
             Some(_) => focus_skip(sound_when, focus),
         };
         let sound = match (volume, sound_skip) {
-            (Some(volume), None) =>
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    play(sound_name, volume)
-                })).unwrap_or(false),
+            (Some(volume), None) => play(sound_name, volume),
             _ => false,
         };
         if !notification && !sound {
@@ -642,9 +640,7 @@ pub fn notify<F: Fn(String, String) -> bool + Drop,
             Result_ { ok: notification || sound, notification, sound,
                 skipped: None }
         }
-    }));
-    run.unwrap_or(Result_ { ok: false, notification: false, sound: false,
-        skipped: None })
+    }
 }
 
 // --- terminal notification executor ---

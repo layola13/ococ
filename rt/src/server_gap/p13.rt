@@ -1,764 +1,786 @@
 // Ported from lib/server_gap.ml (ococ 0.1.249)
 use super::*;
 
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8342)
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8352)
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8478)
-// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:8716)
-// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:8890)
-pub fn artifact_handler(state: &mut State, request: &crate::http_server::Request, operation: String, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
-let directory = location_directory(state, request); 
-      let loc = std::sync::Arc::new(move |value| { location_data_at(directory, value) }); match 
-        artifacts_disabled(state) { 
-    Some(response) => { Some(response) } 
-    None => { (
-      { let mut artifacts = collection(state, "artifact"); 
-          let artifact_id = 
-        rt_option_value((rt_list_assoc_opt("artifactID", params)), ""); 
-
-          let find = std::sync::Arc::new(move |_rt_unit| { 
-        rt_list_find_opt(
-          (move |item| { 
-                                (string_field((artifact_info_json(item)), "id") == Some(artifact_id)) }), 
-           (*artifacts.lock()).clone()) }); 
-
-            match (operation).as_str() { 
-        "experimental.artifacts.providers" => { 
-              let default_id = artifact_default_provider_id(()); 
-              let providers = 
-
-               rt_list_map(
-
+pub fn artifact_handler(
+    state: &mut State,
+    request: &crate::http_server::Request,
+    operation: String,
+    params: &Vec<(String, String)>,
+) -> Option<crate::http_server::Response> {
+    let directory = location_directory(state, request);
+    let directory_loc = directory.clone();
+    let loc = move |value: crate::json::Json| location_data_at(directory_loc.clone(), value);
+    if let Some(response) = artifacts_disabled(state) {
+        return Some(response);
+    }
+    let artifacts = collection(state, "artifact".to_string());
+    let artifact_id = rt_list_assoc_opt("artifactID", params).unwrap_or_default();
+    let find = |artifacts: &std::sync::Arc<std::sync::Mutex<Vec<crate::json::Json>>>,
+                artifact_id: &str|
+     -> Option<crate::json::Json> {
+        for item in artifacts.lock().iter() {
+            if string_field(&artifact_info_json(item.clone()), "id").as_deref()
+                == Some(artifact_id)
+            {
+                return Some(item.clone());
+            }
+        }
+        None
+    };
+    match operation.as_str() {
+        "experimental.artifacts.providers" => {
+            let default_id = artifact_default_provider_id();
+            let mut providers = artifact_providers();
+            providers.sort_by(|a, b| match (a.id == default_id, b.id == default_id) {
+                (true, false) => std::cmp::Ordering::Less,
+                (false, true) => std::cmp::Ordering::Greater,
+                _ => a.name.cmp(&b.name),
+            });
+            let providers: Vec<crate::json::Json> = providers
+                .into_iter()
+                .map(|provider| {
+                    crate::json::Json::Object(vec![
+                        ("id".to_string(), crate::json::Json::String(provider.id.clone())),
                         (
-
-                         move |provider| { 
-
-                   crate::json::Json::Object(
-
-                     vec![
-
-                       ("id".to_string(), crate::json::Json::String(provider.id)), 
-                       ("name".to_string(), crate::json::Json::String(provider.name)), 
-                       ("capabilities".to_string(), crate::json::Json::Array(
-                           (rt_list_map(
-                              (std::sync::Arc::new(move |c| { crate::json::Json::String(c) })), 
-                              provider.capabilities)))), 
-                       ("audiences".to_string(), crate::json::Json::Array(
-                           (rt_list_map(
-                              (std::sync::Arc::new(move |a| { crate::json::Json::String(a) })), 
-                              provider.audiences)))), 
-                       ("defaultAudience".to_string(), crate::json::Json::String(provider.default_audience)), 
-                       ("default".to_string(), crate::json::Json::Bool(((provider.id == default_id))))]) }), rt_list_sort((move |a, b| { match ((a.id == default_id), (b.id == default_id)) { (true, false) => { -1 } (false, true) => { 1 } _ => { rt_string_compare(a.name, b.name) }  } }), artifact_providers(()))); 
-
-          Some(
-               (loc((crate::json::Json::Array(providers))))) } 
-        "experimental.artifacts.list" => { 
-              let session_id = crate::http_server::query_param(request, "sessionID"); 
-          // Artifact.ProviderID decodes through Schema.Trim.
-let provider = 
-            rt_option_map(move |rt_a0| rt_string_trim(rt_a0), 
-              (crate::http_server::query_param(request, "provider"))); 
-
-              let items = 
-
-               rt_list_map(
-
-                        move |rt_a0| artifact_info_json(rt_a0), rt_list_filter((move |item| { let info = artifact_info_json(item); 
-
-                   ((match session_id { None => { true } Some(id) => { (string_field(&info, "sessionID") == Some(id)) }  }) && 
-
-                         match provider { 
-                     None => { true } 
-                     Some(id) => { (string_field(&info, "provider") == Some(id)) }  }) }), (*artifacts.lock()).clone())); 
-
-          Some(
-               (loc((crate::json::Json::Array(items))))) } 
-        "experimental.artifacts.create" => { (match 
-                parse_body(request) { 
-            Err(response) => { Some(response) } 
-            Ok(payload) => { (
-              { let title = 
-                rt_option_map(move |rt_a0| rt_string_trim(rt_a0), (string_field(&payload, "title"))); 
-
-                    match (title, artifact_files(payload)) { (
-                None, _) | (Some(""), _) => { 
-                  Some(
-                    (artifact_invalid(Some("title"), 
-                       "Artifact title must not be empty"))) } (
-                Some(_), None) | (Some(_), Some([])) => { 
-                  Some(
-                    (artifact_invalid(Some("files"), 
-                       "Artifact must include at least one file"))) } (
-                Some(title), Some(files)) => { (match 
-                        normalize_artifact_files(files) { 
-                    Err(response) => { Some(response) } 
-                    Ok(files) => { (match 
-
-                        read_artifact_bundle(files, 
-                          (string_field(&payload, "entry")), None) { 
-
-                        Err(response) => { Some(response) } 
-                        Ok(bundle) => { (match 
-
-                            artifact_resolve_provider(
-                              (string_field(&payload, "provider"))) { 
-
-                            Err(response) => { Some(response) } 
-                            Ok(provider) => { (
-                              { let visibility = 
-                                rt_option_value(
-                                (string_field(&payload, "visibility")), 
-                                provider.default_audience); match 
-
-                                artifact_require_support(
-                                provider, 
-                                bundle.needs, visibility, 
-                                (string_field(&payload, "visibility"))) { 
-
-                                Err(response) => { Some(response) } 
-                                Ok(()) => { (
-                                { let id = next_id(state, "art"); 
-                        // artifact.ts create: destination
-// for {id, title}, then the
-// provider publishes; a refusal
-// records nothing. The returned
-// receipt is saved with the row.
-let published = match 
-
-                                artifact_destination_of(provider, 
-                                crate::artifact_provider::RtRecord { id: id, title: title, 
-
-                                receipt: 
-                                None }) { 
-
-                                Err(
-                                response) => { Err(response) } 
-                                Ok(destination) => { (match 
-
-                                (provider.create.clone())(
-                                crate::artifact_provider::RtRecord { id: id, title: title, 
-
-                                entry: 
-                                bundle.entry, visibility: visibility, destination: destination, manifest: 
-
-                                manifest_json(
-
-                                bundle.manifest), assets: 
-
-                                artifact_bundle_assets(
-
-                                bundle), server_files: 
-
-                                artifact_bundle_server_files(
-                                bundle), 
-                                receipt: None, session_id: 
-
-                                string_field(&payload, 
-                                "sessionID") }) { 
-
-                                Ok(
-                                published) => { 
-                                Ok(
-                                (rt_option_value(published.url, 
-
-                                (
-                                rt_concat(&("/api/experimental/artifacts/"), &(rt_concat(&(id), &("/view/")))))), 
-                                destination, 
-                                published.receipt)) } 
-                                Err(message) => { 
-                                Err(
-                                (artifact_provider_error(
-                                provider, message))) }  }) }  }; 
-
-                                match published { 
-                                Err(response) => { Some(response) } 
-                                Ok((url, destination, receipt)) => { 
-                                let now = now_ms(()); 
-                                let info = 
-                                crate::json::Json::Object(
-                                (
-
-                                rt_list_append(vec![("id".to_string(), crate::json::Json::String(id)), ("provider".to_string(), crate::json::Json::String(provider.id))], 
-
-                                rt_list_append((match 
-                                string_field(&payload, 
-                                "sessionID") { 
-
-                                Some(session_id) => { 
-                                vec![
-                                ("sessionID".to_string(), crate::json::Json::String(session_id))] } 
-
-                                None => { vec![] }  }), 
-                                vec![
-                                ("title".to_string(), crate::json::Json::String(title)), 
-                                ("entry".to_string(), crate::json::Json::String(bundle.entry)), 
-                                ("url".to_string(), crate::json::Json::String(url)), 
-                                ("visibility".to_string(), crate::json::Json::String(visibility)), 
-                                ("time".to_string(), crate::json::Json::Object(
-                                vec![
-                                ("created".to_string(), crate::json::Json::Number(
-                                ((now).to_string()))), 
-                                ("updated".to_string(), crate::json::Json::Number(
-                                ((now).to_string())))]))])))); 
-
-                                let item = 
-
-                                crate::json::Json::Object(
-
-                                (
-
-                                rt_list_append(vec![("info", info), ("files".to_string(), crate::json::Json::Object(
-                                (rt_list_map(
-                                (move |_rt_arg0| { let (path, content) = _rt_arg0; 
-                                (path, 
-                                crate::json::Json::String(content)) }), 
-                                bundle.published)))), 
-                                ("projectID".to_string(), crate::json::Json::String(state.project_id)), 
-                                ("directory".to_string(), crate::json::Json::String(directory)), 
-                                ("destination".to_string(), crate::json::Json::String(destination)), 
-                                ("manifest", 
-                                manifest_json(bundle.manifest))], 
-
-                                (
-                                match receipt { 
-                                Some(receipt) => { 
-                                vec![("receipt", receipt)] } 
-                                None => { vec![] }  })))); 
-
-                                *artifacts.lock() = rt_cons(item, (*artifacts.lock()).clone()); 
-                                persist_artifact(state, item); 
-                                Some((loc(info))) }  } }) }  } }) }  }) }  }) }  }) }  } }) }  }) } 
-        "experimental.artifacts.get" => { (match 
-                find(()) { 
-            None => { Some((artifact_not_found(artifact_id))) } 
-            Some(item) => { (
-              { let info = artifact_info_json(item); 
-                  let provider_id = 
-                rt_option_value((string_field(&info, "provider")), 
-                           "local"); 
-
-                  let snapshot = artifact_files_of_item(item); 
-              // A live copy pinned elsewhere is another artifact,
-// so read the snapshot instead (artifact.ts get).
-let live_provider = 
-                if (provider_id == "local") { None } else { match 
-
-                        artifact_resolve_provider((Some(provider_id))) { 
-                    Err(_) => { None } 
-                    Ok(provider) => { (match 
-                            string_field(&item, "destination") { 
-                        None | Some("") => { Some(provider) } 
-                        Some(pinned) => { (match 
-
-                            artifact_destination_of(provider, 
-                              crate::artifact_provider::RtRecord { 
-                                id: artifact_id, title: 
-
-                                rt_option_value(
-                                (string_field(&info, "title")), 
-                                ""), receipt: 
-                                crate::json::find("receipt", &item) }) { 
-
-                            Ok(
-                               destination) if (destination == pinned) => { 
-                              Some(provider) } 
-                            _ => { None }  }) }  }) }  } }; 
-
-                    match live_provider { 
-                None => { 
-                  if ((provider_id != "local") && (snapshot == vec![])) { 
-                    Some(
-                      (error("ProviderNotFoundError", 
-                         vec![("providerID".to_string(), crate::json::Json::String(provider_id))], 
-                         (rt_concat(&("Artifact provider not found: "), &(provider_id)))))) } else { 
-
-                        let (included, omitted) = 
-                      inline_artifact_files(snapshot, 
-                        (artifact_snapshot_entry(item))); 
-
-                    Some(
-                      (loc(
-                         (crate::json::Json::Object(
-                            vec![
-                              ("info", info), 
-                              ("files".to_string(), crate::json::Json::Object(included)), 
-                              ("omitted".to_string(), crate::json::Json::Object(omitted)), 
-                              ("source".to_string(), crate::json::Json::String("snapshot".to_string()))]))))) } } 
-
-                Some(provider) => { (match 
-                                (provider.read.clone())(artifact_id, (crate::json::find("receipt", &item))) { 
-                    Err(message) => { 
-                      Some((artifact_provider_error(provider, message))) } 
-                    Ok(live) => { 
-                      // The host serves only public assets: the
-// live copy replaces those and keeps
-// artifact.json and server files.
-let manifest = 
-                        manifest_of_json((crate::json::find("manifest", &item))); 
-
-                          let kept = 
-                        if 
-                          rt_list_mem_assoc(artifact_manifest_file, snapshot) { 
-
-                          rt_list_filter(
-                            (move |_rt_arg0| { let (path, _) = _rt_arg0; 
-                                match manifest.assets { 
-                                None => { false } 
-                                Some(assets) => { 
-                                !((artifact_within(assets, path))) }  } }), 
-                            snapshot) } else { 
-                             vec![] }; 
-
-                          let live = 
-                        rt_list_map(
-                          (move |_rt_arg0| { let (path, content) = _rt_arg0; 
-                            ((match manifest.assets { 
-                                Some(assets) => { rt_concat(&(assets), &(rt_concat(&("/"), &(path)))) } 
-                                None => { path }  }), 
-                              content) }), 
-                          live); 
-
-                          let files = rt_list_append(kept, live); 
-                          let refreshed = 
-                        crate::json::Json::Object(
-                          (rt_list_map(
-                             (move |_rt_arg0| { let (key, value) = _rt_arg0; 
-                               if (key == "files") { 
-                                (key, 
-                                crate::json::Json::Object(
-                                (rt_list_map(
-                                (std::sync::Arc::new(move |_rt_arg0| { let (path, content) = _rt_arg0; 
-                                (path, crate::json::Json::String(content)) })), 
-                                files)))) } else { 
-                                (key, value) } }), 
-                             (match item { 
-                                crate::json::Json::Object(fields) => { fields } 
-                                _ => { vec![] }  })))); 
-
-                                *artifacts.lock() = 
-                        rt_list_map(
-                          (move |candidate| { 
-                            if 
-
-                              (string_field((artifact_info_json(candidate)), "id") == 
-                                Some(artifact_id)) { 
-                                refreshed } else { 
-                                candidate } }), 
-                           (*artifacts.lock()).clone()); 
-                      persist_artifact(state, refreshed); 
-                          let (included, omitted) = 
-                        inline_artifact_files(files, 
-                          (artifact_snapshot_entry(item))); 
-
-                      Some(
-                        (loc(
-                           (crate::json::Json::Object(
-                              vec![
-                                ("info", info), 
-                                ("files".to_string(), crate::json::Json::Object(included)), 
-                                ("omitted".to_string(), crate::json::Json::Object(omitted)), 
-                                ("source".to_string(), crate::json::Json::String("live".to_string()))]))))) }  }) }  } }) }  }) } 
-
-        "experimental.artifacts.update" => { (match 
-                find(()) { 
-            None => { Some((artifact_not_found(artifact_id))) } 
-            Some(item) => { (match 
-                    parse_body(request) { 
-                Err(response) => { Some(response) } 
-                Ok(payload) => { (
-                  { let title = match 
-                          string_field(&payload, "title") { 
-                      Some(title) => { Some((rt_string_trim(title))) } 
-                      None => { 
-                        string_field((artifact_info_json(item)), "title") }  }; 
-
-                        match (title, artifact_files(payload)) { (
-                    None, _) | (Some(""), _) => { 
-                      Some(
-                        (artifact_invalid(Some("title"), 
-                           "Artifact title must not be empty"))) } (
-                    Some(_), None) | (Some(_), Some([])) => { 
-                      Some(
-                        (artifact_invalid(Some("files"), 
-                           "Artifact must include at least one file"))) } (
-                    Some(title), Some(supplied)) => { (match 
-                            normalize_artifact_files(supplied) { 
-                        Err(response) => { Some(response) } 
-                        Ok(supplied) => { 
-                        // files a read leaves out stay unless
-// replaced, only into the same layout
-let previous = artifact_files_of_item(item); 
-                              let (_, omitted) = 
-                            inline_artifact_files(previous, 
-                              (artifact_snapshot_entry(item))); 
-
-                              let existing_manifest = 
-                            manifest_of_json((crate::json::find("manifest", &item))); 
-
-                              let same_layout = match 
-
-                              rt_list_assoc_opt(artifact_manifest_file, 
-                                supplied) { 
-
-                              None => { 
-                                !(
-                                (rt_list_mem_assoc(artifact_manifest_file, 
-                                previous))) } 
-                              Some(raw) => { (
-
-                                (
-                                (rt_list_mem_assoc(artifact_manifest_file, previous) && (existing_manifest.assets != None)) && match 
-
-                                read_artifact_manifest(raw) { 
-                                Ok((manifest, _)) => { 
-
-                                (manifest.assets == existing_manifest.assets) } 
-                                Err(_) => { false }  })) }  }; 
-                        // UpdateOptions.complete: the files are
-// the whole artifact (a directory
-// publish), so omitted files a read
-// left out are not kept.
-
-                              let complete = 
-
-                            (crate::json::find("complete", &payload) == Some((crate::json::Json::Bool(true)))); 
-
-                              let carried = 
-                            if complete { vec![] } else { 
-
-                            rt_list_filter(
-                              (move |_rt_arg0| { let (path, _) = _rt_arg0; 
-
-                                (
-                                ((same_layout && rt_list_mem_assoc(path, omitted)) && (
-                                ((existing_manifest.assets == None) || artifact_within(
-                                (rt_option_value(
-                                existing_manifest.assets, 
-                                "")), 
-                                path)))) && 
-                                !((rt_list_mem_assoc(path, supplied)))) }), 
-                              previous) }; 
-
-                              let files = rt_list_append(carried, supplied); 
-                              let previous_entry = 
-                            string_field((artifact_info_json(item)), "entry"); 
-
-                          (match 
-                             read_artifact_bundle(files, 
-                               (string_field(&payload, "entry")), 
-                               previous_entry) { 
-
-                            Err(response) => { Some(response) } 
-                            Ok(bundle) => { (
-                              { let provider_id = 
-                                rt_option_value(
-                                (string_field(
-                                (artifact_info_json(item)), "provider")), 
-                                "local"); match 
-
-                                artifact_resolve_provider(
-
-                                (Some(provider_id))) { 
-
-                                Err(response) => { Some(response) } 
-                                Ok(provider) => { (
-                        // Only a create picks the audience:
-// an update never publishes wider
-// than the artifact was.
-{ let visibility = 
-                                rt_option_value(
-                                (string_field(
-                                (artifact_info_json(item)), 
-                                "visibility")), 
-                                provider.default_audience); match 
-
-                                artifact_require_support(
-                                provider, 
-                                bundle.needs, visibility, 
-                                (Some(visibility))) { 
-
-                                Err(response) => { Some(response) } 
-                                Ok(()) => { (
-                                { let published = match 
-
-                                artifact_require_destination(
-                                provider, item) { 
-
-                                Err(response) => { 
-                                Err(response) } 
-                                Ok(destination) => { (match 
-
-                                (provider.update.clone())(artifact_id, 
-                                crate::artifact_provider::RtRecord { 
-
-                                id: artifact_id, title: title, 
-
-                                entry: bundle.entry, visibility: visibility, destination: destination, manifest: 
-
-                                manifest_json(
-
-                                bundle.manifest), assets: 
-
-                                artifact_bundle_assets(
-
-                                bundle), server_files: 
-
-                                artifact_bundle_server_files(
-                                bundle), receipt: 
-
-                                crate::json::find("receipt", &item), 
-
-                                session_id: (match 
-                                string_field(&payload, 
-                                "sessionID") { 
-
-                                value @ Some(_) => { 
-                                value } 
-                                None => { 
-                                string_field(
-                                (artifact_info_json(
-                                item)), 
-                                "sessionID") }  }) }) { 
-
-                                Ok(
-                                published) => { 
-                                Ok(
-                                (published.url, 
-                                destination, 
-                                published.receipt)) } 
-                                Err(message) => { 
-                                Err(
-                                (artifact_provider_error(
-                                provider, message))) }  }) }  }; 
-
-                                match published { 
-                                Err(response) => { Some(response) } 
-                                Ok((url, destination, receipt)) => { 
-                                let info = artifact_info_json(item); 
-                                let now = now_ms(()); 
-                                let info = 
-                                merge(
-                                (crate::json::Json::Object(
-                                (
-
-                                rt_list_append(vec![("title".to_string(), crate::json::Json::String(title)), ("entry".to_string(), crate::json::Json::String(bundle.entry)), 
-                                ("visibility".to_string(), crate::json::Json::String(visibility))], 
-
-                                rt_list_append((match url { 
-                                Some(url) => { 
-                                vec![("url".to_string(), crate::json::Json::String(url))] } 
-                                None => { vec![] }  }), 
-                                vec![
-                                ("time".to_string(), crate::json::Json::Object(
-                                vec![
-                                ("created", 
-                                rt_option_value(
-                                (rt_option_bind(
-                                (crate::json::find("time", &info)), 
-                                (std::sync::Arc::new(move |time| { 
-                                crate::json::find(
-                                "created", time) })))), 
-
-                                (crate::json::Json::Number(
-                                ((
-                                now).to_string()))))), 
-                                ("updated".to_string(), crate::json::Json::Number(
-                                ((now).to_string())))]))]))))), 
-
-                                info); 
-
-                                let updated = 
-
-                                crate::json::Json::Object(
-                                (
-
-                                rt_list_append(vec![("info", info), ("files".to_string(), crate::json::Json::Object(
-                                (rt_list_map(
-                                (move |_rt_arg0| { let (path, content) = _rt_arg0; 
-                                (path, 
-                                crate::json::Json::String(content)) }), 
-                                bundle.published)))), 
-                                ("manifest", 
-                                manifest_json(bundle.manifest))], 
-
-                                rt_list_append(vec![("destination".to_string(), crate::json::Json::String(destination))], 
-
-                                rt_list_append((match match receipt { 
-                                receipt @ Some(_) => { receipt } 
-                                None => { 
-                                crate::json::find("receipt", &item) }  } { 
-
-                                Some(receipt) => { 
-                                vec![("receipt", receipt)] } 
-                                None => { vec![] }  }), 
-                                rt_list_filter(
-                                (move |_rt_arg0| { let (key, _) = _rt_arg0; 
-                                rt_list_mem(key, 
-                                vec!["projectID", "directory"]) }), 
-                                (match item { 
-                                crate::json::Json::Object(fields) => { fields } 
-                                _ => { vec![] }  }))))))); 
-
-                                *artifacts.lock() = 
-                                rt_list_map(
-                                (move |candidate| { 
-                                if 
-
-                                (string_field((artifact_info_json(candidate)), 
-                                "id") == 
-                                Some(artifact_id)) { 
-                                updated } else { 
-                                candidate } }), 
-                                (*artifacts.lock()).clone()); 
-                                persist_artifact(state, updated); 
-                                Some((loc(info))) }  } }) }  } }) }  } }) }  }) }  }) }  } }) }  }) }  }) } 
-        "experimental.artifacts.delete" => { (match 
-                find(()) { 
-            None => { Some((artifact_not_found(artifact_id))) } 
-            Some(item) => { (
-              { let provider_id = 
-                rt_option_value(
-                  (string_field((artifact_info_json(item)), "provider")), 
-                           "local"); 
-              // Keeps the record unless its host deleted the
-// artifact (artifact.ts remove).
-
-                  let removed = 
-                if (provider_id == "local") { Ok(()) } else { match 
-
-                        artifact_resolve_provider((Some(provider_id))) { 
-                    Err(response) => { Err(response) } 
-                    Ok(provider) => { (match 
-                            artifact_require_destination(provider, item) { 
-                        Err(response) => { Err(response) } 
-                        Ok(_) => { (match 
-                                (provider.delete.clone())(artifact_id, (crate::json::find("receipt", &item))) { 
-                            Ok(()) => { Ok(()) } 
-                            Err(message) => { 
-                              Err(
-                                (artifact_provider_error(provider, message))) }  }) }  }) }  } }; 
-
-                    match removed { 
-                Err(response) => { Some(response) } 
-                Ok(()) => { 
-                            *artifacts.lock() = 
-                    rt_list_filter(
-                      (move |candidate| { 
-
-                        (string_field((artifact_info_json(candidate)), "id") != Some(artifact_id)) }), 
-                       (*artifacts.lock()).clone()); 
-                  delete_artifact(state, artifact_id); 
-                  Some((*no_content.lock()).clone()) }  } }) }  }) } 
-        "experimental.artifacts.view" => { (match 
-                find(()) { 
-            None => { Some((artifact_not_found(artifact_id))) } 
-            Some(item) => { 
-                  let path = request.path; 
-                  let marker = "/view"; 
-                  let sub = 
-                { fn find_marker(i: RtValue) -> RtValue { 
-                  if ((i + rt_string_length(marker)) > rt_string_length(path)) { 
-                    rt_string_length(path) } else { 
-                       if 
-                                (rt_string_sub(path, i, (rt_string_length(marker))) == marker) { 
-                         (i + rt_string_length(marker)) } else { 
-                       find_marker(((i + 1))) } } } 
-
-                    let start = find_marker(0); 
-                if (start >= rt_string_length(path)) { "" } else { 
-                     rt_string_sub(path, start, ((rt_string_length(path) - start))) } }; 
-
-              if (sub == "") { 
-                Some(
-                  crate::http_server::Response { 
-                                status: 308, 
-                              headers: vec![("location", rt_concat(&(path), &("/")))], 
-                           body: "" }) } else { 
-
-                    let relative = 
-
-                  { let stripped = 
-                    if (rt_byte_at(&(sub), 0) == b'/') { 
-                      rt_string_sub(sub, 1, ((rt_string_length(sub) - 1))) } else { 
-                         sub }; 
-
-                  crate::http_server::percent_decode(stripped) }; 
-
-                    let info = artifact_info_json(item); 
-                    let provider = 
-                  rt_option_value((string_field(&info, "provider")), 
-                             "local"); 
-
-                if (provider != "local") { 
-                  Some(
-                    (artifact_invalid(Some("artifactID"), 
-                       (format!("Artifact {} is hosted by provider \"{}\", not \
-                           the local server", 
-
-                          artifact_id, provider))))) } else { 
-
-                      let requested = 
-                    if (rt_string_trim(relative) == "") { 
-                      rt_option_value((string_field(&info, "entry")), "") } else { 
-                         relative }; match 
-
-                        normalize_artifact_path(requested) { 
-                    Err(response) => { Some(response) } 
-                    Ok(requested) => { 
-                      // readLocalFile: only the manifest assets
-// folder is public
-let manifest = 
-                        manifest_of_json((crate::json::find("manifest", &item))); 
-
-                          let target = 
-                                match manifest.assets { 
-                          Some(assets) => { rt_concat(&(assets), &(rt_concat(&("/"), &(requested)))) } 
-                          None => { requested }  }; 
-
-                        let files = match 
-                            crate::json::find("files", &item) { 
-                        Some(crate::json::Json::Object(fields)) => { fields } 
-                        _ => { vec![] }  }; 
-
-                    (match rt_list_assoc_opt(target, files) { 
-                      Some(crate::json::Json::String(content)) => { 
-                            let mime = 
-                          rt_option_value(
-                            (crate::mime::extension_media_type(requested)), 
-                                "application/octet-stream"); 
-
-                            let content_type = 
-                          if 
-
+                            "name".to_string(),
+                            crate::json::Json::String(provider.name.clone()),
+                        ),
+                        (
+                            "capabilities".to_string(),
+                            crate::json::Json::Array(
+                                provider
+                                    .capabilities
+                                    .iter()
+                                    .map(|c| crate::json::Json::String(c.clone()))
+                                    .collect(),
+                            ),
+                        ),
+                        (
+                            "audiences".to_string(),
+                            crate::json::Json::Array(
+                                provider
+                                    .audiences
+                                    .iter()
+                                    .map(|a| crate::json::Json::String(a.clone()))
+                                    .collect(),
+                            ),
+                        ),
+                        (
+                            "defaultAudience".to_string(),
+                            crate::json::Json::String(provider.default_audience.clone()),
+                        ),
+                        (
+                            "default".to_string(),
+                            crate::json::Json::Bool(provider.id == default_id),
+                        ),
+                    ])
+                })
+                .collect();
+            Some(loc(crate::json::Json::Array(providers)))
+        }
+        "experimental.artifacts.list" => {
+            let session_id = crate::http_server::query_param(request, "sessionID");
+            // Artifact.ProviderID decodes through Schema.Trim.
+            let provider = crate::http_server::query_param(request, "provider")
+                .map(|value| rt_string_trim(value));
+            let mut items = vec![];
+            for item in artifacts.lock().iter() {
+                let info = artifact_info_json(item.clone());
+                let session_ok = match &session_id {
+                    None => true,
+                    Some(id) => string_field(&info, "sessionID").as_ref() == Some(id),
+                };
+                let provider_ok = match &provider {
+                    None => true,
+                    Some(id) => string_field(&info, "provider").as_ref() == Some(id),
+                };
+                if session_ok && provider_ok {
+                    items.push(info);
+                }
+            }
+            Some(loc(crate::json::Json::Array(items)))
+        }
+        "experimental.artifacts.create" => {
+            let payload = match parse_body(request) {
+                Err(response) => return Some(response),
+                Ok(payload) => payload,
+            };
+            let title = string_field(&payload, "title").map(|value| rt_string_trim(value));
+            let files = artifact_files(payload.clone());
+            let title = match title {
+                Some(title) if title != "" => title,
+                _ => {
+                    return Some(artifact_invalid(
+                        Some("title".to_string()),
+                        "Artifact title must not be empty".to_string(),
+                    ));
+                }
+            };
+            let files = match files {
+                Some(files) if !files.is_empty() => files,
+                _ => {
+                    return Some(artifact_invalid(
+                        Some("files".to_string()),
+                        "Artifact must include at least one file".to_string(),
+                    ));
+                }
+            };
+            let files = match normalize_artifact_files(files) {
+                Err(response) => return Some(response),
+                Ok(files) => files,
+            };
+            let bundle = match read_artifact_bundle(
+                files,
+                string_field(&payload, "entry"),
+                None,
+            ) {
+                Err(response) => return Some(response),
+                Ok(bundle) => bundle,
+            };
+            let provider = match artifact_resolve_provider(string_field(&payload, "provider")) {
+                Err(response) => return Some(response),
+                Ok(provider) => provider,
+            };
+            let visibility = string_field(&payload, "visibility")
+                .unwrap_or_else(|| provider.default_audience.clone());
+            if let Err(response) = artifact_require_support(
+                &provider,
+                bundle.needs.clone(),
+                visibility.clone(),
+                string_field(&payload, "visibility"),
+            ) {
+                return Some(response);
+            }
+            let id = next_id(state, "art".to_string());
+            // artifact.ts create: destination for {id, title}, then the
+            // provider publishes; a refusal records nothing. The returned
+            // receipt is saved with the row.
+            let target = crate::artifact_provider::Target {
+                id: id.clone(),
+                title: title.clone(),
+                receipt: None,
+            };
+            let destination = match artifact_destination_of(&provider, &target) {
+                Err(response) => return Some(response),
+                Ok(destination) => destination,
+            };
+            let input = crate::artifact_provider::PublishInput {
+                id: id.clone(),
+                title: title.clone(),
+                entry: bundle.entry.clone(),
+                visibility: visibility.clone(),
+                destination: destination.clone(),
+                manifest: manifest_json(&bundle.manifest),
+                assets: artifact_bundle_assets(&bundle),
+                server_files: artifact_bundle_server_files(&bundle),
+                receipt: None,
+                session_id: string_field(&payload, "sessionID"),
+            };
+            let published = match provider.create(&input) {
+                Err(message) => return Some(artifact_provider_error(&provider, message)),
+                Ok(published) => published,
+            };
+            let url = published
+                .url
+                .unwrap_or_else(|| format!("/api/experimental/artifacts/{}/view/", id));
+            let receipt = published.receipt;
+            let now = now_ms(());
+            let mut info_fields = vec![
+                ("id".to_string(), crate::json::Json::String(id.clone())),
+                (
+                    "provider".to_string(),
+                    crate::json::Json::String(provider.id.clone()),
+                ),
+            ];
+            if let Some(session_id) = string_field(&payload, "sessionID") {
+                info_fields.push((
+                    "sessionID".to_string(),
+                    crate::json::Json::String(session_id),
+                ));
+            }
+            info_fields.push(("title".to_string(), crate::json::Json::String(title)));
+            info_fields.push((
+                "entry".to_string(),
+                crate::json::Json::String(bundle.entry.clone()),
+            ));
+            info_fields.push(("url".to_string(), crate::json::Json::String(url)));
+            info_fields.push((
+                "visibility".to_string(),
+                crate::json::Json::String(visibility),
+            ));
+            info_fields.push((
+                "time".to_string(),
+                crate::json::Json::Object(vec![
+                    (
+                        "created".to_string(),
+                        crate::json::Json::Number(now.to_string()),
+                    ),
+                    (
+                        "updated".to_string(),
+                        crate::json::Json::Number(now.to_string()),
+                    ),
+                ]),
+            ));
+            let info = crate::json::Json::Object(info_fields);
+            let mut item_fields = vec![
+                ("info".to_string(), info.clone()),
+                (
+                    "files".to_string(),
+                    crate::json::Json::Object(
+                        bundle
+                            .published
+                            .iter()
+                            .map(|(path, content)| {
+                                (path.clone(), crate::json::Json::String(content.clone()))
+                            })
+                            .collect(),
+                    ),
+                ),
+                (
+                    "projectID".to_string(),
+                    crate::json::Json::String(state.project_id.clone()),
+                ),
+                (
+                    "directory".to_string(),
+                    crate::json::Json::String(directory.clone()),
+                ),
+                (
+                    "destination".to_string(),
+                    crate::json::Json::String(destination),
+                ),
+                ("manifest".to_string(), manifest_json(&bundle.manifest)),
+            ];
+            if let Some(receipt) = receipt {
+                item_fields.push(("receipt".to_string(), receipt));
+            }
+            let item = crate::json::Json::Object(item_fields);
+            artifacts.lock().insert(0, item.clone());
+            persist_artifact(state, item);
+            Some(loc(info))
+        }
+        "experimental.artifacts.get" => {
+            let item = match find(&artifacts, &artifact_id) {
+                None => return Some(artifact_not_found(artifact_id)),
+                Some(item) => item,
+            };
+            let info = artifact_info_json(item.clone());
+            let provider_id =
+                string_field(&info, "provider").unwrap_or_else(|| "local".to_string());
+            let snapshot = artifact_files_of_item(item.clone());
+            // A live copy pinned elsewhere is another artifact,
+            // so read the snapshot instead (artifact.ts get).
+            let live_provider = if provider_id == "local" {
+                None
+            } else {
+                match artifact_resolve_provider(Some(provider_id.clone())) {
+                    Err(_) => None,
+                    Ok(provider) => match string_field(&item, "destination").as_deref() {
+                        None | Some("") => Some(provider),
+                        Some(pinned) => {
+                            let target = crate::artifact_provider::Target {
+                                id: artifact_id.clone(),
+                                title: string_field(&info, "title").unwrap_or_default(),
+                                receipt: crate::json::find("receipt", &item),
+                            };
+                            match artifact_destination_of(&provider, &target) {
+                                Ok(destination) if destination == pinned => Some(provider),
+                                _ => None,
+                            }
+                        }
+                    },
+                }
+            };
+            match live_provider {
+                None => {
+                    if provider_id != "local" && snapshot.is_empty() {
+                        return Some(error(
+                            "ProviderNotFoundError",
+                            vec![(
+                                "providerID".to_string(),
+                                crate::json::Json::String(provider_id.clone()),
+                            )],
+                            format!("Artifact provider not found: {}", provider_id),
+                        ));
+                    }
+                    let (included, omitted) = inline_artifact_files(
+                        snapshot,
+                        artifact_snapshot_entry(item.clone()),
+                    );
+                    Some(loc(crate::json::Json::Object(vec![
+                        ("info".to_string(), info),
+                        ("files".to_string(), crate::json::Json::Object(included)),
+                        (
+                            "omitted".to_string(),
+                            crate::json::Json::Object(omitted),
+                        ),
+                        (
+                            "source".to_string(),
+                            crate::json::Json::String("snapshot".to_string()),
+                        ),
+                    ])))
+                }
+                Some(provider) => {
+                    let receipt = crate::json::find("receipt", &item);
+                    let live = match provider.read(&artifact_id, receipt.as_ref()) {
+                        Err(message) => {
+                            return Some(artifact_provider_error(&provider, message));
+                        }
+                        Ok(live) => live,
+                    };
+                    // The host serves only public assets: the
+                    // live copy replaces those and keeps
+                    // artifact.json and server files.
+                    let manifest = manifest_of_json(crate::json::find("manifest", &item));
+                    let kept: Vec<(String, String)> = if snapshot
+                        .iter()
+                        .any(|(path, _)| path == artifact_manifest_file)
+                    {
+                        snapshot
+                            .iter()
+                            .filter(|(path, _)| match &manifest.assets {
+                                None => false,
+                                Some(assets) => !artifact_within(assets, path),
+                            })
+                            .cloned()
+                            .collect()
+                    } else {
+                        vec![]
+                    };
+                    let live: Vec<(String, String)> = live
+                        .into_iter()
+                        .map(|(path, content)| {
+                            let path = match &manifest.assets {
+                                Some(assets) => format!("{}/{}", assets, path),
+                                None => path,
+                            };
+                            (path, content)
+                        })
+                        .collect();
+                    let mut files = kept;
+                    files.extend(live);
+                    let refreshed = match &item {
+                        crate::json::Json::Object(fields) => {
+                            crate::json::Json::Object(
+                                fields
+                                    .iter()
+                                    .map(|(key, value)| {
+                                        if key == "files" {
+                                            (
+                                                key.clone(),
+                                                crate::json::Json::Object(
+                                                    files
+                                                        .iter()
+                                                        .map(|(path, content)| {
+                                                            (
+                                                                path.clone(),
+                                                                crate::json::Json::String(
+                                                                    content.clone(),
+                                                                ),
+                                                            )
+                                                        })
+                                                        .collect(),
+                                                ),
+                                            )
+                                        } else {
+                                            (key.clone(), value.clone())
+                                        }
+                                    })
+                                    .collect(),
+                            )
+                        }
+                        _ => crate::json::Json::Object(vec![]),
+                    };
+                    {
+                        let mut rows = artifacts.lock();
+                        for candidate in rows.iter_mut() {
+                            if string_field(
+                                &artifact_info_json(candidate.clone()),
+                                "id",
+                            )
+                            .as_deref()
+                                == Some(artifact_id.as_str())
+                            {
+                                *candidate = refreshed.clone();
+                            }
+                        }
+                    }
+                    persist_artifact(state, refreshed);
+                    let (included, omitted) =
+                        inline_artifact_files(files, artifact_snapshot_entry(item.clone()));
+                    Some(loc(crate::json::Json::Object(vec![
+                        ("info".to_string(), info),
+                        ("files".to_string(), crate::json::Json::Object(included)),
+                        (
+                            "omitted".to_string(),
+                            crate::json::Json::Object(omitted),
+                        ),
+                        (
+                            "source".to_string(),
+                            crate::json::Json::String("live".to_string()),
+                        ),
+                    ])))
+                }
+            }
+        }
+        "experimental.artifacts.update" => {
+            let item = match find(&artifacts, &artifact_id) {
+                None => return Some(artifact_not_found(artifact_id)),
+                Some(item) => item,
+            };
+            let payload = match parse_body(request) {
+                Err(response) => return Some(response),
+                Ok(payload) => payload,
+            };
+            let title = match string_field(&payload, "title") {
+                Some(title) => Some(rt_string_trim(title)),
+                None => string_field(&artifact_info_json(item.clone()), "title"),
+            };
+            let supplied = artifact_files(payload.clone());
+            let title = match title {
+                Some(title) if title != "" => title,
+                _ => {
+                    return Some(artifact_invalid(
+                        Some("title".to_string()),
+                        "Artifact title must not be empty".to_string(),
+                    ));
+                }
+            };
+            let supplied = match supplied {
+                Some(files) if !files.is_empty() => files,
+                _ => {
+                    return Some(artifact_invalid(
+                        Some("files".to_string()),
+                        "Artifact must include at least one file".to_string(),
+                    ));
+                }
+            };
+            let supplied = match normalize_artifact_files(supplied) {
+                Err(response) => return Some(response),
+                Ok(files) => files,
+            };
+            // files a read leaves out stay unless
+            // replaced, only into the same layout
+            let previous = artifact_files_of_item(item.clone());
+            let (_, omitted) =
+                inline_artifact_files(previous.clone(), artifact_snapshot_entry(item.clone()));
+            let existing_manifest = manifest_of_json(crate::json::find("manifest", &item));
+            let supplied_manifest = supplied
+                .iter()
+                .find(|(path, _)| path == artifact_manifest_file)
+                .map(|(_, content)| content.clone());
+            let same_layout = match supplied_manifest {
+                None => !previous
+                    .iter()
+                    .any(|(path, _)| path == artifact_manifest_file),
+                Some(raw) => {
+                    previous
+                        .iter()
+                        .any(|(path, _)| path == artifact_manifest_file)
+                        && existing_manifest.assets.is_some()
+                        && match read_artifact_manifest(raw) {
+                            Ok((manifest, _)) => manifest.assets == existing_manifest.assets,
+                            Err(_) => false,
+                        }
+                }
+            };
+            // UpdateOptions.complete: the files are
+            // the whole artifact (a directory
+            // publish), so omitted files a read
+            // left out are not kept.
+            let complete =
+                crate::json::find("complete", &payload) == Some(crate::json::Json::Bool(true));
+            let carried: Vec<(String, String)> = if complete {
+                vec![]
+            } else {
+                previous
+                    .iter()
+                    .filter(|(path, _)| {
+                        same_layout
+                            && omitted.iter().any(|(omitted_path, _)| omitted_path == path)
+                            && (existing_manifest.assets.is_none()
+                                || artifact_within(
+                                    existing_manifest.assets.as_deref().unwrap_or(""),
+                                    path,
+                                ))
+                            && !supplied.iter().any(|(supplied_path, _)| supplied_path == path)
+                    })
+                    .cloned()
+                    .collect()
+            };
+            let mut files = carried;
+            files.extend(supplied);
+            let previous_entry = string_field(&artifact_info_json(item.clone()), "entry");
+            let bundle = match read_artifact_bundle(
+                files,
+                string_field(&payload, "entry"),
+                previous_entry,
+            ) {
+                Err(response) => return Some(response),
+                Ok(bundle) => bundle,
+            };
+            let provider_id = string_field(&artifact_info_json(item.clone()), "provider")
+                .unwrap_or_else(|| "local".to_string());
+            let provider = match artifact_resolve_provider(Some(provider_id)) {
+                Err(response) => return Some(response),
+                Ok(provider) => provider,
+            };
+            // Only a create picks the audience:
+            // an update never publishes wider
+            // than the artifact was.
+            let visibility = string_field(&artifact_info_json(item.clone()), "visibility")
+                .unwrap_or_else(|| provider.default_audience.clone());
+            if let Err(response) = artifact_require_support(
+                &provider,
+                bundle.needs.clone(),
+                visibility.clone(),
+                Some(visibility.clone()),
+            ) {
+                return Some(response);
+            }
+            let destination = match artifact_require_destination(&provider, &item) {
+                Err(response) => return Some(response),
+                Ok(destination) => destination,
+            };
+            let session_id = match string_field(&payload, "sessionID") {
+                value @ Some(_) => value,
+                None => string_field(&artifact_info_json(item.clone()), "sessionID"),
+            };
+            let input = crate::artifact_provider::PublishInput {
+                id: artifact_id.clone(),
+                title: title.clone(),
+                entry: bundle.entry.clone(),
+                visibility: visibility.clone(),
+                destination: destination.clone(),
+                manifest: manifest_json(&bundle.manifest),
+                assets: artifact_bundle_assets(&bundle),
+                server_files: artifact_bundle_server_files(&bundle),
+                receipt: crate::json::find("receipt", &item),
+                session_id,
+            };
+            let published = match provider.update(&artifact_id, &input) {
+                Err(message) => return Some(artifact_provider_error(&provider, message)),
+                Ok(published) => published,
+            };
+            let info = artifact_info_json(item.clone());
+            let now = now_ms(());
+            let created = crate::json::find("time", &info)
+                .and_then(|time| crate::json::find("created", &time))
+                .unwrap_or_else(|| crate::json::Json::Number(now.to_string()));
+            let mut updates = vec![
+                ("title".to_string(), crate::json::Json::String(title)),
+                (
+                    "entry".to_string(),
+                    crate::json::Json::String(bundle.entry.clone()),
+                ),
+                (
+                    "visibility".to_string(),
+                    crate::json::Json::String(visibility),
+                ),
+            ];
+            if let Some(url) = published.url {
+                updates.push(("url".to_string(), crate::json::Json::String(url)));
+            }
+            updates.push((
+                "time".to_string(),
+                crate::json::Json::Object(vec![
+                    ("created".to_string(), created),
+                    (
+                        "updated".to_string(),
+                        crate::json::Json::Number(now.to_string()),
+                    ),
+                ]),
+            ));
+            let info = merge(crate::json::Json::Object(updates), info);
+            let receipt = match published.receipt {
+                receipt @ Some(_) => receipt,
+                None => crate::json::find("receipt", &item),
+            };
+            let mut updated_fields = vec![
+                ("info".to_string(), info.clone()),
+                (
+                    "files".to_string(),
+                    crate::json::Json::Object(
+                        bundle
+                            .published
+                            .iter()
+                            .map(|(path, content)| {
+                                (path.clone(), crate::json::Json::String(content.clone()))
+                            })
+                            .collect(),
+                    ),
+                ),
+                ("manifest".to_string(), manifest_json(&bundle.manifest)),
+                (
+                    "destination".to_string(),
+                    crate::json::Json::String(destination),
+                ),
+            ];
+            if let Some(receipt) = receipt {
+                updated_fields.push(("receipt".to_string(), receipt));
+            }
+            if let crate::json::Json::Object(fields) = &item {
+                for (key, value) in fields {
+                    if key == "projectID" || key == "directory" {
+                        updated_fields.push((key.clone(), value.clone()));
+                    }
+                }
+            }
+            let updated = crate::json::Json::Object(updated_fields);
+            {
+                let mut rows = artifacts.lock();
+                for candidate in rows.iter_mut() {
+                    if string_field(&artifact_info_json(candidate.clone()), "id").as_deref()
+                        == Some(artifact_id.as_str())
+                    {
+                        *candidate = updated.clone();
+                    }
+                }
+            }
+            persist_artifact(state, updated);
+            Some(loc(info))
+        }
+        "experimental.artifacts.delete" => {
+            let item = match find(&artifacts, &artifact_id) {
+                None => return Some(artifact_not_found(artifact_id)),
+                Some(item) => item,
+            };
+            let provider_id = string_field(&artifact_info_json(item.clone()), "provider")
+                .unwrap_or_else(|| "local".to_string());
+            // Keeps the record unless its host deleted the
+            // artifact (artifact.ts remove).
+            if provider_id != "local" {
+                let provider = match artifact_resolve_provider(Some(provider_id)) {
+                    Err(response) => return Some(response),
+                    Ok(provider) => provider,
+                };
+                if let Err(response) = artifact_require_destination(&provider, &item) {
+                    return Some(response);
+                }
+                let receipt = crate::json::find("receipt", &item);
+                if let Err(message) = provider.delete(&artifact_id, receipt.as_ref()) {
+                    return Some(artifact_provider_error(&provider, message));
+                }
+            }
+            artifacts.lock().retain(|candidate| {
+                string_field(&artifact_info_json(candidate.clone()), "id").as_deref()
+                    != Some(artifact_id.as_str())
+            });
+            delete_artifact(state, artifact_id);
+            Some((*no_content.lock()).clone())
+        }
+        "experimental.artifacts.view" => {
+            let item = match find(&artifacts, &artifact_id) {
+                None => return Some(artifact_not_found(artifact_id)),
+                Some(item) => item,
+            };
+            let path = request.path.clone();
+            let marker = "/view";
+            let start = match path.find(marker) {
+                Some(index) => index + marker.len(),
+                None => path.len(),
+            };
+            let sub = if start >= path.len() {
+                "".to_string()
+            } else {
+                path[start..].to_string()
+            };
+            if sub == "" {
+                return Some(crate::http_server::Response {
+                    status: 308,
+                    headers: vec![("location".to_string(), format!("{}/", path))],
+                    body: "".to_string(),
+                });
+            }
+            let stripped = if sub.starts_with('/') {
+                sub[1..].to_string()
+            } else {
+                sub
+            };
+            let relative = crate::http_server::percent_decode(&stripped);
+            let info = artifact_info_json(item.clone());
+            let provider =
+                string_field(&info, "provider").unwrap_or_else(|| "local".to_string());
+            if provider != "local" {
+                return Some(artifact_invalid(
+                    Some("artifactID".to_string()),
+                    format!(
+                        "Artifact {} is hosted by provider \"{}\", not the local server",
+                        artifact_id, provider
+                    ),
+                ));
+            }
+            let requested = if rt_string_trim(&relative) == "" {
+                string_field(&info, "entry").unwrap_or_default()
+            } else {
+                relative
+            };
+            let requested = match normalize_artifact_path(requested) {
+                Err(response) => return Some(response),
+                Ok(requested) => requested,
+            };
+            // readLocalFile: only the manifest assets
+            // folder is public
+            let manifest = manifest_of_json(crate::json::find("manifest", &item));
+            let target = match manifest.assets {
+                Some(assets) => format!("{}/{}", assets, requested),
+                None => requested.clone(),
+            };
+            let files = match crate::json::find("files", &item) {
+                Some(crate::json::Json::Object(fields)) => fields,
+                _ => vec![],
+            };
+            match rt_list_assoc_opt(&target, &files) {
+                Some(crate::json::Json::String(content)) => {
+                    let mime = crate::mime::extension_media_type(&requested)
+                        .unwrap_or("application/octet-stream")
+                        .to_string();
+                    let content_type = if mime.starts_with("text/")
+                        || mime == "application/javascript"
+                        || mime == "application/json"
+                    {
+                        format!("{}; charset=utf-8", mime)
+                    } else {
+                        mime
+                    };
+                    Some(crate::http_server::Response {
+                        status: 200,
+                        headers: vec![
+                            ("content-type".to_string(), content_type),
                             (
-                            (((rt_string_length(mime) >= 5) && (rt_string_sub(mime, 0, 5) == "text/")) || (mime == "application/javascript")) || 
-                                (mime == "application/json")) { 
-                                rt_concat(&(mime), &("; charset=utf-8")) } else { 
-                               mime }; 
-
-                        Some(
-                          crate::http_server::Response { 
-                                status: 200, 
-
-                              headers: vec![
-                                ("content-type", content_type), 
-                                ("access-control-allow-origin", "*"), 
-                                ("cache-control", "private, no-cache"), 
-                                ("content-security-policy", 
-                                "sandbox allow-scripts"), 
-                                ("x-content-type-options", "nosniff")], 
-
-                                body: content }) } 
-
-                      _ => { 
-                        Some(
-                          (error("FileNotFoundError", 
-                             vec![
-                               ("artifactID".to_string(), crate::json::Json::String(artifact_id)), 
-                               ("path".to_string(), crate::json::Json::String(requested))], 
-
-                             (rt_concat(&("Artifact file not found: "), &(requested)))))) }  }) }  } } } }  }) } 
-        _ => { None }  } }) }  }
+                                "access-control-allow-origin".to_string(),
+                                "*".to_string(),
+                            ),
+                            ("cache-control".to_string(), "private, no-cache".to_string()),
+                            (
+                                "content-security-policy".to_string(),
+                                "sandbox allow-scripts".to_string(),
+                            ),
+                            (
+                                "x-content-type-options".to_string(),
+                                "nosniff".to_string(),
+                            ),
+                        ],
+                        body: content,
+                    })
+                }
+                _ => Some(error(
+                    "FileNotFoundError",
+                    vec![
+                        (
+                            "artifactID".to_string(),
+                            crate::json::Json::String(artifact_id),
+                        ),
+                        (
+                            "path".to_string(),
+                            crate::json::Json::String(requested.clone()),
+                        ),
+                    ],
+                    format!("Artifact file not found: {}", requested),
+                )),
+            }
+        }
+        _ => None,
+    }
 }
 
 // --- automations ---
@@ -766,42 +788,55 @@ let manifest =
 // only an explicit automations:false disables them.
 
 pub fn automations_on(state: &mut State) -> bool {
-(crate::json::find("automations", state.flags) != Some((crate::json::Json::Bool(false))))
+    crate::json::find("automations", &state.flags) != Some(crate::json::Json::Bool(false))
 }
 
-pub fn automations_disabled(state: &mut State) -> crate::http_server::Response {
-if automations_on(state) { None } else { 
-
-    Some(
-      (forbidden(
-         "Automations are disabled. Set automations to true in config to \
-          enable them."))) }
+pub fn automations_disabled(state: &mut State) -> Option<crate::http_server::Response> {
+    if automations_on(state) {
+        None
+    } else {
+        Some(forbidden(
+            "Automations are disabled. Set automations to true in config to enable them."
+                .to_string(),
+        ))
+    }
 }
 
-pub fn set_automation_directory_config(state: &mut State, hook: RtValue) -> () {
-state.automation_directory_config = Some(hook)
+pub fn set_automation_directory_config(
+    state: &mut State,
+    hook: std::sync::Arc<dyn Fn(String) -> Option<bool> + Send + Sync + Drop>,
+) {
+    state.automation_directory_config = Some(hook);
 }
 
 // automations enabled for one directory: per-directory config
 // opinion wins, else the process flag.
-pub fn automations_enabled_for(state: &mut State, directory: String) -> RtValue {
-match state.automation_directory_config { 
-    Some(hook) => { (match 
-            hook(directory) { 
-        Some(enabled) => { enabled } 
-        None => { automations_on(state) }  }) } 
-    None => { automations_on(state) }  }
+pub fn automations_enabled_for(state: &mut State, directory: String) -> bool {
+    match state.automation_directory_config.clone() {
+        Some(hook) => match hook(directory) {
+            Some(enabled) => enabled,
+            None => automations_on(state),
+        },
+        None => automations_on(state),
+    }
 }
 
-pub fn automation_item_enabled(state: &mut State, item: crate::json::Json) -> RtValue {
-automations_enabled_for(state, 
-    (rt_option_value((string_field(&item, "directory")), "")))
+pub fn automation_item_enabled(state: &mut State, item: crate::json::Json) -> bool {
+    automations_enabled_for(
+        state,
+        string_field(&item, "directory").unwrap_or_default(),
+    )
 }
 
 pub fn automation_not_found(id: String) -> crate::http_server::Response {
-error("AutomationNotFoundError", 
-    vec![("automationID".to_string(), crate::json::Json::String(id))], 
-    (rt_concat(&("Automation not found: "), &(id))))
+    error(
+        "AutomationNotFoundError",
+        vec![(
+            "automationID".to_string(),
+            crate::json::Json::String(id.clone()),
+        )],
+        format!("Automation not found: {}", id),
+    )
 }
 
 // --- automation scheduling (automation/lifecycle.ts +
@@ -815,4 +850,3 @@ error("AutomationNotFoundError",
 // in nextDueAt order. ---
 
 pub static automation_late_after_ms: i64 = 60_000;
-

@@ -176,28 +176,19 @@ pub fn serve_server(plugin: ServerPlugin) {
                         ),
                     );
                 } else {
-                    // Handler defects recover through rpc.internal,
-                    // as in the original rpc dispatch.
-                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        (plugin.on_rpc)(rpc_id, method_name, input_field)
-                    }));
-                    match outcome {
-                        Ok(Ok(result)) => reply(
+                    // RT-TODO: panic is abort in Rattle; a
+                    // panicking handler cannot recover through
+                    // rpc.internal. on_rpc's Result is matched
+                    // directly; Err is the only failure path.
+                    match (plugin.on_rpc)(rpc_id, method_name, input_field) {
+                        Ok(result) => reply(
                             id,
                             Json::Object(vec![
                                 ("ok".to_string(), Json::Bool(true)),
                                 ("result".to_string(), result),
                             ]),
                         ),
-                        Ok(Err(error)) => failure(id, error),
-                        Err(_) => failure(
-                            id,
-                            rpc_error(
-                                None,
-                                "rpc.internal".to_string(),
-                                "RPC call failed".to_string(),
-                            ),
-                        ),
+                        Err(error) => failure(id, error),
                     }
                 }
             }
@@ -384,7 +375,8 @@ pub fn dialog_request(fields: Vec<(String, Json)>) -> Json {
 // in the background, its result is discarded. Work that
 // settles inside the grace window never flashes a dialog,
 // so fast local operations keep their old instant feel.
-// Exceptions from [work] re-raise here, in-panel.
+// RT-TODO: exceptions from [work] cannot re-raise here;
+// panic is abort in Rattle (see the work thread below).
 pub fn dialog_loading<T: Send + Drop + 'static>(
     title: String,
     message: Option<String>,
@@ -392,14 +384,16 @@ pub fn dialog_loading<T: Send + Drop + 'static>(
     work: Box<dyn FnOnce() -> T + Send + Drop>,
 ) -> Option<T> {
     let grace_ms = grace_ms.unwrap_or(80);
-    let outcome: std::sync::Arc<std::sync::Mutex<Option<Result<T, String>>>> =
+    let outcome: std::sync::Arc<std::sync::Mutex<Option<T>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
     let cancelled = std::sync::Arc::new(std::sync::Mutex::new(false));
     {
         let outcome = outcome.clone();
         std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work()))
-                .map_err(|_| "OCaml exception".to_string());
+            // RT-TODO: panic is abort in Rattle; work raising
+            // cannot be caught and re-raised in-panel. Direct
+            // call; a panic aborts the process.
+            let result = work();
             *outcome.lock() = Some(result);
         });
     }
@@ -409,11 +403,7 @@ pub fn dialog_loading<T: Send + Drop + 'static>(
         rt_thread_delay(0.005);
     }
     if outcome.lock().is_some() {
-        return match outcome.lock().take() {
-            Some(Ok(value)) => Some(value),
-            Some(Err(message)) => panic!("raise: {}", message),
-            None => None,
-        };
+        return outcome.lock().take();
     }
     let seq = dialog_emit(vec![
         ("kind".to_string(), Json::String("alert".to_string())),
@@ -447,8 +437,7 @@ pub fn dialog_loading<T: Send + Drop + 'static>(
     }
     let _ = dialog_await(seq);
     match outcome.lock().take() {
-        Some(Ok(value)) => Some(value),
-        Some(Err(message)) => panic!("raise: {}", message),
+        Some(value) => Some(value),
         None => {
             *cancelled.lock() = true;
             None
@@ -630,10 +619,9 @@ pub fn dialog_select_actions(
                 break;
             }
             rt_thread_delay(0.25);
-            if !*settled.lock()
-                && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch()))
-                    .unwrap_or(false)
-            {
+            // RT-TODO: a panicking watch cannot be caught to
+            // false; panic is abort. Direct call.
+            if !*settled.lock() && watch() {
                 emit(Json::Object(vec![
                     ("type".to_string(), Json::String("dialog_clear".to_string())),
                     ("seq".to_string(), Json::Number(string_of_int(seq))),
@@ -899,10 +887,9 @@ pub fn indicator_meta_slot_texts() -> Vec<(String, String, String)> {
     match provider {
         None => Vec::new(),
         Some(provider) => {
-            let entries = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                provider()
-            }))
-            .unwrap_or_default();
+            // RT-TODO: a panicking provider cannot be caught
+            // to the empty default; panic is abort.
+            let entries = provider();
             if entries.is_empty() {
                 Vec::new()
             } else {
@@ -937,11 +924,10 @@ pub fn indicator_meta_slot_texts() -> Vec<(String, String, String)> {
 
 pub fn current_slot_texts(plugin: &TuiPlugin) -> Vec<(String, String, String)> {
     let provider = SLOT_TEXTS_PROVIDER.lock().clone();
+    // RT-TODO: a panicking provider cannot be caught to the
+    // plugin's static slot_texts; panic is abort.
     let mut texts = match provider {
-        Some(provider) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            provider()
-        }))
-        .unwrap_or_else(|_| plugin.slot_texts.clone()),
+        Some(provider) => provider(),
         None => plugin.slot_texts.clone(),
     };
     texts.extend(indicator_meta_slot_texts());
@@ -952,10 +938,9 @@ pub fn current_commands(plugin: &TuiPlugin) -> std::sync::Arc<Vec<TuiCommand>> {
     let provider = COMMANDS_PROVIDER.lock().clone();
     match provider {
         Some(provider) => {
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider())) {
-                Ok(commands) => std::sync::Arc::new(commands),
-                Err(_) => plugin.commands.clone(),
-            }
+            // RT-TODO: a panicking provider cannot be caught
+            // to the plugin's static commands; panic is abort.
+            std::sync::Arc::new(provider())
         }
         None => plugin.commands.clone(),
     }

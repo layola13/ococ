@@ -289,6 +289,12 @@ pub mod tui_keybind;
 pub mod tui_live;
 pub mod tui_message;
 pub mod tui_notty;
+// Root Notty surface: tui_notty carries the local Notty/Notty_unix
+// shim (a/i/cap/render/unescape + term over the C shim); callers
+// address it as crate::notty / crate::notty_unix (tui_live,
+// tui_wiring), so re-export at the crate root.
+pub use crate::tui_notty::notty;
+pub use crate::tui_notty::notty_unix;
 pub mod tui_pixel;
 pub mod tui_plugin_js;
 pub mod tui_program_status;

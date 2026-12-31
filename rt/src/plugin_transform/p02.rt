@@ -83,13 +83,11 @@ pub mod state {
         let previous = CURRENT_GROUP.with(|cell| {
             cell.borrow_mut().replace(group)
         });
-        let result = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| run()));
+        // Rattle panic aborts; restore runs on the normal path
+        // only -- no fake finally/recovery.
+        let value = run();
         CURRENT_GROUP.with(|cell| { *cell.borrow_mut() = previous; });
-        match result {
-            Ok(value) => value,
-            Err(cause) => std::panic::resume_unwind(cause),
-        }
+        value
     }
 
     pub fn run_batch<R: Drop>(shutdown: bool,
@@ -106,24 +104,18 @@ pub mod state {
         let previous = CURRENT_BATCH.with(|cell| {
             cell.borrow_mut().replace(batch.clone())
         });
-        let exit = std::panic::catch_unwind(
-            std::panic::AssertUnwindSafe(|| run()));
+        // Rattle panic aborts: a panicking run/notify ends the
+        // process, so restore + notifications run on the normal
+        // path only -- no fake first-error collection/recovery.
+        let value = run();
         CURRENT_BATCH.with(|cell| { *cell.borrow_mut() = previous; });
         *batch.active.borrow_mut() = false;
-        let mut first_error: Option<Box<dyn std::any::Any + Send + Drop>> = None;
         let mut notifications = batch.notifications.borrow().clone();
         notifications.reverse();
         for (_, notify) in notifications {
-            if let Err(cause) = std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| notify())) {
-                if first_error.is_none() { first_error = Some(cause); }
-            }
+            notify();
         }
-        match (exit, first_error) {
-            (Err(cause), _) => std::panic::resume_unwind(cause),
-            (Ok(_), Some(cause)) => std::panic::resume_unwind(cause),
-            (Ok(value), None) => value,
-        }
+        value
     }
 
     pub fn batch<R: Drop>(run: Rc<dyn Fn() -> R + Drop>) -> R {
@@ -227,30 +219,21 @@ pub mod state {
             return value;
         }
         let started = state.inner.borrow().version;
-        let (initial, editor_fn, transforms, name) = {
+        let (initial, editor_fn, transforms) = {
             let inner = state.inner.borrow();
             (inner.initial.clone(), inner.editor.clone(),
-             inner.transforms.clone(), inner.name.clone())
+             inner.transforms.clone())
         };
         let next = initial();
         let editor = editor_fn(next.clone());
         for transform in &transforms {
             let run = transform.run.clone();
             let editor = editor.clone();
-            if let Err(cause) = std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| run(editor))) {
-                match &transform.transform_group {
-                    None => std::panic::resume_unwind(cause),
-                    Some(group) => {
-                        let cause_text = cause.downcast_ref::<&str>()
-                            .map(|s| s.to_string())
-                            .or_else(|| cause.downcast_ref::<String>().cloned())
-                            .unwrap_or_else(|| "unknown".to_string());
-                        disable(group, Failure {
-                            state: name.clone(), cause: cause_text });
-                    }
-                }
-            }
+            // OCaml disabled the transform's group on a raised
+            // transform (Failure { state: name, cause }); Rattle
+            // panic aborts, so run directly -- no fake
+            // panic-to-disable recovery.
+            run(editor);
             if state.inner.borrow().version != started {
                 return get(state);
             }

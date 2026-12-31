@@ -98,7 +98,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                         "session.rename" if super::is_home(state.clone()) =>
                             (
                                 super::show_toast(None, state,
-                                    crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
+                                    crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
                                 ),
                                 super::Action::Continue,
                             ),
@@ -113,7 +113,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                             if args == "" {
                                 (
                                     super::show_toast(None, state,
-                                        crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, "Directory is required".to_string()),
+                                        crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, "Directory is required".to_string()),
                                     ),
                                     super::Action::Continue,
                                 )
@@ -140,7 +140,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                             } else if super::is_home(state.clone()) {
                                 (
                                     super::show_toast(None, state,
-                                        crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
+                                        crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
                                     ),
                                     super::Action::Continue,
                                 )
@@ -160,7 +160,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                     None =>
                                         (
                                             super::show_toast(None, state,
-                                                crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, format!("{}{}", "File not found: ", args.clone())),
+                                                crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, format!("{}{}", "File not found: ", args.clone())),
                                             ),
                                             super::Action::Continue,
                                         ),
@@ -195,7 +195,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                         None if crate::tui_input::known_plugin_slash(&name) =>
                             (
                                 super::show_toast(None, state,
-                                    crate::tui_screens::toast_make(None, Some(8000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, crate::tui_input::plugin_slash_install_hint(&name)),
+                                    crate::tui_screens::toast_make(None, 8000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, crate::tui_input::plugin_slash_install_hint(&name)),
                                 ),
                                 super::Action::Continue,
                             ),
@@ -206,7 +206,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                 Some(Err(message)) =>
                                     (
                                         super::show_toast(None, state,
-                                            crate::tui_screens::toast_make(Some(crate::i18n::tr("Failed to run command")), None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, message),
+                                            crate::tui_screens::toast_make(Some(crate::i18n::tr("Failed to run command")), 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, message),
                                         ),
                                         super::Action::Continue,
                                     ),
@@ -214,18 +214,12 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                     if super::session_drain_active(state.clone()) {
                                         match (*super::goal_command_hook().lock()).as_ref() {
                                             Some(hook) =>
-                                                match hook(
-                                                    crate::session::id(&super::tui(state.clone()).session),
-                                                    args.clone(),
-                                                    files.clone(),
-                                                    mentions.clone(),
-                                                    "Steer",
-                                                ) {
+                                                match hook(crate::session::id(&super::tui(state.clone()).session))(args.clone())(files.clone())(mentions.clone())("Steer") {
                                                     Ok(_) => (state, super::Action::Continue),
                                                     Err(message) =>
                                                         (
                                                             super::show_toast(None, state,
-                                                                crate::tui_screens::toast_make(Some(crate::i18n::tr("Failed to run command")), None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, message),
+                                                                crate::tui_screens::toast_make(Some(crate::i18n::tr("Failed to run command")), 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, message),
                                                             ),
                                                             super::Action::Continue,
                                                         ),
@@ -364,7 +358,7 @@ pub fn refresh_host_rows(now: f64, state: super::State) -> super::State {
 // are tick_part2 in p21 (split at source line 16353).
 pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     let now = now.clone().unwrap_or(super::rt_now_secs());
-    let state = if state.sidebar.open_ || super::width(state.clone()) >= crate::tui_sidebar::sidebar_width + 64 {
+    let state = if state.sidebar.open_ || super::width(state.clone()) >= crate::tui_sidebar::SIDEBAR_WIDTH + 64 {
         super::refresh_host_rows(now, state.clone())
     } else {
         state
@@ -374,7 +368,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         //       layout no longer describing the tabs (session-tabs.tsx
         //       releaseCloseHold + the heldLayout effect)
         Some((hold, expiry, held_width)) if now >= expiry || held_width != super::width(state.clone())
-            || crate::tui_sidebar::held_tab_layout(hold, state.tabs.tabs.clone()) == None => super::State { tab_close_hold: None, ..state },
+            || crate::tui_sidebar::held_tab_layout(hold.clone(), state.tabs.tabs.clone()) == None => super::State { tab_close_hold: None, ..state },
         _ => state,
     };
     let state = super::close_find_if_prompt_replaced(state);
@@ -444,12 +438,12 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     // split pane periodic refresh (stream events force it from
     //     merge_live; the tick covers tool-running silence, settle,
     //     another terminal's turns, and the Working animation)
-    let state = super::split_refresh(now, None, state.clone());
-    let state = match (state.panel.clone(), state.shell_job.clone()) {
+    let state = super::split_refresh(Some(now), None, state.clone());
+    let state = match (state.panel.as_ref().map(|(kind, _)| kind.clone()), state.shell_job.clone()) {
         // DialogShellOutput 1s poll (dialog-shell-output.tsx): while
         //       the panel is open, append pages at the cursor; a vanished
         //       job shows the missing-output error over the shown output
-        (Some((super::PanelKind::Shell_output, _)), Some((job_id, last))) if now - last >= 1.0 => {
+        (Some(super::PanelKind::Shell_output), Some((job_id, last))) if now - last >= 1.0 => {
             let session_id = super::tui(state.clone()).session.id;
             let accum = match state.shell_accum.clone() {
                 Some((id, cursor, shown, omitted)) if id == job_id => Some((cursor, shown, omitted)),
@@ -467,7 +461,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                     });
                     (
                         crate::tui_screens::ShellView {
-                            shell_error: Some(crate::tui_screens::shell_missing.to_string()),
+                            shell_error: Some(crate::tui_screens::shell_missing()),
                             ..previous.clone()
                         },
                         accum,
@@ -518,7 +512,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         //       never consulted, so toasts stuck forever.
         let queue = crate::tui_screens::toast_dismiss(now * 1000.0, state.toast_queue.clone());
         super::State {
-            toast_queue: queue,
+            toast_queue: queue.clone(),
             toast: queue.current.clone()
         .map(|t: crate::tui_screens::Toast| t.message),
             toast_hovered: false,
@@ -564,13 +558,13 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         state.pip_loop,
     );
     let pip_playing = if state.pip_item != None && !state.media_viewer { pip_playing } else { state.pip_playing };
-    let media_osd = match state.media_osd { Some((_, expiry)) if now >= expiry => None, osd => osd };
+    let media_osd = match state.media_osd.clone() { Some((_, expiry)) if now >= expiry => None, osd => osd };
     if media_playing == state.media_playing && media_position == state.media_position && pip_playing == state.pip_playing
         && pip_position == state.pip_position
         && media_osd == state.media_osd {
         if (state.media_viewer && state.media_playing || state.pip_item != None && state.pip_playing)
             && state.media_tick_at != now {
-            super::State { media_tick_at: now, ..state }
+            super::State { media_tick_at: now, ..state.clone() }
         } else {
             state
         }
@@ -618,7 +612,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     } else {
         live.clone()
     };
-    let base = if live == state.live { state.clone() } else { super::State { live: live.clone(), ..state.clone() } };
+    let base = if live.frame == state.live.frame && live.phase == state.live.phase { state.clone() } else { super::State { live: live.clone(), ..state.clone() } }; // RT-TODO: OCaml physical identity of idle tick; frame/phase proxy
     if !super::tab_marquee_overflows(state.clone()) {
         if state.tab_marquee_offset == 0 && !state.tab_marquee_scrolling && !state.tab_marquee_done
             && state.tab_marquee_leading == 0.0
@@ -711,7 +705,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                 };
                 super::State {
                     dialog: Some((super::DialogKind::Diff_base, loading)),
-                    diff_base_status: "Loading".to_string(),
+                    diff_base_status: "Loading",
                     diff_base_due: Some((now + 0.01, query.clone(), true)),
                     ..state
                 }
@@ -735,7 +729,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                 };
                 super::State {
                     dialog: Some((super::DialogKind::Diff_base, dialog)),
-                    diff_base_status: match status.clone().as_str() { "Loading" => "Loading".to_string(), "Error" => "Error".to_string(), _ => "Idle".to_string() },
+                    diff_base_status: match status.clone().as_str() { "Loading" => "Loading", "Error" => "Error", _ => "Idle" },
                     diff_base_due: None,
                     ..state
                 }

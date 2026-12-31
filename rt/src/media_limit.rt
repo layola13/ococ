@@ -67,7 +67,7 @@ pub struct Bounds {
    MAX_COUNT_PATTERNS and KIND_PATTERNS, case-insensitive like the
    /i flag. A matcher maps a position to every (end, capture) it
    can reach.  */
-pub type Matcher = std::rc::Rc<dyn Fn(String, i64) -> Vec<(i64, Option<String>)> + Drop>;
+pub type Matcher = std::sync::Arc<dyn Fn(String, i64) -> Vec<(i64, Option<String>)> + Send + Sync + Drop>;
 
 pub fn is_word_char(c: u8) -> bool {
     (((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'_'))
@@ -79,7 +79,7 @@ pub fn is_space(c: u8) -> bool {
 
 pub fn lit(text: &str) -> Matcher {
     let text = text.to_string();
-    std::rc::Rc::new(move |input: String, pos: i64| {
+    std::sync::Arc::new(move |input: String, pos: i64| {
         let len = (text.len() as i64);
         if (((pos + len) <= (input.len() as i64)) && (input[(pos) as usize..((pos) + (len)) as usize].to_string().to_ascii_lowercase() == text.to_ascii_lowercase())) {
             vec![((pos + len), None)]
@@ -104,7 +104,7 @@ pub fn boundary(input: String, pos: i64) -> Vec<(i64, Option<String>)> {
 }
 
 pub fn seq(matchers: Vec<Matcher>) -> Matcher {
-    std::rc::Rc::new(move |input: String, pos: i64| matchers.iter().cloned().fold(vec![(pos, None)], |acc, matcher| {
+    std::sync::Arc::new(move |input: String, pos: i64| matchers.iter().cloned().fold(vec![(pos, None)], |acc, matcher| {
         acc.iter().cloned().flat_map(|__p0| {
             let (pos, capture) = __p0;
             (matcher)(input.clone(), pos).iter().cloned().map(|__p0| {
@@ -119,15 +119,15 @@ pub fn seq(matchers: Vec<Matcher>) -> Matcher {
 }
 
 pub fn alt(matchers: Vec<Matcher>) -> Matcher {
-    std::rc::Rc::new(move |input: String, pos: i64| matchers.iter().cloned().flat_map(|matcher| (matcher)(input.clone(), pos)).collect::<Vec<_>>())
+    std::sync::Arc::new(move |input: String, pos: i64| matchers.iter().cloned().flat_map(|matcher| (matcher)(input.clone(), pos)).collect::<Vec<_>>())
 }
 
 pub fn opt(matcher: Matcher) -> Matcher {
-    std::rc::Rc::new(move |input: String, pos: i64| { let mut v = vec![(pos, None)]; v.extend((matcher)(input, pos)); v })
+    std::sync::Arc::new(move |input: String, pos: i64| { let mut v = vec![(pos, None)]; v.extend((matcher)(input, pos)); v })
 }
 
 pub fn plus(predicate: fn(u8) -> bool) -> Matcher {
-    std::rc::Rc::new(move |input: String, pos: i64| {
+    std::sync::Arc::new(move |input: String, pos: i64| {
         let mut acc = Vec::new();
         let mut pos = pos;
         while ((pos < (input.len() as i64)) && (predicate)(input.as_bytes()[(pos) as usize])) {
@@ -161,7 +161,7 @@ pub fn capture_digits(input: String, pos: i64) -> Vec<(i64, Option<String>)> {
 
 pub fn capture_word(word: &str) -> Matcher {
     let word = word.to_string();
-    std::rc::Rc::new(move |input: String, pos: i64| (lit)(&word)(input, pos).iter().cloned().map(|__p0| {
+    std::sync::Arc::new(move |input: String, pos: i64| (lit)(&word)(input, pos).iter().cloned().map(|__p0| {
         let (next, _) = __p0;
         (next, Some(word.clone()))
     }).collect::<Vec<_>>())
@@ -187,15 +187,15 @@ pub fn kind_word() -> Matcher {
 }
 
 pub fn kind_patterns() -> Vec<(Kind, Matcher)> {
-    vec![(Kind::Pdf, (alt)(vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("pdf"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("document"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("too_many_pdfs"), std::rc::Rc::new(boundary) as Matcher])])), (Kind::Video, (alt)(vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("video"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("too_many_videos"), std::rc::Rc::new(boundary) as Matcher])])), (Kind::Audio, (alt)(vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("audio"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("too_many_audios"), std::rc::Rc::new(boundary) as Matcher])])), (Kind::Image, (alt)(vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("image"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("too_many_images"), std::rc::Rc::new(boundary) as Matcher])]))]
+    vec![(Kind::Pdf, (alt)(vec![(seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("pdf"), (opt)((lit)("s")), std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("document"), (opt)((lit)("s")), std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("too_many_pdfs"), std::sync::Arc::new(boundary) as Matcher])])), (Kind::Video, (alt)(vec![(seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("video"), (opt)((lit)("s")), std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("too_many_videos"), std::sync::Arc::new(boundary) as Matcher])])), (Kind::Audio, (alt)(vec![(seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("audio"), (opt)((lit)("s")), std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("too_many_audios"), std::sync::Arc::new(boundary) as Matcher])])), (Kind::Image, (alt)(vec![(seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("image"), (opt)((lit)("s")), std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("too_many_images"), std::sync::Arc::new(boundary) as Matcher])]))]
 }
 
 pub fn max_count_patterns() -> Vec<Matcher> {
-    vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("max"), (opt)((lit)("imum")), (opt)((seq)(vec![ws_plus(), (lit)("allowed")])), (opt)((seq)(vec![ws_plus(), (opt)((seq)(vec![(lit)("number"), ws_plus(), (lit)("of"), ws_plus()])), kind_word()])), (opt)((seq)(vec![ws_plus(), (lit)("for"), ws_plus(), (lit)("model"), ws_plus(), non_ws_plus()])), (opt)((seq)(vec![ws_plus(), (alt)(vec![(lit)("of"), (lit)("is")])])), (alt)(vec![(seq)(vec![std::rc::Rc::new(ws_star) as Matcher, (lit)(":"), std::rc::Rc::new(ws_star) as Matcher]), (seq)(vec![std::rc::Rc::new(ws_star) as Matcher, (lit)("("), std::rc::Rc::new(ws_star) as Matcher]), ws_plus()]), std::rc::Rc::new(capture_digits) as Matcher, std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("at most "), std::rc::Rc::new(capture_digits) as Matcher, (lit)(" "), (opt)((lit)("new ")), (alt)(vec![(lit)("image"), (lit)("pdf"), (lit)("document"), (lit)("video"), (lit)("audio")]), (opt)((alt)(vec![(lit)("s"), (lit)("(s)")])), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (alt)(vec![(plus)(|c| ((c >= b'0') && (c <= b'9'))), kind_word(), (seq)(vec![(lit)("page"), (opt)((lit)("s"))])]), std::rc::Rc::new(ws_star) as Matcher, (lit)(">"), std::rc::Rc::new(ws_star) as Matcher, std::rc::Rc::new(capture_digits) as Matcher, std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("limit"), std::rc::Rc::new(ws_star) as Matcher, (alt)(vec![(seq)(vec![(lit)("of"), ws_plus()]), (seq)(vec![(lit)("("), std::rc::Rc::new(ws_star) as Matcher])]), std::rc::Rc::new(capture_digits) as Matcher, std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("may include "), (alt)(vec![(capture_word)("one"), std::rc::Rc::new(capture_digits) as Matcher]), (lit)(" "), kind_word(), std::rc::Rc::new(boundary) as Matcher])]
+    vec![(seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("max"), (opt)((lit)("imum")), (opt)((seq)(vec![ws_plus(), (lit)("allowed")])), (opt)((seq)(vec![ws_plus(), (opt)((seq)(vec![(lit)("number"), ws_plus(), (lit)("of"), ws_plus()])), kind_word()])), (opt)((seq)(vec![ws_plus(), (lit)("for"), ws_plus(), (lit)("model"), ws_plus(), non_ws_plus()])), (opt)((seq)(vec![ws_plus(), (alt)(vec![(lit)("of"), (lit)("is")])])), (alt)(vec![(seq)(vec![std::sync::Arc::new(ws_star) as Matcher, (lit)(":"), std::sync::Arc::new(ws_star) as Matcher]), (seq)(vec![std::sync::Arc::new(ws_star) as Matcher, (lit)("("), std::sync::Arc::new(ws_star) as Matcher]), ws_plus()]), std::sync::Arc::new(capture_digits) as Matcher, std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("at most "), std::sync::Arc::new(capture_digits) as Matcher, (lit)(" "), (opt)((lit)("new ")), (alt)(vec![(lit)("image"), (lit)("pdf"), (lit)("document"), (lit)("video"), (lit)("audio")]), (opt)((alt)(vec![(lit)("s"), (lit)("(s)")])), std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (alt)(vec![(plus)(|c| ((c >= b'0') && (c <= b'9'))), kind_word(), (seq)(vec![(lit)("page"), (opt)((lit)("s"))])]), std::sync::Arc::new(ws_star) as Matcher, (lit)(">"), std::sync::Arc::new(ws_star) as Matcher, std::sync::Arc::new(capture_digits) as Matcher, std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("limit"), std::sync::Arc::new(ws_star) as Matcher, (alt)(vec![(seq)(vec![(lit)("of"), ws_plus()]), (seq)(vec![(lit)("("), std::sync::Arc::new(ws_star) as Matcher])]), std::sync::Arc::new(capture_digits) as Matcher, std::sync::Arc::new(boundary) as Matcher]), (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("may include "), (alt)(vec![(capture_word)("one"), std::sync::Arc::new(capture_digits) as Matcher]), (lit)(" "), kind_word(), std::sync::Arc::new(boundary) as Matcher])]
 }
 
 pub fn scoped_cap_pattern() -> Matcher {
-    (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("per "), (alt)(vec![(lit)("turn"), (lit)("message")]), std::rc::Rc::new(boundary) as Matcher])
+    (seq)(vec![std::sync::Arc::new(boundary) as Matcher, (lit)("per "), (alt)(vec![(lit)("turn"), (lit)("message")]), std::sync::Arc::new(boundary) as Matcher])
 }
 
 /** Extracts which media kind(s) and optional numeric cap a

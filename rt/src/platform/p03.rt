@@ -568,10 +568,10 @@ pub mod shell {
     // replays them; resolve reads the current value afresh.
     pub struct Shell {
         pub shell: Option<String>,
-        pub transforms: Vec<Box<dyn Fn(&mut Option<String>)>>,
+        pub transforms: Vec<Box<dyn Fn(&mut Option<String>) + Send + Sync + Drop>>,
         pub bin: Option<String>,
         pub options_gitbash: Option<String>,
-        pub on_updated: Box<dyn Fn()>,
+        pub on_updated: Box<dyn Fn() + Send + Sync + Drop>,
     }
 
     pub type T = Shell;
@@ -579,7 +579,7 @@ pub mod shell {
     pub fn create(
         bin: Option<String>,
         options_gitbash: Option<String>,
-        on_updated: Option<Box<dyn Fn()>>,
+        on_updated: Option<Box<dyn Fn() + Send + Sync + Drop>>,
     ) -> Shell {
         Shell {
             shell: None,
@@ -602,7 +602,7 @@ pub mod shell {
         }
     }
 
-    pub fn transform<F: Fn(&dyn Fn(Option<String>)) + 'static>(
+    pub fn transform<F: Fn(&dyn Fn(Option<String>)) + Send + Sync + 'static>(
         t: &mut Shell,
         editor: F,
     ) {

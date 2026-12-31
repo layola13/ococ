@@ -183,7 +183,10 @@ pub fn trim_with(max: i64, keep: i64, target: &str) {
     if !acquired {
         return;
     }
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // Direct call: Rattle panic aborts (no fake finally/recovery);
+    // the closure keeps its early returns scoped to the trim body,
+    // and the lock dir is removed on the normal path below.
+    (|| {
         let size = match std::fs::metadata(target) {
             Ok(info) => info.len() as i64,
             Err(_) => return,
@@ -240,11 +243,8 @@ pub fn trim_with(max: i64, keep: i64, target: &str) {
             }
         }
         let _ = fd.set_len(write_pos as u64);
-    }));
+    })();
     let _ = std::fs::remove_dir(&lock);
-    if let Err(payload) = result {
-        std::panic::resume_unwind(payload);
-    }
 }
 
 pub fn trim<S: AsRef<str> + Drop>(target: S) {

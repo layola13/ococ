@@ -1,10 +1,9 @@
 // Ported from lib/frontend_plugin.ml (ococ 0.1.249).
 // Compile/fix round 1 (shard5 group C): spawn/close/request
 // hand-rewritten from the OCaml original; the remaining
-// functions converted to the same shapes. Rattle std has
-// io::pipe (PipeReader/PipeWriter) but no process spawn,
-// waitpid or kill: those go through named RT-STUB fns below
-// that panic loud, per contract.
+// functions converted to the same shapes. Round 5: spawn,
+// waitpid and kill go through crate::cshim (rt/C-SHIM.md);
+// pipe ends become PipeWriter/PipeReader via FromRawFd.
 
 // Host side of the plugin frontend-renderer protocol (see
 //   Plugin_sdk.serve_frontend). A plugin ships its own renderer
@@ -85,14 +84,15 @@ pub fn int_field(fields: &[(String, crate::json::Json)], name: &str) -> i64 {
     }
 }
 
-// RT-STUB: Platform.Process.create_process_env (Unix.pipe x3
-// + create_process_env path [|path|] (Unix.environment ())).
-// Rattle std has no fork/exec/spawn. Returns (pid, stdin
-// write end, stdout read end, stderr read end); the OCaml
-// Unix_error/Sys_error arm maps to Err, which spawn turns
-// into None.
+// Platform.Process.create_process_env path [|path|]
+// (Unix.environment ()): three pipes, inherited environment.
+// Returns (pid, stdin write end, stdout read end, stderr read
+// end); a spawn/exec failure is Err carrying the real errno,
+// which spawn turns into None (the OCaml Unix_error/Sys_error
+// arm; an exec failure there surfaces as EOF on the hello
+// line, also None).
 pub fn create_process_env(
-    _path: &str,
+    path: &str,
 ) -> Result<
     (
         i64,
@@ -102,26 +102,55 @@ pub fn create_process_env(
     ),
     String,
 > {
-    panic!("RT-STUB: Platform.Process.create_process_env")
+    use std::os::unix::io::FromRawFd;
+    let child = crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv: vec![path.to_string()],
+        env: None,
+        cwd: None,
+        stdin: crate::cshim::Stdio::Pipe,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Pipe,
+    })
+    .map_err(|e| e.message())?;
+    // Pipe stdio always yields the parent ends; a missing end
+    // is a shim contract break, reported loud, never faked.
+    let (stdin, stdout, stderr) = match (child.stdin, child.stdout, child.stderr) {
+        (Some(stdin), Some(stdout), Some(stderr)) => (stdin, stdout, stderr),
+        (stdin, stdout, stderr) => {
+            for fd in [stdin, stdout, stderr].into_iter().flatten() {
+                let _ = crate::cshim::close(fd);
+            }
+            let _ = crate::cshim::kill_pid(child.pid, 9);
+            let _ = crate::cshim::wait_pid(child.pid, 0);
+            return Err("spawn: missing pipe end".to_string());
+        }
+    };
+    Ok((
+        child.pid as i64,
+        unsafe { std::io::PipeWriter::from_raw_fd(stdin) },
+        unsafe { std::io::PipeReader::from_raw_fd(stdout) },
+        unsafe { std::io::PipeReader::from_raw_fd(stderr) },
+    ))
 }
 
-// RT-STUB: Unix.waitpid [] pid (no std equivalent).
-pub fn waitpid(_pid: i64) {
-    panic!("RT-STUB: Unix.waitpid")
+// Unix.waitpid [] pid, Unix_error ignored at every call site
+// (try ignore (Unix.waitpid [] pid) with Unix_error -> ()).
+pub fn waitpid(pid: i64) {
+    let _ = crate::cshim::wait_pid(pid as i32, 0);
 }
 
-// RT-STUB: Platform.Process.kill pid Term (no std SIGTERM).
-pub fn kill_term(_pid: i64) {
-    panic!("RT-STUB: Platform.Process.kill Term")
+// Platform.Process.kill pid Term (SIGTERM), Unix_error
+// ignored at the call site.
+pub fn kill_term(pid: i64) {
+    let _ = crate::cshim::kill_pid(pid as i32, 15);
 }
 
 pub fn spawn(path: &str) -> Option<FrontendPlugin> {
     if !std::path::Path::new(path).exists() {
         return None;
     }
-    // OCaml: Unix.pipe x3 + create_process_env; the parent
-    // ends of the pipes are closed in the stub's contract,
-    // Unix_error/Sys_error -> None.
+    // OCaml: Unix.pipe x3 + create_process_env, child ends
+    // closed in the parent; Unix_error/Sys_error -> None.
     let (pid, oc, stdout, stderr) = match create_process_env(path) {
         Ok(parts) => parts,
         Err(_) => return None,
@@ -187,7 +216,7 @@ pub fn spawn(path: &str) -> Option<FrontendPlugin> {
                 }
                 _ => {
                     // OCaml: Platform.Process.kill pid Term,
-                    // Unix_error ignored (stub panics loud).
+                    // Unix_error ignored.
                     kill_term(pid);
                     None
                 }
@@ -208,7 +237,7 @@ pub fn close(renderer: &mut FrontendPlugin) {
         // OCaml: close_out oc, Sys_error ignored.
         renderer.oc = None;
         // OCaml: ignore (Unix.waitpid [] pid), Unix_error
-        // ignored (stub panics loud: no std equivalent).
+        // ignored.
         waitpid(renderer.pid);
     }
 }

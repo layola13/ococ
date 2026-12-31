@@ -7,605 +7,484 @@ use super::*;
 // defect in the original (Effect.orDie). Without serve wiring the
 // reload falls back to queueing config.updated for the event bus;
 // the config watcher still rebuilds the domain state.
-pub fn config_update(state: &mut State, request: &crate::http_server::Request) -> RtValue {
-
-    match { let body = crate::http_server::trim(request.body); 
-    if (body == "") { Err((payload_error("Expected Config.Patch"))) } else { match 
-
-            crate::json::parse_strict(body) { 
-        Ok(value @ crate::json::Json::Object(_)) => { Ok(value) } 
-        Ok(_) => { Err((payload_error("Expected Config.Patch"))) } 
-        Err(_) => { Err((payload_error("Expected a valid JSON body"))) }  } } } { 
-
-    Err(response) => { response } 
-    Ok(payload) => { (match 
-            crate::config_update::update(payload) { 
-        Err(_) => { 
-          error("UnknownError", 
-            vec![("ref".to_string(), crate::json::Json::String((unknown_error_ref(()))))], 
-            "Server failed to handle the request. Check server logs \
-             for details.") } 
-        Ok(_filepath) => { 
-          (match state.config_reload { 
-             Some(reload) => { (match rt_try(|| { reload(()) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } }) } 
-             None => { record_event(state, "config.updated", (crate::json::Json::Object(vec![]))) }  }); 
-          (*no_content.lock()).clone() }  }) }  }
+pub fn config_update(state: &mut State, request: &crate::http_server::Request) -> crate::http_server::Response {
+    let body = crate::http_server::trim(&request.body);
+    let payload = if body.is_empty() {
+        Err(payload_error("Expected Config.Patch".to_string()))
+    } else {
+        match crate::json::parse_strict(&body) {
+            Ok(value @ crate::json::Json::Object(_)) => Ok(value),
+            Ok(_) => Err(payload_error("Expected Config.Patch".to_string())),
+            Err(_) => Err(payload_error("Expected a valid JSON body".to_string())),
+        }
+    };
+    let payload = match payload { Err(response) => return response, Ok(payload) => payload };
+    match crate::config_update::update(None, &payload) {
+        Err(_) => error("UnknownError", vec![("ref".to_string(), crate::json::Json::String(unknown_error_ref(())))], "Server failed to handle the request. Check server logs for details.".to_string()),
+        Ok(_filepath) => {
+            match state.config_reload.clone() {
+                Some(reload) => reload(()),
+                None => record_event(state, "config.updated".to_string(), crate::json::Json::Object(vec![])),
+            }
+            no_content.lock().clone()
+        }
+    }
 }
 
-// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:14138)
-// RT-TODO: exception payload binding from rt_exn string (End_of_file) (lib/server_gap.ml:14141)
 // core/shell/select.ts unix list: /etc/shells deduped (fallback
 // bash/zsh/sh), name is basename when that name resolves in PATH,
 // acceptable unless fish/nu.
-pub fn shells_list(_rt_unit: ()) -> RtValue {
-let lines = 
-    match rt_try(|| { 
-          let ic = rt_open_in("/etc/shells"); 
-              fn go(acc: RtValue) -> RtValue { 
-        match rt_try(|| { rt_input_line(&mut (ic)) }) { Ok(rt_v) => match rt_v { 
-          line => { go((rt_cons(line, acc))) }  }, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("End_of_file") => { 
-
-            rt_close_in(ic); 
-            rt_list_rev(acc) }  } } } 
-
-      go(vec![]) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
-              vec![] }  } }; 
-
-      let paths = 
-    { let filtered = 
-      rt_list_filter(
-        (move |line| { 
-              let t = rt_string_trim(line); 
-                  ((t != "") && !((((rt_string_length(t) > 0) && (rt_byte_at(&(t), 0) == b'#'))))) }), 
-        lines); 
-
-        let dedup = 
-      rt_list_fold_left(
-        (move |acc, p| { if rt_list_mem(p, acc) { acc } else { rt_list_append(acc, vec![p]) } }), 
-        vec![], filtered); 
-
-    if (dedup == vec![]) { vec!["/bin/bash", "/bin/zsh", "/bin/sh"] } else { dedup } }; 
-
-      let in_path = std::sync::Arc::new(move |name| { match 
-          rt_getenv_opt("PATH") { 
-      None => { false } 
-      Some(path) => { 
-        rt_list_exists(
-          (move |dir| { 
-
-            ((dir != "") && 
-            { let f = rt_filename_concat(dir, name); 
-            match rt_try(|| { rt_unix_access(f, vec![RtUnixConst::XOk]); true }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { false }  } } }) }), 
-          (rt_split_on_char(b':', path))) }  } }); 
-
-  crate::json::Json::Array(
-    (rt_list_map(
-       (move |path| { 
-             let name = rt_lowercase_ascii((rt_filename_basename(path))); 
-         crate::json::Json::Object(
-           vec![
-             ("path".to_string(), crate::json::Json::String(path)), 
-             ("name".to_string(), crate::json::Json::String((if in_path(name) { name } else { path }))), 
-             ("acceptable".to_string(), crate::json::Json::Bool((((name != "fish") && (name != "nu")))))]) }), 
-
-       paths)))
+pub fn shells_list() -> crate::json::Json {
+    let lines: Vec<String> = {
+        let mut acc: Vec<String> = vec![];
+        if let Ok(text) = std::fs::read_to_string("/etc/shells") {
+            for line in text.lines() { acc.push(line.to_string()); }
+        }
+        acc
+    };
+    let filtered: Vec<String> = lines.into_iter().filter(|line| {
+        let t = rt_string_trim(line);
+        !t.is_empty() && !t.starts_with('#')
+    }).collect();
+    let mut dedup: Vec<String> = vec![];
+    for p in filtered { if !dedup.contains(&p) { dedup.push(p); } }
+    let paths = if dedup.is_empty() { vec!["/bin/bash".to_string(), "/bin/zsh".to_string(), "/bin/sh".to_string()] } else { dedup };
+    let in_path = |name: &str| -> bool {
+        match rt_getenv_opt("PATH") {
+            None => false,
+            Some(path) => path.split(':').any(|dir| {
+                !dir.is_empty() && {
+                    let f = rt_filename_concat(dir, name);
+                    // Unix.access X_OK; failure is the false branch
+                    // (panic is abort, so probe via metadata mode).
+                    match std::fs::metadata(&f) {
+                        Ok(md) => {
+                            use std::os::unix::fs::PermissionsExt;
+                            md.permissions().mode() & 0o111 != 0
+                        }
+                        Err(_) => false,
+                    }
+                }
+            }),
+        }
+    };
+    crate::json::Json::Array(paths.into_iter().map(|path| {
+        let name = rt_lowercase_ascii(rt_filename_basename(&path));
+        crate::json::Json::Object(vec![
+            ("path".to_string(), crate::json::Json::String(path.clone())),
+            ("name".to_string(), crate::json::Json::String(if in_path(&name) { name.clone() } else { path })),
+            ("acceptable".to_string(), crate::json::Json::Bool(name != "fish" && name != "nu")),
+        ])
+    }).collect())
 }
 
-// RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:14205)
-// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:14310)
-// RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:14389)
-// RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:14398)
-// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:14496)
 pub fn handler(state: &mut State, request: &crate::http_server::Request, route: &crate::protocol::Route, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
-match 
-        pv_validate(route.operation, request, params) { 
-    Some(response) => { Some(response) } 
-    None => { 
-  poll_watched_files(state); 
-  (
-     match match crate::http_server::query_param(request, "location[directory]") { 
-       Some(directory) if (directory != "") => { Some(directory) } 
-       _ => { (match 
-               crate::http_server::header(request, "x-opencode-directory") { 
-           Some(directory) if (directory != "") => { 
-             Some((crate::http_server::percent_decode(directory))) } 
-           _ => { None }  }) }  } { 
-
-     Some(directory) if 
-
-     (((match rt_try(|| { rt_is_directory(directory) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { false }  } }) && (route.operation != "location.reload")) && rt_list_mem(route.group, 
-              vec!["server.agent", "server.command", "server.config", 
-                "server.flag", "server.form", "server.fs", 
-                "server.integration", "server.location", "server.mcp", 
-                "server.model", "server.permission", "server.plugin", 
-                "server.provider", "server.pty", "server.reference", 
-                "server.shell", "server.skill", "server.vcs", 
-                "server.websearch"])) => { 
-       record_location(
-                 true, 
-         state, directory) } 
-     _ => { () }  }); 
-      let operation = route.operation; 
-      let loc = std::sync::Arc::new(move |value| { location_data_for(state, request, value) }); 
-      let plain = std::sync::Arc::new(move |value| { data(None, value) }); 
-      let bare = std::sync::Arc::new(move |value| { json(None, value) }); match 
-        crate::server_media::default_handler(request, route, params) { 
-              response @ Some(_) => { response } 
-    None => { (
-        match (operation).as_str() { 
-    "server.pair" => { Some((pair_issue(state))) } 
-    "server.connect" => { Some((pair_connect(state, request, params))) } 
-    "experimental.machine.list" => { Some((machine_list(state))) } 
-    "experimental.machine.add" => { Some((machine_add(state, request))) } 
-    "experimental.machine.remove" => { Some((machine_remove(state, params))) } 
-    "experimental.machine.update" => { 
-      Some((machine_update(state, request, params))) } 
-    "experimental.machine.file.ticket" => { 
-      Some((machine_file_ticket(state, request))) } 
-    "experimental.machine.file.read" => { 
-      Some((machine_file(state, request, false))) } 
-    "experimental.machine.file.list" => { 
-      Some((machine_file(state, request, true))) } 
-    "experimental.machine.link" => { 
-      // Without the flag, or for anything but the upgrade, this is
-// the answer an unknown route gets (handlers/machine.ts). The
-// upgrade itself is taken over by the hook below.
-Some(crate::http_server::Response { status: 404, headers: vec![], body: "" }) } 
-  // location-scoped list endpoints
-"pty.list" | "pty.create" | "pty.get" | "pty.update" | "pty.remove" | 
-    "pty.connectToken" => { 
-      pty_handler(state, request, operation, params) } 
-    "experimental.persistentPty.read" | "experimental.persistentPty.list" | 
-    "experimental.persistentPty.create" | 
-    "experimental.persistentPty.shutdown" | 
-    "experimental.persistentPty.handoff" | 
-    "experimental.persistentPty.get" | 
-    "experimental.persistentPty.update" | 
-    "experimental.persistentPty.snapshot" | 
-    "experimental.persistentPty.remove" | 
-    "experimental.persistentPty.connectToken" => { 
-      persistent_handler(state, request, operation, params) } 
-    "shell.list" | "shell.create" | "shell.get" | "shell.output" | 
-    "shell.remove" => { 
-      shell_handler(state, request, operation, params) } 
-    "command.list" | "reference.list" | "skill.list" | "form.list" | 
-    "websearch.providers" | "mcp.list" | "plugin.list" | 
-    "worktree.list" | "integration.list" => { 
-      crud(state, request, route, params, loc) } 
-    "permission.request.list" => { 
-      Some((permission_request_list(state, request))) } 
-    "permission.saved.list" => { 
-      // Saved approvals are per-location project unless an
-// explicit projectID names another project.
-let directory = requested_directory(state, request); 
-          let project_id = match 
-              crate::http_server::query_param(request, "projectID") { 
-          Some("") => { None } 
-          Some(project_id) => { Some(project_id) } 
-          None => { 
-            Some(
-              (if ((directory == state.directory) && (state.project_id != "")) { 
-                    state.project_id } else { 
-                    crate::project_id::resolve(directory) })) }  }; 
-
-      Some((data(None, (crate::json::Json::Array((permission_saved_rows(state, project_id))))))) } 
-    "experimental.flag.get" => { 
-      Some(
-        (loc(
-           (crate::json::Json::Object(
-              (rt_list_filter_map(
-                 (move |key| { 
-                   rt_option_map(
-                     (std::sync::Arc::new(move |value| { (key, value) })), 
-                     (crate::json::find(key, state.flags))) }), 
-                 vec!["full_codemode", "mcp_apps", "env_secrets"]))))))) } 
-    "experimental.usage.limits" => { 
-      // handlers/usage.ts: UsageLimits.get, null when the
-// location is not signed in to Console, Unavailable as
-// ServiceUnavailableError service "opencode"
-{ let _ = (sync_credentials(state)); }; 
-          let credential = 
-
-           (
-
-           std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
-
-               [
-
-          item, ..] => { 
-
-                       (
-
-              match 
-
-              (
-                string_field(&item, "id"), 
-                rt_option_bind((crate::json::find("value", &item)), (std::sync::Arc::new(move |value| { 
-                    crate::result::to_option((crate::credential::value_of_json(value))) })))) { (
-
-              Some(id), Some(value)) => { Some((id, value)) } 
-              _ => { None }  }) } 
-          [] => { None }  }))(rt_list_sort((move |a, b| { let active = std::sync::Arc::new(move |item| { (crate::json::find("active", &item) == Some((crate::json::Json::Bool(true)))) }); match (active(a), active(b)) { (true, false) => { -1 } (false, true) => { 1 } _ => { 0 }  } }), rt_list_filter((move |item| { (string_field(&item, "integrationID") == Some("opencode")) }), (*((collection(state, "credential"))).lock()).clone()))); 
-
-          let service = 
-        crate::usage_limits::make_service(
-                      (std::sync::Arc::new(move |_rt_unit| { 
-            // usage-limits.ts get(): connection.resolve refreshes
-// an expiring Console OAuth token (persisted back to
-// the credential table) instead of reading with the
-// stale access token; a resolution failure is
-// Unavailable.
-match credential { 
-              None => { Ok(None) } 
-              Some((_, crate::credential::Key(_) | value @ crate::credential::External(_))) => { 
-
-                Ok((Some(value))) } 
-              Some((id, value @ crate::credential::OAuth(_))) => { (
-                { let store = crate::credential::create_store(()); 
-                { let _ = 
-                  (crate::credential::create(store, id, "opencode", 
-                     value)); }; match 
-
-                  crate::oauth_exec::resolve_credential((oauth_env(state)), store, 
-                    id, ()) { 
-
-                  Ok(Some(refreshed)) => { 
-                    if (refreshed == value) { Ok((Some(refreshed))) } else { 
-                         (
-                                match state.db { 
-                        Some(db) => { (match 
-
-                            crate::sqlite_store::credential_update(db, id, 
-                                refreshed, ()) { 
-
-                            Ok(_) => { 
-                              { let _ = (sync_credentials(state)); }; 
-                              Ok((Some(refreshed))) } 
-                            Err(error) => { 
-                              Err((crate::sqlite_store::error_to_string(error))) }  }) } 
-                        None => { Ok((Some(refreshed))) }  }) } } 
-                  Ok(None) => { Ok(None) } 
-                  Err(error) => { 
-                    Err((crate::oauth_refresh::error_message(error))) }  } }) }  } })), 
-                crate::usage_limits::engine_http, crate::provider_refresh::request, 
-                  (std::sync::Arc::new(move |_rt_unit| { 
-            (((rt_gettimeofday(()) * 1000.0)) as i64) }))); 
-
-      Some(
-        (match crate::usage_limits::get(service) { 
-           Ok(Some(info)) => { loc((crate::usage_limits::info_to_json(info))) } 
-           Ok(None) => { loc(crate::json::Json::Null) } 
-           Err(failure) => { unavailable("opencode", failure.message) }  })) } 
-    "location.get" => { 
-          let directory = requested_directory(state, request); 
-          let explicit = match 
-              crate::http_server::query_param(request, "location[directory]") { 
-          Some(value) if (value != "") => { true } 
-          _ => { (match 
-                  crate::http_server::header(request, "x-opencode-directory") { 
-              Some(value) if (value != "") => { true } 
-              _ => { false }  }) }  }; 
-
-      if 
-        // Symlink loop: ELOOP throws in the original (500
-// below), dangling symlink is not-found (par187).
-
-
-        (((explicit && (!((rt_file_exists(directory))))) && !((rt_string_contains(directory, b'\x00')))) && 
-
-        (match rt_try(|| { 
-           { let _ = (rt_unix_stat(directory)); }; 
-           true }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
-                                false } _ => { true }  } })) { 
-
-        Some(
-          (error("LocationNotFoundError", 
-             vec![("location".to_string(), crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(directory))]))], 
-             (rt_concat(&("Location not found: "), &(directory)))))) } else { 
-           if 
-
-        (explicit && !((match rt_try(|| { rt_is_directory(directory) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { false }  } }))) { 
-
-        Some(
-          (error("UnknownError", 
-             vec![("ref".to_string(), crate::json::Json::String(
-                   (format!("err_{:08x}", 
-                      (rt_random_int(0x10000000))))))], 
-             "Server failed to handle the request. Check server logs \
-              for details."))) } else { 
-           { 
-        record_location(true, state, directory); 
-            let project_directory = crate::project_id::root(directory); 
-        Some(
-          (bare(
-             (crate::json::Json::Object(
-                vec![("directory".to_string(), crate::json::Json::String(directory)), 
-                  ("project".to_string(), crate::json::Json::Object(
-                      vec![("id".to_string(), crate::json::Json::String(
-                            (if 
-
-                               ((directory == state.directory) && (state.project_id != "")) { 
-                                state.project_id } else { 
-                                crate::project_id::resolve(directory) }))), 
-                        ("directory".to_string(), crate::json::Json::String(project_directory)), 
-                        ("canonical".to_string(), crate::json::Json::String((crate::project_id::canonical(directory))))]))]))))) } } } } 
-
-    "location.reload" => { 
-
-      reload_location(state, (requested_directory(state, request))); 
-      // Reload rebuilds the loaded locations' services, so the
-// serve config is re-read from disk (dual-serve par176:
-// a config file created after startup appears in
-// config.get only after reload/watcher in the original;
-// ours never re-read it on this endpoint).
-(match state.config_reload { 
-         Some(reload) => { (match rt_try(|| { reload(()) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } }) } 
-         None => { () }  }); 
-      Some((*no_content.lock()).clone()) } 
-    "experimental.location.scratch" => { 
-      Some((forbidden("No project is disabled"))) } 
-    "config.shells" => { Some((bare((shells_list(()))))) } 
-    "experimental.config.update" => { Some((config_update(state, request))) } 
-    "debug.heapDump" => { Some((heap_dump(state, request))) } 
-    "debug.location" => { 
-      Some(
-        (bare(
-           (crate::json::Json::Array(
-              (rt_list_map(
-                 (move |_rt_arg0| { let (directory, _, _) = _rt_arg0; 
-                   crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(directory))]) }), 
-                 (opened_locations(state))))))))) } 
-    "debug.location.evict" | "experimental.debug.location.evict" => { 
-      evict_location(state, (requested_directory(state, request))); 
-      Some((*no_content.lock()).clone()) } 
-    "fs.read" => { Some((fs_read(state, request, params))) } 
-    "fs.list" => { Some((fs_list(state, request))) } 
-    "fs.find" => { Some((fs_find(state, request))) } 
-    "experimental.fs.write" => { Some((fs_write(state, request))) } 
-    "experimental.fs.watch" => { Some((fs_watch(state, request, true))) } 
-    "experimental.fs.unwatch" => { Some((fs_watch(state, request, false))) } 
-    "vcs.init" => { Some((vcs_init(state, request))) } 
-    "vcs.get" => { Some((vcs_info(state, request))) } 
-    "vcs.base" => { Some((vcs_base(state, request))) } 
-    "vcs.status" => { Some((vcs_status(state, request))) } 
-    "vcs.branch.list" => { Some((vcs_branches(state, request))) } 
-    "vcs.diff" => { Some((vcs_diff(state, request))) } 
-    "websearch.query" => { Some((websearch_query(state, request))) } 
-    "rpc.call" => { Some((rpc_call(state, request, params))) } 
-    "experimental.job.cancel" => { Some((job_cancel(state, request, params))) } 
-    "experimental.job.list" => { 
-          let session_filter = crate::http_server::query_param(request, "sessionID"); 
-          let kind_filter = crate::http_server::query_param(request, "kind"); 
-          let status_filter = crate::http_server::query_param(request, "status"); 
-          let descendants = 
-                                (crate::http_server::query_param(request, "descendants") == Some("true")); 
-
-          let field = std::sync::Arc::new(move |name, item| { match 
-              crate::json::find(name, item) { 
-          Some(crate::json::Json::String(value)) => { Some(value) } 
-          _ => { None }  } }); 
-      // SessionBackground.list: descendants walks the parent
-// chain (cycle-safe) from the job's session to the filter
-// session. Without a database only the exact session
-// matches, as before.
-
-          let descends = std::sync::Arc::new(move |from, ancestor| { 
-            let parent_of = std::sync::Arc::new(move |id| { 
-                     match state.db { 
-            Some(db) => { (match 
-                    crate::sqlite_store::get_session_metadata(db, id) { 
-                Ok(Some(session)) => { session.parentID } 
-                _ => { None }  }) } 
-            None => { None }  } }); 
-
-                fn go(seen: RtValue, current: RtValue) -> RtValue { 
-          if (current == ancestor) { true } else { 
-               if rt_list_mem(current, seen) { false } else { match 
-
-                  parent_of(current) { 
-              Some(parent) => { go((rt_cons(current, seen)), parent) } 
-              None => { false }  } } } } 
-
-        go(vec![], from) }); 
-
-          let jobs = 
-
-           rt_list_filter(
-
-                       (
-
-                        move |item| { 
-
-               (
-
-               ((match session_filter { None => { true } 
-                  Some(id) => { 
-                    if descendants { match 
-                            field("sessionID", item) { 
-                        Some(owner) => { descends(owner, id) } 
-                        None => { false }  } } else { 
-                                (field("sessionID", item) == Some(id)) } }  }) && 
-                  (match kind_filter { 
-                     None => { true } 
-                     Some(kind) => { (field("kind", item) == Some(kind)) }  })) && 
-                        match status_filter { 
-                    None => { true } 
-                    Some(status) => { (field("status", item) == Some(status)) }  }) }), rt_list_append((rt_list_map(move |rt_a0| job_json(rt_a0), crate::background_jobs::all_jobs(()))), rt_list_append((rt_list_map((move |job| { codemode_job_json(job.id, job.session_id, job.status, job.started_at, job.completed_at) }), crate::codemode_exec::all_job_snapshots(()))), ((*extra_job_items.lock()).clone())(())))); 
-
-      Some((plain((crate::json::Json::Array(jobs))))) } 
-    "experimental.skill.file" => { Some((skill_file(state, request, params))) } 
-    "integration.get" | "experimental.integration.wellknown.add" | 
-    "integration.connect.key" | "integration.connect.external" | 
-    "integration.oauth.connect" | "integration.oauth.status" | 
-    "integration.oauth.complete" | "integration.oauth.cancel" | 
-    "integration.command.connect" | "integration.command.status" | 
-    "integration.command.cancel" => { 
-      integration_handler(state, request, operation, params) } 
-    "experimental.mcp.add" | "experimental.mcp.remove" | 
-    "experimental.mcp.connect" | "experimental.mcp.disconnect" | 
-    "mcp.resource.catalog" | "experimental.mcp.app.resource" | 
-    "experimental.mcp.app.call" | "experimental.mcp.clientToken" | 
-    "experimental.mcp.client" => { 
-      mcp_handler(state, request, operation, params) } 
-    "plugin.gui" | "plugin.check" | "plugin.update" => { 
-      plugin_handler(state, request, operation, params) } 
-    "experimental.push.get" | "experimental.push.device.register" | 
-    "experimental.push.device.remove" | "experimental.push.device.update" | 
-    "experimental.push.device.session.set" | 
-    "experimental.push.device.session.remove" | 
-    "experimental.push.session.set" | "experimental.push.session.remove" | 
-    "experimental.push.settings.set" => { 
-      push_handler(state, request, operation, params) } 
-    "experimental.artifacts.providers" | "experimental.artifacts.list" | 
-    "experimental.artifacts.create" | "experimental.artifacts.get" | 
-    "experimental.artifacts.update" | "experimental.artifacts.delete" | 
-    "experimental.artifacts.view" => { 
-      artifact_handler(state, request, operation, params) } 
-    "experimental.automation.create" | "experimental.automation.list" | 
-    "experimental.automation.get" | "experimental.automation.update" | 
-    "experimental.automation.pause" | "experimental.automation.resume" | 
-    "experimental.automation.run" | "experimental.automation.delete" => { 
-      automation_handler(state, request, operation, params) } 
-    "experimental.blob.list" | "experimental.blob.create" | 
-    "experimental.blob.get" | "experimental.blob.content" | 
-    "experimental.blob.update" | "experimental.blob.remove" => { 
-      blob_handler(state, request, operation, params) } 
-    "experimental.secret.list" | "experimental.secret.set" | 
-    "experimental.secret.remove" => { 
-      secret_handler(state, request, operation) } 
-    "experimental.browser.tunnel" => { 
-      Some((browser_tunnel(state, request))) } 
-    "credential.list" | "credential.create" | "credential.update" | 
-    "credential.activate" | "credential.remove" => { 
-      credential_handler(state, request, operation, params) } 
-    "project.update" => { Some((project_update(state, request, params))) } 
-    "permission.saved.update" => { 
-      Some((permission_saved_update(state, request, params))) } 
-    "permission.saved.remove" => { 
-      // Idempotent delete: unknown id still 204 (v2.5.1 probe).
-let mut saved = collection(state, "permission_saved"); 
-          let id = rt_option_value((rt_list_assoc_opt("id", params)), ""); 
-            *saved.lock() = 
-        rt_list_filter((move |item| { (item_id(item) != Some(id)) }), (*saved.lock()).clone()); 
-      (match state.db { 
-         Some(db) => { 
-           { let _ = 
-             (crate::sqlite_store::exec(db, 
-                (format!("DELETE FROM permission WHERE id = {};", 
-                   (crate::sqlite_store::sql_text(id)))))); } } 
-         None => { () }  }); 
-      Some((*no_content.lock()).clone()) } 
-    "experimental.migration.v1.status" => { 
-      Some(
-        (bare(
-           (match state.migration_status { 
-              Some(status) => { status(()) } 
-              None => { crate::json::Json::Object(vec![("status".to_string(), crate::json::Json::String("completed".to_string()))]) }  })))) } 
-    "project.list" => { (match 
-            crate::http_server::query_param(request, "archived") { 
-        Some("true" | "false") | None => { 
-              let archived = 
-                                (crate::http_server::query_param(request, "archived") == Some("true")); 
-
-              let rows = match 
-                  project_list_rows(state, archived) { 
-              Some(rows) => { rows } 
-              None => { 
-                    let ms = std::sync::Arc::new(move |value| { crate::json::Json::Number((format!("{:.0}", value))) }); 
-
-                   rt_list_map(
-                            (move |_rt_arg0| { let (directory, created, active) = _rt_arg0; 
-                       crate::json::Json::Object(
-                         (
-
-                         rt_list_append(vec![("id".to_string(), crate::json::Json::String(
-                                (if 
-
-                                ((directory == state.directory) && (state.project_id != "")) { 
-                                state.project_id } else { 
-                                crate::project_id::resolve(directory) }))), 
-                            ("canonical".to_string(), crate::json::Json::String(directory))], 
-
-                         rt_list_append((if rt_file_exists((rt_concat(&(directory), &("/.git")))) { 
-                              vec![("vcs".to_string(), crate::json::Json::String("git".to_string()))] } else { 
-                                vec![] }), 
-                           vec![
-                             ("time".to_string(), crate::json::Json::Object(
-                                vec![
-                                ("created", ms(created)), 
-                                ("updated", ms(created)), 
-                                ("active", ms(active))])), 
-
-                             ("sandboxes".to_string(), crate::json::Json::Array(vec![]))])))) }), rt_list_sort((move |_rt_arg0, _rt_arg1| { let (_, _, a) = _rt_arg0; let (_, _, b) = _rt_arg1; rt_compare(b, a) }), opened_locations(state))) }  }; 
-
-          Some(
-               (bare((crate::json::Json::Array(rows))))) } 
-        Some(_) => { 
-          Some(
-            (pv_kind_error("Query", 
-               "Expected \"true\" | \"false\"\n  at [\"archived\"]"))) }  }) } 
-    _ => { (
-      // Remaining CRUD-shaped operations over collections.
-{ let suffix = match 
-              rt_string_rindex_opt(operation, b'.') { 
-          Some(i) => { 
-            rt_string_sub(operation, ((i + 1)), 
-              (((rt_string_length(operation) - i) - 1))) } 
-          None => { operation }  }; 
-
-            match (suffix).as_str() { 
-        "list" | "get" | "create" | "add" | "update" | "remove" | 
-        "delete" => { 
-          crud(state, request, route, params, plain) } 
-        _ => { None }  } }) }  }) }  } }  }
+    if let Some(response) = pv_validate(route.operation.clone(), request, params) {
+        return Some(response);
+    }
+    poll_watched_files(state);
+    let directory = match crate::http_server::query_param(request, "location[directory]") {
+        Some(directory) if !directory.is_empty() => Some(directory),
+        _ => match crate::http_server::header(request, "x-opencode-directory") {
+            Some(directory) if !directory.is_empty() => Some(crate::http_server::percent_decode(&directory)),
+            _ => None,
+        },
+    };
+    if let Some(directory) = &directory {
+        let is_dir = rt_is_directory_result(directory.clone()).unwrap_or(false);
+        let groups = ["server.agent", "server.command", "server.config", "server.flag", "server.form", "server.fs", "server.integration", "server.location", "server.mcp", "server.model", "server.permission", "server.plugin", "server.provider", "server.pty", "server.reference", "server.shell", "server.skill", "server.vcs", "server.websearch"];
+        if is_dir && route.operation != "location.reload" && groups.contains(&route.group.as_str()) {
+            record_location(true, state, directory.clone());
+        }
+    }
+    let operation = route.operation.clone();
+    if let response @ Some(_) = crate::server_media::default_handler(request, route, params.clone()) {
+        return response;
+    }
+    match operation.as_str() {
+        "server.pair" => Some(pair_issue(state)),
+        "server.connect" => Some(pair_connect(state, request, params)),
+        "experimental.machine.list" => Some(machine_list(state)),
+        "experimental.machine.add" => Some(machine_add(state, request)),
+        "experimental.machine.remove" => Some(machine_remove(state, params)),
+        "experimental.machine.update" => Some(machine_update(state, request, params)),
+        "experimental.machine.file.ticket" => Some(machine_file_ticket(state, request)),
+        "experimental.machine.file.read" => Some(machine_file(state, request, false)),
+        "experimental.machine.file.list" => Some(machine_file(state, request, true)),
+        "experimental.machine.link" => {
+            // Without the flag, or for anything but the upgrade, this is
+            // the answer an unknown route gets (handlers/machine.ts). The
+            // upgrade itself is taken over by the hook below.
+            Some(crate::http_server::Response { status: 404, headers: vec![], body: "".to_string() })
+        }
+        // location-scoped list endpoints
+        "pty.list" | "pty.create" | "pty.get" | "pty.update" | "pty.remove" | "pty.connectToken" => {
+            pty_handler(state, request, operation, params)
+        }
+        "experimental.persistentPty.read" | "experimental.persistentPty.list" | "experimental.persistentPty.create" | "experimental.persistentPty.shutdown" | "experimental.persistentPty.handoff" | "experimental.persistentPty.get" | "experimental.persistentPty.update" | "experimental.persistentPty.snapshot" | "experimental.persistentPty.remove" | "experimental.persistentPty.connectToken" => {
+            persistent_handler(state, request, operation, params)
+        }
+        "shell.list" | "shell.create" | "shell.get" | "shell.output" | "shell.remove" => {
+            shell_handler(state, request, operation, params)
+        }
+        "command.list" | "reference.list" | "skill.list" | "form.list" | "websearch.providers" | "mcp.list" | "plugin.list" | "worktree.list" | "integration.list" => {
+            let state_ptr = RtPtr::from_mut(state);
+            let loc = move |value: crate::json::Json| location_data_for(state_ptr.get_mut(), request, value);
+            crud(state, request, route, params, &loc)
+        }
+        "permission.request.list" => Some(permission_request_list(state, request)),
+        "permission.saved.list" => {
+            // Saved approvals are per-location project unless an
+            // explicit projectID names another project.
+            let directory = requested_directory(state, request);
+            let project_id = match crate::http_server::query_param(request, "projectID") {
+                Some(value) if value.is_empty() => None,
+                Some(project_id) => Some(project_id),
+                None => Some(if directory == state.directory && !state.project_id.is_empty() { state.project_id.clone() } else { crate::project_id::resolve(&directory) }),
+            };
+            Some(data(None, crate::json::Json::Array(permission_saved_rows(state, project_id))))
+        }
+        "experimental.flag.get" => {
+            let fields: Vec<(String, crate::json::Json)> = ["full_codemode", "mcp_apps", "env_secrets"].iter().filter_map(|key| {
+                crate::json::find(key, &state.flags).map(|value| (key.to_string(), value))
+            }).collect();
+            Some(location_data_for(state, request, crate::json::Json::Object(fields)))
+        }
+        "experimental.usage.limits" => {
+            // handlers/usage.ts: UsageLimits.get, null when the
+            // location is not signed in to Console, Unavailable as
+            // ServiceUnavailableError service "opencode"
+            let _ = sync_credentials(state);
+            let mut items = collection(state, "credential".to_string()).lock().clone();
+            items.retain(|item| string_field(item, "integrationID").as_deref() == Some("opencode"));
+            items.sort_by(|a, b| {
+                let active = |item: &crate::json::Json| crate::json::find("active", item) == Some(crate::json::Json::Bool(true));
+                match (active(a), active(b)) {
+                    (true, false) => std::cmp::Ordering::Less,
+                    (false, true) => std::cmp::Ordering::Greater,
+                    _ => std::cmp::Ordering::Equal,
+                }
+            });
+            let credential = items.first().and_then(|item| {
+                let id = string_field(item, "id")?;
+                let value = crate::json::find("value", item).and_then(|value| crate::credential::value_of_json(&value).ok())?;
+                Some((id, value))
+            });
+            let env = RtShared::new(std::rc::Rc::new(oauth_env(state)));
+            let db = state.db.clone();
+            let credential_fn = std::sync::Arc::new(move || -> Result<Option<crate::credential::Value>, String> {
+                // usage-limits.ts get(): connection.resolve refreshes
+                // an expiring Console OAuth token (persisted back to
+                // the credential table) instead of reading with the
+                // stale access token; a resolution failure is
+                // Unavailable.
+                match &credential {
+                    None => Ok(None),
+                    Some((_, value @ crate::credential::Value::Key { .. })) => Ok(Some(value.clone())),
+                    Some((_, value @ crate::credential::Value::External { .. })) => Ok(Some(value.clone())),
+                    Some((id, value @ crate::credential::Value::OAuth { .. })) => {
+                        let mut store = crate::credential::create_store();
+                        let _ = crate::credential::create(&mut store, Some(id.clone()), None, None, "opencode".to_string(), value.clone());
+                        match crate::oauth_exec::resolve_credential(env.get(), &store, None, id) {
+                            Ok(Some(refreshed)) => {
+                                if refreshed == *value {
+                                    Ok(Some(refreshed))
+                                } else {
+                                    match &db {
+                                        Some(db) => match crate::sqlite_store::credential_update(db.clone(), id.clone(), None, Some(refreshed.clone())) {
+                                            Ok(_) => Ok(Some(refreshed)),
+                                            Err(error) => Err(crate::sqlite_store::error_to_string(error)),
+                                        },
+                                        None => Ok(Some(refreshed)),
+                                    }
+                                }
+                            }
+                            Ok(None) => Ok(None),
+                            Err(error) => Err(crate::oauth_refresh::error_message(&error)),
+                        }
+                    }
+                }
+            });
+            let service = crate::usage_limits::make_service(
+                credential_fn,
+                crate::usage_limits::engine_http(),
+                std::sync::Arc::new(|integration_id: &str| crate::provider_refresh::request(integration_id)),
+                std::sync::Arc::new(|| now_ms(())),
+            );
+            let result = crate::usage_limits::get(&service);
+            // The original re-syncs the credential cache after a
+            // refreshed token is persisted (inside resolve above);
+            // the closure cannot capture &mut State, so sync here.
+            let _ = sync_credentials(state);
+            Some(match result {
+                Ok(Some(info)) => location_data_for(state, request, crate::usage_limits::info_to_json(&info)),
+                Ok(None) => location_data_for(state, request, crate::json::Json::Null),
+                Err(failure) => unavailable("opencode", failure.message),
+            })
+        }
+        "location.get" => {
+            let directory = requested_directory(state, request);
+            let explicit = match crate::http_server::query_param(request, "location[directory]") {
+                Some(value) if !value.is_empty() => true,
+                _ => match crate::http_server::header(request, "x-opencode-directory") {
+                    Some(value) if !value.is_empty() => true,
+                    _ => false,
+                },
+            };
+            // Symlink loop: ELOOP throws in the original (500
+            // below), dangling symlink is not-found (par187).
+            let stat_ok = rt_unix_stat_result(directory.clone()).is_ok();
+            if explicit && !rt_file_exists(&directory) && !directory.contains('\0') && stat_ok {
+                Some(error("LocationNotFoundError", vec![("location".to_string(), crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(directory.clone()))]))], format!("Location not found: {}", directory)))
+            } else if explicit && !rt_is_directory_result(directory.clone()).unwrap_or(false) {
+                Some(error("UnknownError", vec![("ref".to_string(), crate::json::Json::String(format!("err_{:08x}", rt_random_int(0x10000000))))], "Server failed to handle the request. Check server logs for details.".to_string()))
+            } else {
+                record_location(true, state, directory.clone());
+                let project_directory = crate::project_id::root(&directory);
+                Some(json(None, crate::json::Json::Object(vec![
+                    ("directory".to_string(), crate::json::Json::String(directory.clone())),
+                    ("project".to_string(), crate::json::Json::Object(vec![
+                        ("id".to_string(), crate::json::Json::String(if directory == state.directory && !state.project_id.is_empty() { state.project_id.clone() } else { crate::project_id::resolve(&directory) })),
+                        ("directory".to_string(), crate::json::Json::String(project_directory)),
+                        ("canonical".to_string(), crate::json::Json::String(crate::project_id::canonical(&directory))),
+                    ])),
+                ])))
+            }
+        }
+        "location.reload" => {
+            let directory = requested_directory(state, request);
+            reload_location(state, directory);
+            // Reload rebuilds the loaded locations' services, so the
+            // serve config is re-read from disk (dual-serve par176:
+            // a config file created after startup appears in
+            // config.get only after reload/watcher in the original;
+            // ours never re-read it on this endpoint).
+            if let Some(reload) = state.config_reload.clone() { reload(()); }
+            Some(no_content.lock().clone())
+        }
+        "experimental.location.scratch" => Some(forbidden("No project is disabled".to_string())),
+        "config.shells" => Some(json(None, shells_list())),
+        "experimental.config.update" => Some(config_update(state, request)),
+        "debug.heapDump" => Some(heap_dump(state, request)),
+        "debug.location" => {
+            let rows = opened_locations(state).into_iter().map(|(directory, _, _)| {
+                crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(directory))])
+            }).collect();
+            Some(json(None, crate::json::Json::Array(rows)))
+        }
+        "debug.location.evict" | "experimental.debug.location.evict" => {
+            let directory = requested_directory(state, request);
+            evict_location(state, directory);
+            Some(no_content.lock().clone())
+        }
+        "fs.read" => Some(fs_read(state, request, params)),
+        "fs.list" => Some(fs_list(state, request)),
+        "fs.find" => Some(fs_find(state, request)),
+        "experimental.fs.write" => Some(fs_write(state, request)),
+        "experimental.fs.watch" => Some(fs_watch(state, request, true)),
+        "experimental.fs.unwatch" => Some(fs_watch(state, request, false)),
+        "vcs.init" => Some(vcs_init(state, request)),
+        "vcs.get" => Some(vcs_info(state, request)),
+        "vcs.base" => Some(vcs_base(state, request)),
+        "vcs.status" => Some(vcs_status(state, request)),
+        "vcs.branch.list" => Some(vcs_branches(state, request)),
+        "vcs.diff" => Some(vcs_diff(state, request)),
+        "websearch.query" => Some(websearch_query(state, request)),
+        "rpc.call" => Some(rpc_call(state, request, params)),
+        "experimental.job.cancel" => Some(job_cancel(state, request, params)),
+        "experimental.job.list" => {
+            let session_filter = crate::http_server::query_param(request, "sessionID");
+            let kind_filter = crate::http_server::query_param(request, "kind");
+            let status_filter = crate::http_server::query_param(request, "status");
+            let descendants = crate::http_server::query_param(request, "descendants").as_deref() == Some("true");
+            let field = |name: &str, item: &crate::json::Json| -> Option<String> {
+                match crate::json::find(name, item) {
+                    Some(crate::json::Json::String(value)) => Some(value),
+                    _ => None,
+                }
+            };
+            // SessionBackground.list: descendants walks the parent
+            // chain (cycle-safe) from the job's session to the filter
+            // session. Without a database only the exact session
+            // matches, as before.
+            let db = state.db.clone();
+            let descends = |from: &str, ancestor: &str| -> bool {
+                let mut seen: Vec<String> = vec![];
+                let mut current = from.to_string();
+                loop {
+                    if current == ancestor { return true; }
+                    if seen.contains(&current) { return false; }
+                    let parent = match &db {
+                        Some(db) => match crate::sqlite_store::get_session_metadata(db.clone(), current.clone()) {
+                            Ok(Some(session)) => session.parentID,
+                            _ => None,
+                        },
+                        None => None,
+                    };
+                    match parent {
+                        Some(parent) => { seen.push(current); current = parent; }
+                        None => return false,
+                    }
+                }
+            };
+            let mut all: Vec<crate::json::Json> = crate::background_jobs::all_jobs().into_iter().map(job_json).collect();
+            all.extend(crate::codemode_exec::all_job_snapshots().into_iter().map(|job| codemode_job_json(job.id, job.session_id, job.status, job.started_at, job.completed_at)));
+            all.extend(extra_job_items.lock().clone()(()));
+            let jobs: Vec<crate::json::Json> = all.into_iter().filter(|item| {
+                let session_ok = match &session_filter {
+                    None => true,
+                    Some(id) => {
+                        if descendants {
+                            match field("sessionID", item) {
+                                Some(owner) => descends(&owner, id),
+                                None => false,
+                            }
+                        } else {
+                            field("sessionID", item).as_deref() == Some(id.as_str())
+                        }
+                    }
+                };
+                let kind_ok = match &kind_filter { None => true, Some(kind) => field("kind", item).as_deref() == Some(kind.as_str()) };
+                let status_ok = match &status_filter { None => true, Some(status) => field("status", item).as_deref() == Some(status.as_str()) };
+                session_ok && kind_ok && status_ok
+            }).collect();
+            Some(data(None, crate::json::Json::Array(jobs)))
+        }
+        "experimental.skill.file" => Some(skill_file(state, request, params)),
+        "integration.get" | "experimental.integration.wellknown.add" | "integration.connect.key" | "integration.connect.external" | "integration.oauth.connect" | "integration.oauth.status" | "integration.oauth.complete" | "integration.oauth.cancel" | "integration.command.connect" | "integration.command.status" | "integration.command.cancel" => {
+            integration_handler(state, request, operation, params)
+        }
+        "experimental.mcp.add" | "experimental.mcp.remove" | "experimental.mcp.connect" | "experimental.mcp.disconnect" | "mcp.resource.catalog" | "experimental.mcp.app.resource" | "experimental.mcp.app.call" | "experimental.mcp.clientToken" | "experimental.mcp.client" => {
+            mcp_handler(state, request, operation, params)
+        }
+        "plugin.gui" | "plugin.check" | "plugin.update" => {
+            plugin_handler(state, request, operation, params)
+        }
+        "experimental.push.get" | "experimental.push.device.register" | "experimental.push.device.remove" | "experimental.push.device.update" | "experimental.push.device.session.set" | "experimental.push.device.session.remove" | "experimental.push.session.set" | "experimental.push.session.remove" | "experimental.push.settings.set" => {
+            push_handler(state, request, operation, params)
+        }
+        "experimental.artifacts.providers" | "experimental.artifacts.list" | "experimental.artifacts.create" | "experimental.artifacts.get" | "experimental.artifacts.update" | "experimental.artifacts.delete" | "experimental.artifacts.view" => {
+            artifact_handler(state, request, operation, params)
+        }
+        "experimental.automation.create" | "experimental.automation.list" | "experimental.automation.get" | "experimental.automation.update" | "experimental.automation.pause" | "experimental.automation.resume" | "experimental.automation.run" | "experimental.automation.delete" => {
+            automation_handler(state, request, operation, params)
+        }
+        "experimental.blob.list" | "experimental.blob.create" | "experimental.blob.get" | "experimental.blob.content" | "experimental.blob.update" | "experimental.blob.remove" => {
+            blob_handler(state, request, operation, params)
+        }
+        "experimental.secret.list" | "experimental.secret.set" | "experimental.secret.remove" => {
+            secret_handler(state, request, operation)
+        }
+        "experimental.browser.tunnel" => Some(browser_tunnel(state, request)),
+        "credential.list" | "credential.create" | "credential.update" | "credential.activate" | "credential.remove" => {
+            credential_handler(state, request, operation, params)
+        }
+        "project.update" => Some(project_update(state, request, params)),
+        "permission.saved.update" => Some(permission_saved_update(state, request, params)),
+        "permission.saved.remove" => {
+            // Idempotent delete: unknown id still 204 (v2.5.1 probe).
+            let saved = collection(state, "permission_saved".to_string());
+            let id = rt_list_assoc_opt("id", params).unwrap_or_default();
+            saved.lock().retain(|item| item_id(item).as_deref() != Some(id.as_str()));
+            if let Some(db) = state.db.clone() {
+                let _ = crate::sqlite_store::exec(db, format!("DELETE FROM permission WHERE id = {};", crate::sqlite_store::sql_text(id)));
+            }
+            Some(no_content.lock().clone())
+        }
+        "experimental.migration.v1.status" => {
+            let value = match state.migration_status.clone() {
+                Some(status) => status(()),
+                None => crate::json::Json::Object(vec![("status".to_string(), crate::json::Json::String("completed".to_string()))]),
+            };
+            Some(json(None, value))
+        }
+        "project.list" => {
+            match crate::http_server::query_param(request, "archived").as_deref() {
+                Some("true") | Some("false") | None => {
+                    let archived = crate::http_server::query_param(request, "archived").as_deref() == Some("true");
+                    let rows = match project_list_rows(state, archived) {
+                        Some(rows) => rows,
+                        None => {
+                            let ms = |value: f64| crate::json::Json::Number(format!("{:.0}", value));
+                            let mut opened = opened_locations(state);
+                            opened.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+                            opened.into_iter().map(|(directory, created, active)| {
+                                let mut fields: Vec<(String, crate::json::Json)> = vec![
+                                    ("id".to_string(), crate::json::Json::String(if directory == state.directory && !state.project_id.is_empty() { state.project_id.clone() } else { crate::project_id::resolve(&directory) })),
+                                    ("canonical".to_string(), crate::json::Json::String(directory.clone())),
+                                ];
+                                if rt_file_exists(format!("{}/.git", directory)) {
+                                    fields.push(("vcs".to_string(), crate::json::Json::String("git".to_string())));
+                                }
+                                fields.push(("time".to_string(), crate::json::Json::Object(vec![
+                                    ("created".to_string(), ms(created)),
+                                    ("updated".to_string(), ms(created)),
+                                    ("active".to_string(), ms(active)),
+                                ])));
+                                fields.push(("sandboxes".to_string(), crate::json::Json::Array(vec![])));
+                                crate::json::Json::Object(fields)
+                            }).collect()
+                        }
+                    };
+                    Some(json(None, crate::json::Json::Array(rows)))
+                }
+                Some(_) => Some(pv_kind_error("Query", "Expected \"true\" | \"false\"\n  at [\"archived\"]")),
+            }
+        }
+        _ => {
+            // Remaining CRUD-shaped operations over collections.
+            let suffix = match operation.rfind('.') {
+                Some(i) => &operation[i + 1..],
+                None => operation.as_str(),
+            };
+            match suffix {
+                "list" | "get" | "create" | "add" | "update" | "remove" | "delete" => {
+                    let plain = |value: crate::json::Json| data(None, value);
+                    crud(state, request, route, params, &plain)
+                }
+                _ => None,
+            }
+        }
+    }
 }
 
 pub fn default_handler(request: &crate::http_server::Request, route: &crate::protocol::Route, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
-handler(&mut *default_state.lock(), request, route, params)
+    handler(&mut *default_state.lock(), request, route, params)
 }
 
 // Machine link WebSocket endpoint: anyone who can reach the server
 // can open it; only the Noise handshake gets past it. At most
 // MAX_HANDSHAKES handshakes at once, each bounded by the 10 second
 // deadline; refused handshakes close with 1008 and no reason.
-pub fn machine_link_upgrade(state: &mut State, request: &crate::http_server::Request, fd: i64) -> Option<crate::http_server::Response> {
-if 
-
-    (((request.path != crate::machine_link::link_path) || !((crate::machine_link::is_websocket_upgrade(request)))) || 
-       !(state.machines_enabled)) { 
-       false } else { 
-       if (state.handshakes >= crate::machine_link::max_handshakes) { { 
-    crate::http_server::write_all(fd, 
-      (crate::http_server::render_response(
-         crate::http_server::Response { status: 503, headers: vec![], body: "" }))); 
-    true } } else { 
-
-       { 
-    state.handshakes = (state.handshakes + 1); 
-    { let _ = 
-      (rt_thread_create(
-         (move |_rt_unit| { 
-           (match rt_try(|| { 
-              crate::platform::process::set_sockopt_timeout(fd, RtUnixConst::SoRcvtimeo, 
-                crate::machine_link::handshake_deadline_s); 
-              (match crate::machine_link::ws_server_carrier(fd, request) { 
-                 None => { () } 
-                 Some(carrier) => { 
-                   { let _ = (crate::machine_link::serve((registry_of(state)), carrier)); } }  }); 
-              // Handshake done: the link lives on its reader thread;
-// clear the deadline for the served connection.
-crate::platform::process::set_sockopt_timeout(fd, RtUnixConst::SoRcvtimeo, 0.0) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
-
-              (match rt_try(|| { rt_unix_shutdown(fd, RtUnixConst::ShutdownAll) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } }); 
-              match rt_try(|| { rt_unix_close(fd) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } } }  } }); 
-           state.handshakes = (state.handshakes - 1) }), 
-         ())); }; 
-    true } } }
+pub fn machine_link_upgrade(state: &mut State, request: &crate::http_server::Request, fd: i64) -> bool {
+    if request.path != crate::machine_link::link_path || !crate::machine_link::is_websocket_upgrade(request.clone()) || !state.machines_enabled {
+        return false;
+    }
+    if state.handshakes >= crate::machine_link::max_handshakes {
+        crate::http_server::write_all(fd as i32, &crate::http_server::render_response(false, &crate::http_server::Response { status: 503, headers: vec![], body: "".to_string() }));
+        return true;
+    }
+    state.handshakes += 1;
+    let state_ptr = RtPtr::from_mut(state);
+    let registry = registry_of(state);
+    let request = request.clone();
+    let _ = rt_thread_create(move |_: ()| {
+        // SO_RCVTIMEO = 20 (pinned in platform::process).
+        crate::platform::process::set_sockopt_timeout(fd as i32, 20, crate::machine_link::handshake_deadline_s);
+        if let Some(carrier) = crate::machine_link::ws_server_carrier(fd, request) {
+            let _ = crate::machine_link::serve(None, None, None, registry, carrier);
+        }
+        // Handshake done: the link lives on its reader thread;
+        // clear the deadline for the served connection.
+        crate::platform::process::set_sockopt_timeout(fd as i32, 20, 0.0);
+        state_ptr.get_mut().handshakes -= 1;
+    }, ());
+    true
 }
 
 // RT-TODO: top-level let () initializer; call rt_init_14700 from crate root (lib/server_gap.ml:14700)
-// RT-TODO: assignment to external ref global Http_server.upgrade_hook (lib/server_gap.ml:14701)
 pub fn rt_init_14700() {
-crate::http_server::upgrade_hook = std::sync::Arc::new(move |rt_a0, rt_a1| machine_link_upgrade((*default_state.lock()).clone(), rt_a0, rt_a1))
+    *crate::http_server::UPGRADE_HOOK.lock() = Some(Box::new(|request, fd| {
+        machine_link_upgrade(&mut *default_state.lock(), &request, fd as i64)
+    }));
 }
-

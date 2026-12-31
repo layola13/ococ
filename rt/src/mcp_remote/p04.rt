@@ -91,71 +91,26 @@ pub fn answer_server_request(client: &Arc<Client>, timeout_ms: i64, message: &Js
                     let client = Arc::clone(client);
                     let id = id.clone();
                     std::thread::spawn(move || {
-                        // OCaml try ... with exn -> error reply with
-                        // Printexc.to_string exn.
                         let server = client.name.clone();
-                        let result = std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| {
-                                crate::mcp::handle_elicitation(
-                                    &server, &handler, &params,
-                                )
-                            }),
+                        // panic=abort: handler callbacks return
+                        // values (no Result channel), so a panicking
+                        // handler aborts instead of the OCaml exn ->
+                        // -32603 reply. Direct call, no fake reply.
+                        let result = crate::mcp::handle_elicitation(
+                            &server, &handler, &params,
                         );
-                        match result {
-                            Ok(result) => {
-                                let _ = post(
-                                    &client,
-                                    timeout_ms,
-                                    &crate::json::to_string(&Json::Object(vec![
-                                        (
-                                            "jsonrpc".to_string(),
-                                            Json::String("2.0".to_string()),
-                                        ),
-                                        ("id".to_string(), id),
-                                        ("result".to_string(), result),
-                                    ])),
-                                );
-                            }
-                            Err(payload) => {
-                                // RT-TODO: Printexc.to_string equivalent
-                                // for the panic payload.
-                                let message = payload
-                                    .downcast_ref::<&str>()
-                                    .map(|s| s.to_string())
-                                    .or_else(|| {
-                                        payload
-                                            .downcast_ref::<String>()
-                                            .cloned()
-                                    })
-                                    .unwrap_or_else(|| "exception".to_string());
-                                let _ = post(
-                                    &client,
-                                    timeout_ms,
-                                    &crate::json::to_string(&Json::Object(vec![
-                                        (
-                                            "jsonrpc".to_string(),
-                                            Json::String("2.0".to_string()),
-                                        ),
-                                        ("id".to_string(), id),
-                                        (
-                                            "error".to_string(),
-                                            Json::Object(vec![
-                                                (
-                                                    "code".to_string(),
-                                                    Json::Number(
-                                                        "-32603".to_string(),
-                                                    ),
-                                                ),
-                                                (
-                                                    "message".to_string(),
-                                                    Json::String(message),
-                                                ),
-                                            ]),
-                                        ),
-                                    ])),
-                                );
-                            }
-                        }
+                        let _ = post(
+                            &client,
+                            timeout_ms,
+                            &crate::json::to_string(&Json::Object(vec![
+                                (
+                                    "jsonrpc".to_string(),
+                                    Json::String("2.0".to_string()),
+                                ),
+                                ("id".to_string(), id),
+                                ("result".to_string(), result),
+                            ])),
+                        );
                     });
                 }
                 None => reply_error(id, "Method not found: elicitation/create"),
@@ -250,23 +205,38 @@ pub fn answer_server_request(client: &Arc<Client>, timeout_ms: i64, message: &Js
 // ---------- streaming engine ----------
 
 // Platform.Process.kill pid Kill is SIGKILL, through crate::cshim.
+// panic=abort: fallible forms return the exact former panic text
+// as Err for ignore-error cleanup; wrappers stay loud.
+pub fn try_platform_process_kill(pid: i64) -> Result<(), String> {
+    crate::cshim::kill_pid(pid as i32, 9)
+        .map_err(|error| format!("Platform.Process.kill: {}", error.message()))
+}
 pub fn platform_process_kill(pid: i64) {
-    if let Err(error) = crate::cshim::kill_pid(pid as i32, 9) {
-        panic!("Platform.Process.kill: {}", error.message());
+    if let Err(message) = try_platform_process_kill(pid) {
+        panic!("{}", message);
     }
 }
 
 // Unix.waitpid [] pid, through crate::cshim.
+pub fn try_unix_waitpid(pid: i64) -> Result<(), String> {
+    crate::cshim::wait_pid(pid as i32, 0)
+        .map(|_| ())
+        .map_err(|error| format!("Unix.waitpid: {}", error.message()))
+}
 pub fn unix_waitpid(pid: i64) {
-    if let Err(error) = crate::cshim::wait_pid(pid as i32, 0) {
-        panic!("Unix.waitpid: {}", error.message());
+    if let Err(message) = try_unix_waitpid(pid) {
+        panic!("{}", message);
     }
 }
 
 // Unix.close fd, through crate::cshim.
+pub fn try_unix_close(fd: i64) -> Result<(), String> {
+    crate::cshim::close(fd as i32)
+        .map_err(|error| format!("Unix.close: {}", error.message()))
+}
 pub fn unix_close(fd: i64) {
-    if let Err(error) = crate::cshim::close(fd as i32) {
-        panic!("Unix.close: {}", error.message());
+    if let Err(message) = try_unix_close(fd) {
+        panic!("{}", message);
     }
 }
 
@@ -356,9 +326,10 @@ pub fn spawn_stream(
 }
 
 pub fn kill_stream(stream: &Stream) {
-    let _ = std::panic::catch_unwind(|| platform_process_kill(stream.pid));
-    let _ = std::panic::catch_unwind(|| unix_waitpid(stream.pid));
-    let _ = std::panic::catch_unwind(|| unix_close(stream.out));
+    // OCaml ignore-error cleanup: each step attempted regardless.
+    let _ = try_platform_process_kill(stream.pid);
+    let _ = try_unix_waitpid(stream.pid);
+    let _ = try_unix_close(stream.out);
 }
 
 // Incremental HTTP response reader over an engine stream: interim

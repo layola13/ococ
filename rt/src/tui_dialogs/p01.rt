@@ -10,9 +10,10 @@
 // Pure state/step/render; effects (config save, mcp toggle,
 // rename submit, clipboard) return as actions for the caller.
 //
-// RT-TODO: cross-module labelled/optional argument shapes are
-// positional/struct here; compile phase aligns with tui_dialog /
-// tui_theme / tui owning shards.
+// Cross-module labelled/optional argument shapes are
+// positional/struct here, aligned with the tui_dialog /
+// tui_theme / tui owners (whole build is clean for this
+// module).
 
 use crate::tui_dialog::{State as Dialog, Item, Key, Kind, Size};
 use crate::tui_theme::{Color, T as Tui_theme};

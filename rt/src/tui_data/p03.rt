@@ -258,7 +258,7 @@ pub fn limited_model_of(_snapshot: &crate::models_catalog::Snapshot,
     }
 }
 
-pub fn usage_rows_of_info(catalog: &[crate::models_catalog::Snapshot],
+pub fn usage_rows_of_info(catalog: &crate::models_catalog::Catalog,
         now_ms: Option<f64>, info: &crate::usage_limits::Info)
         -> (Vec<crate::tui_dialogs::UsageRow>,
             Vec<crate::tui_dialogs::UsageRow>, Option<String>) {
@@ -364,7 +364,7 @@ pub fn usage_rows_of_info(catalog: &[crate::models_catalog::Snapshot],
     (go, rows, resets)
 }
 
-pub fn usage_state_of_json(catalog: &[crate::models_catalog::Snapshot],
+pub fn usage_state_of_json(catalog: &crate::models_catalog::Catalog,
         now_ms: Option<f64>, json: &Json)
         -> crate::tui_effects::UsageState {
     match json {
@@ -395,7 +395,7 @@ pub fn usage_state_of_json(catalog: &[crate::models_catalog::Snapshot],
 // Signed-in check mirrors usage.tsx: no Console credential means
 // limits resolve to null without a request. A signed-in fetch
 // that has not landed yet is Loading, not session figures.
-pub fn usage_lines_of(catalog: &[crate::models_catalog::Snapshot],
+pub fn usage_lines_of(catalog: &crate::models_catalog::Catalog,
         now_ms: Option<f64>, signed_in: bool,
         fetch_limits: &dyn Fn() -> Option<Json> + Drop,
         _tokens: Option<i64>, _cost: f64, _model_name: Option<&str>)
@@ -413,7 +413,7 @@ pub fn usage_lines_of(catalog: &[crate::models_catalog::Snapshot],
     }
 }
 
-pub fn usage_view_of_json(catalog: &[crate::models_catalog::Snapshot],
+pub fn usage_view_of_json(catalog: &crate::models_catalog::Catalog,
         now_ms: Option<f64>, json: &Json)
         -> crate::tui_dialogs::UsageView {
     match json {
@@ -439,7 +439,7 @@ pub fn usage_view_of_json(catalog: &[crate::models_catalog::Snapshot],
     }
 }
 
-pub fn usage_view_of(catalog: &[crate::models_catalog::Snapshot],
+pub fn usage_view_of(catalog: &crate::models_catalog::Catalog,
         now_ms: Option<f64>, signed_in: bool,
         fetch_limits: &dyn Fn() -> Option<Json> + Drop,
         _tokens: Option<i64>, _cost: f64, _model_name: Option<&str>)

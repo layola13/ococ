@@ -975,15 +975,12 @@ pub fn session_busy_toast(state: State) -> State {
         None,
         state,
         crate::tui_screens::toast_make(
-            None,
-            Some(5000),
-            None,
+            None, 5000,
             None,
             None,
-            Some(false),
+            None, false,
             crate::tui_screens::ToastVariant::Toast_error,
-            message,
-        ),
+            message),
     )
 }
 

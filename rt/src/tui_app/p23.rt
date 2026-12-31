@@ -19,7 +19,7 @@ pub fn apply_paste_text_inner(state: super::State, text: String) -> (super::Stat
                 match crate::prompt_attach::oversized_video(&text) {
                     Some(file) =>
                         super::show_toast(None, state.clone(),
-                            crate::tui_screens::toast_make(None, None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, format!("{}{}", std::path::Path::new(&file).file_name()
+                            crate::tui_screens::toast_make(None, 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, format!("{}{}", std::path::Path::new(&file).file_name()
         .map(|__n| __n.to_string_lossy().into_owned()).unwrap_or_default(), " is over the attachment size limit, so its path was pasted as text")),
                         ),
                     None => state.clone(),
@@ -259,7 +259,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                                         Some((name, _)) if crate::tui_input::known_plugin_slash(&name) =>
                                             (
                                                 super::show_toast(None, state.clone(),
-                                                    crate::tui_screens::toast_make(None, Some(8000 as i64), None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_warning, crate::tui_input::plugin_slash_install_hint(&name)),
+                                                    crate::tui_screens::toast_make(None, 8000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_warning, crate::tui_input::plugin_slash_install_hint(&name)),
                                                 ),
                                                 super::Action::Continue,
                                             ),
@@ -518,7 +518,7 @@ pub fn complete_staged_submit(state: super::State, staged: super::StagedSubmit) 
 pub fn fail_staged_submit(state: super::State, staged: super::StagedSubmit, message: String) -> super::State {
     super::show_toast(None,
         super::staged_submit_restore(state.clone(), staged.clone()),
-        crate::tui_screens::toast_make(Some(crate::worktree::move_error_create_title.to_string()), None, None, None, None, Some(false), crate::tui_screens::ToastVariant::Toast_error, message.clone()),
+        crate::tui_screens::toast_make(Some(crate::worktree::move_error_create_title.to_string()), 5000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_error, message.clone()),
     )
 }
 
@@ -633,7 +633,7 @@ pub fn connect_form_answer(state: super::State, form: super::ConnectForm, value:
                 None => form.cf_answers.clone(),
             };
             let form = super::connect_form_init(super::ConnectForm { cf_answers: answers.clone(), ..form.clone() });
-            if super::connect_form_current(form.clone()) == None {
+            if super::connect_form_current(form.clone()).is_none() {
                 super::connect_form_finish(state.clone(), form.clone())
             } else {
                 (super::set_connect_view(state.clone(), Some(super::ConnectView::Connect_form(form.clone()))), super::Action::Continue)

@@ -1,5 +1,4 @@
 // Ported from lib/cli.ml (ococ 0.1.249), part 01.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
 use super::*;
 pub type RtAny = String;
 
@@ -12,26 +11,37 @@ pub type RtAny = String;
 /* Build-embedded identity: runtime OPENCODE_CHANNEL /
    OPENCODE_VERSION env vars do not change it (verified against
    the original binary: --version stays opencode v2.6.6). */
-// RT-TODO: tuple pattern binding split
 pub fn app_channel() -> String {
-     crate::cli_wire::release_identity().0
+     crate::cli_wire::release_identity(None, None, None, None, None, None).0
 }
 pub fn version() -> String {
-     crate::cli_wire::release_identity().1
+     crate::cli_wire::release_identity(None, None, None, None, None, None).1
 }
 
 /* The real OAuth refresh transport for MCP registries: one form
-   POST through Mcp_remote.http_request, carrying the requestRtAny
-   extra headers (the serverRtAny configured headers when the
+   POST through Mcp_remote.http_request, carrying the request's
+   extra headers (the server's configured headers when the
    token endpoint shares its origin, computed by the wiring). */
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
 pub fn mcp_refresh_send(request: crate::oauth_refresh::TokenRequest) -> Result<(i64, String), String> {
-      match
-        crate::mcp_remote::http_request("POST", request.url, (rt_cons(rt_cons(("Content-Type", request.content_type), ("Accept", "application/json")), request.headers)), request.body, 30_000, ())
-      {
-       Ok(response) => ( Ok((response.status, response.body))
-      ),  Err(error) => ( Err( crate::mcp_remote::error_to_string(error))
-) } }
+    let headers = rt_cons(
+        ("Content-Type".to_string(), request.content_type.clone()),
+        rt_cons(
+            ("Accept".to_string(), "application/json".to_string()),
+            request.headers.clone(),
+        ),
+    );
+    match crate::mcp_remote::http_request(
+        None,
+        "POST",
+        &request.url,
+        &headers,
+        &request.body,
+        30_000,
+    ) {
+        Ok(response) => Ok((response.status, response.body)),
+        Err(error) => Err(crate::mcp_remote::error_to_string(&error)),
+    }
+}
 
 pub fn global_flags() -> String {
       rt_string_concat("\n", vec![
@@ -178,7 +188,7 @@ pub fn auth_help() -> String {
           server_global_flags(),
           "".to_string(),
           "SUBCOMMANDS".to_string(),
-          "  Vec<list> integrations and credentials".to_string(),
+          "  list integrations and credentials".to_string(),
           "  login     connect an integration".to_string(),
           "  logout    log out of a saved account".to_string(),
           "  export    print stored credentials, including secrets, as JSON".to_string(),
@@ -194,7 +204,7 @@ pub fn auth_list_help() -> String {
           "  list integrations and credentials".to_string(),
           "".to_string(),
           "USAGE".to_string(),
-          "  opencode Vec<auth> [flags]".to_string(),
+          "  opencode auth list [flags]".to_string(),
           "".to_string(),
           "FLAGS".to_string(),
           "  --format choice    Output format (choices: default, json)".to_string(),
@@ -242,7 +252,7 @@ pub fn session_list_help() -> String {
           "  List top-level sessions in the current project, newest first".to_string(),
           "".to_string(),
           "USAGE".to_string(),
-          "  opencode Vec<session> [flags]".to_string(),
+          "  opencode session list [flags]".to_string(),
           "".to_string(),
           "FLAGS".to_string(),
           "  --max-count, -n integer    Limit to N most recent sessions (default: 100)".to_string(),
@@ -402,7 +412,7 @@ pub fn debug_heap_dump_help() -> String {
           "  opencode debug heap-dump [flags]".to_string(),
           "".to_string(),
           "FLAGS".to_string(),
-          "  --directory string    Directory to write the snapshot into instead of the serverRtAny log directory".to_string(),
+          "  --directory string    Directory to write the snapshot into instead of the server's log directory".to_string(),
           "".to_string(),
           global_flags(),
           "  --server string                                                     Connect to a server URL instead of the background service".to_string(),
@@ -432,10 +442,10 @@ pub fn service_help() -> String {
         ])
 }
 
-pub fn service_simple_help(description: RtAny, name: &str) -> String {
+pub fn service_simple_help(description: String, name: &str) -> String {
       rt_string_concat("\n", vec![
           "DESCRIPTION".to_string(),
-          "  ".to_string() + description,
+          rt_cat("  ", description),
           "".to_string(),
           "USAGE".to_string(),
           rt_cat("  opencode service ", rt_cat(name, " [flags]").to_string()),
@@ -542,7 +552,7 @@ pub fn mcp_list_help() -> String {
           "  List configured MCP servers and their status".to_string(),
           "".to_string(),
           "USAGE".to_string(),
-          "  opencode Vec<mcp> [flags]".to_string(),
+          "  opencode mcp list [flags]".to_string(),
           "".to_string(),
           server_global_flags(),
           "".to_string()
@@ -598,7 +608,7 @@ pub fn plugin_list_help() -> String {
           "  List plugins".to_string(),
           "".to_string(),
           "USAGE".to_string(),
-          "  opencode Vec<plugin> [flags]".to_string(),
+          "  opencode plugin list [flags]".to_string(),
           "".to_string(),
           "FLAGS".to_string(),
           "  --builtin    Include built-in server plugins".to_string(),
@@ -692,12 +702,11 @@ pub fn machine_help() -> String {
           "  add       Add a machine and print a one-time join string".to_string(),
           "  list      List machines".to_string(),
           "  remove    Remove a machine".to_string(),
-          "  update    Update a machineRtAny worker".to_string(),
+          "  update    Update a machine's worker".to_string(),
           "".to_string()
         ])
 }
 
-// RT-TODO: compile-loop fix: extern
 pub fn pair_help() -> String {
       rt_string_concat("\n", vec![
           "DESCRIPTION".to_string(),

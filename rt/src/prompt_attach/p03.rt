@@ -587,15 +587,17 @@ pub fn kept_extension(mime_: &str) -> String {
 
 pub fn touch(path: &str) {
     // try Unix.utimes path now now with _ -> ()
-    // RT-TODO: std has no utimes; opening for append updates mtime
-    // only on write, so this is a best-effort equivalent.
-    let _ = std::fs::OpenOptions::new().append(true).open(path);
+    // File::set_modified is the utimes equivalent for mtime
+    // (atime is not set; nothing reads it back here).
+    if let Ok(file) = std::fs::OpenOptions::new().append(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
 }
 
 // writeVideo: content-named, written once via temp + rename; a file
 // that cannot be written keeps its bytes (None).
 pub fn write_kept_media(directory: &str, mime_: &str, data: &str) -> Option<String> {
-    let bytes_ = mime::base64_decode(data);
+    let bytes_ = crate::mime::base64_decode(data);
     let file = concat_path(
         directory,
         &format!(

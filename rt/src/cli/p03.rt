@@ -1,812 +1,456 @@
 // Ported from lib/cli.ml (ococ 0.1.249), part 03.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+use super::*; pub type RtAny = String;
 
 /* [arity] = (min, max, missing messages by count): positional arity is
    checked before flag value validation, matching Effect CLI
    (verified: api --log-level bogus reports the missing required
    argument, stats extra --log-level bogus the unexpected
    positional). Unknown-flag / missing-value errors still win. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, command: RtAny, value_flags: RtAny, bool_flags: RtAny, args: Vec<String>) -> RtAny {
-      let local_candidates =
-        rt_list_filter((|name|
-            not (rt_list_mem(name, vec![ "--help", "-h", "--version", "-v" ]))), (rt_append(bool_flags, rt_list_map(fst, value_flags))))
-      ;
-      let value_flags =
-        rt_append(value_flags, (if server_flags { global_value_flags()
-           } else {
-             rt_list_filter((|(name, _)| name != "--server"), global_value_flags()) } ))
-      ;
-      let bool_flags =
-        rt_append(bool_flags, (if server_flags { global_bool_flags()
-           } else { rt_list_filter((|name| name != "--standalone"), global_bool_flags()) } ))
-      ;
-      let errors = rt_ref(vec![]) ;
-      /* (is_global, message): local flag validation beats positional
-         arity, global flag validation (--log-level/--completions)
-         loses to it (verified against the original binary). */
-      let validation = rt_ref(vec![]) ;
-      let add_validation ?(duplicate = false) canonical message =
-        let is_global =
-          rt_list_mem(canonical, vec![ "--log-level", "--completions", "--server" ])
-        ;
+#[derive(Clone, Debug, PartialEq, Drop)] pub enum ResolveLong { Value(String), Bool(String, bool), Unknown, }
+
+fn server_value_invalid(value: &str) -> bool { fn valid_host_port(host: &str) -> bool {
+        let (hostname, port) = if rt_string_length(host) > 0 && rt_string_get(host, 0) == b'[' {
+            match rt_string_index_opt(host, b']') { Some(i) => ( rt_string_sub(host, 0, i + 1),
+                    if i + 1 < rt_string_length(host) && rt_string_get(host, i + 1) == b':' { Some(rt_string_sub(
+                            host, i + 2, rt_string_length(host) - i - 2, ))
+                    } else if i + 1 == rt_string_length(host) { None } else { Some(String::new()) }, ),
+                None => (host.to_string(), Some(String::new())), } } else { match rt_string_rindex_opt(host, b':') {
+                Some(i) => ( rt_string_sub(host, 0, i), Some(rt_string_sub( host, i + 1,
+                        rt_string_length(host) - i - 1, )), ), None => (host.to_string(), None), } };
+        !hostname.is_empty() && rt_string_for_all( |c| { (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
+                        || (c >= b'0' && c <= b'9') || rt_string_contains("._-[]:", c) }, &hostname, ) && match port {
+                None => true, Some(port) => { !port.is_empty() && rt_string_for_all(|c| c >= b'0' && c <= b'9', &port)
+                } } } let authority = match rt_string_index_opt(value, b':') { Some(i)
+            if i + 2 < rt_string_length(value) && rt_string_sub(value, i + 1, 2) == "//" => { if !rt_list_mem(
+                rt_string_sub(value, 0, i), vec!["http".to_string(), "https".to_string()], ) { None } else {
+                let rest = rt_string_sub(value, i + 3, rt_string_length(value) - i - 3);
+                Some(match rt_string_index_opt(&rest, b'/') { Some(j) => rt_string_sub(&rest, 0, j), None => rest, })
+            } } _ => Some(match rt_string_index_opt(value, b'/') { Some(j) => rt_string_sub(value, 0, j),
+            None => value.to_string(), }), };
+    rt_string_exists(|c| c == b' ' || c == b'\t' || c == b'\n' || c == b'@', value) || match authority { None => true,
+            Some(host) => !valid_host_port(&host), } }
+
+struct ParseSpec { command: String, value_flags: Vec<(String, String)>, bool_flags: Vec<String>,
+    local_candidates: Vec<String>, errors: Vec<String>,
+    // (is_global, message): local flag validation beats positional
+    // arity, global flag validation (--log-level/--completions)
+    // loses to it (verified against the original binary).
+    validation: Vec<(bool, String)>, counts: Vec<(String, i64)>, }
+
+impl ParseSpec { fn add_validation(&mut self, duplicate: bool, canonical: &str, message: String) {
+        let is_global = rt_list_mem( canonical.to_string(), vec![ "--log-level".to_string(),
+                "--completions".to_string(), "--server".to_string(), ], );
         /* Duplicate-occurrence validation beats value validation for
            the same flag (pair --url a --url b reports occurrences). */
-        if duplicate { validation = rt_cons((is_global, message), *validation)
-        } else { validation = *rt_append(validation, [ (is_global, message) ])
-       } ;
-      let counts = rt_ref(vec![]) ;
-      let count = |canonical|
-        let n =
-          match rt_list_assoc_opt(canonical, *counts) {
-           Some(n) => ( n + 1
-          ),  None => ( 1
-        ) } ;
-        counts = rt_cons((canonical, n), rt_list_remove_assoc(canonical, *counts));
-        if n == 2 && not (rt_list_mem(canonical, repeatable_flags())) {
-          add_validation duplicate: true canonical
-            (format!
-               "Invalid value for flag %s: \"2 occurrences\". Expected: at \
-                most 1 value"
-               canonical)
-      in
-      /* Short bool aliases share the long flagRtAny canonical name so
-         duplicates across spellings count together (-c/--continue). */
-      let bool_canonical = |name|
-        match
-          rt_list_assoc_opt name
-            [ ("-c", "--continue"); ("-f", "--force"); ("-y", "--yes") ]
-        with
-        | Some long when rt_list_mem long bool_flags -> long
-        | _ -> name
-      in
-      let add_bool = |bools, canonical, value|
-        let canonical = bool_canonical canonical;
-        count canonical;
-        if value then
-          if rt_list_mem canonical bools then bools
-          else
-            canonical
-            :: rt_list_filter
-                 (fun name -> name != "--no" + rt_string_sub canonical 1 (rt_string_length canonical - 1))
-                 bools
-        else
-          /* Record the negation so default-true bools (--replay) can
-             tell --no-replay from absence. */
-          let marker =
-            if rt_string_length canonical > 2 && canonical[1] = '-' then
-              "--no-" + rt_string_sub canonical 2 (rt_string_length canonical - 2)
-            else canonical
-          in
-          marker :: rt_list_filter (fun name -> name != canonical) bools
-      in
-      let record_value = |canonical, value, values|
-        (match (canonical, value) with
-         | "--log-level", value
-           when not
-                  (rt_list_mem value
-                     [ "all"; "trace"; "debug"; "info"; "warn"; "warning";
-                       "error"; "fatal"; "none" ]) ->
-             add_validation "--log-level"
-               (format!
-                  "Invalid value for flag --log-level: %S. Expected: \
-                   \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \
-                   \"warning\" | \"error\" | \"fatal\" | \"none\""
-                  value)
-          } | "--completions", value
-           when not
-                  (rt_list_mem(value, vec![ "bash", "zsh", "fish", "powershell", "sh", "pwsh" ])) ->
-             add_validation "--completions"
-               (format!
-                  "Invalid value for flag --completions: %S. Expected: \
-                   \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \
-                   \"pwsh\""
-                  value)
-         | "--server", "" ->
-             errors ==
-               *errors
-               @ [
-                   "Missing value for flag --server. Expected an http(s) \
-                    server URL or a host such as example.com";
-                 ]
-         | "--server", value
-           when (let valid_host_port host =
-                   let hostname, port =
-                     if rt_string_length host > 0 && host.[0] = '[' then
-                       match rt_string_index_opt host ']' with
-                       | Some i ->
-                           ( rt_string_sub host 0 (i + 1),
-                             if i + 1 < rt_string_length host
-                                && host.[i + 1] = ':'
-                             then
-                               Some
-                                 (rt_string_sub host (i + 2)
-                                    (rt_string_length host - i - 2))
-                             else if i + 1 = rt_string_length host then None
-                             else Some "" )
-                       | None -> (host, Some "")
-                     else
-                       match rt_string_rindex_opt host ':' with
-                       | Some i ->
-                           ( rt_string_sub host 0 i,
-                             Some
-                               (rt_string_sub host (i + 1)
-                                  (rt_string_length host - i - 1)) )
-                       | None -> (host, None)
-                   in
-                   hostname != ""
-                   && rt_string_for_all
-                        (fun c ->
-                          (c >= b'a' && c <= b'z')
-                          || (c >= 'A' && c <= 'Z')
-                          || (c >= '0' && c <= '9')
-                          || rt_string_contains "._-vec![]:" c)
-                        hostname
-                   &&
-                   match port with
-                   | None -> true
-                   | Some port ->
-                       port != ""
-                       && rt_string_for_all
-                            (fun c -> c >= '0' && c <= '9')
-                            port
-                 in
-                 let authority =
-                   match rt_string_index_opt value ':' with
-                   | Some i
-                     when i + 2 < rt_string_length value
-                          && rt_string_sub value (i + 1) 2 = "//" ->
-                       if
-                         not
-                           (rt_list_mem((rt_string_sub(value, 0, i)), vec)![ "http", "https" ])
-                       { None
-                       } else {
-                         let rest =
-                           rt_string_sub(value, (i + 3), (rt_string_length(value, - i) - 3))
-                         in
-                         Some((match rt_string_index_opt(rest, b, '/', {
-                             Some(j) => ( rt_string_sub(rest, 0, j)
-                            ),  None => ( rest) }) ))
-                    } | _ ->
-                       Some((match rt_string_index_opt(value, b, '/', {
-                           Some(j) => ( rt_string_sub(value, 0, j)
-                          ),  None => ( value) }) ))
-                 in
-                 rt_string_exists((|c| c = b' ' || c = b'\t' || c = b'\n' || c = b'@'), value)
-                 ||
-                 match authority {
-                  None => ( true
-                 ),  Some(host) => ( not (valid_host_port host)) } ) ->
-             add_validation "--server"
-               (format!
-                  "Invalid value for flag --server: %S. Expected an http(s) \
-                   server URL or a host such as example.com"
-                  value)
-         | canonical, value
-           when expected_of_flag ~command canonical = "key=value" -> (
-             match rt_string_index_opt value '=' with
-             | None ->
-                 add_validation canonical
-                   (format!
-                      "Invalid value for flag %s: %S. Expected: Invalid \
-                       key=value format. Expected format: key=value, got: %s"
-                      canonical value value)
-             | Some i when i = 0 || i = rt_string_length value - 1 ->
-                 add_validation canonical
-                   (format!
-                      "Invalid value for flag %s: %S. Expected: Invalid \
-                       key=value format. Both key and value must be \
-                       non-empty. Got: %s"
-                      canonical value value)
-             | Some _ -> ())
-         | canonical, value
-           when (match (command, canonical) with
-                 | "opencode Vec<auth>", "--format" ->
-                     not (rt_list_mem value [ "default"; "json" ])
-                 | "opencode Vec<session>", "--format" ->
-                     not (rt_list_mem value [ "table"; "json" ])
-                 | "opencode upgrade", "--method" ->
-                     not
-                       (rt_list_mem value
-                          [ "curl"; "npm"; "pnpm"; "bun"; "yarn"; "vp"; "brew";
-                            "winget" ])
-                 | _ -> false) ->
-             let choices =
-               match (command, canonical) with
-               | "opencode Vec<auth>", _ -> [ "default"; "json" ]
-               | "opencode Vec<session>", _ -> [ "table"; "json" ]
-               | _ ->
-                   [ "curl"; "npm"; "pnpm"; "bun"; "yarn"; "vp"; "brew";
-                     "winget" ]
-             in
-             add_validation canonical
-               (format!("Invalid value for flag {}: %S. Expected: {}")
-                  canonical value
-                  (rt_string_concat " | "
-                     (rt_list_map (format!("%S", ) choices))))
-         | "--url", value
-           when command = "opencode pair" && value != ""
-                && (match Service.parse_server_url value with
-                    | Ok _ -> false
-                    | Error _ -> true) ->
-             add_validation "--url"
-               (format!
-                  "Invalid value for flag --url: %S. Expected an HTTP(S) \
-                   server URL without credentials, query parameters, or a \
-                   fragment"
-                  value)
-         | canonical, value when is_int_flag canonical -> (
-             match parse_int_flag canonical value with
-             | Ok _ -> ()
-             | Error message -> add_validation canonical message)
-         | _ -> ());
-        (canonical, value) :: values
-      in
-      let bool_inline ?(negated = false) ?(space_form = false) canonical inline =
-        match inline with
-        | None -> Some true
-        | Some value when negated ->
-            /* --no-thinking=false is itself invalid (verified). */
-            errors =
-              *errors
-              @ [
-                  format!
-                    "Invalid value for flag %s: %S. Expected: omit the value \
-                     and use --no-%s%s by itself to set %s to false"
-                    canonical value
-                    (rt_string_sub canonical 2 (rt_string_length canonical - 2))
-                    (if space_form then "" else "=" ^ value)
-                    canonical;
-                ];
-            None
-        | Some "" ->
-            errors :=
-              !errors
-              @ [
-                  format!("Missing value for flag {}. Expected {}")
-                    canonical bool_expected;
-                ];
-            None
-        | Some value -> (
-            match rt_bool_of_string_opt value with
-            | Some parsed -> Some parsed
-            | None ->
-                add_validation canonical
-                  (format!("Invalid value for flag {}: %S. Expected {}")
-                     canonical value bool_expected);
-                None)
-      in
-      /* Resolve a long name: exact, --<short> alias, --no-<bool>. */
-      let resolve_long = |name|
-        match rt_list_assoc_opt name value_flags with
-        | Some canonical -> Poly::Value canonical
-        | None ->
-            if rt_list_mem name bool_flags then
-              if
-                rt_string_length name > 5
-                && rt_string_sub name 0 5 = "--no-"
-                && rt_list_mem ("--" + rt_string_sub name 5 (rt_string_length name - 5))
-                     bool_flags
-              then
-                Poly::Bool
-                  ("--" + rt_string_sub name 5 (rt_string_length name - 5), true)
-              else Poly::Bool (name, false)
-            else if
-              rt_string_length name > 5
-              && rt_string_sub name 0 5 = "--no-"
-              && rt_list_mem ("--" + rt_string_sub name 5 (rt_string_length name - 5))
-                   bool_flags
-            then
-              Poly::Bool ("--" + rt_string_sub name 5 (rt_string_length name - 5), true)
-            else if rt_string_length name = 3 && name[0] = '-' && name[1] = '-'
-            then
-              let short = "-" + rt_string_make 1 name[2];
-              match rt_list_assoc_opt short value_flags with
-              | Some canonical -> Poly::Value canonical
-              | None ->
-                  if rt_list_mem short bool_flags then Poly::Bool (short, false)
-                  else Poly::Unknown
-            else Poly::Unknown
-      in
-      let rec = |loop, values, bools, pos| function
-        | [] -> (values, bools, pos)
-        | "--" :: rest -> (values, bools, rt_list_rev pos @ rest |> rt_list_rev)
-        | arg :: rest -> (
-            let name, inline = split_eq arg;
-            if name = "--" && inline != None then
-              /* --=foo: empty flag name is a positional in the
-                 original (root: No directory or command named). */
-              loop values bools (arg :: pos) rest
-            else if rt_string_length name >= 2 && name[0] = '-' && name[1] = '-' then
-              match resolve_long name with
-              | Poly::Value canonical -> (
-                  count canonical;
-                  match inline with
-                  | Some "" -> (
-                      match empty_value_message ~command canonical with
-                      | Some message ->
-                          errors = *errors @ [ message ];
-                          loop values bools pos rest
-                      | None -> loop (record_value canonical "" values) bools pos rest)
-                  | Some value -> loop (record_value canonical value values) bools pos rest
-                  | None -> (
-                      match rest with
-                      | value :: rest' when not (flag_like value) ->
-                          loop (record_value canonical value values) bools pos rest'
-                      | _ ->
-                          errors =
-                            *errors @ [ missing_value_message ~command canonical ];
-                          loop values bools pos rest))
-              | Poly::Bool (canonical, negated) -> (
-                  /* A boolean flag consumes a following boolean literal
-                     token as its value (stats --models false,
-                     run --thinking true); --no-<bool> <literal> is the
-                     omit-the-value error. Verified against the
-                     original binary. */
-                  let inline, rest, space_form =
-                    match (inline, rest) with
-                    | None, next :: rest'
-                      when rt_bool_of_string_opt next != None ->
-                        (Some next, rest', true)
-                    | _ -> (inline, rest, false)
-                  in
-                  match bool_inline ~negated ~space_form canonical inline with
-                  | Some value ->
-                      loop values
-                        (add_bool bools canonical (value != negated))
-                        pos rest
-                  | None ->
-                      count (bool_canonical canonical);
-                      loop values bools pos rest)
-              | Poly::Unknown ->
-                  errors =
-                    *errors
-                    @ [
-                        unrecognized_flag ~command candidates: local_candidates
-                          name;
-                      ];
-                  loop values bools pos rest
-            else if negative_numeric arg then
-              loop values bools (arg :: pos) rest
-            else if rt_string_length name > 1 && name[0] = '-' then
-              /* Short cluster: each character is a flag; a value flag
-                 takes =value or the next argument only when last. */
-              let chars =
-                rt_list_init (rt_string_length name - 1) (fun i -> name[i + 1])
-              in
-              let rec = |cluster, values, bools| function
-                | [] -> loop values bools pos rest
-                | [ last ] -> (
-                    let short = "-" + rt_string_make 1 last;
-                    match rt_list_assoc_opt short value_flags with
-                    | Some canonical -> (
-                        count canonical;
-                        match inline with
-                        | Some "" -> (
-                            match empty_value_message ~command canonical with
-                            | Some message ->
-                                errors = *errors @ [ message ];
-                                loop values bools pos rest
-                            | None ->
-                                loop (record_value canonical "" values) bools pos rest)
-                        | Some value ->
-                            loop (record_value canonical value values) bools pos rest
-                        | None -> (
-                            match rest with
-                            | value :: rest' when not (flag_like value) ->
-                                loop (record_value canonical value values) bools pos
-                                  rest'
-                            | _ ->
-                                errors =
-                                  *errors
-                                  @ [ missing_value_message ~command canonical ];
-                                loop values bools pos rest))
-                    | None ->
-                        if rt_list_mem short bool_flags then
-                          let inline, rest =
-                            match (inline, rest) with
-                            | None, next :: rest'
-                              when rt_bool_of_string_opt next != None ->
-                                (Some next, rest')
-                            | _ -> (inline, rest)
-                          in
-                          match bool_inline short inline with
-                          | Some value ->
-                              loop values (add_bool bools short value) pos rest
-                          | None ->
-                              count (bool_canonical short);
-                              loop values bools pos rest
-                        else if last = b'h' || last = b'v' then
-                          loop values bools pos rest
-                        else {
-                          errors =
-                            *errors
-                            @ [
-                                unrecognized_flag ~command
-                                  candidates: local_candidates short;
-                              ];
-                          loop values bools pos rest
-                        })
-                | char :: more -> (
-                    let short = "-" + rt_string_make 1 char;
-                    match rt_list_assoc_opt short value_flags with
-                    | Some canonical ->
-                        count canonical;
-                        errors =
-                          *errors @ [ missing_value_message ~command canonical ];
-                        cluster values bools more
-                    | None ->
-                        if rt_list_mem short bool_flags then
-                          cluster values (add_bool bools short true) more
-                        else if char = b'h' || char = b'v' then
-                          cluster values bools more
-                        else {
-                          errors =
-                            *errors
-                            @ [
-                                unrecognized_flag ~command
-                                  candidates: local_candidates short;
-                              ];
-                          cluster values bools more
-                        })
-              in
-              cluster values bools chars
-            else loop values bools (arg :: pos) rest)
-      in
-      let values, bools, pos = loop [] [] [] args;
-      let positionals = rt_list_rev pos;
-      let arity =
-        match arity with
-        | Some _ -> arity
-        | None ->
-            /* Positional arity per command spec (commands.ts). */
-            let spec = |minimum, maximum, missing|
-              Some (minimum, maximum, missing)
-            in
-            (match command with
-             | "opencode api" ->
-                 spec 1 (Some 2)
-                   [ "Missing required argument: operation | method path" ]
-             | "opencode mcp add" ->
-                 spec 1 None [ "Missing required argument: name" ]
-             | "opencode plugin add" ->
-                 spec 1 (Some 1) [ "Missing required argument: package" ]
-             | "opencode plugin remove" ->
-                 spec 1 (Some 1) [ "Missing required argument: package" ]
-             | "opencode machine add" | "opencode machine remove"
-             | "opencode mcp logout" ->
-                 spec 1 (Some 1) [ "Missing required argument: name" ]
-             | "opencode session delete" ->
-                 spec 1 (Some 1) [ "Missing required argument: sessionID" ]
-             | "opencode session import" ->
-                 spec 1 (Some 1) [ "Missing required argument: file" ]
-             | "opencode service set" ->
-                 spec 2 (Some 3)
-                   [ "Missing required argument: key";
-                     "Missing required argument: value" ]
-             | "opencode service unset" ->
-                 spec 1 (Some 2) [ "Missing required argument: key" ]
-             | "opencode service get" | "opencode auth logout"
-             | "opencode auth switch" ->
-                 spec 0 (Some 2) []
-             | "opencode auth login" | "opencode auth export"
-             | "opencode auth import" | "opencode session export"
-             | "opencode mcp auth"
-             | "opencode plugin check" | "opencode plugin update"
-             | "opencode machine update" | "opencode upgrade" ->
-                 spec 0 (Some 1) []
-             | "opencode debug paths" -> spec 0 None []
-             | "opencode mini" | "opencode Vec<auth>" | "opencode models"
-             | "opencode Vec<session>" | "opencode acp" | "opencode stats"
-             | "opencode serve" | "opencode Vec<mcp>"
-             | "opencode Vec<plugin>" | "opencode debug agents"
-             | "opencode debug config" | "opencode debug heap-dump"
-             | "opencode uninstall" | "opencode reload" | "opencode pair"
-             | "opencode Vec<machine>" ->
-                 spec 0 (Some 0) []
-             | _ -> None)
-      in
-      let arity_error =
-        match arity with
-        | None -> None
-        | Some (minimum, maximum, missing) ->
-            let count = rt_list_length positionals;
-            if count < minimum then
-              Some
-                (match rt_list_nth_opt missing count with
-                 | Some message -> message
-                 | None -> "Missing required argument")
-            else
-              match maximum with
-              | Some maximum when count > maximum ->
-                  Some
-                    (unexpected_positionals
-                       (rt_list_filteri (fun i _ -> i >= maximum) positionals))
-              | _ -> None
-      ;
-      let local_validation =
-        rt_list_find_map
-          (fun (is_global, message) -> if is_global then None else Some message)
-          *validation
-      ;
-      let global_validation =
-        rt_list_find_map
-          (fun (is_global, message) -> if is_global then Some message else None)
-          *validation
-      ;
-      match (*errors, local_validation, arity_error, global_validation) with
-      | [], None, None, None ->
-          Ok { values = rt_list_rev values; bools = rt_list_rev bools; positionals }
-      | [], Some message, _, _ -> Err(format_errors [ message ])
-      | [], None, Some message, _ -> Err(format_errors [ message ])
-      | [], None, None, Some message -> Err(format_errors [ message ])
-      | errors, _, _, _ -> Err(format_errors errors)
-}
+        if duplicate { self.validation.insert(0, (is_global, message)); } else {
+            self.validation.push((is_global, message)); } }
 
-pub fn value_of(parsed: RtAny, name: &str) -> RtAny {
-     rt_list_assoc_opt name parsed.values
-}
+    fn count(&mut self, canonical: &str) {
+        let n = match rt_list_assoc_opt(canonical.to_string(), self.counts.clone()) { Some(n) => n + 1, None => 1, };
+        self.counts = rt_cons( (canonical.to_string(), n),
+            rt_list_remove_assoc(canonical.to_string(), self.counts.clone()), );
+        if n == 2 && !rt_list_mem(canonical.to_string(), repeatable_flags()) { self.add_validation( true, canonical,
+                format!( "Invalid value for flag {}: \"2 occurrences\". Expected: at most 1 value", canonical ), ); }
+    }
 
-pub fn has_bool(parsed: RtAny, name: &str) -> RtAny {
-     rt_list_mem name parsed.bools
-}
+    /* Short bool aliases share the long flag's canonical name so
+       duplicates across spellings count together (-c/--continue). */
+    fn bool_canonical(&self, name: &str) -> String { match rt_list_assoc_opt( name.to_string(), vec![
+                ("-c".to_string(), "--continue".to_string()), ("-f".to_string(), "--force".to_string()),
+                ("-y".to_string(), "--yes".to_string()), ], ) {
+            Some(long) if rt_list_mem(long.clone(), self.bool_flags.clone()) => long, _ => name.to_string(), } }
+
+    fn add_bool(&mut self, bools: Vec<String>, canonical: &str, value: bool) -> Vec<String> {
+        let canonical = self.bool_canonical(canonical); self.count(&canonical); if value {
+            if rt_list_mem(canonical.clone(), bools.clone()) { bools } else { let negation = rt_cat( "--no",
+                    rt_string_sub(&canonical, 1, rt_string_length(&canonical) - 1), ); rt_cons( canonical,
+                    rt_list_filter(move |name| *name != negation, bools), ) } } else {
+            /* Record the negation so default-true bools (--replay) can
+               tell --no-replay from absence. */
+            let marker = if rt_string_length(&canonical) > 2 && rt_string_get(&canonical, 1) == b'-' { rt_cat(
+                    "--no-", rt_string_sub(&canonical, 2, rt_string_length(&canonical) - 2), ) } else {
+                canonical.clone() }; rt_cons( marker, rt_list_filter(move |name| *name != canonical, bools), ) } }
+
+    fn record_value( &mut self, canonical: &str, value: &str, values: Vec<(String, String)>,
+    ) -> Vec<(String, String)> { if canonical == "--log-level" && !rt_list_mem( value.to_string(), vec![
+                    "all".to_string(), "trace".to_string(), "debug".to_string(),
+                    "info".to_string(), "warn".to_string(), "warning".to_string(),
+                    "error".to_string(), "fatal".to_string(), "none".to_string(), ], ) { self.add_validation( false,
+                "--log-level", format!(
+                    "Invalid value for flag --log-level: {}. Expected: \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \"warning\" | \"error\" | \"fatal\" | \"none\"",
+                    ocaml_quote(value) ), ); } else if canonical == "--completions" && !rt_list_mem(
+                value.to_string(), vec![ "bash".to_string(), "zsh".to_string(), "fish".to_string(),
+                    "powershell".to_string(), "sh".to_string(), "pwsh".to_string(), ], ) { self.add_validation( false,
+                "--completions", format!(
+                    "Invalid value for flag --completions: {}. Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\"",
+                    ocaml_quote(value) ), ); } else if canonical == "--server" && value.is_empty() { self.errors.push(
+                "Missing value for flag --server. Expected an http(s) server URL or a host such as example.com"
+                    .to_string(), ); } else if canonical == "--server" && server_value_invalid(value) {
+            self.add_validation( false, "--server", format!(
+                    "Invalid value for flag --server: {}. Expected an http(s) server URL or a host such as example.com",
+                    ocaml_quote(value) ), ); } else if expected_of_flag(&self.command, canonical) == "key=value" {
+            match rt_string_index_opt(value, b'=') { None => self.add_validation( false, canonical, format!(
+                        "Invalid value for flag {}: {}. Expected: Invalid key=value format. Expected format: key=value, got: {}",
+                        canonical, ocaml_quote(value), value ), ),
+                Some(i) if i == 0 || i == rt_string_length(value) - 1 => { self.add_validation( false, canonical,
+                        format!(
+                            "Invalid value for flag {}: {}. Expected: Invalid key=value format. Both key and value must be non-empty. Got: {}",
+                            canonical, ocaml_quote(value), value ), ) } Some(_) => {} }
+        } else if (self.command == "opencode auth list" && canonical == "--format" && !rt_list_mem( value.to_string(),
+                vec!["default".to_string(), "json".to_string()], )) || (self.command == "opencode session list"
+                && canonical == "--format" && !rt_list_mem( value.to_string(),
+                    vec!["table".to_string(), "json".to_string()], )) || (self.command == "opencode upgrade"
+                && canonical == "--method" && !rt_list_mem( value.to_string(), vec![
+                        "curl".to_string(), "npm".to_string(), "pnpm".to_string(),
+                        "bun".to_string(), "yarn".to_string(), "vp".to_string(),
+                        "brew".to_string(), "winget".to_string(), ], )) {
+            let choices: Vec<String> = if self.command == "opencode auth list" {
+                vec!["default".to_string(), "json".to_string()] } else if self.command == "opencode session list" {
+                vec!["table".to_string(), "json".to_string()] } else { vec![
+                    "curl".to_string(), "npm".to_string(), "pnpm".to_string(),
+                    "bun".to_string(), "yarn".to_string(), "vp".to_string(), "brew".to_string(), "winget".to_string(),
+                ] }; self.add_validation( false, canonical, format!( "Invalid value for flag {}: {}. Expected: {}",
+                    canonical, ocaml_quote(value), rt_string_concat( " | ",
+                        rt_list_map(|choice| ocaml_quote(&choice), choices), ) ), ); } else if canonical == "--url"
+            && self.command == "opencode pair" && !value.is_empty()
+            && crate::service::parse_server_url(value).is_err() { self.add_validation( false, "--url", format!(
+                    "Invalid value for flag --url: {}. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment",
+                    ocaml_quote(value) ), ); } else if is_int_flag(canonical) {
+            if let Err(message) = parse_int_flag(canonical, value) { self.add_validation(false, canonical, message); }
+        } rt_cons((canonical.to_string(), value.to_string()), values) }
+
+    fn bool_inline( &mut self, negated: bool, space_form: bool, canonical: &str, inline: Option<String>,
+    ) -> Option<bool> { match inline { None => Some(true), Some(value) if negated => {
+                /* --no-thinking=false is itself invalid (verified). */ self.errors.push(format!(
+                    "Invalid value for flag {}: {}. Expected: omit the value and use --no-{}{} by itself to set {} to false",
+                    canonical, ocaml_quote(&value), rt_string_sub(canonical, 2, rt_string_length(canonical) - 2),
+                    if space_form { String::new() } else { rt_cat("=", &value) }, canonical )); None }
+            Some(value) if value.is_empty() => { self.errors.push(format!( "Missing value for flag {}. Expected {}",
+                    canonical, bool_expected() )); None } Some(value) => match bool_of_string_opt(&value) {
+                Some(parsed) => Some(parsed), None => { self.add_validation( false, canonical, format!(
+                            "Invalid value for flag {}: {}. Expected {}", canonical, ocaml_quote(&value),
+                            bool_expected() ), ); None } }, } }
+
+    /* Resolve a long name: exact, --<short> alias, --no-<bool>. */
+    fn resolve_long(&self, name: &str) -> ResolveLong {
+        match rt_list_assoc_opt(name.to_string(), self.value_flags.clone()) {
+            Some(canonical) => ResolveLong::Value(canonical), None => {
+                let negated_target = if rt_string_length(name) > 5 && rt_string_sub(name, 0, 5) == "--no-" {
+                    Some(rt_cat( "--", rt_string_sub(name, 5, rt_string_length(name) - 5), )) } else { None };
+                if rt_list_mem(name.to_string(), self.bool_flags.clone()) { match negated_target { Some(target)
+                            if rt_list_mem(target.clone(), self.bool_flags.clone()) => {
+                            ResolveLong::Bool(target, true) } _ => ResolveLong::Bool(name.to_string(), false), }
+                } else if let Some(target) = negated_target {
+                    if rt_list_mem(target.clone(), self.bool_flags.clone()) { ResolveLong::Bool(target, true) } else {
+                        ResolveLong::Unknown } } else if rt_string_length(name) == 3 && rt_string_get(name, 0) == b'-'
+                    && rt_string_get(name, 1) == b'-' { let short =
+                        rt_cat("-", rt_string_make(1, rt_string_get(name, 2)));
+                    match rt_list_assoc_opt(short.clone(), self.value_flags.clone()) {
+                        Some(canonical) => ResolveLong::Value(canonical), None => {
+                            if rt_list_mem(short.clone(), self.bool_flags.clone()) { ResolveLong::Bool(short, false)
+                            } else { ResolveLong::Unknown } } } } else { ResolveLong::Unknown } } } } }
+
+pub fn parse_spec( server_flags: bool, arity: Option<(i64, Option<i64>, Vec<String>)>, command: &str,
+    value_flags: Vec<(String, String)>, bool_flags: Vec<String>, args: Vec<String>, ) -> Result<Parsed, String> {
+    let local_candidates = rt_list_filter( |name| { !rt_list_mem( name.clone(), vec![
+                    "--help".to_string(), "-h".to_string(), "--version".to_string(), "-v".to_string(), ], ) },
+        rt_append( bool_flags.clone(), rt_list_map(|pair: (String, String)| pair.0, value_flags.clone()), ), );
+    let value_flags = rt_append( value_flags, if server_flags { global_value_flags() } else {
+            rt_list_filter(|pair| pair.0 != "--server", global_value_flags()) }, ); let bool_flags = rt_append(
+        bool_flags, if server_flags { global_bool_flags() } else {
+            rt_list_filter(|name| name != "--standalone", global_bool_flags()) }, ); let mut spec = ParseSpec {
+        command: command.to_string(), value_flags, bool_flags, local_candidates, errors: Vec::new(),
+        validation: Vec::new(), counts: Vec::new(), }; let mut values: Vec<(String, String)> = Vec::new();
+    let mut bools: Vec<String> = Vec::new(); let mut pos: Vec<String> = Vec::new(); let mut index = 0usize;
+    while index < args.len() { let arg = args[index].clone(); index += 1; if arg == "--" {
+            // pos is reversed; positionals = rev(pos) @ rest, kept
+            // reversed here and reversed once at the end.
+            let mut rest = args[index..].to_vec(); rest.reverse(); pos = rt_append(rest, pos); break; }
+        let (name, inline) = split_eq(&arg); if name == "--" && inline.is_some() {
+            /* --=foo: empty flag name is a positional in the
+               original (root: No directory or command named). */
+            pos.insert(0, arg); } else if rt_string_length(&name) >= 2 && rt_string_get(&name, 0) == b'-'
+            && rt_string_get(&name, 1) == b'-' { match spec.resolve_long(&name) { ResolveLong::Value(canonical) => {
+                    spec.count(&canonical); match inline { Some(value) if value.is_empty() => {
+                            match empty_value_message(command, &canonical) {
+                                Some(message) => spec.errors.push(message), None => {
+                                    values = spec.record_value(&canonical, "", values) } } } Some(value) => {
+                            values = spec.record_value(&canonical, &value, values) } None => {
+                            if index < args.len() && !flag_like(&args[index]) { let value = args[index].clone();
+                                index += 1; values = spec.record_value(&canonical, &value, values); } else {
+                                spec.errors .push(missing_value_message(command, &canonical)); } } } }
+                ResolveLong::Bool(canonical, negated) => {
+                    /* A boolean flag consumes a following boolean literal
+                       token as its value (stats --models false,
+                       run --thinking true); --no-<bool> <literal> is the
+                       omit-the-value error. Verified against the
+                       original binary. */
+                    let (inline, space_form) = match inline { None if index < args.len()
+                                && bool_of_string_opt(&args[index]).is_some() => { let value = args[index].clone();
+                            index += 1; (Some(value), true) } other => (other, false), };
+                    match spec.bool_inline(negated, space_form, &canonical, inline) { Some(value) => {
+                            bools = spec.add_bool(bools, &canonical, value != negated) } None => {
+                            let canonical = spec.bool_canonical(&canonical); spec.count(&canonical); } } }
+                ResolveLong::Unknown => { spec.errors.push(unrecognized_flag( command, spec.local_candidates.clone(),
+                        &name, )); } } } else if negative_numeric(&arg) { pos.insert(0, arg);
+        } else if rt_string_length(&name) > 1 && rt_string_get(&name, 0) == b'-' {
+            /* Short cluster: each character is a flag; a value flag
+               takes =value or the next argument only when last. */
+            let chars: Vec<u8> = name.bytes().skip(1).collect(); let mut ci = 0usize; while ci < chars.len() {
+                let last = ci + 1 == chars.len(); let short = rt_cat("-", rt_string_make(1, chars[ci])); ci += 1;
+                match rt_list_assoc_opt(short.clone(), spec.value_flags.clone()) { Some(canonical) => {
+                        spec.count(&canonical); if last { match inline.clone() { Some(value) if value.is_empty() => {
+                                    match empty_value_message(command, &canonical) {
+                                        Some(message) => spec.errors.push(message), None => { values =
+                                                spec.record_value(&canonical, "", values) } } } Some(value) => {
+                                    values = spec.record_value(&canonical, &value, values) } None => {
+                                    if index < args.len() && !flag_like(&args[index]) {
+                                        let value = args[index].clone(); index += 1; values = spec
+                                            .record_value(&canonical, &value, values); } else {
+                                        spec.errors.push(missing_value_message( command, &canonical, )); } } }
+                        } else { spec.errors .push(missing_value_message(command, &canonical)); } } None => {
+                        if rt_list_mem(short.clone(), spec.bool_flags.clone()) { if last {
+                                let inline = match inline.clone() { None if index < args.len()
+                                            && bool_of_string_opt(&args[index]) .is_some() => {
+                                        let value = args[index].clone(); index += 1; Some(value) } other => other, };
+                                match spec.bool_inline(false, false, &short, inline) { Some(value) => {
+                                        bools = spec.add_bool(bools, &short, value) } None => {
+                                        let canonical = spec.bool_canonical(&short); spec.count(&canonical); } }
+                            } else { bools = spec.add_bool(bools, &short, true); }
+                        } else if chars[ci - 1] == b'h' || chars[ci - 1] == b'v' {
+                            // help/version char: handled by the caller scan
+                        } else { spec.errors.push(unrecognized_flag( command, spec.local_candidates.clone(), &short,
+                            )); } } } } } else { pos.insert(0, arg); } } let positionals = rt_list_rev(pos);
+    let arity = match arity { Some(_) => arity, None => {
+            /* Positional arity per command spec (commands.ts). */ let spec_of = |minimum: i64, maximum: Option<i64>,
+                           missing: Vec<String>| { Some((minimum, maximum, missing)) }; match command {
+                "opencode api" => spec_of( 1, Some(2),
+                    vec!["Missing required argument: operation | method path".to_string()], ), "opencode mcp add" => {
+                    spec_of(1, None, vec!["Missing required argument: name".to_string()]) }
+                "opencode plugin add" => spec_of( 1, Some(1), vec!["Missing required argument: package".to_string()],
+                ), "opencode plugin remove" => spec_of( 1, Some(1),
+                    vec!["Missing required argument: package".to_string()], ),
+                "opencode machine add" | "opencode machine remove" | "opencode mcp logout" => {
+                    spec_of(1, Some(1), vec!["Missing required argument: name".to_string()]) }
+                "opencode session delete" => spec_of( 1, Some(1),
+                    vec!["Missing required argument: sessionID".to_string()], ), "opencode session import" => {
+                    spec_of(1, Some(1), vec!["Missing required argument: file".to_string()]) }
+                "opencode service set" => spec_of( 2, Some(3), vec![ "Missing required argument: key".to_string(),
+                        "Missing required argument: value".to_string(), ], ), "opencode service unset" => {
+                    spec_of(1, Some(2), vec!["Missing required argument: key".to_string()]) }
+                "opencode service get" | "opencode auth logout"
+                | "opencode auth switch" => spec_of(0, Some(2), Vec::new()),
+                "opencode auth login" | "opencode auth export" | "opencode auth import" | "opencode session export"
+                | "opencode mcp auth" | "opencode plugin check" | "opencode plugin update" | "opencode machine update"
+                | "opencode upgrade" => spec_of(0, Some(1), Vec::new()),
+                "opencode debug paths" => spec_of(0, None, Vec::new()),
+                "opencode mini" | "opencode auth list" | "opencode models"
+                | "opencode session list" | "opencode acp" | "opencode stats"
+                | "opencode serve" | "opencode mcp list" | "opencode plugin list"
+                | "opencode debug agents" | "opencode debug config"
+                | "opencode debug heap-dump" | "opencode uninstall"
+                | "opencode reload" | "opencode pair" | "opencode machine list" => { spec_of(0, Some(0), Vec::new()) }
+                _ => None, } } }; let arity_error = match arity { None => None, Some((minimum, maximum, missing)) => {
+            let count = rt_list_length(&positionals); if count < minimum { Some( rt_list_nth_opt(missing, count)
+                        .unwrap_or_else(|| "Missing required argument".to_string()), ) } else { match maximum {
+                    Some(maximum) if count > maximum => Some(unexpected_positionals(
+                        rt_list_filteri(|i, _| i >= maximum, positionals.clone()), )), _ => None, } } } };
+    let local_validation = rt_list_find_map( |(is_global, message)| if is_global { None } else { Some(message) },
+        spec.validation.clone(), ); let global_validation = rt_list_find_map(
+        |(is_global, message)| if is_global { Some(message) } else { None }, spec.validation, );
+    if spec.errors.is_empty() { if let Some(message) = local_validation { Err(format_errors(vec![message]))
+        } else if let Some(message) = arity_error { Err(format_errors(vec![message]))
+        } else if let Some(message) = global_validation { Err(format_errors(vec![message])) } else { Ok(Parsed {
+                values: rt_list_rev(values), bools: rt_list_rev(bools), positionals, }) } } else {
+        Err(format_errors(spec.errors)) } }
+
+pub fn value_of(parsed: &Parsed, name: &str) -> Option<String> {
+    rt_list_assoc_opt(name.to_string(), parsed.values.clone()) }
+
+pub fn has_bool(parsed: &Parsed, name: &str) -> bool { rt_list_mem(name.to_string(), parsed.bools.clone()) }
 
 /* Extra positionals beyond [max]: original wording, checked
    before any context load so the error is immediate. */
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn require_positionals(help: RtAny, max: RtAny, parsed: RtAny) -> RtAny {
-      match
-        let count = rt_list_length parsed.positionals ;
-        if count <= max then None
-        else
-          Some
-            (unexpected_positionals
-               (rt_list_filteri (fun i _ -> i >= max) parsed.positionals))
-      with
-      | Some message -> raise (Cli_exit (error_exit help message))
-      | None -> ()
-}
+pub fn require_positionals(help: &str, max: i64, parsed: &Parsed) {
+    if let Some(message) = positional_error(max, parsed) {
+        // RT-STUB: raise (Cli_exit (error_exit help message)); no
+        // exception channel yet, panic is abort in Rattle.
+        panic!("Cli_exit({})", error_exit(false, help, &message)); } }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn positional_error(max: RtAny, parsed: RtAny) -> RtAny {
-      let count = rt_list_length parsed.positionals ;
-      if count <= max then None
-      else
-        Some
-          (unexpected_positionals
-             (rt_list_filteri (fun i _ -> i >= max) parsed.positionals))
-}
+pub fn positional_error(max: i64, parsed: &Parsed) -> Option<String> {
+    let count = rt_list_length(&parsed.positionals); if count <= max { None } else {
+        Some(unexpected_positionals(rt_list_filteri( |i, _| i >= max, parsed.positionals.clone(), ))) } }
 
 /* Unknown subcommand: --help wins over the error and prints the
    parent help (verified against the original binary). */
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match
-pub fn parent_help_wins(known: RtAny) -> RtAny {
-     function
-      | arg :: _ when rt_list_mem arg known -> false
-      | args -> has_help args
-}
+pub fn parent_help_wins(known: Vec<String>, args: Vec<String>) -> bool { match args.first() {
+        Some(arg) if rt_list_mem(arg.clone(), known) => false, _ => has_help(args), } }
 
 /* Parent command dispatch: global flags may precede the
-   subcommand (auth --log-level Vec<info>), unknown flags before
+   subcommand (auth --log-level info), unknown flags before
    a known subcommand report the subcommand help with the parent
    command name, unknown subcommands get Did-you-mean
    suggestions (all verified against the original binary). */
-pub fn is_global_flag_token(arg: RtAny) -> RtAny {
-      let name, _ = split_eq arg ;
-      rt_list_mem name
-        [ "--server"; "--log-level"; "--completions"; "--standalone";
-          "--print-logs"; "--wizard"; "--no-standalone"; "--no-print-logs";
-          "--no-wizard"; "--help"; "--h"; "-h"; "--version"; "--v"; "-v" ]
-}
+pub fn is_global_flag_token(arg: &str) -> bool { let (name, _) = split_eq(arg); rt_list_mem( name, vec![
+            "--server".to_string(), "--log-level".to_string(),
+            "--completions".to_string(), "--standalone".to_string(),
+            "--print-logs".to_string(), "--wizard".to_string(),
+            "--no-standalone".to_string(), "--no-print-logs".to_string(),
+            "--no-wizard".to_string(), "--help".to_string(), "--h".to_string(),
+            "-h".to_string(), "--version".to_string(), "--v".to_string(), "-v".to_string(), ], ) }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn scan_leading_flags(value_flags: RtAny, bool_flags: RtAny, args: Vec<String>) -> RtAny {
-      let scan = |leading, unknowns| function
-        | [] -> (rt_list_rev leading, rt_list_rev unknowns, [])
-        | "--" :: rest -> (rt_list_rev leading, rt_list_rev unknowns, "--" :: rest)
-        | arg :: rest
-          when rt_string_length arg > 1 && arg[0] = '-' && arg != "-"
-               && not (negative_numeric arg) -> (
-            let name, inline = split_eq arg ;
-            if rt_list_mem name value_flags then
-              match (inline, rest) with
-              | None, value :: rest' when not (flag_like value) ->
-                  scan (value :: arg :: leading) unknowns rest'
-              | _ -> scan (arg :: leading) unknowns rest
-            else if
-              rt_list_mem name bool_flags || is_global_flag_token arg
-              || (rt_string_length name > 5
-                 && rt_string_sub name 0 5 = "--no-"
-                 && rt_list_mem
-                      ("--" + rt_string_sub name 5 (rt_string_length name - 5))
-                      bool_flags)
-            then scan (arg :: leading) unknowns rest
-            else if rt_string_length name >= 2 && name[1] = '-' then
-              scan leading (name :: unknowns) rest
-            else
-              /* Short cluster: known bool chars stay, unknown chars
-                 each report; h/v are help/version. */
-              let chars =
-                rt_list_init (rt_string_length name - 1) (fun i -> name[i + 1])
-              ;
-              let unknown_chars =
-                rt_list_filter
-                  (fun c ->
-                    c != b'h' && c != b'v'
-                    && not (rt_list_mem ("-" + rt_string_make 1 c) bool_flags)
-                    && not (rt_list_mem ("-" + rt_string_make 1 c) value_flags))
-                  chars
-              ;
-              if unknown_chars = [] then scan (arg :: leading) unknowns rest
-              else
-                scan leading
-                  (rt_list_rev_map (fun c -> "-" + rt_string_make 1 c) unknown_chars
-                  @ unknowns)
-                  rest)
-        | rest -> (rt_list_rev leading, rt_list_rev unknowns, rest)
-      ;
-      scan [] [] args
-}
+pub fn scan_leading_flags( value_flags: Vec<String>, bool_flags: Vec<String>, args: Vec<String>,
+) -> (Vec<String>, Vec<String>, Vec<String>) { let mut leading: Vec<String> = Vec::new();
+    let mut unknowns: Vec<String> = Vec::new(); let mut index = 0usize; while index < args.len() {
+        let arg = args[index].clone(); if arg == "--" { return (leading, unknowns, args[index..].to_vec()); }
+        if !(rt_string_length(&arg) > 1 && rt_string_get(&arg, 0) == b'-' && arg != "-" && !negative_numeric(&arg)) {
+            return (leading, unknowns, args[index..].to_vec()); } index += 1; let (name, inline) = split_eq(&arg);
+        if rt_list_mem(name.clone(), value_flags.clone()) { leading.push(arg);
+            if inline.is_none() && index < args.len() && !flag_like(&args[index]) { leading.push(args[index].clone());
+                index += 1; } } else if rt_list_mem(name.clone(), bool_flags.clone()) || is_global_flag_token(&arg)
+            || (rt_string_length(&name) > 5 && rt_string_sub(&name, 0, 5) == "--no-" && rt_list_mem(
+                    rt_cat("--", rt_string_sub(&name, 5, rt_string_length(&name) - 5)), bool_flags.clone(), )) {
+            leading.push(arg); } else if rt_string_length(&name) >= 2 && rt_string_get(&name, 1) == b'-' {
+            unknowns.push(name); } else {
+            /* Short cluster: known bool chars stay, unknown chars
+               each report; h/v are help/version. */
+            let unknown_chars: Vec<u8> = name .bytes() .skip(1) .filter(|c| {
+                    *c != b'h' && *c != b'v' && !rt_list_mem( rt_cat("-", rt_string_make(1, *c)), bool_flags.clone(),
+                        ) && !rt_list_mem( rt_cat("-", rt_string_make(1, *c)), value_flags.clone(), ) }) .collect();
+            if unknown_chars.is_empty() { leading.push(arg); } else { for c in unknown_chars {
+                    unknowns.push(rt_cat("-", rt_string_make(1, c))); } } } } (leading, unknowns, Vec::new()) }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn parent_dispatch(help: RtAny, command: RtAny, subs: RtAny, args: Vec<String>) -> RtAny {
-      let known = rt_list_map (fun (name, _, _) -> name) subs ;
-      let leading, unknowns, rest =
-        scan_leading_flags
-          value_flags: [ "--server"; "--log-level"; "--completions" ]
-          bool_flags: [] args
-      ;
-      let unknown_errors() =
-        format_errors
-          (rt_list_map (unrecognized_flag ~command candidates: []) unknowns)
-      ;
-      match rest with
-      | sub :: sub_rest when rt_list_mem sub known ->
-          let _, sub_help, handler =
-            rt_list_find (fun (name, _, _) -> name = sub) subs
-          ;
-          if unknowns != [] && not (has_help args) then
-            error_exit sub_help (unknown_errors())
-          else handler (leading @ sub_rest)
-      | [] ->
-          if has_help args then {
-            print_string help;
-            0
-          }
-          else if has_version args then print_version()
-          else if unknowns != [] then error_exit help (unknown_errors())
-          else
-            /* Validate bare global flags (missing/duplicate/invalid)
-               through the generic parser. */
-            let check =
-              rt_list_filter
-                (fun arg ->
-                  help_version_token Poly::Help arg = Poly::No
-                  && help_version_token Poly::Version arg = Poly::No)
-                leading
-            ;
-            (match
-               parse_spec ~command value_flags: [] bool_flags: [] check
-             with
-            | Error message -> error_exit help message
-            | Ok _ ->
-                print_string help;
-                0)
-      | "--" :: extras ->
-          /* After [--] every token is a positional, never a
-             subcommand: auth -- list / auth -- --help are unexpected
-             positionals, bare auth -- prints the parent help. */
-          if unknowns != [] then error_exit help (unknown_errors())
-          else if extras = [] then {
-            print_string help;
-            0
-          }
-          else error_exit help (unexpected_positionals extras)
-      | arg :: _ ->
-          if has_help args then {
-            print_string help;
-            0
-          }
-          else if unknowns != [] then error_exit help (unknown_errors())
-          else
-            error_exit help (unknown_subcommand ~command candidates: known arg)
-}
+pub fn parent_dispatch( help: &str, command: &str, subs: Vec<( String, String,
+        std::sync::Arc<dyn Fn(Vec<String>) -> i64 + Send + Sync + Drop>, )>, args: Vec<String>, ) -> i64 {
+    let known: Vec<String> = subs.iter().map(|(name, _, _)| name.clone()).collect();
+    let (leading, unknowns, rest) = scan_leading_flags( vec![ "--server".to_string(), "--log-level".to_string(),
+            "--completions".to_string(), ], Vec::new(), args.clone(), ); let unknown_errors = format_errors( unknowns
+            .iter() .map(|name| unrecognized_flag(command, Vec::new(), name)) .collect(), ); match rest.first() {
+        Some(sub) if rt_list_mem(sub.clone(), known.clone()) => { let (_, sub_help, handler) = subs .iter()
+                .find(|(name, _, _)| name == sub) .unwrap() .clone(); if !unknowns.is_empty() && !has_help(args) {
+                error_exit(false, &sub_help, &unknown_errors) } else { handler(rt_append(leading, rest[1..].to_vec()))
+            } } None => { if has_help(args.clone()) { print_string(help); 0 } else if has_version(args.clone()) {
+                print_version(()) } else if !unknowns.is_empty() { error_exit(false, help, &unknown_errors) } else {
+                /* Validate bare global flags (missing/duplicate/invalid)
+                   through the generic parser. */
+                let check = rt_list_filter( |arg| { help_version_token(Poly::Help, arg) == Poly::No
+                            && help_version_token(Poly::Version, arg) == Poly::No }, leading, );
+                match parse_spec(true, None, command, Vec::new(), Vec::new(), check) {
+                    Err(message) => error_exit(false, help, &message), Ok(_) => { print_string(help); 0 } } } }
+        Some(first) if first == "--" => {
+            /* After [--] every token is a positional, never a
+               subcommand: auth -- list / auth -- --help are unexpected
+               positionals, bare auth -- prints the parent help. */
+            let extras = rest[1..].to_vec(); if !unknowns.is_empty() { error_exit(false, help, &unknown_errors)
+            } else if extras.is_empty() { print_string(help); 0 } else {
+                error_exit(false, help, &unexpected_positionals(extras)) } } Some(arg) => { if has_help(args) {
+                print_string(help); 0 } else if !unknowns.is_empty() { error_exit(false, help, &unknown_errors)
+            } else { error_exit( false, help, &unknown_subcommand(command, known, arg), ) } } } }
 
 /* --- runtime context: config + sqlite-backed stores --- */
 
-pub struct Context {
-    pub config: crate::config::Config,
-    pub config_entries: Vec<crate::config_load::Entry>,
-    pub wired: Option<crate::store_wiring::StoreWiring>,
-    pub store: crate::session_store::SessionStore,
-    pub credentials: crate::credential::Store,
-    pub catalog: crate::models_catalog::Catalog,
-    pub connected: bool,
-    pub connected_ids: Vec<String>,
-    // RT-TODO field: /* Recompute connection state from the credential store and
-    // RT-TODO field cont: re-finalize the
-    pub agents: crate::agent::Registry,
-    // RT-TODO field: /* Wired subsystems (Cli_wire): formatter service for this
-    // RT-TODO field cont: location, identi
-    pub identity_service: RtRef<Option<crate::identity::Service>>,
-    pub goal: RtRef<Option<crate::goal_wire::GoalWire>>,
-    pub plugin_commands: Vec<(String, Option<String>)>,
-    pub plugin_default_model: Option<crate::model_ref::ModelRef>,
-    pub plugin_wiring: Option<crate::plugin_wiring::Registry>, // RT-TODO: Plugin_wiring.t struct name
-    // RT-TODO field: /* Server plugin load deferred off the TUI first frame
-    // RT-TODO field cont:(root_tui)
-    // RT-TODO field: run once by the startup thread, merging plugin
-    // RT-TODO field cont: agents/catalog/commands into
-    // RT-TODO field: /* Catalog load deferred off the TUI first frame (root_tui):
-    // RT-TODO field cont: decoding the m
-    // RT-TODO field: a turn submitted before it lands waits in ensure_catalog. */
-    pub deferred_catalog: RtAny,
-    // RT-TODO field: /* Plugin transform re-apply over the landed catalog, running
-    // RT-TODO field cont: in the backgr
-    // RT-TODO field: a turn
-    // RT-TODO field cont:waits it out in ensure_catalog_full so plugin providers
-    // RT-TODO field cont:route,
-    // RT-TODO field: /* Config hot reload (watcher / location.reload): the reload
-    // RT-TODO field cont: rebuilds the c
-    // RT-TODO field: None keeps the reload's own
-    // RT-TODO field cont: attribution/free fallback.
-    pub finalize_reload: RtAny,
+#[derive(Drop)] pub struct Context { pub config: RtRef<crate::config::Config>,
+    pub config_entries: RtRef<Vec<crate::config_load::Entry>>, pub wired: Option<crate::store_wiring::StoreWiring>,
+    pub store: crate::session_store::SessionStore, pub credentials: RtRef<crate::credential::Store>,
+    pub catalog: RtRef<crate::models_catalog::Catalog>, pub connected: RtRef<bool>,
+    pub connected_ids: RtRef<Vec<String>>,
+    /* Recompute connection state from the credential store and
+       re-finalize the catalog when it changed (a /connect sign-in
+       during the session must surface the paid models, like the
+       original's reactive integration/model stores). */
+    pub refresh_connected: std::sync::Arc<dyn Fn() + Send + Sync + Drop>, pub agents: RtRef<crate::agent::Registry>,
+    /* Wired subsystems (Cli_wire): formatter service for this
+       location, identity token service and goal plugin (built
+       lazily through hooks below, their env/generate live further
+       down this file), plugin transform commands/default model and
+       the loaded plugin host. */
+    pub formatter: std::sync::Arc<crate::formatter::Formatter>,
+    pub identity_service: RtRef<Option<std::sync::Arc<crate::identity::Service>>>,
+    pub goal: RtRef<Option<std::sync::Arc<crate::goal_wire::GoalWire>>>,
+    pub plugin_commands: RtRef<Vec<(String, Option<String>)>>,
+    pub plugin_default_model: RtRef<Option<crate::model_ref::ModelRef>>,
+    pub plugin_wiring: RtRef<Option<crate::plugin_wiring::Registry>>,
+    /* Server plugin load deferred off the TUI first frame
+       (root_tui); run once by the startup thread, merging plugin
+       agents/catalog/commands into this context. */
+    pub deferred_plugin_load: RtRef<Option<std::sync::Arc<dyn Fn() + Send + Sync + Drop>>>,
+    /* Catalog load deferred off the TUI first frame (root_tui):
+       decoding the models.dev snapshot (marshal cache hit included)
+       took ~0.5s before any paint. The startup thread runs this;
+       a turn submitted before it lands waits in ensure_catalog. */
+    pub deferred_catalog_load: RtRef<Option<std::sync::Arc<dyn Fn() + Send + Sync + Drop>>>,
+    /* Plugin transform re-apply over the landed catalog, running
+       in the background after the catalog itself published (the
+       /models picker shows cached/free rows at once instead of
+       waiting out a full plugin host respawn -- tens of seconds
+       with cxu-class plugins). [Some wait] while it runs; a turn
+       waits it out in ensure_catalog_full so plugin providers
+       route, the picker does not. */
+    pub catalog_plugins_wait: RtRef<Option<std::sync::Arc<dyn Fn() + Send + Sync + Drop>>>,
+    /* Config hot reload (watcher / location.reload): the reload
+       rebuilds the catalog over the new config and hands the
+       pre-finalize base here so the load_context closures
+       (merged_base/catalog_base, discovery overlay, policy
+       filter, attribution, free transforms) stay in sync instead
+       of resurrecting the startup config on the next refresh.
+       Installed by load_context; None keeps the reload's own
+       attribution/free fallback. */
+    pub finalize_reloaded_catalog: RtRef< Option< std::sync::Arc< dyn Fn(crate::models_catalog::Catalog)
+                        -> crate::models_catalog::Catalog + Send + Sync + Drop, >, >, >,
     pub catalog_mutex: std::sync::Mutex<()>,
-    // RT-TODO field: /* Session deep state (inbox/fork/move/revert/form), shared by
-    // RT-TODO field cont: the server h
-    // RT-TODO field: /* One compaction executor per context (wake coalescing and
-    // RT-TODO field cont: precomputed sum
-    // RT-TODO field: a process-wide
-    // RT-TODO field cont: single-slot cache rebuilt it whenever contexts alternated).
-    // RT-TODO field: /* cxu save mode (user 2026-12-29): per-session cheap
-    // RT-TODO field cont: compaction model over
-    // RT-TODO field: a new session (or a restart) starts off. */
-    pub compaction_model_override: std::collections::HashMap<String, crate::message::ModelRef>,
-    pub compaction_model_override_mutex: std::sync::Mutex<()>,
-    // RT-TODO field: /* cxu save call limit (user 2026-12-29): per-session
-    // RT-TODO field cont: dialogue call limit s
-    // RT-TODO field: new session starts off. */
-    pub save_limits: std::collections::HashMap<String, crate::save_limit::State>,
-    pub save_limits_mutex: std::sync::Mutex<()>,
-    // RT-TODO field: /* priten auto-follow-up （自动追问， user 2026-12-29):
-    // RT-TODO field cont: per-session state
-    // RT-TODO field: default off, a new session starts off. */
-    pub priten_auto: std::collections::HashMap<String, crate::priten_auto::State>,
-    pub priten_auto_mutex: std::sync::Mutex<()>,
-    // RT-TODO field: /* Forced summary model while a save-limit compaction runs
-    // RT-TODO field cont: for a session (s
-    // RT-TODO field: summarize reads it. */
-    pub save_limit_forced_model: std::collections::HashMap<String, crate::message::ModelRef>,
-    // RT-TODO field: /* Generic upstream session id override registry (plugin
-    // RT-TODO field cont: hook, SDK set/clear
-    // RT-TODO field: cleared when the session is deleted. */
-    pub upstream_session_ids: crate::upstream_session::UpstreamSession,
-    pub refresh_connected: fn(),
-    pub formatter: crate::formatter::Formatter,
-    pub deferred_plugin_load: RtRef<Option<fn()>>,
-    pub deferred_catalog_load: RtRef<Option<fn()>>,
-    pub catalog_plugins_wait: RtRef<Option<fn()>>,
+    /* Session deep state (inbox/fork/move/revert/form), shared by
+       the server handlers and the goal plugin's compact admission,
+       attached to the database when wired. */
     pub deep: crate::session_deep::State,
-    pub compaction_executor: RtRef<Option<RtAny>>, // RT-TODO: Compaction_exec.t
-    pub config_wire: RtAny, // RT-TODO: Config_wire.t struct name
-    // RT-TODO field: /* Config observers + the domain services they feed
-    // RT-TODO field cont: (config/plugin/observer
-}
+    /* One compaction executor per context (wake coalescing and
+       precomputed summaries are per-context state; a process-wide
+       single-slot cache rebuilt it whenever contexts alternated). */
+    pub compaction_executor: RtRef<Option<std::sync::Arc<crate::compaction_exec::CompactionExec>>>,
+    /* cxu save mode (user 2026-12-29): per-session cheap
+       compaction model override, keyed by session id. Memory
+       only -- never written to config, session records, or
+       disk; a new session (or a restart) starts off. */
+    pub compaction_model_override: RtRef<std::collections::HashMap<String, crate::message::ModelRef>>,
+    pub compaction_model_override_mutex: std::sync::Mutex<()>,
+    /* cxu save call limit (user 2026-12-29): per-session
+       dialogue call limit state (limit/rotate switches,
+       per-model counts, rotated upstream session id). Memory
+       only, keyed by session id; new session starts off. */
+    pub save_limits: RtRef< std::collections::HashMap< String,
+            std::sync::Arc<std::sync::Mutex<crate::save_limit::State>>, >, >,
+    pub save_limits_mutex: std::sync::Mutex<()>,
+    /* priten auto-follow-up （自动追问， user 2026-12-29):
+       per-session state (Priten_auto), memory only keyed by
+       session id; default off, a new session starts off. */
+    pub priten_auto: RtRef< std::collections::HashMap< String,
+            std::sync::Arc<std::sync::Mutex<crate::priten_auto::State>>, >, >,
+    pub priten_auto_mutex: std::sync::Mutex<()>,
+    /* Forced summary model while a save-limit compaction runs
+       for a session (save override, else current chat model --
+       never the compaction agent). Set/cleared by the trigger
+       around the synchronous compaction; summarize reads it. */
+    pub save_limit_forced_model: RtRef<std::collections::HashMap<String, crate::message::ModelRef>>,
+    /* Generic upstream session id override registry (plugin
+       hook, SDK set/clear/rotate): requests for a session
+       carry the override id in identity headers/affinity/
+       prompt_cache_key while the UI session is unchanged.
+       Memory only; cleared when the session is deleted. */
+    pub upstream_session_ids: crate::upstream_session::UpstreamSession,
+    /* Config observers + the domain services they feed
+       (config/plugin/observers.ts): shell, websearch, tool-output,
+       snapshot, image/compaction settings, watcher, worktree. */
+    pub config_wire: crate::config_wire::T, }
 
-pub fn shell_notice_ctx(context: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(None)
-}
+pub static shell_notice_ctx: std::sync::Mutex<Option<std::sync::Arc<Context>>> = std::sync::Mutex::new(None);
 
 /* Package plugin installer (plugin/module.ts Npm.add branch),
    filled after plugin_install below; load_context passes it to
    Cli_wire.load_plugins so configured package specifiers install
    and load as installed {directory, name}. */
-pub fn plugin_install_hook(arg0: RtAny /* hook type: RtAny /* pattern: String -> Result<String * Option<String>, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      rt_ref(None)
-}
+pub static plugin_install_hook: std::sync::Mutex< Option< std::sync::Arc<
+            dyn Fn(String) -> Result<(String, Option<String>), String> + Send + Sync + Drop, >, >,
+> = std::sync::Mutex::new(None);
 
 /* Generic plugin host hooks (docs/SWARM-HOOKS.md): the cli
    layer registers session.* /quota.query handlers per context
@@ -814,26 +458,19 @@ pub fn plugin_install_hook(arg0: RtAny /* hook type: RtAny /* pattern: String ->
    registration function lives below stream_turn, load_context
    reaches it through this hook. Last context wins, matching
    the single active surface a plugin talks to. */
-pub fn plugin_host_hooks_register(arg0: RtAny /* hook type: RtAny /* pattern: context -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(None)
-}
+pub static plugin_host_hooks_register: std::sync::Mutex<
+    Option<std::sync::Arc<dyn Fn(std::sync::Arc<Context>) + Send + Sync + Drop>>, > = std::sync::Mutex::new(None);
 
 /* Live permission mode for plugin-spawned child sessions:
-   root_tui keeps this in sync with its RtRef<auto> (prompt |
+   root_tui keeps this in sync with its auto ref (prompt |
    autoaccept); a worker inherits, never exceeds, it. */
-pub fn plugin_permission_auto( bool_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(false)
-}
+pub static plugin_permission_auto: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 /* Flag.enabled over the resolved experimental flags
    (core/flag.ts), as the media_blob wiring resolves it. */
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn flag_enabled(ctx: RtAny, name: &str) -> RtAny {
-      crate::server_seed::resolve_flags channel: app_channel ctx.config_entries
-      |> rt_list_assoc_opt name
-      |> rt_option_map (fun (state : crate::server_seed::flag_state) -> state.enabled)
-      |> rt_option_value default: false
-}
+pub fn flag_enabled(ctx: std::sync::Arc<Context>, name: &str) -> bool { let flags = crate::server_seed::resolve_flags(
+        &|key: &str| rt_sys_getenv_opt(key), &app_channel(), &ctx.config_entries.lock().clone(), );
+    rt_list_assoc_opt(name.to_string(), flags) .map(|state| state.enabled) .unwrap_or(false) }
 
 /* App identity for the companion request headers the gateway
    requires (User-Agent opencode/<channel>/<version>/<client> and
@@ -844,91 +481,56 @@ pub fn flag_enabled(ctx: RtAny, name: &str) -> RtAny {
    the User-Agent is opencode/latest/<version>/cli and
    x-opencode-client is "cli" unless OPENCODE_CLIENT overrides it
    (server-process.ts: process.env.OPENCODE_CLIENT ?? artifact). */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn app_name(_unit: ()) -> RtAny {
-      match rt_sys_getenv_opt "OPENCODE_CLIENT" with
-      | Some name -> name
-      | None -> "cli"
-}
+pub fn app_name() -> String { match rt_sys_getenv_opt("OPENCODE_CLIENT") { Some(name) => name,
+        None => "cli".to_string(), } }
 
-pub fn user_agent(_unit: ()) -> RtAny {
-      format!("opencode/{}/{}/{}", app_channel, version, (app_name()))
-}
+pub fn user_agent() -> String { format!("opencode/{}/{}/{}", app_channel(), version(), app_name()) }
 
-/* server-process.ts truthy(): only "1" / "true" (any case). */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn truthy_env(name: &str) -> RtAny {
-      match rt_sys_getenv_opt name with
-      | Some value -> value = "1" || rt_string_lowercase_ascii value = "true"
-      | None -> false
-}
+/* server-process.ts truthy(): only "1" / "true" (any case). */ pub fn truthy_env(name: &str) -> bool {
+    match rt_sys_getenv_opt(name) { Some(value) => value == "1" || rt_string_lowercase_ascii(&value) == "true",
+        None => false, } }
 
 /* server-process.ts: `truthy(A ?? B)` — when A is set at all
    (even to a non-truthy value) B is ignored. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn truthy_env_fallback(first: RtAny, second: RtAny) -> RtAny {
-      match rt_sys_getenv_opt first with
-      | Some _ -> truthy_env first
-      | None -> truthy_env second
-}
+pub fn truthy_env_fallback(first: &str, second: &str) -> bool { match rt_sys_getenv_opt(first) {
+        Some(_) => truthy_env(first), None => truthy_env(second), } }
 
-/* server-process.ts config/instructions env gates. */
-pub fn project_config_enabled(_unit: ()) -> RtAny {
-      not
-        (truthy_env_fallback "OPENCODE_CONFIG_PROJECT_DISABLE"
-           "OPENCODE_DISABLE_PROJECT_CONFIG")
-}
+/* server-process.ts config/instructions env gates. */ pub fn project_config_enabled() -> bool { !truthy_env_fallback(
+        "OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_PROJECT_CONFIG", ) }
 
 /* fs.filewatcher gate: OPENCODE_FILEWATCHER_DISABLE ??
    OPENCODE_DISABLE_FILEWATCHER (server-process.ts, tui watch.ts). */
-pub fn filewatcher_enabled(_unit: ()) -> RtAny {
-      not
-        (truthy_env_fallback "OPENCODE_FILEWATCHER_DISABLE"
-           "OPENCODE_DISABLE_FILEWATCHER")
-}
+pub fn filewatcher_enabled() -> bool { !truthy_env_fallback( "OPENCODE_FILEWATCHER_DISABLE",
+        "OPENCODE_DISABLE_FILEWATCHER", ) }
 
 /* server-process.ts fs.fff: unset -> on except win32; set ->
-   !truthy. The replica search path is ripgrep (the originalRtAny
+   !truthy. The replica search path is ripgrep (the original's
    fff-off layer), so the gate is recorded for parity. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn fff_enabled(_unit: ()) -> RtAny {
-      match rt_sys_getenv_opt "OPENCODE_DISABLE_FFF" with
-      | None -> not crate::platform::is_windows
-      | Some _ -> not (truthy_env "OPENCODE_DISABLE_FFF")
-}
+pub fn fff_enabled() -> bool { match rt_sys_getenv_opt("OPENCODE_DISABLE_FFF") {
+        None => !crate::platform::is_windows(), Some(_) => !truthy_env("OPENCODE_DISABLE_FFF"), } }
 
 /* server-process.ts simulation: truthy(OPENCODE_SIMULATE) swaps
    the service graph for the simulation backend. */
-pub fn simulation_enabled(_unit: ()) -> RtAny {
-     truthy_env "OPENCODE_SIMULATE"
-}
+pub fn simulation_enabled() -> bool { truthy_env("OPENCODE_SIMULATE") }
 
-pub fn integrations_activated() -> RtAny {
-     rt_ref(false)
-}
+pub static integrations_activated: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 /* Lazy catalog: subsystems that captured ctx.catalog at startup
    (generate/media ops env) re-configure when the deferred catalog
    lands; filled below once configure_generate_ops exists. */
-pub fn catalog_loaded_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(None)
-}
+pub static catalog_loaded_hook: std::sync::Mutex<
+    Option<std::sync::Arc<dyn Fn(std::sync::Arc<Context>) + Send + Sync + Drop>>, > = std::sync::Mutex::new(None);
 
 /* Background catalog/plugin landing notification for the TUI:
    root_tui installs a data re-feed so an open /models picker
-   updates in place when plugin models land (the originalRtAny
+   updates in place when plugin models land (the original's
    reactive model store). None outside the TUI. */
-pub fn catalog_refreshed_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     rt_ref(None)
-}
+pub static catalog_refreshed_hook: std::sync::Mutex< Option<std::sync::Arc<dyn Fn() + Send + Sync + Drop>>,
+> = std::sync::Mutex::new(None);
 
-/* mini-host.ts startup.showTiming: OPENCODE_SHOW_TTFD 1/true. */
-pub fn show_ttfd(_unit: ()) -> RtAny {
-     truthy_env "OPENCODE_SHOW_TTFD"
-}
+/* mini-host.ts startup.showTiming: OPENCODE_SHOW_TTFD 1/true. */ pub fn show_ttfd() -> bool {
+    truthy_env("OPENCODE_SHOW_TTFD") }
 
-pub fn claude_skills_enabled(_unit: ()) -> RtAny {
-      not
-        (truthy_env "OPENCODE_DISABLE_CLAUDE_CODE"
-        || truthy_env "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS")
-}
+pub fn claude_skills_enabled() -> bool { !(truthy_env("OPENCODE_DISABLE_CLAUDE_CODE")
+        || truthy_env("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS")) }
+
