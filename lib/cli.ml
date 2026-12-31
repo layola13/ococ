@@ -23541,6 +23541,45 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                   (apply_memory_command ctx args);
                 true
               end
+              else if name = "kill-currentsession:" then begin
+                (* user addition 2026-12-31: stop the foreign
+                   terminal driving this session (cooperative,
+                   then TERM) off the UI thread; result toasts
+                   through the memory-result mailbox *)
+                let session_id = !current_session.Session.id in
+                ignore
+                  (Thread.create
+                     (fun () ->
+                       let result =
+                         try
+                           match Session_claim.kill_foreign session_id with
+                           | Session_claim.No_foreign ->
+                               Ok
+                                 "No other terminal is driving this \
+                                  session; nothing to kill"
+                           | Session_claim.Owned_by_self ->
+                               Ok
+                                 "This terminal is driving the \
+                                  session; nothing to kill"
+                           | Session_claim.Released_cooperative pid ->
+                               Ok
+                                 (Printf.sprintf
+                                    "Stopped the other terminal \
+                                     (pid %d); you can continue here"
+                                    pid)
+                           | Session_claim.Released_term pid ->
+                               Ok
+                                 (Printf.sprintf
+                                    "Terminated the other terminal \
+                                     (pid %d); you can continue here"
+                                    pid)
+                           | Session_claim.Failed message -> Error message
+                         with exn -> Error (Printexc.to_string exn)
+                       in
+                       Tui_app.notify_memory_result result)
+                     ());
+                true
+              end
               else if String.starts_with ~prefix:"fps:" name then begin
                 let args =
                   String.sub name 4 (String.length name - 4)

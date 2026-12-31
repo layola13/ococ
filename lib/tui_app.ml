@@ -13572,6 +13572,7 @@ and dispatch_command state command =
   | "server.pair" -> (open_panel state Pair, Continue)
   | "help.show" -> (open_panel state Help, Continue)
   | "icon.mean" -> (open_panel { state with screen_scroll = 0 } Icon_mean, Continue)
+  | "session.kill-current" -> (state, Command "kill-currentsession:")
   | "file.preview" -> open_file_list state
   | "opencode.status" -> (open_panel state Status, Continue)
   | "opencode.debug" -> (open_panel state Debug, Continue)
@@ -15663,6 +15664,8 @@ let submit_prompt_rest ?(files = []) ?(mentions = []) state text =
                 ( start_btw state ~question:args,
                   Command ("btw:" ^ args) )
           | "icon.mean" -> (open_panel state Icon_mean, Continue)
+          | "session.kill-current" ->
+              (state, Command "kill-currentsession:")
           | "file.preview" ->
               if args = "" then open_file_list state
               else
@@ -16730,6 +16733,7 @@ let queue_submitted state text =
 let mid_turn_command_immediate command =
   let starts prefix = String.starts_with ~prefix command in
   starts "plugin.command:" || starts "memory:" || starts "fps:"
+  || starts "kill-currentsession:"
   || starts "btw:" || starts "model.favorite:" || starts "goal"
   || List.mem command
        [
@@ -34011,9 +34015,27 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                               (Tui_screens.toast_make
                                  ~variant:Tui_screens.Toast_info
                                  ~duration_ms:5000
-                                 "Session is running in another \
-                                  terminal. Press esc again to \
-                                  interrupt it."),
+                                 (match
+                                    Session_claim.owner_pid
+                                      (Session.id
+                                         (tui state).Tui.session)
+                                  with
+                                  | Some pid ->
+                                      Printf.sprintf
+                                        "Session is running in \
+                                         another terminal (pid %d). \
+                                         Press esc again to \
+                                         interrupt it, or \
+                                         /kill-currentsession to \
+                                         stop it and continue here."
+                                        pid
+                                  | None ->
+                                      "Session is running in \
+                                       another terminal. Press esc \
+                                       again to interrupt it, or \
+                                       /kill-currentsession to \
+                                       stop it and continue \
+                                       here.")),
                             Continue ))
                   else if
                     (event = `Key (`Escape, [])

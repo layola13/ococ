@@ -18,8 +18,9 @@ let () =
         "themes"; "help"; "exit"; "cd"; "editor"; "skills"; "worktrees";
         "rename"; "timeline"; "find"; "fork"; "compact"; "undo"; "redo";
         "copy"; "export"; "terminal"; "btw"; "diff"; "plugins"; "stats";
-        (* user additions: /memory /fps /icon-mean /files *)
-        "memory"; "fps"; "icon-mean"; "files";
+        (* user additions: /memory /fps /icon-mean /files
+           /kill-currentsession *)
+        "memory"; "fps"; "icon-mean"; "files"; "kill-currentsession";
       ]);
   (* aliases resolve to the same command id *)
   let id name =
@@ -33,6 +34,7 @@ let () =
   assert (id "quit" = "app.exit" && id "q" = "app.exit");
   assert (id "connect" = "provider.connect");
   assert (id "btw" = "session.aside");
+  assert (id "kill-currentsession" = "session.kill-current");
   assert (id "worktrees" = "session.move");
   assert (id "model" = "model.list" && id "agent" = "agent.list");
   assert (id "session" = "session.list" && id "theme" = "theme.switch");

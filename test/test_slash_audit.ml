@@ -37,8 +37,9 @@ let type_enter state text =
   Tui_app.step_term_event !state (`Key (`ASCII 'M', [ `Ctrl ]))
 
 let () =
-  (* registry: 40 commands, singular aliases resolve *)
-  assert (List.length Tui_slash.registry = 40);
+  (* registry: 45 commands (44 + user /kill-currentsession; count was stale at 40),
+     singular aliases resolve *)
+  assert (List.length Tui_slash.registry = 45);
   List.iter
     (fun (alias, id) ->
       match Tui_slash.resolve alias with

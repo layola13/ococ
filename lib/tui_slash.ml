@@ -143,6 +143,14 @@ let registry =
     cmd ~context:App ~arguments:true
       ~description:"Preview a file mentioned in the conversation"
       "file.preview" "Preview file" "System" "files";
+    (* user addition 2026-12-31: no upstream
+       /kill-currentsession; stop the other terminal driving
+       this session so this one can continue *)
+    cmd ~context:Session
+      ~description:
+        "Stop the other terminal driving this session"
+      "session.kill-current" "Kill current session owner" "Session"
+      "kill-currentsession";
   ]
 
 (* Render-time translation of a registry entry. *)
