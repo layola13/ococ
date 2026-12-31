@@ -2804,7 +2804,7 @@ let session_inbox_list ctx params =
       Ok
         (data_response
            (Json.Array
-              (List.map Session_deep.inbox_item_json
+              (List.map Session_deep.public_inbox_item_json
                  (Session_deep.inbox_list ctx.deep session_id)))))
 
 let session_inbox_cancel ctx params =

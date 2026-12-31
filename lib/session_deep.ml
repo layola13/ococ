@@ -414,6 +414,66 @@ let inbox_item_json item =
       ("delivery", Json.String item.delivery);
     ]
 
+(* PublicInboxInfo (protocol/src/groups/session.ts): the move
+   variant is PublicMove, whose payload.location is
+   Location.PublicRef (the stored Location.Ref minus
+   workspaceID), so the session.inbox.list response rebuilds a
+   move payload in schema shape { location: { directory },
+   projectID, subpath? } and drops workspaceID/excess a foreign
+   writer stored. inbox_item_json stays the full-Ref encoding
+   for the session.inbox.enqueued event item (SessionInbox.Item)
+   and persistence; the stored payload is not mutated. A move
+   payload too malformed to shape (no string directory/projectID)
+   only loses workspaceID, nothing is invented. Other kinds ride
+   verbatim (opaque user metadata is not a location). *)
+let public_inbox_item_json item =
+  if item.kind <> "move" then inbox_item_json item
+  else
+    let payload =
+      match item.payload with
+      | Json.Object fields -> (
+          let string_field name =
+            match List.assoc_opt name fields with
+            | Some (Json.String value) -> Some value
+            | _ -> None
+          in
+          let directory =
+            match List.assoc_opt "location" fields with
+            | Some (Json.Object location) -> (
+                match List.assoc_opt "directory" location with
+                | Some (Json.String value) -> Some value
+                | _ -> None)
+            | _ -> None
+          in
+          match (directory, string_field "projectID") with
+          | Some directory, Some project_id ->
+              Json.Object
+                ([
+                   ( "location",
+                     Json.Object [ ("directory", Json.String directory) ] );
+                   ("projectID", Json.String project_id);
+                 ]
+                @
+                match string_field "subpath" with
+                | Some subpath -> [ ("subpath", Json.String subpath) ]
+                | None -> [])
+          | _ ->
+              Json.Object
+                (List.map
+                   (fun (name, value) ->
+                     match (name, value) with
+                     | "location", Json.Object location ->
+                         ( name,
+                           Json.Object
+                             (List.filter
+                                (fun (key, _) -> key <> "workspaceID")
+                                location) )
+                     | _ -> (name, value))
+                   fields))
+      | other -> other
+    in
+    inbox_item_json { item with payload }
+
 let inbox_list state session_id =
   List.filter (fun (item : inbox_item) -> item.session_id = session_id) !(state.inbox)
 
