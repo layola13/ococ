@@ -7199,15 +7199,78 @@ let push_device_not_found id =
     [ ("deviceID", Json.String id) ]
     ("Push device not found: " ^ id)
 
+(* Push expiry (core/src/push/list.ts): checkBell rejects an
+   until that is not in the future, setSettings does the same
+   for a paused settings and drops until when unpaused, and the
+   read paths prune expired devices/bells/settings so push.get
+   never shows them. An expired device is not found for
+   update/device bells and counts as absent on register. *)
+let push_until json =
+  Option.bind (Json.find "until" json) Json.as_int
+
+let bell_expired bell =
+  match push_until bell with
+  | Some until -> until <= now_ms ()
+  | None -> false
+
+let live_bells sessions =
+  List.filter (fun (_, bell) -> not (bell_expired bell)) sessions
+
+let prune_push state =
+  let changed = ref false in
+  (match (Json.find "paused" state.push_settings, push_until state.push_settings) with
+   | Some (Json.Bool true), Some until when until <= now_ms () ->
+       state.push_settings <- Json.Object [ ("paused", Json.Bool false) ];
+       changed := true
+   | _ -> ());
+  let expired_devices =
+    Hashtbl.fold
+      (fun id (device : push_device) acc ->
+        if device.expires_at <= now_ms () then id :: acc
+        else begin
+          let sessions = live_bells device.sessions in
+          if List.length sessions <> List.length device.sessions then begin
+            device.sessions <- sessions;
+            changed := true
+          end;
+          acc
+        end)
+      state.push_devices []
+  in
+  List.iter
+    (fun id ->
+      Hashtbl.remove state.push_devices id;
+      changed := true)
+    expired_devices;
+  let expired_bells =
+    Hashtbl.fold
+      (fun id bell acc -> if bell_expired bell then id :: acc else acc)
+      state.push_session_bells []
+  in
+  List.iter
+    (fun id ->
+      Hashtbl.remove state.push_session_bells id;
+      changed := true)
+    expired_bells;
+  if !changed then persist_push state
+
+let live_push_device state device_id =
+  match Hashtbl.find_opt state.push_devices device_id with
+  | Some device when device.expires_at > now_ms () -> Some device
+  | _ -> None
+
 let bell_of payload =
   match string_field payload "level" with
   | Some ("all" | "attention" | "none" as level) ->
-      Ok
-        (Json.Object
-           ([ ("level", Json.String level) ]
-           @ match Json.find "until" payload with
-             | Some until -> [ ("until", until) ]
-             | None -> []))
+      if bell_expired payload then
+        Error (invalid "until must be in the future")
+      else
+        Ok
+          (Json.Object
+             ([ ("level", Json.String level) ]
+             @ match Json.find "until" payload with
+               | Some until -> [ ("until", until) ]
+               | None -> []))
   | _ -> Error (invalid "level must be one of all, attention, none")
 
 let push_handler state request operation params =
@@ -7219,6 +7282,7 @@ let push_handler state request operation params =
   in
   match operation with
   | "experimental.push.get" ->
+      prune_push state;
       let devices =
         Hashtbl.fold (fun _ device acc -> device :: acc) state.push_devices []
         |> List.sort (fun a b -> String.compare a.id b.id)
@@ -7282,7 +7346,7 @@ let push_handler state request operation params =
               else
                 let now = now_ms () in
                 let existing : push_device option =
-                  Hashtbl.find_opt state.push_devices device_id in
+                  live_push_device state device_id in
                 let default_level =
                   match Json.find "settings" payload with
                   | Some settings -> (
@@ -7354,7 +7418,7 @@ let push_handler state request operation params =
       persist_push state;
       Some no_content
   | "experimental.push.device.update" -> (
-      match Hashtbl.find_opt state.push_devices device_id with
+      match live_push_device state device_id with
       | None -> Some (push_device_not_found device_id)
       | Some device -> (
           match parse_body request with
@@ -7369,11 +7433,12 @@ let push_handler state request operation params =
                   | Some level -> device.default_level <- level
                   | None -> ())
               | None -> ());
+              device.sessions <- live_bells device.sessions;
               device.updated <- now_ms ();
               persist_push state;
               Some (data (push_device_json device))))
   | "experimental.push.device.session.set" -> (
-      match Hashtbl.find_opt state.push_devices device_id with
+      match live_push_device state device_id with
       | None -> Some (push_device_not_found device_id)
       | Some device -> (
           match parse_body request with
@@ -7389,7 +7454,7 @@ let push_handler state request operation params =
                   persist_push state;
                   Some (data bell))))
   | "experimental.push.device.session.remove" -> (
-      match Hashtbl.find_opt state.push_devices device_id with
+      match live_push_device state device_id with
       | None -> Some (push_device_not_found device_id)
       | Some device ->
           device.sessions <- List.remove_assoc session_id device.sessions;
@@ -7415,13 +7480,17 @@ let push_handler state request operation params =
       | Error response -> Some response
       | Ok payload -> (
           match Json.find "paused" payload with
+          | Some (Json.Bool true) when bell_expired payload ->
+              Some (invalid "until must be in the future")
           | Some (Json.Bool paused) ->
               let settings =
-                Json.Object
-                  ([ ("paused", Json.Bool paused) ]
-                  @ match Json.find "until" payload with
-                    | Some until -> [ ("until", until) ]
-                    | None -> [])
+                if paused then
+                  Json.Object
+                    ([ ("paused", Json.Bool true) ]
+                    @ match Json.find "until" payload with
+                      | Some until -> [ ("until", until) ]
+                      | None -> [])
+                else Json.Object [ ("paused", Json.Bool false) ]
               in
               state.push_settings <- settings;
               persist_push state;

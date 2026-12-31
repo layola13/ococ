@@ -94,9 +94,11 @@ let () =
   expect "bell legal until" "PUT" bell
     ~body:{|{"level":"attention","until":9999999999999}|} 200
     [ {|"until":9999999999999|} ];
+  (* until must be in the future (checkBell, par759); 0 rejects. *)
   expect "session bell legal" "PUT"
     "/api/experimental/push/session/ses_1"
-    ~body:{|{"level":"all","until":0}|} 200 [ {|"level":"all"|} ];
+    ~body:{|{"level":"all","until":9999999999999}|} 200
+    [ {|"level":"all"|} ];
   expect "settings legal until" "PUT"
     "/api/experimental/push/settings"
     ~body:{|{"paused":true,"until":9999999999999}|} 200

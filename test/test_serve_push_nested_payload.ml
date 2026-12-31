@@ -229,11 +229,12 @@ let () =
        ~path:"/api/experimental/push/settings"
        ~body:{|{"paused":"yes","until":"soon"}|} 400
        [ {|at [\"paused\"]|} ] [ "until" ]);
+  (* Unpaused settings drop until (setSettings, par759). *)
   ignore
     (expect "settings legal until excess" ~method_:"PUT"
        ~path:"/api/experimental/push/settings"
        ~body:{|{"paused":false,"until":9999999999999,"bogusSet":1}|} 200
-       [ {|"paused":false,"until":9999999999999|} ] [ "bogusSet" ]);
+       [ {|{"data":{"paused":false}}|} ] [ "bogusSet"; "until" ]);
   (* Auth still runs first. *)
   ignore
     (expect "auth first bad settings" ~password:"fake-password"
