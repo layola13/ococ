@@ -9697,30 +9697,225 @@ let automation_is_running state id =
   Mutex.unlock state.automation_mutex;
   running
 
-(* Info view (toInfo): internal schedule fields (retryAt, failures,
-   lastMessageID, eventPosition) never leave; expiresAt is the
-   stored name of Info.expires; running only while in flight. *)
+(* Info view (toInfo): Automation.Info in schema field order
+   (schema/src/automation.ts). Internal schedule fields (retryAt,
+   failures, lastMessageID, eventPosition) never leave; expiresAt
+   is the stored name of Info.expires; running only while in
+   flight, in its schema slot. Excess and wrong-typed optionals
+   drop, trigger/action/target shape to their tagged variant;
+   state/args are Schema.Json and ride verbatim. A row too
+   malformed to shape (a required field missing or wrong-typed,
+   an unknown trigger/action tag) rides verbatim minus the
+   internal fields, expiresAt still renamed. *)
+let automation_info_opt_string item name =
+  match string_field item name with
+  | Some value -> [ (name, Json.String value) ]
+  | None -> []
+
+let automation_info_opt_int item name =
+  match Json.find name item with
+  | Some ((Json.Number _) as value) when Json.as_int value <> None ->
+      [ (name, value) ]
+  | _ -> []
+
+let automation_info_trigger trigger =
+  let tz = automation_info_opt_string trigger "tz" in
+  match string_field trigger "type" with
+  | Some (("at" | "every" | "cron") as tag) -> (
+      match string_field trigger tag with
+      | Some value ->
+          Some
+            (Json.Object
+               ([ ("type", Json.String tag); (tag, Json.String value) ] @ tz))
+      | None -> None)
+  | Some "event" -> (
+      match (string_field trigger "server", string_field trigger "event") with
+      | Some server, Some event ->
+          let args =
+            match Json.find "args" trigger with
+            | Some ((Json.Object _) as args) -> [ ("args", args) ]
+            | _ -> []
+          in
+          Some
+            (Json.Object
+               ([
+                  ("type", Json.String "event");
+                  ("server", Json.String server);
+                  ("event", Json.String event);
+                ]
+               @ args))
+      | _ -> None)
+  | _ -> None
+
+let automation_info_target target =
+  match
+    ( string_field target "session",
+      string_field target "subagent",
+      Json.find "session" target,
+      Json.find "subagent" target )
+  with
+  | Some session, None, _, None ->
+      Some (Json.Object [ ("session", Json.String session) ])
+  | None, Some subagent, None, _ ->
+      Some
+        (Json.Object
+           ([ ("subagent", Json.String subagent) ]
+           @ automation_info_opt_string target "model"))
+  | _ -> None
+
+let automation_info_action action =
+  match string_field action "type" with
+  | Some "prompt" -> (
+      (* A stored prompt action may carry no target yet (the
+         create payload target is optional); shape what is stored
+         rather than inventing one. A present but malformed
+         target makes the row unshapeable. *)
+      match
+        ( string_field action "prompt",
+          match Json.find "to" action with
+          | None -> Some []
+          | Some target -> (
+              match automation_info_target target with
+              | Some target -> Some [ ("to", target) ]
+              | None -> None) )
+      with
+      | Some prompt, Some target ->
+          Some
+            (Json.Object
+               ([
+                  ("type", Json.String "prompt");
+                  ("prompt", Json.String prompt);
+                ]
+               @ target))
+      | _ -> None)
+  | Some "code" -> (
+      match string_field action "code" with
+      | Some code ->
+          let args =
+            match Json.find "args" action with
+            | Some args -> [ ("args", args) ]
+            | None -> []
+          in
+          Some
+            (Json.Object
+               ([ ("type", Json.String "code"); ("code", Json.String code) ]
+               @ args))
+      | None -> None)
+  | Some "shell" -> (
+      match string_field action "command" with
+      | Some command ->
+          Some
+            (Json.Object
+               [
+                 ("type", Json.String "shell");
+                 ("command", Json.String command);
+               ])
+      | None -> None)
+  | _ -> None
+
 let automation_info state item =
+  let verbatim fields =
+    Json.Object
+      (List.filter_map
+         (fun (name, value) ->
+           match name with
+           | "retryAt" | "failures" | "lastMessageID" | "eventPosition"
+           | "running" ->
+               None
+           | "expiresAt" -> Some ("expires", value)
+           | _ -> Some (name, value))
+         fields)
+  in
   match item with
-  | Json.Object fields ->
-      let fields =
-        List.filter_map
-          (fun (name, value) ->
-            match name with
-            | "retryAt" | "failures" | "lastMessageID" | "eventPosition" ->
-                None
-            | "expiresAt" -> Some ("expires", value)
-            | "running" -> None
-            | _ -> Some (name, value))
-          fields
+  | Json.Object fields -> (
+      let expires =
+        match automation_info_opt_int item "expires" with
+        | [] -> (
+            match Json.find "expiresAt" item with
+            | Some ((Json.Number _) as value)
+              when Json.as_int value <> None ->
+                [ ("expires", value) ]
+            | _ -> [])
+        | shaped -> shaped
       in
-      let fields =
+      let outcome =
+        match string_field item "lastOutcome" with
+        | Some
+            (("fired" | "late" | "skipped" | "disabled" | "failed" | "expired")
+             as value) ->
+            [ ("lastOutcome", Json.String value) ]
+        | _ -> []
+      in
+      let running =
         match string_field item "id" with
         | Some id when automation_is_running state id ->
-            fields @ [ ("running", Json.Bool true) ]
-        | _ -> fields
+            [ ("running", Json.Bool true) ]
+        | _ -> []
       in
-      Json.Object fields
+      let time =
+        match Json.find "time" item with
+        | Some time -> (
+            match
+              ( automation_info_opt_int time "created",
+                automation_info_opt_int time "updated" )
+            with
+            | [ created ], [ updated ] ->
+                Some (Json.Object [ created; updated ])
+            | _ -> None)
+        | None -> None
+      in
+      match
+        ( string_field item "id",
+          string_field item "name",
+          string_field item "projectID",
+          string_field item "directory",
+          Option.bind (Json.find "trigger" item) automation_info_trigger,
+          string_field item "tz",
+          Option.bind (Json.find "action" item) automation_info_action,
+          string_field item "status",
+          Json.find "runCount" item,
+          time )
+      with
+      | ( Some id,
+          Some name,
+          Some project_id,
+          Some directory,
+          Some trigger,
+          Some tz,
+          Some action,
+          Some (("active" | "paused" | "done") as status),
+          Some ((Json.Number _) as run_count),
+          Some time )
+        when (match Json.as_int run_count with
+              | Some count -> count >= 0
+              | None -> false) ->
+          Json.Object
+            ([
+               ("id", Json.String id);
+               ("name", Json.String name);
+               ("projectID", Json.String project_id);
+             ]
+            @ automation_info_opt_string item "sessionID"
+            @ [
+                ("directory", Json.String directory);
+                ("trigger", trigger);
+                ("tz", Json.String tz);
+                ("action", action);
+              ]
+            @ expires
+            @ [ ("status", Json.String status) ]
+            @ automation_info_opt_int item "nextDueAt"
+            @ [ ("runCount", run_count) ]
+            @ automation_info_opt_int item "lastRunAt"
+            @ outcome
+            @ automation_info_opt_string item "lastOutput"
+            @ automation_info_opt_string item "timeout"
+            @ running
+            @ (match Json.find "state" item with
+               | Some state -> [ ("state", state) ]
+               | None -> [])
+            @ [ ("time", time) ])
+      | _ -> verbatim fields)
   | other -> other
 
 let automation_replace state updated =
