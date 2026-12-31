@@ -7360,6 +7360,35 @@ let bell_of payload =
                | None -> []))
   | _ -> Error (invalid "level must be one of all, attention, none")
 
+(* rejectSubagent (handlers/push.ts): a subagent's notifications
+   follow its top-level session's bell, so setting a bell on a
+   session with a parentID fails InvalidRequestError before
+   requireDevice/checkBell. An unknown session is not rejected
+   (sessions.get is Option-wrapped); removes never reject. The
+   parent comes from the registered session lookup, falling back
+   to stored session metadata when no lookup is registered. *)
+let push_reject_subagent state session_id =
+  let parent_id =
+    match state.push_session_lookup with
+    | Some lookup -> (
+        match lookup session_id with
+        | Some info -> info.Push_sender.parent_id
+        | None -> None)
+    | None -> (
+        match state.db with
+        | Some db -> (
+            match Sqlite_store.get_session_metadata db session_id with
+            | Ok (Some session) -> session.Session.parentID
+            | _ -> None)
+        | None -> None)
+  in
+  match parent_id with
+  | Some parent when parent <> "" ->
+      Some
+        (invalid
+           "Set the bell on the top-level session, not on a subagent")
+  | _ -> None
+
 let push_handler state request operation params =
   let device_id =
     Option.value (List.assoc_opt "deviceID" params) ~default:""
@@ -7525,6 +7554,9 @@ let push_handler state request operation params =
               persist_push state;
               Some (data (push_device_json device))))
   | "experimental.push.device.session.set" -> (
+      match push_reject_subagent state session_id with
+      | Some response -> Some response
+      | None -> (
       match live_push_device state device_id with
       | None -> Some (push_device_not_found device_id)
       | Some device -> (
@@ -7539,7 +7571,7 @@ let push_handler state request operation params =
                     :: List.remove_assoc session_id device.sessions;
                   device.updated <- now_ms ();
                   persist_push state;
-                  Some (data bell))))
+                  Some (data bell)))))
   | "experimental.push.device.session.remove" -> (
       match live_push_device state device_id with
       | None -> Some (push_device_not_found device_id)
@@ -7549,6 +7581,9 @@ let push_handler state request operation params =
           persist_push state;
           Some no_content)
   | "experimental.push.session.set" -> (
+      match push_reject_subagent state session_id with
+      | Some response -> Some response
+      | None -> (
       match parse_body request with
       | Error response -> Some response
       | Ok payload -> (
@@ -7557,7 +7592,7 @@ let push_handler state request operation params =
           | Ok bell ->
               Hashtbl.replace state.push_session_bells session_id bell;
               persist_push state;
-              Some (data bell)))
+              Some (data bell))))
   | "experimental.push.session.remove" ->
       Hashtbl.remove state.push_session_bells session_id;
       persist_push state;
