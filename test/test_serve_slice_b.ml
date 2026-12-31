@@ -190694,4 +190694,803 @@ let () =
         "Ok[1] Tool_call c1358 f {} native=google={\"thoughtSignature\":\"cs1358\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1358 native=google={\"thoughtSignature\":\"rs1358\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1358\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1359 Ai_core two-hundred-eighty-third
+     deep boundary remainder: rotation D1356
+     Ai_core two-hundred-eighty-second/D1357
+     Provider_openai two-hundred-eighty-second/D1358
+     Provider_gemini two-hundred-eighty-second, this
+     Ai_core two-hundred-eighty-third, next D1360
+     Provider_openai two-hundred-eighty-third;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1356-D1358 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred eighty-two prior faces still has
+     a full remainder (167/256 values differ
+     from D1356 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1356 with
+     1359/2718 values (gen1359 flips 190/190
+     gen572 pairs forward a->b, same direction
+     as D1353, opposite D1356; pair142 reverse
+     per D1356 state, four-tier missing measured
+     forward-noexc 1 pair142,
+     reverse-noexc 186,
+     forward+single best 0 pair142,
+     reverse+single best 185 pair0, unique zero
+     tier forward+single-exception,
+     see gen1359.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1359 = Ai_core in
+   let module M1359 = Ai_core.Media in
+   let module C1359 = Ai_core.Cache_policy in
+   let js1359 = Json.to_string in
+   let parse1359 s1359 =
+     match Json.parse s1359 with Ok j1359 -> j1359 | Error _ -> failwith s1359
+   in
+   let b1359 = string_of_bool in
+   let mjs1359 =
+     let rec go1359 = function
+       | Message.Null -> "null"
+       | Message.Bool x1359 -> string_of_bool x1359
+       | Message.Int i1359 -> string_of_int i1359
+       | Message.Float f1359 -> string_of_float f1359
+       | Message.String s1359 -> "\"" ^ s1359 ^ "\""
+       | Message.Array xs1359 ->
+           "[" ^ String.concat "," (List.map go1359 xs1359) ^ "]"
+       | Message.Object fs1359 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1359, v1359) -> "\"" ^ k1359 ^ "\":" ^ go1359 v1359) fs1359)
+           ^ "}"
+     in
+     go1359
+   in
+   let fo1359 = function None -> "None" | Some f1359 -> string_of_float f1359 in
+   let hex1359 s1359 =
+     String.concat ""
+       (List.init (String.length s1359)
+          (fun i1359 -> Printf.sprintf "%02x" (Char.code s1359.[i1359])))
+   in
+   let collected1359 = ref [] in
+   let p1359 _label1359 v1359 = collected1359 := v1359 :: !collected1359 in
+  (
+  (* token *)
+  p1359 "sub zero neg" (fo1359 (A1359.subtract_tokens (Some 0.) (Some (-1359.))));
+  p1359 "sub inf neginf" (fo1359 (A1359.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1359 "sub nan" (fo1359 (A1359.subtract_tokens (Some nan) (Some nan)));
+  p1359 "sub tiny" (fo1359 (A1359.subtract_tokens (Some 2718.) (Some 1359.5)));
+  p1359 "sum frac pair" (fo1359 (A1359.sum_tokens [Some 1359.5; Some (-1359.5); None]));
+  p1359 "sum big" (fo1359 (A1359.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1359 "sum two none" (fo1359 (A1359.sum_tokens [None; None]));
+  p1359 "sum cancel" (fo1359 (A1359.sum_tokens [Some 2.359; Some (-1.359); Some 2718.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1359 "visible neg o" (string_of_float (A1359.visible_output_tokens (usage (Some 2718.) (Some 2718.))));
+  p1359 "visible r half" (string_of_float (A1359.visible_output_tokens (usage (Some (-1359.)) (Some 0.))));
+  p1359 "visible neg pos r" (string_of_float (A1359.visible_output_tokens (usage None None)));
+  p1359 "visible none r" (string_of_float (A1359.visible_output_tokens (usage (Some 1359.) (Some (-2718.)))));
+  (* tool result *)
+  p1359 "trv text type" (js1359 (A1359.tool_result_value ~result_type:"error" (Json.String "e1359")));
+  p1359 "trv default type" (js1359 (A1359.tool_result_value (Json.Array [Json.Number "1359"])));
+  p1359 "trv empty type" (js1359 (A1359.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1359 "trv caps error" (js1359 (A1359.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1359 ("is_trv2 "^s) (b1359 (A1359.is_tool_result_value (parse1359 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1359"}|};
+     {|{"type":"content","value":1359}|}; {|{"type":"content","value":[{"type":"file","uri":"u1359"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1359|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1359 ("san2 "^l) (hex1359 (A1359.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1359");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1359 "sanjson str top" (js1359 (A1359.sanitize_json (Json.String "a1359\xed\xb0\x80")));
+  p1359 "sanjson key surrogate" (js1359 (A1359.sanitize_json (Json.Object [("k1359\xed\xa0\x80",Json.String "v1359")])));
+  p1359 "sanjson nested arr" (js1359 (A1359.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1359",Json.Array [Json.Object [("c1359",Json.String "\xed\xb0\x801359")]])]])])));
+  (* allow *)
+  p1359 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1359.Allow.atom lor A1359.Allow.collection) (A1359.Allow.all land A1359.Allow.special) (A1359.Allow.bool land A1359.Allow.str) (lnot 1359) (A1359.Allow.infinity land A1359.Allow.neg_infinity) (A1359.Allow.arr lor A1359.Allow.obj) (A1359.Allow.num land A1359.Allow.bool) (A1359.Allow.str lor A1359.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1359 ("repair2 "^String.escaped s) (String.escaped (A1359.repair_json s)))
+    [{|{"i":1359,}|}; "{'j':2718}"; {|"\udc00\ud800"|}; {|"\u1359"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1359 (match allow with None -> A1359.parse_partial s | Some a -> A1359.parse_partial ~allow:a s)
+    with A1359.Partial_json m -> "Partial:"^m | A1359.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1359 ("pp2 "^String.escaped s) (pp s))
+    ["0x1359"; "[1359,2718)"; {|{"a":1359)}|}; "\"x1359\"z"; "[1359:2718]"; "null1359"; "true1359"; "false1359";
+     "[.1359]"; "+1359"; "1359e+"; ".1359"; "\"t1359"; "[1359,2718;]"; {|{'a':1359}|};
+     "[1359e999]"; "\t[1359]\r"];
+  p1359 "pp allow num str2" (pp ~allow:A1359.Allow.num "true");
+  p1359 "pp allow str num2" (pp ~allow:A1359.Allow.str "null");
+  p1359 "pp allow arr obj2" (pp ~allow:A1359.Allow.arr "{\"a\":1359}");
+  p1359 "pp allow obj arr2" (pp ~allow:A1359.Allow.obj "\"s1359\"");
+  p1359 "pp allow inf neg2" (pp ~allow:A1359.Allow.infinity "-Infinity");
+  p1359 "pp allow neginf pos2" (pp ~allow:A1359.Allow.neg_infinity "Infinity");
+  p1359 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1359 "pp allow atom arr2" (pp ~allow:A1359.Allow.atom "{\"a\":1359}");
+  (* merge *)
+  p1359 "merge patch scalar over obj" (js1359 (A1359.merge_json (parse1359 {|{"a":1359}|}) (parse1359 {|{"a":{"b":2718}}|})));
+  p1359 "merge arr over arr" (js1359 (A1359.merge_json (parse1359 {|{"a":[1359]}|}) (parse1359 {|{"a":1359}|})));
+  p1359 "merge empty obj patch" (js1359 (A1359.merge_json (parse1359 {|{"a":1359}|}) (parse1359 {|{}|})));
+  p1359 "merge null base" (js1359 (A1359.merge_json Json.Null (parse1359 {|{"a":1359}|})));
+  p1359 "merge deep keep sibling" (js1359 (A1359.merge_json (parse1359 {|{"a":{"b":1359,"c":2718}}|}) (parse1359 {|{"a":{"c":4077}}|})));
+  p1359 "merge when in patch only" (js1359 (A1359.merge_json (parse1359 {|{"when":{"x":1359},"a":1359}|}) (parse1359 {|{"a":2718}|})));
+  p1359 "merge num base obj patch" (js1359 (A1359.merge_json (Json.String "s1359") (parse1359 {|{"a":1359}|})));
+  (* cost_matches *)
+  let cm w facts = match A1359.cost_matches (parse1359 w) facts with None -> "None" | Some v -> b1359 v in
+  p1359 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1359 "cm all both true" (cm {|{"all":[{"x":{"equals":1359}},{"y":{"equals":2718}}]}|} [("x",A1359.Fact_number 1359.);("y",A1359.Fact_number 1359.)]);
+  p1359 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1359}},{"y":{"equals":2718}}]}|} [("y",A1359.Fact_number 2718.)]);
+  p1359 "cm not missing" (cm {|{"not":{"x":{"equals":1359}}}|} [("x",A1359.Fact_number 1359.)]);
+  p1359 "cm not scalar" (cm {|{"not":"x1359"}|} []);
+  p1359 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1359.Fact_number 1359.)]);
+  p1359 "cm equals num vs str" (cm {|{"x":{"equals":1359}}|} [("x",A1359.Fact_string "1359")]);
+  p1359 "cm in nums" (cm {|{"x":{"in":[1359,2718]}}|} [("x",A1359.Fact_number 2718.)]);
+  p1359 "cm lt str bound" (cm {|{"x":{"lt":1359}}|} [("x",A1359.Fact_number 1359.)]);
+  p1359 "cm gte eq bound" (cm {|{"x":{"gte":2718}}|} [("x",A1359.Fact_number 1359.)]);
+  p1359 "cm lte over" (cm {|{"x":{"lte":2718}}|} [("x",A1359.Fact_number 2718.)]);
+  p1359 "cm unknown key cond" (cm {|{"x":{"neq":1359}}|} [("x",A1359.Fact_number 2718.)]);
+  (* override/factor *)
+  p1359 "override overrides null" (js1359 (A1359.cost_override (parse1359 {|{"price":1359,"overrides":null}|}) []));
+  p1359 "override string item" (js1359 (A1359.cost_override (parse1359 {|{"price":1359,"overrides":["x1359"]}|}) []));
+  p1359 "override no when match" (js1359 (A1359.cost_override (parse1359 {|{"price":1359,"overrides":[{"when":{"x":{"equals":1}},"price":2718},{"price":4077}]}|}) []));
+  p1359 "override when missing fact" (js1359 (A1359.cost_override (parse1359 {|{"price":1359,"overrides":[{"when":{"x":{"equals":1359}},"price":2718},{"price":4077}]}|}) []));
+  let cf f path = string_of_float (A1359.cost_factor_at (parse1359 f) path) in
+  p1359 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1359 "cf deep num" (cf {|{"a":{"b":2718}}|} ["a";"b"]);
+  p1359 "cf scalar mid path" (cf {|{"a":1359}|} ["a";"b"]);
+  p1359 "cf numeric string" (cf {|{"a":"x1359"}|} ["a"]);
+  p1359 "cf empty path obj" (cf {|1359|} []);
+  p1359 "cf arr leaf" (cf {|{"a":[1359,2718]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1359.estimate_cost (parse1359 cost) u facts) in
+  let u = A1359.empty_cost_usage in
+  p1359 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2718.; cache_read_input_tokens=Some 2718.} []);
+  p1359 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1359 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1359.; reasoning_tokens=Some 2718.} []);
+  p1359 "est websearch zero" (est {|{"webSearch":{"price":1359}}|} {u with web_searches=Some 2.} []);
+  p1359 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1359}]}|}
+    {u with input_tokens=Some 1359.} [("x",A1359.Fact_number 1.)]);
+  p1359 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1359}}}|} {u with media=[("audio","input",[("seconds",2718.)])]} []);
+  p1359 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1359000.; input_tokens=Some 2718.} []);
+  p1359 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1359.Fact_string s->s|A1359.Fact_number n->string_of_float n|A1359.Fact_bool x->b1359 x))
+    (A1359.cost_facts ~usage:usg ~body:(parse1359 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1359 "facts tier string" (facts {|{"service_tier":"flex1359","speed":"fast1359"}|} Turn.empty_usage None);
+  p1359 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1359 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2718.; cacheReadInputTokens=Some 2718.} None);
+  p1359 "trim no slash" (String.escaped (A1359.trim_base_url "http://h1359/api/"));
+  p1359 "trim empty" (String.escaped (A1359.trim_base_url "/"));
+  p1359 "encode reserved" (A1359.encode_uri_component "a+b=c&d");
+  p1359 "encode tilde bang" (A1359.encode_uri_component "!1359*()");
+  p1359 "encode space pct" (A1359.encode_uri_component "x@y:z1359");
+  List.iter (fun s -> p1359 ("valid2 "^s) (b1359 (A1359.valid_url s)))
+    ["http://h1359:80/x"; "wss://h/x1359"; "https://h/%2"; "http://h1359-";
+     "https://h/p#1359"; "http://[::1]"; "http://h:0"; "http://.h1359"];
+  p1359 "query append second" (A1359.apply_query "http://h/p#frag" [("z",["1359"])]);
+  p1359 "query empty val" (A1359.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1359 "query dup keys list" (A1359.apply_query "http://h/p?a=0" [("a",["1359";"2718"])]);
+  p1359 "query multi vals2" (A1359.apply_query "http://h/p" [("a",[]);("b",["1359"])]);
+  p1359 "render slash path" (match A1359.endpoint_render ~base_url:"http://h/api/" ~path:"v1359" () with Ok s->s|Error e->e);
+  p1359 "render query list" (match A1359.endpoint_render ~base_url:"http://h/" ~path:"/v1359" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1359 "render no base path" (match A1359.endpoint_render ~base_url:"" ~path:"/v1359" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1359.history_message = { role; content } in
+  let call id name ns pe = A1359.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1359.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1359.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1359.History_text t -> "text:"^t | A1359.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1359.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1359 r.result | A1359.History_file j -> "file:"^js1359 j) m.content)^"]") msgs) in
+  let txt v = parse1359 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1359 "norm call result same msg" (show (A1359.normalize_tool_history [msg "assistant" [A1359.History_text "first1359"]; msg "assistant" [call "c1359" "f1359" None false];
+    msg "tool" [res "c1359" "f1359" None false (txt "ok1359")]]));
+  p1359 "norm pe call only" (show (A1359.normalize_tool_history [msg "assistant" [call "1359" "h1359" (Some "ns1359") true]; msg "tool" [res "1359" "h1359" (Some "ns1359") true (txt "ok1359")]]));
+  p1359 "norm dup result" (show (A1359.normalize_tool_history [msg "assistant" [call "1359" "f" None false; call "2718" "g" None true];
+    msg "tool" [res "1359" "f" None false (txt "a1359"); res "2718" "g" None true (txt "dup1359")]]));
+  p1359 "norm system only" (show (A1359.normalize_tool_history [msg "system" [A1359.History_text "dev1359"]]));
+  p1359 "norm file part" (show (A1359.normalize_tool_history [msg "user" [A1359.History_file (parse1359 {|{"uri":"u1359.png","mime":"image/png"}|})]]));
+  p1359 "norm ns mismatch" (show (A1359.normalize_tool_history [msg "assistant" [call "1359" "f" (Some "a1359") false];
+    msg "tool" [res "1359" "f" None false (txt "x1359")]]));
+  p1359 "norm assistant mid" (show (A1359.normalize_tool_history [msg "assistant" [A1359.History_text "mid1359"]; msg "tool" [res "1359" "f" None false (txt "x1359")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1359.Fold_text t -> "T:"^t.text | A1359.Fold_reasoning r -> "R:"^r.text
+    | A1359.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1359.Fold_tool_result r -> "Res:"^r.id
+    | A1359.Fold_compaction c -> "Comp:"^c.provider) (A1359.fold_content st)) in
+  let fold evs = let st = A1359.fold_empty () in List.iter (fun e -> ignore (A1359.fold_reduce st e)) evs; st in
+  p1359 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1359";text="a1359";native=None};
+    Turn.Reasoning_delta{id="2718";text="r1359";native=None}; Turn.Text_delta{id="1359";text="b1359";native=None}]));
+  p1359 "fold complete stop" (match A1359.fold_complete (fold [Turn.Text_delta{id="1";text="yo1359";native=None};
+    Turn.Text_delta{id="1";text="more1359";native=None}]) with Some _ -> "some" | None -> "none");
+  p1359 "fold partial reasoning" (match A1359.partial_of_fold (fold [Turn.Reasoning_delta{id="1359";text="part1359";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1359 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1359a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1359b";name="g1359";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1359.fold_tool_call) -> c.id) (A1359.fold_tool_calls st)));
+  p1359 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1359 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1359";native=None}]));
+  p1359 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1359 = A1359.Auth in
+  p1359 "secret placeholder2" (b1359 (A1359.Secret.is_placeholder (A1359.Secret.make "placeholder1359")) ^ b1359 (A1359.Secret.is_placeholder (A1359.Secret.make ""))
+    ^ A1359.Secret.to_string (A1359.Secret.make "sk-1359") ^ js1359 (A1359.Secret.to_json (A1359.Secret.make "sk-1359")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1359.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1359 "auth get header exact" (match Au1359.get_header [("X-A","1359");("x-a","2718")] "x-a" with Some v -> v | None -> "none");
+  p1359 "auth set replace dup" (hdrs (Au1359.set_header [("X-A","1359");("x-a","2718")] "X-A" "4077"));
+  p1359 "auth remove exact" (hdrs (Au1359.remove_header [("X-A","1359");("X-B","2718")] "x-b"));
+  p1359 "auth bearer value" (apply (Au1359.bearer "tok1359") []);
+  p1359 "auth header empty name" (apply (Au1359.header "X-1359" "") []);
+  p1359 "auth api_key env first" (apply (Au1359.from_authentication ~env:(fun n -> if n="K2" then Some "v1359" else None) (Au1359.api_key ["K1";"K2"]) None) []);
+  p1359 "auth api_key env none" (apply (Au1359.from_authentication ~env:(fun _ -> Some "env1359") (Au1359.api_key ["K1359"]) None) []);
+  p1359 "auth api_key explicit none" (apply (Au1359.from_authentication ~env:(fun _ -> Some "env1359") (Au1359.api_key ["K"]) (Some (Some "tok1359"))) []);
+  p1359 "auth custom error" (apply (Au1359.custom (fun hs -> Ok hs)) [("a1359","b1359")]);
+  p1359 "auth and_then both ok" (apply (Au1359.and_then (Au1359.header "a" "1359") (Au1359.header "a" "2718")) []);
+  p1359 "auth or_else second" (apply (Au1359.or_else (Au1359.custom (fun _ -> Error (Au1359.missing "x1359"))) (Au1359.header "c" "2718")) []);
+  p1359 "auth to_ai_error named" (let (t,m) = Au1359.to_ai_error (Au1359.missing "K1359") in t^":"^m);
+  p1359 "auth config env set" (apply (Au1359.credential_bearer (Au1359.config ~env:(fun _ -> Some "env1359") "K1359")) []);
+  (* media *)
+  p1359 "kind forms4" (String.concat "," (List.map M1359.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1359 ("detect2 "^l) (match M1359.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1359","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1359 ("ext2 "^s) (match M1359.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1359 "filetype upper ext" (match M1359.file_media_type "junk1359" "photo1359.PNG" with Some t -> t | None -> "none");
+  p1359 "filetype dotfile" (match M1359.file_media_type "junk1359" "noext1359" with Some t -> t | None -> "none");
+  let asset a = a.M1359.media_type ^ "|" ^ (match a.M1359.source with M1359.Bytes r -> "bytes:"^hex1359 r.data | M1359.Base64 r -> "b64:"^r.data | M1359.Url r -> "url:"^r.url | M1359.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1359.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1359 ("dataurl4 "^s) (tryasset (fun () -> M1359.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1359 "parse data url b64" (match M1359.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1359 ("isb64d "^String.escaped s) (b1359 (M1359.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1359 ("decodeheadd "^String.escaped s) (hex1359 (M1359.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1359 "b64 encode3" (String.concat "," (List.map M1359.base64_encode [""; "a"; "ab"; "\x00\x01"; "2718"]));
+  p1359 "make string url" (tryasset (fun () -> M1359.make (M1359.String_input "https://h/x1359.jpg")));
+  p1359 "make bytes png" (tryasset (fun () -> M1359.make (M1359.Bytes_input "GIF89a1359")));
+  p1359 "image data url" (tryasset (fun () -> M1359.image (M1359.String_input "https://h/x1359.mp4")));
+  p1359 "inline bytes2" (match M1359.inline (M1359.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1359 "inline url" (match M1359.inline (M1359.url ~media_type:"video/mp4" "https://h/i1359.mp4") with Some _ -> "some" | None -> "none");
+  p1359 "is_image forms2" (String.concat "," (List.map (fun mt -> b1359 (M1359.is_image_asset (M1359.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1359 "source b64 json" (js1359 (M1359.source_to_json (M1359.Base64 {data="QQ==";media_type="image/gif"})));
+  p1359 "source ref json" (js1359 (M1359.source_to_json (M1359.Ref {provider="openai";id="f1359";media_type=Some "image/png"})));
+  p1359 "source of json ref" (match M1359.source_of_json (parse1359 {|{"type":"url","url":"https://h/z1359.png"}|}) with Some s -> js1359 (M1359.source_to_json s) | None -> "none");
+  p1359 "asset json plain" (js1359 (M1359.asset_to_json (M1359.bytes ~media_type:"image/gif" "GIF89a")));
+  p1359 "local https ok" (match M1359.local_file_rejection (M1359.url "file:///tmp/x1359.png") with Some m -> m | None -> "none");
+  p1359 "expires set" (fo1359 (M1359.expires_at (M1359.url ~expires_at:1359. "https://h/x")));
+  p1359 "from tool file https" (asset (M1359.from_tool_file ~uri:"https://h/t1359.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1359.No_explicit -> "none" | C1359.Explicit_all -> "all" | C1359.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1359 ("gateway4 "^s) (expl (C1359.gateway_cache s)))
+    ["anthropic/claude-1359"; "azure/gpt-1359"; "vertex/gemini-1359"; "cohere/x1359"; "xai/x1359"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1359.r_tools r.C1359.r_system
+    (match r.C1359.r_messages with None -> "none" | Some C1359.Latest_user_message -> "user" | Some C1359.Latest_assistant -> "asst" | Some (C1359.Tail n) -> "tail"^string_of_int n) in
+  p1359 "resolve object tail" (resolved (C1359.resolve (Some (C1359.Object {tools=Some true;system=Some true;messages=Some (Some (C1359.Tail 0));ttl=Some "1h"}))));
+  p1359 "resolve object none-msg" (resolved (C1359.resolve (Some (C1359.Object {tools=Some true;system=Some true;messages=Some (Some C1359.Latest_assistant);ttl=Some "24h"}))));
+  p1359 "resolve absent" (resolved (C1359.resolve None));
+  p1359 "select no-explicit auto" (resolved (C1359.select_policy C1359.No_explicit None));
+  p1359 "select targets auto2" (resolved (C1359.select_policy (C1359.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1359.part = { kind; cache } in
+  let hint ttl : C1359.hint = { ttl } in
+  let req tools system messages cache explicit : C1359.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1359:C1359.part) = p1359.kind^(match p1359.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1359.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1359.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1359.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1359.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1359.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1359.messages)^"]" in
+  let msgc role kinds : C1359.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1359 "cache auto tools sys" (showreq (C1359.apply (req [C1359.Tool{name="b1359";cache=None};C1359.Namespace{name="ns1359";tools=[C1359.Tool{name="a1359";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1359.Auto) C1359.Explicit_all)));
+  p1359 "cache manual tool hint2" (showreq (C1359.with_manual (req [C1359.Tool{name="t1359";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1359.Explicit_all)
+    {C1359.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1359 "cache manual mixed oob" (showreq (C1359.with_manual (req [] [] [] None C1359.Explicit_all)
+    {C1359.tool_hints=[(-1,hint None)];system_hints=[(1359,hint None)];message_hints=[((0,1359),hint None)]}));
+  p1359 "breakpoints cap0" (let bp = C1359.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1359.max_breakpoints);
+  p1359 "cache control hint5m" (let bp = C1359.new_breakpoints () in
+    match C1359.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1359 j | None -> "none");
+  p1359 "cache control drain" (let bp = C1359.new_breakpoints ~cap:2 () in
+    let first = C1359.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1359.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1359 "places none policy" (b1359 (C1359.places_markers (req [] [] [] None C1359.No_explicit)));
+  p1359 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1359 v) (C1359.openai_ttl_fields C1359.Explicit_all (Some (C1359.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1359 "manual of applied2" (let r = C1359.apply (req [C1359.Tool{name="t1359";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1359.Auto) C1359.Explicit_all) in
+    let m = C1359.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1359 "partial to json2" (js1359 (A1359.partial_to_json {A1359.text=""}));
+  p1359 "partial of json text" (match A1359.partial_of_json (parse1359 {|{"text":"hi1359"}|}) with Some x -> x.text | None -> "none");
+  p1359 "partial of json scalar" (match A1359.partial_of_json (parse1359 {|{"text":1359}|}) with Some x -> x.text | None -> "none");
+  p1359 "with partial set" (let e = {A1359.reason_tag="Y1359";message="m1359";partial=None} in
+    match (A1359.with_partial e (Some {A1359.text=""})).partial with Some x -> x.text | None -> "none");
+  p1359 "with partial keep" (let e = {A1359.reason_tag="Y1359";message="m1359";partial=Some {A1359.text=""}} in
+    match (A1359.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1359 = A1359.Extraction in
+  p1359 "ext consts2" (E1359.provider ^ "|" ^ E1359.route_name ^ "|" ^ string_of_int (List.length E1359.answer_types));
+  p1359 "ext endpoint plain" (E1359.endpoint_path "/a/b1359/" ^ "|" ^ E1359.endpoint_path "");
+  p1359 "ext body plain" (js1359 (E1359.body ~model_id:"m1359" ~input:"" ~fields:[] ()));
+  p1359 "ext validate bogus" (match E1359.validate_fields [("f1359", parse1359 {|{"type":"bogus1359"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1359 "ext is answer3" (String.concat "," (List.map (fun t -> b1359 (E1359.is_answer_type t)) ["boolean";"estimate";"bogus1359";""]));
+  let dec t s = match E1359.decode_answer t (parse1359 s) with Ok j -> js1359 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1359 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1359}|}); ("number",{|{"value":"1359"}|});
+     ("date",{|{"value":1359}|}); ("list",{|{"value":"x1359"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1359.decode_response ~fields (parse1359 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1359 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1359 u.inputTokens^"/"^fo1359 u.outputTokens^"/"^fo1359 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1359 "ext resp two fields" (resp [("f",parse1359 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1359"}}}}|});
+  p1359 "ext resp extra answer" (resp [("f",parse1359 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1359}}}}|});
+  p1359 "ext resp empty env" (resp [("f",parse1359 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1359 = A1359.Compaction in
+  p1359 "comp part full" (match Cp1359.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1359");("encrypted",Message.String "enc1359")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1359 "comp part summary only2" (match Cp1359.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1359")]) with
+    Some c -> c.provider | None -> "none");
+  p1359 "comp part null" (match Cp1359.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1359 "comp resp with usage" (match Cp1359.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1359 (u <> None) | None -> "none");
+  p1359 "comp resp scalar" (match Cp1359.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1359 "comp can forms2" (String.concat "," (List.map (fun m -> b1359 (Cp1359.can_compact ?mechanism:m Cp1359.no_compact_api))
+    [Some "endpoint"; Some "trigger1359"; Some ""]));
+  p1359 "comp unsupported trigger2" (match Cp1359.unsupported_compaction ~provider:"p1359" ~route:"r1359" ~mechanism:"endpoint1359" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1359 "comp unsupported endpoint2" (match Cp1359.unsupported_compaction ~provider:"p1359" ~route:"r1359" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1359 = A1359.Request_encoding in
+  p1359 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1359.of_string s with Some e -> Re1359.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1359 "enc threshold2" (string_of_int (Re1359.fast_gzip_threshold / 1359));
+  p1359 "enc headers gzip" (let (hs, body) = Re1359.headers ~encoding:Re1359.Zstd "hi1359" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1359 "enc compress small" (match Re1359.compress "x1359" (Some Re1359.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1359 "enc compress none enc" (match Re1359.compress "x1359" (Some Re1359.None_encoding) with Some _ -> "some" | None -> "none");
+  p1359 "enc decompress plain" (match Re1359.decompress Re1359.Gzip "not-gzip1359" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1359 = A1359.Route_adapter in
+  let proto : (Json.t, string, int) R1359.protocol = { id="p1359";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1359.http ~name:"n1359" ~kind:"k1359" ~protocol:proto ~path:"v1359" in
+  let model = { R1359.id="m1359"; provider="prov1359"; api } in
+  let reqh = R1359.request ~model:{model with api=R1359.with_base_url api "http://h/base1359/"} ~prompt:"hi1359" in
+  p1359 "route compile slash" (match R1359.compile reqh with Ok pr -> pr.url ^ " " ^ js1359 pr.body | Error e -> e.message);
+  p1359 "route terminal ok" (match R1359.require_terminal ~route:"r1359"
+      [Turn.Text_delta{id="1";text="hi1359";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1359 "route terminal no finish" (match R1359.require_terminal ~route:"r1359"
+      [Turn.Text_delta{id="1";text="hi1359";native=None}; Turn.Text_delta{id="2";text="more1359";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1359 "route stream empty" (match R1359.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1359 "route generate finish2" (match R1359.generate ~send:(fun ~url:_ ~body:_ -> "a1359\nb1359\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1359 = List.rev !collected1359 in
+   let slice1359 a1359 b1359 =
+     List.filteri (fun i1359 _ -> i1359 >= a1359 && i1359 < b1359) all1359
+   in
+   check "D1359 1 token sub sum"
+     (slice1359 0 8 =
+      [
+        "1359.";
+        "0.";
+        "nan";
+        "1358.5";
+        "0.";
+        "-inf";
+        "None";
+        "2719." ])
+   ;
+   check "D1359 2 visible tool-result"
+     (slice1359 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4077.";
+        "{\"type\":\"error\",\"value\":\"e1359\"}";
+        "{\"type\":\"json\",\"value\":[1359]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1359 3 is-value sanitize"
+     (slice1359 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1359 4 sanitize json allow repair"
+     (slice1359 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1359 5 repair parse-partial"
+     (slice1359 32 40 =
+      [
+        "780d0a7931333539";
+        "0b1b";
+        "e29da4";
+        "\"a1359\239\191\189\"";
+        "{\"k1359\239\191\189\":\"v1359\"}";
+        "{\"a\":[{\"b1359\":[{\"c1359\":\"\239\191\1891359\"}]}]}";
+        "511 496 0 -1360 0 12 0 13";
+        "{\\\"i\\\":1359,}" ])
+   ;
+   check "D1359 6 parse-partial shapes"
+     (slice1359 40 48 =
+      [
+        "{'j':2718}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1359\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1359]";
+        "{}" ])
+   ;
+   check "D1359 7 parse-partial allow merge"
+     (slice1359 48 56 =
+      [
+        "\"x1359\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1359" ])
+   ;
+   check "D1359 8 merge cost-matches"
+     (slice1359 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1359\"";
+        "[1359]";
+        "{}";
+        "[1359e999]";
+        "[1359]";
+        "true";
+        "null" ])
+   ;
+   check "D1359 9 cost-matches ops"
+     (slice1359 64 72 =
+      [
+        "{\"a\":1359}";
+        "\"s1359\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1359}";
+        "{\"a\":{\"b\":2718}}";
+        "{\"a\":1359}" ])
+   ;
+   check "D1359 10 override factor"
+     (slice1359 72 80 =
+      [
+        "{\"a\":1359}";
+        "{\"a\":1359}";
+        "{\"a\":{\"b\":1359,\"c\":4077}}";
+        "{\"when\":{\"x\":1359},\"a\":2718}";
+        "{\"a\":1359}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1359 11 factor estimate"
+     (slice1359 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1359 12 estimate facts trim encode"
+     (slice1359 88 96 =
+      [
+        "false";
+        "{\"price\":1359,\"overrides\":null}";
+        "{\"price\":1359,\"overrides\":[\"x1359\"]}";
+        "{\"price\":1359,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2718},{\"price\":4077}]}";
+        "{\"price\":1359,\"overrides\":[{\"when\":{\"x\":{\"equals\":1359}},\"price\":2718},{\"price\":4077}]}";
+        "1.";
+        "2718.";
+        "1359." ])
+   ;
+   check "D1359 13 encode valid-url"
+     (slice1359 96 104 =
+      [
+        "1.";
+        "1359.";
+        "1.";
+        "0.";
+        "0.";
+        "2718.";
+        "2.718";
+        "2718." ])
+   ;
+   check "D1359 14 valid-url query endpoint"
+     (slice1359 104 112 =
+      [
+        "3693762.";
+        "1359.";
+        "inf";
+        "serviceTier=flex1359,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2718.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1359/api";
+        "" ])
+   ;
+   check "D1359 15 endpoint normalize"
+     (slice1359 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1359*()";
+        "x%40y%3Az1359";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1359 16 normalize fold"
+     (slice1359 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1359";
+        "http://h/p?b=";
+        "http://h/p?a=1359&a=2718";
+        "http://h/p?b=1359";
+        "http://h/apiv1359" ])
+   ;
+   check "D1359 17 fold secret auth"
+     (slice1359 128 136 =
+      [
+        "http://h/v1359?";
+        "InvalidRequest: Invalid request URL: /v1359";
+        "assistant:[text:first1359] | assistant:[call:c1359/f1359] | tool:[res:c1359/f1359={\"type\":\"text\",\"value\":\"ok1359\"}]";
+        "assistant:[call:1359/h1359] | tool:[res:1359/h1359={\"type\":\"text\",\"value\":\"ok1359\"}]";
+        "assistant:[call:1359/f,call:2718/g] | tool:[res:1359/f={\"type\":\"text\",\"value\":\"a1359\"},res:2718/g={\"type\":\"text\",\"value\":\"dup1359\"}]";
+        "system:[text:dev1359]";
+        "user:[file:{\"uri\":\"u1359.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1359/f] | tool:[res:1359/f={\"type\":\"text\",\"value\":\"x1359\"}]" ])
+   ;
+   check "D1359 18 auth headers api-key"
+     (slice1359 136 144 =
+      [
+        "assistant:[text:mid1359] | tool:[res:1359/f={\"type\":\"text\",\"value\":\"x1359\"}]";
+        "T:a1359b1359,R:r1359";
+        "none";
+        "None";
+        "t1359a,t1359b";
+        "";
+        "T:ab1359";
+        "R:r" ])
+   ;
+   check "D1359 19 auth custom media kind"
+     (slice1359 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1359";
+        "x-a=4077";
+        "X-A=1359";
+        "Ok authorization=Bearer tok1359";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1359";
+        "Ok authorization=Bearer env1359" ])
+   ;
+   check "D1359 20 media detect extension"
+     (slice1359 152 160 =
+      [
+        "Ok authorization=Bearer tok1359";
+        "Ok a1359=b1359";
+        "Ok a=2718";
+        "Ok c=2718";
+        "Authentication:Missing auth credential: K1359";
+        "Ok authorization=Bearer env1359";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1359 21 media data-url base64"
+     (slice1359 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1359 22 base64 make inline"
+     (slice1359 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1359 23 inline source asset"
+     (slice1359 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1359 24 asset gateway resolve"
+     (slice1359 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjcxOA==";
+        "application/octet-stream|url:https://h/x1359.jpg";
+        "image/gif|bytes:47494638396131333539";
+        "application/octet-stream|url:https://h/x1359.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1359 25 resolve select cache"
+     (slice1359 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1359\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1359.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1359.";
+        "audio/mpeg|url:https://h/t1359.mp3";
+        "all" ])
+   ;
+   check "D1359 26 cache manual breakpoints"
+     (slice1359 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1359 27 breakpoints places partial"
+     (slice1359 208 216 =
+      [
+        "false true none";
+        "tools[b1359,ns1359(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1359] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1359 28 partial extraction"
+     (slice1359 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1359";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1359 29 extraction decode response"
+     (slice1359 224 232 =
+      [
+        "//a/b1359/|/";
+        "{\"model\":\"m1359\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1359 30 compaction encoding"
+     (slice1359 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1359\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1359/-";
+        "none";
+        "none" ])
+   ;
+   check "D1359 31 encoding route"
+     (slice1359 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1359";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1543";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1359 32 route terminal stream"
+     (slice1359 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1359/v1359 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
