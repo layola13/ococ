@@ -1112,10 +1112,13 @@ let session_create ctx request =
                  (match Json.find "directory" loc with
                   | Some (Json.String directory) -> directory
                   | _ -> (ctx : context).directory);
-               workspaceID =
-                 (match Json.find "workspaceID" loc with
-                  | Some (Json.String workspace) -> Some workspace
-                  | _ -> None);
+               (* Location.PublicRef omits workspaceID
+                  (schema/src/location.ts), so a client-sent
+                  workspaceID is excess at decode and never
+                  reaches the row; only directory is picked.
+                  Stored-row workspaceID preservation in
+                  Session.info_json is untouched. *)
+               workspaceID = None;
              }))
     | Some _ ->
         Error (payload_expected "Location.PublicRef | null" [ "location" ])
