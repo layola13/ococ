@@ -22332,7 +22332,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
       let version =
         (if state.screens.highlights_version = "" then "2.6.6"
          else state.screens.highlights_version)
-        ^ " \194\183 0.1.247"
+        ^ " \194\183 0.1.248"
       in
       let home_footer =
         if terminal_height >= 14 && terminal_width >= 44 then
