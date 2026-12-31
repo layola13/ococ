@@ -278245,4 +278245,806 @@ let () =
         "Ok[1] Tool_call c1466 f {} native=google={\"thoughtSignature\":\"cs1466\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1466 native=google={\"thoughtSignature\":\"rs1466\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1466\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1467 Ai_core three-hundred-nineteenth
+     deep boundary remainder: rotation D1464
+     Ai_core three-hundred-eighteenth/D1465
+     Provider_openai three-hundred-eighteenth/D1466
+     Provider_gemini three-hundred-eighteenth, this
+     Ai_core three-hundred-nineteenth, next
+     D1468 Provider_openai three-hundred-nineteenth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1464-D1466 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred eighteen prior faces still has
+     a full remainder (167/256 values differ
+     from D1464 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1464 with
+     1467/2934 values (gen1467 flips 190/190
+     gen572 pairs forward a->b, opposite D1464
+     base direction; pair142 reverse exception
+     per D1464 state, pair22 pattern matched in
+     gen1464-normalized spelling, four-tier
+     missing measured forward-noexc 2
+     pair22+142, reverse-noexc 186,
+     forward+single best 1 pair142,
+     reverse+single best 185 pair0, no verbatim
+     zero tier; forward-adjusted-noexc 1
+     pair142, forward-adjusted+single best 0
+     pair142, unique adjusted zero tier,
+     see gen1467.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1467 = Ai_core in
+   let module M1467 = Ai_core.Media in
+   let module C1467 = Ai_core.Cache_policy in
+   let js1467 = Json.to_string in
+   let parse1467 s1467 =
+     match Json.parse s1467 with Ok j1467 -> j1467 | Error _ -> failwith s1467
+   in
+   let b1467 = string_of_bool in
+   let mjs1467 =
+     let rec go1467 = function
+       | Message.Null -> "null"
+       | Message.Bool x1467 -> string_of_bool x1467
+       | Message.Int i1467 -> string_of_int i1467
+       | Message.Float f1467 -> string_of_float f1467
+       | Message.String s1467 -> "\"" ^ s1467 ^ "\""
+       | Message.Array xs1467 ->
+           "[" ^ String.concat "," (List.map go1467 xs1467) ^ "]"
+       | Message.Object fs1467 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1467, v1467) -> "\"" ^ k1467 ^ "\":" ^ go1467 v1467) fs1467)
+           ^ "}"
+     in
+     go1467
+   in
+   let fo1467 = function None -> "None" | Some f1467 -> string_of_float f1467 in
+   let hex1467 s1467 =
+     String.concat ""
+       (List.init (String.length s1467)
+          (fun i1467 -> Printf.sprintf "%02x" (Char.code s1467.[i1467])))
+   in
+   let collected1467 = ref [] in
+   let p1467 _label1467 v1467 = collected1467 := v1467 :: !collected1467 in
+  (
+  (* token *)
+  p1467 "sub zero neg" (fo1467 (A1467.subtract_tokens (Some 0.) (Some (-1467.))));
+  p1467 "sub inf neginf" (fo1467 (A1467.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1467 "sub nan" (fo1467 (A1467.subtract_tokens (Some nan) (Some nan)));
+  p1467 "sub tiny" (fo1467 (A1467.subtract_tokens (Some 2934.) (Some 1467.5)));
+  p1467 "sum frac pair" (fo1467 (A1467.sum_tokens [Some 1467.5; Some (-1467.5); None]));
+  p1467 "sum big" (fo1467 (A1467.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1467 "sum two none" (fo1467 (A1467.sum_tokens [None; None]));
+  p1467 "sum cancel" (fo1467 (A1467.sum_tokens [Some 2.467; Some (-1.467); Some 2934.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1467 "visible neg o" (string_of_float (A1467.visible_output_tokens (usage (Some 2934.) (Some 2934.))));
+  p1467 "visible r half" (string_of_float (A1467.visible_output_tokens (usage (Some (-1467.)) (Some 0.))));
+  p1467 "visible neg pos r" (string_of_float (A1467.visible_output_tokens (usage None None)));
+  p1467 "visible none r" (string_of_float (A1467.visible_output_tokens (usage (Some 1467.) (Some (-2934.)))));
+  (* tool result *)
+  p1467 "trv text type" (js1467 (A1467.tool_result_value ~result_type:"error" (Json.String "e1467")));
+  p1467 "trv default type" (js1467 (A1467.tool_result_value (Json.Array [Json.Number "1467"])));
+  p1467 "trv empty type" (js1467 (A1467.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1467 "trv caps error" (js1467 (A1467.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1467 ("is_trv2 "^s) (b1467 (A1467.is_tool_result_value (parse1467 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1467"}|};
+     {|{"type":"content","value":1467}|}; {|{"type":"content","value":[{"type":"file","uri":"u1467"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1467|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1467 ("san2 "^l) (hex1467 (A1467.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1467");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1467 "sanjson str top" (js1467 (A1467.sanitize_json (Json.String "a1467\xed\xb0\x80")));
+  p1467 "sanjson key surrogate" (js1467 (A1467.sanitize_json (Json.Object [("k1467\xed\xa0\x80",Json.String "v1467")])));
+  p1467 "sanjson nested arr" (js1467 (A1467.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1467",Json.Array [Json.Object [("c1467",Json.String "\xed\xb0\x801467")]])]])])));
+  (* allow *)
+  p1467 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1467.Allow.atom lor A1467.Allow.collection) (A1467.Allow.all land A1467.Allow.special) (A1467.Allow.bool land A1467.Allow.str) (lnot 1467) (A1467.Allow.infinity land A1467.Allow.neg_infinity) (A1467.Allow.arr lor A1467.Allow.obj) (A1467.Allow.num land A1467.Allow.bool) (A1467.Allow.str lor A1467.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1467 ("repair2 "^String.escaped s) (String.escaped (A1467.repair_json s)))
+    [{|{"i":1467,}|}; "{'j':2934}"; {|"\udc00\ud800"|}; {|"\u1467"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1467 (match allow with None -> A1467.parse_partial s | Some a -> A1467.parse_partial ~allow:a s)
+    with A1467.Partial_json m -> "Partial:"^m | A1467.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1467 ("pp2 "^String.escaped s) (pp s))
+    ["0x1467"; "[1467,2934)"; {|{"a":1467)}|}; "\"x1467\"z"; "[1467:2934]"; "null1467"; "true1467"; "false1467";
+     "[.1467]"; "+1467"; "1467e+"; ".1467"; "\"t1467"; "[1467,2934;]"; {|{'a':1467}|};
+     "[1467e999]"; "\t[1467]\r"];
+  p1467 "pp allow num str2" (pp ~allow:A1467.Allow.num "true");
+  p1467 "pp allow str num2" (pp ~allow:A1467.Allow.str "null");
+  p1467 "pp allow arr obj2" (pp ~allow:A1467.Allow.arr "{\"a\":1467}");
+  p1467 "pp allow obj arr2" (pp ~allow:A1467.Allow.obj "\"s1467\"");
+  p1467 "pp allow inf neg2" (pp ~allow:A1467.Allow.infinity "-Infinity");
+  p1467 "pp allow neginf pos2" (pp ~allow:A1467.Allow.neg_infinity "Infinity");
+  p1467 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1467 "pp allow atom arr2" (pp ~allow:A1467.Allow.atom "{\"a\":1467}");
+  (* merge *)
+  p1467 "merge patch scalar over obj" (js1467 (A1467.merge_json (parse1467 {|{"a":1467}|}) (parse1467 {|{"a":{"b":2934}}|})));
+  p1467 "merge arr over arr" (js1467 (A1467.merge_json (parse1467 {|{"a":[1467]}|}) (parse1467 {|{"a":1467}|})));
+  p1467 "merge empty obj patch" (js1467 (A1467.merge_json (parse1467 {|{"a":1467}|}) (parse1467 {|{}|})));
+  p1467 "merge null base" (js1467 (A1467.merge_json Json.Null (parse1467 {|{"a":1467}|})));
+  p1467 "merge deep keep sibling" (js1467 (A1467.merge_json (parse1467 {|{"a":{"b":1467,"c":2934}}|}) (parse1467 {|{"a":{"c":4401}}|})));
+  p1467 "merge when in patch only" (js1467 (A1467.merge_json (parse1467 {|{"when":{"x":1467},"a":1467}|}) (parse1467 {|{"a":2934}|})));
+  p1467 "merge num base obj patch" (js1467 (A1467.merge_json (Json.String "s1467") (parse1467 {|{"a":1467}|})));
+  (* cost_matches *)
+  let cm w facts = match A1467.cost_matches (parse1467 w) facts with None -> "None" | Some v -> b1467 v in
+  p1467 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1467 "cm all both true" (cm {|{"all":[{"x":{"equals":1467}},{"y":{"equals":2934}}]}|} [("x",A1467.Fact_number 1467.);("y",A1467.Fact_number 1467.)]);
+  p1467 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1467}},{"y":{"equals":2934}}]}|} [("y",A1467.Fact_number 2934.)]);
+  p1467 "cm not missing" (cm {|{"not":{"x":{"equals":1467}}}|} [("x",A1467.Fact_number 1467.)]);
+  p1467 "cm not scalar" (cm {|{"not":"x1467"}|} []);
+  p1467 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1467.Fact_number 1467.)]);
+  p1467 "cm equals num vs str" (cm {|{"x":{"equals":1467}}|} [("x",A1467.Fact_string "1467")]);
+  p1467 "cm in nums" (cm {|{"x":{"in":[1467,2934]}}|} [("x",A1467.Fact_number 2934.)]);
+  p1467 "cm lt str bound" (cm {|{"x":{"lt":1467}}|} [("x",A1467.Fact_number 1467.)]);
+  p1467 "cm gte eq bound" (cm {|{"x":{"gte":2934}}|} [("x",A1467.Fact_number 1467.)]);
+  p1467 "cm lte over" (cm {|{"x":{"lte":2934}}|} [("x",A1467.Fact_number 2934.)]);
+  p1467 "cm unknown key cond" (cm {|{"x":{"neq":1467}}|} [("x",A1467.Fact_number 2934.)]);
+  (* override/factor *)
+  p1467 "override overrides null" (js1467 (A1467.cost_override (parse1467 {|{"price":1467,"overrides":null}|}) []));
+  p1467 "override string item" (js1467 (A1467.cost_override (parse1467 {|{"price":1467,"overrides":["x1467"]}|}) []));
+  p1467 "override no when match" (js1467 (A1467.cost_override (parse1467 {|{"price":1467,"overrides":[{"when":{"x":{"equals":1}},"price":2934},{"price":4401}]}|}) []));
+  p1467 "override when missing fact" (js1467 (A1467.cost_override (parse1467 {|{"price":1467,"overrides":[{"when":{"x":{"equals":1467}},"price":2934},{"price":4401}]}|}) []));
+  let cf f path = string_of_float (A1467.cost_factor_at (parse1467 f) path) in
+  p1467 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1467 "cf deep num" (cf {|{"a":{"b":2934}}|} ["a";"b"]);
+  p1467 "cf scalar mid path" (cf {|{"a":1467}|} ["a";"b"]);
+  p1467 "cf numeric string" (cf {|{"a":"x1467"}|} ["a"]);
+  p1467 "cf empty path obj" (cf {|1467|} []);
+  p1467 "cf arr leaf" (cf {|{"a":[1467,2934]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1467.estimate_cost (parse1467 cost) u facts) in
+  let u = A1467.empty_cost_usage in
+  p1467 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2934.; cache_read_input_tokens=Some 2934.} []);
+  p1467 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1467 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1467.; reasoning_tokens=Some 2934.} []);
+  p1467 "est websearch zero" (est {|{"webSearch":{"price":1467}}|} {u with web_searches=Some 2.} []);
+  p1467 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1467}]}|}
+    {u with input_tokens=Some 1467.} [("x",A1467.Fact_number 1.)]);
+  p1467 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1467}}}|} {u with media=[("audio","input",[("seconds",2934.)])]} []);
+  p1467 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1467000.; input_tokens=Some 2934.} []);
+  p1467 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1467.Fact_string s->s|A1467.Fact_number n->string_of_float n|A1467.Fact_bool x->b1467 x))
+    (A1467.cost_facts ~usage:usg ~body:(parse1467 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1467 "facts tier string" (facts {|{"service_tier":"flex1467","speed":"fast1467"}|} Turn.empty_usage None);
+  p1467 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1467 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2934.; cacheReadInputTokens=Some 2934.} None);
+  p1467 "trim no slash" (String.escaped (A1467.trim_base_url "http://h1467/api/"));
+  p1467 "trim empty" (String.escaped (A1467.trim_base_url "/"));
+  p1467 "encode reserved" (A1467.encode_uri_component "a+b=c&d");
+  p1467 "encode tilde bang" (A1467.encode_uri_component "!1467*()");
+  p1467 "encode space pct" (A1467.encode_uri_component "x@y:z1467");
+  List.iter (fun s -> p1467 ("valid2 "^s) (b1467 (A1467.valid_url s)))
+    ["http://h1467:80/x"; "wss://h/x1467"; "https://h/%2"; "http://h1467-";
+     "https://h/p#1467"; "http://[::1]"; "http://h:0"; "http://.h1467"];
+  p1467 "query append second" (A1467.apply_query "http://h/p#frag" [("z",["1467"])]);
+  p1467 "query empty val" (A1467.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1467 "query dup keys list" (A1467.apply_query "http://h/p?a=0" [("a",["1467";"2934"])]);
+  p1467 "query multi vals2" (A1467.apply_query "http://h/p" [("a",[]);("b",["1467"])]);
+  p1467 "render slash path" (match A1467.endpoint_render ~base_url:"http://h/api/" ~path:"v1467" () with Ok s->s|Error e->e);
+  p1467 "render query list" (match A1467.endpoint_render ~base_url:"http://h/" ~path:"/v1467" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1467 "render no base path" (match A1467.endpoint_render ~base_url:"" ~path:"/v1467" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1467.history_message = { role; content } in
+  let call id name ns pe = A1467.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1467.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1467.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1467.History_text t -> "text:"^t | A1467.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1467.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1467 r.result | A1467.History_file j -> "file:"^js1467 j) m.content)^"]") msgs) in
+  let txt v = parse1467 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1467 "norm call result same msg" (show (A1467.normalize_tool_history [msg "assistant" [A1467.History_text "first1467"]; msg "assistant" [call "c1467" "f1467" None false];
+    msg "tool" [res "c1467" "f1467" None false (txt "ok1467")]]));
+  p1467 "norm pe call only" (show (A1467.normalize_tool_history [msg "assistant" [call "1467" "h1467" (Some "ns1467") true]; msg "tool" [res "1467" "h1467" (Some "ns1467") true (txt "ok1467")]]));
+  p1467 "norm dup result" (show (A1467.normalize_tool_history [msg "assistant" [call "1467" "f" None false; call "2934" "g" None true];
+    msg "tool" [res "1467" "f" None false (txt "a1467"); res "2934" "g" None true (txt "dup1467")]]));
+  p1467 "norm system only" (show (A1467.normalize_tool_history [msg "system" [A1467.History_text "dev1467"]]));
+  p1467 "norm file part" (show (A1467.normalize_tool_history [msg "user" [A1467.History_file (parse1467 {|{"uri":"u1467.png","mime":"image/png"}|})]]));
+  p1467 "norm ns mismatch" (show (A1467.normalize_tool_history [msg "assistant" [call "1467" "f" (Some "a1467") false];
+    msg "tool" [res "1467" "f" None false (txt "x1467")]]));
+  p1467 "norm assistant mid" (show (A1467.normalize_tool_history [msg "assistant" [A1467.History_text "mid1467"]; msg "tool" [res "1467" "f" None false (txt "x1467")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1467.Fold_text t -> "T:"^t.text | A1467.Fold_reasoning r -> "R:"^r.text
+    | A1467.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1467.Fold_tool_result r -> "Res:"^r.id
+    | A1467.Fold_compaction c -> "Comp:"^c.provider) (A1467.fold_content st)) in
+  let fold evs = let st = A1467.fold_empty () in List.iter (fun e -> ignore (A1467.fold_reduce st e)) evs; st in
+  p1467 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1467";text="a1467";native=None};
+    Turn.Reasoning_delta{id="2934";text="r1467";native=None}; Turn.Text_delta{id="1467";text="b1467";native=None}]));
+  p1467 "fold complete stop" (match A1467.fold_complete (fold [Turn.Text_delta{id="1";text="yo1467";native=None};
+    Turn.Text_delta{id="1";text="more1467";native=None}]) with Some _ -> "some" | None -> "none");
+  p1467 "fold partial reasoning" (match A1467.partial_of_fold (fold [Turn.Reasoning_delta{id="1467";text="part1467";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1467 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1467a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1467b";name="g1467";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1467.fold_tool_call) -> c.id) (A1467.fold_tool_calls st)));
+  p1467 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1467 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1467";native=None}]));
+  p1467 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1467 = A1467.Auth in
+  p1467 "secret placeholder2" (b1467 (A1467.Secret.is_placeholder (A1467.Secret.make "placeholder1467")) ^ b1467 (A1467.Secret.is_placeholder (A1467.Secret.make ""))
+    ^ A1467.Secret.to_string (A1467.Secret.make "sk-1467") ^ js1467 (A1467.Secret.to_json (A1467.Secret.make "sk-1467")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1467.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1467 "auth get header exact" (match Au1467.get_header [("X-A","1467");("x-a","2934")] "x-a" with Some v -> v | None -> "none");
+  p1467 "auth set replace dup" (hdrs (Au1467.set_header [("X-A","1467");("x-a","2934")] "X-A" "4401"));
+  p1467 "auth remove exact" (hdrs (Au1467.remove_header [("X-A","1467");("X-B","2934")] "x-b"));
+  p1467 "auth bearer value" (apply (Au1467.bearer "tok1467") []);
+  p1467 "auth header empty name" (apply (Au1467.header "X-1467" "") []);
+  p1467 "auth api_key env first" (apply (Au1467.from_authentication ~env:(fun n -> if n="K2" then Some "v1467" else None) (Au1467.api_key ["K1";"K2"]) None) []);
+  p1467 "auth api_key env none" (apply (Au1467.from_authentication ~env:(fun _ -> Some "env1467") (Au1467.api_key ["K1467"]) None) []);
+  p1467 "auth api_key explicit none" (apply (Au1467.from_authentication ~env:(fun _ -> Some "env1467") (Au1467.api_key ["K"]) (Some (Some "tok1467"))) []);
+  p1467 "auth custom error" (apply (Au1467.custom (fun hs -> Ok hs)) [("a1467","b1467")]);
+  p1467 "auth and_then both ok" (apply (Au1467.and_then (Au1467.header "a" "1467") (Au1467.header "a" "2934")) []);
+  p1467 "auth or_else second" (apply (Au1467.or_else (Au1467.custom (fun _ -> Error (Au1467.missing "x1467"))) (Au1467.header "c" "2934")) []);
+  p1467 "auth to_ai_error named" (let (t,m) = Au1467.to_ai_error (Au1467.missing "K1467") in t^":"^m);
+  p1467 "auth config env set" (apply (Au1467.credential_bearer (Au1467.config ~env:(fun _ -> Some "env1467") "K1467")) []);
+  (* media *)
+  p1467 "kind forms4" (String.concat "," (List.map M1467.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1467 ("detect2 "^l) (match M1467.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1467","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1467 ("ext2 "^s) (match M1467.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1467 "filetype upper ext" (match M1467.file_media_type "junk1467" "photo1467.PNG" with Some t -> t | None -> "none");
+  p1467 "filetype dotfile" (match M1467.file_media_type "junk1467" "noext1467" with Some t -> t | None -> "none");
+  let asset a = a.M1467.media_type ^ "|" ^ (match a.M1467.source with M1467.Bytes r -> "bytes:"^hex1467 r.data | M1467.Base64 r -> "b64:"^r.data | M1467.Url r -> "url:"^r.url | M1467.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1467.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1467 ("dataurl4 "^s) (tryasset (fun () -> M1467.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1467 "parse data url b64" (match M1467.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1467 ("isb64d "^String.escaped s) (b1467 (M1467.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1467 ("decodeheadd "^String.escaped s) (hex1467 (M1467.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1467 "b64 encode3" (String.concat "," (List.map M1467.base64_encode [""; "a"; "ab"; "\x00\x01"; "2934"]));
+  p1467 "make string url" (tryasset (fun () -> M1467.make (M1467.String_input "https://h/x1467.jpg")));
+  p1467 "make bytes png" (tryasset (fun () -> M1467.make (M1467.Bytes_input "GIF89a1467")));
+  p1467 "image data url" (tryasset (fun () -> M1467.image (M1467.String_input "https://h/x1467.mp4")));
+  p1467 "inline bytes2" (match M1467.inline (M1467.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1467 "inline url" (match M1467.inline (M1467.url ~media_type:"video/mp4" "https://h/i1467.mp4") with Some _ -> "some" | None -> "none");
+  p1467 "is_image forms2" (String.concat "," (List.map (fun mt -> b1467 (M1467.is_image_asset (M1467.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1467 "source b64 json" (js1467 (M1467.source_to_json (M1467.Base64 {data="QQ==";media_type="image/gif"})));
+  p1467 "source ref json" (js1467 (M1467.source_to_json (M1467.Ref {provider="openai";id="f1467";media_type=Some "image/png"})));
+  p1467 "source of json ref" (match M1467.source_of_json (parse1467 {|{"type":"url","url":"https://h/z1467.png"}|}) with Some s -> js1467 (M1467.source_to_json s) | None -> "none");
+  p1467 "asset json plain" (js1467 (M1467.asset_to_json (M1467.bytes ~media_type:"image/gif" "GIF89a")));
+  p1467 "local https ok" (match M1467.local_file_rejection (M1467.url "file:///tmp/x1467.png") with Some m -> m | None -> "none");
+  p1467 "expires set" (fo1467 (M1467.expires_at (M1467.url ~expires_at:1467. "https://h/x")));
+  p1467 "from tool file https" (asset (M1467.from_tool_file ~uri:"https://h/t1467.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1467.No_explicit -> "none" | C1467.Explicit_all -> "all" | C1467.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1467 ("gateway4 "^s) (expl (C1467.gateway_cache s)))
+    ["anthropic/claude-1467"; "azure/gpt-1467"; "vertex/gemini-1467"; "cohere/x1467"; "xai/x1467"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1467.r_tools r.C1467.r_system
+    (match r.C1467.r_messages with None -> "none" | Some C1467.Latest_user_message -> "user" | Some C1467.Latest_assistant -> "asst" | Some (C1467.Tail n) -> "tail"^string_of_int n) in
+  p1467 "resolve object tail" (resolved (C1467.resolve (Some (C1467.Object {tools=Some true;system=Some true;messages=Some (Some (C1467.Tail 0));ttl=Some "1h"}))));
+  p1467 "resolve object none-msg" (resolved (C1467.resolve (Some (C1467.Object {tools=Some true;system=Some true;messages=Some (Some C1467.Latest_assistant);ttl=Some "24h"}))));
+  p1467 "resolve absent" (resolved (C1467.resolve None));
+  p1467 "select no-explicit auto" (resolved (C1467.select_policy C1467.No_explicit None));
+  p1467 "select targets auto2" (resolved (C1467.select_policy (C1467.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1467.part = { kind; cache } in
+  let hint ttl : C1467.hint = { ttl } in
+  let req tools system messages cache explicit : C1467.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1467:C1467.part) = p1467.kind^(match p1467.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1467.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1467.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1467.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1467.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1467.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1467.messages)^"]" in
+  let msgc role kinds : C1467.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1467 "cache auto tools sys" (showreq (C1467.apply (req [C1467.Tool{name="b1467";cache=None};C1467.Namespace{name="ns1467";tools=[C1467.Tool{name="a1467";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1467.Auto) C1467.Explicit_all)));
+  p1467 "cache manual tool hint2" (showreq (C1467.with_manual (req [C1467.Tool{name="t1467";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1467.Explicit_all)
+    {C1467.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1467 "cache manual mixed oob" (showreq (C1467.with_manual (req [] [] [] None C1467.Explicit_all)
+    {C1467.tool_hints=[(-1,hint None)];system_hints=[(1467,hint None)];message_hints=[((0,1467),hint None)]}));
+  p1467 "breakpoints cap0" (let bp = C1467.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1467.max_breakpoints);
+  p1467 "cache control hint5m" (let bp = C1467.new_breakpoints () in
+    match C1467.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1467 j | None -> "none");
+  p1467 "cache control drain" (let bp = C1467.new_breakpoints ~cap:2 () in
+    let first = C1467.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1467.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1467 "places none policy" (b1467 (C1467.places_markers (req [] [] [] None C1467.No_explicit)));
+  p1467 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1467 v) (C1467.openai_ttl_fields C1467.Explicit_all (Some (C1467.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1467 "manual of applied2" (let r = C1467.apply (req [C1467.Tool{name="t1467";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1467.Auto) C1467.Explicit_all) in
+    let m = C1467.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1467 "partial to json2" (js1467 (A1467.partial_to_json {A1467.text=""}));
+  p1467 "partial of json text" (match A1467.partial_of_json (parse1467 {|{"text":"hi1467"}|}) with Some x -> x.text | None -> "none");
+  p1467 "partial of json scalar" (match A1467.partial_of_json (parse1467 {|{"text":1467}|}) with Some x -> x.text | None -> "none");
+  p1467 "with partial set" (let e = {A1467.reason_tag="Y1467";message="m1467";partial=None} in
+    match (A1467.with_partial e (Some {A1467.text=""})).partial with Some x -> x.text | None -> "none");
+  p1467 "with partial keep" (let e = {A1467.reason_tag="Y1467";message="m1467";partial=Some {A1467.text=""}} in
+    match (A1467.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1467 = A1467.Extraction in
+  p1467 "ext consts2" (E1467.provider ^ "|" ^ E1467.route_name ^ "|" ^ string_of_int (List.length E1467.answer_types));
+  p1467 "ext endpoint plain" (E1467.endpoint_path "/a/b1467/" ^ "|" ^ E1467.endpoint_path "");
+  p1467 "ext body plain" (js1467 (E1467.body ~model_id:"m1467" ~input:"" ~fields:[] ()));
+  p1467 "ext validate bogus" (match E1467.validate_fields [("f1467", parse1467 {|{"type":"bogus1467"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1467 "ext is answer3" (String.concat "," (List.map (fun t -> b1467 (E1467.is_answer_type t)) ["boolean";"estimate";"bogus1467";""]));
+  let dec t s = match E1467.decode_answer t (parse1467 s) with Ok j -> js1467 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1467 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1467}|}); ("number",{|{"value":"1467"}|});
+     ("date",{|{"value":1467}|}); ("list",{|{"value":"x1467"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1467.decode_response ~fields (parse1467 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1467 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1467 u.inputTokens^"/"^fo1467 u.outputTokens^"/"^fo1467 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1467 "ext resp two fields" (resp [("f",parse1467 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1467"}}}}|});
+  p1467 "ext resp extra answer" (resp [("f",parse1467 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1467}}}}|});
+  p1467 "ext resp empty env" (resp [("f",parse1467 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1467 = A1467.Compaction in
+  p1467 "comp part full" (match Cp1467.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1467");("encrypted",Message.String "enc1467")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1467 "comp part summary only2" (match Cp1467.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1467")]) with
+    Some c -> c.provider | None -> "none");
+  p1467 "comp part null" (match Cp1467.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1467 "comp resp with usage" (match Cp1467.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1467 (u <> None) | None -> "none");
+  p1467 "comp resp scalar" (match Cp1467.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1467 "comp can forms2" (String.concat "," (List.map (fun m -> b1467 (Cp1467.can_compact ?mechanism:m Cp1467.no_compact_api))
+    [Some "endpoint"; Some "trigger1467"; Some ""]));
+  p1467 "comp unsupported trigger2" (match Cp1467.unsupported_compaction ~provider:"p1467" ~route:"r1467" ~mechanism:"endpoint1467" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1467 "comp unsupported endpoint2" (match Cp1467.unsupported_compaction ~provider:"p1467" ~route:"r1467" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1467 = A1467.Request_encoding in
+  p1467 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1467.of_string s with Some e -> Re1467.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1467 "enc threshold2" (string_of_int (Re1467.fast_gzip_threshold / 1467));
+  p1467 "enc headers gzip" (let (hs, body) = Re1467.headers ~encoding:Re1467.Zstd "hi1467" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1467 "enc compress small" (match Re1467.compress "x1467" (Some Re1467.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1467 "enc compress none enc" (match Re1467.compress "x1467" (Some Re1467.None_encoding) with Some _ -> "some" | None -> "none");
+  p1467 "enc decompress plain" (match Re1467.decompress Re1467.Gzip "not-gzip1467" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1467 = A1467.Route_adapter in
+  let proto : (Json.t, string, int) R1467.protocol = { id="p1467";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1467.http ~name:"n1467" ~kind:"k1467" ~protocol:proto ~path:"v1467" in
+  let model = { R1467.id="m1467"; provider="prov1467"; api } in
+  let reqh = R1467.request ~model:{model with api=R1467.with_base_url api "http://h/base1467/"} ~prompt:"hi1467" in
+  p1467 "route compile slash" (match R1467.compile reqh with Ok pr -> pr.url ^ " " ^ js1467 pr.body | Error e -> e.message);
+  p1467 "route terminal ok" (match R1467.require_terminal ~route:"r1467"
+      [Turn.Text_delta{id="1";text="hi1467";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1467 "route terminal no finish" (match R1467.require_terminal ~route:"r1467"
+      [Turn.Text_delta{id="1";text="hi1467";native=None}; Turn.Text_delta{id="2";text="more1467";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1467 "route stream empty" (match R1467.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1467 "route generate finish2" (match R1467.generate ~send:(fun ~url:_ ~body:_ -> "a1467\nb1467\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1467 = List.rev !collected1467 in
+   let slice1467 a1467 b1467 =
+     List.filteri (fun i1467 _ -> i1467 >= a1467 && i1467 < b1467) all1467
+   in
+   check "D1467 1 token sub sum"
+     (slice1467 0 8 =
+      [
+        "1467.";
+        "0.";
+        "nan";
+        "1466.5";
+        "0.";
+        "-inf";
+        "None";
+        "2935." ])
+   ;
+   check "D1467 2 visible tool-result"
+     (slice1467 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4401.";
+        "{\"type\":\"error\",\"value\":\"e1467\"}";
+        "{\"type\":\"json\",\"value\":[1467]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1467 3 is-value sanitize"
+     (slice1467 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1467 4 sanitize json allow repair"
+     (slice1467 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1467 5 repair parse-partial"
+     (slice1467 32 40 =
+      [
+        "780d0a7931343637";
+        "0b1b";
+        "e29da4";
+        "\"a1467\239\191\189\"";
+        "{\"k1467\239\191\189\":\"v1467\"}";
+        "{\"a\":[{\"b1467\":[{\"c1467\":\"\239\191\1891467\"}]}]}";
+        "511 496 0 -1468 0 12 0 13";
+        "{\\\"i\\\":1467,}" ])
+   ;
+   check "D1467 6 parse-partial shapes"
+     (slice1467 40 48 =
+      [
+        "{'j':2934}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1467\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1467]";
+        "{}" ])
+   ;
+   check "D1467 7 parse-partial allow merge"
+     (slice1467 48 56 =
+      [
+        "\"x1467\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1467" ])
+   ;
+   check "D1467 8 merge cost-matches"
+     (slice1467 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1467\"";
+        "[1467]";
+        "{}";
+        "[1467e999]";
+        "[1467]";
+        "true";
+        "null" ])
+   ;
+   check "D1467 9 cost-matches ops"
+     (slice1467 64 72 =
+      [
+        "{\"a\":1467}";
+        "\"s1467\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1467}";
+        "{\"a\":{\"b\":2934}}";
+        "{\"a\":1467}" ])
+   ;
+   check "D1467 10 override factor"
+     (slice1467 72 80 =
+      [
+        "{\"a\":1467}";
+        "{\"a\":1467}";
+        "{\"a\":{\"b\":1467,\"c\":4401}}";
+        "{\"when\":{\"x\":1467},\"a\":2934}";
+        "{\"a\":1467}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1467 11 factor estimate"
+     (slice1467 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1467 12 estimate facts trim encode"
+     (slice1467 88 96 =
+      [
+        "false";
+        "{\"price\":1467,\"overrides\":null}";
+        "{\"price\":1467,\"overrides\":[\"x1467\"]}";
+        "{\"price\":1467,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":2934},{\"price\":4401}]}";
+        "{\"price\":1467,\"overrides\":[{\"when\":{\"x\":{\"equals\":1467}},\"price\":2934},{\"price\":4401}]}";
+        "1.";
+        "2934.";
+        "1467." ])
+   ;
+   check "D1467 13 encode valid-url"
+     (slice1467 96 104 =
+      [
+        "1.";
+        "1467.";
+        "1.";
+        "0.";
+        "0.";
+        "2934.";
+        "2.934";
+        "2934." ])
+   ;
+   check "D1467 14 valid-url query endpoint"
+     (slice1467 104 112 =
+      [
+        "4304178.";
+        "1467.";
+        "inf";
+        "serviceTier=flex1467,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2934.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1467/api";
+        "" ])
+   ;
+   check "D1467 15 endpoint normalize"
+     (slice1467 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1467*()";
+        "x%40y%3Az1467";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1467 16 normalize fold"
+     (slice1467 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1467";
+        "http://h/p?b=";
+        "http://h/p?a=1467&a=2934";
+        "http://h/p?b=1467";
+        "http://h/apiv1467" ])
+   ;
+   check "D1467 17 fold secret auth"
+     (slice1467 128 136 =
+      [
+        "http://h/v1467?";
+        "InvalidRequest: Invalid request URL: /v1467";
+        "assistant:[text:first1467] | assistant:[call:c1467/f1467] | tool:[res:c1467/f1467={\"type\":\"text\",\"value\":\"ok1467\"}]";
+        "assistant:[call:1467/h1467] | tool:[res:1467/h1467={\"type\":\"text\",\"value\":\"ok1467\"}]";
+        "assistant:[call:1467/f,call:2934/g] | tool:[res:1467/f={\"type\":\"text\",\"value\":\"a1467\"},res:2934/g={\"type\":\"text\",\"value\":\"dup1467\"}]";
+        "system:[text:dev1467]";
+        "user:[file:{\"uri\":\"u1467.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1467/f] | tool:[res:1467/f={\"type\":\"text\",\"value\":\"x1467\"}]" ])
+   ;
+   check "D1467 18 auth headers api-key"
+     (slice1467 136 144 =
+      [
+        "assistant:[text:mid1467] | tool:[res:1467/f={\"type\":\"text\",\"value\":\"x1467\"}]";
+        "T:a1467b1467,R:r1467";
+        "none";
+        "None";
+        "t1467a,t1467b";
+        "";
+        "T:ab1467";
+        "R:r" ])
+   ;
+   check "D1467 19 auth custom media kind"
+     (slice1467 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1467";
+        "x-a=4401";
+        "X-A=1467";
+        "Ok authorization=Bearer tok1467";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1467";
+        "Ok authorization=Bearer env1467" ])
+   ;
+   check "D1467 20 media detect extension"
+     (slice1467 152 160 =
+      [
+        "Ok authorization=Bearer tok1467";
+        "Ok a1467=b1467";
+        "Ok a=2934";
+        "Ok c=2934";
+        "Authentication:Missing auth credential: K1467";
+        "Ok authorization=Bearer env1467";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1467 21 media data-url base64"
+     (slice1467 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1467 22 base64 make inline"
+     (slice1467 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1467 23 inline source asset"
+     (slice1467 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1467 24 asset gateway resolve"
+     (slice1467 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MjkzNA==";
+        "application/octet-stream|url:https://h/x1467.jpg";
+        "image/gif|bytes:47494638396131343637";
+        "application/octet-stream|url:https://h/x1467.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1467 25 resolve select cache"
+     (slice1467 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1467\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1467.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1467.";
+        "audio/mpeg|url:https://h/t1467.mp3";
+        "all" ])
+   ;
+   check "D1467 26 cache manual breakpoints"
+     (slice1467 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1467 27 breakpoints places partial"
+     (slice1467 208 216 =
+      [
+        "false true none";
+        "tools[b1467,ns1467(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1467] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1467 28 partial extraction"
+     (slice1467 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1467";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1467 29 extraction decode response"
+     (slice1467 224 232 =
+      [
+        "//a/b1467/|/";
+        "{\"model\":\"m1467\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1467 30 compaction encoding"
+     (slice1467 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1467\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1467/-";
+        "none";
+        "none" ])
+   ;
+   check "D1467 31 encoding route"
+     (slice1467 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1467";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1429";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1467 32 route terminal stream"
+     (slice1467 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1467/v1467 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
