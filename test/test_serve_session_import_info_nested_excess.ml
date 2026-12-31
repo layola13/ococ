@@ -197,9 +197,10 @@ let () =
   | Ok Session_cmd.Already_exists -> check "cli import already exists" false
   | Error message -> check ("cli import: " ^ message) false);
   (* Stored-row preservation is not import: a session row that
-     legitimately carries a location workspaceID, fork and
-     revert (stored Location.Ref / Session.Info shape) still
-     exports them verbatim. *)
+     legitimately carries fork and revert still exports them
+     verbatim, but export info is PublicSessionInfo, so its
+     location is PublicRef and a stored workspaceID does not
+     echo (par749). *)
   let store4 = Session_store.create_store () in
   let stored =
     Session.create
@@ -234,9 +235,9 @@ let () =
    with
   | Ok exported ->
       check
-        (Printf.sprintf "stored row fork/revert/workspaceID preserved (%s)"
+        (Printf.sprintf "stored row fork/revert kept, workspaceID stripped (%s)"
            exported)
-        (contains (squash exported) "\"workspaceID\":\"ws_stored\""
+        (not (contains exported "workspaceID")
         && contains exported "\"fork\""
         && contains exported "\"revert\""
         && contains exported "ROWEXCESS")

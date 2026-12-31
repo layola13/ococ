@@ -966,8 +966,8 @@ let import_into ?directory ?project_id store text =
                        revert) are typed-picked or not carried
                        by import, pinned by
                        test_serve_session_import_info_nested_excess.
-                       Stored-row workspaceID preservation is
-                       untouched. *)
+                       A stored-row workspaceID likewise never
+                       echoes in info_json (par749). *)
                     Option.map
                       (fun directory ->
                         { Session.directory; workspaceID = None })

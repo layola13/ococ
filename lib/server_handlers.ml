@@ -1121,8 +1121,9 @@ let session_create ctx request =
                   (schema/src/location.ts), so a client-sent
                   workspaceID is excess at decode and never
                   reaches the row; only directory is picked.
-                  Stored-row workspaceID preservation in
-                  Session.info_json is untouched. *)
+                  A stored-row workspaceID likewise never
+                  echoes: Session.info_json emits PublicRef
+                  (par749). *)
                workspaceID = None;
              }))
     | Some _ ->

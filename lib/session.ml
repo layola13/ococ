@@ -521,11 +521,18 @@ let info_json ?project_id ?directory session =
   in
   let fields = opt "permissions" session.permissions fields in
   let fields = opt "revert" (Option.map revert_json session.revert) fields in
+  (* PublicSessionInfo location is Location.PublicRef
+     (protocol/src/groups/session.ts, schema/src/location.ts):
+     the stored Location.Ref minus workspaceID, so a stored-row
+     workspaceID never echoes in a session-info response
+     (list/create/import/get/fork, export info). The row keeps
+     it; the session.created event location is the full Ref
+     and still carries it (par748, par749). *)
   let location =
-    [ ( "directory",
+    [
+      ( "directory",
         Json.String
-          (Option.value directory ~default:session.location.directory) ) ]
-    |> opt "workspaceID"
-         (Option.map (fun v -> Json.String v) session.location.workspaceID)
+          (Option.value directory ~default:session.location.directory) );
+    ]
   in
   Json.Object (fields @ [ ("location", Json.Object location) ])
