@@ -926,6 +926,9 @@ let providers_json () =
       Json.Array (List.map project_provider providers)
   | _ -> Json.Array []
 
+(* Raw-store projection with masked key preview; defined
+   after the store layer below via providers_json_public. *)
+
 (* Internal build identity for stale-serve detection (user
    2026-12-30: upgraded to 0.1.239 but /cxu-web on reused the
    pre-upgrade serve on the port, so the browser kept hitting
@@ -933,6 +936,1499 @@ let providers_json () =
    version + front-end asset digest against the installed
    binary/plugin and restarts a mismatched serve instead of
    reusing it. Bump with lib/cli.ml + lib/tui_app.ml. *)
+
+(* --- relay store: the SAME cxu.json the TUI /cxu-replay
+   panel edits (user 2026-12-31: web Relay page showed
+   All 0 while TUI had relays configured -- the list route
+   was a panel stub). Every web relay surface reads/writes
+   this store; mutations then run the cxu plugin's own
+   sync so /model hot-loads exactly like a TUI edit.
+   Keys never leave in list/detail projections: masked
+   apiKeyPreview (original previewSecret caliber) +
+   hasKey only. Explicit relay-config/backup export is
+   the original includesSecrets surface, admin-gated by
+   the cxu credential upstream. *)
+
+let store_path () =
+  match Sys.getenv_opt "CXU_STORE" with
+  | Some path when path <> "" -> path
+  | _ -> Filename.concat (config_dir ()) "cxu.json"
+
+let store_fields () =
+  match read_file (store_path ()) with
+  | Some text -> (
+      match Json.parse text with
+      | Ok (Json.Object fields) -> fields
+      | _ -> [])
+  | None -> []
+
+let store_providers () =
+  match List.assoc_opt "providers" (store_fields ()) with
+  | Some (Json.Array providers) -> providers
+  | _ -> []
+
+let write_store providers =
+  let fields =
+    List.filter (fun (name, _) -> name <> "providers") (store_fields ())
+    @ [ ("providers", Json.Array providers) ]
+  in
+  let path = store_path () in
+  let dir = Filename.dirname path in
+  (try Unix.mkdir dir 0o755 with _ -> ());
+  let tmp = path ^ ".tmp" in
+  let oc = open_out_bin tmp in
+  output_string oc (Json.to_string_pretty (Json.Object fields));
+  output_string oc "\n";
+  close_out oc;
+  (try Unix.chmod tmp 0o600 with _ -> ());
+  Unix.rename tmp path
+
+let fld name json =
+  match Json.find name json with
+  | Some (Json.String value) -> Some value
+  | _ -> None
+
+let fld_default name default json =
+  Option.value (fld name json) ~default
+
+let fld_arr name json =
+  match Json.find name json with
+  | Some (Json.Array items) -> items
+  | _ -> []
+
+let set_fld name value = function
+  | Json.Object fields ->
+      Json.Object
+        (List.filter (fun (key, _) -> key <> name) fields
+        @ [ (name, value) ])
+  | other -> other
+
+let remove_fld name = function
+  | Json.Object fields ->
+      Json.Object (List.filter (fun (key, _) -> key <> name) fields)
+  | other -> other
+
+let now_ms () = Unix.gettimeofday () *. 1000.
+
+let preview_secret secret =
+  let len = String.length secret in
+  if len <= 8 then "********"
+  else
+    String.sub secret 0 4 ^ "..." ^ String.sub secret (len - 4) 4
+
+let provider_first_key provider =
+  let direct = String.trim (fld_default "apiKey" "" provider) in
+  if direct <> "" then Some direct
+  else
+    fld_arr "groups" provider
+    |> List.find_map (fun group ->
+           fld_arr "keys" group
+           |> List.find_map (function
+                | Json.String key when String.trim key <> "" ->
+                    Some (String.trim key)
+                | _ -> None))
+
+let project_provider_public provider =
+  let preview =
+    match provider_first_key provider with
+    | Some key -> Some (preview_secret key)
+    | None -> fld "apiKeyPreview" provider
+  in
+  match sanitize provider with
+  | Json.Object fields ->
+      let groups =
+        match List.assoc_opt "groups" fields with
+        | Some (Json.Array groups) ->
+            Json.Array
+              (List.map
+                 (fun group ->
+                   match group with
+                   | Json.Object group_fields ->
+                       Json.Object
+                         (group_fields
+                         @ List.filter
+                             (fun (name, _) ->
+                               not (List.mem_assoc name group_fields))
+                             [ ("keys", Json.Array []);
+                               ("groupRatio", Json.Number "1");
+                               ("models", Json.Array []) ])
+                   | other -> other)
+                 groups)
+        | _ -> Json.Array []
+      in
+      let fields =
+        List.filter
+          (fun (name, _) -> name <> "groups" && name <> "apiKeyPreview")
+          fields
+        @ [ ("groups", groups) ]
+        @ (match preview with
+           | Some preview ->
+               [ ("apiKeyPreview", Json.String preview) ]
+           | None -> [])
+      in
+      Json.Object
+        (fields
+        @ List.filter
+            (fun (name, _) -> not (List.mem_assoc name fields))
+            [ ("kind", Json.String "responsesRelay");
+              ("nativeModels", Json.Array []);
+              ("modelAliases", Json.Array []);
+              ("createdAt", Json.Number "0");
+              ("updatedAt", Json.Number "0") ])
+  | other -> other
+
+let relay_list_item provider =
+  let groups = fld_arr "groups" provider in
+  let first = match groups with group :: _ -> Some group | [] -> None in
+  let opt_str name value =
+    ( name,
+      match value with
+      | Some text when String.trim text <> "" -> Json.String text
+      | _ -> Json.Null )
+  in
+  let num_or_null name =
+    ( name,
+      match Json.find name provider with
+      | Some (Json.Number _ as number) -> number
+      | _ -> Json.Null )
+  in
+  let quota = Json.find "quotaUsd" provider in
+  let used = Json.find "usedQuotaUsd" provider in
+  let usage_rate =
+    match (quota, used) with
+    | Some q, Some u -> (
+        match (Json.as_float q, Json.as_float u) with
+        | Some q, Some u when q > 0. && u >= 0. ->
+            Json.Number (Printf.sprintf "%g" (u /. q))
+        | _ -> Json.Null)
+    | _ -> Json.Null
+  in
+  Json.Object
+    [ ("providerId", Json.String (fld_default "id" "" provider));
+      ( "providerName",
+        Json.String
+          (fld_default "name" (fld_default "id" "" provider) provider) );
+      ("kind", Json.String (fld_default "kind" "responsesRelay" provider));
+      ("baseUrl", Json.String (fld_default "baseUrl" "" provider));
+      opt_str "defaultModel" (fld "defaultModel" provider);
+      opt_str "stationType" (fld "stationType" provider);
+      opt_str "remark" (fld "remark" provider);
+      ( "serviceProvider",
+        Option.value (Json.find "serviceProvider" provider)
+          ~default:Json.Null );
+      ( "sharedImport",
+        Option.value (Json.find "sharedImport" provider)
+          ~default:Json.Null );
+      num_or_null "quotaUsd";
+      num_or_null "usedQuotaUsd";
+      ("quotaUsageRate", usage_rate);
+      ("groupCount", Json.Number (string_of_int (List.length groups)));
+      ( "enabled",
+        Json.Bool
+          (groups = []
+          || List.exists
+               (fun group -> fld "status" group <> Some "disabled")
+               groups) );
+      opt_str "firstGroupId"
+        (Option.bind first (fun group -> fld "id" group));
+      opt_str "firstGroupName"
+        (Option.bind first (fun group -> fld "name" group));
+      ( "firstGroupRatio",
+        match Option.bind first (fun group -> Json.find "groupRatio" group) with
+        | Some (Json.Number _ as number) -> number
+        | _ -> Json.Number "1" );
+      opt_str "firstGroupProtocol"
+        (Option.bind first (fun group -> fld "responseProtocol" group));
+      ( "apiKeyConfigured",
+        Json.Bool (provider_first_key provider <> None) );
+      ( "createdAt",
+        Option.value (Json.find "createdAt" provider)
+          ~default:(Json.Number "0") );
+      ( "updatedAt",
+        Option.value (Json.find "updatedAt" provider)
+          ~default:(Json.Number "0") ) ]
+
+let relay_settings_list ~trashed =
+  store_providers ()
+  |> List.filter (fun provider ->
+         let is_trashed =
+           match Json.find "trashedAt" provider with
+           | Some (Json.Number _) -> true
+           | _ -> false
+         in
+         is_trashed = trashed)
+  |> List.map relay_list_item
+
+let find_provider id =
+  List.find_opt
+    (fun provider -> fld "id" provider = Some id)
+    (store_providers ())
+
+let slug_id name =
+  let buf = Buffer.create (String.length name) in
+  String.iter
+    (fun c ->
+      let c = Char.lowercase_ascii c in
+      if
+        (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9')
+        || c = '.' || c = '_' || c = ':' || c = '-'
+      then Buffer.add_char buf c
+      else Buffer.add_char buf '-')
+    (String.trim name);
+  let slug = Buffer.contents buf in
+  let rec trim_left i =
+    if i < String.length slug && slug.[i] = '-' then trim_left (i + 1)
+    else i
+  in
+  let rec trim_right i =
+    if i > 0 && slug.[i - 1] = '-' then trim_right (i - 1) else i
+  in
+  let start = trim_left 0 in
+  let stop = trim_right (String.length slug) in
+  if stop <= start then "provider"
+  else String.sub slug start (stop - start)
+
+(* Upsert one provider into cxu.json. Incoming groups with
+   empty/masked keys keep the stored keys (detail views are
+   masked, so an edit round-trip must not wipe the pool);
+   an explicit apiKey replaces the provider-level key. *)
+let save_provider ~provider ~api_key ~merge_into =
+  let providers = store_providers () in
+  let requested_id = String.trim (fld_default "id" "" provider) in
+  let name = String.trim (fld_default "name" "" provider) in
+  if name = "" then Error "providerName is required"
+  else
+    let merge_target =
+      match merge_into with
+      | Some id when String.trim id <> "" ->
+          List.find_opt
+            (fun entry -> fld "id" entry = Some (String.trim id))
+            providers
+      | _ ->
+          if requested_id <> "" then None
+          else
+            List.find_opt
+              (fun entry ->
+                String.lowercase_ascii
+                  (String.trim (fld_default "name" "" entry))
+                = String.lowercase_ascii name)
+              providers
+    in
+    match (merge_into, merge_target) with
+    | Some id, None when String.trim id <> "" ->
+        Error ("Provider not found: " ^ String.trim id)
+    | _ ->
+        let id =
+          match merge_target with
+          | Some target -> fld_default "id" requested_id target
+          | None ->
+              if requested_id <> "" then requested_id else slug_id name
+        in
+        let existing =
+          match merge_target with
+          | Some _ as target -> target
+          | None ->
+              List.find_opt
+                (fun entry -> fld "id" entry = Some id)
+                providers
+        in
+        let existing_groups =
+          match existing with
+          | Some entry -> fld_arr "groups" entry
+          | None -> []
+        in
+        let incoming_groups = fld_arr "groups" provider in
+        let groups =
+          if incoming_groups = [] && existing_groups <> [] then
+            existing_groups
+          else
+            List.map
+              (fun group ->
+                let keys =
+                  fld_arr "keys" group
+                  |> List.filter_map (function
+                       | Json.String key
+                         when String.trim key <> ""
+                              && not (contains_sub key "...") ->
+                           Some (Json.String (String.trim key))
+                       | _ -> None)
+                in
+                if keys <> [] then set_fld "keys" (Json.Array keys) group
+                else
+                  let stored =
+                    List.find_opt
+                      (fun entry ->
+                        fld "id" entry = fld "id" group
+                        && fld "id" group <> None)
+                      existing_groups
+                  in
+                  match stored with
+                  | Some entry ->
+                      set_fld "keys"
+                        (Json.Array (fld_arr "keys" entry))
+                        group
+                  | None -> set_fld "keys" (Json.Array []) group)
+              incoming_groups
+        in
+        let provider = set_fld "id" (Json.String id) provider in
+        let provider = set_fld "groups" (Json.Array groups) provider in
+        let provider =
+          match api_key with
+          | Some key when String.trim key <> "" ->
+              set_fld "apiKey" (Json.String (String.trim key)) provider
+          | _ -> (
+              match existing with
+              | Some entry -> (
+                  match fld "apiKey" entry with
+                  | Some key
+                    when fld_default "apiKey" "" provider = "" ->
+                      set_fld "apiKey" (Json.String key) provider
+                  | _ -> provider)
+              | None -> provider)
+        in
+        let created =
+          match Json.find "createdAt" provider with
+          | Some (Json.Number text) when text <> "0" -> Json.Number text
+          | _ -> (
+              match
+                Option.bind existing (fun entry ->
+                    Json.find "createdAt" entry)
+              with
+              | Some number -> number
+              | None -> Json.Number (Printf.sprintf "%.0f" (now_ms ())))
+        in
+        let provider = set_fld "createdAt" created provider in
+        let provider =
+          set_fld "updatedAt"
+            (Json.Number (Printf.sprintf "%.0f" (now_ms ())))
+            provider
+        in
+        let provider =
+          match provider_first_key provider with
+          | Some key ->
+              set_fld "apiKeyPreview"
+                (Json.String (preview_secret key))
+                provider
+          | None -> provider
+        in
+        let next =
+          List.filter
+            (fun entry -> fld "id" entry <> Some id)
+            providers
+          @ [ provider ]
+        in
+        write_store next;
+        Ok provider
+
+let delete_provider id =
+  write_store
+    (List.filter
+       (fun entry -> fld "id" entry <> Some id)
+       (store_providers ()));
+  Ok ()
+
+let trash_provider id =
+  match find_provider id with
+  | None -> Error ("Provider not found: " ^ id)
+  | Some provider ->
+      let trashed =
+        provider
+        |> set_fld "trashedAt"
+             (Json.Number (Printf.sprintf "%.0f" (now_ms ())))
+        |> set_fld "updatedAt"
+             (Json.Number (Printf.sprintf "%.0f" (now_ms ())))
+      in
+      write_store
+        (List.map
+           (fun entry -> if fld "id" entry = Some id then trashed else entry)
+           (store_providers ()));
+      Ok trashed
+
+let restore_provider id =
+  match find_provider id with
+  | None -> Error ("Provider not found: " ^ id)
+  | Some provider ->
+      let restored =
+        provider |> remove_fld "trashedAt"
+        |> set_fld "updatedAt"
+             (Json.Number (Printf.sprintf "%.0f" (now_ms ())))
+      in
+      write_store
+        (List.map
+           (fun entry ->
+             if fld "id" entry = Some id then restored else entry)
+           (store_providers ()));
+      Ok restored
+
+(* Run the cxu plugin's own sync (same code path as the
+   TUI panel) so web edits materialize into opencode
+   config and /model hot-loads. Missing binary is an
+   explicit error, never a fake success. *)
+let sync_relays () =
+  let exe_dir = Filename.dirname Sys.executable_name in
+  let candidates =
+    [ Filename.concat (config_dir ()) "plugins/cxu/cxu";
+      Filename.concat (config_dir ()) "plugin/cxu/cxu";
+      Filename.concat exe_dir "plugins/cxu/cxu";
+      Filename.concat (Sys.getcwd ()) "plugins/cxu/cxu" ]
+  in
+  match
+    List.find_opt
+      (fun path ->
+        try Unix.access path [ Unix.X_OK ]; true
+        with Unix.Unix_error _ -> false)
+      candidates
+  with
+  | None ->
+      Error
+        "relay saved to cxu.json but the cxu plugin binary was not found to sync into opencode config"
+  | Some binary -> (
+      try
+        let output = run_capture [| binary; "sync" |] in
+        if contains_sub output "cxu synced" then Ok ()
+        else Error ("cxu sync failed: " ^ String.trim output)
+      with exn ->
+        Error ("cxu sync failed: " ^ Printexc.to_string exn))
+
+let relay_settings_view provider =
+  let groups =
+    fld_arr "groups" provider
+    |> List.map (fun group ->
+           let opt name =
+             ( name,
+               match fld name group with
+               | Some text when String.trim text <> "" ->
+                   Json.String text
+               | _ -> Json.Null )
+           in
+           Json.Object
+             [ ("groupId", Json.String (fld_default "id" "" group));
+               ( "groupName",
+                 Json.String (fld_default "name" "" group) );
+               opt "baseUrl";
+               ("kind", Json.String (fld_default "kind" "text" group));
+               ( "enabled",
+                 Json.Bool (fld "status" group <> Some "disabled") );
+               ( "groupRatio",
+                 Option.value (Json.find "groupRatio" group)
+                   ~default:(Json.Number "1") );
+               ( "contextWindow",
+                 Option.value (Json.find "contextWindow" group)
+                   ~default:Json.Null );
+               ( "models",
+                 Json.Array
+                   (fld_arr "models" group
+                   |> List.filter (function
+                        | Json.String _ -> true
+                        | _ -> false)) );
+               ( "modelCapabilities",
+                 Option.value (Json.find "modelCapabilities" group)
+                   ~default:(Json.Object []) );
+               opt "responseProtocol";
+               opt "responseProtocolMode";
+               ( "claudeCodeHeadersEnabled",
+                 Json.Bool
+                   (Json.find "claudeCodeHeadersEnabled" group
+                   = Some (Json.Bool true)) );
+               opt "claudeCodeVersion";
+               ( "commandBlacklistEnabled",
+                 Json.Bool
+                   (Json.find "commandBlacklistEnabled" group
+                   <> Some (Json.Bool false)) );
+               ( "commandBlacklist",
+                 Json.Array (fld_arr "commandBlacklist" group) );
+               ( "networkAllowlist",
+                 Json.Array (fld_arr "networkAllowlist" group) );
+               ( "apiKeyConfigured",
+                 Json.Bool
+                   (fld "authType" group = Some "none"
+                   || provider_first_key
+                        (Json.Object
+                           [ ("groups", Json.Array [ group ]) ])
+                      <> None
+                   || provider_first_key provider <> None) ) ])
+  in
+  Json.Object
+    [ ("providerId", Json.String (fld_default "id" "" provider));
+      ("providerName", Json.String (fld_default "name" "" provider));
+      ("kind", Json.String (fld_default "kind" "responsesRelay" provider));
+      ("baseUrl", Json.String (fld_default "baseUrl" "" provider));
+      ( "defaultModel",
+        match fld "defaultModel" provider with
+        | Some text when String.trim text <> "" -> Json.String text
+        | _ -> Json.Null );
+      ( "models",
+        Json.Array
+          (fld_arr "nativeModels" provider
+          |> List.filter (function Json.String _ -> true | _ -> false)) );
+      ("groups", Json.Array groups) ]
+
+(* buildRelaySettingsProvider caliber for the HTTP
+   create/update surface: name/baseUrl required, at
+   least one group, group inputs merged onto existing
+   groups by id/name, keys preserved when not resent. *)
+let build_relay_provider ~body ~existing =
+  let first_string names =
+    List.find_map
+      (fun name ->
+        match fld name body with
+        | Some text when String.trim text <> "" -> Some (String.trim text)
+        | _ -> None)
+      names
+  in
+  let name =
+    match first_string [ "providerName"; "channelName"; "name" ] with
+    | Some name -> Some name
+    | None -> Option.bind existing (fun entry -> fld "name" entry)
+  in
+  let base_url =
+    match first_string [ "baseUrl"; "baseURL" ] with
+    | Some url -> Some url
+    | None -> Option.bind existing (fun entry -> fld "baseUrl" entry)
+  in
+  match (name, base_url) with
+  | None, _ -> Error "providerName is required"
+  | _, None -> Error "baseUrl is required"
+  | Some name, Some base_url ->
+      let group_inputs =
+        match Json.find "groups" body with
+        | Some (Json.Array groups) -> groups
+        | _ -> (
+            match Json.find "group" body with
+            | Some (Json.Object _ as group) -> [ group ]
+            | _ ->
+                if
+                  List.exists
+                    (fun key -> Json.find key body <> None)
+                    [ "groupId"; "groupName"; "apiKey"; "groupRatio" ]
+                then [ body ]
+                else [])
+      in
+      if existing = None && group_inputs = [] then
+        Error "At least one relay group is required"
+      else
+        let existing_groups =
+          match existing with
+          | Some entry -> fld_arr "groups" entry
+          | None -> []
+        in
+        let build_group input =
+          let explicit_id =
+            match fld "groupId" input with
+            | Some _ as id -> id
+            | None -> fld "id" input
+          in
+          let requested_name =
+            match fld "groupName" input with
+            | Some _ as name -> name
+            | None -> fld "name" input
+          in
+          let previous =
+            match explicit_id with
+            | Some id ->
+                List.find_opt
+                  (fun group -> fld "id" group = Some id)
+                  existing_groups
+            | None -> (
+                match
+                  List.find_opt
+                    (fun group -> fld "name" group = requested_name)
+                    existing_groups
+                with
+                | Some _ as found -> found
+                | None ->
+                    if
+                      List.length existing_groups = 1
+                      && List.length group_inputs = 1
+                    then Some (List.hd existing_groups)
+                    else None)
+          in
+          let group_name =
+            match requested_name with
+            | Some name when String.trim name <> "" -> Some name
+            | _ -> Option.bind previous (fun group -> fld "name" group)
+          in
+          match group_name with
+          | None -> Error "groupName is required"
+          | Some group_name ->
+              let id =
+                match explicit_id with
+                | Some id -> id
+                | None -> (
+                    match Option.bind previous (fun g -> fld "id" g) with
+                    | Some id -> id
+                    | None -> slug_id group_name)
+              in
+              let base =
+                Option.value previous ~default:(Json.Object [])
+              in
+              let put name value json =
+                match value with
+                | Some value -> set_fld name value json
+                | None -> json
+              in
+              let group = base in
+              let group = set_fld "id" (Json.String id) group in
+              let group = set_fld "name" (Json.String group_name) group in
+              let group =
+                put "baseUrl"
+                  (match fld "baseUrl" input with
+                   | Some _ as url -> Option.map (fun u -> Json.String u) url
+                   | None ->
+                       Option.map
+                         (fun u -> Json.String u)
+                         (fld "baseURL" input))
+                  group
+              in
+              let group =
+                put "kind"
+                  (Option.map (fun v -> Json.String v) (fld "kind" input))
+                  group
+              in
+              let group =
+                match Json.find "enabled" input with
+                | Some (Json.Bool enabled) ->
+                    set_fld "status"
+                      (Json.String
+                         (if enabled then "enabled" else "disabled"))
+                      group
+                | _ ->
+                    put "status"
+                      (Option.map
+                         (fun v -> Json.String v)
+                         (fld "status" input))
+                      group
+              in
+              let group =
+                put "groupRatio"
+                  (match Json.find "groupRatio" input with
+                   | Some _ as ratio -> ratio
+                   | None -> Json.find "ratio" input)
+                  group
+              in
+              let group =
+                put "models" (Json.find "models" input) group
+              in
+              let group =
+                put "responseProtocol"
+                  (Option.map
+                     (fun v -> Json.String v)
+                     (fld "responseProtocol" input))
+                  group
+              in
+              let group =
+                put "responseProtocolMode"
+                  (Option.map
+                     (fun v -> Json.String v)
+                     (fld "responseProtocolMode" input))
+                  group
+              in
+              let group =
+                put "contextWindow" (Json.find "contextWindow" input)
+                  group
+              in
+              let keys =
+                match fld "apiKey" input with
+                | Some key when String.trim key <> "" ->
+                    Some (Json.Array [ Json.String (String.trim key) ])
+                | _ -> (
+                    match Json.find "keys" input with
+                    | Some (Json.Array (_ :: _) as keys) -> Some keys
+                    | _ -> None)
+              in
+              let group = put "keys" keys group in
+              let group =
+                if Json.find "keys" group = None then
+                  set_fld "keys" (Json.Array []) group
+                else group
+              in
+              let group =
+                if Json.find "groupRatio" group = None then
+                  set_fld "groupRatio" (Json.Number "1") group
+                else group
+              in
+              let group =
+                if Json.find "models" group = None then
+                  set_fld "models" (Json.Array []) group
+                else group
+              in
+              Ok group
+        in
+        let rec build_all acc = function
+          | [] -> Ok (List.rev acc)
+          | input :: rest -> (
+              match build_group input with
+              | Ok group -> build_all (group :: acc) rest
+              | Error message -> Error message)
+        in
+        (match build_all [] group_inputs with
+         | Error message -> Error message
+         | Ok built ->
+             let groups =
+               if Json.find "replaceGroups" body = Some (Json.Bool true)
+               then built
+               else
+                 let merged =
+                   List.fold_left
+                     (fun acc group ->
+                       if
+                         List.exists
+                           (fun entry ->
+                             fld "id" entry = fld "id" group)
+                           acc
+                       then
+                         List.map
+                           (fun entry ->
+                             if fld "id" entry = fld "id" group then
+                               group
+                             else entry)
+                           acc
+                       else acc @ [ group ])
+                     existing_groups built
+                 in
+                 merged
+             in
+             if groups = [] then
+               Error "At least one relay group is required"
+             else
+               let provider =
+                 Option.value existing ~default:(Json.Object [])
+               in
+               let provider =
+                 set_fld "id"
+                   (Json.String
+                      (match existing with
+                       | Some entry -> fld_default "id" "" entry
+                       | None ->
+                           Option.value
+                             (first_string [ "providerId"; "id" ])
+                             ~default:""))
+                   provider
+               in
+               let provider = set_fld "name" (Json.String name) provider in
+               let provider =
+                 set_fld "baseUrl" (Json.String base_url) provider
+               in
+               let provider =
+                 match fld "kind" body with
+                 | Some kind -> set_fld "kind" (Json.String kind) provider
+                 | None -> provider
+               in
+               let provider =
+                 set_fld "groups" (Json.Array groups) provider
+               in
+               let models =
+                 match Json.find "models" body with
+                 | Some (Json.Array _ as models) -> Some models
+                 | _ -> (
+                     match Json.find "nativeModels" body with
+                     | Some (Json.Array _ as models) -> Some models
+                     | _ -> None)
+               in
+               let provider =
+                 match models with
+                 | Some models -> set_fld "nativeModels" models provider
+                 | None -> provider
+               in
+               let provider =
+                 match fld "defaultModel" body with
+                 | Some model ->
+                     set_fld "defaultModel" (Json.String model) provider
+                 | None -> provider
+               in
+               Ok provider)
+
+let export_bundle ~schema ~includes_secrets ~profile =
+  let providers =
+    store_providers ()
+    |> List.map (fun provider ->
+           if profile then
+             let provider = remove_fld "apiKey" provider in
+             let provider = remove_fld "apiKeyPreview" provider in
+             set_fld "groups"
+               (Json.Array
+                  (fld_arr "groups" provider
+                  |> List.map (fun group ->
+                         set_fld "keys" (Json.Array []) group)))
+               provider
+           else provider)
+  in
+  Json.Object
+    ([ ("schema", Json.String schema);
+       ("exportedAt", Json.Number (Printf.sprintf "%.0f" (now_ms ()))) ]
+    @ (if includes_secrets then
+         [ ("includesSecrets", Json.Bool true) ]
+       else [])
+    @ [ ("providers", Json.Array providers) ]
+    @
+    if schema = "codex-react-ui.relay-backup.v1" then
+      [ ( "providerSecrets",
+          Json.Array
+            (store_providers ()
+            |> List.filter_map (fun provider ->
+                   match fld "apiKey" provider with
+                   | Some key when String.trim key <> "" ->
+                       Some
+                         (Json.Object
+                            [ ( "providerId",
+                                Json.String (fld_default "id" "" provider) );
+                              ("apiKey", Json.String key) ])
+                   | _ -> None)) ) ]
+    else [])
+
+let import_bundle ~schema ~require_secrets body =
+  match Json.parse body with
+  | Ok (Json.Object _ as json) ->
+      if fld "schema" json <> Some schema then
+        Error ("Unsupported schema: expected " ^ schema)
+      else if
+        require_secrets
+        && Json.find "includesSecrets" json <> Some (Json.Bool true)
+      then Error "Bundle must declare includesSecrets=true"
+      else
+        (match Json.find "providers" json with
+         | Some (Json.Array imported) ->
+             let providers = store_providers () in
+             let merged =
+               List.fold_left
+                 (fun acc entry ->
+                   let id = fld_default "id" "" entry in
+                   if id = "" then acc
+                   else
+                     let existing =
+                       List.find_opt
+                         (fun existing -> fld "id" existing = Some id)
+                         acc
+                     in
+                     let entry =
+                       (* profile imports carry no keys: keep
+                          stored keys for the same provider *)
+                       match existing with
+                       | Some existing
+                         when provider_first_key entry = None ->
+                           let entry =
+                             match fld "apiKey" existing with
+                             | Some key ->
+                                 set_fld "apiKey" (Json.String key) entry
+                             | None -> entry
+                           in
+                           set_fld "groups"
+                             (Json.Array
+                                (fld_arr "groups" entry
+                                |> List.map (fun group ->
+                                       let stored =
+                                         List.find_opt
+                                           (fun g ->
+                                             fld "id" g = fld "id" group)
+                                           (fld_arr "groups" existing)
+                                       in
+                                       match stored with
+                                       | Some stored ->
+                                           set_fld "keys"
+                                             (Json.Array
+                                                (fld_arr "keys" stored))
+                                             group
+                                       | None -> group)))
+                             entry
+                       | _ -> entry
+                     in
+                     List.filter
+                       (fun existing -> fld "id" existing <> Some id)
+                       acc
+                     @ [ entry ])
+                 providers imported
+             in
+             let merged =
+               (* relay-backup providerSecrets land on the
+                  provider apiKey field, same store *)
+               fld_arr "providerSecrets" json
+               |> List.fold_left
+                    (fun acc secret ->
+                      match
+                        (fld "providerId" secret, fld "apiKey" secret)
+                      with
+                      | Some provider_id, Some key ->
+                          List.map
+                            (fun entry ->
+                              if fld "id" entry = Some provider_id then
+                                set_fld "apiKey" (Json.String key) entry
+                              else entry)
+                            acc
+                      | _ -> acc)
+                    merged
+             in
+             write_store merged;
+             Ok
+               (Json.Object
+                  [ ( "importedProviders",
+                      Json.Number
+                        (string_of_int (List.length imported)) );
+                    ( "providers",
+                      Json.Array
+                        (List.map project_provider_public merged) ) ])
+         | _ -> Error "Bundle is missing providers")
+  | _ -> Error "Bundle must be a JSON object"
+
+
+let providers_json_public () =
+  Json.Array
+    (store_providers ()
+    |> List.filter (fun provider ->
+           match Json.find "trashedAt" provider with
+           | Some (Json.Number _) -> false
+           | _ -> true)
+    |> List.map project_provider_public)
+
+
+(* --- gateway/token stats: same cxu-requests.jsonl the
+   cxu gateway appends and TUI cxu-stats reads (user
+   2026-12-31: web stats must agree with ococ, no second
+   accounting, no stub zeros). Cost: price book first
+   (manual > OpenRouter, tier per step, currencies kept
+   separate like the TUI sidebar), else the gateway's
+   recorded costUsd. Bucket input is inclusive of cache
+   (original tokenUsage normalization); total =
+   input + output. Reasoning is inside outputTokens in
+   the log, reported 0 separate. *)
+
+let stats_path () =
+  match Sys.getenv_opt "CXU_STATS" with
+  | Some path when path <> "" -> path
+  | _ -> Filename.concat (config_dir ()) "cxu-requests.jsonl"
+
+let gateway_entries () =
+  let read_lines path =
+    match read_file path with
+    | None -> []
+    | Some text ->
+        String.split_on_char '\n' text
+        |> List.filter_map (fun line ->
+               if String.trim line = "" then None
+               else
+                 match Json.parse line with
+                 | Ok (Json.Object _ as entry) -> Some entry
+                 | _ -> None)
+  in
+  read_lines (stats_path () ^ ".1") @ read_lines (stats_path ())
+
+let entry_float name entry =
+  match Option.bind (Json.find name entry) Json.as_float with
+  | Some value when Float.is_finite value -> value
+  | _ -> 0.
+
+let entry_at entry = entry_float "at" entry
+let entry_ok entry =
+  let status = entry_float "status" entry in
+  status >= 200. && status < 300.
+
+let entry_cost entry =
+  (* (usd_cost, costs_by_currency) *)
+  let input_total = entry_float "inputTokens" entry in
+  let cached_read = entry_float "cachedInputTokens" entry in
+  let cache_write = entry_float "cacheWriteInputTokens" entry in
+  let output = entry_float "outputTokens" entry in
+  let recorded = entry_float "costUsd" entry in
+  let model_key =
+    fld_default "provider" "" entry ^ "/"
+    ^ fld_default "group" "" entry ^ "/"
+    ^ fld_default "model" "" entry
+  in
+  match
+    Token_price.find_for_model (Token_price.load_cached ()) model_key
+  with
+  | Some price ->
+      let amount =
+        Token_price.step_cost price
+          ~input:(max 0. (input_total -. cached_read -. cache_write))
+          ~output ~reasoning:0. ~cache_read:cached_read
+          ~cache_write
+      in
+      ( (if price.Token_price.currency = Token_price.USD then amount
+         else 0.),
+        [ (price.Token_price.currency, amount) ] )
+  | None -> (recorded, [ (Token_price.USD, recorded) ])
+
+type bucket = {
+  mutable b_input : float;
+  mutable b_output : float;
+  mutable b_cached_read : float;
+  mutable b_cache_write : float;
+  mutable b_cost_usd : float;
+  mutable b_costs : (Token_price.currency * float) list;
+  mutable b_count : int;
+}
+
+let empty_bucket () =
+  { b_input = 0.; b_output = 0.; b_cached_read = 0.;
+    b_cache_write = 0.; b_cost_usd = 0.; b_costs = []; b_count = 0 }
+
+let bucket_add bucket entry =
+  let cached_read = entry_float "cachedInputTokens" entry in
+  let cache_write = entry_float "cacheWriteInputTokens" entry in
+  let input =
+    max (entry_float "inputTokens" entry) (cached_read +. cache_write)
+  in
+  bucket.b_input <- bucket.b_input +. input;
+  bucket.b_output <- bucket.b_output +. entry_float "outputTokens" entry;
+  bucket.b_cached_read <- bucket.b_cached_read +. cached_read;
+  bucket.b_cache_write <- bucket.b_cache_write +. cache_write;
+  let usd, costs = entry_cost entry in
+  bucket.b_cost_usd <- bucket.b_cost_usd +. usd;
+  List.iter
+    (fun (currency, amount) ->
+      let prev =
+        Option.value (List.assoc_opt currency bucket.b_costs)
+          ~default:0.
+      in
+      bucket.b_costs <-
+        (currency, prev +. amount)
+        :: List.remove_assoc currency bucket.b_costs)
+    costs;
+  bucket.b_count <- bucket.b_count + 1
+
+let bucket_json bucket =
+  let num value = Json.Number (Printf.sprintf "%g" value) in
+  Json.Object
+    [ ("input", num bucket.b_input);
+      ("output", num bucket.b_output);
+      ("cached", num (bucket.b_cached_read +. bucket.b_cache_write));
+      ("total", num (bucket.b_input +. bucket.b_output));
+      ("cost", num bucket.b_cost_usd);
+      ("count", Json.Number (string_of_int bucket.b_count));
+      ("cachedRead", num bucket.b_cached_read);
+      ("cacheWrite", num bucket.b_cache_write);
+      ("reasoning", Json.Number "0");
+      ( "costBreakdown",
+        Json.Object
+          [ ("input", Json.Number "0");
+            ("cachedInput", Json.Number "0");
+            ("cacheWrite", Json.Number "0");
+            ("output", Json.Number "0") ] );
+      ( "costsByCurrency",
+        Json.Object
+          (List.map
+             (fun (currency, amount) ->
+               (Token_price.currency_code currency, num amount))
+             bucket.b_costs) );
+      ("costText", Json.String (Token_price.format_totals bucket.b_costs)) ]
+
+let bucket_of_entries entries =
+  let bucket = empty_bucket () in
+  List.iter (bucket_add bucket) entries;
+  bucket
+
+let day_start_ms offset_days =
+  let now = Unix.localtime (Unix.gettimeofday ()) in
+  let tm =
+    { now with
+      Unix.tm_hour = 0; tm_min = 0; tm_sec = 0;
+      tm_mday = now.Unix.tm_mday - offset_days }
+  in
+  fst (Unix.mktime tm) *. 1000.
+
+let date_of_ms ms =
+  let tm = Unix.localtime (ms /. 1000.) in
+  Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
+    (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+
+let entries_since days entries =
+  let cutoff = Unix.gettimeofday () *. 1000. -. (float_of_int days *. 86_400_000.) in
+  List.filter (fun entry -> entry_at entry >= cutoff) entries
+
+let gateway_overview ~days =
+  let entries = gateway_entries () in
+  let window = entries_since days entries in
+  let count_ok list = List.length (List.filter entry_ok list) in
+  let today = day_start_ms 0 in
+  let week = day_start_ms 6 in
+  let month = day_start_ms 29 in
+  let since bound =
+    List.length (List.filter (fun e -> entry_at e >= bound) entries)
+  in
+  let daily =
+    List.init days (fun index ->
+        let offset = days - 1 - index in
+        let start = day_start_ms offset in
+        let stop = day_start_ms (offset - 1) in
+        let day_entries =
+          List.filter
+            (fun e -> entry_at e >= start && entry_at e < stop)
+            entries
+        in
+        Json.Object
+          [ ("date", Json.String (date_of_ms start));
+            ("count", Json.Number (string_of_int (List.length day_entries)));
+            ( "okCount",
+              Json.Number (string_of_int (count_ok day_entries)) );
+            ( "failCount",
+              Json.Number
+                (string_of_int
+                   (List.length day_entries - count_ok day_entries)) ) ])
+  in
+  Json.Object
+    [ ( "overview",
+        Json.Object
+          [ ("total", Json.Number (string_of_int (List.length window)));
+            ("okCount", Json.Number (string_of_int (count_ok window)));
+            ( "failCount",
+              Json.Number
+                (string_of_int (List.length window - count_ok window)) );
+            ("pendingCount", Json.Number "0");
+            ("today", Json.Number (string_of_int (since today)));
+            ("thisWeek", Json.Number (string_of_int (since week)));
+            ("thisMonth", Json.Number (string_of_int (since month))) ] );
+      ("daily", Json.Array daily) ]
+
+let dimension_name dimension entry =
+  match dimension with
+  | "provider" -> fld_default "provider" "unknown" entry
+  | "group" ->
+      fld_default "provider" "unknown" entry ^ "/"
+      ^ fld_default "group" "unknown" entry
+  | "model" -> fld_default "model" "unknown" entry
+  | "endpoint" -> fld_default "endpoint" "gateway" entry
+  | "cli" -> fld_default "cliBackend" "unknown" entry
+  | "owner" -> fld_default "ownerId" "admin" entry
+  | _ -> fld_default "provider" "unknown" entry
+
+let group_entries dimension entries =
+  let table = Hashtbl.create 16 in
+  List.iter
+    (fun entry ->
+      let name = dimension_name dimension entry in
+      let prev =
+        Option.value (Hashtbl.find_opt table name) ~default:[]
+      in
+      Hashtbl.replace table name (entry :: prev))
+    entries;
+  Hashtbl.fold (fun name list acc -> (name, List.rev list) :: acc) table []
+
+let gateway_by ~dimension ~days ~limit =
+  let entries = entries_since days (gateway_entries ()) in
+  group_entries dimension entries
+  |> List.map (fun (name, list) ->
+         let ok = List.length (List.filter entry_ok list) in
+         ( List.length list,
+           Json.Object
+             [ ("name", Json.String name);
+               ( "providerId",
+                 Json.String
+                   (match list with
+                    | entry :: _ -> fld_default "provider" "" entry
+                    | [] -> "") );
+               ("count", Json.Number (string_of_int (List.length list)));
+               ("okCount", Json.Number (string_of_int ok));
+               ( "failCount",
+                 Json.Number (string_of_int (List.length list - ok)) ) ] ))
+  |> List.sort (fun (a, _) (b, _) -> compare b a)
+  |> List.filteri (fun index _ -> index < limit)
+  |> List.map snd
+
+let gateway_by_status ~days ~limit =
+  let entries = entries_since days (gateway_entries ()) in
+  let table = Hashtbl.create 16 in
+  List.iter
+    (fun entry ->
+      let status = int_of_float (entry_float "status" entry) in
+      let prev = Option.value (Hashtbl.find_opt table status) ~default:[] in
+      Hashtbl.replace table status (entry :: prev))
+    entries;
+  Hashtbl.fold
+    (fun status list acc ->
+      let ok = List.length (List.filter entry_ok list) in
+      ( List.length list,
+        Json.Object
+          [ ( "statusCode",
+              if status = 0 then Json.Null
+              else Json.Number (string_of_int status) );
+            ("count", Json.Number (string_of_int (List.length list)));
+            ("okCount", Json.Number (string_of_int ok));
+            ( "failCount",
+              Json.Number (string_of_int (List.length list - ok)) ) ] )
+      :: acc)
+    table []
+  |> List.sort (fun (a, _) (b, _) -> compare b a)
+  |> List.filteri (fun index _ -> index < limit)
+  |> List.map snd
+
+let gateway_health ~days ~limit =
+  let entries = entries_since days (gateway_entries ()) in
+  group_entries "provider" entries
+  |> List.map (fun (name, list) ->
+         let ok = List.length (List.filter entry_ok list) in
+         let total = List.length list in
+         let rate =
+           if total = 0 then 0. else float_of_int ok /. float_of_int total
+         in
+         ( total,
+           Json.Object
+             [ ("name", Json.String name);
+               ("requestCount", Json.Number (string_of_int total));
+               ("okCount", Json.Number (string_of_int ok));
+               ("failCount", Json.Number (string_of_int (total - ok)));
+               ( "successRate",
+                 Json.Number (Printf.sprintf "%g" (rate *. 100.)) );
+               ( "status",
+                 Json.String
+                   (if total = 0 then "unknown"
+                    else if rate >= 0.95 then "healthy"
+                    else if rate >= 0.8 then "degraded"
+                    else "down") ) ] ))
+  |> List.sort (fun (a, _) (b, _) -> compare b a)
+  |> List.filteri (fun index _ -> index < limit)
+  |> List.map snd
+
+let gateway_performance ~dimension ~days ~limit =
+  let entries = entries_since days (gateway_entries ()) in
+  group_entries dimension entries
+  |> List.map (fun (name, list) ->
+         let total_ms =
+           List.fold_left
+             (fun acc entry -> acc +. entry_float "ms" entry)
+             0. list
+         in
+         let count = List.length list in
+         let avg = if count = 0 then 0. else total_ms /. float_of_int count in
+         let bucket = bucket_of_entries list in
+         ( avg,
+           Json.Object
+             [ ("name", Json.String name);
+               ("count", Json.Number (string_of_int count));
+               ("avgMs", Json.Number (Printf.sprintf "%g" avg));
+               ( "avgLatencyMs",
+                 Json.Number (Printf.sprintf "%g" avg) );
+               ( "tokensPerSecond",
+                 Json.Number
+                   (Printf.sprintf "%g"
+                      (if total_ms > 0. then
+                         bucket.b_output /. (total_ms /. 1000.)
+                       else 0.)) ) ] ))
+  |> List.sort (fun (a, _) (b, _) -> compare a b)
+  |> List.filteri (fun index _ -> index < limit)
+  |> List.map snd
+
+let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
+    ~status =
+  let entries = List.rev (gateway_entries ()) in
+  let filtered =
+    List.filter
+      (fun entry ->
+        (match provider_id with
+         | Some id -> fld "provider" entry = Some id
+         | None -> true)
+        && (match group_id with
+            | Some id -> fld "group" entry = Some id
+            | None -> true)
+        && (match model with
+            | Some text -> contains_sub (fld_default "model" "" entry) text
+            | None -> true)
+        && (match ok with
+            | Some wanted -> entry_ok entry = wanted
+            | None -> true)
+        && match status with
+           | Some "completed" -> entry_ok entry
+           | Some "failed" -> not (entry_ok entry)
+           | _ -> true)
+      entries
+  in
+  let page =
+    filtered
+    |> List.filteri (fun index _ -> index >= offset && index < offset + limit)
+  in
+  let record index entry =
+    let at = entry_at entry in
+    let cached_read = entry_float "cachedInputTokens" entry in
+    let cache_write = entry_float "cacheWriteInputTokens" entry in
+    let input =
+      max (entry_float "inputTokens" entry) (cached_read +. cache_write)
+    in
+    let output = entry_float "outputTokens" entry in
+    let usd, _ = entry_cost entry in
+    let num value = Json.Number (Printf.sprintf "%g" value) in
+    Json.Object
+      [ ( "id",
+          Json.String
+            (Printf.sprintf "gw-%.0f-%d" at (offset + index)) );
+        ("ownerId", Json.String "admin");
+        ("endpoint", Json.String (fld_default "endpoint" "gateway" entry));
+        ("providerId", Json.String (fld_default "provider" "" entry));
+        ("groupId", Json.String (fld_default "group" "" entry));
+        ("model", Json.String (fld_default "model" "" entry));
+        ("cliBackend", Json.String (fld_default "cliBackend" "unknown" entry));
+        ("stream", Json.Bool true);
+        ( "upstreamStatus",
+          Json.Number
+            (string_of_int (int_of_float (entry_float "status" entry))) );
+        ("ok", Json.Bool (entry_ok entry));
+        ( "status",
+          Json.String (if entry_ok entry then "completed" else "failed") );
+        ("source", Json.String "direct");
+        ("startedAt", num at);
+        ("latencyMs", num (entry_float "ms" entry));
+        ( "tokens",
+          Json.Object
+            [ ("total", num (input +. output));
+              ("input", num input); ("output", num output);
+              ("cachedRead", num cached_read);
+              ("cacheWrite", num cache_write);
+              ("reasoning", Json.Number "0") ] );
+        ("costUsd", num usd);
+        ( "cacheHitRate",
+          num
+            (if input > 0. then
+               Float.round (cached_read /. input *. 1000.) /. 10.
+             else 0.) );
+        ("createdAt", num at); ("updatedAt", num at) ]
+  in
+  Json.Object
+    [ ("entries", Json.Array (List.mapi record page));
+      ( "nextCursor",
+        if offset + limit < List.length filtered then
+          Json.String (string_of_int (offset + limit))
+        else Json.Null ) ]
+
+let gateway_tokens_summary () =
+  let entries = gateway_entries () in
+  let now = Unix.localtime (Unix.gettimeofday ()) in
+  let day = day_start_ms 0 in
+  let week = day_start_ms ((now.Unix.tm_wday + 6) mod 7) in
+  let month =
+    let tm = { now with Unix.tm_mday = 1; tm_hour = 0; tm_min = 0; tm_sec = 0 } in
+    fst (Unix.mktime tm) *. 1000.
+  in
+  let since bound =
+    bucket_json
+      (bucket_of_entries
+         (List.filter (fun e -> entry_at e >= bound) entries))
+  in
+  Json.Object
+    [ ("all", bucket_json (bucket_of_entries entries));
+      ("month", since month); ("week", since week); ("day", since day) ]
+
+let gateway_tokens_daily ~days =
+  let entries = gateway_entries () in
+  List.init days (fun index ->
+      let offset = days - 1 - index in
+      let start = day_start_ms offset in
+      let stop = day_start_ms (offset - 1) in
+      let day_entries =
+        List.filter
+          (fun e -> entry_at e >= start && entry_at e < stop)
+          entries
+      in
+      match bucket_json (bucket_of_entries day_entries) with
+      | Json.Object fields ->
+          Json.Object (("date", Json.String (date_of_ms start)) :: fields)
+      | other -> other)
+  |> List.filter (fun row ->
+         match Json.find "count" row with
+         | Some (Json.Number "0") -> false
+         | _ -> true)
+
+let gateway_tokens_by ~dimension ~days ~limit =
+  let entries = entries_since days (gateway_entries ()) in
+  group_entries dimension entries
+  |> List.map (fun (name, list) ->
+         let bucket = bucket_of_entries list in
+         ( bucket.b_input +. bucket.b_output,
+           match bucket_json bucket with
+           | Json.Object fields ->
+               Json.Object
+                 (("name", Json.String name)
+                 :: ( "providerId",
+                      Json.String
+                        (match list with
+                         | entry :: _ -> fld_default "provider" "" entry
+                         | [] -> "") )
+                 :: fields)
+           | other -> other ))
+  |> List.sort (fun (a, _) (b, _) -> compare b a)
+  |> List.filteri (fun index _ -> index < limit)
+  |> List.map snd
+
+let gateway_analytics ~mode ~dimension ~start_ms ~end_ms ~provider_id
+    ~group_id ~model ~limit =
+  let entries =
+    gateway_entries ()
+    |> List.filter (fun entry ->
+           entry_at entry >= start_ms && entry_at entry <= end_ms
+           && (match provider_id with
+               | Some id -> fld "provider" entry = Some id
+               | None -> true)
+           && (match group_id with
+               | Some id -> fld "group" entry = Some id
+               | None -> true)
+           && match model with
+              | Some text ->
+                  contains_sub (fld_default "model" "" entry) text
+              | None -> true)
+  in
+  let enrich bucket =
+    match bucket_json bucket with
+    | Json.Object fields ->
+        Json.Object
+          (fields
+          @ [ ( "uncachedInput",
+                Json.Number
+                  (Printf.sprintf "%g"
+                     (max 0. (bucket.b_input -. bucket.b_cached_read))) );
+              ( "cacheHitRate",
+                Json.Number
+                  (Printf.sprintf "%g"
+                     (if bucket.b_input > 0. then
+                        Float.round
+                          (bucket.b_cached_read /. bucket.b_input
+                          *. 1000.)
+                        /. 10.
+                      else 0.)) ) ])
+    | other -> other
+  in
+  match mode with
+  | "daily" ->
+      let days =
+        max 1
+          (int_of_float ((end_ms -. start_ms) /. 86_400_000.) + 1)
+      in
+      Json.Array
+        (List.init days (fun index ->
+             let start = start_ms +. (float_of_int index *. 86_400_000.) in
+             let stop = start +. 86_400_000. in
+             let day_entries =
+               List.filter
+                 (fun e -> entry_at e >= start && entry_at e < stop)
+                 entries
+             in
+             match enrich (bucket_of_entries day_entries) with
+             | Json.Object fields ->
+                 Json.Object
+                   (("date", Json.String (date_of_ms start)) :: fields)
+             | other -> other))
+  | "dimension" ->
+      Json.Array
+        (group_entries dimension entries
+        |> List.map (fun (name, list) ->
+               let bucket = bucket_of_entries list in
+               ( bucket.b_input +. bucket.b_output,
+                 match enrich bucket with
+                 | Json.Object fields ->
+                     Json.Object (("name", Json.String name) :: fields)
+                 | other -> other ))
+        |> List.sort (fun (a, _) (b, _) -> compare b a)
+        |> List.filteri (fun index _ -> index < limit)
+        |> List.map snd)
+  | _ -> enrich (bucket_of_entries entries)
+
+let gateway_reset () =
+  let count = List.length (gateway_entries ()) in
+  List.iter
+    (fun path -> try Sys.remove path with Sys_error _ -> ())
+    [ stats_path (); stats_path () ^ ".1" ];
+  Json.Object
+    [ ("gatewayDeleted", Json.Number (string_of_int count));
+      ("usageDeleted", Json.Number (string_of_int count));
+      ("scopeOwnerId", Json.Null) ]
+
 let internal_version = "0.1.245"
 
 let build_digest () =

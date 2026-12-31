@@ -681,14 +681,21 @@ const NAV_ITEMS: Array<{ id: SettingsSectionId; labelKey: TranslationKey; icon: 
 
 const WINDOWS_HIDDEN_SETTINGS = new Set<SettingsSectionId>(["members", "workspace", "session", "security", "apiTokens"]);
 
-/** 精简后的常隐藏页签：导航不可见，直达（initialSection）重定向到助手页。 */
-const ALWAYS_HIDDEN_SETTINGS = new Set<SettingsSectionId>(["workspace", "session", "apiTokens", "launch", "skills", "plugins", "appplugins"]);
+/** ococ 精简（用户 2026-12-31）：Settings 暂时只保留 Relay /
+ * Gateway Stats / About，其余页签导航隐藏（不删原前端代码），
+ * 直达（initialSection）重定向到 Relay。 */
+const ALWAYS_HIDDEN_SETTINGS = new Set<SettingsSectionId>([
+  "assistant", "codex", "appearance", "layout", "notifications",
+  "workspace", "session", "egress", "apiTokens", "launch", "skills",
+  "plugins", "appplugins", "pet", "members", "connectors",
+  "security", "privacy"
+]);
 
 export function SettingsDrawer({
   open,
   windowsDesktop = false,
   disablePortal = false,
-  initialSection = "assistant",
+  initialSection = "relay",
   initialPluginTab = "marketplace",
   initialRelayProviderId = null,
   initialRelayGroupId = null,
@@ -831,7 +838,7 @@ export function SettingsDrawer({
   onAllocateMemberBalance
 }: Props) {
   const isCodexPluginEnabled = cliBackendEnabled?.codex ?? false;
-  const [section, setSection] = useState<SettingsSectionId>(() => (initialSection === "codex" && !isCodexPluginEnabled ? "assistant" : initialSection));
+  const [section, setSection] = useState<SettingsSectionId>(() => (ALWAYS_HIDDEN_SETTINGS.has(initialSection) ? "relay" : initialSection));
   const tour = useTour();
   const [codexConfigMode, setCodexConfigMode] = useState<"quick" | "all">("quick");
   const [codexConfigSearch, setCodexConfigSearch] = useState("");
@@ -916,13 +923,8 @@ export function SettingsDrawer({
   useEffect(() => {
     if (open) {
       let nextSection = ALWAYS_HIDDEN_SETTINGS.has(initialSection)
-        ? "assistant"
-        : windowsDesktop && WINDOWS_HIDDEN_SETTINGS.has(initialSection)
-          ? (initialSection === "session" ? "assistant" : (isCodexPluginEnabled ? "codex" : "assistant"))
-          : initialSection;
-      if (nextSection === "codex" && !isCodexPluginEnabled) {
-        nextSection = "assistant";
-      }
+        ? "relay"
+        : initialSection;
       setSection(nextSection);
       setCodexConfigMode("quick");
       setCodexConfigSearch("");
@@ -934,8 +936,8 @@ export function SettingsDrawer({
   }, [currentUser?.role, initialSection, isCodexPluginEnabled, onReloadMembers, open, windowsDesktop]);
 
   useEffect(() => {
-    if (!isCodexPluginEnabled && section === "codex") {
-      setSection("assistant");
+    if (ALWAYS_HIDDEN_SETTINGS.has(section)) {
+      setSection("relay");
     }
   }, [isCodexPluginEnabled, section]);
 
@@ -1061,7 +1063,7 @@ export function SettingsDrawer({
               provider={settingAssistantProvider}
               model={settingAssistantEffectiveModel}
               t={t}
-              onOpenAssistant={() => setSection("assistant")}
+              onOpenAssistant={() => setSection("relay")}
               onOpenRelay={() => setSection("relay")}
             />
             {section === "assistant" && (
@@ -1805,8 +1807,8 @@ export function SettingsDrawer({
               </SettingsSection>
             )}
 
-            {section === "about" && sessionToken ? (
-              <LegalDocumentsSettingsPanel token={sessionToken} t={t} />
+            {section === "about" ? (
+              <OcocAboutPanel token={sessionToken ?? ""} />
             ) : null}
             {tour ? (
               <Box sx={{ mt: 2, px: { xs: 1.5, sm: 2.5 } }}>
@@ -1827,6 +1829,70 @@ export function SettingsDrawer({
         </Box>
       </Box>
     </Drawer>
+  );
+}
+
+/** ococ About（用户 2026-12-31）：版本真值来自后端
+ * /api/about（内部版本与 stale-serve 检测同源、上游对齐
+ * 版本），不写死、不冒用原 cxu 版本/说明。 */
+function OcocAboutPanel({ token }: { token: string }) {
+  const [about, setAbout] = useState<{
+    name?: string;
+    internalVersion?: string;
+    upstreamVersion?: string;
+    description?: string;
+    repository?: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/about", {
+      headers: token ? { "x-codex-ui-token": token } : {},
+      cache: "no-store"
+    })
+      .then(async (response) => {
+        const body = (await response.json().catch(() => ({}))) as {
+          data?: typeof about;
+          error?: string;
+        };
+        if (!response.ok || !body.data) {
+          throw new Error(body.error ?? `Failed to load about (${response.status})`);
+        }
+        if (!cancelled) setAbout(body.data);
+      })
+      .catch((reason) => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+  return (
+    <Box sx={{ px: { xs: 1.5, sm: 2.5 }, py: 2 }}>
+      <Typography variant="h6" sx={{ fontWeight: 850 }}>
+        {about?.name ?? "ococ (opencode-fast)"}
+      </Typography>
+      {error ? (
+        <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>
+      ) : (
+        <Stack spacing={1} sx={{ mt: 2 }}>
+          <Typography variant="body2">
+            ococ version: {about?.internalVersion ?? "…"}
+          </Typography>
+          <Typography variant="body2">
+            Aligned upstream opencode: {about?.upstreamVersion ?? "…"}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {about?.description ?? ""}
+          </Typography>
+          {about?.repository ? (
+            <Typography variant="body2" color="text.secondary">
+              {about.repository}
+            </Typography>
+          ) : null}
+        </Stack>
+      )}
+    </Box>
   );
 }
 

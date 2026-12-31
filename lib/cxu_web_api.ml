@@ -860,6 +860,7 @@ let is_cxu_http_path ~method_ ~path =
   | "GET", "/api/workspace/roots" -> true
   | "GET", "/api/system/metrics" -> true
   | "GET", "/api/version" -> true
+  | "GET", "/api/about" -> true
   | ("GET" | "PUT" | "PATCH"), "/api/thread-runtime" -> true
   | "GET", "/api/auth/config" -> true
   | "POST", ("/api/login" | "/api/login/2fa" | "/api/register") ->
@@ -868,7 +869,12 @@ let is_cxu_http_path ~method_ ~path =
   | "GET", "/api/cli/installations" -> true
   | "GET", "/api/codex/cli-update/status" -> true
   | "POST", "/api/workspace/git" -> true
-  | "POST", "/api/workspace/code-workspace/read" -> true
+  | "POST",
+      ( "/api/workspace/code-workspace/read"
+      | "/api/workspace/code-workspace/write"
+      | "/api/workspace/ensure-agents"
+      | "/api/workspace/list-directory" ) ->
+      true
   | "GET", "/api/codex/relays" -> true
   | "GET", "/api/projects" -> true
   | "GET", "/api/members" -> true
@@ -899,11 +905,24 @@ let is_cxu_http_path ~method_ ~path =
          || starts_with "/api/codex/orchestration" path
          || starts_with "/api/codex/command-center" path ->
       true
+  | "POST", "/api/codex/relay-settings" -> true
+  | ("GET" | "PUT"), path
+    when starts_with "/api/codex/relay-settings/" path ->
+      true
+  | "GET", "/api/provider/details" -> true
+  | "GET",
+      ( "/api/profile/export" | "/api/relay-config/export"
+      | "/api/relay-backup/export" ) ->
+      true
+  | "POST",
+      ( "/api/profile/import" | "/api/relay-config/import"
+      | "/api/relay-backup/import" | "/api/gateway/reset" ) ->
+      true
   | _ -> false
 
 let relays_directory_json () =
   (* composer relay selector projection of the same store *)
-  match Cxu_web.providers_json () with
+  match Cxu_web.providers_json_public () with
   | Json.Array providers ->
       Json.Array
         (List.filter_map
@@ -1017,6 +1036,410 @@ let session_json () =
             ("minReadSeconds", Json.Number "0") ] );
       ("desktopTrustedLocal", Json.Bool true) ]
 
+(* --- workspace file routes (Create Full Auto Chat flow,
+   user 2026-12-31 real-device 404): the copied front-end
+   writes <cwd>/cxu.code-workspace, ensures AGENTS.md and
+   browses directories through root /api/workspace/* paths.
+   Semantics copied from the cxu original server
+   (codeWorkspace.ts / workspaceAgents.ts / index.ts
+   workspace cases): .code-workspace only, folders array
+   of relative paths, other document keys preserved,
+   existing-directory validation, {error} 400 shape.
+   Local single-user admin: no member workspace root
+   restriction, same as the original admin path. *)
+
+let ws_error message = (400, obj [ ("error", s message) ])
+
+let ws_body body =
+  match Json.parse body with
+  | Ok (Json.Object _ as json) -> json
+  | _ -> obj []
+
+let ws_expand_home path =
+  if path = "~" then
+    Option.value (Sys.getenv_opt "HOME") ~default:path
+  else if starts_with "~/" path then
+    match Sys.getenv_opt "HOME" with
+    | Some home ->
+        Filename.concat home
+          (String.sub path 2 (String.length path - 2))
+    | None -> path
+  else path
+
+(* lexical absolute normalization (node path.resolve):
+   collapse "." and ".." without touching the disk, so a
+   not-yet-existing workspace file path still resolves *)
+let ws_normalize path =
+  let absolute = starts_with "/" path in
+  let parts =
+    String.split_on_char '/' path
+    |> List.fold_left
+         (fun acc part ->
+           match part with
+           | "" | "." -> acc
+           | ".." -> (
+               match acc with
+               | [] -> if absolute then [] else [ ".." ]
+               | ".." :: _ -> ".." :: acc
+               | _ :: rest -> rest)
+           | part -> part :: acc)
+         []
+    |> List.rev
+  in
+  let joined = String.concat "/" parts in
+  if absolute then "/" ^ joined
+  else if joined = "" then "."
+  else joined
+
+let ws_resolve ?cwd path =
+  let trimmed = String.trim path in
+  if trimmed = "" then Error "Missing workspace path"
+  else
+    let expanded = ws_expand_home trimmed in
+    let absolute =
+      if starts_with "/" expanded then expanded
+      else
+        let base =
+          match cwd with
+          | Some cwd when String.trim cwd <> "" ->
+              ws_expand_home (String.trim cwd)
+          | _ -> Sys.getcwd ()
+        in
+        let base =
+          if starts_with "/" base then base
+          else Filename.concat (Sys.getcwd ()) base
+        in
+        Filename.concat base expanded
+    in
+    Ok (ws_normalize absolute)
+
+let ws_is_dir path =
+  try (Unix.stat path).Unix.st_kind = Unix.S_DIR
+  with Unix.Unix_error _ -> false
+
+let ws_is_file path =
+  try (Unix.stat path).Unix.st_kind = Unix.S_REG
+  with Unix.Unix_error _ -> false
+
+let ws_read_file path =
+  let ic = open_in_bin path in
+  let length = in_channel_length ic in
+  let contents = really_input_string ic length in
+  close_in ic;
+  contents
+
+let ws_write_file path contents =
+  let oc = open_out_bin path in
+  output_string oc contents;
+  close_out oc
+
+let rec ws_mkdir_p path =
+  if path = "" || path = "/" || path = "." then ()
+  else if ws_is_dir path then ()
+  else begin
+    ws_mkdir_p (Filename.dirname path);
+    try Unix.mkdir path 0o755
+    with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  end
+
+let ws_unique paths =
+  let seen = Hashtbl.create 16 in
+  List.filter
+    (fun path ->
+      if Hashtbl.mem seen path then false
+      else begin
+        Hashtbl.add seen path ();
+        true
+      end)
+    paths
+
+(* node path.relative for absolute paths *)
+let ws_relative ~from_dir path =
+  let split p =
+    String.split_on_char '/' p |> List.filter (fun x -> x <> "")
+  in
+  let from_parts = split from_dir and to_parts = split path in
+  let rec common a b =
+    match (a, b) with
+    | x :: xs, y :: ys when x = y -> common xs ys
+    | _ -> (a, b)
+  in
+  let from_rest, to_rest = common from_parts to_parts in
+  let ups = List.map (fun _ -> "..") from_rest in
+  match ups @ to_rest with
+  | [] -> "."
+  | parts -> String.concat "/" parts
+
+let ws_is_code_workspace path =
+  ends_with_suffix (String.lowercase_ascii (String.trim path))
+    ".code-workspace"
+
+let ws_parse_document contents =
+  match Json.parse contents with
+  | Ok (Json.Object fields) -> Ok fields
+  | _ ->
+      Error
+        "The .code-workspace file is not valid JSON with comments"
+
+let ws_code_workspace_read body =
+  let json = ws_body body in
+  match ws_resolve (str_field_default "path" "" json) with
+  | Error message -> ws_error message
+  | Ok resolved ->
+      if not (ws_is_code_workspace resolved) then
+        ws_error "Only .code-workspace files can be opened"
+      else if not (ws_is_file resolved) then
+        ws_error
+          (if Sys.file_exists resolved then
+             "Workspace file is not a file"
+           else
+             Printf.sprintf "ENOENT: no such file or directory, stat '%s'"
+               resolved)
+      else if (Unix.stat resolved).Unix.st_size > 1024 * 1024 then
+        ws_error "Workspace file exceeds the 1 MiB limit"
+      else
+        match ws_parse_document (ws_read_file resolved) with
+        | Error message -> ws_error message
+        | Ok fields -> (
+            match List.assoc_opt "folders" fields with
+            | Some (Json.Array folders) ->
+                let dir = Filename.dirname resolved in
+                let roots =
+                  folders
+                  |> List.filter_map (fun folder ->
+                         match str_field "path" folder with
+                         | Some path when String.trim path <> "" ->
+                             Some
+                               (ws_normalize
+                                  (if starts_with "/" (String.trim path)
+                                   then String.trim path
+                                   else
+                                     Filename.concat dir
+                                       (String.trim path)))
+                         | _ -> None)
+                  |> ws_unique
+                in
+                (match roots with
+                 | [] ->
+                     ws_error
+                       "The .code-workspace file does not contain any folder paths"
+                 | cwd :: additional -> (
+                     match
+                       List.find_opt
+                         (fun root -> not (ws_is_dir root))
+                         roots
+                     with
+                     | Some root ->
+                         ws_error
+                           (Printf.sprintf
+                              "Workspace folder is not a directory: %s"
+                              root)
+                     | None ->
+                         ( 200,
+                           obj
+                             [ ( "data",
+                                 obj
+                                   [ ("path", s resolved);
+                                     ("cwd", s cwd);
+                                     ( "additionalRoots",
+                                       Json.Array
+                                         (List.map s additional) )
+                                   ] )
+                             ] )))
+            | _ ->
+                ws_error
+                  "The .code-workspace file must define a folders array")
+
+let ws_code_workspace_write body =
+  let json = ws_body body in
+  let additional =
+    match Json.find "additionalRoots" json with
+    | None -> Some []
+    | Some (Json.Array items) ->
+        let strings =
+          List.filter_map
+            (function Json.String value -> Some value | _ -> None)
+            items
+        in
+        if
+          List.length strings = List.length items
+          && List.length items <= 128
+          && List.for_all
+               (fun value -> String.length value <= 4096)
+               strings
+        then Some strings
+        else None
+    | Some _ -> None
+  in
+  match additional with
+  | None -> ws_error "Additional workspace folders are invalid"
+  | Some additional -> (
+      match
+        ( ws_resolve (str_field_default "path" "" json),
+          ws_resolve (str_field_default "cwd" "" json) )
+      with
+      | Error message, _ | _, Error message -> ws_error message
+      | Ok resolved_path, Ok resolved_cwd ->
+          if not (ws_is_code_workspace resolved_path) then
+            ws_error "Only .code-workspace files can be written"
+          else
+            let resolved_roots =
+              List.filter_map
+                (fun root ->
+                  match ws_resolve root with
+                  | Ok resolved -> Some resolved
+                  | Error _ -> None)
+                additional
+            in
+            if
+              (not (ws_is_dir resolved_cwd))
+              || List.exists
+                   (fun root -> not (ws_is_dir root))
+                   resolved_roots
+            then
+              ws_error
+                "Every workspace folder must be an existing directory"
+            else
+              let existing =
+                if Sys.file_exists resolved_path then
+                  Some (ws_read_file resolved_path)
+                else None
+              in
+              let document =
+                match existing with
+                | Some contents when String.trim contents <> "" ->
+                    ws_parse_document contents
+                | _ -> Ok []
+              in
+              (match document with
+               | Error message -> ws_error message
+               | Ok fields ->
+                   let dir = Filename.dirname resolved_path in
+                   let folders =
+                     ws_unique (resolved_cwd :: resolved_roots)
+                     |> List.map (fun folder ->
+                            obj
+                              [ ( "path",
+                                  s (ws_relative ~from_dir:dir folder)
+                                ) ])
+                   in
+                   let fields =
+                     if List.mem_assoc "folders" fields then
+                       List.map
+                         (fun (key, value) ->
+                           if key = "folders" then
+                             (key, Json.Array folders)
+                           else (key, value))
+                         fields
+                     else fields @ [ ("folders", Json.Array folders) ]
+                   in
+                   (try
+                      ws_mkdir_p dir;
+                      ws_write_file resolved_path
+                        (Json.to_string_pretty (obj fields) ^ "\n");
+                      ( 200,
+                        obj
+                          [ ( "data",
+                              obj [ ("path", s resolved_path) ] )
+                          ] )
+                    with Unix.Unix_error (error, _, _) ->
+                      ws_error (Unix.error_message error))))
+
+(* workspaceAgents.ts merge semantics *)
+let ws_agents_rule =
+  String.concat "\n"
+    [ "在 Windows PowerShell 环境中处理包含中文的文件时，必须显式使用 UTF-8 编码。";
+      "";
+      "代码与文本文件读取、统计行数、文本搜索优先使用封装增强工具（read_file, read_lines, count_lines, grep_search 等），避免在终端中使用慢速命令阅读文件或搜索代码";
+      "写入文本文件优先使用 apply_patch；如必须用 PowerShell 写文件，使用 Set-Content -Encoding UTF8 或 Add-Content -Encoding UTF8";
+      "不要用未指定编码的 Set-Content 或 Out-File 处理中文、Markdown、TOML、JSON 等文本文件";
+      "终端输出出现乱码时，先用 UTF-8 重新读取确认，不要直接认定文件内容损坏" ]
+
+let ws_ensure_agents body =
+  let json = ws_body body in
+  match ws_resolve (str_field_default "path" "" json) with
+  | Error message -> ws_error message
+  | Ok resolved ->
+      if not (ws_is_dir resolved) then
+        ws_error "Workspace path is not a directory"
+      else
+        let path = Filename.concat resolved "AGENTS.md" in
+        let existing =
+          if Sys.file_exists path then Some (ws_read_file path)
+          else None
+        in
+        let first_line =
+          "在 Windows PowerShell 环境中处理包含中文的文件时，必须显式使用 UTF-8 编码。"
+        in
+        let contains text needle =
+          let lt = String.length text and ln = String.length needle in
+          let rec go i =
+            i + ln <= lt
+            && (String.sub text i ln = needle || go (i + 1))
+          in
+          ln = 0 || go 0
+        in
+        let content, created, updated =
+          match existing with
+          | None -> (ws_agents_rule ^ "\n", true, false)
+          | Some "" -> (ws_agents_rule ^ "\n", false, true)
+          | Some text when contains text first_line ->
+              (text, false, false)
+          | Some text ->
+              let trimmed =
+                let rec cut i =
+                  if
+                    i > 0
+                    && (text.[i - 1] = ' ' || text.[i - 1] = '\t'
+                       || text.[i - 1] = '\n' || text.[i - 1] = '\r')
+                  then cut (i - 1)
+                  else i
+                in
+                String.sub text 0 (cut (String.length text))
+              in
+              (trimmed ^ "\n\n" ^ ws_agents_rule ^ "\n", false, true)
+        in
+        (try
+           if created || updated then ws_write_file path content;
+           ( 200,
+             obj
+               [ ( "data",
+                   obj
+                     [ ("path", s path);
+                       ("created", Json.Bool created);
+                       ("updated", Json.Bool updated) ] )
+               ] )
+         with Unix.Unix_error (error, _, _) ->
+           ws_error (Unix.error_message error))
+
+let ws_list_directory body =
+  let json = ws_body body in
+  let path = str_field_default "path" "" json in
+  let cwd = str_field "cwd" json in
+  let target =
+    if String.trim path = "" then Option.value cwd ~default:""
+    else path
+  in
+  match ws_resolve ?cwd target with
+  | Error message -> ws_error message
+  | Ok resolved -> (
+      try
+        let names = Sys.readdir resolved in
+        let entries =
+          Array.to_list names
+          |> List.map (fun name ->
+                 let full = Filename.concat resolved name in
+                 obj
+                   [ ("fileName", s name);
+                     ("isDirectory", Json.Bool (ws_is_dir full));
+                     ("isFile", Json.Bool (ws_is_file full)) ])
+        in
+        (200, obj [ ("entries", Json.Array entries) ])
+      with
+      | Sys_error message -> ws_error message
+      | Unix.Unix_error (error, _, _) ->
+          ws_error (Unix.error_message error))
+
 let handle_http dispatch ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
   match (method_, path) with
@@ -1036,7 +1459,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
               ("transport", s "ococ");
               ("codexVersion", s (version_of dispatch)) ] )
   | "GET", "/api/providers" ->
-      Some (200, data (Cxu_web.providers_json ()))
+      Some (200, data (Cxu_web.providers_json_public ()))
   | "GET", "/api/preferences" ->
       Some (200, data (Cxu_web.preferences_json ()))
   | "PATCH", "/api/preferences" ->
@@ -1063,6 +1486,28 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       Some (200, Cxu_web.system_metrics_json ())
   | "GET", "/api/version" ->
       Some (200, obj [ ("version", s (version_of dispatch)) ])
+  | "GET", "/api/about" ->
+      (* ococ identity for Settings > About (user
+         2026-12-31): internal build version is the same
+         truth stale-serve detection uses, upstream is the
+         aligned opencode version; never cxu branding *)
+      Some
+        ( 200,
+          data
+            (obj
+               [ ("name", s "ococ (opencode-fast)");
+                 ("internalVersion", s Cxu_web.internal_version);
+                 ("upstreamVersion", s (version_of dispatch));
+                 ( "description",
+                   s
+                     "OCaml 1:1 replica of opencode (TUI, slash \
+                      commands, providers, serve API), lightweight \
+                      for low-spec machines. This web UI is the \
+                      cxu plugin surface served by ococ; relay \
+                      channels and gateway statistics share the \
+                      same store as the TUI." );
+                 ( "repository",
+                   s "https://github.com/layola13/ococ" ) ]) )
   | "GET", "/api/thread-runtime" -> (
       match List.assoc_opt "threadId" query with
       | Some thread_id -> (
@@ -1154,12 +1599,13 @@ let handle_http dispatch ~method_ ~path ~query ~body =
   | "POST", "/api/workspace/git" ->
       Some (200, data (obj []))
   | "POST", "/api/workspace/code-workspace/read" ->
-      Some
-        ( 200,
-          data
-            (obj
-               [ ("path", s ""); ("cwd", s (Sys.getcwd ()));
-                 ("additionalRoots", Json.Array []) ]) )
+      Some (ws_code_workspace_read body)
+  | "POST", "/api/workspace/code-workspace/write" ->
+      Some (ws_code_workspace_write body)
+  | "POST", "/api/workspace/ensure-agents" ->
+      Some (ws_ensure_agents body)
+  | "POST", "/api/workspace/list-directory" ->
+      Some (ws_list_directory body)
   | "GET", "/api/codex/command-center/group" ->
       (* boot shape (user 2026-12-30 browser crash): the
          front-end reconciles snapshot.messages/members on
@@ -1175,6 +1621,549 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                  ("latestUpdatedAt", Json.Number "0");
                  ("oldestSequence", Json.Number "0");
                  ("hasMore", Json.Bool false) ]) )
+  | "GET", "/api/codex/relay-settings" ->
+      Some
+        ( 200,
+          data
+            (Json.Array (Cxu_web.relay_settings_list ~trashed:false)) )
+  | "GET", "/api/codex/relay-settings/trashed" ->
+      Some
+        ( 200,
+          data
+            (Json.Array (Cxu_web.relay_settings_list ~trashed:true)) )
+  | "POST", "/api/codex/relay-settings" -> (
+      let json = ws_body body in
+      let requested_id =
+        match str_field "providerId" json with
+        | Some id -> String.trim id
+        | None -> String.trim (str_field_default "id" "" json)
+      in
+      if
+        requested_id <> ""
+        && Cxu_web.find_provider requested_id <> None
+      then
+        Some
+          ( 409,
+            obj
+              [ ( "error",
+                  s ("Relay already exists: " ^ requested_id) ) ] )
+      else
+        match Cxu_web.build_relay_provider ~body:json ~existing:None with
+        | Error message -> Some (400, obj [ ("error", s message) ])
+        | Ok provider -> (
+            match
+              Cxu_web.save_provider ~provider
+                ~api_key:(str_field "apiKey" json) ~merge_into:None
+            with
+            | Error message -> Some (400, obj [ ("error", s message) ])
+            | Ok saved -> (
+                match Cxu_web.sync_relays () with
+                | Error message ->
+                    Some (400, obj [ ("error", s message) ])
+                | Ok () ->
+                    Some
+                      (201, data (Cxu_web.relay_settings_view saved)))))
+  | ("GET" | "PUT"), path
+    when starts_with "/api/codex/relay-settings/" path -> (
+      let provider_id =
+        String.sub path
+          (String.length "/api/codex/relay-settings/")
+          (String.length path
+          - String.length "/api/codex/relay-settings/")
+      in
+      match Cxu_web.find_provider provider_id with
+      | None -> Some (404, obj [ ("error", s "Relay not found") ])
+      | Some existing ->
+          if method_ = "GET" then
+            Some (200, data (Cxu_web.relay_settings_view existing))
+          else
+            let json = ws_body body in
+            let body_id = str_field_default "providerId" "" json in
+            if body_id <> "" && body_id <> provider_id then
+              Some
+                ( 400,
+                  obj
+                    [ ("error", s "providerId cannot be changed") ] )
+            else
+              match
+                Cxu_web.build_relay_provider ~body:json
+                  ~existing:(Some existing)
+              with
+              | Error message ->
+                  Some (400, obj [ ("error", s message) ])
+              | Ok provider -> (
+                  match
+                    Cxu_web.save_provider ~provider
+                      ~api_key:(str_field "apiKey" json) ~merge_into:None
+                  with
+                  | Error message ->
+                      Some (400, obj [ ("error", s message) ])
+                  | Ok saved -> (
+                      match Cxu_web.sync_relays () with
+                      | Error message ->
+                          Some (400, obj [ ("error", s message) ])
+                      | Ok () ->
+                          Some
+                            ( 200,
+                              data (Cxu_web.relay_settings_view saved) ))))
+  | "GET", "/api/provider/details" -> (
+      match List.assoc_opt "providerId" query with
+      | None | Some "" ->
+          Some (400, obj [ ("error", s "providerId is required") ])
+      | Some provider_id -> (
+          match Cxu_web.find_provider provider_id with
+          | None -> Some (404, obj [ ("error", s "Relay not found") ])
+          | Some provider ->
+              Some
+                (200, data (Cxu_web.project_provider_public provider))))
+  | "GET", "/api/profile/export" ->
+      Some
+        ( 200,
+          Cxu_web.export_bundle
+            ~schema:"codex-react-ui.profile.v1"
+            ~includes_secrets:false ~profile:true )
+  | "GET", "/api/relay-config/export" ->
+      Some
+        ( 200,
+          Cxu_web.export_bundle
+            ~schema:"codex-react-ui.relay-config.v1"
+            ~includes_secrets:true ~profile:false )
+  | "GET", "/api/relay-backup/export" ->
+      Some
+        ( 200,
+          Cxu_web.export_bundle
+            ~schema:"codex-react-ui.relay-backup.v1"
+            ~includes_secrets:true ~profile:false )
+  | "POST",
+      ("/api/profile/import" | "/api/relay-config/import"
+      | "/api/relay-backup/import") -> (
+      let schema, require_secrets =
+        if path = "/api/profile/import" then
+          ("codex-react-ui.profile.v1", false)
+        else if path = "/api/relay-config/import" then
+          ("codex-react-ui.relay-config.v1", true)
+        else ("codex-react-ui.relay-backup.v1", true)
+      in
+      match
+        Cxu_web.import_bundle ~schema ~require_secrets body
+      with
+      | Error message -> Some (400, obj [ ("error", s message) ])
+      | Ok result -> (
+          match Cxu_web.sync_relays () with
+          | Error message -> Some (400, obj [ ("error", s message) ])
+          | Ok () -> Some (200, result)))
+  | "GET", path
+    when starts_with "/api/gateway/" path
+         || starts_with "/api/usage/" path
+         || path = "/api/thread-usage" -> (
+      let query_int name default =
+        match List.assoc_opt name query with
+        | Some text -> (
+            match int_of_string_opt text with
+            | Some value -> max 1 (min 366 value)
+            | None -> default)
+        | None -> default
+      in
+      let query_str name = List.assoc_opt name query in
+      (* session-history usage records: same messages the
+         TUI sidebar aggregates, price book applied per
+         step (manual > OpenRouter > catalog cost) *)
+      let session_records session_id =
+        match
+          call dispatch ~method_:"GET"
+            ~path:("/api/session/" ^ session_id ^ "/message") ()
+        with
+        | Error _ -> []
+        | Ok json ->
+            let messages =
+              match json with
+              | Json.Array items -> items
+              | _ -> (
+                  match Json.find "data" json with
+                  | Some (Json.Array items) -> items
+                  | _ -> [])
+            in
+            let prices = Token_price.load_cached () in
+            List.filter_map
+              (fun message ->
+                if str_field "type" message <> Some "assistant" then
+                  None
+                else
+                  match Json.find "tokens" message with
+                  | None -> None
+                  | Some tokens ->
+                      let num name json =
+                        Option.value
+                          (Option.bind (Json.find name json)
+                             Json.as_float)
+                          ~default:0.
+                      in
+                      let cache =
+                        Option.value (Json.find "cache" tokens)
+                          ~default:(obj [])
+                      in
+                      let input = num "input" tokens in
+                      let output = num "output" tokens in
+                      let reasoning = num "reasoning" tokens in
+                      let cache_read = num "read" cache in
+                      let cache_write = num "write" cache in
+                      let model =
+                        Option.value (Json.find "model" message)
+                          ~default:(obj [])
+                      in
+                      let provider_id =
+                        str_field_default "providerID" "" model
+                      in
+                      let model_id = str_field_default "id" "" model in
+                      let key = provider_id ^ "/" ^ model_id in
+                      let catalog_cost = num "cost" message in
+                      let currency, amount =
+                        match Token_price.find_for_model prices key with
+                        | Some price ->
+                            ( price.Token_price.currency,
+                              Token_price.step_cost price ~input ~output
+                                ~reasoning ~cache_read ~cache_write )
+                        | None -> (Token_price.USD, catalog_cost)
+                      in
+                      let created =
+                        match Json.find "time" message with
+                        | Some time -> num "created" time
+                        | None -> 0.
+                      in
+                      Some
+                        ( created,
+                          obj
+                            [ ("ownerId", s "admin");
+                              ("threadId", s session_id);
+                              ( "turnId",
+                                s (str_field_default "id" "" message) );
+                              ( "requestId",
+                                s (str_field_default "id" "" message) );
+                              ("source", s "session");
+                              ("providerId", s provider_id);
+                              ("model", s model_id);
+                              ( "usage",
+                                obj
+                                  [ ( "inputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g"
+                                           (input +. cache_read
+                                           +. cache_write)) );
+                                    ( "cachedInputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g" cache_read) );
+                                    ( "cacheWriteInputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g" cache_write) );
+                                    ( "outputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g"
+                                           (output +. reasoning)) );
+                                    ( "reasoningOutputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g" reasoning) );
+                                    ( "totalTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g"
+                                           (input +. cache_read
+                                           +. cache_write +. output
+                                           +. reasoning)) ) ] );
+                              ( "costUsd",
+                                Json.Number
+                                  (Printf.sprintf "%g"
+                                     (if currency = Token_price.USD
+                                      then amount
+                                      else 0.)) );
+                              ( "cost",
+                                Json.Number (Printf.sprintf "%g" amount) );
+                              ( "currency",
+                                s (Token_price.currency_code currency) );
+                              ( "createdAt",
+                                Json.Number
+                                  (Printf.sprintf "%g" created) );
+                              ( "updatedAt",
+                                Json.Number
+                                  (Printf.sprintf "%g" created) ) ] ))
+              messages
+      in
+      let all_records () =
+        match call dispatch ~method_:"GET" ~path:"/api/session" () with
+        | Error _ -> []
+        | Ok json ->
+            let sessions =
+              match json with
+              | Json.Array items -> items
+              | _ -> (
+                  match Json.find "data" json with
+                  | Some (Json.Array items) -> items
+                  | _ -> [])
+            in
+            sessions
+            |> List.concat_map (fun session ->
+                   match str_field "id" session with
+                   | Some id -> session_records id
+                   | None -> [])
+            |> List.sort (fun (a, _) (b, _) -> compare a b)
+      in
+      match path with
+      | "/api/gateway/overview" ->
+          Some
+            (200, data (Cxu_web.gateway_overview ~days:(query_int "days" 30)))
+      | "/api/gateway/by" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_by
+                      ~dimension:
+                        (Option.value (query_str "dimension")
+                           ~default:"provider")
+                      ~days:(query_int "days" 30)
+                      ~limit:(query_int "limit" 10))) )
+      | "/api/gateway/by-status" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_by_status
+                      ~days:(query_int "days" 30)
+                      ~limit:(query_int "limit" 20))) )
+      | "/api/gateway/health" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_health ~days:(query_int "days" 7)
+                      ~limit:(query_int "limit" 50))) )
+      | "/api/gateway/performance" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_performance
+                      ~dimension:
+                        (Option.value (query_str "dimension")
+                           ~default:"model")
+                      ~days:(query_int "days" 30)
+                      ~limit:(query_int "limit" 5))) )
+      | "/api/gateway/requests" ->
+          Some
+            ( 200,
+              data
+                (Cxu_web.gateway_requests
+                   ~limit:(query_int "limit" 50)
+                   ~offset:
+                     (match query_str "cursor" with
+                      | Some text ->
+                          Option.value (int_of_string_opt text)
+                            ~default:0
+                      | None -> 0)
+                   ~provider_id:(query_str "providerId")
+                   ~group_id:(query_str "groupId")
+                   ~model:(query_str "model")
+                   ~ok:
+                     (match query_str "ok" with
+                      | Some "true" -> Some true
+                      | Some "false" -> Some false
+                      | _ -> None)
+                   ~status:(query_str "status")) )
+      | "/api/gateway/tokens/summary" ->
+          Some (200, data (Cxu_web.gateway_tokens_summary ()))
+      | "/api/gateway/tokens/daily" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_tokens_daily
+                      ~days:(query_int "days" 30))) )
+      | "/api/gateway/tokens/by" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_tokens_by
+                      ~dimension:
+                        (Option.value (query_str "dimension")
+                           ~default:"provider")
+                      ~days:(query_int "days" 30)
+                      ~limit:(query_int "limit" 10))) )
+      | "/api/gateway/analytics" ->
+          let parse_day text end_of_day =
+            match text with
+            | Some text when String.length text = 10 -> (
+                match
+                  ( int_of_string_opt (String.sub text 0 4),
+                    int_of_string_opt (String.sub text 5 2),
+                    int_of_string_opt (String.sub text 8 2) )
+                with
+                | Some year, Some month, Some day ->
+                    let tm =
+                      { Unix.tm_sec = (if end_of_day then 59 else 0);
+                        tm_min = (if end_of_day then 59 else 0);
+                        tm_hour = (if end_of_day then 23 else 0);
+                        tm_mday = day; tm_mon = month - 1;
+                        tm_year = year - 1900; tm_wday = 0; tm_yday = 0;
+                        tm_isdst = false }
+                    in
+                    fst (Unix.mktime tm) *. 1000.
+                    +. if end_of_day then 999. else 0.
+                | _ -> Unix.gettimeofday () *. 1000.)
+            | _ -> Unix.gettimeofday () *. 1000.
+          in
+          let now_ms = Unix.gettimeofday () *. 1000. in
+          let end_ms =
+            match query_str "endDate" with
+            | Some _ as text -> parse_day text true
+            | None -> now_ms
+          in
+          let start_ms =
+            match query_str "startDate" with
+            | Some _ as text -> parse_day text false
+            | None -> now_ms -. (29. *. 86_400_000.)
+          in
+          Some
+            ( 200,
+              data
+                (Cxu_web.gateway_analytics
+                   ~mode:
+                     (Option.value (query_str "mode")
+                        ~default:"overview")
+                   ~dimension:
+                     (Option.value (query_str "dimension")
+                        ~default:"provider")
+                   ~start_ms ~end_ms
+                   ~provider_id:(query_str "providerId")
+                   ~group_id:(query_str "groupId")
+                   ~model:(query_str "model")
+                   ~limit:(query_int "limit" 10)) )
+      | "/api/thread-usage" -> (
+          match query_str "threadId" with
+          | None | Some "" ->
+              Some (400, obj [ ("error", s "threadId is required") ])
+          | Some thread_id ->
+              Some
+                ( 200,
+                  data
+                    (Json.Array
+                       (List.map snd (session_records thread_id))) ))
+      | "/api/usage/summary" ->
+          let days = query_int "days" 7 in
+          let records = all_records () in
+          let cutoff =
+            Unix.gettimeofday () *. 1000.
+            -. (float_of_int days *. 86_400_000.)
+          in
+          let window =
+            List.filter (fun (at, _) -> at >= cutoff) records
+          in
+          let debit_of record =
+            Option.value
+              (Option.bind (Json.find "costUsd" record) Json.as_float)
+              ~default:0.
+          in
+          let total_debit =
+            List.fold_left
+              (fun acc (_, record) -> acc +. debit_of record)
+              0. window
+          in
+          let today_start = Cxu_web.day_start_ms 0 in
+          let today_debit =
+            List.fold_left
+              (fun acc (at, record) ->
+                if at >= today_start then acc +. debit_of record
+                else acc)
+              0. window
+          in
+          let daily =
+            List.init days (fun index ->
+                let offset = days - 1 - index in
+                let start = Cxu_web.day_start_ms offset in
+                let stop = Cxu_web.day_start_ms (offset - 1) in
+                let debit =
+                  List.fold_left
+                    (fun acc (at, record) ->
+                      if at >= start && at < stop then
+                        acc +. debit_of record
+                      else acc)
+                    0. records
+                in
+                obj
+                  [ ("date", s (Cxu_web.date_of_ms start));
+                    ("debit", Json.Number (Printf.sprintf "%g" debit));
+                    ("credit", Json.Number "0") ])
+          in
+          let by_operation =
+            let table = Hashtbl.create 8 in
+            List.iter
+              (fun (_, record) ->
+                let operation =
+                  str_field_default "model" "unknown" record
+                in
+                let count, total =
+                  Option.value (Hashtbl.find_opt table operation)
+                    ~default:(0, 0.)
+                in
+                Hashtbl.replace table operation
+                  (count + 1, total +. debit_of record))
+              window;
+            Hashtbl.fold
+              (fun operation (count, total) acc ->
+                obj
+                  [ ("operation", s operation);
+                    ("count", Json.Number (string_of_int count));
+                    ("total", Json.Number (Printf.sprintf "%g" total)) ]
+                :: acc)
+              table []
+          in
+          Some
+            ( 200,
+              data
+                (obj
+                   [ ("balance", Json.Null);
+                     ( "totalDebit",
+                       Json.Number (Printf.sprintf "%g" total_debit) );
+                     ("totalCredit", Json.Number "0");
+                     ( "turnCount",
+                       Json.Number (string_of_int (List.length window)) );
+                     ( "todayDebit",
+                       Json.Number (Printf.sprintf "%g" today_debit) );
+                     ("daily", Json.Array daily);
+                     ("byOperation", Json.Array by_operation);
+                     ("topUsers", Json.Array []) ]) )
+      | "/api/usage/ledger" ->
+          let limit = query_int "limit" 80 in
+          let records = List.rev (all_records ()) in
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (records
+                   |> List.filteri (fun index _ -> index < limit)
+                   |> List.map (fun (at, record) ->
+                          obj
+                            [ ( "id",
+                                s (str_field_default "requestId" "" record) );
+                              ("userId", s "admin");
+                              ("operation", s "model");
+                              ( "amount",
+                                Json.Number
+                                  (Printf.sprintf "%g"
+                                     (-.
+                                       Option.value
+                                         (Option.bind
+                                            (Json.find "costUsd" record)
+                                            Json.as_float)
+                                         ~default:0.)) );
+                              ( "model",
+                                s (str_field_default "model" "" record) );
+                              ( "createdAt",
+                                Json.Number (Printf.sprintf "%g" at) ) ]))) )
+      | _ -> Some (404, obj [ ("error", s "unknown stats route") ]))
+  | "POST", "/api/gateway/reset" ->
+      let json = ws_body body in
+      if str_field "confirm" json <> Some "RESET" then
+        Some (400, obj [ ("error", s "confirm RESET is required") ])
+      else Some (200, data (Cxu_web.gateway_reset ()))
   | "GET", _ ->
       (* panel stubs: empty shapes, never 500 (docs list) *)
       Some (200, data (Json.Array []))
@@ -1534,6 +2523,75 @@ let handle_ws_message dispatch state ~send text =
           match str_field "threadId" envelope with
           | Some thread_id -> Hashtbl.remove state.watched thread_id
           | None -> ())
+      | Some
+          ( "provider.save" | "provider.delete" | "provider.trash"
+          | "provider.restore" as kind ) ->
+          let id =
+            Option.value (Json.find "id" envelope) ~default:Json.Null
+          in
+          let fail message =
+            send
+              (obj
+                 [ ("type", s "server.error"); ("id", id);
+                   ("message", s message) ])
+          in
+          let synced reply =
+            match Cxu_web.sync_relays () with
+            | Ok () -> send reply
+            | Error message -> fail message
+          in
+          (match kind with
+           | "provider.save" -> (
+               let provider =
+                 Option.value (Json.find "provider" envelope)
+                   ~default:(obj [])
+               in
+               match
+                 Cxu_web.save_provider ~provider
+                   ~api_key:(str_field "apiKey" envelope)
+                   ~merge_into:(str_field "mergeIntoProviderId" envelope)
+               with
+               | Error message -> fail message
+               | Ok saved ->
+                   synced
+                     (obj
+                        [ ("type", s "provider.saved"); ("id", id);
+                          ( "provider",
+                            Cxu_web.project_provider_public saved ) ]))
+           | "provider.delete" -> (
+               let provider_id =
+                 str_field_default "providerId" "" envelope
+               in
+               match Cxu_web.delete_provider provider_id with
+               | Error message -> fail message
+               | Ok () ->
+                   synced
+                     (obj
+                        [ ("type", s "provider.deleted"); ("id", id);
+                          ("providerId", s provider_id) ]))
+           | "provider.trash" -> (
+               let provider_id =
+                 str_field_default "providerId" "" envelope
+               in
+               match Cxu_web.trash_provider provider_id with
+               | Error message -> fail message
+               | Ok _ ->
+                   synced
+                     (obj
+                        [ ("type", s "provider.trashed"); ("id", id);
+                          ("providerId", s provider_id) ]))
+           | _ -> (
+               let provider_id =
+                 str_field_default "providerId" "" envelope
+               in
+               match Cxu_web.restore_provider provider_id with
+               | Error message -> fail message
+               | Ok restored ->
+                   synced
+                     (obj
+                        [ ("type", s "provider.restored"); ("id", id);
+                          ( "provider",
+                            Cxu_web.project_provider_public restored ) ])))
       | Some "provider.activate" ->
           let id =
             Option.value (Json.find "id" envelope) ~default:Json.Null
@@ -1574,6 +2632,10 @@ let handle_ws_message dispatch state ~send text =
           send
             (obj
                [ ("type", s "server.error");
+                 ( "id",
+                   Option.value (Json.find "id" envelope)
+                     ~default:Json.Null );
+                 ("message", s ("unsupported envelope type: " ^ other));
                  ( "error",
                    obj
                      [ ( "message",

@@ -1845,12 +1845,13 @@ commandExecution/fileChange/toolCall/contextCompaction）、
 ### 10.4 Stub 清单（空形状，非真功能，明列）
 
 - HTTP 面板类 GET 回 `{data:[]}`：`/api/projects`、`/api/members`、
-  `/api/usage/*`、`/api/gateway/*`、`/api/admin/*`、`/api/totp/*`、
-  `/api/codex/egress|forward-settings|relay-settings|connectors|
+  `/api/admin/*`、`/api/totp/*`、
+  `/api/codex/egress|forward-settings|connectors|
   free-model-access|freebuff|cline|orchestration|command-center`、
   `/api/launch-adapters`、`/api/scheduled-tasks`、
   `/api/service-accounts`、`/api/plugins`、`/api/audit/*`、
-  `/api/pricing`、`/api/image-history`、`/api/thread-usage`。
+  `/api/pricing`、`/api/image-history`。
+  （relay-settings/gateway/usage/thread-usage 已真实现，见 §10.6。）
 - `POST /api/workspace/sa-vm-skill`、`GET /api/workspace/sa-vm-status`
   回 disabled 空形状；sa-vm 技能注入未接。
 - tooling RPC 空形状：`mcpServerStatus/list`、`skills/list`、
@@ -1874,3 +1875,40 @@ commandExecution/fileChange/toolCall/contextCompaction）、
 形状、providers 脱敏、RPC 映射、developerInstructions 吞掉、
 事件翻译、stub 空形状）+ 隔离 HOME serve 活体 curl boot 链与
 WS 客户端 thread/start→turn/start。浏览器真机未验。
+
+### 10.6 真机三 bug 修复（2026-12-31，用户亲测）
+
+- Create Full Auto Chat workspace 404：前端
+  `POST /api/workspace/code-workspace/write` 后端缺失（read
+  还是假 stub）。现按 cxu 原版语义真实现
+  code-workspace read/write（落盘/回读/相对路径/错误形状）、
+  `ensure-agents`（AGENTS.md UTF-8 规则块，幂等）、
+  `list-directory`（Browse 选择器）。
+- Settings Relay All 0：relay-settings 曾落面板 stub 空形状。
+  现读 TUI `/cxu-replay` 同一份 `cxu.json`：列表/详情脱敏
+  （apiKeyPreview，key 恒不回显）、创建/更新/删除/trash/
+  restore、profile/relay-config/relay-backup 导入导出，
+  网页保存后跑 cxu 插件 `cxu sync` 热加载进 `/model`
+  （sync 失败明确报错，不假成功）；masked key 回传不冲掉
+  key 池。
+- Gateway/Token 统计同步：`/api/gateway/*` 聚合同一份
+  `cxu-requests.jsonl`（含 `.1` 轮转），费用按 TUI 价格簿
+  （手设 > OpenRouter > 日志 costUsd，阶梯/币种分组，
+  CNY 进 costsByCurrency/costText）；`/api/thread-usage` 与
+  `/api/usage/summary|ledger` 从 session 历史同口径聚合
+  （与 TUI sidebar Token usage 同源）。日志无 reasoning/
+  costBreakdown/endpoint/cli 归属字段，回 0/默认值明列。
+- Settings 左栏暂时只保留 Relay / Gateway Stats / About
+  （用户令，其余导航隐藏不删代码，默认落 Relay）；About
+  显示 ococ 内部版本（`GET /api/about`，与 stale-serve
+  检测同源）+ 对齐上游 opencode 版本 + 说明。
+- 验证：`bench/cxu_web_relay_stats_check.py` 真 Chromium
+  全流程（免密进主界面→Create Full Auto Chat 落盘→
+  Settings 三项→Relay 见预置 subq→Gateway 数字与预置
+  日志/价格簿一致→About 版本一致）+ 单测扩展。
+- 残留未实现（明列）：relay fetch-models/test/test-chat、
+  catalog 预览导入、free-ollama/omniroute-free/d2api 导入、
+  explorer 文件变更类路由、ssh workspace、forward-settings/
+  egress/connectors 等面板 stub、member 余额账单（usage
+  页为 session 支出聚合，balance=null 不编造）、Win32
+  config_dir 分支、ensure-agents 污染行清理。

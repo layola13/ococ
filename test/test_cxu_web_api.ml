@@ -296,4 +296,153 @@ let () =
          let t = Json.to_string n in
          contains t "turn/completed" && contains t "completedAt")
        notes);
+  (* workspace file routes (user 2026-12-31 Create Full
+     Auto Chat 404): write/read round-trip, ensure-agents,
+     list-directory, error shapes *)
+  let ws_dir = Filename.concat dir "wsproj" in
+  Unix.mkdir ws_dir 0o755;
+  let ws_extra = Filename.concat dir "wsextra" in
+  Unix.mkdir ws_extra 0o755;
+  assert_true "workspace write route is cxu"
+    (Cxu_web_api.is_cxu_http_path ~method_:"POST"
+       ~path:"/api/workspace/code-workspace/write");
+  let status, _body =
+    http "POST" "/api/workspace/code-workspace/write"
+      ~body:
+        (Printf.sprintf
+           {|{"path":%S,"cwd":%S,"additionalRoots":[%S]}|}
+           (Filename.concat ws_dir "cxu.code-workspace") ws_dir ws_extra)
+      ()
+  in
+  assert_true "code-workspace write 200" (status = 200);
+  assert_true "code-workspace file on disk"
+    (Sys.file_exists (Filename.concat ws_dir "cxu.code-workspace"));
+  let status, body =
+    http "POST" "/api/workspace/code-workspace/read"
+      ~body:
+        (Printf.sprintf {|{"path":%S}|}
+           (Filename.concat ws_dir "cxu.code-workspace"))
+      ()
+  in
+  assert_true "code-workspace read round-trip"
+    (status = 200 && contains body ws_dir && contains body ws_extra);
+  let status, body =
+    http "POST" "/api/workspace/code-workspace/write"
+      ~body:
+        (Printf.sprintf {|{"path":%S,"cwd":"/nonexistent-ococ-ws","additionalRoots":[]}|}
+           (Filename.concat ws_dir "cxu.code-workspace"))
+      ()
+  in
+  assert_true "code-workspace write bad cwd 400"
+    (status = 400 && contains body "existing directory");
+  let status, body =
+    http "POST" "/api/workspace/ensure-agents"
+      ~body:(Printf.sprintf {|{"path":%S}|} ws_dir) ()
+  in
+  assert_true "ensure-agents creates"
+    (status = 200 && contains body {|"created":true|}
+    && Sys.file_exists (Filename.concat ws_dir "AGENTS.md"));
+  let status, body =
+    http "POST" "/api/workspace/ensure-agents"
+      ~body:(Printf.sprintf {|{"path":%S}|} ws_dir) ()
+  in
+  assert_true "ensure-agents idempotent"
+    (status = 200 && contains body {|"created":false|}
+    && contains body {|"updated":false|});
+  let status, body =
+    http "POST" "/api/workspace/list-directory"
+      ~body:(Printf.sprintf {|{"path":%S}|} dir) ()
+  in
+  assert_true "list-directory entries"
+    (status = 200 && contains body "wsproj"
+    && contains body {|"isDirectory":true|});
+
+  (* relay channels: same cxu.json as TUI (user
+     2026-12-31 All 0 bug) *)
+  let status, body = http "GET" "/api/codex/relay-settings" () in
+  assert_true "relay list reads store"
+    (status = 200 && contains body "relay1"
+    && contains body {|"groupCount":1|}
+    && contains body {|"apiKeyConfigured":true|}
+    && not (contains body "SECRET-KEY"));
+  let status, body =
+    http "GET" "/api/provider/details"
+      ~query:[ ("providerId", "relay1") ] ()
+  in
+  assert_true "relay details masked"
+    (status = 200 && contains body "m1"
+    && contains body "apiKeyPreview"
+    && not (contains body "SECRET-KEY"));
+  let status, _ =
+    http "GET" "/api/provider/details"
+      ~query:[ ("providerId", "nope") ] ()
+  in
+  assert_true "relay details 404" (status = 404);
+  (* fake cxu sync binary so web saves sync like TUI *)
+  let plugin_dir = Filename.concat dir "plugins/cxu" in
+  Unix.mkdir (Filename.concat dir "plugins") 0o755;
+  Unix.mkdir plugin_dir 0o755;
+  let oc = open_out_bin (Filename.concat plugin_dir "cxu") in
+  output_string oc "#!/bin/sh\necho 'cxu synced: test'\n";
+  close_out oc;
+  Unix.chmod (Filename.concat plugin_dir "cxu") 0o755;
+  let status, body =
+    http "POST" "/api/codex/relay-settings"
+      ~body:
+        {|{"providerName":"WebRelay","baseUrl":"https://example.invalid/v1","groups":[{"groupName":"default","apiKey":"sk-web-1234567890","models":["wm1"],"responseProtocol":"openai"}]}|}
+      ()
+  in
+  assert_true "relay create 201"
+    (status = 201 && contains body "WebRelay"
+    && not (contains body "sk-web-1234567890"));
+  let _, body = http "GET" "/api/codex/relay-settings" () in
+  assert_true "relay list sees web-created"
+    (contains body "WebRelay" && contains body "relay1");
+  let store_text =
+    let ic = open_in_bin (Filename.concat dir "cxu.json") in
+    let text = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    text
+  in
+  assert_true "web relay persisted with key for TUI"
+    (contains store_text "WebRelay"
+    && contains store_text "sk-web-1234567890"
+    && contains store_text "SECRET-KEY");
+
+  (* gateway stats: same cxu-requests.jsonl + price book *)
+  let oc =
+    open_out_bin (Filename.concat dir "token-prices.json")
+  in
+  output_string oc
+    {|{"models":{"relay1/g1/m1":{"currency":"USD","source":"manual","input":10,"output":20,"cacheRead":1,"cacheWrite":2}}}|};
+  close_out oc;
+  Token_price.invalidate_cache ();
+  let now_ms = Unix.gettimeofday () *. 1000. in
+  let oc = open_out_bin (Filename.concat dir "cxu-requests.jsonl") in
+  Printf.fprintf oc
+    {|{"at":%.0f,"provider":"relay1","group":"g1","model":"m1","key":"sk-...","status":200,"ms":100,"inputTokens":1100,"cachedInputTokens":1000,"cacheWriteInputTokens":0,"outputTokens":50,"costUsd":9.99}|}
+    now_ms;
+  output_string oc "\n";
+  Printf.fprintf oc
+    {|{"at":%.0f,"provider":"relay1","group":"g1","model":"m1","key":"sk-...","status":500,"ms":200,"inputTokens":100,"cachedInputTokens":0,"cacheWriteInputTokens":0,"outputTokens":0}|}
+    now_ms;
+  output_string oc "\n";
+  close_out oc;
+  Unix.putenv "CXU_STATS" (Filename.concat dir "cxu-requests.jsonl");
+  let status, body = http "GET" "/api/gateway/overview" () in
+  assert_true "gateway overview counts"
+    (status = 200 && contains body {|"total":2|}
+    && contains body {|"okCount":1|} && contains body {|"failCount":1|});
+  let status, body = http "GET" "/api/gateway/tokens/summary" () in
+  (* price book: step1 input 100*10 + cache 1000*1 + out 50*20
+     = 3000/1e6; step2 input 100*10 = 1000/1e6; total 0.004 *)
+  assert_true "gateway tokens price-book cost"
+    (status = 200 && contains body {|"input":1200|}
+    && contains body {|"cachedRead":1000|}
+    && contains body "0.004");
+  let status, body =
+    http "GET" "/api/thread-usage" ~query:[ ("threadId", "ses_1") ] ()
+  in
+  assert_true "thread usage route"
+    (status = 200 && contains body {|"data":[]|});
   print_endline "test_cxu_web_api ok"
