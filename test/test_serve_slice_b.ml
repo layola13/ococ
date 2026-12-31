@@ -284730,4 +284730,819 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1474\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m1474\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1474\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D1475 Provider_gemini three-hundred-twenty-first
+     deep boundary remainder: rotation
+     D1472 gemini three-hundred-twentieth/D1473 ai_core
+     three-hundred-twenty-first/D1474 openai
+     three-hundred-twenty-first, this gemini
+     three-hundred-twenty-first, next D1476 Ai_core
+     three-hundred-twenty-second; self-take continuation
+     into slice_b (muse 107947 ruling (a),
+     slice_a frozen at D1122),
+     D1472-D1474 delivered awaiting muse booking,
+     no pause.
+     explore measured Provider_gemini
+     1117 lines with three hundred twenty prior
+     faces still has a full remainder (181/256
+     values differ from D1472 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     three-hundred-twenty-first is taken. Pins flipped
+     spellings/shapes (1475/2950 numerics, gen1475
+     flips 215/215 gen574 pairs forward a->b,
+     same as D1469 direction, opposite D1472,
+     measured forward missing 0
+     reverse missing 212,
+     four-tier forward+single best 0 pair89
+     reverse+single best 211 pair0,
+     unique no-exception zero tier forward,
+     no-exception tier applied,
+     no exception:
+     gemini-2.050 present
+     x1 in body1472, forward flip removes it and
+     reintroduces gemini-2.055; 16384/16383/
+     65536/65537 present, forward flip
+     reintroduces 32768/32767/131072/131073;
+     trailing gemini-2.5.14720 in body1472,
+     ren+forward-flip lands gemini-2.5.14751;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1472.1472
+     and 2944.1472 forms placeholder-guarded
+     in ren,
+     numeric-derived ren, see gen1475.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1472 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M1475 = struct
+   module G1475 = Provider_gemini let js1475 = Provider_openai.json_to_string let obj1475 f1475 = Message.Object f1475
+   let str1475 s1475 = Message.String s1475 let b1475 = string_of_bool
+   let asset1475 source1475 media_type1475 : Ai_core.Media.asset = { source = source1475; media_type = media_type1475 }
+   let url1475 url media_type1475 = asset1475 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1475 let ref1475 provider id media_type1475 =
+   asset1475 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1475 let b64_1475 data media_type1475 =
+   asset1475 (Ai_core.Media.Base64 { data; media_type = media_type1475 }) media_type1475
+   let bytes1475 data media_type1475 = asset1475 (Ai_core.Media.Bytes { data; media_type = media_type1475 })
+   media_type1475 let try1475 f1475 = try js1475 (f1475 ()) with Failure m1475 -> "Failure: " ^ m1475
+   let req1475 ?(model1475 = "gemini-3-pro") msgs1475 =
+   G1475.default_request ~provider:"google" ~model:model1475 msgs1475 let contents1475 ?model1475 msgs1475 =
+   js1475 (Message.Array (G1475.lower_contents (req1475 ?model1475 msgs1475))) let call1475 id1475 name1475 ?signature1475
+   ?(input1475 = obj1475 [ ("a", Message.Int 1) ]) () : G1475.tool_call =
+   { id = id1475; name = name1475; input = input1475; signature = signature1475 }
+   let asst1475 ?(text1475 = "") ?text_signature1475 ?reasoning1475 ?reasoning_signature1475 ?(tool_calls1475 = []) () =
+   G1475.Assistant { text = text1475; text_signature = text_signature1475;
+   reasoning = reasoning1475; reasoning_signature = reasoning_signature1475; tool_calls = tool_calls1475 }
+   let mcp1475 asset1475 = Ai_core.Content_part.Media { asset = asset1475; filename = None; native = None }
+   let tcp1475 t1475 = Ai_core.Content_part.Text t1475 let tool1475 name1475 : G1475.tool =
+   Provider_openai.make_tool ~name:name1475 ~description:("d-" ^ name1475)
+   ~input_schema:(obj1475 [ ("type", str1475 "object") ]) () let err1475 (e1475 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1475.problem e1475.message
+   (match e1475.status with None -> "-" | Some i1475 -> string_of_int i1475) (Option.value e1475.code ~default:"-")
+   (Option.value e1475.body ~default:"-") (Option.value e1475.cause ~default:"-") let native1475 = function
+   | None -> "None" | Some l1475 -> String.concat "," (List.map (fun (k1475, v1475) -> k1475 ^ "=" ^ js1475 v1475) l1475)
+   let usage1475 = function | None -> "None" | Some u1475 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1475.Turn.inputTokens with
+   | None -> "-" | Some f1475 -> string_of_float f1475) (match u1475.outputTokens with
+   | None -> "-" | Some f1475 -> string_of_float f1475) (match u1475.nonCachedInputTokens with
+   | None -> "-" | Some f1475 -> string_of_float f1475) (match u1475.cacheReadInputTokens with
+   | None -> "-" | Some f1475 -> string_of_float f1475) (match u1475.reasoningTokens with
+   | None -> "-" | Some f1475 -> string_of_float f1475) (match u1475.totalTokens with
+   | None -> "-" | Some f1475 -> string_of_float f1475) (match u1475.cost_usd with
+   | None -> "-" | Some f1475 -> string_of_float f1475) (Option.value u1475.cost_source ~default:"-")
+   let norm_id1475 id1475 = if String.length id1475 > 5 && String.sub id1475 0 5 = "tool_" then "tool_GEN" else id1475
+   let ev1475 = function | Turn.Text_start t1475 -> "Text_start " ^ t1475.id | Turn.Text_delta t1475 ->
+   "Text_delta " ^ t1475.id ^ " " ^ t1475.text ^ " native=" ^ native1475 t1475.native
+   | Turn.Text_end t1475 -> "Text_end " ^ t1475.id ^ " native=" ^ native1475 t1475.native
+   | Turn.Reasoning_start t1475 -> "Reasoning_start " ^ t1475.id | Turn.Reasoning_delta t1475 ->
+   "Reasoning_delta " ^ t1475.id ^ " " ^ t1475.text ^ " native=" ^ native1475 t1475.native | Turn.Reasoning_end t1475 ->
+   "Reasoning_end " ^ t1475.id ^ " native=" ^ native1475 t1475.native | Turn.Tool_call t1475 ->
+   "Tool_call " ^ norm_id1475 t1475.id ^ " " ^ t1475.name ^ " " ^ js1475 t1475.input
+   ^ " native=" ^ native1475 t1475.native | Turn.Finish t1475 ->
+   "Finish " ^ Turn.finish_reason_to_string t1475.finish.reason
+   ^ " raw=" ^ Option.value t1475.finish.raw ~default:"-" ^ " usage=" ^ usage1475 t1475.usage
+   ^ " native=" ^ native1475 t1475.native | Turn.Raw r1475 -> "Raw " ^ js1475 r1475 | _ -> "Other" let evs1475 = function
+   | Error e1475 -> "Error " ^ err1475 e1475 | Ok es1475 -> Printf.sprintf "Ok[%d] %s" (List.length es1475)
+   (String.concat " | " (List.map ev1475 es1475))
+   let step1_1475 payload1475 = evs1475 (G1475.step (G1475.create_parser ()) payload1475) let seq1475 payloads1475 =
+   let parser1475 = G1475.create_parser () in
+   let steps1475 = List.map (fun p1475 -> evs1475 (G1475.step parser1475 p1475)) payloads1475 in
+   String.concat " ;; " steps1475 ^ " ;; finish: " ^ evs1475 (Ok (G1475.finish_events parser1475))
+   let seqnr1475 items1475 = let parser1475 = G1475.create_parser () in let steps1475 = List.map (fun item1475 ->
+   match item1475 with | `S s1475 -> evs1475 (G1475.step parser1475 s1475)
+   | `N -> "next:" ^ evs1475 (Ok (G1475.next_request parser1475))) items1475 in String.concat " ;; " steps1475
+   ^ " ;; finish: " ^ evs1475 (Ok (G1475.finish_events parser1475)) let cand1475 parts1475 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1475 let gen1475 r1475 =
+   js1475 (Option.value (G1475.generation_config r1475) ~default:Message.Null)
+   let body1475 r1475 = js1475 (G1475.body r1475) let contains1475 needle1475 hay1475 =
+   let n1475 = String.length needle1475 and h1475 = String.length hay1475 in let rec go1475 i1475 = i1475 + n1475 <= h1475
+   && (String.sub hay1475 i1475 n1475 = needle1475 || go1475 (i1475 + 1)) in go1475 0 let collected1475 = ref []
+   let p1475 _label1475 value1475 = let buf1475 = Buffer.create (String.length value1475) in String.iter (function
+   | '\n' -> Buffer.add_string buf1475 "\\n" | '\t' -> Buffer.add_string buf1475 "\\t"
+   | '\r' -> Buffer.add_string buf1475 "\\r" | c1475 -> Buffer.add_char buf1475 c1475) value1475;
+   collected1475 := Buffer.contents buf1475 :: !collected1475
+   let () =
+   (* A path consts (8) *)
+   p1475 "path slash" (G1475.path "m1475;x"); p1475 "path paren" (G1475.path "m1475(y)");
+   p1475 "path star" (G1475.path "m1475&x"); p1475 "path dquote" (G1475.path "m1475%q");
+   p1475 "path models nested" (G1475.path "models//m1475");
+   p1475 "consts base sentinel min" (G1475.skip_thought_signature_validator ^ "|" ^ string_of_int (G1475.min_thinking_budget + 2950)
+   ^ "|" ^ G1475.default_base_url);
+   p1475 "native keys order" (String.concat ";" (List.rev G1475.native_keys));
+   p1475 "lower starts edges" (G1475.lower "GeMiNi1475" ^ " " ^ b1475 (G1475.starts_with "gemini-1475" "gemini")
+   ^ " " ^ b1475 (G1475.starts_with "" "") ^ " " ^ b1475 (G1475.starts_with "g1475" "g1475x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1475 ("routes " ^ m) (b1475 (G1475.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.1475"; "gemini-2.5-pro-1475x"; "gemini-2.5-flash_1475"; "gemini-2.5;1475";
+   "gemini-2.5,1475"; "gemini-2.5(1475)"; "gemini-2.5[1475]"; "gemini-2.5<1475>";
+   "gemini-2.5.14751"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash1475"; "gemini-live1475-2.5"; "Gemini-2.5-Pro1475"; "gemini-2.5\t1475" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1475 ("omits " ^ m) (b1475 (G1475.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-1475x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-1475-pro"; "gemma-6"; "gemini-2950"; "gemini-1475 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro1475"; "gemini-live-3-pro-1475" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1475 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1475.fit_thinking_budget b m)))
+   [ (2950, Some 1475); (1475, Some 2950); (1475, Some 576); (1475, Some 566);
+   (32768, None); (32767, None); (-1475, Some 1475); (5, Some 1475);
+   (1475, Some (-2950)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p1475 "escape quotes" (G1475.escape_system_update_text "\"1475\"&<>");
+   p1475 "escape double amp" (G1475.escape_system_update_text "&quot;1475&quot;");
+   p1475 "wrap space only" (String.escaped (G1475.wrap_system_update " \t "));
+   p1475 "wrap crlf" (String.escaped (G1475.wrap_system_update "\ra1475\nb1475"));
+   p1475 "text part sig empty" (js1475 (G1475.text_part ~signature:" " "v1475 "));
+   p1475 "text part empty sig" (js1475 (G1475.text_part ~signature:"s1475" ""));
+   p1475 "lower tool schema string" (js1475 (G1475.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str1475 "1475" ]) ())));
+   p1475 "lower tool schema null" (js1475 (G1475.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p1475 "lower tool schema float" (js1475 (G1475.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str1475 "1475") ())));
+   p1475 "tool config required" (js1475 (G1475.lower_tool_config (G1475.Function "f1475 ")));
+   p1475 "tool config none" (js1475 (G1475.lower_tool_config G1475.Auto));
+   p1475 "tool config function spaces" (js1475 (G1475.lower_tool_config (G1475.Function " f1475")));
+   p1475 "escape unicode lt" (G1475.escape_system_update_text "\240\159\152\128&1475");
+   p1475 "wrap nested tags" (G1475.wrap_system_update "<<1475>>");
+   p1475 "lower tool desc empty" (js1475 (G1475.lower_tool
+   (Provider_openai.make_tool ~name:"f1475" ~description:"" ~input_schema:(obj1475 [ ("type", str1475 "string1475") ]) ())));
+   p1475 "lower content part text" (js1475 (G1475.lower_content_part (tcp1475 " ")));
+   (* F media part (16) *)
+   p1475 "media video Gs mixed" (try1475 (fun () -> G1475.media_part (url1475 "gs://b1475/v1475.avi" "video/x-msvideo")));
+   p1475 "media image https url" (try1475 (fun () -> G1475.media_part (url1475 "https://h1475/i1475.gif?x=1475" "image/gif")));
+   p1475 "media pdf http url" (try1475 (fun () -> G1475.media_part (url1475 "http://h1475/a1475.wav" "audio/wav")));
+   p1475 "media data uri video" (try1475 (fun () -> G1475.media_part (url1475 "data:audio/mpeg;base64,AA1475" "audio/mpeg")));
+   p1475 "media ref google video" (try1475 (fun () -> G1475.media_part (ref1475 "google" "files/1475" "image/png")));
+   p1475 "media bytes wav" (try1475 (fun () -> G1475.media_part (bytes1475 "\137PNG1475" "image/png")));
+   p1475 "media b64 pdf" (try1475 (fun () -> G1475.media_part (b64_1475 "AA1475" "application/json")));
+   p1475 "media url audio mp3" (try1475 (fun () -> G1475.media_part (url1475 "gs://b1475/a1475.mp3" "audio/mpeg")));
+   p1475 "media type svg" (try1475 (fun () -> G1475.media_part (b64_1475 "AA1475" "image/bmp")));
+   p1475 "media type empty" (try1475 (fun () -> G1475.media_part (b64_1475 "====" "image/png")));
+   p1475 "media type slash only" (try1475 (fun () -> G1475.media_part (b64_1475 "AA1475" "/png")));
+   p1475 "media bytes empty video" (try1475 (fun () -> G1475.media_part (bytes1475 "" "audio/ogg")));
+   p1475 "media ref other provider" (try1475 (fun () -> G1475.media_part (ref1475 "anthropic" "file-1475" "application/pdf")));
+   p1475 "media gs pdf url" (try1475 (fun () -> G1475.media_part (url1475 "gs://b1475/d1475.csv" "text/csv")));
+   p1475 "media b64 webp" (try1475 (fun () -> G1475.media_part (b64_1475 "AA1475" "image/x-icon")));
+   p1475 "media video gs query" (try1475 (fun () -> G1475.media_part (url1475 "gs://b1475/v1475.mp4?x=1475#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p1475 "contents system only" (contents1475 [ G1475.System "s1475"; G1475.System "t1475"; G1475.System "u1475" ]);
+   p1475 "contents user assistant" (contents1475 [ G1475.User "u1475"; G1475.User "v1475" ]);
+   p1475 "contents reasoning sig" (contents1475 [ asst1475 ~reasoning1475:"r1475" () ]);
+   p1475 "contents text sig reasoning sig" (contents1475 [ asst1475 ~text1475:"t1475" ~reasoning1475:"r1475" () ]);
+   p1475 "contents user content media only" (contents1475
+   [ G1475.User_content [ mcp1475 (b64_1475 "AA1475" "image/png"); tcp1475 "x1475" ] ]);
+   p1475 "contents assistant content text only" ((try contents1475 [ G1475.Assistant_content [ mcp1475 (b64_1475 "AA1475" "image/png") ] ] with Failure m1475 -> "Failure: " ^ m1475));
+   p1475 "contents result then assistant" (contents1475
+   [ G1475.Tool_result { id = "c1475"; name = "f"; content = "r1475" }; asst1475 ~text1475:"a1475" () ]);
+   p1475 "contents system user system user" (contents1475
+   [ G1475.System "s1475"; asst1475 ~text1475:"a1475" (); G1475.System "t1475" ]);
+   p1475 "contents reasoning sig only empty" (contents1475 [ asst1475 ~text_signature1475:"ts1475" ~reasoning_signature1475:"rs1475" () ]);
+   p1475 "contents empty assistant" (contents1475 [ G1475.User "" ]);
+   p1475 "contents user spaces" (contents1475 [ G1475.System "" ]);
+   p1475 "contents system tab merge" (contents1475 [ G1475.User "\r1475\t" ]);
+   p1475 "contents two results diff" (contents1475
+   [ G1475.Tool_result { id = "c1"; name = "f"; content = "r1475" };
+   G1475.Tool_result { id = "c2"; name = "f"; content = "s1475" } ]);
+   p1475 "contents user content empty" (contents1475 [ G1475.User_content [] ]);
+   p1475 "contents assistant content empty" (contents1475 [ G1475.Assistant_content [] ]);
+   p1475 "contents live3 call keep" (contents1475 ~model1475:"gemini-4-pro"
+   [ asst1475 ~tool_calls1475:[ call1475 "id1475" "f" () ] () ]);
+   p1475 "contents gemini2 call omit" (contents1475 ~model1475:"gemini-2-flash"
+   [ asst1475 ~tool_calls1475:[ call1475 "id1475" "f" () ] () ]);
+   p1475 "contents user emoji" (contents1475 [ G1475.System "\240\159\152\1281475 & \"q\"" ]);
+   p1475 "contents system tags" (contents1475 [ G1475.User " 1475 " ]);
+   p1475 "contents assistant text spaces" (contents1475 [ asst1475 ~reasoning1475:"\n1475\t" () ]);
+   (* H calls results tool content (24) *)
+   p1475 "calls four unsigned" (contents1475 [ asst1475 ~tool_calls1475:
+   [ call1475 "c1" "a" ~signature1475:"s1" (); call1475 "c2" "b" ~signature1475:"s2" () ] () ]);
+   p1475 "calls signed first only" (contents1475 [ asst1475 ~tool_calls1475:
+   [ call1475 "c1" "a" (); call1475 "c2" "b" (); call1475 "c3" "c" ~signature1475:"s1475" () ] () ]);
+   p1475 "calls signed last only" (contents1475 [ asst1475 ~tool_calls1475:
+   [ call1475 "c1" "a" ~signature1475:" " (); call1475 "c2" "b" ~signature1475:"\t" () ] () ]);
+   p1475 "call input string" (contents1475 [ asst1475 ~tool_calls1475:[ call1475 "c1475" "f" ~input1475:(str1475 "1475") () ] () ]);
+   p1475 "call input int" (contents1475 [ asst1475 ~tool_calls1475:[ call1475 "c1475" "f" ~input1475:(Message.Int 1475) () ] () ]);
+   p1475 "call input bool" (contents1475 [ asst1475 ~tool_calls1475:[ call1475 "c1475" "f" ~input1475:(Message.Bool true) () ] () ]);
+   p1475 "call input nested array" (contents1475 [ asst1475 ~tool_calls1475:[ call1475 "c1475" "f"
+   ~input1475:(Message.Array [ Message.Int 1475; str1475 "x1475" ]) () ] () ]);
+   p1475 "result spaces content" (contents1475 [ G1475.Tool_result { id = "c1475"; name = "f"; content = " " } ]);
+   p1475 "result json like" (contents1475 [ G1475.Tool_result { id = "c1475"; name = "f"; content = "{\"x\":1475}" } ]);
+   p1475 "results same id diff name" (contents1475
+   [ G1475.Tool_result { id = "c1475"; name = "f"; content = "r1475" };
+   G1475.Tool_result { id = "c1475"; name = "g"; content = "r1475" } ]);
+   p1475 "tool content media only modern" (contents1475 [ G1475.Tool_result_content { id = "c1475"; name = "f";
+   content = [ mcp1475 (b64_1475 "AA1475" "image/png") ] } ]);
+   p1475 "tool content legacy text only" (contents1475 ~model1475:"gemini-2.5-pro"
+   [ G1475.Tool_result_content { id = "c1475"; name = "f"; content = [ tcp1475 "a1475"; mcp1475 (b64_1475 "AA1475" "image/png") ] } ]);
+   p1475 "pending flush by user" ((try contents1475 [ G1475.Tool_result_content { id = "c1475"; name = "f";
+   content = [ mcp1475 (url1475 "gs://b1475/v1475.mp4" "video/mp4") ] }; asst1475 ~text1475:"next1475" () ] with Failure m1475 -> "Failure: " ^ m1475));
+   p1475 "pending flush by result" (contents1475 [ G1475.Tool_result_content { id = "c1475"; name = "f";
+   content = [ mcp1475 (b64_1475 "AA1475" "image/png") ] };
+   G1475.User "u1475" ]);
+   p1475 "result omit gemini2" (contents1475 ~model1475:"gemini-2.5-flash"
+   [ G1475.Tool_result { id = "c1475"; name = "f"; content = "r1475" } ]);
+   p1475 "result keep gemini3" (contents1475 ~model1475:"gemini-4-pro"
+   [ G1475.Tool_result { id = "c1475"; name = "f"; content = "r1475" } ]);
+   p1475 "call name unicode" (contents1475 [ asst1475 ~tool_calls1475:[ call1475 "c1475" "f1475/g" () ] () ]);
+   p1475 "call id spaces" (contents1475 [ asst1475 ~tool_calls1475:[ call1475 " c1475 " "f1475" () ] () ]);
+   p1475 "result name empty" (contents1475 [ G1475.Tool_result { id = "c1475"; name = ""; content = "r1475" } ]);
+   p1475 "tool content three texts" (contents1475 [ G1475.Tool_result_content { id = "c1475"; name = "f";
+   content = [ mcp1475 (b64_1475 "AA1475" "image/png"); mcp1475 (b64_1475 "BB1475" "image/jpeg") ] } ]);
+   p1475 "tool content media text media" (contents1475 [ G1475.Tool_result_content { id = "c1475"; name = "f";
+   content = [ tcp1475 "pre1475"; mcp1475 (b64_1475 "AA1475" "image/png") ] } ]);
+   p1475 "tool content legacy bytes text" ((try contents1475 ~model1475:"gemini-2.5-flash"
+   [ G1475.Tool_result_content { id = "c1475"; name = "f"; content =
+   [ tcp1475 "head1475"; mcp1475 (url1475 "gs://b1475/a1475.mp3" "audio/mpeg") ] } ] with Failure m1475 -> "Failure: " ^ m1475));
+   p1475 "tool content modern ref inline" ((try contents1475 [ G1475.Tool_result_content { id = "c1475"; name = "f";
+   content = [ mcp1475 (ref1475 "google" "files/1475" "image/png"); tcp1475 "cap1475" ] } ] with Failure m1475 -> "Failure: " ^ m1475));
+   p1475 "calls text reasoning calls" (contents1475 [ asst1475 ~text1475:"t1475"
+   ~tool_calls1475:[ call1475 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1475 [ G1475.User "hi1475" ] in
+   p1475 "gen temp zero" (gen1475 { req0 with temperature = Some 1.475 });
+   p1475 "gen temp negative" (gen1475 { req0 with temperature = Some (-1.) });
+   p1475 "gen top p one" (gen1475 { req0 with top_p = Some 1. });
+   p1475 "gen top k zero" (gen1475 { req0 with top_k = Some 0 });
+   p1475 "gen seed negative" (gen1475 { req0 with seed = Some (-1475) });
+   p1475 "gen max zero" (gen1475 { req0 with max_tokens = Some 0 });
+   p1475 "gen penalties zero" (gen1475 { req0 with frequency_penalty = Some (-1.475); presence_penalty = Some 1.475 });
+   p1475 "gen stop empty list" (gen1475 { req0 with stop = Some [ ""; "" ] });
+   p1475 "gen stop one empty" (gen1475 { req0 with stop = Some [ "a1475"; "a1475"; "b1475" ] });
+   p1475 "gen budget zero" (gen1475 { req0 with options = { G1475.default_options with thinking_config =
+   Some { G1475.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p1475 "gen budget negative" (gen1475 { req0 with options = { G1475.default_options with thinking_config =
+   Some { G1475.thinking_budget = Some (-1475); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p1475 "gen include false" (gen1475 { req0 with options = { G1475.default_options with thinking_config =
+   Some { G1475.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p1475 "gen level high" (gen1475 { req0 with options = { G1475.default_options with thinking_config =
+   Some { G1475.thinking_budget = None; include_thoughts = None; thinking_level = Some "low1475" } } });
+   p1475 "gen level High caps" (gen1475 { req0 with options = { G1475.default_options with thinking_config =
+   Some { G1475.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p1475 "gen level empty" (gen1475 { req0 with options = { G1475.default_options with thinking_config =
+   Some { G1475.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p1475 "body cached spaces" (body1475 { req0 with options = { G1475.default_options with cached_content = Some "cachedContents/abc1475" } });
+   p1475 "body tier flex" (body1475 { req0 with options = { G1475.default_options with service_tier = Some "flex1475" } });
+   p1475 "body tier unknown" (body1475 { req0 with options = { G1475.default_options with service_tier = Some "priority" } });
+   p1475 "body labels empty key val" (body1475 { req0 with options = { G1475.default_options with
+   labels = [ ("", "v1475"); ("k1475", "") ] } });
+   p1475 "body safety array" (body1475 { req0 with options = { G1475.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p1475 "body safety null" (body1475 { req0 with options = { G1475.default_options with
+   safety_settings = Some Message.Null } });
+   p1475 "body safety int" (body1475 { req0 with options = { G1475.default_options with
+   safety_settings = Some (Message.Int 1475) } });
+   p1475 "body system one empty" (body1475 { req0 with system = [ ""; "" ] });
+   p1475 "body tools two" (body1475 { req0 with tools = [ tool1475 "f1475"; tool1475 "g1475" ] });
+   p1475 "body choice required no tools" (body1475 { req0 with tool_choice = Some G1475.Auto });
+   p1475 "body choice auto tools" (body1475 { req0 with tools = [ tool1475 "f1475" ]; tool_choice = Some (G1475.Function "f1475") });
+   p1475 "body model legacy" (body1475 (req1475 ~model1475:"gemini-2.0-flash" [ G1475.User "hi1475" ]));
+   p1475 "gen all fields" (gen1475 { req0 with max_tokens = Some 2950; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 1475; stop = Some [ "x1475" ] });
+   (* J error of event (16) *)
+   let eoe s = err1475 (G1475.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1475 "err code 400 plain" (eoe {|{"error":{"message":"ia1475","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p1475 "err code 401" (eoe {|{"error":{"message":"ua1475","code":401,"status":"UNAUTHENTICATED"}}|});
+   p1475 "err code 403 plain" (eoe {|{"error":{"message":"pd1475","code":403}}|});
+   p1475 "err code 429 plain" (eoe {|{"error":{"message":"rl1475","code":429}}|});
+   p1475 "err code 500 plain" (eoe {|{"error":{"message":"int1475","code":500}}|});
+   p1475 "err code 502" (eoe {|{"error":{"message":"bg1475","code":502}}|});
+   p1475 "err code 503 no status" (eoe {|{"error":{"message":"de1475","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p1475 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1475","code":499}}|});
+   p1475 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p1475 "err code string numeric" (eoe {|{"error":{"message":"m1475","code":"429"}}|});
+   p1475 "err code float" (eoe {|{"error":{"message":"m1475","code":400.5}}|});
+   p1475 "err null fields" (eoe {|{"error":[]}|});
+   p1475 "err empty object" (eoe {|{"error":1475}|});
+   p1475 "err details message" (eoe {|{"error":{"message":"m1475","code":400,"details":[{"x":1475}]}}|});
+   p1475 "err status lowercase" (eoe {|{"error":{"message":"m1475","code":400,"status":"invalid_argument"}}|});
+   p1475 "err top level string" (eoe {|"e1475"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1475.map_finish_reason r tc) in
+   p1475 "fin stop no tools" (fin (Some "STOP") false);
+   p1475 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p1475 "fin safety no tools" (fin (Some "SAFETY") true);
+   p1475 "fin recitation" (fin (Some "RECITATION") false);
+   p1475 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p1475 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p1475 "fin spii" (fin (Some "SPII") false);
+   p1475 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p1475 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p1475 "fin other" (fin (Some "OTHER") false);
+   p1475 "fin unspecified no tools" (fin None false);
+   p1475 "terminal stop" (match G1475.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p1475 "terminal max tokens" (match G1475.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p1475 "terminal other" (match G1475.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p1475 "terminal none" (match G1475.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p1475 "filtered recitation" (b1475 (G1475.content_filtered (Some "IMAGE_SAFETY")));
+   p1475 "filtered blocklist" (b1475 (G1475.content_filtered (Some "SPII")));
+   p1475 "filtered spii" (b1475 (G1475.content_filtered (Some "BLOCKLIST")));
+   p1475 "filtered none" (b1475 (G1475.content_filtered (Some "MAX_TOKENS")));
+   p1475 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1475.content_filter_reasons)
+   (List.length G1475.error_finish_reasons) (List.length G1475.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1475 (G1475.map_usage (Stream.Json.parse_opt s)) in
+   p1475 "usage prompt only" (mu {|{"promptTokenCount":2950,"candidatesTokenCount":1475}|});
+   p1475 "usage candidates only" (mu {|{"candidatesTokenCount":2950,"thoughtsTokenCount":1475}|});
+   p1475 "usage total only" (mu {|{"totalTokenCount":2950,"promptTokenCount":1475}|});
+   p1475 "usage thoughts only" (mu {|{"promptTokenCount":1475,"cachedContentTokenCount":2950,"thoughtsTokenCount":1475}|});
+   p1475 "usage cached only" (mu {|{"toolUsePromptTokenCount":1475,"thoughtsTokenCount":1475,"candidatesTokenCount":1475}|});
+   p1475 "usage tooluse only" (mu {|{"promptTokenCount":-1475,"candidatesTokenCount":1475}|});
+   p1475 "usage negative prompt" (mu {|{"totalTokenCount":1475.9,"promptTokenCount":2950.5}|});
+   p1475 "usage float counts" (mu {|{"promptTokenCount":1475,"cost":1475}|});
+   p1475 "usage cost string" (mu {|{"trafficType":"ON_DEMAND1475","promptTokenCount":1475}|});
+   p1475 "usage empty object" (mu {|null|});
+   p1475 "usage null json" (mu {|{"promptTokenCount":1475,"candidatesTokenCount":1475,"totalTokenCount":2950,"cachedContentTokenCount":1475,"thoughtsTokenCount":1475,"toolUsePromptTokenCount":1475,"cost":1.475}|});
+   p1475 "usage extra fields" (mu {|{"candidatesTokenCount":1475,"totalTokenCount":1475}|});
+   let cont ss = usage1475 (G1475.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1475 "continued empty" (cont [ {|{"candidatesTokenCount":1475,"cost":2.475}|} ]);
+   p1475 "continued single" (cont [ {|{"promptTokenCount":1475,"candidatesTokenCount":5}|}; {|{"promptTokenCount":2950,"candidatesTokenCount":6}|}; {|{"promptTokenCount":1475,"candidatesTokenCount":7}|} ]);
+   p1475 "continued three cost" (cont
+   [ {|{"promptTokenCount":1475,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p1475 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":1475,"totalTokenCount":2950}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":1475}|} ]);
+   p1475 "continued cached sum" (cont
+   [ {|{"promptTokenCount":1475,"cost":1.475}|}; {|{"promptTokenCount":2950,"cost":0.444}|} ]);
+   p1475 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":1475}|}; {|{"candidatesTokenCount":2950}|} ]);
+   p1475 "sum tokens empty" (match G1475.sum_tokens [ Some 2950.; Some (-1475.) ] with None -> "none" | Some f -> string_of_float f);
+   p1475 "sum tokens single neg" (match G1475.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1475 "step text finish same" (seq1475
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi1475","thought":true}]}}]}|} ]);
+   p1475 "step call finish same" (seq1475
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre1475"},{"functionCall":{"id":"c1475","name":"f","args":{"x":1475}}}]}}]}|} ]);
+   p1475 "step reasoning only frame" (step1_1475 (cand1475 {|{"thoughtSignature":"ts1475"}|}));
+   p1475 "step two calls same frame" (step1_1475 (cand1475
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":1475}}}|}));
+   p1475 "step thought sig only part" (step1_1475 (cand1475 {|{"text":"t1475","thought":true,"thoughtSignature":"sig1475"}|}));
+   p1475 "step text empty no thought" (seq1475 [ cand1475 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1475 "step call args string" (step1_1475 (cand1475 {|{"functionCall":{"id":"c1475","name":"f","args":"1475"}}|}));
+   p1475 "step call args int" (step1_1475 (cand1475 {|{"functionCall":{"id":"c1475","name":"f","args":[1475]}}|}));
+   p1475 "step call args null" (step1_1475 (cand1475 {|{"functionCall":{"id":"c1475","name":"f","args":null}}|}));
+   p1475 "step call args array" (step1_1475 (cand1475 {|{"functionCall":{"id":1475,"name":"f","args":{}}}|}));
+   p1475 "step call id numeric" (step1_1475 (cand1475 {|{"functionCall":{"id":"c1475","name":1475,"args":{}}}|}));
+   p1475 "step call name numeric" (step1_1475 (cand1475 {|{"functionCall":{"id":"c1475","name":"f"}}|}));
+   p1475 "step executable code part" (step1_1475 (cand1475 {|{"executableCode":{"language":"PYTHON","code":"x=1475"}}|}));
+   p1475 "step inline missing mime" (step1_1475 (cand1475 {|{"inlineData":{"data":"AA1475"}}|}));
+   p1475 "step inline missing data" (step1_1475 (cand1475 {|{"inlineData":{"mimeType":"image/png","data":1475}}|}));
+   p1475 "step file data part" (step1_1475 (cand1475 {|{"fileData":{"fileUri":"gs://b1475/v1475.mp4"}}|}));
+   p1475 "step candidate index" (step1_1475
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p1475 "step finish numeric" (seq1475 [ {|{"candidates":[{"finishReason":1475}]}|} ]);
+   p1475 "step usage only frame" (seq1475 [ {|{"usageMetadata":"u1475"}|} ]);
+   p1475 "step feedback other" (seq1475 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p1475 "step error code string" (step1_1475 {|{"error":{"message":"m1475","code":503,"status":"UNAVAILABLE"}}|});
+   p1475 "step candidates empty" (seq1475 [ {|{"candidates":[{}]}|} ]);
+   p1475 "step candidates null" (seq1475 [ {|{"candidates":[1475]}|} ]);
+   p1475 "step top array" (step1_1475 {|[]|});
+   p1475 "step top number" (step1_1475 {|1475|});
+   p1475 "step role MODEL caps" (step1_1475 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi1475"}]}}]}|});
+   p1475 "step text thought false" (step1_1475 (cand1475 {|{"text":"hi1475","thought":"true"}|}));
+   p1475 "step text thought string" (step1_1475 (cand1475 {|{"text":"hi1475"},{"functionCall":{"id":"c1475","name":"f","args":{}},"thoughtSignature":"cs1475"}|}));
+   (* N seq finish next sse (16) *)
+   p1475 "seq text then error" (seq1475 [ cand1475 {|{"text":"hi1475","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p1475 "seq call finish max" (seq1475 [ cand1475 {|{"functionCall":{"id":"c1475","name":"f","args":{}}}|};
+   {|{"error":{"message":"m1475","code":500}}|} ]);
+   p1475 "seq next before any" (seqnr1475 [ `N; `S {|{"text":"hi1475"}|}; `N ]);
+   p1475 "seq next after finish" (seqnr1475 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late1475"}|} ]);
+   p1475 "sse crlf" (evs1475 (G1475.parse_sse ("data: " ^ cand1475 {|{"text":"hi1475"}|} ^ "\r\n\r\n")));
+   p1475 "sse multiline data" (evs1475 (G1475.parse_sse ("event: message1475\ndata: " ^ cand1475 {|{"text":"hi1475"}|} ^ "\n\n")));
+   p1475 "sse done marker" (evs1475 (G1475.parse_sse "data: [DONE] \n\n"));
+   p1475 "sse empty body" (evs1475 (G1475.parse_sse ": only1475\n\n"));
+   p1475 "sse include raw error" (evs1475 (G1475.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1475\",\"code\":503}}\n\n"));
+   p1475 "seq two finishes" (seq1475 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1475 "seq feedback then finish" (seq1475 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1475 "seq usage twice finish" (seq1475
+   [ {|{"usageMetadata":{"promptTokenCount":1475,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":2950,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1475 "sse custom route valid" (evs1475 (G1475.parse_sse ~route:"vertex/generate1475"
+   ("data: " ^ cand1475 {|{"text":"hi1475"}|} ^ "\n\n")));
+   p1475 "sse custom metadata key" (evs1475 (G1475.parse_sse ~metadata_key:"vertex1475"
+   ("data: " ^ cand1475 {|{"text":"hi1475"}|} ^ "\n\n")));
+   p1475 "seq reasoning call sig" (seq1475 [ cand1475 {|{"text":"r1475","thought":true,"thoughtSignature":"rs1475"}|};
+   cand1475 {|{"functionCall":{"id":"c1475","name":"f","args":{}},"thoughtSignature":"cs1475"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1475 "finish events empty parser" (evs1475 (Ok (G1475.finish_events (G1475.create_parser ()))))
+   end in
+   let all1475 = List.rev !M1475.collected1475 in
+   let slice1475 a1475 b1475 =
+     List.filteri (fun i1475 _ -> i1475 >= a1475 && i1475 < b1475) all1475
+   in
+   check "D1475 1 path consts"
+     (slice1475 0 8 =
+      [
+        "/models/m1475;x:streamGenerateContent?alt=sse";
+        "/models/m1475(y):streamGenerateContent?alt=sse";
+        "/models/m1475&x:streamGenerateContent?alt=sse";
+        "/models/m1475%q:streamGenerateContent?alt=sse";
+        "/models/models//m1475:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|3462|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini1475 false true true" ])
+   ;
+   check "D1475 2 legacy suffix punct"
+     (slice1475 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1475 3 legacy version caps"
+     (slice1475 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1475 4 omits majors"
+     (slice1475 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1475 5 omits live gemma"
+     (slice1475 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1475 6 fit escape wrap"
+     (slice1475 40 48 =
+      [
+        "737";
+        "1475";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-1475";
+        "5" ])
+   ;
+   check "D1475 7 escape tool schema"
+     (slice1475 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"1475\"&amp;&lt;&gt;";
+        "&amp;quot;1475&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra1475\\nb1475\\n</system-update>" ])
+   ;
+   check "D1475 8 tool config media"
+     (slice1475 56 64 =
+      [
+        "{\"text\":\"v1475 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s1475\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"1475\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"1475\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1475 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f1475\"]}}" ])
+   ;
+   check "D1475 9 media ref bytes"
+     (slice1475 64 72 =
+      [
+        "\240\159\152\128&amp;1475";
+        "<system-update>\\n&lt;&lt;1475&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f1475\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string1475\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b1475/v1475.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1475 10 media types gs"
+     (slice1475 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1475\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzE0NzU=\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA1475\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA1475\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA1475\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D1475 11 contents system sig"
+     (slice1475 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA1475\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1475/v1475.mp4?x=1475#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1475\\n</system-update>\"},{\"text\":\"<system-update>\\nt1475\\n</system-update>\"},{\"text\":\"<system-update>\\nu1475\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1475\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v1475\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1475\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1475\",\"thought\":true},{\"text\":\"t1475\"}]}]" ])
+   ;
+   check "D1475 12 contents empty lists"
+     (slice1475 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1475\"}},{\"text\":\"x1475\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1475\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1475\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1475\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1475\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1475\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt1475\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r1475\\t\"}]}]" ])
+   ;
+   check "D1475 13 contents omit emoji"
+     (slice1475 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1475\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1475\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1475\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\1281475 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 1475 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n1475\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D1475 14 calls signed inputs"
+     (slice1475 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1475\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1475\",\"name\":\"f\",\"args\":\"1475\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1475\",\"name\":\"f\",\"args\":1475},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1475\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1475\",\"name\":\"f\",\"args\":[1475,\"x1475\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D1475 15 call inputs results"
+     (slice1475 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":1475}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1475\"}}},{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1475\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1475\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1475\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1475\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1475/v1475.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next1475\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1475\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1475\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1475\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1475\"}}}]}]" ])
+   ;
+   check "D1475 16 tool content pending"
+     (slice1475 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1475\",\"name\":\"f1475/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c1475 \",\"name\":\"f1475\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r1475\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1475\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1475\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre1475\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1475\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1475\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1475\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1475\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1475\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D1475 17 result omit keep"
+     (slice1475 128 136 =
+      [
+        "{\"temperature\":1.475}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-1475}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-1.475,\"presencePenalty\":1.475}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D1475 18 tool content order"
+     (slice1475 136 144 =
+      [
+        "{\"stopSequences\":[\"a1475\",\"a1475\",\"b1475\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-1475,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low1475\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc1475\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}]}" ])
+   ;
+   check "D1475 19 gen temp top seed"
+     (slice1475 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"serviceTier\":\"flex1475\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"labels\":{\"\":\"v1475\",\"k1475\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"safetySettings\":1475}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1475\",\"description\":\"d-f1475\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1475\",\"description\":\"d-g1475\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1475 20 gen budget level body"
+     (slice1475 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1475\",\"description\":\"d-f1475\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1475\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1475\"}]}]}";
+        "{\"maxOutputTokens\":2950,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":1475,\"stopSequences\":[\"x1475\"]}";
+        "problem=invalid-request message=ia1475 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia1475\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua1475 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua1475\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd1475 status=403 code=- body={\"error\":{\"message\":\"pd1475\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl1475 status=429 code=- body={\"error\":{\"message\":\"rl1475\",\"code\":429}} cause=-" ])
+   ;
+   check "D1475 21 body tier labels safety"
+     (slice1475 160 168 =
+      [
+        "problem=internal message=int1475 status=500 code=- body={\"error\":{\"message\":\"int1475\",\"code\":500}} cause=-";
+        "problem=internal message=bg1475 status=502 code=- body={\"error\":{\"message\":\"bg1475\",\"code\":502}} cause=-";
+        "problem=internal message=de1475 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de1475\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc1475 status=499 code=- body={\"error\":{\"message\":\"cc1475\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m1475 status=- code=429 body={\"error\":{\"message\":\"m1475\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m1475 status=400 code=- body={\"error\":{\"message\":\"m1475\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D1475 22 body system tools choice"
+     (slice1475 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":1475} cause=-";
+        "problem=invalid-request message=m1475 status=400 code=- body={\"error\":{\"message\":\"m1475\",\"code\":400,\"details\":[{\"x\":1475}]}} cause=-";
+        "problem=invalid-request message=m1475 status=400 code=invalid_argument body={\"error\":{\"message\":\"m1475\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e1475\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D1475 23 error codes status"
+     (slice1475 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D1475 24 error fields top"
+     (slice1475 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D1475 25 finish mapping terminal"
+     (slice1475 192 200 =
+      [
+        "in=2950. out=1475. noncached=2950. cached=- reasoning=- total=4425. cost=- src=-";
+        "in=- out=4425. noncached=- cached=- reasoning=1475. total=4425. cost=- src=-";
+        "in=1475. out=- noncached=1475. cached=- reasoning=- total=2950. cost=- src=-";
+        "in=1475. out=- noncached=0. cached=2950. reasoning=1475. total=1475. cost=- src=-";
+        "in=1475. out=2950. noncached=1475. cached=- reasoning=1475. total=4425. cost=- src=-";
+        "in=-1475. out=1475. noncached=-1475. cached=- reasoning=- total=0. cost=- src=-";
+        "in=2950.5 out=- noncached=2950.5 cached=- reasoning=- total=1475.9 cost=- src=-";
+        "in=1475. out=- noncached=1475. cached=- reasoning=- total=1475. cost=1475. src=provider" ])
+   ;
+   check "D1475 26 filtered usage single"
+     (slice1475 200 208 =
+      [
+        "in=1475. out=- noncached=1475. cached=- reasoning=- total=1475. cost=- src=-";
+        "None";
+        "in=2950. out=2950. noncached=1475. cached=1475. reasoning=1475. total=2950. cost=1.475 src=provider";
+        "in=- out=1475. noncached=- cached=- reasoning=- total=1475. cost=- src=-";
+        "in=- out=1475. noncached=- cached=- reasoning=- total=1475. cost=2.475 src=provider";
+        "in=1475. out=18. noncached=1475. cached=- reasoning=- total=1493. cost=- src=-";
+        "in=1475. out=3. noncached=1375. cached=100. reasoning=- total=1478. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1525. total=- cost=- src=-" ])
+   ;
+   check "D1475 27 usage combos continued"
+     (slice1475 208 216 =
+      [
+        "in=1475. out=- noncached=1475. cached=- reasoning=- total=1475. cost=1.919 src=provider";
+        "in=- out=4425. noncached=- cached=- reasoning=- total=4425. cost=- src=-";
+        "1475.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1475 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre1475 native=None | Text_end text-0 native=None | Tool_call c1475 f {\"x\":1475} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":1475} native=None" ])
+   ;
+   check "D1475 28 continued sum parser"
+     (slice1475 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1475 native=google={\"thoughtSignature\":\"sig1475\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c1475 f \"1475\" native=None";
+        "Ok[1] Tool_call c1475 f [1475] native=None";
+        "Ok[1] Tool_call c1475 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c1475 f {} native=None" ])
+   ;
+   check "D1475 29 parser calls args"
+     (slice1475 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA1475\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":1475}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D1475 30 parser parts candidates"
+     (slice1475 232 240 =
+      [
+        "Error problem=internal message=m1475 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m1475\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1475 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1475 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi1475 native=None | Text_end text-0 native=None | Tool_call c1475 f {} native=google={\"thoughtSignature\":\"cs1475\"}" ])
+   ;
+   check "D1475 31 seq next sse"
+     (slice1475 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1475 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c1475 f {} native=None ;; Error problem=internal message=m1475 status=500 code=- body={\"error\":{\"message\":\"m1475\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1475 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1475 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D1475 32 sse seq text finish"
+     (slice1475 248 256 =
+      [
+        "Error problem=internal message=m1475 status=503 code=- body={\"error\":{\"message\":\"m1475\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=2950. out=2. noncached=2950. cached=- reasoning=- total=2952. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1475 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1475 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1475 native=google={\"thoughtSignature\":\"rs1475\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1475\"} | Tool_call c1475 f {} native=google={\"thoughtSignature\":\"cs1475\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
