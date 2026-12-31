@@ -207731,4 +207731,804 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1379 native=google={\"thoughtSignature\":\"rs1379\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1379\"} | Tool_call c1379 f {} native=google={\"thoughtSignature\":\"cs1379\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1380 Ai_core two-hundred-ninetieth
+     deep boundary remainder: rotation D1377
+     Ai_core two-hundred-eighty-ninth/D1378
+     Provider_openai two-hundred-eighty-ninth/D1379
+     Provider_gemini two-hundred-eighty-ninth, this
+     Ai_core two-hundred-ninetieth, next
+     D1381 Provider_openai two-hundred-ninetieth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1377-D1379 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with two
+     hundred eighty-nine prior faces still has
+     a full remainder (167/256 values differ
+     from D1377 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1377 with
+     1380/2760 values (gen1380 flips 190/190
+     gen572 pairs reverse b->a, same direction
+     as D1374, opposite D1377; pair142 forward
+     per D1377 state, four-tier missing measured
+     forward-noexc 188,
+     reverse-noexc 1 pair142,
+     forward+single best 187 pair0,
+     reverse+single best 0 pair142, unique zero
+     tier reverse+single-exception,
+     see gen1380.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1380 = Ai_core in
+   let module M1380 = Ai_core.Media in
+   let module C1380 = Ai_core.Cache_policy in
+   let js1380 = Json.to_string in
+   let parse1380 s1380 =
+     match Json.parse s1380 with Ok j1380 -> j1380 | Error _ -> failwith s1380
+   in
+   let b1380 = string_of_bool in
+   let mjs1380 =
+     let rec go1380 = function
+       | Message.Null -> "null"
+       | Message.Bool x1380 -> string_of_bool x1380
+       | Message.Int i1380 -> string_of_int i1380
+       | Message.Float f1380 -> string_of_float f1380
+       | Message.String s1380 -> "\"" ^ s1380 ^ "\""
+       | Message.Array xs1380 ->
+           "[" ^ String.concat "," (List.map go1380 xs1380) ^ "]"
+       | Message.Object fs1380 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1380, v1380) -> "\"" ^ k1380 ^ "\":" ^ go1380 v1380) fs1380)
+           ^ "}"
+     in
+     go1380
+   in
+   let fo1380 = function None -> "None" | Some f1380 -> string_of_float f1380 in
+   let hex1380 s1380 =
+     String.concat ""
+       (List.init (String.length s1380)
+          (fun i1380 -> Printf.sprintf "%02x" (Char.code s1380.[i1380])))
+   in
+   let collected1380 = ref [] in
+   let p1380 _label1380 v1380 = collected1380 := v1380 :: !collected1380 in
+  (
+  (* token *)
+  p1380 "sub zero neg" (fo1380 (A1380.subtract_tokens (Some (-1380.)) (Some 1380.)));
+  p1380 "sub inf neginf" (fo1380 (A1380.subtract_tokens (Some infinity) (Some infinity)));
+  p1380 "sub nan" (fo1380 (A1380.subtract_tokens (Some 1380.) (Some nan)));
+  p1380 "sub tiny" (fo1380 (A1380.subtract_tokens (Some 1380.5) (Some 2760.)));
+  p1380 "sum frac pair" (fo1380 (A1380.sum_tokens [Some 1.380; Some 0.431; Some (-1.)]));
+  p1380 "sum big" (fo1380 (A1380.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1380 "sum two none" (fo1380 (A1380.sum_tokens [None; Some 1380.; None]));
+  p1380 "sum cancel" (fo1380 (A1380.sum_tokens [Some (-1380.); Some 1380.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1380 "visible neg o" (string_of_float (A1380.visible_output_tokens (usage (Some 4140.) (Some 1380.))));
+  p1380 "visible r half" (string_of_float (A1380.visible_output_tokens (usage (Some 0.) (Some (-1380.)))));
+  p1380 "visible neg pos r" (string_of_float (A1380.visible_output_tokens (usage None (Some 1380.))));
+  p1380 "visible none r" (string_of_float (A1380.visible_output_tokens (usage (Some (-2760.)) (Some (-1380.)))));
+  (* tool result *)
+  p1380 "trv text type" (js1380 (A1380.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1380 "trv default type" (js1380 (A1380.tool_result_value (Json.Object [("a1380", Json.Bool true)])));
+  p1380 "trv empty type" (js1380 (A1380.tool_result_value ~result_type:"content" (Json.String "x1380")));
+  p1380 "trv caps error" (js1380 (A1380.tool_result_value ~result_type:"Error" (Json.Number "1380")));
+  List.iter (fun s -> p1380 ("is_trv2 "^s) (b1380 (A1380.is_tool_result_value (parse1380 s))))
+    [{|{"type":"error","value":1380}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1380"}|}; {|{"type":"content","value":[{"type":"file","id":"f1380"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1380}]}|};
+     {|{"type":1380,"value":"x"}|};
+     {|[]|}; {|"x1380"|}; {|{"value":1380}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1380 ("san2 "^l) (hex1380 (A1380.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1380\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1380 "sanjson str top" (js1380 (A1380.sanitize_json (Json.String "\xed\xa0\x80b1380")));
+  p1380 "sanjson key surrogate" (js1380 (A1380.sanitize_json (Json.Object [("\xed\xb0\x80k1380",Json.Number "2760")])));
+  p1380 "sanjson nested arr" (js1380 (A1380.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1380",Json.Array [Json.Object [("c1380",Json.String "1380\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1380 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1380.Allow.all land lnot A1380.Allow.atom) (A1380.Allow.atom land A1380.Allow.collection) (A1380.Allow.special lor A1380.Allow.bool) 1380 (A1380.Allow.neg_infinity lor A1380.Allow.infinity) (A1380.Allow.obj land A1380.Allow.arr) (A1380.Allow.str land A1380.Allow.bool) (A1380.Allow.num lor A1380.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1380 ("repair2 "^String.escaped s) (String.escaped (A1380.repair_json s)))
+    [{|{"j":[1380,],}|}; "{'k':2760}"; {|"\ud800\udc00"|}; {|"\u1380x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1380 (match allow with None -> A1380.parse_partial s | Some a -> A1380.parse_partial ~allow:a s)
+    with A1380.Partial_json m -> "Partial:"^m | A1380.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1380 ("pp2 "^String.escaped s) (pp s))
+    ["0b1380"; "[1380,2760}"; {|{"a":1380]|}; "\"x1380\"y"; "[1380;2760]"; "nul1380"; "tru1380"; "fals1380";
+     "[1380.]"; "-.1380"; "1380e-"; "1380."; "\"s1380"; "[1380,2760,]"; {|{a:1380}|};
+     "[1380e-999]"; "\n [ 1380 ] \n"];
+  p1380 "pp allow num str2" (pp ~allow:A1380.Allow.num "\"s1380\"");
+  p1380 "pp allow str num2" (pp ~allow:A1380.Allow.str "1380");
+  p1380 "pp allow arr obj2" (pp ~allow:A1380.Allow.arr "true");
+  p1380 "pp allow obj arr2" (pp ~allow:A1380.Allow.obj "[1380]");
+  p1380 "pp allow inf neg2" (pp ~allow:A1380.Allow.infinity "Infinity");
+  p1380 "pp allow neginf pos2" (pp ~allow:A1380.Allow.neg_infinity "-Infinity");
+  p1380 "pp allow zero arr2" (pp ~allow:0 "1380");
+  p1380 "pp allow atom arr2" (pp ~allow:A1380.Allow.atom "[1380]");
+  (* merge *)
+  p1380 "merge patch scalar over obj" (js1380 (A1380.merge_json (parse1380 {|{"a":{"b":1380,"c":2760}}|}) (parse1380 {|{"a":2760}|})));
+  p1380 "merge arr over arr" (js1380 (A1380.merge_json (parse1380 {|{"a":[1380,2760]}|}) (parse1380 {|{"a":[2760]}|})));
+  p1380 "merge empty obj patch" (js1380 (A1380.merge_json (parse1380 {|{"a":1380,"b":2760}|}) (parse1380 {|{"c":4140}|})));
+  p1380 "merge null base" (js1380 (A1380.merge_json (Json.Array [Json.Number "1380"]) (parse1380 {|{"a":1380}|})));
+  p1380 "merge deep keep sibling" (js1380 (A1380.merge_json (parse1380 {|{"a":{"b":{"d":1380},"c":2760}}|}) (parse1380 {|{"a":{"b":{"d":2760}}}|})));
+  p1380 "merge when in patch only" (js1380 (A1380.merge_json (parse1380 {|{"a":1380}|}) (parse1380 {|{"when":{"x":1380},"a":2760}|})));
+  p1380 "merge num base obj patch" (js1380 (A1380.merge_json (Json.Number "1380") (parse1380 {|{"a":1380}|})));
+  (* cost_matches *)
+  let cm w facts = match A1380.cost_matches (parse1380 w) facts with None -> "None" | Some v -> b1380 v in
+  p1380 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1380 "cm all both true" (cm {|{"all":[{"x":{"equals":1380}},{"y":{"equals":2760}}]}|} [("x",A1380.Fact_number 1380.);("y",A1380.Fact_number 2760.)]);
+  p1380 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1380}},{"y":{"equals":2760}}]}|} [("x",A1380.Fact_number 1380.)]);
+  p1380 "cm not missing" (cm {|{"not":{"x":{"equals":1380}}}|} []);
+  p1380 "cm not scalar" (cm {|{"not":1380}|} []);
+  p1380 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1380.Fact_number 1380.)]);
+  p1380 "cm equals num vs str" (cm {|{"x":{"equals":"s1380"}}|} [("x",A1380.Fact_number 1380.)]);
+  p1380 "cm in nums" (cm {|{"x":{"in":["a1380","b1380"]}}|} [("x",A1380.Fact_string "c1380")]);
+  p1380 "cm lt str bound" (cm {|{"x":{"lt":"2760"}}|} [("x",A1380.Fact_number 1380.)]);
+  p1380 "cm gte eq bound" (cm {|{"x":{"gte":2760}}|} [("x",A1380.Fact_number 2760.)]);
+  p1380 "cm lte over" (cm {|{"x":{"lte":1380}}|} [("x",A1380.Fact_number 2760.)]);
+  p1380 "cm unknown key cond" (cm {|{"x":{"between":1380}}|} [("x",A1380.Fact_number 2760.)]);
+  (* override/factor *)
+  p1380 "override overrides null" (js1380 (A1380.cost_override (parse1380 {|{"price":1380,"overrides":"x1380"}|}) []));
+  p1380 "override string item" (js1380 (A1380.cost_override (parse1380 {|{"price":1380,"overrides":[1380]}|}) []));
+  p1380 "override no when match" (js1380 (A1380.cost_override (parse1380 {|{"price":1380,"overrides":[{"price":2760},{"when":{},"price":4140}]}|}) []));
+  p1380 "override when missing fact" (js1380 (A1380.cost_override (parse1380 {|{"price":1380,"overrides":[{"when":{"x":{"equals":1380}},"price":2760},{"price":4140}]}|}) [("x",A1380.Fact_number 1380.)]));
+  let cf f path = string_of_float (A1380.cost_factor_at (parse1380 f) path) in
+  p1380 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1380 "cf deep num" (cf {|{"a":{"b":2760}}|} ["a";"b";"c"]);
+  p1380 "cf scalar mid path" (cf {|{"a":[1380]}|} ["a";"b"]);
+  p1380 "cf numeric string" (cf {|{"a":"1380.5x"}|} ["a"]);
+  p1380 "cf empty path obj" (cf {|{"a":1380}|} []);
+  p1380 "cf arr leaf" (cf {|{"a":[1380,2760]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1380.estimate_cost (parse1380 cost) u facts) in
+  let u = A1380.empty_cost_usage in
+  p1380 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2760.; cache_read_input_tokens=Some 1380.} []);
+  p1380 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1380.)} []);
+  p1380 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2760.; reasoning_tokens=Some 1380.} []);
+  p1380 "est websearch zero" (est {|{"webSearch":{"price":1380}}|} {u with web_searches=Some 0.} []);
+  p1380 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1380}]}|}
+    {u with input_tokens=Some 1380.} [("x",A1380.Fact_number 2.)]);
+  p1380 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1380}}}|} {u with media=[("audio","input",[("minutes",2760.)])]} []);
+  p1380 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2760000.; input_tokens=Some 2760.} []);
+  p1380 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1380.Fact_string s->s|A1380.Fact_number n->string_of_float n|A1380.Fact_bool x->b1380 x))
+    (A1380.cost_facts ~usage:usg ~body:(parse1380 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1380 "facts tier string" (facts {|{"service_tier":"priority1380","speed":"slow1380"}|} Turn.empty_usage None);
+  p1380 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1380h"));
+  p1380 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2760.; cacheReadInputTokens=Some 1380.} None);
+  p1380 "trim no slash" (String.escaped (A1380.trim_base_url "http://h1380/api"));
+  p1380 "trim empty" (String.escaped (A1380.trim_base_url ""));
+  p1380 "encode reserved" (A1380.encode_uri_component "a/b?c#d");
+  p1380 "encode tilde bang" (A1380.encode_uri_component "~1380._-");
+  p1380 "encode space pct" (A1380.encode_uri_component "x y%z1380");
+  List.iter (fun s -> p1380 ("valid2 "^s) (b1380 (A1380.valid_url s)))
+    ["https://h1380:443/x"; "ws://h/x1380"; "http://h/%zz"; "http://-h1380";
+     "https://h/p?1380"; "http://[::1]:1380"; "http://h:1380x"; "http://h..1380"];
+  p1380 "query append second" (A1380.apply_query "http://h/p?x=1380#frag" [("z",[""])]);
+  p1380 "query empty val" (A1380.apply_query "http://h/p" [("b",["v1380"])]);
+  p1380 "query dup keys list" (A1380.apply_query "http://h/p?a=0&a=1" [("a",["1380"]);("b",["2760"])]);
+  p1380 "query multi vals2" (A1380.apply_query "http://h/p" [("a",["1380";"2760"]);("b",[])]);
+  p1380 "render slash path" (match A1380.endpoint_render ~base_url:"http://h/api" ~path:"/v1380" () with Ok s->s|Error e->e);
+  p1380 "render query list" (match A1380.endpoint_render ~base_url:"http://h" ~path:"/v1380/" ~query:[("a",["1380";"2760"])] () with Ok s->s|Error e->e);
+  p1380 "render no base path" (match A1380.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1380.history_message = { role; content } in
+  let call id name ns pe = A1380.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1380.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1380.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1380.History_text t -> "text:"^t | A1380.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1380.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1380 r.result | A1380.History_file j -> "file:"^js1380 j) m.content)^"]") msgs) in
+  let txt v = parse1380 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1380 "norm call result same msg" (show (A1380.normalize_tool_history [msg "user" [A1380.History_text "first1380"]; msg "assistant" [call "c1380" "f1380" None false];
+    msg "tool" [res "c1380" "f1380" None false (txt "ok1380")]]));
+  p1380 "norm pe call only" (show (A1380.normalize_tool_history [msg "assistant" [call "1380" "h1380" None true]; msg "tool" [res "1380" "h1380" None true (txt "ok1380")]]));
+  p1380 "norm dup result" (show (A1380.normalize_tool_history [msg "assistant" [call "1380" "f" None false; call "2760" "g" None false];
+    msg "tool" [res "1380" "f" None false (txt "a1380"); res "2760" "g" None false (txt "dup1380")]]));
+  p1380 "norm system only" (show (A1380.normalize_tool_history [msg "developer" [A1380.History_text "dev1380"]]));
+  p1380 "norm file part" (show (A1380.normalize_tool_history [msg "user" [A1380.History_file (parse1380 {|{"uri":"u1380.pdf","mime":"application/pdf"}|})]]));
+  p1380 "norm ns mismatch" (show (A1380.normalize_tool_history [msg "assistant" [call "1380" "f" (Some "a1380") false];
+    msg "tool" [res "1380" "f" (Some "b1380") false (txt "x1380")]]));
+  p1380 "norm assistant mid" (show (A1380.normalize_tool_history [msg "user" [A1380.History_text "mid1380"]; msg "tool" [res "1380" "f" None false (txt "x1380")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1380.Fold_text t -> "T:"^t.text | A1380.Fold_reasoning r -> "R:"^r.text
+    | A1380.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1380.Fold_tool_result r -> "Res:"^r.id
+    | A1380.Fold_compaction c -> "Comp:"^c.provider) (A1380.fold_content st)) in
+  let fold evs = let st = A1380.fold_empty () in List.iter (fun e -> ignore (A1380.fold_reduce st e)) evs; st in
+  p1380 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1380";text="a1380";native=None};
+    Turn.Reasoning_delta{id="1380";text="r1380";native=None}; Turn.Text_delta{id="1380";text="b1380";native=None}]));
+  p1380 "fold complete stop" (match A1380.fold_complete (fold [Turn.Text_delta{id="1";text="yo1380";native=None};
+    Turn.Text_delta{id="2";text="more1380";native=None}]) with Some _ -> "some" | None -> "none");
+  p1380 "fold partial reasoning" (match A1380.partial_of_fold (fold [Turn.Text_delta{id="1380";text="part1380";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1380 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1380a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1380a";name="g1380";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1380.fold_tool_call) -> c.id) (A1380.fold_tool_calls st)));
+  p1380 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1380";native=None}]));
+  p1380 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1380";native=None}; Turn.Text_delta{id="1";text="b1380";native=None}]));
+  p1380 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1380";native=None}]));
+  (* secret/auth *)
+  let module Au1380 = A1380.Auth in
+  p1380 "secret placeholder2" (b1380 (A1380.Secret.is_placeholder (A1380.Secret.make "changeme1380")) ^ b1380 (A1380.Secret.is_placeholder (A1380.Secret.make "1380"))
+    ^ A1380.Secret.to_string (A1380.Secret.make "sk-real") ^ js1380 (A1380.Secret.to_json (A1380.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1380.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1380 "auth get header exact" (match Au1380.get_header [("X-A","1380");("x-a","2760")] "X-A" with Some v -> v | None -> "none");
+  p1380 "auth set replace dup" (hdrs (Au1380.set_header [("X-A","1380");("x-a","2760")] "X-C" "4140"));
+  p1380 "auth remove exact" (hdrs (Au1380.remove_header [("X-A","1380");("X-B","2760")] "X-A"));
+  p1380 "auth bearer value" (apply (Au1380.bearer " ") []);
+  p1380 "auth header empty name" (apply (Au1380.header "" "v1380") []);
+  p1380 "auth api_key env first" (apply (Au1380.from_authentication ~env:(fun n -> if n="K1" then Some "v1380" else None) (Au1380.api_key ["K1";"K2"]) None) []);
+  p1380 "auth api_key env none" (apply (Au1380.from_authentication ~env:(fun _ -> Some "env1380") (Au1380.api_key ["K1380"]) (Some None)) []);
+  p1380 "auth api_key explicit none" (apply (Au1380.from_authentication ~env:(fun _ -> Some "env1380") (Au1380.api_key ["K"]) (Some (Some ""))) []);
+  p1380 "auth custom error" (apply (Au1380.custom (fun _ -> Error (Au1380.missing ""))) [("a1380","b1380")]);
+  p1380 "auth and_then both ok" (apply (Au1380.and_then (Au1380.header "a" "1380") (Au1380.header "b" "2760")) []);
+  p1380 "auth or_else second" (apply (Au1380.or_else (Au1380.header "b" "1380") (Au1380.header "c" "2760")) []);
+  p1380 "auth to_ai_error named" (let (t,m) = Au1380.to_ai_error (Au1380.missing "") in t^":"^m);
+  p1380 "auth config env set" (apply (Au1380.credential_bearer (Au1380.config ~env:(fun _ -> None) "K1380")) []);
+  (* media *)
+  p1380 "kind forms4" (String.concat "," (List.map M1380.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1380 ("detect2 "^l) (match M1380.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1380","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1380 ("ext2 "^s) (match M1380.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1380 "filetype upper ext" (match M1380.file_media_type "junk1380" "photo1380.JPG" with Some t -> t | None -> "none");
+  p1380 "filetype dotfile" (match M1380.file_media_type "junk1380" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1380.media_type ^ "|" ^ (match a.M1380.source with M1380.Bytes r -> "bytes:"^hex1380 r.data | M1380.Base64 r -> "b64:"^r.data | M1380.Url r -> "url:"^r.url | M1380.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1380.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1380 ("dataurl4 "^s) (tryasset (fun () -> M1380.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1380"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1380"];
+  p1380 "parse data url b64" (match M1380.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1380 ("isb64d "^String.escaped s) (b1380 (M1380.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1380 ("decodeheadd "^String.escaped s) (hex1380 (M1380.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1380 "b64 encode3" (String.concat "," (List.map M1380.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1380"]));
+  p1380 "make string url" (tryasset (fun () -> M1380.make (M1380.String_input "https://h/x1380.png")));
+  p1380 "make bytes png" (tryasset (fun () -> M1380.make (M1380.Bytes_input "\x89PNG1380")));
+  p1380 "image data url" (tryasset (fun () -> M1380.image (M1380.String_input "https://h/x1380.gif")));
+  p1380 "inline bytes2" (match M1380.inline (M1380.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1380 "inline url" (match M1380.inline (M1380.url ~media_type:"image/png" "https://h/i1380.png") with Some _ -> "some" | None -> "none");
+  p1380 "is_image forms2" (String.concat "," (List.map (fun mt -> b1380 (M1380.is_image_asset (M1380.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1380 "source b64 json" (js1380 (M1380.source_to_json (M1380.Bytes {data="";media_type="image/png"})));
+  p1380 "source ref json" (js1380 (M1380.source_to_json (M1380.Url {url="https://h/y1380.png";media_type=None;expires_at=None})));
+  p1380 "source of json ref" (match M1380.source_of_json (parse1380 {|{"type":"ref","provider":"google","id":"f1380"}|}) with Some s -> js1380 (M1380.source_to_json s) | None -> "none");
+  p1380 "asset json plain" (js1380 (M1380.asset_to_json (M1380.url ~media_type:"image/png" "https://h/a1380.png")));
+  p1380 "local https ok" (match M1380.local_file_rejection (M1380.url "https://h/x1380.png") with Some m -> m | None -> "none");
+  p1380 "expires set" (fo1380 (M1380.expires_at (M1380.url "https://h/x")));
+  p1380 "from tool file https" (asset (M1380.from_tool_file ~uri:"https://h/t1380.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1380.No_explicit -> "none" | C1380.Explicit_all -> "all" | C1380.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1380 ("gateway4 "^s) (expl (C1380.gateway_cache s)))
+    ["anthropic/claude-1380"; "openai/gpt-1380"; "google/gemini-1380"; "mistral/x1380"; "groq/x1380"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1380.r_tools r.C1380.r_system
+    (match r.C1380.r_messages with None -> "none" | Some C1380.Latest_user_message -> "user" | Some C1380.Latest_assistant -> "asst" | Some (C1380.Tail n) -> "tail"^string_of_int n) in
+  p1380 "resolve object tail" (resolved (C1380.resolve (Some (C1380.Object {tools=Some true;system=Some true;messages=Some (Some (C1380.Tail 3));ttl=Some "5m"}))));
+  p1380 "resolve object none-msg" (resolved (C1380.resolve (Some (C1380.Object {tools=Some true;system=Some true;messages=Some (Some C1380.Latest_user_message);ttl=Some "1h"}))));
+  p1380 "resolve absent" (resolved (C1380.resolve (Some (C1380.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1380 "select no-explicit auto" (resolved (C1380.select_policy C1380.Explicit_all None));
+  p1380 "select targets auto2" (resolved (C1380.select_policy (C1380.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1380.part = { kind; cache } in
+  let hint ttl : C1380.hint = { ttl } in
+  let req tools system messages cache explicit : C1380.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1380:C1380.part) = p1380.kind^(match p1380.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1380.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1380.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1380.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1380.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1380.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1380.messages)^"]" in
+  let msgc role kinds : C1380.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1380 "cache auto tools sys" (showreq (C1380.apply (req [C1380.Namespace{name="ns1380";tools=[C1380.Tool{name="a1380";cache=None}]};C1380.Tool{name="b1380";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1380.Auto) C1380.Explicit_all)));
+  p1380 "cache manual tool hint2" (showreq (C1380.with_manual (req [C1380.Tool{name="t1380";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1380.Explicit_all)
+    {C1380.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1380 "cache manual mixed oob" (showreq (C1380.with_manual (req [] [] [] None C1380.Explicit_all)
+    {C1380.tool_hints=[(1380,hint None)];system_hints=[(-1,hint None)];message_hints=[((1380,0),hint None)]}));
+  p1380 "breakpoints cap0" (let bp = C1380.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1380.max_breakpoints);
+  p1380 "cache control hint5m" (let bp = C1380.new_breakpoints () in
+    match C1380.cache_control bp (Some (hint None)) with Some j -> mjs1380 j | None -> "none");
+  p1380 "cache control drain" (let bp = C1380.new_breakpoints ~cap:1 () in
+    let first = C1380.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1380.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1380 "places none policy" (b1380 (C1380.places_markers (req [] [] [] (Some C1380.Auto) C1380.Explicit_all)));
+  p1380 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1380 v) (C1380.openai_ttl_fields C1380.Explicit_all (Some (C1380.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1380 "manual of applied2" (let r = C1380.apply (req [C1380.Tool{name="t1380";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1380.Auto) C1380.Explicit_all) in
+    let m = C1380.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1380 "partial to json2" (js1380 (A1380.partial_to_json {A1380.text="hi1380"}));
+  p1380 "partial of json text" (match A1380.partial_of_json (parse1380 {|{"text":"","extra":1380}|}) with Some x -> x.text | None -> "none");
+  p1380 "partial of json scalar" (match A1380.partial_of_json (parse1380 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1380 "with partial set" (let e = {A1380.reason_tag="Y1380";message="m1380";partial=None} in
+    match (A1380.with_partial e (Some {A1380.text="new1380"})).partial with Some x -> x.text | None -> "none");
+  p1380 "with partial keep" (let e = {A1380.reason_tag="Y1380";message="m1380";partial=Some {A1380.text="old1380"}} in
+    match (A1380.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1380 = A1380.Extraction in
+  p1380 "ext consts2" (E1380.provider ^ "|" ^ E1380.route_name ^ "|" ^ string_of_int (List.length E1380.answer_types));
+  p1380 "ext endpoint plain" (E1380.endpoint_path "a/b/c1380" ^ "|" ^ E1380.endpoint_path "/");
+  p1380 "ext body plain" (js1380 (E1380.body ~model_id:"m1380" ~input:"input1380" ~fields:[("h1380", parse1380 {|{"type":"text"}|});("i1380", parse1380 {|{"type":"list"}|})] ()));
+  p1380 "ext validate bogus" (match E1380.validate_fields [("f1380", parse1380 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1380 "ext is answer3" (String.concat "," (List.map (fun t -> b1380 (E1380.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1380.decode_answer t (parse1380 s) with Ok j -> js1380 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1380 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1380"}|}); ("number",{|{"value":1380.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1380]}|});
+     ("estimate",{|{"value":1380}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1380.decode_response ~fields (parse1380 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1380 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1380 u.inputTokens^"/"^fo1380 u.outputTokens^"/"^fo1380 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1380 "ext resp two fields" (resp [("f",parse1380 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1380"}},"usage":{"inputTokens":1380,"outputTokens":2760,"totalTokens":4140}}}|});
+  p1380 "ext resp extra answer" (resp [("f",parse1380 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1380"}}}}|});
+  p1380 "ext resp empty env" (resp [("f",parse1380 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1380 = A1380.Compaction in
+  p1380 "comp part full" (match Cp1380.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1380");("id",Message.String "i1380");("encrypted",Message.String "enc1380")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1380 "comp part summary only2" (match Cp1380.part_of_json (Message.Object [("provider",Message.String "p1380")]) with
+    Some c -> c.provider | None -> "none");
+  p1380 "comp part null" (match Cp1380.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1380 "comp resp with usage" (match Cp1380.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2760)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1380 (u <> None) | None -> "none");
+  p1380 "comp resp scalar" (match Cp1380.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1380 "comp can forms2" (String.concat "," (List.map (fun m -> b1380 (Cp1380.can_compact ?mechanism:m Cp1380.no_compact_api))
+    [Some "trigger"; Some "auto1380"; None]));
+  p1380 "comp unsupported trigger2" (match Cp1380.unsupported_compaction ~provider:"p1380" ~route:"r1380" ~mechanism:"trigger1380" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1380 "comp unsupported endpoint2" (match Cp1380.unsupported_compaction ~provider:"p1380" ~route:"r1380" ~mechanism:"auto1380" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1380 = A1380.Request_encoding in
+  p1380 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1380.of_string s with Some e -> Re1380.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1380"]));
+  p1380 "enc threshold2" (string_of_int (Re1380.fast_gzip_threshold mod 1380));
+  p1380 "enc headers gzip" (let (hs, body) = Re1380.headers ~encoding:Re1380.Gzip "hi1380" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1380 "enc compress small" (match Re1380.compress "x1380" (Some Re1380.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1380 "enc compress none enc" (match Re1380.compress "" (Some Re1380.None_encoding) with Some _ -> "some" | None -> "none");
+  p1380 "enc decompress plain" (match Re1380.decompress Re1380.Zstd "not-zstd1380" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1380 = A1380.Route_adapter in
+  let proto : (Json.t, string, int) R1380.protocol = { id="p2760";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1380.http ~name:"n1380" ~kind:"k1380" ~protocol:proto ~path:"/v1380/" in
+  let model = { R1380.id="m1380"; provider="prov1380"; api } in
+  let reqh = R1380.request ~model:{model with api=R1380.with_base_url api "http://h"} ~prompt:"yo1380" in
+  p1380 "route compile slash" (match R1380.compile reqh with Ok pr -> pr.url ^ " " ^ js1380 pr.body | Error e -> e.message);
+  p1380 "route terminal ok" (match R1380.require_terminal ~route:"r1380"
+      [Turn.Text_delta{id="1";text="only1380";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1380 "route terminal no finish" (match R1380.require_terminal ~route:"r1380"
+      [Turn.Text_delta{id="1";text="hi1380";native=None}; Turn.Text_delta{id="2";text="more1380";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1380 "route stream empty" (match R1380.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1380 "route generate finish2" (match R1380.generate ~send:(fun ~url:_ ~body:_ -> "x1380\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1380 = List.rev !collected1380 in
+   let slice1380 a1380 b1380 =
+     List.filteri (fun i1380 _ -> i1380 >= a1380 && i1380 < b1380) all1380
+   in
+   check "D1380 1 token sub sum"
+     (slice1380 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.811";
+        "0.";
+        "1380.";
+        "0.5" ])
+   ;
+   check "D1380 2 visible tool-result"
+     (slice1380 8 16 =
+      [
+        "2760.";
+        "1380.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1380\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1380\"}";
+        "{\"type\":\"Error\",\"value\":1380}" ])
+   ;
+   check "D1380 3 is-value sanitize"
+     (slice1380 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1380 4 sanitize json allow repair"
+     (slice1380 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1380 5 repair parse-partial"
+     (slice1380 32 40 =
+      [
+        "7931333830090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1380\"";
+        "{\"\239\191\189k1380\":2760}";
+        "{\"a\":[{\"b1380\":[{\"c1380\":\"1380\239\191\189\"}]}]}";
+        "12 0 496 1380 384 0 0 10";
+        "{\\\"j\\\":[1380,],}" ])
+   ;
+   check "D1380 6 parse-partial shapes"
+     (slice1380 40 48 =
+      [
+        "{'k':2760}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1380x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1380,2760]";
+        "{\"a\":1380}" ])
+   ;
+   check "D1380 7 parse-partial allow merge"
+     (slice1380 48 56 =
+      [
+        "\"x1380\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1380" ])
+   ;
+   check "D1380 8 merge cost-matches"
+     (slice1380 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1380\"";
+        "[1380,2760]";
+        "{}";
+        "[1380e-999]";
+        "[1380]";
+        "\"s1380\"";
+        "1380" ])
+   ;
+   check "D1380 9 cost-matches ops"
+     (slice1380 64 72 =
+      [
+        "true";
+        "[1380]";
+        "Infinity";
+        "-Infinity";
+        "1380";
+        "[1380]";
+        "{\"a\":2760}";
+        "{\"a\":[2760]}" ])
+   ;
+   check "D1380 10 override factor"
+     (slice1380 72 80 =
+      [
+        "{\"a\":1380,\"b\":2760,\"c\":4140}";
+        "{\"a\":1380}";
+        "{\"a\":{\"b\":{\"d\":2760},\"c\":2760}}";
+        "{\"a\":2760,\"when\":{\"x\":1380}}";
+        "{\"a\":1380}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1380 11 factor estimate"
+     (slice1380 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1380 12 estimate facts trim encode"
+     (slice1380 88 96 =
+      [
+        "false";
+        "{\"price\":1380,\"overrides\":\"x1380\"}";
+        "{\"price\":1380,\"overrides\":[1380]}";
+        "{\"price\":4140,\"overrides\":[{\"price\":2760},{\"when\":{},\"price\":4140}],\"when\":{}}";
+        "{\"price\":2760,\"overrides\":[{\"when\":{\"x\":{\"equals\":1380}},\"price\":2760},{\"price\":4140}],\"when\":{\"x\":{\"equals\":1380}}}";
+        "1.";
+        "2760.";
+        "1." ])
+   ;
+   check "D1380 13 encode valid-url"
+     (slice1380 96 104 =
+      [
+        "1.";
+        "1380.";
+        "1.";
+        "1380.";
+        "0.";
+        "2760.";
+        "0.";
+        "1380." ])
+   ;
+   check "D1380 14 valid-url query endpoint"
+     (slice1380 104 112 =
+      [
+        "0.";
+        "2760.";
+        "nan";
+        "serviceTier=priority1380,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1380h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2760.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1380/api";
+        "" ])
+   ;
+   check "D1380 15 endpoint normalize"
+     (slice1380 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1380._-";
+        "x%20y%25z1380";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1380 16 normalize fold"
+     (slice1380 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1380#frag&z=";
+        "http://h/p?b=v1380";
+        "http://h/p?a=1380&b=2760";
+        "http://h/p?a=1380&a=2760";
+        "http://h/api/v1380" ])
+   ;
+   check "D1380 17 fold secret auth"
+     (slice1380 128 136 =
+      [
+        "http://h/v1380/?a=1380&a=2760";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1380] | assistant:[call:c1380/f1380] | tool:[res:c1380/f1380={\"type\":\"text\",\"value\":\"ok1380\"}]";
+        "assistant:[call:1380/h1380] | tool:[res:1380/h1380={\"type\":\"text\",\"value\":\"ok1380\"}]";
+        "assistant:[call:1380/f,call:2760/g] | tool:[res:1380/f={\"type\":\"text\",\"value\":\"a1380\"},res:2760/g={\"type\":\"text\",\"value\":\"dup1380\"}]";
+        "developer:[text:dev1380]";
+        "user:[file:{\"uri\":\"u1380.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1380/f] | tool:[res:1380/f={\"type\":\"text\",\"value\":\"x1380\"}]" ])
+   ;
+   check "D1380 18 auth headers api-key"
+     (slice1380 136 144 =
+      [
+        "user:[text:mid1380] | tool:[res:1380/f={\"type\":\"text\",\"value\":\"x1380\"}]";
+        "T:a1380b1380,R:r1380";
+        "none";
+        "Some:part1380";
+        "t1380a,t1380a";
+        "T:ghost1380";
+        "T:fin1380b1380";
+        "R:r1380" ])
+   ;
+   check "D1380 19 auth custom media kind"
+     (slice1380 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1380";
+        "X-A=1380,x-a=2760,x-c=4140";
+        "X-B=2760";
+        "Ok authorization=Bearer  ";
+        "Ok =v1380";
+        "Ok authorization=Bearer v1380";
+        "Ok " ])
+   ;
+   check "D1380 20 media detect extension"
+     (slice1380 152 160 =
+      [
+        "Ok authorization=Bearer env1380";
+        "Err :Missing auth credential: ";
+        "Ok a=1380,b=2760";
+        "Ok b=1380";
+        "Authentication:Missing auth credential: ";
+        "Err K1380:K1380 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1380 21 media data-url base64"
+     (slice1380 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1380 22 base64 make inline"
+     (slice1380 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1380";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1380 23 inline source asset"
+     (slice1380 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1380 24 asset gateway resolve"
+     (slice1380 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTM4MA==";
+        "application/octet-stream|url:https://h/x1380.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1380.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1380 25 resolve select cache"
+     (slice1380 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1380.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1380\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1380.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1380.png";
+        "all" ])
+   ;
+   check "D1380 26 cache manual breakpoints"
+     (slice1380 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1380 27 breakpoints places partial"
+     (slice1380 208 216 =
+      [
+        "true false none";
+        "tools[ns1380(1),b1380*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1380*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1380 28 partial extraction"
+     (slice1380 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1380\"}";
+        "";
+        "none";
+        "new1380";
+        "old1380";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1380 29 extraction decode response"
+     (slice1380 224 232 =
+      [
+        "/a/b/c1380|//";
+        "{\"model\":\"m1380\",\"state\":\"input1380\",\"fields\":{\"h1380\":{\"type\":\"text\"},\"i1380\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1380\"}";
+        "{\"value\":1380.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1380]}" ])
+   ;
+   check "D1380 30 compaction encoding"
+     (slice1380 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1380\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1380/i1380";
+        "none";
+        "none" ])
+   ;
+   check "D1380 31 encoding route"
+     (slice1380 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1380";
+        "Unknown compaction mechanism: auto1380";
+        "gzip,zstd,none,none";
+        "932";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1380 32 route terminal stream"
+     (slice1380 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1380/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
