@@ -12974,6 +12974,27 @@ let pv_automation_action ~creating payload =
           pv_min_string ~required:true ~prefix:at action "command"
       | _ -> pv_expected "Automation.Action" at)
   | Some _ -> pv_expected "Automation.Action" at
+(* Machine.Reach array (machine.add): each element is the struct
+   { type: "url", url: String }, fields in schema order; a
+   non-object element reports the struct itself. *)
+let pv_machine_reach payload =
+  match Json.find "reach" payload with
+  | None -> pv_missing [ pv_k "reach" ]
+  | Some (Json.Array items) ->
+      List.find_map
+        (fun (index, item) ->
+          let at = [ pv_k "reach"; string_of_int index ] in
+          match item with
+          | Json.Object _ ->
+              pv_first
+                [ (match Json.find "type" item with
+                   | None -> pv_missing (at @ [ pv_k "type" ])
+                   | Some (Json.String "url") -> None
+                   | Some _ -> pv_expected {|"url"|} (at @ [ pv_k "type" ]));
+                  pv_req_string ~prefix:at item "url" ]
+          | _ -> pv_expected "Machine.Reach" at)
+        (List.mapi (fun index item -> (index, item)) items)
+  | Some _ -> pv_expected "array" [ pv_k "reach" ]
 
 (* Payload decode table for the operations this module owns, in
    schema field order. *)
@@ -13523,8 +13544,12 @@ let pv_validate operation (request : Http_server.request) params =
             pv_opt_string ~expected:"Session.ID" ~starts_with:"ses" p
               "sessionID" ])
   | "experimental.machine.add" ->
+      (* Machine.AddPayload in schema field order: name String,
+         reach Array(Machine.Reach), replace optional Boolean
+         (null is not absent). *)
       with_payload (fun p ->
-          [ pv_req_string p "name"; pv_array ~required:true p "reach" ])
+          [ pv_req_string p "name"; pv_machine_reach p;
+            pv_opt_bool p "replace" ])
   | "experimental.secret.set" ->
       (* EnvSecret.SetInput (schema/env-secret.ts) in field order:
          name EnvSecret.Name (1..128, ^[A-Z_][A-Z0-9_]*$), value
