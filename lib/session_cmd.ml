@@ -811,7 +811,32 @@ let imported_message message =
   | Message.Idle m -> Message.Idle { m with base = strip m.base }
   | Message.Compaction m -> Message.Compaction { m with base = strip m.base }
   | Message.LocationSwitched m ->
-      Message.LocationSwitched { m with base = strip m.base }
+      (* PublicLocationSwitched (protocol/src/groups/message.ts)
+         replaces location/previous.location with
+         Location.PublicRef, which omits workspaceID
+         (schema/src/location.ts), so an imported workspaceID is
+         excess and never reaches the row. The stored
+         Location.Ref shape keeps it; only import strips.
+         Assistant content/tool-state nested excess needs no
+         code here: Message_json decodes those Structs typed
+         (content items, tool states, tool content, model,
+         snapshot, tokens, retry, error), so excess is already
+         dropped at decode, pinned by
+         test_serve_session_import_assistant_content_excess. *)
+      let public_ref (location : Message.location_ref) =
+        { location with workspaceID = None }
+      in
+      Message.LocationSwitched
+        {
+          m with
+          base = strip m.base;
+          location = public_ref m.location;
+          previous =
+            Option.map
+              (fun (location, projectID, subpath) ->
+                (public_ref location, projectID, subpath))
+              m.previous;
+        }
   | Message.Skill m -> Message.Skill { m with base = strip m.base }
   | Message.Shell m -> Message.Shell { m with base = strip m.base }
 
