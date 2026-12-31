@@ -215,6 +215,18 @@ type usage_model = {
   m_cache_write : float;
 }
 
+(* Compaction history entry (user 2026-12-31): one completed
+   compaction from the persisted session history, newest
+   first in [u_compactions] (last 3). The summary rides along
+   so the sidebar copy click needs no second history scan. *)
+type compaction_entry = {
+  comp_id : string;
+  comp_time_ms : int64;
+  comp_input : float; (* input + cache read + cache write *)
+  comp_output : float; (* output + reasoning *)
+  comp_summary : string;
+}
+
 type usage_detail = {
   (* activity counts over the same session history, aggregated
      in the same pass as the token totals (user 2026-12-31):
@@ -234,6 +246,7 @@ type usage_detail = {
      costs are never added together (user 2026-12-31) *)
   u_costs : (Token_price.currency * float) list;
   u_models : usage_model list;
+  u_compactions : compaction_entry list;
 }
 
 let mcp_status_label = function
@@ -279,6 +292,11 @@ type sidebar = {
   session_id : string option;
   (* accordion fold, default open, persisted like mcp/todo *)
   usage_open : bool;
+  (* Compaction history section fold, persisted like usage *)
+  compaction_open : bool;
+  (* entry id whose copy glyph shows the check, cleared by
+     the app tick with the answer copy icon *)
+  compaction_copied : string option;
   subagent_cost : float; (* family minus own, root only *)
   limit_left : float option;
   limit_danger : bool;
@@ -308,7 +326,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     ?(title = "Untitled session")
     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
     ?(cold_start = false) ?(cost = 0.) ?usage_detail ?session_id
-    ?(usage_open = true) ?(subagent_cost = 0.)
+    ?(usage_open = true) ?(compaction_open = true)
+    ?compaction_copied ?(subagent_cost = 0.)
     ?limit_left
     ?(limit_danger = false) ?(mcp = []) ?(mcp_open = true)
     ?(host_rows = []) ?(host_open = true) ?(todos = [])
@@ -331,6 +350,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     usage_detail;
     session_id;
     usage_open;
+    compaction_open;
+    compaction_copied;
     subagent_cost;
     limit_left;
     limit_danger;
@@ -612,6 +633,65 @@ let usage_section ?color ~width s =
                         ~cache_write:m.m_cache_write)
                   d.u_models)
 
+(* Local wall-clock label for a compaction entry; the copy
+   text carries the full date so a pasted summary stays
+   identifiable outside the session. *)
+let compaction_time_label ms =
+  let tm = Unix.localtime (Int64.to_float ms /. 1000.) in
+  Printf.sprintf "%04d-%02d-%02d %02d:%02d" (tm.Unix.tm_year + 1900)
+    (tm.Unix.tm_mon + 1) tm.Unix.tm_mday tm.Unix.tm_hour tm.Unix.tm_min
+
+let compaction_copy_text ~title (entry : compaction_entry) =
+  title ^ " \u{00b7} " ^ compaction_time_label entry.comp_time_ms
+  ^ "\n\n" ^ entry.comp_summary
+
+(* Compaction history (user 2026-12-31): last 3 completed
+   compactions, newest first, each titled with the current
+   conversation title + compaction time and its in/out
+   tokens; the copy glyph copies title + time + summary.
+   Hidden entirely when the session never compacted. *)
+let compaction_section ?color ~width s =
+  match s.usage_detail with
+  | Some { u_compactions = (_ :: _ as entries); _ } ->
+      let muted = s.theme.text_muted in
+      let inner = width - 5 in
+      let header =
+        sidebar_header ?color ~inner ~width s
+          ([
+             ((if s.compaction_open then "\u{25bc}" else "\u{25b6}")
+              ^ " ", s.theme.text_base, false);
+             (I18n.tr "Compaction", s.theme.text_base, true);
+           ]
+           @ (if s.compaction_open then []
+              else
+                [
+                  ( Printf.sprintf " (%d)" (List.length entries),
+                    muted, false );
+                ]))
+      in
+      if not s.compaction_open then [ header ]
+      else
+        header
+        :: List.concat_map
+             (fun (entry : compaction_entry) ->
+               let glyph =
+                 if s.compaction_copied = Some entry.comp_id then
+                   "\u{2713}"
+                 else "\u{29c9}"
+               in
+               [
+                 sidebar_line ?color ~inner ~width s
+                   s.theme.text_base false
+                   (glyph ^ " " ^ s.title ^ " \u{00b7} "
+                   ^ compaction_time_label entry.comp_time_ms);
+                 sidebar_line ?color ~inner ~width s muted false
+                   (Printf.sprintf "  %s in \u{00b7} %s out"
+                      (Tui_util.locale_number entry.comp_input)
+                      (Tui_util.locale_number entry.comp_output));
+               ])
+             entries
+  | _ -> []
+
 let limit_section ?color ~width s =
   (* sidebar/limit.tsx: the row shows whenever a limit applies;
      formatDollars renders NaN/infinity as $NaN/$∞ *)
@@ -863,6 +943,7 @@ let builtin_sections ?color ~width s =
        else []);
       host_section ?color ~width s;
       usage_section ?color ~width s;
+      compaction_section ?color ~width s;
       (if section_enabled s "opencode.sidebar.limit" then
          limit_section ?color ~width s
        else []);
@@ -968,6 +1049,12 @@ let toggle_usage s =
   if s.usage_detail = None then s
   else { s with usage_open = not s.usage_open }
 
+let toggle_compaction s =
+  match s.usage_detail with
+  | Some { u_compactions = _ :: _; _ } ->
+      { s with compaction_open = not s.compaction_open }
+  | _ -> s
+
 let toggle_host s =
   if s.host_rows = [] then s else { s with host_open = not s.host_open }
 
@@ -983,6 +1070,12 @@ type sidebar_hit =
   | Hit_usage_fold
   | Hit_usage_title
   | Hit_usage_model of string
+  (* Compaction history: header folds, the copy glyph (x<4)
+     copies title+time+summary, the rest of an entry jumps
+     to its divider in the transcript *)
+  | Hit_compaction_fold
+  | Hit_compaction_copy of compaction_entry
+  | Hit_compaction_jump of string
   | Hit_mcp_row of string
   | Hit_none
 
@@ -1035,18 +1128,34 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
         in
         let host = add "host" (List.length (host_section ~width s)) in
         let usage = add "usage" (List.length (usage_section ~width s)) in
+        let compaction =
+          add "compaction" (List.length (compaction_section ~width s))
+        in
         let limit =
           add "limit" (rows "opencode.sidebar.limit" limit_section)
         in
         let mcp = add "mcp" (rows "opencode.sidebar.mcp" mcp_section) in
         let todo = add "todo" (rows "opencode.sidebar.todo" todo_section) in
-        context @ host @ usage @ limit @ mcp @ todo
+        context @ host @ usage @ compaction @ limit @ mcp @ todo
       in
       match
         List.find_opt
           (fun (_, start, rows) -> target >= start && target < start + rows)
           spans
       with
+      | Some ("compaction", start, _) ->
+          if target = start then Hit_compaction_fold
+          else if not s.compaction_open then Hit_none
+          else
+            (match s.usage_detail with
+             | Some { u_compactions = entries; _ } ->
+                 let index = (target - start - 1) / 2 in
+                 (match List.nth_opt entries index with
+                  | Some entry ->
+                      if x < 4 then Hit_compaction_copy entry
+                      else Hit_compaction_jump entry.comp_id
+                  | None -> Hit_none)
+             | None -> Hit_none)
       | Some ("mcp", start, _) ->
           if target = start then Hit_mcp_header
           else
@@ -1713,6 +1822,10 @@ let load_usage_open ?path () =
   load_sidebar_open ?path "opencode.sidebar.usage"
 let save_usage_open ?path open_ =
   save_sidebar_open ?path "opencode.sidebar.usage" open_
+let load_compaction_open ?path () =
+  load_sidebar_open ?path "opencode.sidebar.compaction"
+let save_compaction_open ?path open_ =
+  save_sidebar_open ?path "opencode.sidebar.compaction" open_
 
 (* session-tabs-model.ts sessionTabDetail: an empty branch is
    falsy, so it falls through to [branch ?? project] = "". *)

@@ -120,6 +120,7 @@ let () =
             m_cache_write = 0.;
           };
         ];
+      u_compactions = [];
     }
   in
   let usage_sidebar =
@@ -887,4 +888,116 @@ let () =
   assert (contains priced_text "Cost ¥12.34 + $0.25");
   assert (contains priced_text "Steps 23");
   assert (contains priced_text "Cost ¥12.34");
+
+  (* compaction history (user 2026-12-31): last 3, newest
+     first, title + time, in/out, fold, copy/jump hits *)
+  let comp_entry id hour summary : Tui_sidebar.compaction_entry =
+    {
+      comp_id = id;
+      comp_time_ms =
+        Int64.of_float
+          (Unix.mktime
+             {
+               Unix.tm_sec = 0;
+               tm_min = 11;
+               tm_hour = hour;
+               tm_mday = 31;
+               tm_mon = 11;
+               tm_year = 126;
+               tm_wday = 0;
+               tm_yday = 0;
+               tm_isdst = false;
+             }
+           |> fst
+           |> fun t -> t *. 1000.);
+      comp_input = 168100.;
+      comp_output = 3500.;
+      comp_summary = summary;
+    }
+  in
+  let comp_detail =
+    {
+      detail with
+      Tui_sidebar.u_compactions =
+        [
+          comp_entry "msg_c3" 18 "summary three";
+          comp_entry "msg_c2" 17 "summary two";
+          comp_entry "msg_c1" 16 "summary one";
+        ];
+    }
+  in
+  let comp_sidebar =
+    Tui_sidebar.create_sidebar ~title:"humanoc fix"
+      ~usage_detail:comp_detail ~color_enabled:false ()
+  in
+  let comp_lines =
+    Tui_sidebar.render_sidebar ~height:60 comp_sidebar
+  in
+  let comp_text = join comp_lines in
+  assert (contains comp_text "\u{25bc} Compaction");
+  assert (contains comp_text "humanoc fix \u{00b7} 2026-12-31 18:11");
+  assert (contains comp_text "168.1K in \u{00b7} 3.5K out");
+  let cpos needle =
+    let rec go i =
+      if String.sub comp_text i (String.length needle) = needle then i
+      else go (i + 1)
+    in
+    go 0
+  in
+  assert (cpos "Token usage" < cpos "Compaction");
+  assert (cpos "18:11" < cpos "17:11");
+  assert (cpos "17:11" < cpos "16:11");
+  (* copy text: title + time first line, then summary verbatim *)
+  assert (
+    Tui_sidebar.compaction_copy_text ~title:"humanoc fix"
+      (List.hd comp_detail.u_compactions)
+    = "humanoc fix \u{00b7} 2026-12-31 18:11\n\nsummary three");
+  (* hits: header folds, glyph copies, entry body jumps *)
+  let row_of needle =
+    let rec go i = function
+      | [] -> assert false
+      | line :: rest -> if contains line needle then i else go (i + 1) rest
+    in
+    go 0 comp_lines
+  in
+  let header_row = row_of "\u{25bc} Compaction" in
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:60 comp_sidebar ~x:2
+      ~y:header_row
+    = Tui_sidebar.Hit_compaction_fold);
+  let entry_row = row_of "18:11" in
+  (match
+     Tui_sidebar.sidebar_hit ~width:42 ~height:60 comp_sidebar ~x:2
+       ~y:entry_row
+   with
+   | Tui_sidebar.Hit_compaction_copy entry ->
+       assert (entry.comp_id = "msg_c3")
+   | _ -> assert false);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:60 comp_sidebar ~x:10
+      ~y:entry_row
+    = Tui_sidebar.Hit_compaction_jump "msg_c3");
+  (* fold hides entries, header keeps the count; copied check *)
+  let folded = Tui_sidebar.toggle_compaction comp_sidebar in
+  assert (not folded.Tui_sidebar.compaction_open);
+  let folded_text =
+    join (Tui_sidebar.render_sidebar ~height:60 folded)
+  in
+  assert (contains folded_text "\u{25b6} Compaction (3)");
+  assert (not (contains folded_text "18:11"));
+  let copied_text =
+    join
+      (Tui_sidebar.render_sidebar ~height:60
+         { comp_sidebar with compaction_copied = Some "msg_c3" })
+  in
+  assert (contains copied_text "\u{2713} humanoc fix");
+  (* no compaction: section hidden entirely *)
+  assert (not (contains usage_text "\u{25bc} Compaction"));
+  (* fold persistence round-trip, same store as usage *)
+  let comp_path = Filename.temp_file "ococ-compact-open" ".json" in
+  Tui_sidebar.save_compaction_open ~path:comp_path false;
+  assert (not (Tui_sidebar.load_compaction_open ~path:comp_path ()));
+  Tui_sidebar.save_compaction_open ~path:comp_path true;
+  assert (Tui_sidebar.load_compaction_open ~path:comp_path ());
+  Sys.remove comp_path;
   print_endline "test_tui_sidebar ok"

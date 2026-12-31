@@ -987,9 +987,46 @@ let usage_detail_of_history ?prices history =
      messages; synthetic/system/compaction rows are not. *)
   let thoughts = ref 0 and tools = ref 0 in
   let edits = ref 0 and turns = ref 0 in
+  (* compaction history rides this same pass (user
+     2026-12-31): completed entries prepended, so the list
+     is newest-first; only the last 3 are kept for the
+     sidebar, summaries included for the copy click *)
+  let compactions = ref [] in
   List.iter
     (function
       | Message.User _ -> incr turns
+      | Message.Compaction
+          {
+            base;
+            status =
+              Message.Compaction_completed { summary; tokens; _ };
+            _;
+          } ->
+          let time_ms =
+            match
+              Option.bind base.Message.metadata
+                (List.assoc_opt "completedAt")
+            with
+            | Some (Message.Int ms) -> Int64.of_int ms
+            | Some (Message.Float ms) -> Int64.of_float ms
+            | _ -> base.Message.time_created
+          in
+          let input, output =
+            match tokens with
+            | Some t ->
+                ( t.Message.input +. t.cache_read +. t.cache_write,
+                  t.output +. t.reasoning )
+            | None -> (0., 0.)
+          in
+          compactions :=
+            {
+              Tui_sidebar.comp_id = base.Message.id;
+              comp_time_ms = time_ms;
+              comp_input = input;
+              comp_output = output;
+              comp_summary = summary;
+            }
+            :: !compactions
       | Message.Assistant { content; tokens; cost = c; model; _ } ->
           List.iter
             (function
@@ -1067,6 +1104,7 @@ let usage_detail_of_history ?prices history =
   if
     i +. o +. r +. cr +. cw <= 0.
     && List.for_all (fun (_, amount) -> amount <= 0.) !cost_totals
+    && !compactions = []
   then None
   else
     Some
@@ -1093,6 +1131,10 @@ let usage_detail_of_history ?prices history =
                    compare
                      (b.m_input +. b.m_output)
                      (a.m_input +. a.m_output));
+        u_compactions =
+          (match !compactions with
+           | a :: b :: c :: _ -> [ a; b; c ]
+           | entries -> entries);
       }
 
 let usage_of_session_raw ?(cache_support = []) session =
@@ -1387,7 +1429,7 @@ let sidebar_of ?context_limit ?(context_limits = [])
     | _ -> (None, false)
   in
   let visible, open_, locked, animations, mcp_open, todo_open,
-      usage_open, host_open, host_rows, scroll =
+      usage_open, compaction_open, host_open, host_rows, scroll =
     match previous with
     | Some (prev : Tui_sidebar.sidebar) ->
         (* host_open/locked/host_rows ride along like the other
@@ -1397,14 +1439,17 @@ let sidebar_of ?context_limit ?(context_limits = [])
            (user 2026-12-31) *)
         ( prev.visible, prev.open_, prev.locked, prev.animations,
           prev.mcp_open, prev.todo_open, prev.usage_open,
-          prev.host_open, prev.host_rows, prev.scroll )
+          prev.compaction_open, prev.host_open, prev.host_rows,
+          prev.scroll )
     | None ->
         ( true, false, false, true, Tui_sidebar.load_mcp_open (),
           Tui_sidebar.load_todo_open (),
-          Tui_sidebar.load_usage_open (), true, [], 0 )
+          Tui_sidebar.load_usage_open (),
+          Tui_sidebar.load_compaction_open (), true, [], 0 )
   in
   Tui_sidebar.create_sidebar ~visible ~open_ ~locked ~animations
-    ~mcp_open ~todo_open ~usage_open ~host_open ~host_rows
+    ~mcp_open ~todo_open ~usage_open ~compaction_open ~host_open
+    ~host_rows
     ?usage_detail ~session_id:session.id
     ~scroll
     ~title:(sidebar_title session)
@@ -8455,6 +8500,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              true
          | Sidebar_usage_open_changed open_ ->
              Tui_sidebar.save_usage_open open_;
+             true
+         | Sidebar_compaction_open_changed open_ ->
+             Tui_sidebar.save_compaction_open open_;
              true
          | Token_price_open model ->
              token_price_panel model;

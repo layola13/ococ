@@ -839,6 +839,7 @@ type action =
   | Sidebar_mcp_open_changed of bool
   | Sidebar_todo_open_changed of bool
   | Sidebar_usage_open_changed of bool
+  | Sidebar_compaction_open_changed of bool
   (* Token usage title / model row click: open the token
      price settings panel (user 2026-12-31); the payload is
      the model to preselect, None = top model *)
@@ -16034,7 +16035,12 @@ let tick ?now state =
     (* copy glyph check flips back after its window *)
     match state.copy_icon_copied with
     | Some (_, expiry) when now >= expiry ->
-        { state with copy_icon_copied = None }
+        {
+          state with
+          copy_icon_copied = None;
+          sidebar =
+            { state.sidebar with Tui_sidebar.compaction_copied = None };
+        }
     | _ -> state
   in
   let state =
@@ -16692,7 +16698,8 @@ let mid_turn_action_immediate = function
   | Setting_open_picker _ | Alert_confirm | Export_result_close
   | Error_back | Workspace_new | Onboarding_dismiss
   | Sidebar_mcp_open_changed _ | Sidebar_todo_open_changed _
-  | Sidebar_usage_open_changed _ | Token_price_open _
+  | Sidebar_usage_open_changed _ | Sidebar_compaction_open_changed _
+  | Token_price_open _
   | Plugin_panel_close | Plugin_panel_close_setting _
   | Layout_changed _ | Plugin_panel_close_layout _
   | Connect_selected _ | Connect_prompt_warning
@@ -29941,6 +29948,32 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                    let sidebar = Tui_sidebar.toggle_usage state.sidebar in
                    ( { state with sidebar },
                      Sidebar_usage_open_changed sidebar.usage_open )
+               | Tui_sidebar.Hit_compaction_fold ->
+                   let sidebar =
+                     Tui_sidebar.toggle_compaction state.sidebar
+                   in
+                   ( { state with sidebar },
+                     Sidebar_compaction_open_changed
+                       sidebar.compaction_open )
+               | Tui_sidebar.Hit_compaction_copy entry ->
+                   ( {
+                       state with
+                       sidebar =
+                         {
+                           state.sidebar with
+                           Tui_sidebar.compaction_copied =
+                             Some entry.Tui_sidebar.comp_id;
+                         };
+                       copy_icon_copied =
+                         Some (entry.Tui_sidebar.comp_id, now +. 2.0);
+                       text_selection = None;
+                     },
+                     Copy_selection
+                       (Tui_sidebar.compaction_copy_text
+                          ~title:state.sidebar.Tui_sidebar.title entry)
+                   )
+               | Tui_sidebar.Hit_compaction_jump message_id ->
+                   (jump_to_message state message_id, Continue)
                | Tui_sidebar.Hit_usage_title ->
                    (state, Token_price_open None)
                | Tui_sidebar.Hit_usage_model model ->
