@@ -725,8 +725,82 @@ let valid_info info =
    import boundary, so imported messages drop extra here. *)
 let imported_message message =
   let strip (base : Message.base) = { base with extra = [] } in
+  (* User files/agents/skills items are nested Structs too
+     (Prompt.FileAttachment/AgentAttachment/SkillAttachment in
+     schema/src/prompt.ts, reached via SessionMessage.User), so
+     the same decode strips excess inside each item, its source
+     (FileSource: inline { type } | uri { type, uri }) and its
+     mention (PromptMention { start, end, text }). No Record
+     field exists inside these items. Message.User carries the
+     items as raw json for stored-row preservation; only the
+     import boundary strips, and only object items of a known
+     shape are touched (a non-object item or unknown source
+     type is a decode-validation face, not excess). *)
+  let keep_fields names = function
+    | Message.Object fields ->
+        Message.Object
+          (List.filter (fun (name, _) -> List.mem name names) fields)
+    | other -> other
+  in
+  let strip_mention item =
+    match item with
+    | Message.Object fields ->
+        Message.Object
+          (List.map
+             (fun (name, value) ->
+               if name = "mention" then
+                 (name, keep_fields [ "start"; "end"; "text" ] value)
+               else (name, value))
+             fields)
+    | other -> other
+  in
+  let strip_file item =
+    let item =
+      keep_fields
+        [ "data"; "mime"; "source"; "name"; "description"; "mention" ]
+        item
+    in
+    match item with
+    | Message.Object fields ->
+        Message.Object
+          (List.map
+             (fun (name, value) ->
+               if name = "source" then
+                 let source_names =
+                   match value with
+                   | Message.Object source -> (
+                       match List.assoc_opt "type" source with
+                       | Some (Message.String "inline") -> [ "type" ]
+                       | Some (Message.String "uri") -> [ "type"; "uri" ]
+                       | _ -> List.map fst source)
+                   | _ -> []
+                 in
+                 (name, keep_fields source_names value)
+               else (name, value))
+             fields)
+        |> strip_mention
+    | other -> other
+  in
+  let strip_items strip_item = Option.map (List.map strip_item) in
   match message with
-  | Message.User m -> Message.User { m with base = strip m.base }
+  | Message.User m ->
+      Message.User
+        {
+          m with
+          base = strip m.base;
+          files = strip_items strip_file m.files;
+          agents =
+            strip_items
+              (fun item ->
+                strip_mention (keep_fields [ "name"; "mention" ] item))
+              m.agents;
+          skills =
+            strip_items
+              (fun item ->
+                strip_mention
+                  (keep_fields [ "id"; "name"; "text"; "mention" ] item))
+              m.skills;
+        }
   | Message.Assistant m -> Message.Assistant { m with base = strip m.base }
   | Message.System m -> Message.System { m with base = strip m.base }
   | Message.Synthetic m -> Message.Synthetic { m with base = strip m.base }
