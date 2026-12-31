@@ -326974,4 +326974,811 @@ let () =
         "Ok[1] Tool_call c1526 f {} native=google={\"thoughtSignature\":\"cs1526\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1526 native=google={\"thoughtSignature\":\"rs1526\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1526\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1527 Ai_core three-hundred-thirty-ninth
+     deep boundary remainder: rotation D1524
+     Ai_core three-hundred-thirty-eighth/D1525
+     Provider_openai three-hundred-thirty-eighth/D1526
+     Provider_gemini three-hundred-thirty-eighth, this
+     Ai_core three-hundred-thirty-ninth, next
+     D1528 Provider_openai three-hundred-thirty-ninth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1524-D1526 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred thirty-eight prior faces still has
+     a full remainder (167/256 values differ
+     from D1524 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1524 with
+     1527/3054 values (gen1527 flips 190/190
+     gen575 pairs forward a->b, opposite D1524
+     base direction, same base as D1521;
+     pair142 reverse exception
+     per D1524 state,
+     pattern matched in normalized spelling
+     value-preserving,
+     illegal-backslash spelling absent in
+     body1527, no normalization needed,
+     no new invalid escape,
+     tier missing measured forward-noexc
+     2, forward+single best 1 pair142,
+     reverse-noexc 186,
+     reverse+single best 185 pair0,
+     forward-adjusted-noexc 1 pair142,
+     forward-adjusted+single best 0 pair142,
+     unique zero tier fwd-adj+exc, see
+     gen1527.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1527 = Ai_core in
+   let module M1527 = Ai_core.Media in
+   let module C1527 = Ai_core.Cache_policy in
+   let js1527 = Json.to_string in
+   let parse1527 s1527 =
+     match Json.parse s1527 with Ok j1527 -> j1527 | Error _ -> failwith s1527
+   in
+   let b1527 = string_of_bool in
+   let mjs1527 =
+     let rec go1527 = function
+       | Message.Null -> "null"
+       | Message.Bool x1527 -> string_of_bool x1527
+       | Message.Int i1527 -> string_of_int i1527
+       | Message.Float f1527 -> string_of_float f1527
+       | Message.String s1527 -> "\"" ^ s1527 ^ "\""
+       | Message.Array xs1527 ->
+           "[" ^ String.concat "," (List.map go1527 xs1527) ^ "]"
+       | Message.Object fs1527 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1527, v1527) -> "\"" ^ k1527 ^ "\":" ^ go1527 v1527) fs1527)
+           ^ "}"
+     in
+     go1527
+   in
+   let fo1527 = function None -> "None" | Some f1527 -> string_of_float f1527 in
+   let hex1527 s1527 =
+     String.concat ""
+       (List.init (String.length s1527)
+          (fun i1527 -> Printf.sprintf "%02x" (Char.code s1527.[i1527])))
+   in
+   let collected1527 = ref [] in
+   let p1527 _label1527 v1527 = collected1527 := v1527 :: !collected1527 in
+  (
+  (* token *)
+  p1527 "sub zero neg" (fo1527 (A1527.subtract_tokens (Some 0.) (Some (-1527.))));
+  p1527 "sub inf neginf" (fo1527 (A1527.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1527 "sub nan" (fo1527 (A1527.subtract_tokens (Some nan) (Some nan)));
+  p1527 "sub tiny" (fo1527 (A1527.subtract_tokens (Some 3054.) (Some 1527.5)));
+  p1527 "sum frac pair" (fo1527 (A1527.sum_tokens [Some 1527.5; Some (-1527.5); None]));
+  p1527 "sum big" (fo1527 (A1527.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1527 "sum two none" (fo1527 (A1527.sum_tokens [None; None]));
+  p1527 "sum cancel" (fo1527 (A1527.sum_tokens [Some 2.527; Some (-1.527); Some 3054.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1527 "visible neg o" (string_of_float (A1527.visible_output_tokens (usage (Some 3054.) (Some 3054.))));
+  p1527 "visible r half" (string_of_float (A1527.visible_output_tokens (usage (Some (-1527.)) (Some 0.))));
+  p1527 "visible neg pos r" (string_of_float (A1527.visible_output_tokens (usage None None)));
+  p1527 "visible none r" (string_of_float (A1527.visible_output_tokens (usage (Some 1527.) (Some (-3054.)))));
+  (* tool result *)
+  p1527 "trv text type" (js1527 (A1527.tool_result_value ~result_type:"error" (Json.String "e1527")));
+  p1527 "trv default type" (js1527 (A1527.tool_result_value (Json.Array [Json.Number "1527"])));
+  p1527 "trv empty type" (js1527 (A1527.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1527 "trv caps error" (js1527 (A1527.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1527 ("is_trv2 "^s) (b1527 (A1527.is_tool_result_value (parse1527 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1527"}|};
+     {|{"type":"content","value":1527}|}; {|{"type":"content","value":[{"type":"file","uri":"u1527"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1527|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1527 ("san2 "^l) (hex1527 (A1527.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1527");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1527 "sanjson str top" (js1527 (A1527.sanitize_json (Json.String "a1527\xed\xb0\x80")));
+  p1527 "sanjson key surrogate" (js1527 (A1527.sanitize_json (Json.Object [("k1527\xed\xa0\x80",Json.String "v1527")])));
+  p1527 "sanjson nested arr" (js1527 (A1527.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1527",Json.Array [Json.Object [("c1527",Json.String "\xed\xb0\x801527")]])]])])));
+  (* allow *)
+  p1527 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1527.Allow.atom lor A1527.Allow.collection) (A1527.Allow.all land A1527.Allow.special) (A1527.Allow.bool land A1527.Allow.str) (lnot 1527) (A1527.Allow.infinity land A1527.Allow.neg_infinity) (A1527.Allow.arr lor A1527.Allow.obj) (A1527.Allow.num land A1527.Allow.bool) (A1527.Allow.str lor A1527.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1527 ("repair2 "^String.escaped s) (String.escaped (A1527.repair_json s)))
+    [{|{"i":1527,}|}; "{'j':3054}"; {|"\udc00\ud800"|}; {|"\u1527"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1527 (match allow with None -> A1527.parse_partial s | Some a -> A1527.parse_partial ~allow:a s)
+    with A1527.Partial_json m -> "Partial:"^m | A1527.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1527 ("pp2 "^String.escaped s) (pp s))
+    ["0x1527"; "[1527,3054)"; {|{"a":1527)}|}; "\"x1527\"z"; "[1527:3054]"; "null1527"; "true1527"; "false1527";
+     "[.1527]"; "+1527"; "1527e+"; ".1527"; "\"t1527"; "[1527,3054;]"; {|{'a':1527}|};
+     "[1527e999]"; "\t[1527]\r"];
+  p1527 "pp allow num str2" (pp ~allow:A1527.Allow.num "true");
+  p1527 "pp allow str num2" (pp ~allow:A1527.Allow.str "null");
+  p1527 "pp allow arr obj2" (pp ~allow:A1527.Allow.arr "{\"a\":1527}");
+  p1527 "pp allow obj arr2" (pp ~allow:A1527.Allow.obj "\"s1527\"");
+  p1527 "pp allow inf neg2" (pp ~allow:A1527.Allow.infinity "-Infinity");
+  p1527 "pp allow neginf pos2" (pp ~allow:A1527.Allow.neg_infinity "Infinity");
+  p1527 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1527 "pp allow atom arr2" (pp ~allow:A1527.Allow.atom "{\"a\":1527}");
+  (* merge *)
+  p1527 "merge patch scalar over obj" (js1527 (A1527.merge_json (parse1527 {|{"a":1527}|}) (parse1527 {|{"a":{"b":3054}}|})));
+  p1527 "merge arr over arr" (js1527 (A1527.merge_json (parse1527 {|{"a":[1527]}|}) (parse1527 {|{"a":1527}|})));
+  p1527 "merge empty obj patch" (js1527 (A1527.merge_json (parse1527 {|{"a":1527}|}) (parse1527 {|{}|})));
+  p1527 "merge null base" (js1527 (A1527.merge_json Json.Null (parse1527 {|{"a":1527}|})));
+  p1527 "merge deep keep sibling" (js1527 (A1527.merge_json (parse1527 {|{"a":{"b":1527,"c":3054}}|}) (parse1527 {|{"a":{"c":4581}}|})));
+  p1527 "merge when in patch only" (js1527 (A1527.merge_json (parse1527 {|{"when":{"x":1527},"a":1527}|}) (parse1527 {|{"a":3054}|})));
+  p1527 "merge num base obj patch" (js1527 (A1527.merge_json (Json.String "s1527") (parse1527 {|{"a":1527}|})));
+  (* cost_matches *)
+  let cm w facts = match A1527.cost_matches (parse1527 w) facts with None -> "None" | Some v -> b1527 v in
+  p1527 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1527 "cm all both true" (cm {|{"all":[{"x":{"equals":1527}},{"y":{"equals":3054}}]}|} [("x",A1527.Fact_number 1527.);("y",A1527.Fact_number 1527.)]);
+  p1527 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1527}},{"y":{"equals":3054}}]}|} [("y",A1527.Fact_number 3054.)]);
+  p1527 "cm not missing" (cm {|{"not":{"x":{"equals":1527}}}|} [("x",A1527.Fact_number 1527.)]);
+  p1527 "cm not scalar" (cm {|{"not":"x1527"}|} []);
+  p1527 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1527.Fact_number 1527.)]);
+  p1527 "cm equals num vs str" (cm {|{"x":{"equals":1527}}|} [("x",A1527.Fact_string "1527")]);
+  p1527 "cm in nums" (cm {|{"x":{"in":[1527,3054]}}|} [("x",A1527.Fact_number 3054.)]);
+  p1527 "cm lt str bound" (cm {|{"x":{"lt":1527}}|} [("x",A1527.Fact_number 1527.)]);
+  p1527 "cm gte eq bound" (cm {|{"x":{"gte":3054}}|} [("x",A1527.Fact_number 1527.)]);
+  p1527 "cm lte over" (cm {|{"x":{"lte":3054}}|} [("x",A1527.Fact_number 3054.)]);
+  p1527 "cm unknown key cond" (cm {|{"x":{"neq":1527}}|} [("x",A1527.Fact_number 3054.)]);
+  (* override/factor *)
+  p1527 "override overrides null" (js1527 (A1527.cost_override (parse1527 {|{"price":1527,"overrides":null}|}) []));
+  p1527 "override string item" (js1527 (A1527.cost_override (parse1527 {|{"price":1527,"overrides":["x1527"]}|}) []));
+  p1527 "override no when match" (js1527 (A1527.cost_override (parse1527 {|{"price":1527,"overrides":[{"when":{"x":{"equals":1}},"price":3054},{"price":4581}]}|}) []));
+  p1527 "override when missing fact" (js1527 (A1527.cost_override (parse1527 {|{"price":1527,"overrides":[{"when":{"x":{"equals":1527}},"price":3054},{"price":4581}]}|}) []));
+  let cf f path = string_of_float (A1527.cost_factor_at (parse1527 f) path) in
+  p1527 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1527 "cf deep num" (cf {|{"a":{"b":3054}}|} ["a";"b"]);
+  p1527 "cf scalar mid path" (cf {|{"a":1527}|} ["a";"b"]);
+  p1527 "cf numeric string" (cf {|{"a":"x1527"}|} ["a"]);
+  p1527 "cf empty path obj" (cf {|1527|} []);
+  p1527 "cf arr leaf" (cf {|{"a":[1527,3054]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1527.estimate_cost (parse1527 cost) u facts) in
+  let u = A1527.empty_cost_usage in
+  p1527 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3054.; cache_read_input_tokens=Some 3054.} []);
+  p1527 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1527 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1527.; reasoning_tokens=Some 3054.} []);
+  p1527 "est websearch zero" (est {|{"webSearch":{"price":1527}}|} {u with web_searches=Some 2.} []);
+  p1527 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1527}]}|}
+    {u with input_tokens=Some 1527.} [("x",A1527.Fact_number 1.)]);
+  p1527 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1527}}}|} {u with media=[("audio","input",[("seconds",3054.)])]} []);
+  p1527 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1527000.; input_tokens=Some 3054.} []);
+  p1527 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1527.Fact_string s->s|A1527.Fact_number n->string_of_float n|A1527.Fact_bool x->b1527 x))
+    (A1527.cost_facts ~usage:usg ~body:(parse1527 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1527 "facts tier string" (facts {|{"service_tier":"flex1527","speed":"fast1527"}|} Turn.empty_usage None);
+  p1527 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1527 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3054.; cacheReadInputTokens=Some 3054.} None);
+  p1527 "trim no slash" (String.escaped (A1527.trim_base_url "http://h1527/api/"));
+  p1527 "trim empty" (String.escaped (A1527.trim_base_url "/"));
+  p1527 "encode reserved" (A1527.encode_uri_component "a+b=c&d");
+  p1527 "encode tilde bang" (A1527.encode_uri_component "!1527*()");
+  p1527 "encode space pct" (A1527.encode_uri_component "x@y:z1527");
+  List.iter (fun s -> p1527 ("valid2 "^s) (b1527 (A1527.valid_url s)))
+    ["http://h1527:80/x"; "wss://h/x1527"; "https://h/%2"; "http://h1527-";
+     "https://h/p#1527"; "http://[::1]"; "http://h:0"; "http://.h1527"];
+  p1527 "query append second" (A1527.apply_query "http://h/p#frag" [("z",["1527"])]);
+  p1527 "query empty val" (A1527.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1527 "query dup keys list" (A1527.apply_query "http://h/p?a=0" [("a",["1527";"3054"])]);
+  p1527 "query multi vals2" (A1527.apply_query "http://h/p" [("a",[]);("b",["1527"])]);
+  p1527 "render slash path" (match A1527.endpoint_render ~base_url:"http://h/api/" ~path:"v1527" () with Ok s->s|Error e->e);
+  p1527 "render query list" (match A1527.endpoint_render ~base_url:"http://h/" ~path:"/v1527" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1527 "render no base path" (match A1527.endpoint_render ~base_url:"" ~path:"/v1527" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1527.history_message = { role; content } in
+  let call id name ns pe = A1527.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1527.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1527.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1527.History_text t -> "text:"^t | A1527.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1527.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1527 r.result | A1527.History_file j -> "file:"^js1527 j) m.content)^"]") msgs) in
+  let txt v = parse1527 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1527 "norm call result same msg" (show (A1527.normalize_tool_history [msg "assistant" [A1527.History_text "first1527"]; msg "assistant" [call "c1527" "f1527" None false];
+    msg "tool" [res "c1527" "f1527" None false (txt "ok1527")]]));
+  p1527 "norm pe call only" (show (A1527.normalize_tool_history [msg "assistant" [call "1527" "h1527" (Some "ns1527") true]; msg "tool" [res "1527" "h1527" (Some "ns1527") true (txt "ok1527")]]));
+  p1527 "norm dup result" (show (A1527.normalize_tool_history [msg "assistant" [call "1527" "f" None false; call "3054" "g" None true];
+    msg "tool" [res "1527" "f" None false (txt "a1527"); res "3054" "g" None true (txt "dup1527")]]));
+  p1527 "norm system only" (show (A1527.normalize_tool_history [msg "system" [A1527.History_text "dev1527"]]));
+  p1527 "norm file part" (show (A1527.normalize_tool_history [msg "user" [A1527.History_file (parse1527 {|{"uri":"u1527.png","mime":"image/png"}|})]]));
+  p1527 "norm ns mismatch" (show (A1527.normalize_tool_history [msg "assistant" [call "1527" "f" (Some "a1527") false];
+    msg "tool" [res "1527" "f" None false (txt "x1527")]]));
+  p1527 "norm assistant mid" (show (A1527.normalize_tool_history [msg "assistant" [A1527.History_text "mid1527"]; msg "tool" [res "1527" "f" None false (txt "x1527")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1527.Fold_text t -> "T:"^t.text | A1527.Fold_reasoning r -> "R:"^r.text
+    | A1527.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1527.Fold_tool_result r -> "Res:"^r.id
+    | A1527.Fold_compaction c -> "Comp:"^c.provider) (A1527.fold_content st)) in
+  let fold evs = let st = A1527.fold_empty () in List.iter (fun e -> ignore (A1527.fold_reduce st e)) evs; st in
+  p1527 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1527";text="a1527";native=None};
+    Turn.Reasoning_delta{id="3054";text="r1527";native=None}; Turn.Text_delta{id="1527";text="b1527";native=None}]));
+  p1527 "fold complete stop" (match A1527.fold_complete (fold [Turn.Text_delta{id="1";text="yo1527";native=None};
+    Turn.Text_delta{id="1";text="more1527";native=None}]) with Some _ -> "some" | None -> "none");
+  p1527 "fold partial reasoning" (match A1527.partial_of_fold (fold [Turn.Reasoning_delta{id="1527";text="part1527";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1527 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1527a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1527b";name="g1527";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1527.fold_tool_call) -> c.id) (A1527.fold_tool_calls st)));
+  p1527 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1527 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1527";native=None}]));
+  p1527 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1527 = A1527.Auth in
+  p1527 "secret placeholder2" (b1527 (A1527.Secret.is_placeholder (A1527.Secret.make "placeholder1527")) ^ b1527 (A1527.Secret.is_placeholder (A1527.Secret.make ""))
+    ^ A1527.Secret.to_string (A1527.Secret.make "sk-1527") ^ js1527 (A1527.Secret.to_json (A1527.Secret.make "sk-1527")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1527.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1527 "auth get header exact" (match Au1527.get_header [("X-A","1527");("x-a","3054")] "x-a" with Some v -> v | None -> "none");
+  p1527 "auth set replace dup" (hdrs (Au1527.set_header [("X-A","1527");("x-a","3054")] "X-A" "4581"));
+  p1527 "auth remove exact" (hdrs (Au1527.remove_header [("X-A","1527");("X-B","3054")] "x-b"));
+  p1527 "auth bearer value" (apply (Au1527.bearer "tok1527") []);
+  p1527 "auth header empty name" (apply (Au1527.header "X-1527" "") []);
+  p1527 "auth api_key env first" (apply (Au1527.from_authentication ~env:(fun n -> if n="K2" then Some "v1527" else None) (Au1527.api_key ["K1";"K2"]) None) []);
+  p1527 "auth api_key env none" (apply (Au1527.from_authentication ~env:(fun _ -> Some "env1527") (Au1527.api_key ["K1527"]) None) []);
+  p1527 "auth api_key explicit none" (apply (Au1527.from_authentication ~env:(fun _ -> Some "env1527") (Au1527.api_key ["K"]) (Some (Some "tok1527"))) []);
+  p1527 "auth custom error" (apply (Au1527.custom (fun hs -> Ok hs)) [("a1527","b1527")]);
+  p1527 "auth and_then both ok" (apply (Au1527.and_then (Au1527.header "a" "1527") (Au1527.header "a" "3054")) []);
+  p1527 "auth or_else second" (apply (Au1527.or_else (Au1527.custom (fun _ -> Error (Au1527.missing "x1527"))) (Au1527.header "c" "3054")) []);
+  p1527 "auth to_ai_error named" (let (t,m) = Au1527.to_ai_error (Au1527.missing "K1527") in t^":"^m);
+  p1527 "auth config env set" (apply (Au1527.credential_bearer (Au1527.config ~env:(fun _ -> Some "env1527") "K1527")) []);
+  (* media *)
+  p1527 "kind forms4" (String.concat "," (List.map M1527.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1527 ("detect2 "^l) (match M1527.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1527","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1527 ("ext2 "^s) (match M1527.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1527 "filetype upper ext" (match M1527.file_media_type "junk1527" "photo1527.PNG" with Some t -> t | None -> "none");
+  p1527 "filetype dotfile" (match M1527.file_media_type "junk1527" "noext1527" with Some t -> t | None -> "none");
+  let asset a = a.M1527.media_type ^ "|" ^ (match a.M1527.source with M1527.Bytes r -> "bytes:"^hex1527 r.data | M1527.Base64 r -> "b64:"^r.data | M1527.Url r -> "url:"^r.url | M1527.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1527.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1527 ("dataurl4 "^s) (tryasset (fun () -> M1527.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1527 "parse data url b64" (match M1527.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1527 ("isb64d "^String.escaped s) (b1527 (M1527.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1527 ("decodeheadd "^String.escaped s) (hex1527 (M1527.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1527 "b64 encode3" (String.concat "," (List.map M1527.base64_encode [""; "a"; "ab"; "\x00\x01"; "3054"]));
+  p1527 "make string url" (tryasset (fun () -> M1527.make (M1527.String_input "https://h/x1527.jpg")));
+  p1527 "make bytes png" (tryasset (fun () -> M1527.make (M1527.Bytes_input "GIF89a1527")));
+  p1527 "image data url" (tryasset (fun () -> M1527.image (M1527.String_input "https://h/x1527.mp4")));
+  p1527 "inline bytes2" (match M1527.inline (M1527.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1527 "inline url" (match M1527.inline (M1527.url ~media_type:"video/mp4" "https://h/i1527.mp4") with Some _ -> "some" | None -> "none");
+  p1527 "is_image forms2" (String.concat "," (List.map (fun mt -> b1527 (M1527.is_image_asset (M1527.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1527 "source b64 json" (js1527 (M1527.source_to_json (M1527.Base64 {data="QQ==";media_type="image/gif"})));
+  p1527 "source ref json" (js1527 (M1527.source_to_json (M1527.Ref {provider="openai";id="f1527";media_type=Some "image/png"})));
+  p1527 "source of json ref" (match M1527.source_of_json (parse1527 {|{"type":"url","url":"https://h/z1527.png"}|}) with Some s -> js1527 (M1527.source_to_json s) | None -> "none");
+  p1527 "asset json plain" (js1527 (M1527.asset_to_json (M1527.bytes ~media_type:"image/gif" "GIF89a")));
+  p1527 "local https ok" (match M1527.local_file_rejection (M1527.url "file:///tmp/x1527.png") with Some m -> m | None -> "none");
+  p1527 "expires set" (fo1527 (M1527.expires_at (M1527.url ~expires_at:1527. "https://h/x")));
+  p1527 "from tool file https" (asset (M1527.from_tool_file ~uri:"https://h/t1527.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1527.No_explicit -> "none" | C1527.Explicit_all -> "all" | C1527.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1527 ("gateway4 "^s) (expl (C1527.gateway_cache s)))
+    ["anthropic/claude-1527"; "azure/gpt-1527"; "vertex/gemini-1527"; "cohere/x1527"; "xai/x1527"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1527.r_tools r.C1527.r_system
+    (match r.C1527.r_messages with None -> "none" | Some C1527.Latest_user_message -> "user" | Some C1527.Latest_assistant -> "asst" | Some (C1527.Tail n) -> "tail"^string_of_int n) in
+  p1527 "resolve object tail" (resolved (C1527.resolve (Some (C1527.Object {tools=Some true;system=Some true;messages=Some (Some (C1527.Tail 0));ttl=Some "1h"}))));
+  p1527 "resolve object none-msg" (resolved (C1527.resolve (Some (C1527.Object {tools=Some true;system=Some true;messages=Some (Some C1527.Latest_assistant);ttl=Some "24h"}))));
+  p1527 "resolve absent" (resolved (C1527.resolve None));
+  p1527 "select no-explicit auto" (resolved (C1527.select_policy C1527.No_explicit None));
+  p1527 "select targets auto2" (resolved (C1527.select_policy (C1527.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1527.part = { kind; cache } in
+  let hint ttl : C1527.hint = { ttl } in
+  let req tools system messages cache explicit : C1527.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1527:C1527.part) = p1527.kind^(match p1527.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1527.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1527.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1527.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1527.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1527.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1527.messages)^"]" in
+  let msgc role kinds : C1527.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1527 "cache auto tools sys" (showreq (C1527.apply (req [C1527.Tool{name="b1527";cache=None};C1527.Namespace{name="ns1527";tools=[C1527.Tool{name="a1527";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1527.Auto) C1527.Explicit_all)));
+  p1527 "cache manual tool hint2" (showreq (C1527.with_manual (req [C1527.Tool{name="t1527";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1527.Explicit_all)
+    {C1527.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1527 "cache manual mixed oob" (showreq (C1527.with_manual (req [] [] [] None C1527.Explicit_all)
+    {C1527.tool_hints=[(-1,hint None)];system_hints=[(1527,hint None)];message_hints=[((0,1527),hint None)]}));
+  p1527 "breakpoints cap0" (let bp = C1527.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1527.max_breakpoints);
+  p1527 "cache control hint5m" (let bp = C1527.new_breakpoints () in
+    match C1527.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1527 j | None -> "none");
+  p1527 "cache control drain" (let bp = C1527.new_breakpoints ~cap:2 () in
+    let first = C1527.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1527.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1527 "places none policy" (b1527 (C1527.places_markers (req [] [] [] None C1527.No_explicit)));
+  p1527 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1527 v) (C1527.openai_ttl_fields C1527.Explicit_all (Some (C1527.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1527 "manual of applied2" (let r = C1527.apply (req [C1527.Tool{name="t1527";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1527.Auto) C1527.Explicit_all) in
+    let m = C1527.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1527 "partial to json2" (js1527 (A1527.partial_to_json {A1527.text=""}));
+  p1527 "partial of json text" (match A1527.partial_of_json (parse1527 {|{"text":"hi1527"}|}) with Some x -> x.text | None -> "none");
+  p1527 "partial of json scalar" (match A1527.partial_of_json (parse1527 {|{"text":1527}|}) with Some x -> x.text | None -> "none");
+  p1527 "with partial set" (let e = {A1527.reason_tag="Y1527";message="m1527";partial=None} in
+    match (A1527.with_partial e (Some {A1527.text=""})).partial with Some x -> x.text | None -> "none");
+  p1527 "with partial keep" (let e = {A1527.reason_tag="Y1527";message="m1527";partial=Some {A1527.text=""}} in
+    match (A1527.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1527 = A1527.Extraction in
+  p1527 "ext consts2" (E1527.provider ^ "|" ^ E1527.route_name ^ "|" ^ string_of_int (List.length E1527.answer_types));
+  p1527 "ext endpoint plain" (E1527.endpoint_path "/a/b1527/" ^ "|" ^ E1527.endpoint_path "");
+  p1527 "ext body plain" (js1527 (E1527.body ~model_id:"m1527" ~input:"" ~fields:[] ()));
+  p1527 "ext validate bogus" (match E1527.validate_fields [("f1527", parse1527 {|{"type":"bogus1527"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1527 "ext is answer3" (String.concat "," (List.map (fun t -> b1527 (E1527.is_answer_type t)) ["boolean";"estimate";"bogus1527";""]));
+  let dec t s = match E1527.decode_answer t (parse1527 s) with Ok j -> js1527 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1527 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1527}|}); ("number",{|{"value":"1527"}|});
+     ("date",{|{"value":1527}|}); ("list",{|{"value":"x1527"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1527.decode_response ~fields (parse1527 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1527 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1527 u.inputTokens^"/"^fo1527 u.outputTokens^"/"^fo1527 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1527 "ext resp two fields" (resp [("f",parse1527 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1527"}}}}|});
+  p1527 "ext resp extra answer" (resp [("f",parse1527 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1527}}}}|});
+  p1527 "ext resp empty env" (resp [("f",parse1527 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1527 = A1527.Compaction in
+  p1527 "comp part full" (match Cp1527.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1527");("encrypted",Message.String "enc1527")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1527 "comp part summary only2" (match Cp1527.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1527")]) with
+    Some c -> c.provider | None -> "none");
+  p1527 "comp part null" (match Cp1527.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1527 "comp resp with usage" (match Cp1527.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1527 (u <> None) | None -> "none");
+  p1527 "comp resp scalar" (match Cp1527.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1527 "comp can forms2" (String.concat "," (List.map (fun m -> b1527 (Cp1527.can_compact ?mechanism:m Cp1527.no_compact_api))
+    [Some "endpoint"; Some "trigger1527"; Some ""]));
+  p1527 "comp unsupported trigger2" (match Cp1527.unsupported_compaction ~provider:"p1527" ~route:"r1527" ~mechanism:"endpoint1527" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1527 "comp unsupported endpoint2" (match Cp1527.unsupported_compaction ~provider:"p1527" ~route:"r1527" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1527 = A1527.Request_encoding in
+  p1527 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1527.of_string s with Some e -> Re1527.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1527 "enc threshold2" (string_of_int (Re1527.fast_gzip_threshold / 1527));
+  p1527 "enc headers gzip" (let (hs, body) = Re1527.headers ~encoding:Re1527.Zstd "hi1527" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1527 "enc compress small" (match Re1527.compress "x1527" (Some Re1527.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1527 "enc compress none enc" (match Re1527.compress "x1527" (Some Re1527.None_encoding) with Some _ -> "some" | None -> "none");
+  p1527 "enc decompress plain" (match Re1527.decompress Re1527.Gzip "not-gzip1527" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1527 = A1527.Route_adapter in
+  let proto : (Json.t, string, int) R1527.protocol = { id="p1527";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1527.http ~name:"n1527" ~kind:"k1527" ~protocol:proto ~path:"v1527" in
+  let model = { R1527.id="m1527"; provider="prov1527"; api } in
+  let reqh = R1527.request ~model:{model with api=R1527.with_base_url api "http://h/base1527/"} ~prompt:"hi1527" in
+  p1527 "route compile slash" (match R1527.compile reqh with Ok pr -> pr.url ^ " " ^ js1527 pr.body | Error e -> e.message);
+  p1527 "route terminal ok" (match R1527.require_terminal ~route:"r1527"
+      [Turn.Text_delta{id="1";text="hi1527";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1527 "route terminal no finish" (match R1527.require_terminal ~route:"r1527"
+      [Turn.Text_delta{id="1";text="hi1527";native=None}; Turn.Text_delta{id="2";text="more1527";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1527 "route stream empty" (match R1527.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1527 "route generate finish2" (match R1527.generate ~send:(fun ~url:_ ~body:_ -> "a1527\nb1527\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1527 = List.rev !collected1527 in
+   let slice1527 a1527 b1527 =
+     List.filteri (fun i1527 _ -> i1527 >= a1527 && i1527 < b1527) all1527
+   in
+   check "D1527 1 token sub sum"
+     (slice1527 0 8 =
+      [
+        "1527.";
+        "0.";
+        "nan";
+        "1526.5";
+        "0.";
+        "-inf";
+        "None";
+        "3055." ])
+   ;
+   check "D1527 2 visible tool-result"
+     (slice1527 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4581.";
+        "{\"type\":\"error\",\"value\":\"e1527\"}";
+        "{\"type\":\"json\",\"value\":[1527]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1527 3 is-value sanitize"
+     (slice1527 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1527 4 sanitize json allow repair"
+     (slice1527 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1527 5 repair parse-partial"
+     (slice1527 32 40 =
+      [
+        "780d0a7931353237";
+        "0b1b";
+        "e29da4";
+        "\"a1527\239\191\189\"";
+        "{\"k1527\239\191\189\":\"v1527\"}";
+        "{\"a\":[{\"b1527\":[{\"c1527\":\"\239\191\1891527\"}]}]}";
+        "511 496 0 -1528 0 12 0 13";
+        "{\\\"i\\\":1527,}" ])
+   ;
+   check "D1527 6 parse-partial shapes"
+     (slice1527 40 48 =
+      [
+        "{'j':3054}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1527\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1527]";
+        "{}" ])
+   ;
+   check "D1527 7 parse-partial allow merge"
+     (slice1527 48 56 =
+      [
+        "\"x1527\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1527" ])
+   ;
+   check "D1527 8 merge cost-matches"
+     (slice1527 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1527\"";
+        "[1527]";
+        "{}";
+        "[1527e999]";
+        "[1527]";
+        "true";
+        "null" ])
+   ;
+   check "D1527 9 cost-matches ops"
+     (slice1527 64 72 =
+      [
+        "{\"a\":1527}";
+        "\"s1527\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1527}";
+        "{\"a\":{\"b\":3054}}";
+        "{\"a\":1527}" ])
+   ;
+   check "D1527 10 override factor"
+     (slice1527 72 80 =
+      [
+        "{\"a\":1527}";
+        "{\"a\":1527}";
+        "{\"a\":{\"b\":1527,\"c\":4581}}";
+        "{\"when\":{\"x\":1527},\"a\":3054}";
+        "{\"a\":1527}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1527 11 factor estimate"
+     (slice1527 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1527 12 estimate facts trim encode"
+     (slice1527 88 96 =
+      [
+        "false";
+        "{\"price\":1527,\"overrides\":null}";
+        "{\"price\":1527,\"overrides\":[\"x1527\"]}";
+        "{\"price\":1527,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":3054},{\"price\":4581}]}";
+        "{\"price\":1527,\"overrides\":[{\"when\":{\"x\":{\"equals\":1527}},\"price\":3054},{\"price\":4581}]}";
+        "1.";
+        "3054.";
+        "1527." ])
+   ;
+   check "D1527 13 encode valid-url"
+     (slice1527 96 104 =
+      [
+        "1.";
+        "1527.";
+        "1.";
+        "0.";
+        "0.";
+        "3054.";
+        "3.054";
+        "3054." ])
+   ;
+   check "D1527 14 valid-url query endpoint"
+     (slice1527 104 112 =
+      [
+        "4663458.";
+        "1527.";
+        "inf";
+        "serviceTier=flex1527,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3054.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1527/api";
+        "" ])
+   ;
+   check "D1527 15 endpoint normalize"
+     (slice1527 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1527*()";
+        "x%40y%3Az1527";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1527 16 normalize fold"
+     (slice1527 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1527";
+        "http://h/p?b=";
+        "http://h/p?a=1527&a=3054";
+        "http://h/p?b=1527";
+        "http://h/apiv1527" ])
+   ;
+   check "D1527 17 fold secret auth"
+     (slice1527 128 136 =
+      [
+        "http://h/v1527?";
+        "InvalidRequest: Invalid request URL: /v1527";
+        "assistant:[text:first1527] | assistant:[call:c1527/f1527] | tool:[res:c1527/f1527={\"type\":\"text\",\"value\":\"ok1527\"}]";
+        "assistant:[call:1527/h1527] | tool:[res:1527/h1527={\"type\":\"text\",\"value\":\"ok1527\"}]";
+        "assistant:[call:1527/f,call:3054/g] | tool:[res:1527/f={\"type\":\"text\",\"value\":\"a1527\"},res:3054/g={\"type\":\"text\",\"value\":\"dup1527\"}]";
+        "system:[text:dev1527]";
+        "user:[file:{\"uri\":\"u1527.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1527/f] | tool:[res:1527/f={\"type\":\"text\",\"value\":\"x1527\"}]" ])
+   ;
+   check "D1527 18 auth headers api-key"
+     (slice1527 136 144 =
+      [
+        "assistant:[text:mid1527] | tool:[res:1527/f={\"type\":\"text\",\"value\":\"x1527\"}]";
+        "T:a1527b1527,R:r1527";
+        "none";
+        "None";
+        "t1527a,t1527b";
+        "";
+        "T:ab1527";
+        "R:r" ])
+   ;
+   check "D1527 19 auth custom media kind"
+     (slice1527 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1527";
+        "x-a=4581";
+        "X-A=1527";
+        "Ok authorization=Bearer tok1527";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1527";
+        "Ok authorization=Bearer env1527" ])
+   ;
+   check "D1527 20 media detect extension"
+     (slice1527 152 160 =
+      [
+        "Ok authorization=Bearer tok1527";
+        "Ok a1527=b1527";
+        "Ok a=3054";
+        "Ok c=3054";
+        "Authentication:Missing auth credential: K1527";
+        "Ok authorization=Bearer env1527";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1527 21 media data-url base64"
+     (slice1527 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1527 22 base64 make inline"
+     (slice1527 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1527 23 inline source asset"
+     (slice1527 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1527 24 asset gateway resolve"
+     (slice1527 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MzA1NA==";
+        "application/octet-stream|url:https://h/x1527.jpg";
+        "image/gif|bytes:47494638396131353237";
+        "application/octet-stream|url:https://h/x1527.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1527 25 resolve select cache"
+     (slice1527 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1527\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1527.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1527.";
+        "audio/mpeg|url:https://h/t1527.mp3";
+        "all" ])
+   ;
+   check "D1527 26 cache manual breakpoints"
+     (slice1527 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1527 27 breakpoints places partial"
+     (slice1527 208 216 =
+      [
+        "false true none";
+        "tools[b1527,ns1527(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1527] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1527 28 partial extraction"
+     (slice1527 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1527";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1527 29 extraction decode response"
+     (slice1527 224 232 =
+      [
+        "//a/b1527/|/";
+        "{\"model\":\"m1527\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1527 30 compaction encoding"
+     (slice1527 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1527\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1527/-";
+        "none";
+        "none" ])
+   ;
+   check "D1527 31 encoding route"
+     (slice1527 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1527";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1373";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1527 32 route terminal stream"
+     (slice1527 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1527/v1527 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
