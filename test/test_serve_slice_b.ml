@@ -266090,4 +266090,804 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1451 native=google={\"thoughtSignature\":\"rs1451\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1451\"} | Tool_call c1451 f {} native=google={\"thoughtSignature\":\"cs1451\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1452 Ai_core three-hundred-fourteenth
+     deep boundary remainder: rotation D1449
+     Ai_core three-hundred-thirteenth/D1450
+     Provider_openai three-hundred-thirteenth/D1451
+     Provider_gemini three-hundred-thirteenth, this
+     Ai_core three-hundred-fourteenth, next
+     D1453 Provider_openai three-hundred-fourteenth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1449-D1451 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred thirteen prior faces still has
+     a full remainder (167/256 values differ
+     from D1449 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1449 with
+     1452/2904 values (gen1452 flips 190/190
+     gen572 pairs reverse b->a, same direction
+     as D1446, opposite D1449; pair142 forward
+     per D1449 state, four-tier missing measured
+     forward-noexc 188,
+     reverse-noexc 1 pair142,
+     forward+single best 187 pair0,
+     reverse+single best 0 pair142, unique zero
+     tier reverse+single-exception,
+     see gen1452.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1452 = Ai_core in
+   let module M1452 = Ai_core.Media in
+   let module C1452 = Ai_core.Cache_policy in
+   let js1452 = Json.to_string in
+   let parse1452 s1452 =
+     match Json.parse s1452 with Ok j1452 -> j1452 | Error _ -> failwith s1452
+   in
+   let b1452 = string_of_bool in
+   let mjs1452 =
+     let rec go1452 = function
+       | Message.Null -> "null"
+       | Message.Bool x1452 -> string_of_bool x1452
+       | Message.Int i1452 -> string_of_int i1452
+       | Message.Float f1452 -> string_of_float f1452
+       | Message.String s1452 -> "\"" ^ s1452 ^ "\""
+       | Message.Array xs1452 ->
+           "[" ^ String.concat "," (List.map go1452 xs1452) ^ "]"
+       | Message.Object fs1452 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1452, v1452) -> "\"" ^ k1452 ^ "\":" ^ go1452 v1452) fs1452)
+           ^ "}"
+     in
+     go1452
+   in
+   let fo1452 = function None -> "None" | Some f1452 -> string_of_float f1452 in
+   let hex1452 s1452 =
+     String.concat ""
+       (List.init (String.length s1452)
+          (fun i1452 -> Printf.sprintf "%02x" (Char.code s1452.[i1452])))
+   in
+   let collected1452 = ref [] in
+   let p1452 _label1452 v1452 = collected1452 := v1452 :: !collected1452 in
+  (
+  (* token *)
+  p1452 "sub zero neg" (fo1452 (A1452.subtract_tokens (Some (-1452.)) (Some 1452.)));
+  p1452 "sub inf neginf" (fo1452 (A1452.subtract_tokens (Some infinity) (Some infinity)));
+  p1452 "sub nan" (fo1452 (A1452.subtract_tokens (Some 1452.) (Some nan)));
+  p1452 "sub tiny" (fo1452 (A1452.subtract_tokens (Some 1452.5) (Some 2904.)));
+  p1452 "sum frac pair" (fo1452 (A1452.sum_tokens [Some 1.452; Some 0.431; Some (-1.)]));
+  p1452 "sum big" (fo1452 (A1452.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1452 "sum two none" (fo1452 (A1452.sum_tokens [None; Some 1452.; None]));
+  p1452 "sum cancel" (fo1452 (A1452.sum_tokens [Some (-1452.); Some 1452.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1452 "visible neg o" (string_of_float (A1452.visible_output_tokens (usage (Some 4356.) (Some 1452.))));
+  p1452 "visible r half" (string_of_float (A1452.visible_output_tokens (usage (Some 0.) (Some (-1452.)))));
+  p1452 "visible neg pos r" (string_of_float (A1452.visible_output_tokens (usage None (Some 1452.))));
+  p1452 "visible none r" (string_of_float (A1452.visible_output_tokens (usage (Some (-2904.)) (Some (-1452.)))));
+  (* tool result *)
+  p1452 "trv text type" (js1452 (A1452.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1452 "trv default type" (js1452 (A1452.tool_result_value (Json.Object [("a1452", Json.Bool true)])));
+  p1452 "trv empty type" (js1452 (A1452.tool_result_value ~result_type:"content" (Json.String "x1452")));
+  p1452 "trv caps error" (js1452 (A1452.tool_result_value ~result_type:"Error" (Json.Number "1452")));
+  List.iter (fun s -> p1452 ("is_trv2 "^s) (b1452 (A1452.is_tool_result_value (parse1452 s))))
+    [{|{"type":"error","value":1452}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1452"}|}; {|{"type":"content","value":[{"type":"file","id":"f1452"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1452}]}|};
+     {|{"type":1452,"value":"x"}|};
+     {|[]|}; {|"x1452"|}; {|{"value":1452}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1452 ("san2 "^l) (hex1452 (A1452.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1452\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1452 "sanjson str top" (js1452 (A1452.sanitize_json (Json.String "\xed\xa0\x80b1452")));
+  p1452 "sanjson key surrogate" (js1452 (A1452.sanitize_json (Json.Object [("\xed\xb0\x80k1452",Json.Number "2904")])));
+  p1452 "sanjson nested arr" (js1452 (A1452.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1452",Json.Array [Json.Object [("c1452",Json.String "1452\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1452 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1452.Allow.all land lnot A1452.Allow.atom) (A1452.Allow.atom land A1452.Allow.collection) (A1452.Allow.special lor A1452.Allow.bool) 1452 (A1452.Allow.neg_infinity lor A1452.Allow.infinity) (A1452.Allow.obj land A1452.Allow.arr) (A1452.Allow.str land A1452.Allow.bool) (A1452.Allow.num lor A1452.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1452 ("repair2 "^String.escaped s) (String.escaped (A1452.repair_json s)))
+    [{|{"j":[1452,],}|}; "{'k':2904}"; {|"\ud800\udc00"|}; {|"\u1452x"|}; "\"a\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1452 (match allow with None -> A1452.parse_partial s | Some a -> A1452.parse_partial ~allow:a s)
+    with A1452.Partial_json m -> "Partial:"^m | A1452.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1452 ("pp2 "^String.escaped s) (pp s))
+    ["0b1452"; "[1452,2904}"; {|{"a":1452]|}; "\"x1452\"y"; "[1452;2904]"; "nul1452"; "tru1452"; "fals1452";
+     "[1452.]"; "-.1452"; "1452e-"; "1452."; "\"s1452"; "[1452,2904,]"; {|{a:1452}|};
+     "[1452e-999]"; "\n [ 1452 ] \n"];
+  p1452 "pp allow num str2" (pp ~allow:A1452.Allow.num "\"s1452\"");
+  p1452 "pp allow str num2" (pp ~allow:A1452.Allow.str "1452");
+  p1452 "pp allow arr obj2" (pp ~allow:A1452.Allow.arr "true");
+  p1452 "pp allow obj arr2" (pp ~allow:A1452.Allow.obj "[1452]");
+  p1452 "pp allow inf neg2" (pp ~allow:A1452.Allow.infinity "Infinity");
+  p1452 "pp allow neginf pos2" (pp ~allow:A1452.Allow.neg_infinity "-Infinity");
+  p1452 "pp allow zero arr2" (pp ~allow:0 "1452");
+  p1452 "pp allow atom arr2" (pp ~allow:A1452.Allow.atom "[1452]");
+  (* merge *)
+  p1452 "merge patch scalar over obj" (js1452 (A1452.merge_json (parse1452 {|{"a":{"b":1452,"c":2904}}|}) (parse1452 {|{"a":2904}|})));
+  p1452 "merge arr over arr" (js1452 (A1452.merge_json (parse1452 {|{"a":[1452,2904]}|}) (parse1452 {|{"a":[2904]}|})));
+  p1452 "merge empty obj patch" (js1452 (A1452.merge_json (parse1452 {|{"a":1452,"b":2904}|}) (parse1452 {|{"c":4356}|})));
+  p1452 "merge null base" (js1452 (A1452.merge_json (Json.Array [Json.Number "1452"]) (parse1452 {|{"a":1452}|})));
+  p1452 "merge deep keep sibling" (js1452 (A1452.merge_json (parse1452 {|{"a":{"b":{"d":1452},"c":2904}}|}) (parse1452 {|{"a":{"b":{"d":2904}}}|})));
+  p1452 "merge when in patch only" (js1452 (A1452.merge_json (parse1452 {|{"a":1452}|}) (parse1452 {|{"when":{"x":1452},"a":2904}|})));
+  p1452 "merge num base obj patch" (js1452 (A1452.merge_json (Json.Number "1452") (parse1452 {|{"a":1452}|})));
+  (* cost_matches *)
+  let cm w facts = match A1452.cost_matches (parse1452 w) facts with None -> "None" | Some v -> b1452 v in
+  p1452 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1452 "cm all both true" (cm {|{"all":[{"x":{"equals":1452}},{"y":{"equals":2904}}]}|} [("x",A1452.Fact_number 1452.);("y",A1452.Fact_number 2904.)]);
+  p1452 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1452}},{"y":{"equals":2904}}]}|} [("x",A1452.Fact_number 1452.)]);
+  p1452 "cm not missing" (cm {|{"not":{"x":{"equals":1452}}}|} []);
+  p1452 "cm not scalar" (cm {|{"not":1452}|} []);
+  p1452 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1452.Fact_number 1452.)]);
+  p1452 "cm equals num vs str" (cm {|{"x":{"equals":"s1452"}}|} [("x",A1452.Fact_number 1452.)]);
+  p1452 "cm in nums" (cm {|{"x":{"in":["a1452","b1452"]}}|} [("x",A1452.Fact_string "c1452")]);
+  p1452 "cm lt str bound" (cm {|{"x":{"lt":"2904"}}|} [("x",A1452.Fact_number 1452.)]);
+  p1452 "cm gte eq bound" (cm {|{"x":{"gte":2904}}|} [("x",A1452.Fact_number 2904.)]);
+  p1452 "cm lte over" (cm {|{"x":{"lte":1452}}|} [("x",A1452.Fact_number 2904.)]);
+  p1452 "cm unknown key cond" (cm {|{"x":{"between":1452}}|} [("x",A1452.Fact_number 2904.)]);
+  (* override/factor *)
+  p1452 "override overrides null" (js1452 (A1452.cost_override (parse1452 {|{"price":1452,"overrides":"x1452"}|}) []));
+  p1452 "override string item" (js1452 (A1452.cost_override (parse1452 {|{"price":1452,"overrides":[1452]}|}) []));
+  p1452 "override no when match" (js1452 (A1452.cost_override (parse1452 {|{"price":1452,"overrides":[{"price":2904},{"when":{},"price":4356}]}|}) []));
+  p1452 "override when missing fact" (js1452 (A1452.cost_override (parse1452 {|{"price":1452,"overrides":[{"when":{"x":{"equals":1452}},"price":2904},{"price":4356}]}|}) [("x",A1452.Fact_number 1452.)]));
+  let cf f path = string_of_float (A1452.cost_factor_at (parse1452 f) path) in
+  p1452 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1452 "cf deep num" (cf {|{"a":{"b":2904}}|} ["a";"b";"c"]);
+  p1452 "cf scalar mid path" (cf {|{"a":[1452]}|} ["a";"b"]);
+  p1452 "cf numeric string" (cf {|{"a":"1452.5x"}|} ["a"]);
+  p1452 "cf empty path obj" (cf {|{"a":1452}|} []);
+  p1452 "cf arr leaf" (cf {|{"a":[1452,2904]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1452.estimate_cost (parse1452 cost) u facts) in
+  let u = A1452.empty_cost_usage in
+  p1452 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2904.; cache_read_input_tokens=Some 1452.} []);
+  p1452 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1452.)} []);
+  p1452 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2904.; reasoning_tokens=Some 1452.} []);
+  p1452 "est websearch zero" (est {|{"webSearch":{"price":1452}}|} {u with web_searches=Some 0.} []);
+  p1452 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1452}]}|}
+    {u with input_tokens=Some 1452.} [("x",A1452.Fact_number 2.)]);
+  p1452 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1452}}}|} {u with media=[("audio","input",[("minutes",2904.)])]} []);
+  p1452 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2904000.; input_tokens=Some 2904.} []);
+  p1452 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1452.Fact_string s->s|A1452.Fact_number n->string_of_float n|A1452.Fact_bool x->b1452 x))
+    (A1452.cost_facts ~usage:usg ~body:(parse1452 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1452 "facts tier string" (facts {|{"service_tier":"priority1452","speed":"slow1452"}|} Turn.empty_usage None);
+  p1452 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1452h"));
+  p1452 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2904.; cacheReadInputTokens=Some 1452.} None);
+  p1452 "trim no slash" (String.escaped (A1452.trim_base_url "http://h1452/api"));
+  p1452 "trim empty" (String.escaped (A1452.trim_base_url ""));
+  p1452 "encode reserved" (A1452.encode_uri_component "a/b?c#d");
+  p1452 "encode tilde bang" (A1452.encode_uri_component "~1452._-");
+  p1452 "encode space pct" (A1452.encode_uri_component "x y%z1452");
+  List.iter (fun s -> p1452 ("valid2 "^s) (b1452 (A1452.valid_url s)))
+    ["https://h1452:443/x"; "ws://h/x1452"; "http://h/%zz"; "http://-h1452";
+     "https://h/p?1452"; "http://[::1]:1452"; "http://h:1452x"; "http://h..1452"];
+  p1452 "query append second" (A1452.apply_query "http://h/p?x=1452#frag" [("z",[""])]);
+  p1452 "query empty val" (A1452.apply_query "http://h/p" [("b",["v1452"])]);
+  p1452 "query dup keys list" (A1452.apply_query "http://h/p?a=0&a=1" [("a",["1452"]);("b",["2904"])]);
+  p1452 "query multi vals2" (A1452.apply_query "http://h/p" [("a",["1452";"2904"]);("b",[])]);
+  p1452 "render slash path" (match A1452.endpoint_render ~base_url:"http://h/api" ~path:"/v1452" () with Ok s->s|Error e->e);
+  p1452 "render query list" (match A1452.endpoint_render ~base_url:"http://h" ~path:"/v1452/" ~query:[("a",["1452";"2904"])] () with Ok s->s|Error e->e);
+  p1452 "render no base path" (match A1452.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1452.history_message = { role; content } in
+  let call id name ns pe = A1452.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1452.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1452.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1452.History_text t -> "text:"^t | A1452.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1452.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1452 r.result | A1452.History_file j -> "file:"^js1452 j) m.content)^"]") msgs) in
+  let txt v = parse1452 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1452 "norm call result same msg" (show (A1452.normalize_tool_history [msg "user" [A1452.History_text "first1452"]; msg "assistant" [call "c1452" "f1452" None false];
+    msg "tool" [res "c1452" "f1452" None false (txt "ok1452")]]));
+  p1452 "norm pe call only" (show (A1452.normalize_tool_history [msg "assistant" [call "1452" "h1452" None true]; msg "tool" [res "1452" "h1452" None true (txt "ok1452")]]));
+  p1452 "norm dup result" (show (A1452.normalize_tool_history [msg "assistant" [call "1452" "f" None false; call "2904" "g" None false];
+    msg "tool" [res "1452" "f" None false (txt "a1452"); res "2904" "g" None false (txt "dup1452")]]));
+  p1452 "norm system only" (show (A1452.normalize_tool_history [msg "developer" [A1452.History_text "dev1452"]]));
+  p1452 "norm file part" (show (A1452.normalize_tool_history [msg "user" [A1452.History_file (parse1452 {|{"uri":"u1452.pdf","mime":"application/pdf"}|})]]));
+  p1452 "norm ns mismatch" (show (A1452.normalize_tool_history [msg "assistant" [call "1452" "f" (Some "a1452") false];
+    msg "tool" [res "1452" "f" (Some "b1452") false (txt "x1452")]]));
+  p1452 "norm assistant mid" (show (A1452.normalize_tool_history [msg "user" [A1452.History_text "mid1452"]; msg "tool" [res "1452" "f" None false (txt "x1452")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1452.Fold_text t -> "T:"^t.text | A1452.Fold_reasoning r -> "R:"^r.text
+    | A1452.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1452.Fold_tool_result r -> "Res:"^r.id
+    | A1452.Fold_compaction c -> "Comp:"^c.provider) (A1452.fold_content st)) in
+  let fold evs = let st = A1452.fold_empty () in List.iter (fun e -> ignore (A1452.fold_reduce st e)) evs; st in
+  p1452 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1452";text="a1452";native=None};
+    Turn.Reasoning_delta{id="1452";text="r1452";native=None}; Turn.Text_delta{id="1452";text="b1452";native=None}]));
+  p1452 "fold complete stop" (match A1452.fold_complete (fold [Turn.Text_delta{id="1";text="yo1452";native=None};
+    Turn.Text_delta{id="2";text="more1452";native=None}]) with Some _ -> "some" | None -> "none");
+  p1452 "fold partial reasoning" (match A1452.partial_of_fold (fold [Turn.Text_delta{id="1452";text="part1452";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1452 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1452a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1452a";name="g1452";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1452.fold_tool_call) -> c.id) (A1452.fold_tool_calls st)));
+  p1452 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1452";native=None}]));
+  p1452 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1452";native=None}; Turn.Text_delta{id="1";text="b1452";native=None}]));
+  p1452 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1452";native=None}]));
+  (* secret/auth *)
+  let module Au1452 = A1452.Auth in
+  p1452 "secret placeholder2" (b1452 (A1452.Secret.is_placeholder (A1452.Secret.make "changeme1452")) ^ b1452 (A1452.Secret.is_placeholder (A1452.Secret.make "1452"))
+    ^ A1452.Secret.to_string (A1452.Secret.make "sk-real") ^ js1452 (A1452.Secret.to_json (A1452.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1452.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1452 "auth get header exact" (match Au1452.get_header [("X-A","1452");("x-a","2904")] "X-A" with Some v -> v | None -> "none");
+  p1452 "auth set replace dup" (hdrs (Au1452.set_header [("X-A","1452");("x-a","2904")] "X-C" "4356"));
+  p1452 "auth remove exact" (hdrs (Au1452.remove_header [("X-A","1452");("X-B","2904")] "X-A"));
+  p1452 "auth bearer value" (apply (Au1452.bearer " ") []);
+  p1452 "auth header empty name" (apply (Au1452.header "" "v1452") []);
+  p1452 "auth api_key env first" (apply (Au1452.from_authentication ~env:(fun n -> if n="K1" then Some "v1452" else None) (Au1452.api_key ["K1";"K2"]) None) []);
+  p1452 "auth api_key env none" (apply (Au1452.from_authentication ~env:(fun _ -> Some "env1452") (Au1452.api_key ["K1452"]) (Some None)) []);
+  p1452 "auth api_key explicit none" (apply (Au1452.from_authentication ~env:(fun _ -> Some "env1452") (Au1452.api_key ["K"]) (Some (Some ""))) []);
+  p1452 "auth custom error" (apply (Au1452.custom (fun _ -> Error (Au1452.missing ""))) [("a1452","b1452")]);
+  p1452 "auth and_then both ok" (apply (Au1452.and_then (Au1452.header "a" "1452") (Au1452.header "b" "2904")) []);
+  p1452 "auth or_else second" (apply (Au1452.or_else (Au1452.header "b" "1452") (Au1452.header "c" "2904")) []);
+  p1452 "auth to_ai_error named" (let (t,m) = Au1452.to_ai_error (Au1452.missing "") in t^":"^m);
+  p1452 "auth config env set" (apply (Au1452.credential_bearer (Au1452.config ~env:(fun _ -> None) "K1452")) []);
+  (* media *)
+  p1452 "kind forms4" (String.concat "," (List.map M1452.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1452 ("detect2 "^l) (match M1452.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1452","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1452 ("ext2 "^s) (match M1452.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1452 "filetype upper ext" (match M1452.file_media_type "junk1452" "photo1452.JPG" with Some t -> t | None -> "none");
+  p1452 "filetype dotfile" (match M1452.file_media_type "junk1452" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1452.media_type ^ "|" ^ (match a.M1452.source with M1452.Bytes r -> "bytes:"^hex1452 r.data | M1452.Base64 r -> "b64:"^r.data | M1452.Url r -> "url:"^r.url | M1452.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1452.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1452 ("dataurl4 "^s) (tryasset (fun () -> M1452.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1452"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1452"];
+  p1452 "parse data url b64" (match M1452.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1452 ("isb64d "^String.escaped s) (b1452 (M1452.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1452 ("decodeheadd "^String.escaped s) (hex1452 (M1452.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1452 "b64 encode3" (String.concat "," (List.map M1452.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1452"]));
+  p1452 "make string url" (tryasset (fun () -> M1452.make (M1452.String_input "https://h/x1452.png")));
+  p1452 "make bytes png" (tryasset (fun () -> M1452.make (M1452.Bytes_input "\x89PNG1452")));
+  p1452 "image data url" (tryasset (fun () -> M1452.image (M1452.String_input "https://h/x1452.gif")));
+  p1452 "inline bytes2" (match M1452.inline (M1452.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1452 "inline url" (match M1452.inline (M1452.url ~media_type:"image/png" "https://h/i1452.png") with Some _ -> "some" | None -> "none");
+  p1452 "is_image forms2" (String.concat "," (List.map (fun mt -> b1452 (M1452.is_image_asset (M1452.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1452 "source b64 json" (js1452 (M1452.source_to_json (M1452.Bytes {data="";media_type="image/png"})));
+  p1452 "source ref json" (js1452 (M1452.source_to_json (M1452.Url {url="https://h/y1452.png";media_type=None;expires_at=None})));
+  p1452 "source of json ref" (match M1452.source_of_json (parse1452 {|{"type":"ref","provider":"google","id":"f1452"}|}) with Some s -> js1452 (M1452.source_to_json s) | None -> "none");
+  p1452 "asset json plain" (js1452 (M1452.asset_to_json (M1452.url ~media_type:"image/png" "https://h/a1452.png")));
+  p1452 "local https ok" (match M1452.local_file_rejection (M1452.url "https://h/x1452.png") with Some m -> m | None -> "none");
+  p1452 "expires set" (fo1452 (M1452.expires_at (M1452.url "https://h/x")));
+  p1452 "from tool file https" (asset (M1452.from_tool_file ~uri:"https://h/t1452.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1452.No_explicit -> "none" | C1452.Explicit_all -> "all" | C1452.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1452 ("gateway4 "^s) (expl (C1452.gateway_cache s)))
+    ["anthropic/claude-1452"; "openai/gpt-1452"; "google/gemini-1452"; "mistral/x1452"; "groq/x1452"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1452.r_tools r.C1452.r_system
+    (match r.C1452.r_messages with None -> "none" | Some C1452.Latest_user_message -> "user" | Some C1452.Latest_assistant -> "asst" | Some (C1452.Tail n) -> "tail"^string_of_int n) in
+  p1452 "resolve object tail" (resolved (C1452.resolve (Some (C1452.Object {tools=Some true;system=Some true;messages=Some (Some (C1452.Tail 3));ttl=Some "5m"}))));
+  p1452 "resolve object none-msg" (resolved (C1452.resolve (Some (C1452.Object {tools=Some true;system=Some true;messages=Some (Some C1452.Latest_user_message);ttl=Some "1h"}))));
+  p1452 "resolve absent" (resolved (C1452.resolve (Some (C1452.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1452 "select no-explicit auto" (resolved (C1452.select_policy C1452.Explicit_all None));
+  p1452 "select targets auto2" (resolved (C1452.select_policy (C1452.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1452.part = { kind; cache } in
+  let hint ttl : C1452.hint = { ttl } in
+  let req tools system messages cache explicit : C1452.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1452:C1452.part) = p1452.kind^(match p1452.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1452.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1452.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1452.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1452.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1452.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1452.messages)^"]" in
+  let msgc role kinds : C1452.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1452 "cache auto tools sys" (showreq (C1452.apply (req [C1452.Namespace{name="ns1452";tools=[C1452.Tool{name="a1452";cache=None}]};C1452.Tool{name="b1452";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1452.Auto) C1452.Explicit_all)));
+  p1452 "cache manual tool hint2" (showreq (C1452.with_manual (req [C1452.Tool{name="t1452";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1452.Explicit_all)
+    {C1452.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1452 "cache manual mixed oob" (showreq (C1452.with_manual (req [] [] [] None C1452.Explicit_all)
+    {C1452.tool_hints=[(1452,hint None)];system_hints=[(-1,hint None)];message_hints=[((1452,0),hint None)]}));
+  p1452 "breakpoints cap0" (let bp = C1452.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1452.max_breakpoints);
+  p1452 "cache control hint5m" (let bp = C1452.new_breakpoints () in
+    match C1452.cache_control bp (Some (hint None)) with Some j -> mjs1452 j | None -> "none");
+  p1452 "cache control drain" (let bp = C1452.new_breakpoints ~cap:1 () in
+    let first = C1452.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1452.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1452 "places none policy" (b1452 (C1452.places_markers (req [] [] [] (Some C1452.Auto) C1452.Explicit_all)));
+  p1452 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1452 v) (C1452.openai_ttl_fields C1452.Explicit_all (Some (C1452.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1452 "manual of applied2" (let r = C1452.apply (req [C1452.Tool{name="t1452";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1452.Auto) C1452.Explicit_all) in
+    let m = C1452.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1452 "partial to json2" (js1452 (A1452.partial_to_json {A1452.text="hi1452"}));
+  p1452 "partial of json text" (match A1452.partial_of_json (parse1452 {|{"text":"","extra":1452}|}) with Some x -> x.text | None -> "none");
+  p1452 "partial of json scalar" (match A1452.partial_of_json (parse1452 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1452 "with partial set" (let e = {A1452.reason_tag="Y1452";message="m1452";partial=None} in
+    match (A1452.with_partial e (Some {A1452.text="new1452"})).partial with Some x -> x.text | None -> "none");
+  p1452 "with partial keep" (let e = {A1452.reason_tag="Y1452";message="m1452";partial=Some {A1452.text="old1452"}} in
+    match (A1452.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1452 = A1452.Extraction in
+  p1452 "ext consts2" (E1452.provider ^ "|" ^ E1452.route_name ^ "|" ^ string_of_int (List.length E1452.answer_types));
+  p1452 "ext endpoint plain" (E1452.endpoint_path "a/b/c1452" ^ "|" ^ E1452.endpoint_path "/");
+  p1452 "ext body plain" (js1452 (E1452.body ~model_id:"m1452" ~input:"input1452" ~fields:[("h1452", parse1452 {|{"type":"text"}|});("i1452", parse1452 {|{"type":"list"}|})] ()));
+  p1452 "ext validate bogus" (match E1452.validate_fields [("f1452", parse1452 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1452 "ext is answer3" (String.concat "," (List.map (fun t -> b1452 (E1452.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1452.decode_answer t (parse1452 s) with Ok j -> js1452 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1452 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1452"}|}); ("number",{|{"value":1452.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1452]}|});
+     ("estimate",{|{"value":1452}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1452.decode_response ~fields (parse1452 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1452 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1452 u.inputTokens^"/"^fo1452 u.outputTokens^"/"^fo1452 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1452 "ext resp two fields" (resp [("f",parse1452 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1452"}},"usage":{"inputTokens":1452,"outputTokens":2904,"totalTokens":4356}}}|});
+  p1452 "ext resp extra answer" (resp [("f",parse1452 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1452"}}}}|});
+  p1452 "ext resp empty env" (resp [("f",parse1452 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1452 = A1452.Compaction in
+  p1452 "comp part full" (match Cp1452.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1452");("id",Message.String "i1452");("encrypted",Message.String "enc1452")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1452 "comp part summary only2" (match Cp1452.part_of_json (Message.Object [("provider",Message.String "p1452")]) with
+    Some c -> c.provider | None -> "none");
+  p1452 "comp part null" (match Cp1452.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1452 "comp resp with usage" (match Cp1452.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2904)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1452 (u <> None) | None -> "none");
+  p1452 "comp resp scalar" (match Cp1452.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1452 "comp can forms2" (String.concat "," (List.map (fun m -> b1452 (Cp1452.can_compact ?mechanism:m Cp1452.no_compact_api))
+    [Some "trigger"; Some "auto1452"; None]));
+  p1452 "comp unsupported trigger2" (match Cp1452.unsupported_compaction ~provider:"p1452" ~route:"r1452" ~mechanism:"trigger1452" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1452 "comp unsupported endpoint2" (match Cp1452.unsupported_compaction ~provider:"p1452" ~route:"r1452" ~mechanism:"auto1452" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1452 = A1452.Request_encoding in
+  p1452 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1452.of_string s with Some e -> Re1452.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1452"]));
+  p1452 "enc threshold2" (string_of_int (Re1452.fast_gzip_threshold mod 1452));
+  p1452 "enc headers gzip" (let (hs, body) = Re1452.headers ~encoding:Re1452.Gzip "hi1452" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1452 "enc compress small" (match Re1452.compress "x1452" (Some Re1452.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1452 "enc compress none enc" (match Re1452.compress "" (Some Re1452.None_encoding) with Some _ -> "some" | None -> "none");
+  p1452 "enc decompress plain" (match Re1452.decompress Re1452.Zstd "not-zstd1452" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1452 = A1452.Route_adapter in
+  let proto : (Json.t, string, int) R1452.protocol = { id="p2904";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1452.http ~name:"n1452" ~kind:"k1452" ~protocol:proto ~path:"/v1452/" in
+  let model = { R1452.id="m1452"; provider="prov1452"; api } in
+  let reqh = R1452.request ~model:{model with api=R1452.with_base_url api "http://h"} ~prompt:"yo1452" in
+  p1452 "route compile slash" (match R1452.compile reqh with Ok pr -> pr.url ^ " " ^ js1452 pr.body | Error e -> e.message);
+  p1452 "route terminal ok" (match R1452.require_terminal ~route:"r1452"
+      [Turn.Text_delta{id="1";text="only1452";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1452 "route terminal no finish" (match R1452.require_terminal ~route:"r1452"
+      [Turn.Text_delta{id="1";text="hi1452";native=None}; Turn.Text_delta{id="2";text="more1452";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1452 "route stream empty" (match R1452.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1452 "route generate finish2" (match R1452.generate ~send:(fun ~url:_ ~body:_ -> "x1452\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1452 = List.rev !collected1452 in
+   let slice1452 a1452 b1452 =
+     List.filteri (fun i1452 _ -> i1452 >= a1452 && i1452 < b1452) all1452
+   in
+   check "D1452 1 token sub sum"
+     (slice1452 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.883";
+        "0.";
+        "1452.";
+        "0.5" ])
+   ;
+   check "D1452 2 visible tool-result"
+     (slice1452 8 16 =
+      [
+        "2904.";
+        "1452.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1452\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1452\"}";
+        "{\"type\":\"Error\",\"value\":1452}" ])
+   ;
+   check "D1452 3 is-value sanitize"
+     (slice1452 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1452 4 sanitize json allow repair"
+     (slice1452 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1452 5 repair parse-partial"
+     (slice1452 32 40 =
+      [
+        "7931343532090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1452\"";
+        "{\"\239\191\189k1452\":2904}";
+        "{\"a\":[{\"b1452\":[{\"c1452\":\"1452\239\191\189\"}]}]}";
+        "12 0 496 1452 384 0 0 10";
+        "{\\\"j\\\":[1452,],}" ])
+   ;
+   check "D1452 6 parse-partial shapes"
+     (slice1452 40 48 =
+      [
+        "{'k':2904}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1452x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1452,2904]";
+        "{\"a\":1452}" ])
+   ;
+   check "D1452 7 parse-partial allow merge"
+     (slice1452 48 56 =
+      [
+        "\"x1452\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1452" ])
+   ;
+   check "D1452 8 merge cost-matches"
+     (slice1452 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1452\"";
+        "[1452,2904]";
+        "{}";
+        "[1452e-999]";
+        "[1452]";
+        "\"s1452\"";
+        "1452" ])
+   ;
+   check "D1452 9 cost-matches ops"
+     (slice1452 64 72 =
+      [
+        "true";
+        "[1452]";
+        "Infinity";
+        "-Infinity";
+        "1452";
+        "[1452]";
+        "{\"a\":2904}";
+        "{\"a\":[2904]}" ])
+   ;
+   check "D1452 10 override factor"
+     (slice1452 72 80 =
+      [
+        "{\"a\":1452,\"b\":2904,\"c\":4356}";
+        "{\"a\":1452}";
+        "{\"a\":{\"b\":{\"d\":2904},\"c\":2904}}";
+        "{\"a\":2904,\"when\":{\"x\":1452}}";
+        "{\"a\":1452}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1452 11 factor estimate"
+     (slice1452 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1452 12 estimate facts trim encode"
+     (slice1452 88 96 =
+      [
+        "false";
+        "{\"price\":1452,\"overrides\":\"x1452\"}";
+        "{\"price\":1452,\"overrides\":[1452]}";
+        "{\"price\":4356,\"overrides\":[{\"price\":2904},{\"when\":{},\"price\":4356}],\"when\":{}}";
+        "{\"price\":2904,\"overrides\":[{\"when\":{\"x\":{\"equals\":1452}},\"price\":2904},{\"price\":4356}],\"when\":{\"x\":{\"equals\":1452}}}";
+        "1.";
+        "2904.";
+        "1." ])
+   ;
+   check "D1452 13 encode valid-url"
+     (slice1452 96 104 =
+      [
+        "1.";
+        "1452.";
+        "1.";
+        "1452.";
+        "0.";
+        "2904.";
+        "0.";
+        "1452." ])
+   ;
+   check "D1452 14 valid-url query endpoint"
+     (slice1452 104 112 =
+      [
+        "0.";
+        "2904.";
+        "nan";
+        "serviceTier=priority1452,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1452h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2904.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1452/api";
+        "" ])
+   ;
+   check "D1452 15 endpoint normalize"
+     (slice1452 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1452._-";
+        "x%20y%25z1452";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1452 16 normalize fold"
+     (slice1452 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1452#frag&z=";
+        "http://h/p?b=v1452";
+        "http://h/p?a=1452&b=2904";
+        "http://h/p?a=1452&a=2904";
+        "http://h/api/v1452" ])
+   ;
+   check "D1452 17 fold secret auth"
+     (slice1452 128 136 =
+      [
+        "http://h/v1452/?a=1452&a=2904";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1452] | assistant:[call:c1452/f1452] | tool:[res:c1452/f1452={\"type\":\"text\",\"value\":\"ok1452\"}]";
+        "assistant:[call:1452/h1452] | tool:[res:1452/h1452={\"type\":\"text\",\"value\":\"ok1452\"}]";
+        "assistant:[call:1452/f,call:2904/g] | tool:[res:1452/f={\"type\":\"text\",\"value\":\"a1452\"},res:2904/g={\"type\":\"text\",\"value\":\"dup1452\"}]";
+        "developer:[text:dev1452]";
+        "user:[file:{\"uri\":\"u1452.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1452/f] | tool:[res:1452/f={\"type\":\"text\",\"value\":\"x1452\"}]" ])
+   ;
+   check "D1452 18 auth headers api-key"
+     (slice1452 136 144 =
+      [
+        "user:[text:mid1452] | tool:[res:1452/f={\"type\":\"text\",\"value\":\"x1452\"}]";
+        "T:a1452b1452,R:r1452";
+        "none";
+        "Some:part1452";
+        "t1452a,t1452a";
+        "T:ghost1452";
+        "T:fin1452b1452";
+        "R:r1452" ])
+   ;
+   check "D1452 19 auth custom media kind"
+     (slice1452 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1452";
+        "X-A=1452,x-a=2904,x-c=4356";
+        "X-B=2904";
+        "Ok authorization=Bearer  ";
+        "Ok =v1452";
+        "Ok authorization=Bearer v1452";
+        "Ok " ])
+   ;
+   check "D1452 20 media detect extension"
+     (slice1452 152 160 =
+      [
+        "Ok authorization=Bearer env1452";
+        "Err :Missing auth credential: ";
+        "Ok a=1452,b=2904";
+        "Ok b=1452";
+        "Authentication:Missing auth credential: ";
+        "Err K1452:K1452 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1452 21 media data-url base64"
+     (slice1452 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1452 22 base64 make inline"
+     (slice1452 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1452";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1452 23 inline source asset"
+     (slice1452 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1452 24 asset gateway resolve"
+     (slice1452 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTQ1Mg==";
+        "application/octet-stream|url:https://h/x1452.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1452.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1452 25 resolve select cache"
+     (slice1452 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1452.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1452\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1452.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1452.png";
+        "all" ])
+   ;
+   check "D1452 26 cache manual breakpoints"
+     (slice1452 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1452 27 breakpoints places partial"
+     (slice1452 208 216 =
+      [
+        "true false none";
+        "tools[ns1452(1),b1452*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1452*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1452 28 partial extraction"
+     (slice1452 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1452\"}";
+        "";
+        "none";
+        "new1452";
+        "old1452";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1452 29 extraction decode response"
+     (slice1452 224 232 =
+      [
+        "/a/b/c1452|//";
+        "{\"model\":\"m1452\",\"state\":\"input1452\",\"fields\":{\"h1452\":{\"type\":\"text\"},\"i1452\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1452\"}";
+        "{\"value\":1452.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1452]}" ])
+   ;
+   check "D1452 30 compaction encoding"
+     (slice1452 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1452\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1452/i1452";
+        "none";
+        "none" ])
+   ;
+   check "D1452 31 encoding route"
+     (slice1452 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1452";
+        "Unknown compaction mechanism: auto1452";
+        "gzip,zstd,none,none";
+        "464";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1452 32 route terminal stream"
+     (slice1452 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1452/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
