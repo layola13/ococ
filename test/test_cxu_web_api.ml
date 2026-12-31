@@ -53,7 +53,7 @@ let dispatch ~method_ ~path ~query:_ ~body =
       Some
         ( 200,
           json
-            {|{"data":[{"id":"msg_1","type":"user","text":"hello","time":{"created":1700000000000}},{"id":"msg_2","type":"assistant","content":[{"type":"text","text":"world"},{"type":"tool","id":"t1","name":"bash","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"out"}]}}],"time":{"created":1700000001000}}],"cursor":{"next":null}}|} )
+            {|{"data":[{"id":"msg_1","type":"user","text":"hello","time":{"created":1700000000000}},{"id":"msg_2","type":"assistant","content":[{"type":"tool","id":"t0","name":"todowrite","state":{"status":"completed","input":{"todos":[{"content":"step one","status":"completed"},{"content":"step two","status":"in_progress"}]},"content":[{"type":"text","text":"ok"}]}},{"type":"tool","id":"t9","name":"subagent","state":{"status":"completed","input":{"agent":"general","description":"explore","prompt":"look around"},"metadata":{"sessionID":"ses_child"},"content":[{"type":"text","text":"child report"}]}},{"type":"text","text":"world"},{"type":"tool","id":"t1","name":"bash","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"out"}]}}],"time":{"created":1700000001000,"completed":1700000002000}},{"id":"msg_3","type":"user","text":"again","time":{"created":1700000003000}},{"id":"msg_4","type":"assistant","content":[{"type":"text","text":"second"}],"time":{"created":1700000004000,"completed":1700000005000}}],"cursor":{"next":null}}|} )
   | "POST", "/api/session/ses_1/prompt" ->
       Some (200, json {|{"data":{"id":"x","type":"user"}}|})
   | "POST", "/api/session/ses_1/model" -> Some (204, Json.Null)
@@ -242,6 +242,36 @@ let () =
   assert_true "history turns projected"
     (contains text "userMessage" && contains text "agentMessage"
     && contains text "commandExecution" && contains text "world");
+  (* waterfall order A-B-A-B (user 2026-12-31): user row
+     before its assistant items, second user after them;
+     completedAt present so the snapshot settles the live
+     turn instead of leaving the composer row waiting *)
+  let index_of needle =
+    let lh = String.length text and ln = String.length needle in
+    let rec go i =
+      if i + ln > lh then -1
+      else if String.sub text i ln = needle then i
+      else go (i + 1)
+    in
+    go 0
+  in
+  assert_true "history A-B-A-B order"
+    (index_of "hello" < index_of "world"
+    && index_of "world" < index_of "again"
+    && index_of "again" < index_of "second");
+  assert_true "history turn completedAt + threadId"
+    (contains text {|"completedAt":1700000002|}
+    && contains text {|"threadId":"ses_1"|});
+  assert_true "todowrite projects as plan card"
+    (contains text {|"type":"plan"|}
+    && contains text {|"step":"step one"|}
+    && contains text {|"status":"inProgress"|}
+    && contains text "- [x] step one");
+  assert_true "subagent projects as collab card"
+    (contains text {|"type":"collabAgentToolCall"|}
+    && contains text {|"receiverThreadIds":["ses_child"]|}
+    && not (contains text {|"agentThreadId":"ses_child"|})
+    && contains text {|"prompt":"look around"|});
   let result =
     rpc_ok "thread/list" state "thread/list" (parse {|{"limit":10}|})
   in
@@ -341,6 +371,112 @@ let () =
        (fun n ->
          let t = Json.to_string n in
          contains t "turn/completed" && contains t "completedAt")
+       notes);
+  (* live userMessage echo (user 2026-12-31 AAAA---BBBB):
+     turn/start emits item/completed userMessage before the
+     rpc.result, same id as the turn, so the pending
+     composer row reconciles in place instead of stacking
+     waiting rows after the assistant *)
+  sent := [];
+  Cxu_web_api.handle_ws_message dispatch state ~send
+    {|{"type":"rpc","id":"ui-9","method":"turn/start","params":{"threadId":"ses_1","input":[{"type":"text","text":"echo me"}]}}|};
+  let sent_in_order = List.rev !sent in
+  assert_true "userMessage echo before rpc.result"
+    (match sent_in_order with
+     | first :: second :: _ ->
+         contains first "item/completed"
+         && contains first "userMessage"
+         && contains first "echo me"
+         && contains second "rpc.result"
+         && contains second "userMessage"
+     | _ -> false);
+  (* live todowrite: name only on input.started, plan card
+     + turn/plan/updated on called/completed *)
+  let notes =
+    Cxu_web_api.translate_event state
+      (event
+         {|{"type":"session.tool.input.started","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"tt1","name":"todowrite"}}|})
+  in
+  assert_true "todowrite input.started no empty plan card"
+    (notes = []);
+  let notes =
+    Cxu_web_api.translate_event state
+      (event
+         {|{"type":"session.tool.called","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"tt1","input":{"todos":[{"content":"live step","status":"in_progress"}]},"executed":true}}|})
+  in
+  assert_true "todowrite called plan + plan/updated"
+    (List.exists
+       (fun n ->
+         let t = Json.to_string n in
+         contains t {|"type":"plan"|} && contains t "live step")
+       notes
+    && List.exists
+         (fun n -> contains (Json.to_string n) "turn/plan/updated")
+         notes);
+  let notes =
+    Cxu_web_api.translate_event state
+      (event
+         {|{"type":"session.tool.success","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"tt1","content":[{"type":"text","text":"ok"}],"executed":true}}|})
+  in
+  assert_true "todowrite success keeps plan type + input"
+    (List.exists
+       (fun n ->
+         let t = Json.to_string n in
+         contains t {|"type":"plan"|} && contains t "live step")
+       notes);
+  (* live subagent: collab card, child id from progress
+     metadata while running, report on completion *)
+  ignore
+    (Cxu_web_api.translate_event state
+       (event
+          {|{"type":"session.tool.input.started","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"ts1","name":"subagent"}}|}));
+  let notes =
+    Cxu_web_api.translate_event state
+      (event
+         {|{"type":"session.tool.called","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"ts1","input":{"agent":"general","description":"explore","prompt":"look"},"executed":true}}|})
+  in
+  assert_true "subagent called collab card with brief"
+    (List.exists
+       (fun n ->
+         let t = Json.to_string n in
+         contains t "collabAgentToolCall"
+         && contains t {|"prompt":"look"|})
+       notes);
+  let notes =
+    Cxu_web_api.translate_event state
+      (event
+         {|{"type":"session.tool.progress","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"ts1","metadata":{"sessionID":"ses_kid"}}}|})
+  in
+  assert_true "subagent progress child thread openable"
+    (List.exists
+       (fun n ->
+         contains (Json.to_string n)
+           {|"receiverThreadIds":["ses_kid"]|})
+       notes);
+  let notes =
+    Cxu_web_api.translate_event state
+      (event
+         {|{"type":"session.tool.success","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"ts1","content":[{"type":"text","text":"kid report"}],"metadata":{"sessionID":"ses_kid"},"executed":true}}|})
+  in
+  assert_true "subagent completed collab + report"
+    (List.exists
+       (fun n ->
+         let t = Json.to_string n in
+         contains t "collabAgentToolCall"
+         && contains t "kid report"
+         && contains t {|"agentStatus":"completed"|})
+       notes);
+  let notes =
+    Cxu_web_api.translate_event state
+      (event
+         {|{"type":"session.created","data":{"sessionID":"ses_kid","parentID":"ses_1","agent":"general","title":"explore"}}|})
+  in
+  assert_true "child thread/started carries parent"
+    (List.exists
+       (fun n ->
+         let t = Json.to_string n in
+         contains t "thread/started"
+         && contains t {|"parentThreadId":"ses_1"|})
        notes);
   (* workspace file routes (user 2026-12-31 Create Full
      Auto Chat 404): write/read round-trip, ensure-agents,

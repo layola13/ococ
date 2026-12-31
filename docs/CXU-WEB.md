@@ -1940,3 +1940,35 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   composer（reasoning 选项为前端固定档，发送按 variant
   透传）；free 模型未真发（禁止打真实上游验证，列表与
   路由口径已验）。
+
+### 10.8 瀑布流格式（2026-12-31 用户截图 AAAA---BBBB）
+
+- 根因：后端从不发 userMessage item（turn/start 响应 turn 无
+  items、live 通知无 user 回显），前端唯一 user 行是 composer
+  optimistic pending 行，`mergePendingRows` 把它追加在全部
+  persisted assistant 行之后且 waiting 不清；历史 turn 又无
+  completedAt，前端 snapshot merge 拒绝结算 live turn。
+- 修复（只改后端适配层，前端原版不动）：turn/start、turn/steer
+  受理后按 cxu 原版顺序发 `item/completed` userMessage
+  （id=prompt id=turn id，content text+text_elements、role、
+  startedAt 秒），响应 turn 带 items；steer 用 expectedTurnId
+  不覆盖运行 turn 映射。历史 turn 带 threadId/completedAt，
+  status 按 assistant completed/finish 真值（未完成
+  inProgress）。A-B-A-B 由 turn items 数组序 + startedAt 保证。
+- subagent/task 工具投影为 `collabAgentToolCall`
+  （prompt 简报、senderThreadId、receiverThreadIds/
+  agentThreadId=子 session、agentsStates、agentName/Role/
+  Status）；live tool 名只在 input.started 出现，适配层按
+  item id 记忆 name+input，progress metadata.sessionID 刷新
+  卡片使子会话运行中可点开；session.created 带
+  parentThreadId/agentNickname。子会话消息只进子 thread，
+  不串主瀑布流。
+- todowrite 投影为 `plan` item（payload.plan
+  [{step,status:pending|inProgress|completed}] + checklist
+  文本），live 另发 `turn/plan/updated`，与 TUI sidebar Todo
+  同源（session todo 状态）。
+- 验证：`test_cxu_web_api`（历史 A-B-A-B 序、plan/collab
+  字段、user 回显在 rpc.result 前、live todowrite/subagent
+  翻译）+ `bench/cxu_web_waterfall_check.py` 真 Chromium
+  四轮（hi/who/todo/subagent）DOM 序断言 + 无 waiting +
+  重载历史序。

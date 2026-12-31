@@ -331,11 +331,139 @@ let resolve_model dispatch params =
 
 (* --- message -> turn/item projection (history) --- *)
 
+(* cxu waterfall item types (front-end contract, copied
+   front-end unchanged): todowrite is the plan card the
+   todo panel reads (payload.plan [{step,status}]), the
+   subagent/task tool is a collabAgentToolCall card whose
+   receiverThreadIds/agentThreadId open the child thread.
+   Generic toolCall for either loses both surfaces. *)
 let tool_item_type name =
   match name with
   | "bash" | "shell" -> "commandExecution"
   | "edit" | "write" | "apply_patch" | "patch" -> "fileChange"
+  | "todowrite" -> "plan"
+  | "subagent" | "task" -> "collabAgentToolCall"
   | _ -> "toolCall"
+
+let plan_status = function
+  | "in_progress" | "inProgress" | "running" -> "inProgress"
+  | "completed" | "complete" | "done" -> "completed"
+  | _ -> "pending"
+
+(* todowrite input todos list -> cxu plan
+   array + rendered checklist text (history plan items are
+   re-parsed from text by the front-end when payload.plan
+   is absent, so both forms must agree). *)
+let plan_fields input =
+  let todos =
+    match Option.bind input (Json.find "todos") with
+    | Some (Json.Array items) -> items
+    | _ -> []
+  in
+  let steps =
+    List.filter_map
+      (fun todo ->
+        match str_field "content" todo with
+        | Some content when content <> "" ->
+            Some
+              ( content,
+                plan_status
+                  (str_field_default "status" "pending" todo) )
+        | _ -> None)
+      todos
+  in
+  let plan =
+    Json.Array
+      (List.map
+         (fun (content, status) ->
+           obj [ ("step", s content); ("status", s status) ])
+         steps)
+  in
+  let text =
+    steps
+    |> List.map (fun (content, status) ->
+           match status with
+           | "completed" -> "- [x] " ^ content
+           | "inProgress" -> "- [ ] " ^ content ^ " _(in progress)_"
+           | _ -> "- [ ] " ^ content)
+    |> String.concat "\n"
+  in
+  (plan, text)
+
+(* subagent/task input (agent or subagent_type, description,
+   prompt,sessionID?} + tool metadata {sessionID} (child
+   session) -> collabAgentToolCall fields, same shape the
+   cxu original back-end emits for Agent groups. *)
+let collab_fields ~thread_id ~status ~input ~metadata ~output =
+  let child =
+    let from json name = Option.bind json (str_field name) in
+    match from metadata "sessionID" with
+    | Some _ as value -> value
+    | None -> (
+        match from metadata "sessionId" with
+        | Some _ as value -> value
+        | None -> (
+            match from input "sessionID" with
+            | Some _ as value -> value
+            | None -> from input "session_id"))
+  in
+  let agent =
+    match Option.bind input (str_field "agent") with
+    | Some _ as value -> value
+    | None -> Option.bind input (str_field "subagent_type")
+  in
+  let agent_status =
+    match status with
+    | "completed" -> "completed"
+    | "failed" -> "failed"
+    | _ -> "running"
+  in
+  let message =
+    match Option.bind input (str_field "description") with
+    | Some description when description <> "" -> description
+    | _ -> if output <> "" then output else agent_status
+  in
+  opt_str "prompt" (Option.bind input (str_field "prompt"))
+  @ [ ("senderThreadId", s thread_id) ]
+  @ (match child with
+     | Some child when child <> "" ->
+         (* no top-level agentId/agentThreadId: the front-end
+            main-conversation filter drops items carrying
+            them (they belong to the agent view); the collab
+            card itself stays in the main waterfall and the
+            child is reached via receiverThreadIds *)
+         [ ("receiverThreadIds", Json.Array [ s child ]);
+           ( "agentsStates",
+             obj
+               [ ( child,
+                   obj
+                     [ ("status", s agent_status);
+                       ("message", s message) ] ) ] ) ]
+     | _ -> [])
+  @ opt_str "agentName" agent
+  @ opt_str "agentRole" agent
+  @ [ ("agentStatus", s agent_status) ]
+
+(* One userMessage item shape for live echo and history:
+   id is the user message id (the turn id turn/start
+   mints), so the pending composer row reconciles against
+   it and history merge dedupes by id. *)
+let user_item ~id ~turn_id ~thread_id ~text ~started_at =
+  obj
+    ([ ("id", s id);
+       ("type", s "userMessage");
+       ("turnId", s turn_id);
+       ("threadId", s thread_id);
+       ("role", s "user");
+       ("status", s "completed");
+       ("text", s text);
+       ( "content",
+         Json.Array
+           [ obj
+               [ ("type", s "text");
+                 ("text", s text);
+                 ("text_elements", Json.Array []) ] ] ) ]
+    @ opt_field "startedAt" started_at)
 
 let tool_output_text content =
   match content with
@@ -348,7 +476,7 @@ let tool_output_text content =
       |> String.concat "\n"
   | _ -> ""
 
-let item_of_content ~message_id ~index content =
+let item_of_content ~thread_id ~message_id ~index content =
   let fallback_id =
     Printf.sprintf "%s:%d" message_id index
   in
@@ -383,6 +511,17 @@ let item_of_content ~message_id ~index content =
         tool_output_text
           (Option.bind state (Json.find "content"))
       in
+      let metadata = Option.bind state (Json.find "metadata") in
+      let special =
+        match tool_item_type name with
+        | "plan" ->
+            let plan, text = plan_fields input in
+            [ ("plan", plan); ("text", s text) ]
+        | "collabAgentToolCall" ->
+            collab_fields ~thread_id ~status ~input ~metadata
+              ~output
+        | _ -> []
+      in
       Some
         (obj
            ([ ("id", s (str_field_default "id" fallback_id content));
@@ -390,6 +529,7 @@ let item_of_content ~message_id ~index content =
               ("status", s status);
               ("tool", s name);
               ("name", s name) ]
+           @ special
            @ opt_field "arguments" input
            @ (match input with
               | Some input -> (
@@ -421,20 +561,34 @@ let item_of_content ~message_id ~index content =
   | _ -> None
 
 (* One user message opens a turn; following assistant
-   messages' content items belong to it. Turn id is the
-   user message id, the same id turn/start returns, so
-   live notifications and history agree. *)
-let turns_of_messages messages =
+   messages' content items belong to it, in message order
+   (the waterfall renders turn items in array order and
+   turns by startedAt: user, assistant, user, assistant).
+   Turn id is the user message id, the same id turn/start
+   returns and the live userMessage echo carries, so live
+   notifications and history agree. completedAt comes from
+   the last assistant message; without it the front-end
+   snapshot merge refuses to settle a live turn and the
+   composer row stays "waiting" (user 2026-12-31). A turn
+   whose assistant has no completed time yet is honestly
+   inProgress, not completed. *)
+let turns_of_messages ~thread_id messages =
   let turns = ref [] in
   let current = ref None in
   let flush () =
     match !current with
-    | Some (id, started, items) ->
+    | Some (id, started, completed, items) ->
         turns :=
           obj
-            ([ ("id", s id); ("status", s "completed");
+            ([ ("id", s id);
+               ("threadId", s thread_id);
+               ( "status",
+                 s
+                   (if completed <> None then "completed"
+                    else "inProgress") );
                ("items", Json.Array (List.rev items)) ]
-            @ opt_field "startedAt" started)
+            @ opt_field "startedAt" started
+            @ opt_field "completedAt" completed)
           :: !turns;
         current := None
     | None -> ()
@@ -442,45 +596,69 @@ let turns_of_messages messages =
   List.iter
     (fun message ->
       let id = str_field_default "id" "" message in
+      let time = Json.find "time" message in
       let created =
-        match Json.find "time" message with
-        | Some time -> ms_to_s (Json.find "created" time)
-        | None -> None
+        Option.bind time (fun t -> ms_to_s (Json.find "created" t))
       in
       match str_field "type" message with
       | Some "user" ->
           flush ();
           let item =
-            obj
-              [ ("id", s id);
-                ("type", s "userMessage");
-                ("status", s "completed");
-                ("text", s (str_field_default "text" "" message));
-                ( "content",
-                  Json.Array
-                    [ obj
-                        [ ("type", s "text");
-                          ( "text",
-                            s (str_field_default "text" "" message) )
-                        ] ] ) ]
+            user_item ~id ~turn_id:id ~thread_id
+              ~text:(str_field_default "text" "" message)
+              ~started_at:created
           in
-          current := Some (id, created, [ item ])
+          current := Some (id, created, None, [ item ])
       | Some "assistant" ->
           let items =
             match Json.find "content" message with
             | Some (Json.Array contents) ->
                 List.filter_map
                   (fun (index, content) ->
-                    item_of_content ~message_id:id ~index content)
+                    item_of_content ~thread_id ~message_id:id
+                      ~index content)
                   (List.mapi (fun i c -> (i, c)) contents)
             | _ -> []
           in
+          let completed =
+            match
+              Option.bind time (fun t ->
+                  ms_to_s (Json.find "completed" t))
+            with
+            | Some _ as value -> value
+            | None ->
+                (* settled without a completed stamp (error /
+                   interrupt paths): finish marks the end *)
+                if Json.find "finish" message <> None then created
+                else None
+          in
           (match !current with
-           | Some (turn_id, started, existing) ->
+           | Some (turn_id, started, _, existing) ->
                current :=
-                 Some (turn_id, started, List.rev items @ existing)
+                 Some
+                   ( turn_id,
+                     started,
+                     completed,
+                     List.rev items @ existing )
            | None ->
-               current := Some (id, created, List.rev items))
+               current :=
+                 Some (id, created, completed, List.rev items))
+      | Some "compaction" ->
+          let item =
+            obj
+              [ ("id", s id);
+                ("type", s "contextCompaction");
+                ( "status",
+                  s
+                    (match str_field "status" message with
+                     | Some "running" -> "inProgress"
+                     | _ -> "completed") ) ]
+          in
+          (match !current with
+           | Some (turn_id, started, completed, existing) ->
+               current :=
+                 Some (turn_id, started, completed, item :: existing)
+           | None -> current := Some (id, created, created, [ item ]))
       | _ -> ())
     messages;
   flush ();
@@ -542,6 +720,16 @@ type conn_state = {
   turns : (string, string) Hashtbl.t;
   (* item id -> accumulated streamed text *)
   item_text : (string, Buffer.t) Hashtbl.t;
+  (* tool item id -> tool name (only tool.input.started
+     carries it; called/success/failed do not) *)
+  tool_names : (string, string) Hashtbl.t;
+  (* tool item id -> called input (plan/collab fields are
+     built from it again at completion) *)
+  tool_inputs : (string, Json.t) Hashtbl.t;
+  (* notifications minted inside an RPC (the userMessage
+     echo), flushed by handle_ws_message around the result
+     in the original back-end's emit order *)
+  mutable pending_notifications : Json.t list;
   mutable heartbeat_seq : int;
   mutable last_heartbeat : float;
 }
@@ -550,8 +738,16 @@ let make_conn_state () =
   { watched = Hashtbl.create 8;
     turns = Hashtbl.create 8;
     item_text = Hashtbl.create 16;
+    tool_names = Hashtbl.create 16;
+    tool_inputs = Hashtbl.create 16;
+    pending_notifications = [];
     heartbeat_seq = 0;
     last_heartbeat = 0. }
+
+let notification method_ params =
+  obj
+    [ ("type", s "codex.notification");
+      ("message", obj [ ("method", s method_); ("params", params) ]) ]
 
 let input_text_and_files params =
   let texts = ref [] in
@@ -742,14 +938,14 @@ let rpc dispatch state ~method_ ~params =
           | Json.Object fields ->
               obj
                 (fields
-                @ [ ("turns", Json.Array (turns_of_messages messages)) ])
+                @ [ ("turns", Json.Array (turns_of_messages ~thread_id messages)) ])
           | other -> other
         in
         Ok (obj [ ("thread", thread) ])
   | "thread/turns/list" ->
       let* thread_id = thread_id_of params in
       let* messages = fetch_messages dispatch thread_id in
-      let turns = turns_of_messages messages in
+      let turns = turns_of_messages ~thread_id messages in
       let limit =
         match Json.find "limit" params with
         | Some value -> (
@@ -783,12 +979,27 @@ let rpc dispatch state ~method_ ~params =
                   ~path:("/api/session/" ^ thread_id ^ "/model")
                   ~body:(obj [ ("model", model) ]) ())
          | None -> ());
-        let turn_id = mint_turn_id () in
+        (* The prompt id is the user message id. For
+           turn/start it is also the turn id; a steer joins
+           the running turn (expectedTurnId), so it must not
+           replace the session's turn mapping or every later
+           item lands in a phantom turn. *)
+        let prompt_id = mint_turn_id () in
+        let turn_id =
+          if method_ = "turn/steer" then
+            match str_field "expectedTurnId" params with
+            | Some expected when expected <> "" -> expected
+            | _ -> (
+                match Hashtbl.find_opt state.turns thread_id with
+                | Some current -> current
+                | None -> prompt_id)
+          else prompt_id
+        in
         Hashtbl.replace state.turns thread_id turn_id;
         Hashtbl.replace state.watched thread_id ();
         let body =
           obj
-            ([ ("id", s turn_id); ("text", s text);
+            ([ ("id", s prompt_id); ("text", s text);
                ( "delivery",
                  s (if method_ = "turn/steer" then "steer" else "steer") )
              ]
@@ -801,6 +1012,24 @@ let rpc dispatch state ~method_ ~params =
              ~body ()
          with
          | Ok _ ->
+             (* cxu original back-end echo: item/completed
+                userMessage right after admission, before any
+                assistant item. Without it the only user row
+                is the composer's optimistic "waiting" row,
+                appended after every persisted assistant row
+                (AAAA---BBBB instead of A-B-A-B, user
+                2026-12-31). *)
+             let item =
+               user_item ~id:prompt_id ~turn_id ~thread_id ~text
+                 ~started_at:(Some (num (now_s ())))
+             in
+             state.pending_notifications <-
+               state.pending_notifications
+               @ [ notification "item/completed"
+                     (obj
+                        [ ("threadId", s thread_id);
+                          ("turnId", s turn_id);
+                          ("item", item) ]) ];
              Ok
                (obj
                   [ ( "turn",
@@ -808,9 +1037,11 @@ let rpc dispatch state ~method_ ~params =
                         [ ("id", s turn_id);
                           ("threadId", s thread_id);
                           ("status", s "inProgress");
-                          ("startedAt", num (now_s ())) ] ) ])
+                          ("startedAt", num (now_s ()));
+                          ("items", Json.Array [ item ]) ] ) ])
          | Error message ->
-             Hashtbl.remove state.turns thread_id;
+             if method_ <> "turn/steer" then
+               Hashtbl.remove state.turns thread_id;
              Error message)
       end
   | "turn/interrupt" ->
@@ -2422,11 +2653,6 @@ let turn_id_for state session_id =
       Hashtbl.replace state.turns session_id turn_id;
       turn_id
 
-let notification method_ params =
-  obj
-    [ ("type", s "codex.notification");
-      ("message", obj [ ("method", s method_); ("params", params) ]) ]
-
 let accumulate state item_id delta =
   let buffer =
     match Hashtbl.find_opt state.item_text item_id with
@@ -2582,81 +2808,152 @@ let translate_event state event =
                          ("status", s "completed");
                          ("text", s text) ] ) ]) ]
     | "session.tool.input.started" | "session.tool.called"
-    | "session.tool.success" | "session.tool.failed" ->
+    | "session.tool.progress" | "session.tool.success"
+    | "session.tool.failed" ->
         let item_id = str_field_default "id" "" data in
-        let name = str_field_default "name" "tool" data in
+        (* only input.started carries the tool name; called /
+           success / failed must reuse it or todowrite and
+           subagent degrade to a generic "tool" card *)
+        let name =
+          match str_field "name" data with
+          | Some name ->
+              Hashtbl.replace state.tool_names item_id name;
+              name
+          | None -> (
+              match Hashtbl.find_opt state.tool_names item_id with
+              | Some name -> name
+              | None -> "tool")
+        in
+        let item_type = tool_item_type name in
+        let special_item ~status ~input ~metadata ~output =
+          obj
+            ([ ("id", s item_id);
+               ("type", s item_type);
+               ("status", s status);
+               ("tool", s name);
+               ("name", s name) ]
+            @ (match item_type with
+               | "plan" ->
+                   let plan, text = plan_fields input in
+                   [ ("plan", plan); ("text", s text) ]
+               | "collabAgentToolCall" ->
+                   collab_fields ~thread_id:session_id ~status
+                     ~input ~metadata ~output
+               | _ -> [])
+            @ opt_field "arguments" input
+            @ (match Option.bind input (str_field "command") with
+               | Some command -> [ ("command", s command) ]
+               | None -> [])
+            @ (if output <> "" then
+                 [ ("output", s output);
+                   ("aggregatedOutput", s output) ]
+               else []))
+        in
+        let plan_updated input =
+          let plan, _ = plan_fields input in
+          notification "turn/plan/updated"
+            (base_params
+               [ ("turnId", s (turn_id ())); ("plan", plan) ])
+        in
         if type_ = "session.tool.input.started" then
-          [ notification "item/started"
-              (base_params
-                 [ ("turnId", s (turn_id ()));
-                   ( "item",
-                     obj
-                       [ ("id", s item_id);
-                         ("type", s (tool_item_type name));
-                         ("status", s "inProgress");
-                         ("tool", s name);
-                         ("name", s name) ] ) ]) ]
+          (* plan/collab cards need the called input (todo
+             list / brief); emitting an empty card first
+             would flash a blank plan / agent row *)
+          if item_type = "plan" || item_type = "collabAgentToolCall"
+          then []
+          else
+            [ notification "item/started"
+                (base_params
+                   [ ("turnId", s (turn_id ()));
+                     ( "item",
+                       special_item ~status:"inProgress" ~input:None
+                         ~metadata:None ~output:"" ) ]) ]
         else if type_ = "session.tool.called" then
           let input = Json.find "input" data in
+          (match input with
+           | Some input ->
+               Hashtbl.replace state.tool_inputs item_id input
+           | None -> ());
           [ notification "item/started"
               (base_params
                  [ ("turnId", s (turn_id ()));
                    ( "item",
-                     obj
-                       ([ ("id", s item_id);
-                          ("type", s (tool_item_type name));
-                          ("status", s "inProgress");
-                          ("tool", s name);
-                          ("name", s name) ]
-                       @ opt_field "arguments" input
-                       @ (match
-                            Option.bind input
-                              (str_field "command")
-                          with
-                          | Some command ->
-                              [ ("command", s command) ]
-                          | None -> [])) ) ]) ]
+                     special_item ~status:"inProgress" ~input
+                       ~metadata:None ~output:"" ) ]) ]
+          @ (if item_type = "plan" then [ plan_updated input ]
+             else [])
+        else if type_ = "session.tool.progress" then
+          (* subagent progress carries metadata.sessionID:
+             refresh the collab card so the child thread is
+             openable while it runs *)
+          let metadata = Json.find "metadata" data in
+          if item_type = "collabAgentToolCall" then
+            [ notification "item/started"
+                (base_params
+                   [ ("turnId", s (turn_id ()));
+                     ( "item",
+                       special_item ~status:"inProgress"
+                         ~input:
+                           (Hashtbl.find_opt state.tool_inputs
+                              item_id)
+                         ~metadata ~output:"" ) ]) ]
+          else []
         else
           let failed = type_ = "session.tool.failed" in
+          let status = if failed then "failed" else "completed" in
           let output =
             tool_output_text (Json.find "content" data)
           in
+          let input = Hashtbl.find_opt state.tool_inputs item_id in
+          let metadata = Json.find "metadata" data in
+          Hashtbl.remove state.tool_names item_id;
+          Hashtbl.remove state.tool_inputs item_id;
           [ notification "item/completed"
               (base_params
                  [ ("turnId", s (turn_id ()));
                    ( "item",
-                     obj
-                       ([ ("id", s item_id);
-                          ("type", s (tool_item_type name));
-                          ( "status",
-                            s
-                              (if failed then "failed"
-                               else "completed") );
-                          ("tool", s name);
-                          ("name", s name) ]
-                       @ (if output <> "" then
-                            [ ("output", s output);
-                              ("aggregatedOutput", s output) ]
-                          else [])
-                       @ (match Json.find "error" data with
-                          | Some error ->
-                              [ ( "error",
-                                  obj
-                                    [ ( "message",
-                                        s
-                                          (str_field_default
-                                             "message"
-                                             "tool failed" error) )
-                                    ] ) ]
-                          | None -> [])) ) ]) ]
+                     match
+                       special_item ~status ~input ~metadata
+                         ~output
+                     with
+                     | Json.Object fields ->
+                         obj
+                           (fields
+                           @ (match Json.find "error" data with
+                              | Some error ->
+                                  [ ( "error",
+                                      obj
+                                        [ ( "message",
+                                            s
+                                              (str_field_default
+                                                 "message"
+                                                 "tool failed"
+                                                 error) ) ] ) ]
+                              | None -> []))
+                     | other -> other ) ]) ]
+          @ (if item_type = "plan" && not failed then
+               [ plan_updated input ]
+             else [])
     | "session.created" ->
+        (* child (subagent) sessions announce their parent
+           and agent so the front-end nests them under the
+           collab card instead of the main history *)
         [ notification "thread/started"
             (obj
                [ ( "thread",
                    obj
-                     [ ("id", s session_id);
-                       ("status", s "idle");
-                       ("historyMode", s "legacy") ] ) ]) ]
+                     ([ ("id", s session_id);
+                        ("status", s "idle");
+                        ("historyMode", s "legacy");
+                        ("cliBackend", s "mini") ]
+                     @ opt_str "parentThreadId"
+                         (str_field "parentID" data)
+                     @ opt_str "agentNickname"
+                         (str_field "agent" data)
+                     @ opt_str "agentRole"
+                         (str_field "agent" data)
+                     @ opt_str "preview" (str_field "title" data)
+                     @ opt_str "name" (str_field "title" data)) ) ]) ]
     | "session.renamed" ->
         [ notification "thread/name/updated"
             (base_params
@@ -2734,6 +3031,13 @@ let handle_ws_message dispatch state ~send text =
           in
           (match rpc dispatch state ~method_ ~params with
            | Ok result ->
+               (* notifications minted during the RPC go out
+                  before the result, the original back-end's
+                  emit order (turn/started, userMessage echo,
+                  then the turn/start reply) *)
+               let pending = state.pending_notifications in
+               state.pending_notifications <- [];
+               List.iter send pending;
                send
                  (obj
                     [ ("type", s "rpc.result");
@@ -2747,6 +3051,7 @@ let handle_ws_message dispatch state ~send text =
                            (obj [ ("thread", thread) ]))
                   | None -> ())
            | Error message ->
+               state.pending_notifications <- [];
                send
                  (obj
                     [ ("type", s "rpc.error");
