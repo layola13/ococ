@@ -4,6 +4,8 @@ Baseline: layola13/ococ main 4ebe0aa3b75fc2479788a81143b7f63d87b7d01e (0.1.249),
 Scope: lib + bin + sqrequest. plugins/test/sla excluded this phase.
 Process: 8 shards copy first. No compile, no run, no proof in copy phase.
 After copy completes and is reported, compile/fix loop starts (--unproved).
+Development builds are dev/debug only: no -O3 during development, fast
+compile first, binary size is not audited in this phase (user 2026-12-31).
 
 ## Layout
 - lib/<name>.ml -> rt/src/<name>.rt, module crate::<name>
