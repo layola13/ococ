@@ -285545,4 +285545,808 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1475 native=google={\"thoughtSignature\":\"rs1475\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1475\"} | Tool_call c1475 f {} native=google={\"thoughtSignature\":\"cs1475\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1476 Ai_core three-hundred-twenty-second
+     deep boundary remainder: rotation D1473
+     Ai_core three-hundred-twenty-first/D1474
+     Provider_openai three-hundred-twenty-first/D1475
+     Provider_gemini three-hundred-twenty-first, this
+     Ai_core three-hundred-twenty-second, next
+     D1477 Provider_openai three-hundred-twenty-second;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1473-D1475 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred twenty-one prior faces still has
+     a full remainder (167/256 values differ
+     from D1473 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1473 with
+     1476/2952 values (gen1476 flips 190/190
+     gen575 pairs reverse b->a, opposite D1473
+     base direction; pair142 forward exception
+     per D1473 state, pair22 illegal-backslash
+     spelling normalized x1 value-preserving
+     in body1476,
+     tier missing measured forward-noexc
+     188, reverse-noexc 1 (pair142),
+     forward+single best 187 pair0,
+     reverse+single best 0 pair142,
+     forward-adjusted-noexc 188,
+     forward-adjusted+single best 187 pair0,
+     unique zero tier rev+exc, see
+     gen1476.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1476 = Ai_core in
+   let module M1476 = Ai_core.Media in
+   let module C1476 = Ai_core.Cache_policy in
+   let js1476 = Json.to_string in
+   let parse1476 s1476 =
+     match Json.parse s1476 with Ok j1476 -> j1476 | Error _ -> failwith s1476
+   in
+   let b1476 = string_of_bool in
+   let mjs1476 =
+     let rec go1476 = function
+       | Message.Null -> "null"
+       | Message.Bool x1476 -> string_of_bool x1476
+       | Message.Int i1476 -> string_of_int i1476
+       | Message.Float f1476 -> string_of_float f1476
+       | Message.String s1476 -> "\"" ^ s1476 ^ "\""
+       | Message.Array xs1476 ->
+           "[" ^ String.concat "," (List.map go1476 xs1476) ^ "]"
+       | Message.Object fs1476 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1476, v1476) -> "\"" ^ k1476 ^ "\":" ^ go1476 v1476) fs1476)
+           ^ "}"
+     in
+     go1476
+   in
+   let fo1476 = function None -> "None" | Some f1476 -> string_of_float f1476 in
+   let hex1476 s1476 =
+     String.concat ""
+       (List.init (String.length s1476)
+          (fun i1476 -> Printf.sprintf "%02x" (Char.code s1476.[i1476])))
+   in
+   let collected1476 = ref [] in
+   let p1476 _label1476 v1476 = collected1476 := v1476 :: !collected1476 in
+  (
+  (* token *)
+  p1476 "sub zero neg" (fo1476 (A1476.subtract_tokens (Some (-1476.)) (Some 1476.)));
+  p1476 "sub inf neginf" (fo1476 (A1476.subtract_tokens (Some infinity) (Some infinity)));
+  p1476 "sub nan" (fo1476 (A1476.subtract_tokens (Some 1476.) (Some nan)));
+  p1476 "sub tiny" (fo1476 (A1476.subtract_tokens (Some 1476.5) (Some 2952.)));
+  p1476 "sum frac pair" (fo1476 (A1476.sum_tokens [Some 1.476; Some 0.431; Some (-1.)]));
+  p1476 "sum big" (fo1476 (A1476.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1476 "sum two none" (fo1476 (A1476.sum_tokens [None; Some 1476.; None]));
+  p1476 "sum cancel" (fo1476 (A1476.sum_tokens [Some (-1476.); Some 1476.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1476 "visible neg o" (string_of_float (A1476.visible_output_tokens (usage (Some 4428.) (Some 1476.))));
+  p1476 "visible r half" (string_of_float (A1476.visible_output_tokens (usage (Some 0.) (Some (-1476.)))));
+  p1476 "visible neg pos r" (string_of_float (A1476.visible_output_tokens (usage None (Some 1476.))));
+  p1476 "visible none r" (string_of_float (A1476.visible_output_tokens (usage (Some (-2952.)) (Some (-1476.)))));
+  (* tool result *)
+  p1476 "trv text type" (js1476 (A1476.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1476 "trv default type" (js1476 (A1476.tool_result_value (Json.Object [("a1476", Json.Bool true)])));
+  p1476 "trv empty type" (js1476 (A1476.tool_result_value ~result_type:"content" (Json.String "x1476")));
+  p1476 "trv caps error" (js1476 (A1476.tool_result_value ~result_type:"Error" (Json.Number "1476")));
+  List.iter (fun s -> p1476 ("is_trv2 "^s) (b1476 (A1476.is_tool_result_value (parse1476 s))))
+    [{|{"type":"error","value":1476}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1476"}|}; {|{"type":"content","value":[{"type":"file","id":"f1476"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1476}]}|};
+     {|{"type":1476,"value":"x"}|};
+     {|[]|}; {|"x1476"|}; {|{"value":1476}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1476 ("san2 "^l) (hex1476 (A1476.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1476\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1476 "sanjson str top" (js1476 (A1476.sanitize_json (Json.String "\xed\xa0\x80b1476")));
+  p1476 "sanjson key surrogate" (js1476 (A1476.sanitize_json (Json.Object [("\xed\xb0\x80k1476",Json.Number "2952")])));
+  p1476 "sanjson nested arr" (js1476 (A1476.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1476",Json.Array [Json.Object [("c1476",Json.String "1476\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1476 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1476.Allow.all land lnot A1476.Allow.atom) (A1476.Allow.atom land A1476.Allow.collection) (A1476.Allow.special lor A1476.Allow.bool) 1476 (A1476.Allow.neg_infinity lor A1476.Allow.infinity) (A1476.Allow.obj land A1476.Allow.arr) (A1476.Allow.str land A1476.Allow.bool) (A1476.Allow.num lor A1476.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1476 ("repair2 "^String.escaped s) (String.escaped (A1476.repair_json s)))
+    [{|{"j":[1476,],}|}; "{'k':2952}"; {|"\ud800\udc00"|}; {|"\u1476x"|}; "\"a\\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1476 (match allow with None -> A1476.parse_partial s | Some a -> A1476.parse_partial ~allow:a s)
+    with A1476.Partial_json m -> "Partial:"^m | A1476.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1476 ("pp2 "^String.escaped s) (pp s))
+    ["0b1476"; "[1476,2952}"; {|{"a":1476]|}; "\"x1476\"y"; "[1476;2952]"; "nul1476"; "tru1476"; "fals1476";
+     "[1476.]"; "-.1476"; "1476e-"; "1476."; "\"s1476"; "[1476,2952,]"; {|{a:1476}|};
+     "[1476e-999]"; "\n [ 1476 ] \n"];
+  p1476 "pp allow num str2" (pp ~allow:A1476.Allow.num "\"s1476\"");
+  p1476 "pp allow str num2" (pp ~allow:A1476.Allow.str "1476");
+  p1476 "pp allow arr obj2" (pp ~allow:A1476.Allow.arr "true");
+  p1476 "pp allow obj arr2" (pp ~allow:A1476.Allow.obj "[1476]");
+  p1476 "pp allow inf neg2" (pp ~allow:A1476.Allow.infinity "Infinity");
+  p1476 "pp allow neginf pos2" (pp ~allow:A1476.Allow.neg_infinity "-Infinity");
+  p1476 "pp allow zero arr2" (pp ~allow:0 "1476");
+  p1476 "pp allow atom arr2" (pp ~allow:A1476.Allow.atom "[1476]");
+  (* merge *)
+  p1476 "merge patch scalar over obj" (js1476 (A1476.merge_json (parse1476 {|{"a":{"b":1476,"c":2952}}|}) (parse1476 {|{"a":2952}|})));
+  p1476 "merge arr over arr" (js1476 (A1476.merge_json (parse1476 {|{"a":[1476,2952]}|}) (parse1476 {|{"a":[2952]}|})));
+  p1476 "merge empty obj patch" (js1476 (A1476.merge_json (parse1476 {|{"a":1476,"b":2952}|}) (parse1476 {|{"c":4428}|})));
+  p1476 "merge null base" (js1476 (A1476.merge_json (Json.Array [Json.Number "1476"]) (parse1476 {|{"a":1476}|})));
+  p1476 "merge deep keep sibling" (js1476 (A1476.merge_json (parse1476 {|{"a":{"b":{"d":1476},"c":2952}}|}) (parse1476 {|{"a":{"b":{"d":2952}}}|})));
+  p1476 "merge when in patch only" (js1476 (A1476.merge_json (parse1476 {|{"a":1476}|}) (parse1476 {|{"when":{"x":1476},"a":2952}|})));
+  p1476 "merge num base obj patch" (js1476 (A1476.merge_json (Json.Number "1476") (parse1476 {|{"a":1476}|})));
+  (* cost_matches *)
+  let cm w facts = match A1476.cost_matches (parse1476 w) facts with None -> "None" | Some v -> b1476 v in
+  p1476 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1476 "cm all both true" (cm {|{"all":[{"x":{"equals":1476}},{"y":{"equals":2952}}]}|} [("x",A1476.Fact_number 1476.);("y",A1476.Fact_number 2952.)]);
+  p1476 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1476}},{"y":{"equals":2952}}]}|} [("x",A1476.Fact_number 1476.)]);
+  p1476 "cm not missing" (cm {|{"not":{"x":{"equals":1476}}}|} []);
+  p1476 "cm not scalar" (cm {|{"not":1476}|} []);
+  p1476 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1476.Fact_number 1476.)]);
+  p1476 "cm equals num vs str" (cm {|{"x":{"equals":"s1476"}}|} [("x",A1476.Fact_number 1476.)]);
+  p1476 "cm in nums" (cm {|{"x":{"in":["a1476","b1476"]}}|} [("x",A1476.Fact_string "c1476")]);
+  p1476 "cm lt str bound" (cm {|{"x":{"lt":"2952"}}|} [("x",A1476.Fact_number 1476.)]);
+  p1476 "cm gte eq bound" (cm {|{"x":{"gte":2952}}|} [("x",A1476.Fact_number 2952.)]);
+  p1476 "cm lte over" (cm {|{"x":{"lte":1476}}|} [("x",A1476.Fact_number 2952.)]);
+  p1476 "cm unknown key cond" (cm {|{"x":{"between":1476}}|} [("x",A1476.Fact_number 2952.)]);
+  (* override/factor *)
+  p1476 "override overrides null" (js1476 (A1476.cost_override (parse1476 {|{"price":1476,"overrides":"x1476"}|}) []));
+  p1476 "override string item" (js1476 (A1476.cost_override (parse1476 {|{"price":1476,"overrides":[1476]}|}) []));
+  p1476 "override no when match" (js1476 (A1476.cost_override (parse1476 {|{"price":1476,"overrides":[{"price":2952},{"when":{},"price":4428}]}|}) []));
+  p1476 "override when missing fact" (js1476 (A1476.cost_override (parse1476 {|{"price":1476,"overrides":[{"when":{"x":{"equals":1476}},"price":2952},{"price":4428}]}|}) [("x",A1476.Fact_number 1476.)]));
+  let cf f path = string_of_float (A1476.cost_factor_at (parse1476 f) path) in
+  p1476 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1476 "cf deep num" (cf {|{"a":{"b":2952}}|} ["a";"b";"c"]);
+  p1476 "cf scalar mid path" (cf {|{"a":[1476]}|} ["a";"b"]);
+  p1476 "cf numeric string" (cf {|{"a":"1476.5x"}|} ["a"]);
+  p1476 "cf empty path obj" (cf {|{"a":1476}|} []);
+  p1476 "cf arr leaf" (cf {|{"a":[1476,2952]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1476.estimate_cost (parse1476 cost) u facts) in
+  let u = A1476.empty_cost_usage in
+  p1476 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2952.; cache_read_input_tokens=Some 1476.} []);
+  p1476 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1476.)} []);
+  p1476 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2952.; reasoning_tokens=Some 1476.} []);
+  p1476 "est websearch zero" (est {|{"webSearch":{"price":1476}}|} {u with web_searches=Some 0.} []);
+  p1476 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1476}]}|}
+    {u with input_tokens=Some 1476.} [("x",A1476.Fact_number 2.)]);
+  p1476 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1476}}}|} {u with media=[("audio","input",[("minutes",2952.)])]} []);
+  p1476 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2952000.; input_tokens=Some 2952.} []);
+  p1476 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1476.Fact_string s->s|A1476.Fact_number n->string_of_float n|A1476.Fact_bool x->b1476 x))
+    (A1476.cost_facts ~usage:usg ~body:(parse1476 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1476 "facts tier string" (facts {|{"service_tier":"priority1476","speed":"slow1476"}|} Turn.empty_usage None);
+  p1476 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1476h"));
+  p1476 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2952.; cacheReadInputTokens=Some 1476.} None);
+  p1476 "trim no slash" (String.escaped (A1476.trim_base_url "http://h1476/api"));
+  p1476 "trim empty" (String.escaped (A1476.trim_base_url ""));
+  p1476 "encode reserved" (A1476.encode_uri_component "a/b?c#d");
+  p1476 "encode tilde bang" (A1476.encode_uri_component "~1476._-");
+  p1476 "encode space pct" (A1476.encode_uri_component "x y%z1476");
+  List.iter (fun s -> p1476 ("valid2 "^s) (b1476 (A1476.valid_url s)))
+    ["https://h1476:443/x"; "ws://h/x1476"; "http://h/%zz"; "http://-h1476";
+     "https://h/p?1476"; "http://[::1]:1476"; "http://h:1476x"; "http://h..1476"];
+  p1476 "query append second" (A1476.apply_query "http://h/p?x=1476#frag" [("z",[""])]);
+  p1476 "query empty val" (A1476.apply_query "http://h/p" [("b",["v1476"])]);
+  p1476 "query dup keys list" (A1476.apply_query "http://h/p?a=0&a=1" [("a",["1476"]);("b",["2952"])]);
+  p1476 "query multi vals2" (A1476.apply_query "http://h/p" [("a",["1476";"2952"]);("b",[])]);
+  p1476 "render slash path" (match A1476.endpoint_render ~base_url:"http://h/api" ~path:"/v1476" () with Ok s->s|Error e->e);
+  p1476 "render query list" (match A1476.endpoint_render ~base_url:"http://h" ~path:"/v1476/" ~query:[("a",["1476";"2952"])] () with Ok s->s|Error e->e);
+  p1476 "render no base path" (match A1476.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1476.history_message = { role; content } in
+  let call id name ns pe = A1476.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1476.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1476.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1476.History_text t -> "text:"^t | A1476.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1476.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1476 r.result | A1476.History_file j -> "file:"^js1476 j) m.content)^"]") msgs) in
+  let txt v = parse1476 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1476 "norm call result same msg" (show (A1476.normalize_tool_history [msg "user" [A1476.History_text "first1476"]; msg "assistant" [call "c1476" "f1476" None false];
+    msg "tool" [res "c1476" "f1476" None false (txt "ok1476")]]));
+  p1476 "norm pe call only" (show (A1476.normalize_tool_history [msg "assistant" [call "1476" "h1476" None true]; msg "tool" [res "1476" "h1476" None true (txt "ok1476")]]));
+  p1476 "norm dup result" (show (A1476.normalize_tool_history [msg "assistant" [call "1476" "f" None false; call "2952" "g" None false];
+    msg "tool" [res "1476" "f" None false (txt "a1476"); res "2952" "g" None false (txt "dup1476")]]));
+  p1476 "norm system only" (show (A1476.normalize_tool_history [msg "developer" [A1476.History_text "dev1476"]]));
+  p1476 "norm file part" (show (A1476.normalize_tool_history [msg "user" [A1476.History_file (parse1476 {|{"uri":"u1476.pdf","mime":"application/pdf"}|})]]));
+  p1476 "norm ns mismatch" (show (A1476.normalize_tool_history [msg "assistant" [call "1476" "f" (Some "a1476") false];
+    msg "tool" [res "1476" "f" (Some "b1476") false (txt "x1476")]]));
+  p1476 "norm assistant mid" (show (A1476.normalize_tool_history [msg "user" [A1476.History_text "mid1476"]; msg "tool" [res "1476" "f" None false (txt "x1476")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1476.Fold_text t -> "T:"^t.text | A1476.Fold_reasoning r -> "R:"^r.text
+    | A1476.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1476.Fold_tool_result r -> "Res:"^r.id
+    | A1476.Fold_compaction c -> "Comp:"^c.provider) (A1476.fold_content st)) in
+  let fold evs = let st = A1476.fold_empty () in List.iter (fun e -> ignore (A1476.fold_reduce st e)) evs; st in
+  p1476 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1476";text="a1476";native=None};
+    Turn.Reasoning_delta{id="1476";text="r1476";native=None}; Turn.Text_delta{id="1476";text="b1476";native=None}]));
+  p1476 "fold complete stop" (match A1476.fold_complete (fold [Turn.Text_delta{id="1";text="yo1476";native=None};
+    Turn.Text_delta{id="2";text="more1476";native=None}]) with Some _ -> "some" | None -> "none");
+  p1476 "fold partial reasoning" (match A1476.partial_of_fold (fold [Turn.Text_delta{id="1476";text="part1476";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1476 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1476a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1476a";name="g1476";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1476.fold_tool_call) -> c.id) (A1476.fold_tool_calls st)));
+  p1476 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1476";native=None}]));
+  p1476 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1476";native=None}; Turn.Text_delta{id="1";text="b1476";native=None}]));
+  p1476 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1476";native=None}]));
+  (* secret/auth *)
+  let module Au1476 = A1476.Auth in
+  p1476 "secret placeholder2" (b1476 (A1476.Secret.is_placeholder (A1476.Secret.make "changeme1476")) ^ b1476 (A1476.Secret.is_placeholder (A1476.Secret.make "1476"))
+    ^ A1476.Secret.to_string (A1476.Secret.make "sk-real") ^ js1476 (A1476.Secret.to_json (A1476.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1476.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1476 "auth get header exact" (match Au1476.get_header [("X-A","1476");("x-a","2952")] "X-A" with Some v -> v | None -> "none");
+  p1476 "auth set replace dup" (hdrs (Au1476.set_header [("X-A","1476");("x-a","2952")] "X-C" "4428"));
+  p1476 "auth remove exact" (hdrs (Au1476.remove_header [("X-A","1476");("X-B","2952")] "X-A"));
+  p1476 "auth bearer value" (apply (Au1476.bearer " ") []);
+  p1476 "auth header empty name" (apply (Au1476.header "" "v1476") []);
+  p1476 "auth api_key env first" (apply (Au1476.from_authentication ~env:(fun n -> if n="K1" then Some "v1476" else None) (Au1476.api_key ["K1";"K2"]) None) []);
+  p1476 "auth api_key env none" (apply (Au1476.from_authentication ~env:(fun _ -> Some "env1476") (Au1476.api_key ["K1476"]) (Some None)) []);
+  p1476 "auth api_key explicit none" (apply (Au1476.from_authentication ~env:(fun _ -> Some "env1476") (Au1476.api_key ["K"]) (Some (Some ""))) []);
+  p1476 "auth custom error" (apply (Au1476.custom (fun _ -> Error (Au1476.missing ""))) [("a1476","b1476")]);
+  p1476 "auth and_then both ok" (apply (Au1476.and_then (Au1476.header "a" "1476") (Au1476.header "b" "2952")) []);
+  p1476 "auth or_else second" (apply (Au1476.or_else (Au1476.header "b" "1476") (Au1476.header "c" "2952")) []);
+  p1476 "auth to_ai_error named" (let (t,m) = Au1476.to_ai_error (Au1476.missing "") in t^":"^m);
+  p1476 "auth config env set" (apply (Au1476.credential_bearer (Au1476.config ~env:(fun _ -> None) "K1476")) []);
+  (* media *)
+  p1476 "kind forms4" (String.concat "," (List.map M1476.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1476 ("detect2 "^l) (match M1476.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1476","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1476 ("ext2 "^s) (match M1476.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1476 "filetype upper ext" (match M1476.file_media_type "junk1476" "photo1476.JPG" with Some t -> t | None -> "none");
+  p1476 "filetype dotfile" (match M1476.file_media_type "junk1476" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1476.media_type ^ "|" ^ (match a.M1476.source with M1476.Bytes r -> "bytes:"^hex1476 r.data | M1476.Base64 r -> "b64:"^r.data | M1476.Url r -> "url:"^r.url | M1476.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1476.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1476 ("dataurl4 "^s) (tryasset (fun () -> M1476.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1476"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1476"];
+  p1476 "parse data url b64" (match M1476.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1476 ("isb64d "^String.escaped s) (b1476 (M1476.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1476 ("decodeheadd "^String.escaped s) (hex1476 (M1476.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1476 "b64 encode3" (String.concat "," (List.map M1476.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1476"]));
+  p1476 "make string url" (tryasset (fun () -> M1476.make (M1476.String_input "https://h/x1476.png")));
+  p1476 "make bytes png" (tryasset (fun () -> M1476.make (M1476.Bytes_input "\x89PNG1476")));
+  p1476 "image data url" (tryasset (fun () -> M1476.image (M1476.String_input "https://h/x1476.gif")));
+  p1476 "inline bytes2" (match M1476.inline (M1476.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1476 "inline url" (match M1476.inline (M1476.url ~media_type:"image/png" "https://h/i1476.png") with Some _ -> "some" | None -> "none");
+  p1476 "is_image forms2" (String.concat "," (List.map (fun mt -> b1476 (M1476.is_image_asset (M1476.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1476 "source b64 json" (js1476 (M1476.source_to_json (M1476.Bytes {data="";media_type="image/png"})));
+  p1476 "source ref json" (js1476 (M1476.source_to_json (M1476.Url {url="https://h/y1476.png";media_type=None;expires_at=None})));
+  p1476 "source of json ref" (match M1476.source_of_json (parse1476 {|{"type":"ref","provider":"google","id":"f1476"}|}) with Some s -> js1476 (M1476.source_to_json s) | None -> "none");
+  p1476 "asset json plain" (js1476 (M1476.asset_to_json (M1476.url ~media_type:"image/png" "https://h/a1476.png")));
+  p1476 "local https ok" (match M1476.local_file_rejection (M1476.url "https://h/x1476.png") with Some m -> m | None -> "none");
+  p1476 "expires set" (fo1476 (M1476.expires_at (M1476.url "https://h/x")));
+  p1476 "from tool file https" (asset (M1476.from_tool_file ~uri:"https://h/t1476.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1476.No_explicit -> "none" | C1476.Explicit_all -> "all" | C1476.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1476 ("gateway4 "^s) (expl (C1476.gateway_cache s)))
+    ["anthropic/claude-1476"; "openai/gpt-1476"; "google/gemini-1476"; "mistral/x1476"; "groq/x1476"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1476.r_tools r.C1476.r_system
+    (match r.C1476.r_messages with None -> "none" | Some C1476.Latest_user_message -> "user" | Some C1476.Latest_assistant -> "asst" | Some (C1476.Tail n) -> "tail"^string_of_int n) in
+  p1476 "resolve object tail" (resolved (C1476.resolve (Some (C1476.Object {tools=Some true;system=Some true;messages=Some (Some (C1476.Tail 3));ttl=Some "5m"}))));
+  p1476 "resolve object none-msg" (resolved (C1476.resolve (Some (C1476.Object {tools=Some true;system=Some true;messages=Some (Some C1476.Latest_user_message);ttl=Some "1h"}))));
+  p1476 "resolve absent" (resolved (C1476.resolve (Some (C1476.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1476 "select no-explicit auto" (resolved (C1476.select_policy C1476.Explicit_all None));
+  p1476 "select targets auto2" (resolved (C1476.select_policy (C1476.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1476.part = { kind; cache } in
+  let hint ttl : C1476.hint = { ttl } in
+  let req tools system messages cache explicit : C1476.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1476:C1476.part) = p1476.kind^(match p1476.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1476.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1476.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1476.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1476.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1476.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1476.messages)^"]" in
+  let msgc role kinds : C1476.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1476 "cache auto tools sys" (showreq (C1476.apply (req [C1476.Namespace{name="ns1476";tools=[C1476.Tool{name="a1476";cache=None}]};C1476.Tool{name="b1476";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1476.Auto) C1476.Explicit_all)));
+  p1476 "cache manual tool hint2" (showreq (C1476.with_manual (req [C1476.Tool{name="t1476";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1476.Explicit_all)
+    {C1476.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1476 "cache manual mixed oob" (showreq (C1476.with_manual (req [] [] [] None C1476.Explicit_all)
+    {C1476.tool_hints=[(1476,hint None)];system_hints=[(-1,hint None)];message_hints=[((1476,0),hint None)]}));
+  p1476 "breakpoints cap0" (let bp = C1476.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1476.max_breakpoints);
+  p1476 "cache control hint5m" (let bp = C1476.new_breakpoints () in
+    match C1476.cache_control bp (Some (hint None)) with Some j -> mjs1476 j | None -> "none");
+  p1476 "cache control drain" (let bp = C1476.new_breakpoints ~cap:1 () in
+    let first = C1476.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1476.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1476 "places none policy" (b1476 (C1476.places_markers (req [] [] [] (Some C1476.Auto) C1476.Explicit_all)));
+  p1476 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1476 v) (C1476.openai_ttl_fields C1476.Explicit_all (Some (C1476.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1476 "manual of applied2" (let r = C1476.apply (req [C1476.Tool{name="t1476";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1476.Auto) C1476.Explicit_all) in
+    let m = C1476.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1476 "partial to json2" (js1476 (A1476.partial_to_json {A1476.text="hi1476"}));
+  p1476 "partial of json text" (match A1476.partial_of_json (parse1476 {|{"text":"","extra":1476}|}) with Some x -> x.text | None -> "none");
+  p1476 "partial of json scalar" (match A1476.partial_of_json (parse1476 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1476 "with partial set" (let e = {A1476.reason_tag="Y1476";message="m1476";partial=None} in
+    match (A1476.with_partial e (Some {A1476.text="new1476"})).partial with Some x -> x.text | None -> "none");
+  p1476 "with partial keep" (let e = {A1476.reason_tag="Y1476";message="m1476";partial=Some {A1476.text="old1476"}} in
+    match (A1476.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1476 = A1476.Extraction in
+  p1476 "ext consts2" (E1476.provider ^ "|" ^ E1476.route_name ^ "|" ^ string_of_int (List.length E1476.answer_types));
+  p1476 "ext endpoint plain" (E1476.endpoint_path "a/b/c1476" ^ "|" ^ E1476.endpoint_path "/");
+  p1476 "ext body plain" (js1476 (E1476.body ~model_id:"m1476" ~input:"input1476" ~fields:[("h1476", parse1476 {|{"type":"text"}|});("i1476", parse1476 {|{"type":"list"}|})] ()));
+  p1476 "ext validate bogus" (match E1476.validate_fields [("f1476", parse1476 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1476 "ext is answer3" (String.concat "," (List.map (fun t -> b1476 (E1476.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1476.decode_answer t (parse1476 s) with Ok j -> js1476 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1476 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1476"}|}); ("number",{|{"value":1476.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1476]}|});
+     ("estimate",{|{"value":1476}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1476.decode_response ~fields (parse1476 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1476 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1476 u.inputTokens^"/"^fo1476 u.outputTokens^"/"^fo1476 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1476 "ext resp two fields" (resp [("f",parse1476 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1476"}},"usage":{"inputTokens":1476,"outputTokens":2952,"totalTokens":4428}}}|});
+  p1476 "ext resp extra answer" (resp [("f",parse1476 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1476"}}}}|});
+  p1476 "ext resp empty env" (resp [("f",parse1476 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1476 = A1476.Compaction in
+  p1476 "comp part full" (match Cp1476.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1476");("id",Message.String "i1476");("encrypted",Message.String "enc1476")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1476 "comp part summary only2" (match Cp1476.part_of_json (Message.Object [("provider",Message.String "p1476")]) with
+    Some c -> c.provider | None -> "none");
+  p1476 "comp part null" (match Cp1476.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1476 "comp resp with usage" (match Cp1476.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2952)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1476 (u <> None) | None -> "none");
+  p1476 "comp resp scalar" (match Cp1476.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1476 "comp can forms2" (String.concat "," (List.map (fun m -> b1476 (Cp1476.can_compact ?mechanism:m Cp1476.no_compact_api))
+    [Some "trigger"; Some "auto1476"; None]));
+  p1476 "comp unsupported trigger2" (match Cp1476.unsupported_compaction ~provider:"p1476" ~route:"r1476" ~mechanism:"trigger1476" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1476 "comp unsupported endpoint2" (match Cp1476.unsupported_compaction ~provider:"p1476" ~route:"r1476" ~mechanism:"auto1476" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1476 = A1476.Request_encoding in
+  p1476 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1476.of_string s with Some e -> Re1476.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1476"]));
+  p1476 "enc threshold2" (string_of_int (Re1476.fast_gzip_threshold mod 1476));
+  p1476 "enc headers gzip" (let (hs, body) = Re1476.headers ~encoding:Re1476.Gzip "hi1476" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1476 "enc compress small" (match Re1476.compress "x1476" (Some Re1476.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1476 "enc compress none enc" (match Re1476.compress "" (Some Re1476.None_encoding) with Some _ -> "some" | None -> "none");
+  p1476 "enc decompress plain" (match Re1476.decompress Re1476.Zstd "not-zstd1476" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1476 = A1476.Route_adapter in
+  let proto : (Json.t, string, int) R1476.protocol = { id="p2952";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1476.http ~name:"n1476" ~kind:"k1476" ~protocol:proto ~path:"/v1476/" in
+  let model = { R1476.id="m1476"; provider="prov1476"; api } in
+  let reqh = R1476.request ~model:{model with api=R1476.with_base_url api "http://h"} ~prompt:"yo1476" in
+  p1476 "route compile slash" (match R1476.compile reqh with Ok pr -> pr.url ^ " " ^ js1476 pr.body | Error e -> e.message);
+  p1476 "route terminal ok" (match R1476.require_terminal ~route:"r1476"
+      [Turn.Text_delta{id="1";text="only1476";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1476 "route terminal no finish" (match R1476.require_terminal ~route:"r1476"
+      [Turn.Text_delta{id="1";text="hi1476";native=None}; Turn.Text_delta{id="2";text="more1476";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1476 "route stream empty" (match R1476.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1476 "route generate finish2" (match R1476.generate ~send:(fun ~url:_ ~body:_ -> "x1476\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1476 = List.rev !collected1476 in
+   let slice1476 a1476 b1476 =
+     List.filteri (fun i1476 _ -> i1476 >= a1476 && i1476 < b1476) all1476
+   in
+   check "D1476 1 token sub sum"
+     (slice1476 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.907";
+        "0.";
+        "1476.";
+        "0.5" ])
+   ;
+   check "D1476 2 visible tool-result"
+     (slice1476 8 16 =
+      [
+        "2952.";
+        "1476.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1476\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1476\"}";
+        "{\"type\":\"Error\",\"value\":1476}" ])
+   ;
+   check "D1476 3 is-value sanitize"
+     (slice1476 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1476 4 sanitize json allow repair"
+     (slice1476 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1476 5 repair parse-partial"
+     (slice1476 32 40 =
+      [
+        "7931343736090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1476\"";
+        "{\"\239\191\189k1476\":2952}";
+        "{\"a\":[{\"b1476\":[{\"c1476\":\"1476\239\191\189\"}]}]}";
+        "12 0 496 1476 384 0 0 10";
+        "{\\\"j\\\":[1476,],}" ])
+   ;
+   check "D1476 6 parse-partial shapes"
+     (slice1476 40 48 =
+      [
+        "{'k':2952}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1476x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1476,2952]";
+        "{\"a\":1476}" ])
+   ;
+   check "D1476 7 parse-partial allow merge"
+     (slice1476 48 56 =
+      [
+        "\"x1476\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1476" ])
+   ;
+   check "D1476 8 merge cost-matches"
+     (slice1476 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1476\"";
+        "[1476,2952]";
+        "{}";
+        "[1476e-999]";
+        "[1476]";
+        "\"s1476\"";
+        "1476" ])
+   ;
+   check "D1476 9 cost-matches ops"
+     (slice1476 64 72 =
+      [
+        "true";
+        "[1476]";
+        "Infinity";
+        "-Infinity";
+        "1476";
+        "[1476]";
+        "{\"a\":2952}";
+        "{\"a\":[2952]}" ])
+   ;
+   check "D1476 10 override factor"
+     (slice1476 72 80 =
+      [
+        "{\"a\":1476,\"b\":2952,\"c\":4428}";
+        "{\"a\":1476}";
+        "{\"a\":{\"b\":{\"d\":2952},\"c\":2952}}";
+        "{\"a\":2952,\"when\":{\"x\":1476}}";
+        "{\"a\":1476}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1476 11 factor estimate"
+     (slice1476 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1476 12 estimate facts trim encode"
+     (slice1476 88 96 =
+      [
+        "false";
+        "{\"price\":1476,\"overrides\":\"x1476\"}";
+        "{\"price\":1476,\"overrides\":[1476]}";
+        "{\"price\":4428,\"overrides\":[{\"price\":2952},{\"when\":{},\"price\":4428}],\"when\":{}}";
+        "{\"price\":2952,\"overrides\":[{\"when\":{\"x\":{\"equals\":1476}},\"price\":2952},{\"price\":4428}],\"when\":{\"x\":{\"equals\":1476}}}";
+        "1.";
+        "2952.";
+        "1." ])
+   ;
+   check "D1476 13 encode valid-url"
+     (slice1476 96 104 =
+      [
+        "1.";
+        "1476.";
+        "1.";
+        "1476.";
+        "0.";
+        "2952.";
+        "0.";
+        "1476." ])
+   ;
+   check "D1476 14 valid-url query endpoint"
+     (slice1476 104 112 =
+      [
+        "0.";
+        "2952.";
+        "nan";
+        "serviceTier=priority1476,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1476h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2952.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1476/api";
+        "" ])
+   ;
+   check "D1476 15 endpoint normalize"
+     (slice1476 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1476._-";
+        "x%20y%25z1476";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1476 16 normalize fold"
+     (slice1476 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1476#frag&z=";
+        "http://h/p?b=v1476";
+        "http://h/p?a=1476&b=2952";
+        "http://h/p?a=1476&a=2952";
+        "http://h/api/v1476" ])
+   ;
+   check "D1476 17 fold secret auth"
+     (slice1476 128 136 =
+      [
+        "http://h/v1476/?a=1476&a=2952";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1476] | assistant:[call:c1476/f1476] | tool:[res:c1476/f1476={\"type\":\"text\",\"value\":\"ok1476\"}]";
+        "assistant:[call:1476/h1476] | tool:[res:1476/h1476={\"type\":\"text\",\"value\":\"ok1476\"}]";
+        "assistant:[call:1476/f,call:2952/g] | tool:[res:1476/f={\"type\":\"text\",\"value\":\"a1476\"},res:2952/g={\"type\":\"text\",\"value\":\"dup1476\"}]";
+        "developer:[text:dev1476]";
+        "user:[file:{\"uri\":\"u1476.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1476/f] | tool:[res:1476/f={\"type\":\"text\",\"value\":\"x1476\"}]" ])
+   ;
+   check "D1476 18 auth headers api-key"
+     (slice1476 136 144 =
+      [
+        "user:[text:mid1476] | tool:[res:1476/f={\"type\":\"text\",\"value\":\"x1476\"}]";
+        "T:a1476b1476,R:r1476";
+        "none";
+        "Some:part1476";
+        "t1476a,t1476a";
+        "T:ghost1476";
+        "T:fin1476b1476";
+        "R:r1476" ])
+   ;
+   check "D1476 19 auth custom media kind"
+     (slice1476 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1476";
+        "X-A=1476,x-a=2952,x-c=4428";
+        "X-B=2952";
+        "Ok authorization=Bearer  ";
+        "Ok =v1476";
+        "Ok authorization=Bearer v1476";
+        "Ok " ])
+   ;
+   check "D1476 20 media detect extension"
+     (slice1476 152 160 =
+      [
+        "Ok authorization=Bearer env1476";
+        "Err :Missing auth credential: ";
+        "Ok a=1476,b=2952";
+        "Ok b=1476";
+        "Authentication:Missing auth credential: ";
+        "Err K1476:K1476 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1476 21 media data-url base64"
+     (slice1476 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1476 22 base64 make inline"
+     (slice1476 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1476";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1476 23 inline source asset"
+     (slice1476 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1476 24 asset gateway resolve"
+     (slice1476 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTQ3Ng==";
+        "application/octet-stream|url:https://h/x1476.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1476.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1476 25 resolve select cache"
+     (slice1476 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1476.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1476\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1476.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1476.png";
+        "all" ])
+   ;
+   check "D1476 26 cache manual breakpoints"
+     (slice1476 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1476 27 breakpoints places partial"
+     (slice1476 208 216 =
+      [
+        "true false none";
+        "tools[ns1476(1),b1476*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1476*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1476 28 partial extraction"
+     (slice1476 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1476\"}";
+        "";
+        "none";
+        "new1476";
+        "old1476";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1476 29 extraction decode response"
+     (slice1476 224 232 =
+      [
+        "/a/b/c1476|//";
+        "{\"model\":\"m1476\",\"state\":\"input1476\",\"fields\":{\"h1476\":{\"type\":\"text\"},\"i1476\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1476\"}";
+        "{\"value\":1476.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1476]}" ])
+   ;
+   check "D1476 30 compaction encoding"
+     (slice1476 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1476\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1476/i1476";
+        "none";
+        "none" ])
+   ;
+   check "D1476 31 encoding route"
+     (slice1476 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1476";
+        "Unknown compaction mechanism: auto1476";
+        "gzip,zstd,none,none";
+        "1232";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1476 32 route terminal stream"
+     (slice1476 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1476/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
