@@ -5599,6 +5599,63 @@ let remember_attempt ~integration_id ~kind ~attempt_id ~created ~expires
 
 (* --- push sender/watcher over this state's devices --- *)
 
+(* Push expiry pruning (core/src/push/list.ts targets()):
+   readSettings drops a settings row whose until has passed --
+   paused or not -- back to {paused:false}, readDevices removes
+   expired devices and expired per-device bells (persisting the
+   cleaned row), readSessionBells removes expired session bells.
+   info() and the sender's deliver/clear both read through
+   targets(), so the prune runs before push.get answers and
+   before the sender decides, never only on get. *)
+let push_until json =
+  Option.bind (Json.find "until" json) Json.as_int
+
+let bell_expired bell =
+  match push_until bell with
+  | Some until -> until <= now_ms ()
+  | None -> false
+
+let live_bells sessions =
+  List.filter (fun (_, bell) -> not (bell_expired bell)) sessions
+
+let prune_push state =
+  let changed = ref false in
+  (match push_until state.push_settings with
+   | Some until when until <= now_ms () ->
+       state.push_settings <- Json.Object [ ("paused", Json.Bool false) ];
+       changed := true
+   | _ -> ());
+  let expired_devices =
+    Hashtbl.fold
+      (fun id (device : push_device) acc ->
+        if device.expires_at <= now_ms () then id :: acc
+        else begin
+          let sessions = live_bells device.sessions in
+          if List.length sessions <> List.length device.sessions then begin
+            device.sessions <- sessions;
+            changed := true
+          end;
+          acc
+        end)
+      state.push_devices []
+  in
+  List.iter
+    (fun id ->
+      Hashtbl.remove state.push_devices id;
+      changed := true)
+    expired_devices;
+  let expired_bells =
+    Hashtbl.fold
+      (fun id bell acc -> if bell_expired bell then id :: acc else acc)
+      state.push_session_bells []
+  in
+  List.iter
+    (fun id ->
+      Hashtbl.remove state.push_session_bells id;
+      changed := true)
+    expired_bells;
+  if !changed then persist_push state
+
 let push_level state (device : push_device) session_id =
   let bell_level bell =
     Option.bind bell (fun bell -> string_field bell "level")
@@ -5662,14 +5719,17 @@ let push_sender_env state : Push_sender.env =
   {
     Push_sender.paused =
       (fun () ->
+        prune_push state;
         Json.find "paused" state.push_settings = Some (Json.Bool true));
     targets =
       (fun ~session_id ->
+        prune_push state;
         Hashtbl.fold
           (fun _ device acc -> push_target state session_id device :: acc)
           state.push_devices []);
     device =
       (fun device_id ->
+        prune_push state;
         Option.map
           (push_target state "")
           (Hashtbl.find_opt state.push_devices device_id));
@@ -7286,61 +7346,12 @@ let push_device_not_found id =
     [ ("deviceID", Json.String id) ]
     ("Push device not found: " ^ id)
 
-(* Push expiry (core/src/push/list.ts): checkBell rejects an
-   until that is not in the future, setSettings does the same
-   for a paused settings and drops until when unpaused, and the
-   read paths prune expired devices/bells/settings so push.get
-   never shows them. An expired device is not found for
-   update/device bells and counts as absent on register. *)
-let push_until json =
-  Option.bind (Json.find "until" json) Json.as_int
-
-let bell_expired bell =
-  match push_until bell with
-  | Some until -> until <= now_ms ()
-  | None -> false
-
-let live_bells sessions =
-  List.filter (fun (_, bell) -> not (bell_expired bell)) sessions
-
-let prune_push state =
-  let changed = ref false in
-  (match (Json.find "paused" state.push_settings, push_until state.push_settings) with
-   | Some (Json.Bool true), Some until when until <= now_ms () ->
-       state.push_settings <- Json.Object [ ("paused", Json.Bool false) ];
-       changed := true
-   | _ -> ());
-  let expired_devices =
-    Hashtbl.fold
-      (fun id (device : push_device) acc ->
-        if device.expires_at <= now_ms () then id :: acc
-        else begin
-          let sessions = live_bells device.sessions in
-          if List.length sessions <> List.length device.sessions then begin
-            device.sessions <- sessions;
-            changed := true
-          end;
-          acc
-        end)
-      state.push_devices []
-  in
-  List.iter
-    (fun id ->
-      Hashtbl.remove state.push_devices id;
-      changed := true)
-    expired_devices;
-  let expired_bells =
-    Hashtbl.fold
-      (fun id bell acc -> if bell_expired bell then id :: acc else acc)
-      state.push_session_bells []
-  in
-  List.iter
-    (fun id ->
-      Hashtbl.remove state.push_session_bells id;
-      changed := true)
-    expired_bells;
-  if !changed then persist_push state
-
+(* Push expiry on the write faces (core/src/push/list.ts):
+   checkBell rejects an until that is not in the future,
+   setSettings does the same for a paused settings and drops
+   until when unpaused; the read/sender prune is prune_push
+   above. An expired device is not found for update/device
+   bells and counts as absent on register. *)
 let live_push_device state device_id =
   match Hashtbl.find_opt state.push_devices device_id with
   | Some device when device.expires_at > now_ms () -> Some device
