@@ -1,7 +1,11 @@
 // Ported from lib/pty.ml (ococ 0.1.249)
 // part 04 of pty
 
-// RT-TODO: continuation of oversized declaration above
+pub mod persistent {
+    pub use super::super::p03::persistent::*;
+
+    // RT-TODO: continuation of response_error (p03) across the part split
+    pub fn response_error_continuation<T0>(message: T0) {
         message
     }
 
@@ -35,7 +39,7 @@
       exn: > daemon_error kind (crate::printexc::to_string(exn))
     }
 
-    pub fn one_shot<T1>(registration: registration, request: T1) {
+    pub fn one_shot<T1>(registration: Registration, request: T1) {
       let payload =
         /*RT-TODO try*/ encode_envelope registration.token request
         /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "protocol" exn)
@@ -53,7 +57,7 @@
            /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "response" exn));
           let payload =
             /*RT-TODO try*/
-              match read_frame fd {
+              match read_frame(fd) {
               None =>
                   panic! /*RT-TODO raise*/
                     (daemon_error "response"
@@ -77,12 +81,13 @@
       match result { Ok(json) => json, Err(exn) => panic! /*RT-TODO raise*/ exn }
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn discover_in<T0>(directory: T0) {
       let value =
         /*RT-TODO try*/
           let ic = open_in_bin (crate::filename::concat(directory, "service.json")) ;
           let text = really_input_string ic (in_channel_length ic) ;
-          close_in ic;
+          close_in(ic);
           text
         /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "connect" exn)
       ;
@@ -141,6 +146,7 @@
       registration
     }
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn discover<T0>(transport: T0) {
       discover_in (crate::filename::concat(transport.root, transport.dir_id))
     }
@@ -151,7 +157,7 @@
         /*RT-TODO try*/
           let registration = crate::option::get(transport.registration) ;
           write_all fd (encode_envelope registration.token request);
-          match read_frame fd {
+          match read_frame(fd) {
           None =>
               panic! /*RT-TODO raise*/
                 (daemon_error "response"
@@ -164,7 +170,7 @@
       match result { Ok(json) => json, Err(exn) => panic! /*RT-TODO raise*/ exn }
     }
 
-    pub fn claim<T0, T2>(transport: T0, registration: registration, ticket: T2) {
+    pub fn claim<T0, T2>(transport: T0, registration: Registration, ticket: T2) {
       let fd =
         /*RT-TODO try*/ connect_socket registration.socket
         /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "connect" exn)
@@ -184,7 +190,7 @@
           ;
           write_all fd (encode_envelope registration.token request);
           let response =
-            match read_frame fd {
+            match read_frame(fd) {
             None =>
                 panic! /*RT-TODO raise*/
                   (daemon_error "connect" "PTY ownership connection closed"),
@@ -219,13 +225,14 @@
 // through this hook.
 }}
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn daemon_server_hook() {
      (|/*RT-TODO, label*/, root:, _, /*RT-TODO, label*/, name:, _| ())
     } // RT-TODO: value binding, call-site shape
 
     pub fn find_on_path<T0>(program: T0) {
       if crate::string::contains(program, '/') {
-        if crate::sys::file_exists(program) { Some program } else { None
+        if crate::sys::file_exists(program) { Some(program) } else { None
       } else {
         match crate::sys::getenv_opt("PATH") {
         None => None,
@@ -239,6 +246,7 @@
                    /*RT-TODO with*/ _ -> None),
 }}
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn spawn_daemon<T0>(transport: T0) {
       let spawn_binary ?env binary =
         /*RT-TODO try*/
@@ -369,7 +377,7 @@
           /*RT-TODO with*/ _ -> false
         ;
         if crate::unix::gettimeofday(()) < deadline && alive {
-          match discover transport {
+          match discover(transport) {
           registration: >
               claim transport registration None;
               registration
@@ -398,6 +406,7 @@
         panic! /*RT-TODO raise*/ exn
     }
 
+    }}} // RT-TODO: close previous declaration (part-split shape)
     pub fn abandon<T0>(transport: T0) {
       (match transport.owner {
        Some(fd) => (/*RT-TODO try*/ crate::unix::close(fd) /*RT-TODO with*/ _ -> ()),
@@ -422,10 +431,11 @@
           crate::printf::eprintf
             "Starting opencode-pty in a fresh runtime directory: {}\n%!"
             error.message;
-          abandon transport;
+          abandon(transport);
           spawn_daemon transport
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn connect_transport<T0, T1>(transport: T0, should_start: T1) {
       if transport.closed {
         panic! /*RT-TODO raise*/ (daemon_error "connect" "PTY owner scope is closed");
@@ -461,6 +471,7 @@
           (match result { Ok(registration) => registration, Err(exn) => panic! /*RT-TODO raise*/ exn }),
 }}
 
+    }}} // RT-TODO: close previous declaration (part-split shape)
     pub fn with_registration<T0, T1, T2>(transport: T0, should_start: T1, run: T2) {
       let current = connect_transport transport should_start ;
       /*RT-TODO try*/ run current
@@ -470,6 +481,7 @@
         panic! /*RT-TODO raise*/ exn
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn request_daemon<T0, T1, T2>(transport: T0, arg1: T1 /*RT-TODO pattern ?(start = false)*/, request: T2) {
       let attempt should_start =
         with_registration transport should_start (|registration|
@@ -484,6 +496,7 @@
           if !start { panic! /*RT-TODO raise*/ exn } else { attempt true
 }}
 
+    }}} // RT-TODO: close previous declaration (part-split shape)
     pub fn request_if_running<T0, T1>(transport: T0, request: T1) {
       /*RT-TODO try*/ Some(request_daemon transport request)
       /*RT-TODO with*/ Daemon_error error if /*RT-TODO guard*/ error.kind = "connect" -> None
@@ -505,7 +518,7 @@
       Some(response) =>
           let deadline = crate::unix::gettimeofday(()) + 5.0 ;
           let /*RT-TODO rec*/ poll () =
-            match discover transport {
+            match discover(transport) {
             _ =>
                 if crate::unix::gettimeofday(()) < deadline { {
                   crate::thread::delay(0.05);
@@ -519,6 +532,7 @@
           Some(poll ()),
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn transport_handoff<T0>(transport: T0) {
       crate::mutex::lock(transport.startup_mutex);
       let result =
@@ -561,6 +575,7 @@
     // --- ProcessInfo <-> Info (index.ts toInfo/toPipeInfo) ---
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn parse_numeric_id<T0>(id: T0) {
       let prefix = "pty_persistent_" ;
       if
@@ -577,6 +592,7 @@
       } else { None
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn info_of_process<T0>(process: T0) {
       let pty = crate::option::value((crate::json::find("pty", process))) , crate::json::null ;
       let command =
@@ -648,6 +664,7 @@
           ])
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn pipe_info_of_process<T0>(process: T0) {
       let pipe = crate::option::value((crate::json::find("pipe", process))) , crate::json::null ;
       let lifecycle =
@@ -766,13 +783,14 @@
                /*RT-TODO with*/ _ -> None)
     }
 
-    pub fn create_pipe_local<T0, T1>(id: T0, registry: T1, input: pipe_create_input) {
+    } // RT-TODO: close previous declaration (part-split shape)
+    pub fn create_pipe_local<T0, T1>(id: T0, registry: T1, input: PipeCreateInput) {
       if !(crate::filename::is_relative(input.cwd) == false) {
-        Err "cwd must be absolute"
+        Err("cwd must be absolute")
       } else { if
         /*RT-TODO try*/ (crate::unix::lstat(input.output_path)).crate::unix::st_kind = crate::unix::s__l_n_k
         /*RT-TODO with*/ _ -> false
-      { Err "output_path is a symlink"
+      { Err("output_path is a symlink")
       } else {
         match resolve_program input.env input.program {
         None => Err(input.program  /*RT-TODO concat*/ +  ": No such file or directory"),
@@ -848,7 +866,8 @@
               Err(crate::unix::error_message(error))),
 }}
 
-    pub fn count_pipe_output(pipe: pipe_process) {
+    }} // RT-TODO: close previous declaration (part-split shape)
+    pub fn count_pipe_output(pipe: PipeProcess) {
       /*RT-TODO try*/
         let ic = open_in_bin pipe.output_path ;
         seek_in ic pipe.counted_offset;
@@ -878,10 +897,11 @@
                exn: > crate::printexc::to_string(exn)),
 }}
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn poll_pipes<T0>(registry: T0) {
       crate::list::iter
         (|pipe|
-          count_pipe_output pipe;
+          count_pipe_output(pipe);
           if pipe.lifecycle = "running" {
             match pipe.pipe_pid {
             None => (),
@@ -908,7 +928,8 @@
         registry.pipes
     }
 
-    pub fn process_json_of_pipe(pipe: pipe_process) {
+    } // RT-TODO: close previous declaration (part-split shape)
+    pub fn process_json_of_pipe(pipe: PipeProcess) {
       crate::json::object
         ([
            ("id", jnum pipe.pipe_id),
@@ -917,3 +938,5 @@
              match pipe.pipe_pid {
              Some(pid) => jnum pid,
              }
+
+}} // RT-TODO: close module/declaration (part-split shape)

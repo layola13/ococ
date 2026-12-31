@@ -28,7 +28,7 @@ let catalog = catalog_hook state.mini;
               model_id = state.mini.crate::mini::model;
               variant = state.mini.crate::mini::variant;
             };
-      crate::mini_service::model_menu current
+      crate::mini_service::model_menu Current
         (option_value catalog.providers Vec::new())
       list_map (entry_of_item "model.select")
   Panel_variant =>       crate::mini_service::variant_menu state.mini.crate::mini::variant
@@ -91,7 +91,7 @@ match state.panel { /* RT-TODO: match arms/close */
                  panel_entries = entries;
                  panel_total = list_length all;
                  panel_menu =
-                   crate::mini_service::menu_reconcile panel.panel_menu
+                   crate::mini_service::menu_reconcile Panel.panel_menu
                      (list_length entries);
                });
 }}}
@@ -124,7 +124,7 @@ let mini = state.mini;
        None => Vec::new(),
        Some(usage) =>            (if usage.crate::mini::usage_tokens > 0 {
               [
-                crate::mini::context_usage_text usage.crate::mini::usage_tokens
+                crate::mini::context_usage_text Usage.crate::mini::usage_tokens
                   usage.crate::mini::usage_percent,
               ]
             } else { Vec::new() }
@@ -358,7 +358,7 @@ let count = list_length panel.panel_entries;
     match height { /* RT-TODO: match arms/close */
     None => panel_limit panel.panel_kind,
     Some(height) =>         let _, _, limit =
-          crate::mini_service::panel_layout height
+          crate::mini_service::panel_layout Height
             (panel_limit panel.panel_kind) ();
         limit;
   let menu = { panel.panel_menu with crate::mini_service::limit };
@@ -458,7 +458,7 @@ let count = list_length panel.panel_entries;
               } else {
                 let state = cancel_pending state queued.message_id;
                 /* prompt.shared.ts promptAppend + footer.prompt.tsx
-                   restore: the queued prompt is appended after the
+                   restore: The Queued Prompt Is Appended After The
                    draft with a blank line, its part ranges shift by
                    the draft-plus-separator offset (codepoint offsets
                    here), file parts ride along with the mentions,
@@ -774,7 +774,7 @@ let out_r, out_w = unix_pipe true ();
     () => "",
     exception unix_Unix_error (error, _, _) =>         unix_error_message error + "\n";
   match
-    crate::platform::Process.spawn true directory true
+    crate::platform::crate::process::Spawn True Directory True
       shell argv
       devnull out_w err_w ()
   with
@@ -799,7 +799,7 @@ let out_r, out_w = unix_pipe true ();
             let _ =
               (thread_create
                  (|()|                    thread_delay 1.0;
-                   crate::platform::Process.kill_tree pid crate::platform::Process.Kill)
+                   crate::platform::crate::process::KillTree Pid crate::platform::Process.Kill)
                  ())
           });
       /* Live tee: the TUI ShellMessage polls this file by
@@ -865,10 +865,10 @@ let out_r, out_w = unix_pipe true ();
    drop out-of-order frames. Permission/form asks block the turn
    thread on a condition until the main thread's footer reply. */
 }}}}}}}}}}}}}
-pub type ShellRunner = Box<dyn Fn((((), ()), ()), state, String) -> shell_result>;
+pub type ShellRunner = Box<dyn Fn((((), ()), ()), State, String) -> ShellResult>;
 pub struct PermissionWaiter {
     pub p_request: crate::permission::Request,
-    pub p_reply: Option<(crate::permission::reply , Option<String>)> ref,
+    pub p_reply: std::sync::Arc<std::sync::Mutex<Option<(crate::permission::Reply, Option<String>)>>>,
 }
 pub struct FormWaiter {
     pub f_view: crate::form_present::View,

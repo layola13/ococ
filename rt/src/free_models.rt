@@ -42,8 +42,8 @@ pub const provider_name: &str = "OpenCode";
 
 pub const provider_doc: &str = "https://opencode.ai/v2/docs/console/models/";
 
-pub fn environment() {
-    vec!["OPENCODE_API_KEY"]
+pub fn environment() -> Vec<String> {
+    vec!["OPENCODE_API_KEY".to_string()]
 }
 
 pub const plugin_id: &str = "opencode.provider.opencode";
@@ -54,18 +54,18 @@ pub const public_api_key: &str = "public";
 
 pub const disable_env_name: &str = "OPENCODE_DISABLE_FREE_MODELS";
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AuthMethod {
     pub id: Option<String>,
     pub type_: String,
     pub label: String,
 }
 
-pub fn auth_methods() {
-    vec![AuthMethod { id: Some("device"), type_: "oauth", label: "OpenCode account" }, AuthMethod { id: None, type_: "key", label: "API key (service account)" }]
+pub fn auth_methods() -> Vec<AuthMethod> {
+    vec![AuthMethod { id: Some("device".to_string()), type_: "oauth".to_string(), label: "OpenCode account".to_string() }, AuthMethod { id: None, type_: "key".to_string(), label: "API key (service account)".to_string() }]
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ProviderDefinition {
     pub id: String,
     pub name: String,
@@ -75,17 +75,17 @@ pub struct ProviderDefinition {
     pub auth_methods: Vec<AuthMethod>,
 }
 
-pub fn provider_definition() {
-    ProviderDefinition { id: provider_id, name: provider_name, doc: provider_doc, environment, plugin_id, auth_methods }
+pub fn provider_definition() -> ProviderDefinition {
+    ProviderDefinition { id: provider_id.to_string(), name: provider_name.to_string(), doc: provider_doc.to_string(), environment: environment(), plugin_id: plugin_id.to_string(), auth_methods: auth_methods() }
 }
 
-pub fn preferred_free() {
-    crate::models_catalog::preferred_free
+pub fn preferred_free() -> Vec<String> {
+    crate::models_catalog::preferred_free()
 }
 
 /* ["1", "true"].includes(env?.toLowerCase() ?? "") in both
    plugin/provider/opencode.ts and model.ts.  */
-pub fn disable_free_of_value<Tg0>(__arg: Tg0) {
+pub fn disable_free_of_value(__arg: Option<String>) -> bool {
     match __arg {
         Some(value) => {
             let value = value.to_ascii_lowercase();
@@ -95,32 +95,32 @@ pub fn disable_free_of_value<Tg0>(__arg: Tg0) {
     }
 }
 
-pub fn disable_free<Tg0>(getenv: Tg0) {
-    (disable_free_of_value)((getenv)(disable_env_name))
+pub fn disable_free(getenv: &dyn Fn(&str) -> Option<String>) -> bool {
+    disable_free_of_value(getenv(disable_env_name))
 }
 
 /* TUI isFreeModel: a cost list must exist and every input is 0.
    Output/cache prices do not matter.  */
-pub fn is_free_model(model: crate::models_catalog::ModelInfo) {
-    ((model.cost != Vec::new()) && model.cost.iter().cloned().all(|cost| (cost.input == 0.0)))
+pub fn is_free_model(model: &crate::models_catalog::ModelInfo) -> bool {
+    !model.cost.is_empty() && model.cost.iter().all(|cost| cost.input == 0.0)
 }
 
 // Core paid test: model.cost.some((cost) => cost.input > 0).
-pub fn has_paid_input(model: crate::models_catalog::ModelInfo) {
-    model.cost.iter().cloned().any(|cost| (cost.input > 0.0))
+pub fn has_paid_input(model: &crate::models_catalog::ModelInfo) -> bool {
+    model.cost.iter().any(|cost| cost.input > 0.0)
 }
 
-pub fn is_opencode_model(model: crate::models_catalog::ModelInfo) {
-    (model.provider_id == provider_id)
+pub fn is_opencode_model(model: &crate::models_catalog::ModelInfo) -> bool {
+    model.provider_id == provider_id
 }
 
-pub fn opencode_snapshot<Tg0>(catalog: Tg0) {
-    catalog.iter().cloned().find(|x| (|snapshot| (snapshot.provider.id == provider_id))(x.clone()))
+pub fn opencode_snapshot(catalog: &crate::models_catalog::Catalog) -> Option<crate::models_catalog::Snapshot> {
+    catalog.iter().find(|snapshot| snapshot.provider.id == provider_id).cloned()
 }
 
-pub fn settings_api_key(snapshot: crate::models_catalog::Snapshot) {
-    match snapshot.provider.settings {
-        Some(settings) => match crate::json::find("apiKey", settings) {
+pub fn settings_api_key(snapshot: &crate::models_catalog::Snapshot) -> Option<String> {
+    match &snapshot.provider.settings {
+        Some(settings) => match crate::json::find("apiKey", settings.clone()) {
             Some(crate::json::Json::String(key)) => Some(key),
             _ => None,
         },
@@ -128,8 +128,8 @@ pub fn settings_api_key(snapshot: crate::models_catalog::Snapshot) {
     }
 }
 
-pub fn env_key<Tg0>(getenv: Tg0) {
-    match (getenv)("OPENCODE_API_KEY") {
+pub fn env_key(getenv: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    match getenv("OPENCODE_API_KEY") {
         Some(key) if (key != "") => Some(key),
         _ => None,
     }
@@ -137,128 +137,158 @@ pub fn env_key<Tg0>(getenv: Tg0) {
 
 /* Provider transform hasKey: env key, an active connection, or any
    settings.apiKey (including the "public" placeholder it installs).  */
-pub fn provider_has_key<Tg0, Tg1, Tg2>(getenv: Tg0, connected: Tg1, snapshot: Tg2) {
-    ((((env_key)(getenv) != None) || connected) || match (settings_api_key)(snapshot) {
+pub fn provider_has_key(getenv: &dyn Fn(&str) -> Option<String>, connected: bool, snapshot: &crate::models_catalog::Snapshot) -> bool {
+    env_key(getenv).is_some() || connected || match settings_api_key(snapshot) {
         Some(key) => (key != ""),
         None => false,
-    })
+    }
 }
 
 /* Model transform hasKey: same, except the "public" placeholder does
    not count, so paid models stay disabled while signed out.  */
-pub fn model_has_key<Tg0, Tg1, Tg2>(getenv: Tg0, connected: Tg1, snapshot: Tg2) {
-    ((((env_key)(getenv) != None) || connected) || match (settings_api_key)(snapshot) {
+pub fn model_has_key(getenv: &dyn Fn(&str) -> Option<String>, connected: bool, snapshot: &crate::models_catalog::Snapshot) -> bool {
+    env_key(getenv).is_some() || connected || match settings_api_key(snapshot) {
         Some(key) => ((key != "") && (key != public_api_key)),
         None => false,
-    })
+    }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Access {
     Has_key,
     Signed_out_free,
     Free_disabled,
 }
 
-pub fn access<Tg0, Tg1, Tg2>(getenv: Tg0, connected: Tg1, catalog: Tg2) {
-    match (opencode_snapshot)(catalog) {
-        None => if (disable_free)(getenv) {
-            Free_disabled
+pub fn access(getenv: &dyn Fn(&str) -> Option<String>, connected: bool, catalog: &crate::models_catalog::Catalog) -> Access {
+    match opencode_snapshot(catalog) {
+        None => if disable_free(getenv) {
+            Access::Free_disabled
         } else {
-            Signed_out_free
+            Access::Signed_out_free
         },
-        Some(snapshot) => if (model_has_key)(getenv, connected, snapshot) {
-            Has_key
+        Some(snapshot) => if model_has_key(getenv, connected, &snapshot) {
+            Access::Has_key
+        } else if disable_free(getenv) {
+            Access::Free_disabled
         } else {
-            if (disable_free)(getenv) {
-                Free_disabled
-            } else {
-                Signed_out_free
-            }
+            Access::Signed_out_free
         },
     }
 }
 
-pub fn with_public_api_key<Tg0>(settings: Tg0) {
+pub fn with_public_api_key(settings: Option<crate::json::Json>) -> Option<crate::json::Json> {
     match settings {
         Some(crate::json::Json::Object(fields)) => if fields.iter().any(|(k, _)| *k == "apiKey") {
             Some(crate::json::Json::Object(fields.iter().cloned().map(|__p0| {
                 let (key, value) = __p0;
                 if (key == "apiKey") {
-                    (key, crate::json::Json::String(public_api_key))
+                    (key, crate::json::Json::String(public_api_key.to_string()))
                 } else {
                     (key, value)
                 }
             }).collect::<Vec<_>>()))
         } else {
-            Some(crate::json::Json::Object({ let mut v = fields.clone(); v.extend(vec![("apiKey", crate::json::Json::String(public_api_key))]); v }))
+            Some(crate::json::Json::Object({ let mut v = fields.clone(); v.extend(vec![("apiKey".to_string(), crate::json::Json::String(public_api_key.to_string()))]); v }))
         },
-        _ => Some(crate::json::Json::Object(vec![("apiKey", crate::json::Json::String(public_api_key))])),
+        _ => Some(crate::json::Json::Object(vec![("apiKey".to_string(), crate::json::Json::String(public_api_key.to_string()))])),
     }
 }
 
-pub fn map_opencode_snapshot<Tg0, Tg1>(catalog: Tg0, update: Tg1) {
-    catalog.iter().cloned().map(|snapshot| if (snapshot.provider.id == provider_id) {
-        (update)(snapshot)
+pub fn map_opencode_snapshot<F: Fn(crate::models_catalog::Snapshot) -> crate::models_catalog::Snapshot + Drop>(catalog: crate::models_catalog::Catalog, update: F) -> crate::models_catalog::Catalog {
+    catalog.into_iter().map(|snapshot| if snapshot.provider.id == provider_id {
+        update(snapshot)
     } else {
         snapshot
-    }).collect::<Vec<_>>()
+    }).collect()
 }
 
 /* Provider transform: signed out and free models not disabled, the
    opencode provider is enabled with the public placeholder key, so
    no credential or env key is needed for the free models.  */
-pub fn apply_provider<Tg0, Tg1, Tg2>(getenv: Tg0, connected: Tg1, catalog: Tg2) {
-    match (opencode_snapshot)(catalog) {
+pub fn apply_provider(getenv: &dyn Fn(&str) -> Option<String>, connected: bool, catalog: crate::models_catalog::Catalog) -> crate::models_catalog::Catalog {
+    match opencode_snapshot(&catalog) {
         None => catalog,
-        Some(snapshot) => if ((provider_has_key)(getenv, connected, snapshot) || (disable_free)(getenv)) {
-            catalog
-        } else {
-            (map_opencode_snapshot)(catalog, |snapshot| { provider: { activation: crate::models_catalog::Enabled, settings: (with_public_api_key)(snapshot.provider.settings), ..snapshot.provider.clone() }, ..snapshot.clone() })
-        },
+        Some(snapshot) => {
+            if provider_has_key(getenv, connected, &snapshot)
+                || disable_free(getenv)
+            {
+                catalog
+            } else {
+                map_opencode_snapshot(catalog, |mut snapshot| {
+                    snapshot.provider.activation =
+                        crate::models_catalog::Activation::Enabled;
+                    snapshot.provider.settings =
+                        with_public_api_key(snapshot.provider.settings.clone());
+                    snapshot
+                })
+            }
+        }
     }
 }
 
 /* Model transform: without a real key, paid opencode models are
    disabled; free models (including no-cost-row models) stay.  */
-pub fn apply_models<Tg0, Tg1, Tg2>(getenv: Tg0, connected: Tg1, catalog: Tg2) {
-    match (opencode_snapshot)(catalog) {
+pub fn apply_models(getenv: &dyn Fn(&str) -> Option<String>, connected: bool, catalog: crate::models_catalog::Catalog) -> crate::models_catalog::Catalog {
+    match opencode_snapshot(&catalog) {
         None => catalog,
-        Some(snapshot) => if (model_has_key)(getenv, connected, snapshot) {
-            catalog
-        } else {
-            (map_opencode_snapshot)(catalog, |snapshot| { models: snapshot.models.iter().cloned().map(|model| if (has_paid_input)(model) {
-                { enabled: false, ..model.clone() }
+        Some(snapshot) => {
+            if model_has_key(getenv, connected, &snapshot) {
+                catalog
             } else {
-                model
-            }).collect::<Vec<_>>(), ..snapshot.clone() })
-        },
+                map_opencode_snapshot(catalog, |mut snapshot| {
+                    for model in snapshot.models.iter_mut() {
+                        if has_paid_input(model) {
+                            model.enabled = false;
+                        }
+                    }
+                    snapshot
+                })
+            }
+        }
     }
 }
 
 /* Model service with OPENCODE_DISABLE_FREE_MODELS: free models of
    opencode and opencode-go are removed outright.  */
-pub fn apply_disable_free<Tg0, Tg1>(getenv: Tg0, catalog: Tg1) {
-    if (!(disable_free)(getenv)) {
+pub fn apply_disable_free(getenv: &dyn Fn(&str) -> Option<String>, catalog: crate::models_catalog::Catalog) -> crate::models_catalog::Catalog {
+    if !disable_free(getenv) {
         catalog
     } else {
-        catalog.iter().cloned().map(|snapshot| if ((snapshot.provider.id == provider_id) || (snapshot.provider.id == go_provider_id)) {
-            { models: snapshot.models.iter().cloned().filter(|x| (|model| (has_paid_input)(model))(x.clone())).collect::<Vec<_>>(), ..snapshot.clone() }
-        } else {
-            snapshot
-        }).collect::<Vec<_>>()
+        catalog
+            .into_iter()
+            .map(|mut snapshot| {
+                if snapshot.provider.id == provider_id
+                    || snapshot.provider.id == go_provider_id
+                {
+                    snapshot
+                        .models
+                        .retain(|model| has_paid_input(model));
+                }
+                snapshot
+            })
+            .collect()
     }
 }
 
 /* The signed-out path end to end, in registration order: provider
    transform, model transform, then the disable-free removal.  */
-pub fn prepare<Tg0, Tg1, Tg2>(getenv: Tg0, connected: Tg1, catalog: Tg2) {
-    (apply_disable_free)(getenv, (apply_models)(getenv, connected, (apply_provider)(getenv, connected, catalog)))
+pub fn prepare(getenv: &dyn Fn(&str) -> Option<String>, connected: bool, catalog: crate::models_catalog::Catalog) -> crate::models_catalog::Catalog {
+    apply_disable_free(
+        getenv,
+        apply_models(
+            getenv,
+            connected,
+            apply_provider(getenv, connected, catalog),
+        ),
+    )
 }
 
-pub fn connected_ids<Tg0, Tg1>(connected: Tg0, extra: Tg1) {
-    if (connected && (!extra.contains(&provider_id))) {
-        { let mut v = vec![provider_id]; v.extend(extra); v }
+pub fn connected_ids(connected: bool, extra: Vec<String>) -> Vec<String> {
+    if connected && !extra.iter().any(|id| id == provider_id) {
+        let mut ids = vec![provider_id.to_string()];
+        ids.extend(extra);
+        ids
     } else {
         extra
     }
@@ -267,8 +297,17 @@ pub fn connected_ids<Tg0, Tg1>(connected: Tg0, extra: Tg1) {
 /* Catalog restricted to providers usable with the given credentials,
    after the free-model transforms. Signed out this is exactly the
    enabled opencode provider carrying the public placeholder key.  */
-pub fn available_catalog<Tg0, Tg1, Tg2, Tg3>(getenv: Tg0, connected: Tg1, extra: Tg2, catalog: Tg3) {
-    crate::models_catalog::available_catalog(getenv, (connected_ids)(connected, extra), (prepare)(getenv, connected, catalog))
+pub fn available_catalog(
+    getenv: &dyn Fn(&str) -> Option<String>,
+    connected: bool,
+    extra: Vec<String>,
+    catalog: crate::models_catalog::Catalog,
+) -> crate::models_catalog::Catalog {
+    crate::models_catalog::available_catalog(
+        getenv,
+        connected_ids(connected, extra),
+        prepare(getenv, connected, catalog),
+    )
 }
 
 /* Free opencode chat models a signed-out client can pick, in server
@@ -276,70 +315,102 @@ pub fn available_catalog<Tg0, Tg1, Tg2, Tg3>(getenv: Tg0, connected: Tg1, extra:
    otherwise newest release first). Deprecated models are already
    dropped by Models_catalog.prepare upstream; filter again so a raw
    catalog behaves the same.  */
-pub fn available_free_models<Tg0, Tg1, Tg2, Tg3>(getenv: Tg0, connected: Tg1, extra: Tg2, catalog: Tg3) {
-    crate::models_catalog::available_models((available_catalog)(getenv, connected, extra, catalog)).iter().cloned().filter(|x| (|model| (((is_opencode_model)(model) && (is_free_model)(model)) && (model.status != "deprecated")))(x.clone())).collect::<Vec<_>>()
+pub fn available_free_models(
+    getenv: &dyn Fn(&str) -> Option<String>,
+    connected: bool,
+    extra: Vec<String>,
+    catalog: crate::models_catalog::Catalog,
+) -> Vec<crate::models_catalog::ModelInfo> {
+    crate::models_catalog::available_models(available_catalog(
+        getenv, connected, extra, catalog,
+    ))
+    .into_iter()
+    .filter(|model| {
+        is_opencode_model(model)
+            && is_free_model(model)
+            && model.status != "deprecated"
+    })
+    .collect()
 }
 
 /* Default selection over the usable catalog: configured default,
    then most recent session model, then first available text model.
    Signed out, paid selections are disabled and the preferred free
    model wins.  */
-pub fn default_model<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5>(getenv: Tg0, connected: Tg1, extra: Tg2, configured: Tg3, recent: Tg4, catalog: Tg5) {
-    crate::models_catalog::default_model((available_catalog)(getenv, connected, extra, catalog), configured, recent)
+pub fn default_model(
+    getenv: &dyn Fn(&str) -> Option<String>,
+    connected: bool,
+    extra: Vec<String>,
+    configured: Option<crate::model_ref::ModelRef>,
+    recent: Option<(String, String)>,
+    catalog: crate::models_catalog::Catalog,
+) -> Option<crate::models_catalog::ModelInfo> {
+    crate::models_catalog::default_model(
+        available_catalog(getenv, connected, extra, catalog),
+        configured,
+        recent,
+    )
 }
 
 // --- catalog fetch / cache shape (mock transport) ---
-pub fn default_source() {
-    crate::models_catalog::default_source
+pub fn default_source() -> String {
+    crate::models_catalog::default_source()
 }
 
-pub fn catalog_path() {
-    crate::models_catalog::catalog_path
+pub fn catalog_path() -> String {
+    crate::models_catalog::catalog_path()
 }
 
-pub fn cache_ttl_ms() {
-    crate::models_catalog::cache_ttl_ms
+pub fn cache_ttl_ms() -> i64 {
+    crate::models_catalog::cache_ttl_ms()
 }
 
-pub fn cache_key() {
-    crate::models_catalog::cache_key
+pub fn cache_key(source: String) -> String {
+    crate::models_catalog::cache_key(source)
 }
 
-pub fn cache_meta_key() {
-    crate::models_catalog::cache_meta_key
+pub fn cache_meta_key(source: String) -> String {
+    crate::models_catalog::cache_meta_key(source)
 }
 
-pub fn catalog_url<Tg0>(_unit: (), source: Tg0) {
-    let source = source.unwrap_or(default_source);
-    format!("{}{}", source, catalog_path)
+pub fn catalog_url(source: Option<String>) -> String {
+    let source = source.unwrap_or_else(default_source);
+    format!("{}{}", source, catalog_path())
 }
 
 /* A custom mirror may only serve the v1 catalog; the original falls
    back to /api.json on a 404 from a non-default source.  */
-pub fn fallback_url<Tg0>(_unit: (), source: Tg0) {
-    let source = source.unwrap_or(default_source);
-    if (source == default_source) {
+pub fn fallback_url(source: Option<String>) -> Option<String> {
+    let source = source.unwrap_or_else(default_source);
+    if source == default_source() {
         None
     } else {
         Some(format!("{}{}", source, "/api.json"))
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FetchRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
 }
 
-pub fn fetch_request<Tg0, Tg1, Tg2>(user_agent: Tg0, _unit: (), source: Tg1, etag: Tg2) {
-    let source = source.unwrap_or(default_source);
-    FetchRequest { url: (catalog_url)(source, ()), headers: { let mut v = vec![("User-Agent", user_agent)].clone(); v.extend(match etag {
-        Some(etag) => vec![("If-None-Match", etag)],
-        None => Vec::new(),
-    }); v } }
+pub fn fetch_request(
+    user_agent: String,
+    source: Option<String>,
+    etag: Option<String>,
+) -> FetchRequest {
+    let mut headers = vec![("User-Agent".to_string(), user_agent)];
+    if let Some(etag) = etag {
+        headers.push(("If-None-Match".to_string(), etag));
+    }
+    FetchRequest {
+        url: catalog_url(source),
+        headers,
+    }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FetchResponse {
     pub status: i64,
     pub etag: Option<String>,
@@ -349,189 +420,89 @@ pub struct FetchResponse {
 /* SHA-256 of the response body, as Hash.sha256 in models-dev.ts
    bodyDigest. Implemented here so the digest in cache metadata is
    byte-identical to the original.  */
-pub fn body_digest<Tg0>(text: Tg0) {
-    {
-        /* Native-int SHA-256 straight over the string: the body is the
-     whole models.dev catalog (~7 MB). The previous Int32 version
-     copied it into a padded Bytes (+7 MB transient at the refresh
-     peak) and boxed every Int32 intermediate (hundreds of MB of
-     minor allocation per digest, ~1 s CPU on small ARM hosts).  */
-        let k = vec![0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
-        {
-            let h = vec![0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-            {
-                let m = 0xffffffff;
-                {
-                    fn rotr<Tg0, Tg1>(x: Tg0, n: Tg1) {
-                        (((x >> n) | (x << (32 - n))) & m)
-                    }
-                    {
-                        let mut w = vec![0; (64) as usize];
-                        {
-                            fn compress<Tg0>(b: crate::bytes::Bytes, off: Tg0) {
-                                {
-                                    for i in 0..=15 {
-                                        {
-                                            let o = (off + (i * 4));
-                                            { w[(i) as usize] = (((((b[(o) as usize] as i64) << 24) | ((b[((o + 1)) as usize] as i64) << 16)) | ((b[((o + 2)) as usize] as i64) << 8)) | (b[((o + 3)) as usize] as i64)); }
-                                        };
-                                    };
-                                    {
-                                        for i in 16..=63 {
-                                            {
-                                                let x = w[((i - 15)) as usize];
-                                                let y = w[((i - 2)) as usize];
-                                                {
-                                                    let s0 = (((rotr)(x, 7) ^ (rotr)(x, 18)) ^ (x >> 3));
-                                                    {
-                                                        let s1 = (((rotr)(y, 17) ^ (rotr)(y, 19)) ^ (y >> 10));
-                                                        { w[(i) as usize] = ((((w[((i - 16)) as usize] + s0) + w[((i - 7)) as usize]) + s1) & m); }
-                                                    }
-                                                }
-                                            };
-                                        };
-                                        {
-                                            let mut a = Box::new(h[(0) as usize]);
-                                            let mut b' = Box::new(h[(1) as usize]);
-                                            let mut c = Box::new(h[(2) as usize]);
-                                            let mut d = Box::new(h[(3) as usize]);
-                                            {
-                                                let mut e = Box::new(h[(4) as usize]);
-                                                let mut f = Box::new(h[(5) as usize]);
-                                                let mut g = Box::new(h[(6) as usize]);
-                                                let mut hh = Box::new(h[(7) as usize]);
-                                                {
-                                                    for i in 0..=63 {
-                                                        {
-                                                            let ev = (*e);
-                                                            let av = (*a);
-                                                            {
-                                                                let s1 = (((rotr)(ev, 6) ^ (rotr)(ev, 11)) ^ (rotr)(ev, 25));
-                                                                {
-                                                                    let ch = ((ev & (*f)) ^ (((lnot)(ev) & m) & (*g)));
-                                                                    {
-                                                                        let temp1 = ((((((*hh) + s1) + ch) + k[(i) as usize]) + w[(i) as usize]) & m);
-                                                                        {
-                                                                            let s0 = (((rotr)(av, 2) ^ (rotr)(av, 13)) ^ (rotr)(av, 22));
-                                                                            {
-                                                                                let maj = (((av & (*b')) ^ (av & (*c))) ^ ((*b') & (*c)));
-                                                                                {
-                                                                                    { *hh = (*g); };
-                                                                                    {
-                                                                                        { *g = (*f); };
-                                                                                        {
-                                                                                            { *f = ev; };
-                                                                                            {
-                                                                                                { *e = (((*d) + temp1) & m); };
-                                                                                                {
-                                                                                                    { *d = (*c); };
-                                                                                                    {
-                                                                                                        { *c = (*b'); };
-                                                                                                        {
-                                                                                                            { *b' = av; };
-                                                                                                            { *a = (((temp1 + s0) + maj) & m); }
-                                                                                                        }
-                                                                                                    }
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        };
-                                                    };
-                                                    {
-                                                        { h[(0) as usize] = ((h[(0) as usize] + (*a)) & m); };
-                                                        {
-                                                            { h[(1) as usize] = ((h[(1) as usize] + (*b')) & m); };
-                                                            {
-                                                                { h[(2) as usize] = ((h[(2) as usize] + (*c)) & m); };
-                                                                {
-                                                                    { h[(3) as usize] = ((h[(3) as usize] + (*d)) & m); };
-                                                                    {
-                                                                        { h[(4) as usize] = ((h[(4) as usize] + (*e)) & m); };
-                                                                        {
-                                                                            { h[(5) as usize] = ((h[(5) as usize] + (*f)) & m); };
-                                                                            {
-                                                                                { h[(6) as usize] = ((h[(6) as usize] + (*g)) & m); };
-                                                                                { h[(7) as usize] = ((h[(7) as usize] + (*hh)) & m); }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            {
-                                let length = (text.len() as i64);
-                                {
-                                    let full = (length / 64);
-                                    {
-                                        // read-only view; [compress] never writes
-                                        let src = text.as_bytes().to_vec();
-                                        {
-                                            for block in 0..=(full - 1) {
-                                                (compress)(src, (block * 64));
-                                            };
-                                            {
-                                                let rem = (length - (full * 64));
-                                                {
-                                                    let tail_length = if ((rem + 9) <= 64) {
-                                                        64
-                                                    } else {
-                                                        128
-                                                    };
-                                                    {
-                                                        let mut tail = vec!['\u{0}'; (tail_length) as usize];
-                                                        {
-                                                            { let __src = text.as_bytes()[((full * 64)) as usize..(((full * 64)) + (rem)) as usize].to_vec(); tail[(0) as usize..((0) + (rem)) as usize].copy_from_slice(&__src); };
-                                                            {
-                                                                { tail[(rem) as usize] = '\u{80}'; };
-                                                                {
-                                                                    let bits = (length * 8);
-                                                                    {
-                                                                        for i in 0..=7 {
-                                                                            { tail[(((tail_length - 1) - i)) as usize] = (((bits >> (8 * i)) & 0xff) as u8); };
-                                                                        };
-                                                                        {
-                                                                            (compress)(tail, 0);
-                                                                            {
-                                                                                if (tail_length == 128) {
-                                                                                    (compress)(tail, 64);
-                                                                                };
-                                                                                h.iter().cloned().map(format!("{:08x}")).collect::<Vec<_>>().clone().join(&"")
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+pub fn body_digest(text: String) -> String {
+    /* Native-int SHA-256 straight over the string: the body is the
+       whole models.dev catalog (~7 MB). The previous Int32 version
+       copied it into a padded Bytes (+7 MB transient at the refresh
+       peak) and boxed every Int32 intermediate (hundreds of MB of
+       minor allocation per digest, ~1 s CPU on small ARM hosts).  */
+    const K: [u32; 64] = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f,
+        0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    let bytes = text.as_bytes();
+    let length = bytes.len();
+    let full = length / 64;
+    let rem = length - full * 64;
+    let tail_length = if rem + 9 <= 64 { 64 } else { 128 };
+    let mut tail = vec![0u8; tail_length];
+    tail[..rem].copy_from_slice(&bytes[full * 64..]);
+    tail[rem] = 0x80;
+    let bits = (length as u64) * 8;
+    for i in 0..8 {
+        tail[tail_length - 1 - i] = ((bits >> (8 * i)) & 0xff) as u8;
     }
+    let mut compress = |h: &mut [u32; 8], block: &[u8]| {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            let o = i * 4;
+            w[i] = ((block[o] as u32) << 24)
+                | ((block[o + 1] as u32) << 16)
+                | ((block[o + 2] as u32) << 8)
+                | (block[o + 3] as u32);
+        }
+        for i in 16..64 {
+            let x = w[i - 15];
+            let y = w[i - 2];
+            let s0 = x.rotate_right(7) ^ x.rotate_right(18) ^ (x >> 3);
+            let s1 = y.rotate_right(17) ^ y.rotate_right(19) ^ (y >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d) = (h[0], h[1], h[2], h[3]);
+        let (mut e, mut f, mut g, mut hh) = (h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(s0).wrapping_add(maj);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    };
+    for block in 0..full {
+        compress(&mut h, &bytes[block * 64..(block + 1) * 64]);
+    }
+    compress(&mut h, &tail[..64]);
+    if tail_length == 128 {
+        compress(&mut h, &tail[64..]);
+    }
+    h.iter().map(|word| format!("{:08x}", word)).collect()
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum FetchOutcome {
     Not_modified,
     Updated { catalog: crate::models_catalog::Catalog, date_costs: Vec<crate::models_catalog::DateCost>, etag: Option<String>, digest: String },
@@ -540,30 +511,41 @@ pub enum FetchOutcome {
 
 /* fetchApi + refresh decode: 304 is Not_modified, non-2xx is an
    error, an empty catalog object is ignored by refresh.  */
-pub fn decode_fetch_response(response: FetchResponse) {
-    if (response.status == 304) {
-        Ok(Not_modified)
+pub fn decode_fetch_response(
+    response: FetchResponse,
+) -> Result<FetchOutcome, String> {
+    if response.status == 304 {
+        Ok(FetchOutcome::Not_modified)
+    } else if response.status < 200 || response.status >= 300 {
+        Err(format!(
+            "models.dev fetch failed with status {}",
+            response.status
+        ))
     } else {
-        if ((response.status < 200) || (response.status >= 300)) {
-            Err(format!("models.dev fetch failed with status {}", response.status))
-        } else {
-            match crate::models_catalog::decode_catalog_text_collect(true, response.body) {
-                Err(error) => Err(crate::json::error_to_string(error)),
-                Ok(_, _, 0) => Ok(Empty_catalog),
-                Ok(catalog, date_costs, _) => Ok(Updated { catalog, date_costs, etag: response.etag, digest: (body_digest)(response.body) }),
-            }
+        match crate::models_catalog::decode_catalog_text_collect(
+            true,
+            response.body.clone(),
+        ) {
+            Err(error) => Err(crate::json::error_to_string(error)),
+            Ok((_, _, 0)) => Ok(FetchOutcome::Empty_catalog),
+            Ok((catalog, date_costs, _)) => Ok(FetchOutcome::Updated {
+                catalog,
+                date_costs,
+                etag: response.etag,
+                digest: body_digest(response.body),
+            }),
         }
     }
 }
 
 /* refresh(): skip while the stored metadata is for this app version
    and younger than the 5 minute TTL, unless forced.  */
-pub fn should_refresh<Tg0, Tg1, Tg2>(now_ms: Tg0, force: Tg1, app_version: Tg2, stored: Option<crate::models_catalog::CacheMeta>) {
+pub fn should_refresh(now_ms: f64, force: bool, app_version: String, stored: Option<crate::models_catalog::CacheMeta>) -> bool {
     if force {
         true
     } else {
         match stored {
-            Some(meta) if (meta.version == Some(app_version)) => ((now_ms - meta.updated_at) >= (cache_ttl_ms as f64)),
+            Some(meta) if meta.version == Some(app_version) => (now_ms - meta.updated_at) >= (cache_ttl_ms() as f64),
             _ => true,
         }
     }
@@ -571,18 +553,18 @@ pub fn should_refresh<Tg0, Tg1, Tg2>(now_ms: Tg0, force: Tg1, app_version: Tg2, 
 
 /* Only revalidate with ETag when a digest backs the cached body, so
    a 304 cannot preserve an empty cache; forced refresh never does.  */
-pub fn revalidate_etag<Tg0>(force: Tg0, stored: Option<crate::models_catalog::CacheMeta>) {
+pub fn revalidate_etag(force: bool, stored: Option<crate::models_catalog::CacheMeta>) -> Option<String> {
     if force {
         None
     } else {
         match stored {
-            Some(meta) if (meta.digest != None) => meta.etag,
+            Some(meta) if meta.digest.is_some() => meta.etag,
             _ => None,
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct RefreshResult {
     pub catalog: Option<crate::models_catalog::Catalog>,
     pub entry: Option<crate::models_catalog::CacheEntry>,
@@ -593,28 +575,29 @@ pub struct RefreshResult {
    updates metadata (no Refreshed event); an empty catalog is ignored
    and the stored entry kept; a changed catalog is written to cache
    and reported refreshed.  */
-pub fn apply_refresh<Tg0, Tg1, Tg2>(now_ms: Tg0, app_version: Tg1, stored: Option<crate::models_catalog::CacheEntry>, outcome: Tg2) {
+pub fn apply_refresh(now_ms: f64, app_version: String, stored: Option<crate::models_catalog::CacheEntry>, outcome: FetchOutcome) -> RefreshResult {
     {
-        let stored_catalog = stored.and_then(crate::models_catalog::catalog_of_cache_entry);
+        let stored_catalog = stored.clone().and_then(crate::models_catalog::catalog_of_cache_entry);
         match outcome {
-            Empty_catalog => RefreshResult { catalog: stored_catalog, entry: stored, refreshed: false },
-            Not_modified => match stored {
+            FetchOutcome::Empty_catalog => RefreshResult { catalog: stored_catalog, entry: stored, refreshed: false },
+            FetchOutcome::Not_modified => match stored {
                 Some(entry) => {
-                    let entry = { meta: { updated_at: now_ms, ..entry.meta.clone() }, ..entry.clone() };
+                    let mut entry = entry; entry.meta.updated_at = now_ms;
                     RefreshResult { catalog: stored_catalog, entry: Some(entry), refreshed: false }
                 },
                 None => RefreshResult { catalog: None, entry: None, refreshed: false },
             },
-            Updated { catalog, date_costs, etag, digest } => match stored {
-                Some(entry) if (entry.meta.digest == Some(digest)) => {
-                    let entry = { meta: { updated_at: now_ms, etag: match etag {
-                        Some(_) => etag,
-                        None => entry.meta.etag,
-                    }, ..entry.meta.clone() }, ..entry.clone() };
+            FetchOutcome::Updated { catalog, date_costs, etag, digest } => match stored {
+                Some(entry) if entry.meta.digest == Some(digest.clone()) => {
+                    let mut entry = entry;
+                    entry.meta.updated_at = now_ms;
+                    if etag.is_some() {
+                        entry.meta.etag = etag;
+                    }
                     RefreshResult { catalog: stored_catalog, entry: Some(entry), refreshed: false }
                 },
                 _ => {
-                    let entry = crate::models_catalog::make_cache_entry(date_costs, now_ms, app_version, Some(digest), etag, catalog);
+                    let entry = crate::models_catalog::make_cache_entry(date_costs.clone(), now_ms, app_version, Some(digest), etag, catalog.clone());
                     RefreshResult { catalog: Some(crate::models_catalog::apply_date_costs(catalog, date_costs)), entry: Some(entry), refreshed: true }
                 },
             },
@@ -622,7 +605,7 @@ pub fn apply_refresh<Tg0, Tg1, Tg2>(now_ms: Tg0, app_version: Tg1, stored: Optio
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum PopulateSource {
     File_catalog,
     Pending_refresh,
@@ -634,23 +617,23 @@ pub enum PopulateSource {
 
 /* populate() precedence: explicit file, pending refresh, KV cache,
    bundled snapshot, then fetch (empty when fetch is disabled).  */
-pub fn choose_populate<Tg0, Tg1, Tg2, Tg3, Tg4>(file: Tg0, pending: Tg1, cache: Tg2, bundled: Tg3, fetch_enabled: Tg4) {
+pub fn choose_populate(file: bool, pending: bool, cache: bool, bundled: bool, fetch_enabled: bool) -> PopulateSource {
     if file {
-        File_catalog
+        PopulateSource::File_catalog
     } else {
         if pending {
-            Pending_refresh
+            PopulateSource::Pending_refresh
         } else {
             if cache {
-                Cache
+                PopulateSource::Cache
             } else {
                 if bundled {
-                    Bundled_snapshot
+                    PopulateSource::Bundled_snapshot
                 } else {
                     if fetch_enabled {
-                        Fetch
+                        PopulateSource::Fetch
                     } else {
-                        Empty
+                        PopulateSource::Empty
                     }
                 }
             }

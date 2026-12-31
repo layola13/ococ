@@ -40,12 +40,7 @@ pub fn autocomplete_lines(color: Option<super::RtUnknown>, max_rows: i64, width:
                     },
                         bg,
                         message,
-                    ), super::styled(
-                        color,
-                        state,
-                        bg,
-                        std::iter::repeat(b' ' as char).take((0).max(width - 4 - crate::tui::text_width(message)) + 1 as usize).collect::<String>(),
-                    ), super::styled(color, state, theme.border_base, bg, "┃".to_string())),
+                    ), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(width - 4 - crate::tui::text_width(message)) + 1 as usize).collect::<String>()), super::styled(color, state, theme.border_base, bg, "┃".to_string())),
                 ]
             } else {
                 // autocomplete.tsx scrollbox: height
@@ -81,10 +76,10 @@ pub fn autocomplete_lines(color: Option<super::RtUnknown>, max_rows: i64, width:
                         "".to_string()
                     } else {
                         match option.kind {
-                            crate::tui_input::OSkill => "skill".to_string(),
-                            crate::tui_input::OAgent => "agent".to_string(),
-                            crate::tui_input::OReference => "reference".to_string(),
-                            crate::tui_input::OFile | crate::tui_input::OCommand => "".to_string(),
+                            crate::tui_input::OptionKind::OSkill => "skill".to_string(),
+                            crate::tui_input::OptionKind::OAgent => "agent".to_string(),
+                            crate::tui_input::OptionKind::OReference => "reference".to_string(),
+                            crate::tui_input::OptionKind::OFile | crate::tui_input::OptionKind::OCommand => "".to_string(),
                         }
                     };
                     // autocomplete.tsx row: display is
@@ -136,12 +131,7 @@ pub fn autocomplete_lines(color: Option<super::RtUnknown>, max_rows: i64, width:
                     } else if selected { theme.text_formfield.focused } else { theme.border_base },
                         bg,
                         "┃".to_string(),
-                    ), super::styled(color, state, bg, " ".to_string()), super::styled(color, state, fg, bg, display), super::styled(color, state, muted, bg, description), super::styled(color, state, bg, spacer), super::styled(color, state, muted, bg, kind), super::styled(
-                        color,
-                        state,
-                        bg,
-                        std::iter::repeat(b' ' as char).take((0).max(width - 2 - visible_width) + 1 as usize).collect::<String>(),
-                    ), super::styled(
+                    ), super::styled(color, state, None::<String>, bg, " ".to_string()), super::styled(color, state, fg, bg, display), super::styled(color, state, muted, bg, description), super::styled(color, state, None::<String>, bg, spacer), super::styled(color, state, muted, bg, kind), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(width - 2 - visible_width) + 1 as usize).collect::<String>()), super::styled(
                         color,
                         state,
                         if confirming { theme.text_feedback_error.base } else { theme.border_base },
@@ -165,7 +155,7 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
             hint_state: super::rt_append(match state.goal_view {
                 Some(g) =>
                     match g.goal_status {
-                        crate::tui_screens::Goal_paused => vec!["goal:paused".to_string()],
+                        crate::tui_screens::GoalStatus::Goal_paused => vec!["goal:paused".to_string()],
                         Goal_active => vec!["goal:active".to_string()],
                         Goal_complete => vec![],
                     },
@@ -189,17 +179,12 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
         theme.border_base
     } else {
         match state.input.mode {
-            crate::tui_input::Shell => crate::tui::shell_color(tui),
-            crate::tui_input::Normal if tui.agent == "" => theme.border_base,
-            crate::tui_input::Normal => crate::tui::agent_color(tui),
+            crate::tui_input::Mode::Shell => crate::tui::shell_color(tui),
+            crate::tui_input::Mode::Normal if tui.agent == "" => theme.border_base,
+            crate::tui_input::Mode::Normal => crate::tui::agent_color(tui),
         }
     };
-    let line = |visible, rendered| format!("{}{}", super::styled(color, state, border_color, bg, "┃".to_string()), super::styled(
-            color,
-            state,
-            bg,
-            format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) + padding as usize).collect::<String>()),
-        ));
+    let line = |visible, rendered| format!("{}{}", super::styled(color, state, border_color, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) + padding as usize).collect::<String>())));
     let text_lines = if state.input.text == "" {
         // placeholders are passed only by routes/home.tsx; the
         //         session prompt has none
@@ -233,13 +218,13 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
             };
             // /cxu-tips ghost suffix on the last row, muted;
             //                Tab accepts (Tui_input.step)
-            let ghost = if i == visual.pv_total - 1 {
+            let ghost_suffix = if i == visual.pv_total - 1 {
                 crate::tui_input::ghost_suggestion(state.input)
                 .map(|__rt_a0| __rt_a0.0.clone())
             } else {
                 None
             };
-            match ghost {
+            match ghost_suffix {
                 None =>
                     line(
                         visible,
@@ -283,12 +268,7 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
             let header = format!("{}{}", "↩ Replying to ", author);
             let close = "✕".to_string();
             let header_visible = crate::tui::truncate((0).max(inner - 2), header);
-            let header_line = format!("{}{}", super::styled(color, state, border_color, bg, "┃".to_string()), super::styled(
-                color,
-                state,
-                bg,
-                format!("{}{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, header_visible), std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(header_visible) - crate::tui::text_width(close)) as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, close)),
-            ));
+            let header_line = format!("{}{}", super::styled(color, state, border_color, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, header_visible), std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(header_visible) - crate::tui::text_width(close)) as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, close))));
             vec![
                 header_line,
                 line(
@@ -309,7 +289,7 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
     //     re-labels without waiting for the next data refresh
     let tui = {
     let label = match state.usage_view {
-        crate::tui_dialogs::Usage_limits_view { rows, .. } => {
+        crate::tui_dialogs::UsageView::Usage_limits_view { rows, .. } => {
             let value = format!("{}{}{}", tui.provider, "/", tui.model);
             rows.clone()
         .into_iter().find_map(|row: crate::tui_dialogs::UsageRow| if row.usage_value == value { row.usage_label } else { None })
@@ -361,13 +341,8 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
             super::styled(color, state, theme.text_muted, bg, metadata_visible)
         },
         ),
-        super::styled(
-            color,
-            state,
-            bg,
-            format!("{}{}", "╹", (0..(0).max(width - 1))
-        .map(|_| "▀").collect::<Vec<_>>().join("")),
-        ),
+        super::styled(color, state, None::<String>, bg, format!("{}{}", "╹", (0..(0).max(width - 1))
+        .map(|_| "▀").collect::<Vec<_>>().join(""))),
     ])))
 }
 
@@ -382,12 +357,7 @@ pub fn find_bar_lines(color: Option<super::RtUnknown>, width: i64, state: super:
     let padding = super::narrow_pad(state.live.app.width);
     let inner = (0).max(width - 1 - 2 * padding);
     let bg = crate::tui_theme::decrease(theme, theme.background_raised_base, 1);
-    let line = |visible, rendered| format!("{}{}", super::styled(color, state, theme.border_base, bg, "┃".to_string()), super::styled(
-            color,
-            state,
-            bg,
-            format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) + padding as usize).collect::<String>()),
-        ));
+    let line = |visible, rendered| format!("{}{}", super::styled(color, state, theme.border_base, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) + padding as usize).collect::<String>())));
     let query = state.find_query;
     let (query_visible, query_rendered) = if query == "" {
         let placeholder = crate::tui::truncate(inner, "Find in session...".to_string());
@@ -442,13 +412,8 @@ pub fn find_bar_lines(color: Option<super::RtUnknown>, width: i64, state: super:
         line(query_visible, query_rendered),
         line("".to_string(), "".to_string()),
         line(counter_visible, counter_rendered),
-        super::styled(
-            color,
-            state,
-            bg,
-            format!("{}{}", "╹", (0..(0).max(width - 1))
-        .map(|_| "▀").collect::<Vec<_>>().join("")),
-        ),
+        super::styled(color, state, None::<String>, bg, format!("{}{}", "╹", (0..(0).max(width - 1))
+        .map(|_| "▀").collect::<Vec<_>>().join(""))),
     ]
 }
 
@@ -457,7 +422,7 @@ pub fn find_bar_lines(color: Option<super::RtUnknown>, width: i64, state: super:
 //   its shortcuts.
 pub fn find_footer_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<String> {
     let theme = super::tui(state).theme;
-    let hint = |key, label| format!("{}{}", super::styled(color, state, theme.text_base, key), super::styled(color, state, theme.text_muted, format!("{}{}", " ", label)));
+    let hint = |key, label| format!("{}{}", super::styled(color, state, None::<String>, theme.text_base, key), super::styled(color, state, None::<String>, theme.text_muted, format!("{}{}", " ", label)));
     let parts = super::rt_append(if width >= 50 {
         vec![hint("enter".to_string(), "next".to_string()), hint("shift+enter".to_string(), "previous".to_string())]
     } else {
@@ -511,19 +476,19 @@ pub static sidebar_default_order: std::sync::LazyLock<Vec<String>> =
 
 pub fn sidebar_plugin_order() -> Vec<String> {
     let now = super::rt_now_secs();
-    if now - super::sidebar_order_checked.lock().unwrap().clone() < 0.25 {
-        super::sidebar_order_last.lock().unwrap().clone()
+    if now - (*super::sidebar_order_checked.lock()).clone() < 0.25 {
+        (*super::sidebar_order_last.lock()).clone()
     } else {
-        *super::sidebar_order_checked.lock().unwrap() = now;
+        *super::sidebar_order_checked.lock() = now;
         match super::rt_try(|| {
             let path =
                 std::path::Path::new(crate::i18n::config_dir(())).join("sidebar.json").to_string_lossy().into_owned();
             let stat = std::fs::metadata(path).unwrap();
-            match super::sidebar_order_cache.lock().unwrap().clone() {
+            match (*super::sidebar_order_cache.lock()).clone() {
                 Some((cached_path, mtime, size, order)) if cached_path == path
                     && mtime == (stat.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64())
                     && size == (stat.len() as i64) => {
-                    *super::sidebar_order_last.lock().unwrap() = order;
+                    *super::sidebar_order_last.lock() = order;
                     order
                 }
                 _ => {
@@ -540,11 +505,11 @@ pub fn sidebar_plugin_order() -> Vec<String> {
                                 Some(crate::json::Json::Array(items)) => items.clone()
             .into_iter().filter_map(|__rt_arg| match __rt_arg { crate::json::Json::String(n) => Some(n), _ => None })
                 .collect::<Vec<_>>(),
-                                _ => super::sidebar_default_order,
+                                _ => (*super::sidebar_default_order).clone(),
                             },
-                        _ => super::sidebar_default_order,
+                        _ => (*super::sidebar_default_order).clone(),
                     };
-                    *super::sidebar_order_cache.lock().unwrap() = Some(
+                    *super::sidebar_order_cache.lock() = Some(
                         (
                         path,
                         (stat.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()),
@@ -552,16 +517,16 @@ pub fn sidebar_plugin_order() -> Vec<String> {
                         order,
                     ),
                     );
-                    *super::sidebar_order_last.lock().unwrap() = order;
+                    *super::sidebar_order_last.lock() = order;
                     order
                 }
             }
         }) {
             Ok(__rt_v) => __rt_v,
             Err(_) => {
-            *super::sidebar_order_cache.lock().unwrap() = None;
-            *super::sidebar_order_last.lock().unwrap() = super::sidebar_default_order;
-            super::sidebar_default_order
+            *super::sidebar_order_cache.lock() = None;
+            *super::sidebar_order_last.lock() = (*super::sidebar_default_order).clone();
+            (*super::sidebar_default_order).clone()
         },
         }
     }
@@ -583,27 +548,22 @@ pub fn slot_resolved(state: super::State) -> super::RtUnknown {
             Some(i) => text[0 as usize..(0 + i) as usize].to_string(),
             None => text,
         };
-        let buf = crate::buffer::create((line.len() as i64));
-        // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-        let go = |i| if i < (line.len() as i64) {
-                if i + 1 < (line.len() as i64) && line.as_bytes()[i as usize] == 27u8
-                    && line.as_bytes()[i + 1 as usize] == b'[' {
-                    // RT-TODO: recursive local fn final as closure; recursion needs a fn item or fixpoint in compile phase
-                    let final_ = |j| if j >= (line.len() as i64) {
-                            j
-                        } else if (line.as_bytes()[j as usize] as i64) >= 0x40 && (line.as_bytes()[j as usize] as i64) <= 0x7e {
-                            j + 1
-                        } else {
-                            final_(j + 1)
-                        };
-                    go(final_(i + 2))
-                } else {
-                    crate::buffer::add_char(buf, line.as_bytes()[i as usize]);
-                    go(i + 1)
+        let mut buf = String::new();
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        while i < (line.len() as i64) {
+            if i + 1 < (line.len() as i64) && bytes[i as usize] == 27u8 && bytes[(i + 1) as usize] == b'[' {
+                let mut j = i + 2;
+                while j < (line.len() as i64) && !((bytes[j as usize] as i64) >= 0x40 && (bytes[j as usize] as i64) <= 0x7e) {
+                    j += 1;
                 }
-            };
-        go(0);
-        crate::buffer::contents(buf)
+                i = if j < (line.len() as i64) { j + 1 } else { j };
+            } else {
+                buf.push(bytes[i as usize] as char);
+                i += 1;
+            }
+        }
+        buf
     };
         // header shapes: "Swarm ▼/▶ ...", "Relay ▼ ...",
         //       "cxu-lang: <label> (<code>) (/cxu-lang)" -- the lang
@@ -648,15 +608,15 @@ match __rt_arg.clone().as_slice() {
         let sidebar_claims =
             { let mut __rt_v = state.screens.plugin_slot_texts.clone()
         .into_iter().filter(|__rt_x| is_section(__rt_x.clone()))
-            .collect::<Vec<_>>(); __rt_v.sort_by(|__a, __b| match (|a, b| compare(rank(a), rank(b)))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v };
+            .collect::<Vec<_>>(); __rt_v.sort_by(|__a, __b| match (|a, b| super::rt_compare(rank(a), rank(b)))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v };
         let remaining = super::rt_ref(sidebar_claims);
         state.screens.plugin_slot_texts.clone()
                 .into_iter().map(|claim| if !is_section(claim) {
                 claim
             } else {
-                match remaining.lock().unwrap().clone() {
+                match (*remaining.lock()).clone() {
                     [next, rest @ ..] => {
-                        *remaining.lock().unwrap() = rest;
+                        *remaining.lock() = rest;
                         next
                     }
                     [] => claim,
@@ -726,23 +686,23 @@ pub fn plugin_slot_input(state: super::State) -> crate::tui_plugin_js::TuiPlugin
 //       leak onto home (user 2026-12-30, still seen on 222)
 // Apply a slot re-render: fresh claim texts plus the render
 //   input callbacks (focus/close/toggleFullscreen).
-pub fn apply_plugin_slots(state: super::State, texts: super::RtUnknown, events: Vec<super::RtUnknown>) -> Vec<super::RtUnknown> {
+pub fn apply_plugin_slots(state: super::State, texts: super::RtUnknown, events: Vec<crate::tui_plugin_js::PanelEvent>) -> super::State {
     let state =
         super::State { screens: crate::tui_screens::Data { plugin_slot_texts: texts, ..state.screens }, ..state };
     events.clone().into_iter().fold(state, |state, event| match event {
-            crate::tui_plugin_js::Panel_focus =>
+            crate::tui_plugin_js::PanelEvent::Panel_focus =>
                 if state.screens.plugin_panel != None {
                     super::State { plugin_panel_focused: true, ..state }
                 } else {
                     state
                 },
-            crate::tui_plugin_js::Panel_close =>
+            crate::tui_plugin_js::PanelEvent::Panel_close =>
                 super::State {
                     screens: crate::tui_screens::Data { plugin_panel: None, ..state.screens },
                     plugin_panel_focused: false,
                     ..state
                 },
-            crate::tui_plugin_js::Panel_toggle(presentation) => {
+            crate::tui_plugin_js::PanelEvent::Panel_toggle(presentation) => {
                 // context/panel.tsx toggleFullscreen: no-op when the
                 //             frame cannot split
                 let rail = if super::tabs_available(state) && super::tabs_vertical(state) {

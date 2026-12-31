@@ -1,3 +1,4 @@
 // Ported from lib/system_prompt.ml (ococ 0.1.249)
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 pub mod p01;
 pub use p01::*;

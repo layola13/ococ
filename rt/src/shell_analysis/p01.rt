@@ -1,6 +1,7 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
+use super::{p02::*,p03::*,p04::*,p05::*,p06::*,p07::*,p08::*};
 /* Shell static analysis for permission requests, mirroring opencode's
    packages/core/src/shell/{scan,parse,permissions}.ts (read as plain
    text). The scanner extracts every simple command that can run --
@@ -30,6 +31,7 @@ pub enum ScanResult {
     Scanned(Vec<Command>),
     Opaque(String),
 }
+pub use ScanResult::*;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParsedCommand {
@@ -48,6 +50,7 @@ pub enum ParseResult {
     Parsed(Parsed),
     Opaque_parse(String),
 }
+pub use ParseResult::*;
 
 pub fn max_input_length() {
     (64 * 1024)
@@ -66,7 +69,7 @@ pub fn cwd_commands() {
 // ---------- scanner ----------
 /* RT-TODO: exception Opaque_exn of String; raises panic with message */
 
-pub fn opaque(reason: _) {
+pub fn opaque(reason: super::RtTodo) {
     panic!("{}", reason) /* raise Opaque_exn */
 }
 
@@ -81,7 +84,7 @@ pub struct State {
 
 // reversed
 // delimiter, quoted
-pub fn peek(st: _) {
+pub fn peek(st: super::RtTodo) {
     if (st.pos < st.n) {
         Some(st.input[(st.pos) as usize])
     } else {
@@ -89,7 +92,7 @@ pub fn peek(st: _) {
     }
 }
 
-pub fn peek_at(st: _, k: _) {
+pub fn peek_at(st: super::RtTodo, k: super::RtTodo) {
     if ((st.pos + k) < st.n) {
         Some(st.input[((st.pos + k)) as usize])
     } else {
@@ -97,29 +100,29 @@ pub fn peek_at(st: _, k: _) {
     }
 }
 
-pub fn starts_with(st: _, s: _) {
+pub fn starts_with(st: super::RtTodo, s: super::RtTodo) {
     {
         let m = (s.len() as i64);
         (((st.pos + m) <= st.n) && (st.input[(st.pos) as usize..((st.pos) + (m)) as usize].to_string() == s))
     }
 }
 
-pub fn is_blank(__arg: _) {
+pub fn is_blank(__arg: super::RtTodo) {
     match __arg {
         b' ' | b'\t' => true,
         _ => false,
     }
 }
 
-pub fn is_name_start(c: _) {
+pub fn is_name_start(c: super::RtTodo) {
     ((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || (c == b'_'))
 }
 
-pub fn is_name_char(c: _) {
+pub fn is_name_char(c: super::RtTodo) {
     ((is_name_start)(c) || ((c >= b'0') && (c <= b'9')))
 }
 
-pub fn trim(s: _) {
+pub fn trim(s: super::RtTodo) {
     {
         let n = (s.len() as i64);
         {
@@ -143,7 +146,7 @@ pub fn trim(s: _) {
 /* Find the matching close paren for a substitution starting just after
    the opening paren; returns index of the close. Quote/escape aware,
    nested parens counted.  */
-pub fn find_close_paren(st: _, start: _) {
+pub fn find_close_paren(st: super::RtTodo, start: super::RtTodo) {
     {
         let mut depth = Box::new(1);
         {
@@ -193,7 +196,7 @@ pub fn find_close_paren(st: _, start: _) {
     }
 }
 
-pub fn find_close_brace(st: _, start: _) {
+pub fn find_close_brace(st: super::RtTodo, start: super::RtTodo) {
     {
         let mut depth = Box::new(1);
         {

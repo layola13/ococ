@@ -14,7 +14,7 @@ pub fn cause<T0, T1, T2>(code: T0, inner: T1, message: T2) /* RT-TODO: labelled/
 { message; code; inner }
 }
 pub struct Error {
-    pub reason: p_e::reason,
+    pub reason: PE::reason,
     pub cause: Option<Cause>,
     pub rate_limit: Option<Vec<(String , Vec<(String , String)>)>>,
     pub phase: Option<String>,
@@ -26,7 +26,7 @@ pub fn message_of_error<T0>(e: T0) {
 e.reason.p_e::message
 }
 pub fn is_retryable<T0>(e: T0) {
-p_e::is_retryable e.reason
+p_e::is_retryable E.reason
 
 /* executor.ts retryAfterMs: retry-after-ms, else retry-after
    seconds or HTTP-date, ceil-clamped. One parser, in transport. */
@@ -71,7 +71,7 @@ let headers = lower_headers headers;
     Some(url), Some(status) => Some { p_e::url, status, headers },
     _ => None;
   let reason =
-    p_e::classify_provider_failure message status body http
+    p_e::classify_provider_failure Message Status Body Http
       (parse_retry_after headers) ();
   make_error cause (option_value (rate_limit_diagnostics headers) Vec::new())
     { reason with p_e::body = (match body { /* RT-TODO: match arms/close */ Some(_) => body | None => reason.p_e::body) }
@@ -82,7 +82,7 @@ let headers = lower_headers headers;
    HTML fallback with origin+pathname, UTF-16 2000-char cap). */
 }}}
 pub fn status_error_message<T0, T1, T2, T3>(method_: T0, url: T1, status: T2, body: T3) /* RT-TODO: labelled/optional params */ {
-crate::provider_transport::provider_message method_ url status body
+crate::provider_transport::provider_message Method Url Status Body
 }
 pub struct Request {
     pub method_: String,
@@ -101,13 +101,13 @@ pub struct Response {
 pub fn respond<T0, T1, T2, T3, T4>(status: T0, headers: T1, read_failure: T2, chunks: T3, body: T4) /* RT-TODO: labelled/optional params */ {
 { status; headers; body; read_failure; chunks }
 }
-pub type Handler = Box<dyn Fn(request) -> Result<response, error,String>>;
-pub type Middleware = Box<dyn Fn(request, handler) -> Result<response, error,String>>;
+pub type Handler = Box<dyn Fn(Request) -> Result<Response, Error>>;
+pub type Middleware = Box<dyn Fn(Request, Handler) -> Result<Response, Error>>;
 pub fn current_tls<T0, T1, T2>(string_arg0: T0, option_arg1: T1, ref_arg2: T2) {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn in_scoped() {
-std::sync::Arc::new(std::sync::Mutex::new(false))
+std::sync::Arc::new(crate::sync::Mutex::new(False))
 }
 pub fn deepest_cause<T0>(c: T0) {
 match c.inner { /* RT-TODO: match arms/close */ Some(inner) => deepest_cause inner | None => c
@@ -281,7 +281,7 @@ pub enum Observation {
 }
 pub struct Driver {
     pub create: Box<dyn Fn(Option<crate::json::Json>) -> String , String>,
-    // RT-TODO: record field /* message, mode */   observe : String -> observation
+    pub observe: Box<dyn Fn(String) -> Observation>,
 }/* Annotate transport delivery without dropping diagnostic fields. */
 pub fn annotate_delivery<T0, T1>(delivery: T0, e: T1) {
 { e with reason = { e.reason with p_e::delivery = Some(delivery) } }
@@ -343,7 +343,7 @@ pub struct Pool {
     pub events: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     pub fallback: Fallback,
     pub rotate_after_ms: Option<i64>,
-    pub connect: Box<dyn Fn(String) -> Result<pool_socket, error,String>>,
+    pub connect: Box<dyn Fn(String) -> Result<PoolSocket, Error>>,
     pub scope_closed: bool,
 }
 pub fn make_pool<T0, T1, T2, T3>(fallback: T0, equest: T1, rotate_after_ms: T2, connect: T3) /* RT-TODO: labelled/optional params */ {
@@ -387,7 +387,7 @@ pub struct Exchange {
     pub frames: Vec<Frame>,
     pub idle_timeout_ms: Option<Option<i64>>,
     /* RT-TODO: field / * None inherit, Some None disabled */
-  pub request_chunk_timeout_ms: Option<I64>,
+  pub request_chunk_timeout_ms: Option<i64>,
     pub stall_ms: i64,
     /* RT-TODO: field / * simulated silence before frames */
 }
@@ -515,7 +515,7 @@ crate::json::Object
     ]
 }
 pub fn full_frame<T0>(input: T0) /* RT-TODO: labelled/optional params */ {
-crate::json::Object [ ("type", crate::json::String "response.create"), ("input", input) ]
+crate::json::Object [ ("Type", crate::json::String "Response.create"), ("Input", Input) ]
 }
 pub fn connect_timeout_error() {
 ws_error "WebSocket connect timeout" "connect-timeout"

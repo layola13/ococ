@@ -8,7 +8,12 @@
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
 // RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
-pub fn p44_fragment() {
+use super::*;
+use super::Action::*;
+use super::PanelKind::*;
+use super::DialogKind::*;
+use super::ConnectView::*;
+pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
 match () {
 {
 {
@@ -187,7 +192,7 @@ match () {
                          crate::tui_pixel::error_image(
                              /*base=*/ base(()),
                              /*new_designs=*/ new_designs(state),
-                             /*size=*/ if state.mcp_detail != None {
+                             /*size=*/ if state.mcp_detail.is_some() {
                              crate::tui_dialog::Medium
                              } else {
                              crate::tui_dialog::Large
@@ -471,7 +476,7 @@ match () {
              Some((Compact | Plugins | Stats | Terminal, _)) => base_lines(state),
              None => {
                  match state.dialog {
-                     Some((_, _)) if state.text_selection != None => base_lines(state),
+                     Some((_, _)) if state.text_selection.is_some() => base_lines(state),
 /* selection highlight lives in the line layer; the
           pixel select image has no reverse-video overlay */
                      Some((_, dialog)) => {
@@ -483,7 +488,7 @@ match () {
                              State {
                              dialog: None,
                              toast_queue: crate::tui_screens::toast_empty,
-                             ..state.clone()
+                             ..state
                              },
                              ),
                              /*theme=*/ theme,
@@ -495,7 +500,7 @@ match () {
                      }
                      None => {
                          let base = base_lines(
-                             State { toast_queue: crate::tui_screens::toast_empty, ..state.clone() },
+                             State { toast_queue: crate::tui_screens::toast_empty, ..state },
                          );
                          let base = if !(state.screens.session_scrollbar) || is_home(state) {
                              base
@@ -597,7 +602,7 @@ pub fn form_cursor(state: State) {
                      let strip = if layout.tabs_horizontal { 1 } else { 0 };
                      let pad = if is_home(state) { 2 } else { narrow_pad(width(state)) };
                      let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
-                     let form_len = (form_lines(/*color=*/ false, /*height=*/ height(state), /*width=*/ inner, state, view)).len() as i64;
+                     let form_len = (form_lines(/*color=*/ Some(false), /*height=*/ height(state), /*width=*/ inner, state, view)).len() as i64;
                      let form_top = strip + (height(state) - strip) - 1 - form_len;
                      let origin_rows = match state.form_owner {
                          Some(owner) if ask_origin(state, owner) != None => 1,
@@ -609,7 +614,7 @@ pub fn form_cursor(state: State) {
                      if crate::form_present::textual(field) {
                          let text_lines = (view.text).split((b'\n') as char).map(|__p| __p.to_string()).collect::<Vec<_>>();
                          let last = match (text_lines).iter().rev().cloned().collect::<Vec<_>>() {
-                             [last, _ @ ..] => last,
+                             [last, ..] => last,
                              [] => "".to_string(),
                          };
                          Some(
@@ -661,14 +666,14 @@ pub fn cursor_style_param(state: State) {
 }
 
 pub fn cursor_of_state(state: State) {
- if {
+ if 
      state.terminal_active
          && state.terminal_focused
-         && state.panel == None
-         && state.dialog == None
-         && state.connect_view == None
-         && state.terminal_failure == None
- } {
+         && state.panel.is_none()
+         && state.dialog.is_none()
+         && state.connect_view.is_none()
+         && state.terminal_failure.is_none()
+  {
      match state.terminal_screen {
          Some(screen) if crate::tui_feature::vt_cursor_visible(screen) => {
              let (cx, cy) = crate::tui_feature::vt_cursor(screen);
@@ -684,12 +689,12 @@ pub fn cursor_of_state(state: State) {
          }
          _ => None,
      }
- } else if {
+ } else if 
      match state.panel {
          Some((Rename | Secret | Btw_prompt | Worktree_name | Open_new_worktree, _)) => true,
          _ => false,
      }
- } {
+  {
      Some(
          crate::tui_pixel::prompt_cursor(
              /*width=*/ width(state),
@@ -698,7 +703,7 @@ pub fn cursor_of_state(state: State) {
              /*cursor=*/ state.rename_cursor,
          ),
      )
- } else if state.connect_view != None {
+ } else if state.connect_view.is_some() {
 /* DialogPrompt textarea cursor, description rows above it */
      let w = width(state);
      let h = height(state);
@@ -758,13 +763,13 @@ pub fn cursor_of_state(state: State) {
          Some(Connect_rename_account(rename)) => cursor_at(Vec::new(), rename.text, rename.cursor),
          Some(Connect_form(form)) => {
              match connect_form_current(form) {
-                 Some(field) if {
+                 Some(field) if 
                      form.cf_editing
                          || field.field_type != "boolean".to_string()
                              && field.field_type != "multiselect".to_string()
                              && field.field_type != "external".to_string()
                              && !(field.has_options)
-                 } => {
+                  => {
                      cursor_at(
                          [
                              match field.description { Some(text) => vec![wrap(text)], None => Vec::new() },
@@ -910,7 +915,7 @@ pub fn cursor_of_state(state: State) {
              + 4
              + strip_rows
              + footer_rows
-             + (if state.reply_target != None { 2 } else { 0 });
+             + (if state.reply_target.is_some() { 2 } else { 0 });
 /* same footer row count as content_lines_inner: the
         builtin home footer is 3/1/0 rows by terminal size */
          let home_footer_rows = if builtin_disabled(state, "opencode.home.footer".to_string()) {
@@ -933,7 +938,7 @@ pub fn cursor_of_state(state: State) {
                  + 2
                  + update_rows
                  + composer
-                 + (if state.reply_target != None { 2 } else { 0 })
+                 + (if state.reply_target.is_some() { 2 } else { 0 })
                  + strip_rows
                  + 1
                  + visible_index,

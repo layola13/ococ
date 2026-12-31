@@ -1,5 +1,6 @@
 // Ported from lib/ai_loop.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 
 /* Port of opencode packages/ai/src/loop.ts (read as text only):
    pendingCalls / stepAssistant / stepMessages / nextRequest /
@@ -44,35 +45,35 @@ pub struct Message {
 
 // "system" | "user" | "assistant" | "tool"
 // tool result messages
-pub fn message(role: _, content: _, tools: _, tool_id: _, tool_name: _, tool_namespace: _, tool_result: _, tool_native: _) {
+pub fn message(role: RtTodo, content: RtTodo, tools: RtTodo, tool_id: RtTodo, tool_name: RtTodo, tool_namespace: RtTodo, tool_result: RtTodo, tool_native: RtTodo) {
     Message { role, content, tools, tool_id, tool_name, tool_namespace, tool_result, tool_native }
 }
 
-pub fn user(text: _) {
+pub fn user(text: RtTodo) {
     (message)("user", vec![Text(text)])
 }
 
-pub fn system(text: _) {
+pub fn system(text: RtTodo) {
     (message)("system", vec![Text(text)])
 }
 
-pub fn assistant(content: _) {
+pub fn assistant(content: RtTodo) {
     (message)("assistant", content)
 }
 
 /* Message.tools: an empty system message carrying the changes.
    Removals may name tools or entries; only names are stored.  */
-pub fn tools_message(_unit: (), add: _, remove: _) {
+pub fn tools_message(_unit: (), add: RtTodo, remove: RtTodo) {
     let add = add.unwrap_or(Vec::new());
     let remove = remove.unwrap_or(Vec::new());
     (message)(ToolChanges { add, remove }, "system", Vec::new())
 }
 
-pub fn tool_message(id: _, name: _, result: _, namespace: _, native: _) {
+pub fn tool_message(id: RtTodo, name: RtTodo, result: RtTodo, namespace: RtTodo, native: RtTodo) {
     (message)(id, name, namespace, result, native, "tool", Vec::new())
 }
 
-pub fn tool_calls_of(msg: _) {
+pub fn tool_calls_of(msg: RtTodo) {
     msg.content.iter().cloned().filter_map(|__arg| match __arg {
         Tool_call(call) => Some(call),
         _ => None,
@@ -101,7 +102,7 @@ pub struct Request {
 
 // model capabilities.tools.updates, for planToolUpdates
 // protocol tool-update encoding kinds; None = no encoding
-pub fn request(model_id: _, provider: _, messages: _, tools: _, tool_choice: _, tool_updates: _, encoding_kinds: _, declarable: _, placeable: _) {
+pub fn request(model_id: RtTodo, provider: RtTodo, messages: RtTodo, tools: RtTodo, tool_choice: RtTodo, tool_updates: RtTodo, encoding_kinds: RtTodo, declarable: RtTodo, placeable: RtTodo) {
     let tools = tools.unwrap_or(Vec::new());
     Request { model_id, provider, tools, messages, tool_choice, tool_updates, encoding_kinds, declarable, placeable }
 }
@@ -177,7 +178,7 @@ pub fn pending_calls(response: Response, invalid: Vec<ToolInputError>) -> Vec<Pe
     }
 }
 
-pub fn with_invalid_calls(msg: _, calls: _) {
+pub fn with_invalid_calls(msg: RtTodo, calls: RtTodo) {
     match calls {
         [] => msg,
         _ => { content: { let mut v = msg.content.clone(); v.extend(calls.iter().cloned().map(|c| Tool_call(c)).collect::<Vec<_>>()); v }, ..msg.clone() },
@@ -214,7 +215,7 @@ pub fn next_request(req: Request, response: Response, calls: Vec<PendingCall>, r
     }
 }
 
-pub fn add_count(left: _, right: _) {
+pub fn add_count(left: RtTodo, right: RtTodo) {
     match (left, right) {
         (None, None) => None,
         _ => Some((left.unwrap_or(0.0) + right.unwrap_or(0.0))),
@@ -248,7 +249,7 @@ pub fn add_flow(left: Option<Flow>, right: Option<Flow>) -> Option<Flow> {
 }
 
 // A total is the host's charge only when every step's is.
-pub fn add_cost(left: _, right: _) {
+pub fn add_cost(left: RtTodo, right: RtTodo) {
     match (left, right) {
         (None, _) => right,
         (_, None) => left,
@@ -315,7 +316,7 @@ pub fn collect(events: Vec<Event>) -> Result<Collected, String> {
                                     {
                                         let mut finish = Box::new(None);
                                         {
-                                            fn close(reason: _, usage: _) {
+                                            fn close(reason: RtTodo, usage: RtTodo) {
                                                 {
                                                     let msg = (assistant)({ let mut v = (*content).clone(); v.reverse(); v });
                                                     {
@@ -450,7 +451,7 @@ pub fn plan(req: Request, supported: Vec<String>) -> Request {
             req
         } else {
             {
-                fn declarable(tool: _) {
+                fn declarable(tool: RtTodo) {
                     match req.declarable {
                         Some(f) => (f)(tool),
                         None => true,
@@ -458,7 +459,7 @@ pub fn plan(req: Request, supported: Vec<String>) -> Request {
                 }
                 {
                     let first_turn = {
-                        fn go(i: _, __arg: _) {
+                        fn go(i: RtTodo, __arg: RtTodo) {
                             match __arg {
                                 [] => (-1),
                                 /* RT-TODO: cons pattern head/tail */ [msg, ..] /* tail: _ */ if (msg.role != "system") => i,
@@ -556,12 +557,12 @@ pub fn plan(req: Request, supported: Vec<String>) -> Request {
     }
 }
 
-pub fn plan_tool_updates(req: _) {
+pub fn plan_tool_updates(req: RtTodo) {
     (plan)(req, (tool_update_kinds)(req))
 }
 
 // Fold every marker into the top-level tools.
-pub fn fold_tool_updates(req: _) {
+pub fn fold_tool_updates(req: RtTodo) {
     (plan)(req, Vec::new())
 }
 
@@ -593,7 +594,7 @@ pub struct LoopTool {
 }
 
 // toModelOutput projection; None = result as-is
-pub fn loop_tool(name: _, execute: _, namespace: _, to_model_output: _, output_valid: _) {
+pub fn loop_tool(name: RtTodo, execute: RtTodo, namespace: RtTodo, to_model_output: RtTodo, output_valid: RtTodo) {
     LoopTool { tool_name: name, namespace, execute, to_model_output, output_valid }
 }
 
@@ -601,7 +602,7 @@ pub fn loop_tool(name: _, execute: _, namespace: _, to_model_output: _, output_v
    namespace may share a name, duplicates inside a namespace may not.  */
 pub fn validate_tools(tools: Vec<crate::tool_updates::Entry>) -> Result<(), String> {
     {
-        fn check_names(prefix: _, seen: _, __arg: _) {
+        fn check_names(prefix: RtTodo, seen: RtTodo, __arg: RtTodo) {
             match __arg {
                 [] => Ok(()),
                 /* RT-TODO: cons pattern head/tail */ [crate::tool_updates::Definition(d), ..] /* tail: rest */ => {
@@ -622,7 +623,7 @@ pub fn validate_tools(tools: Vec<crate::tool_updates::Entry>) -> Result<(), Stri
     }
 }
 
-pub fn validate_prompt_messages(prompt: _, messages: _) -> Result<(), String> {
+pub fn validate_prompt_messages(prompt: RtTodo, messages: RtTodo) -> Result<(), String> {
     match (prompt, messages) {
         (Some(_), None | None, Some(_)) => Ok(()),
         _ => Error("Pass exactly one of `prompt` or `messages`, not both or neither"),
@@ -652,9 +653,9 @@ pub struct LoopOutcome {
    tools; length stops without running tools; a stream failure
    fails without running tools. One final Finish carries the final
    reason and usage summed across steps.  */
-pub fn run_loop(initial: Request, tools: Vec<LoopTool>, steps: Vec<StepInput>, _unit: (), until: _) -> Result<LoopOutcome, String> {
+pub fn run_loop(initial: Request, tools: Vec<LoopTool>, steps: Vec<StepInput>, _unit: (), until: RtTodo) -> Result<LoopOutcome, String> {
     {
-        fn go(index: _, req: _, remaining: _, events_out: _, requests: _, total_usage: _, steps_done: _) {
+        fn go(index: RtTodo, req: RtTodo, remaining: RtTodo, events_out: RtTodo, requests: RtTodo, total_usage: RtTodo, steps_done: RtTodo) {
             match remaining {
                 [] => Error("The stream ended without a finish event."),
                 /* RT-TODO: cons pattern head/tail */ [step, ..] /* tail: rest */ => match step.stream_error {
@@ -773,7 +774,7 @@ pub fn run_loop(initial: Request, tools: Vec<LoopTool>, steps: Vec<StepInput>, _
 /* ai.text: only a complete (stop) answer, even empty; any other
    finish is Incomplete with partial text. Built requests / tools /
    toolChoice are rejected without sending.  */
-pub fn text_answer(finish_reason: String, partial: String, _unit: (), built: _, has_tools: _, has_tool_choice: _, has_tool_messages: _, raw: _) -> Result<String, (String, String)> {
+pub fn text_answer(finish_reason: String, partial: String, _unit: (), built: RtTodo, has_tools: RtTodo, has_tool_choice: RtTodo, has_tool_messages: RtTodo, raw: RtTodo) -> Result<String, (String, String)> {
     let built = built.unwrap_or(false);
     let has_tools = has_tools.unwrap_or(false);
     let has_tool_choice = has_tool_choice.unwrap_or(false);

@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub enum CallPhase {
     Running_blocking /* plain tool/search/agent/fetch write/durable start */,
     Running_idempotent,
@@ -33,8 +34,8 @@ pub struct RunState {
     pub detached: bool, /* suspended or interrupted: discard outcomes */
 
 }
-pub fn make_run_state(run_id: RtAny, admitted: Option<RtAny>) {
-    0) journal: RtAny () =
+pub fn make_run_state(run_id: RtAny, admitted: Option<RtAny>, journal: Option<RtAny>) {
+    // RT-TODO: signature spill: ?(admitted = 0) ?(journal) () =
   let replay = hashtbl::create 16;
   list::iter (|entry| hashtbl::replace replay entry.seq entry) journal,
   {
@@ -91,7 +92,7 @@ pub struct FetchHandle {
     pub deadline: f64,
     pub done_: bool,
     pub read_any: bool,
-    pub collected: buffer::t,
+    pub collected: RtAny, // RT-TODO: buffer::t
     pub settle: Option<RtAny>,
     pub head_json: crate::message::Json,
 
@@ -115,12 +116,7 @@ pub struct Host {
     pub fetch_assert_not_denied: Option<RtAny>,
     /* fetch.ts fetchOpencode: checked as the shell command
      `opencode api <method> <path>`, save ["opencode *"]. */
-    pub api_authorize:
-    (url:String ->
-    pub method_: RtAny,
-    pub path: RtAny,
-    ((), String) result)
-    option;
+    pub api_authorize: Option<RtAny>, // RT-TODO: (url:String -> method_:String -> path:String -> ((), String) result) option
     /* bun.ts: Bun.file/Bun.write/Glob ask through FileAccess +
      permission (read for open/scan, edit for write/delete,
      external_directory outside the project). None = no permission
@@ -131,8 +127,7 @@ pub struct Host {
     pub diffs: DiffCollector,
     /* repl.ts warm sessions: top-level bindings per session, kept
      in memory on the host (the cli host lives per session). */
-    pub repl_bindings:
-    (String, Vec<(String , crate::codemode_ocaml::Value)>) RtAny;
+    pub repl_bindings: RtAny, // RT-TODO: (String, Vec<(String, crate::codemode_ocaml::Value)>) hashtbl
     pub repl_mutex: RtAny,
     /* Epoch captured by the running cell's repl_get; repl_put
      discards its write when forget/release moved the epoch. */
@@ -706,8 +701,8 @@ pub fn needs_empty_notice(messages: RtAny) {
 
 
 }}}}}}
-pub fn spawn(runtime: Option<RtAny>, entries: RtAny, handler: RtAny, limits: Option<RtAny>) {
-    no_limits) ?api () =
+pub fn spawn(runtime: Option<RtAny>, entries: RtAny, handler: RtAny, limits: Option<RtAny>, api: Option<RtAny>) {
+    // RT-TODO: signature spill: ?(limits = no_limits) ?api () =
   validate_limits limits;
   {
     entries;

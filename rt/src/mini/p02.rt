@@ -1,14 +1,14 @@
 // Ported from lib/mini.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn prompt_history_of_session(session: _) {
+pub fn prompt_history_of_session(session: super::RtTodo) {
     (prompt_history_entries_of_session)(session).iter().cloned().map(|__p0| {
         let (text, _, _) = __p0;
         text
     }).collect::<Vec<_>>()
 }
 
-pub fn create(session: _, options: _) {
+pub fn create(session: super::RtTodo, options: super::RtTodo) {
     let options = options.unwrap_or(default_options);
     {
         let (model, provider, variant) = match options.model {
@@ -47,11 +47,11 @@ pub fn pad() {
     crate::tui::pad
 }
 
-pub fn clean_text(text: _) {
+pub fn clean_text(text: super::RtTodo) {
     {
         let mut buf = String::with_capacity(((text.len() as i64)) as usize);
         {
-            fn go(i: _) {
+            fn go(i: super::RtTodo) {
                 if (i < (text.len() as i64)) {
                     if (text[(i) as usize] == b'\r') {
                         {
@@ -88,7 +88,7 @@ pub fn clean_text(text: _) {
    cells, box-drawing "-" / "|"). The cli-rs ascii table is the
    one used here: it has no ballot-box arm, so U+2610/U+2611
    read "?" where the TS markdown table expands "[ ]"/"[x]".  */
-pub fn mono_prefix_glyph(cp: _) {
+pub fn mono_prefix_glyph(cp: super::RtTodo) {
     match cp {
         0x2192 => Some("->"),
         0x2190 => Some("<-"),
@@ -98,7 +98,7 @@ pub fn mono_prefix_glyph(cp: _) {
     }
 }
 
-pub fn mono_ascii(cp: _) {
+pub fn mono_ascii(cp: super::RtTodo) {
     match (mono_prefix_glyph)(cp) {
         glyph @ Some(_) => glyph,
         None => match cp {
@@ -116,7 +116,7 @@ pub fn mono_ascii(cp: _) {
     }
 }
 
-pub fn mono_text(value: _) {
+pub fn mono_text(value: super::RtTodo) {
     crate::tui_util::codepoints(value).iter().cloned().map(|__p0| {
         let (cp, text) = __p0;
         if (((cp == 0x09) || (cp == 0x0a)) || ((cp >= 0x20) && (cp <= 0x7e))) {
@@ -127,7 +127,7 @@ pub fn mono_text(value: _) {
     }).collect::<Vec<_>>().join(&"")
 }
 
-pub fn mono_prefix(value: _, mono: _) {
+pub fn mono_prefix(value: super::RtTodo, mono: super::RtTodo) {
     if (!mono) {
         value
     } else {
@@ -141,7 +141,7 @@ pub fn mono_prefix(value: _, mono: _) {
     }
 }
 
-pub fn mono_tool_text(value: _, mono: _) {
+pub fn mono_tool_text(value: super::RtTodo, mono: super::RtTodo) {
     {
         let result = (mono_prefix)(value, mono);
         if (!mono) {
@@ -152,7 +152,7 @@ pub fn mono_tool_text(value: _, mono: _) {
                 {
                     let sep_len = (separator.len() as i64);
                     {
-                        fn last(index: _, i: _) {
+                        fn last(index: super::RtTodo, i: super::RtTodo) {
                             if ((i + sep_len) > (result.len() as i64)) {
                                 index
                             } else {
@@ -168,11 +168,11 @@ pub fn mono_tool_text(value: _, mono: _) {
                             Some(index) => {
                                 let head = result[(0) as usize..((0) + (index)) as usize].to_string();
                                 {
-                                    fn contains(needle: _) {
+                                    fn contains(needle: super::RtTodo) {
                                         {
                                             let n = (needle.len() as i64);
                                             {
-                                                fn go(i: _) {
+                                                fn go(i: super::RtTodo) {
                                                     (((i + n) <= (head.len() as i64)) && ((head[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (go)((i + 1))))
                                                 }
                                                 (go)(0)
@@ -206,7 +206,7 @@ pub fn mono_tool_text(value: _, mono: _) {
     }
 }
 
-pub fn mono_snapshot_text(value: _) {
+pub fn mono_snapshot_text(value: super::RtTodo) {
     crate::tui_util::codepoints(value).iter().cloned().map(|__p0| {
         let (cp, text) = __p0;
         if (cp <= 0x7f) {
@@ -243,7 +243,7 @@ pub fn mono_snapshot_text(value: _) {
    the first stage that does not fit (no backfilling). Label in
    splash right (text.base), metadata in splash left (text.muted).
    Height 2 with paddingTop 1.  */
-pub fn entry_splash_layout(width: _, version: _, detail: _, mono: _) {
+pub fn entry_splash_layout(width: super::RtTodo, version: super::RtTodo, detail: super::RtTodo, mono: super::RtTodo) {
     {
         let segments = detail.split(b'/' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().flat_map(|s| s.split(b'\\' as char).map(|x| x.to_string()).collect::<Vec<_>>()).collect::<Vec<_>>().iter().cloned().filter(|x| (|seg| (seg != ""))(x.clone())).collect::<Vec<_>>();
         {
@@ -271,7 +271,7 @@ pub fn entry_splash_layout(width: _, version: _, detail: _, mono: _) {
                         };
                         {
                             let paths = {
-                                fn suffixes(index: _, acc: _) {
+                                fn suffixes(index: super::RtTodo, acc: super::RtTodo) {
                                     if (index >= (segments.len() as i64)) {
                                         acc
                                     } else {
@@ -307,7 +307,7 @@ pub fn entry_splash_layout(width: _, version: _, detail: _, mono: _) {
                                     {
                                         let mut layout = Box::new((label0, "", ""));
                                         {
-                                            fn metadata_of(__p0: _) {
+                                            fn metadata_of(__p0: super::RtTodo) {
                                                 let (_, version, path) = __p0;
                                                 format!("{}{}", if (version != "") {
                                                     format!("{}{}", " v", version)
@@ -359,7 +359,7 @@ pub fn entry_splash_layout(width: _, version: _, detail: _, mono: _) {
     }
 }
 
-pub fn entry_splash_lines(width: _, state: _) {
+pub fn entry_splash_lines(width: super::RtTodo, state: super::RtTodo) {
     if (!state.options.splash_show) {
         Vec::new()
     } else {
@@ -385,7 +385,7 @@ pub fn entry_splash_lines(width: _, state: _) {
    with one space, fallback, then truncate to 50 *characters*
    (select::truncate / mono_truncate count chars, not display
    width: a 30-char wide title stays whole).  */
-pub fn splash_title(text: _, mono: _) {
+pub fn splash_title(text: super::RtTodo, mono: super::RtTodo) {
     {
         let value = crate::fuzzy::split_rust_whitespace(text).join(&" ");
         if (value == "") {
@@ -413,10 +413,10 @@ pub fn splash_title(text: _, mono: _) {
    first prompt in the history ring instead; with no history
    text the fallback title itself shows. Any other stored
    title (an empty one included, cli-rs filter) wins as-is.  */
-pub fn is_fallback_title(title: _) {
+pub fn is_fallback_title(title: super::RtTodo) {
     {
         let stamp = {
-            fn strip(prefix: _) {
+            fn strip(prefix: super::RtTodo) {
                 {
                     let len = (prefix.len() as i64);
                     if (((title.len() as i64) >= len) && (title[(0) as usize..((0) + (len)) as usize].to_string() == prefix)) {
@@ -436,7 +436,7 @@ pub fn is_fallback_title(title: _) {
             Some(stamp) => {
                 let shape = "0000-00-00T00:00:00.000Z";
                 (((stamp.len() as i64) == (shape.len() as i64)) && {
-                    fn go(i: _) {
+                    fn go(i: super::RtTodo) {
                         ((i >= (shape.len() as i64)) || {
                             let have = stamp[(i) as usize];
                             let want = shape[(i) as usize];
@@ -457,7 +457,7 @@ pub fn is_fallback_title(title: _) {
 /* splash.ts exitSplash: go.right logo rows (slice 1) at left,
    Session/Continue beside them; narrow drops to the wrapped
    command only.  */
-pub fn exit_splash_lines(width: _, state: _) {
+pub fn exit_splash_lines(width: super::RtTodo, state: super::RtTodo) {
     {
         let raw_title = match state.session.title {
             Some(title) if (!(is_fallback_title)(title)) => title,
@@ -486,7 +486,7 @@ pub fn exit_splash_lines(width: _, state: _) {
                                     let lines = if (!wide) {
                                         {
                                             // command wraps by char at full width, bold right tone
-                                            fn wrap(text: _, acc: _) {
+                                            fn wrap(text: super::RtTodo, acc: super::RtTodo) {
                                                 if ((text_width)(text) <= width) {
                                                     { let mut v = { let mut v = vec![text]; v.extend(acc); v }.clone(); v.reverse(); v }
                                                 } else {
@@ -500,12 +500,12 @@ pub fn exit_splash_lines(width: _, state: _) {
                                         }
                                     } else {
                                         {
-                                            fn draw(row: _) {
+                                            fn draw(row: super::RtTodo) {
                                                 {
                                                     // cells(): _ full shadow bg, ^ mix, ~ top shadow fg
                                                     let mut buf = String::with_capacity((64) as usize);
                                                     {
-                                                        fn go(i: _) {
+                                                        fn go(i: super::RtTodo) {
                                                             if (i < (row.len() as i64)) {
                                                                 {
                                                                     let c = row[(i) as usize];
@@ -614,13 +614,13 @@ pub fn exit_splash_lines(width: _, state: _) {
    Trims are Rust str::trim (NBSP/NEL count, FEFF does not).
    Mono: assistant/reasoning stream through mono_text, the
    static kinds through the snapshot cell map after wrapping.  */
-pub fn entry_lines(width: _, mono: _, entry: _) {
+pub fn entry_lines(width: super::RtTodo, mono: super::RtTodo, entry: super::RtTodo) {
     {
         let raw = (clean_text)(entry.text);
         {
-            fn leading_newlines(text: _) {
+            fn leading_newlines(text: super::RtTodo) {
                 {
-                    fn count(i: _) {
+                    fn count(i: super::RtTodo) {
                         if ((i < (text.len() as i64)) && (text[(i) as usize] == b'\n')) {
                             (count)((i + 1))
                         } else {
@@ -634,9 +634,9 @@ pub fn entry_lines(width: _, mono: _, entry: _) {
                 }
             }
             {
-                fn trim_start_rust(text: _) {
+                fn trim_start_rust(text: super::RtTodo) {
                     {
-                        fn drop(__arg: _) {
+                        fn drop(__arg: super::RtTodo) {
                             match __arg {
                                 /* RT-TODO: cons pattern head/tail */ [(cp, _), ..] /* tail: rest */ if crate::fuzzy::is_rust_whitespace(cp) => (drop)(rest),
                                 rest => rest,
@@ -663,12 +663,12 @@ pub fn entry_lines(width: _, mono: _, entry: _) {
                             let clean = {
                                 let needle = "[REDACTED]";
                                 {
-                                    fn strip(s: _) {
+                                    fn strip(s: super::RtTodo) {
                                         {
                                             let h = (s.len() as i64);
                                             let n = (needle.len() as i64);
                                             {
-                                                fn find(i: _) {
+                                                fn find(i: super::RtTodo) {
                                                     if ((i + n) > h) {
                                                         None
                                                     } else {
@@ -768,12 +768,12 @@ pub fn entry_lines(width: _, mono: _, entry: _) {
     }
 }
 
-pub fn scrollback_lines(width: _, state: _) {
+pub fn scrollback_lines(width: super::RtTodo, state: super::RtTodo) {
     { let mut v = (entry_splash_lines)(width, state).clone(); v.extend(state.entries.iter().cloned().flat_map((entry_lines)(width, state.options.mono)).collect::<Vec<_>>()); v }
 }
 
 // footer.prompt.tsx placeholder
-pub fn placeholder_text(state: _) {
+pub fn placeholder_text(state: super::RtTodo) {
     match state.mode {
         Shell => format!("{}{}", crate::i18n::tr("Run a command"), "… \"git status\""),
         Normal => if (!state.first) {
@@ -821,17 +821,17 @@ pub struct FrontendLayout {
     pub exit_slashes: Vec<String>,
 }
 
-pub fn layout_of_json(__arg: _) {
+pub fn layout_of_json(__arg: super::RtTodo) {
     match __arg {
         crate::json::Json::Object(fields) => {
-            fn str(name: _, default: _) {
+            fn str(name: super::RtTodo, default: super::RtTodo) {
                 match fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
                     Some(crate::json::Json::String(value)) => value,
                     _ => default,
                 }
             }
             {
-                fn strs(name: _) {
+                fn strs(name: super::RtTodo) {
                     match fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
                         Some(crate::json::Json::Array(items)) => items.iter().cloned().filter_map(|__arg| match __arg {
                             crate::json::Json::String(value) => Some(value),
@@ -858,7 +858,7 @@ pub fn layout_of_json(__arg: _) {
     }
 }
 
-pub fn layout_substitute(model: _, provider: _, agent: _, directory: _, version: _, tokens: _, template: _) {
+pub fn layout_substitute(model: super::RtTodo, provider: super::RtTodo, agent: super::RtTodo, directory: super::RtTodo, version: super::RtTodo, tokens: super::RtTodo, template: super::RtTodo) {
     {
         let replacements = vec![("{model}", model), ("{provider}", provider), ("{agent}", agent), ("{directory}", directory), ("{version}", version), ("{tokens}", tokens)];
         replacements.iter().cloned().fold(template, |acc, x| (|acc, __p1| {
@@ -868,7 +868,7 @@ pub fn layout_substitute(model: _, provider: _, agent: _, directory: _, version:
                 {
                     let mut buf = String::with_capacity(((acc.len() as i64)) as usize);
                     {
-                        fn go(i: _) {
+                        fn go(i: super::RtTodo) {
                             if (i >= (acc.len() as i64)) {
                                 ()
                             } else {
@@ -896,7 +896,7 @@ pub fn layout_substitute(model: _, provider: _, agent: _, directory: _, version:
     }
 }
 
-pub fn layout_header_lines(width: _, layout: _, model: _, provider: _, agent: _, directory: _, version: _) {
+pub fn layout_header_lines(width: super::RtTodo, layout: super::RtTodo, model: super::RtTodo, provider: super::RtTodo, agent: super::RtTodo, directory: super::RtTodo, version: super::RtTodo) {
     layout.header.iter().cloned().map(|line| {
         let line = (layout_substitute)(model, provider, agent, directory, version, "", line);
         (pad)(width, match layout.accent {

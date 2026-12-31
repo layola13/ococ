@@ -1,7 +1,8 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn ps_utf8_of_codepoint(cp: _) {
+use super::{p01::*,p02::*,p03::*,p05::*,p06::*,p07::*,p08::*};
+pub fn ps_utf8_of_codepoint(cp: super::RtTodo) {
     {
         let mut b = String::with_capacity((4) as usize);
         if (cp < 0x80) {
@@ -42,7 +43,7 @@ pub fn ps_utf8_of_codepoint(cp: _) {
 }
 
 // powerShellEscape: returns (value, end_index)
-pub fn ps_escape(input: _, start: _, line_continuation: _, skipped: _) {
+pub fn ps_escape(input: super::RtTodo, start: super::RtTodo, line_continuation: super::RtTodo, skipped: super::RtTodo) {
     {
         let mut next = Box::new((start + 1));
         {
@@ -105,9 +106,9 @@ pub fn ps_escape(input: _, start: _, line_continuation: _, skipped: _) {
     }
 }
 
-pub fn ps_braced_variable(input: _, start: _, skipped: _) {
+pub fn ps_braced_variable(input: super::RtTodo, start: super::RtTodo, skipped: super::RtTodo) {
     {
-        fn go(index: _) {
+        fn go(index: super::RtTodo) {
             if (index >= (input.len() as i64)) {
                 None
             } else {
@@ -138,7 +139,7 @@ pub fn ps_braced_variable(input: _, start: _, skipped: _) {
 }
 
 // powerShellSubExpression: skipped set + rawEnd
-pub fn ps_sub_expression(input: _, start: _, here_string: _, budget: _, skipped: _) {
+pub fn ps_sub_expression(input: super::RtTodo, start: super::RtTodo, here_string: super::RtTodo, budget: super::RtTodo, skipped: super::RtTodo) {
     {
         let next_skipped = /* RT-TODO: stdlib Hashtbl.copy */ crate::ocaml_std::hashtbl::copy(skipped);
         {
@@ -211,11 +212,11 @@ pub fn ps_sub_expression(input: _, start: _, here_string: _, budget: _, skipped:
     }
 }
 
-pub fn ps_stop_parsing_end(input: _, start: _, skipped: _) {
+pub fn ps_stop_parsing_end(input: super::RtTodo, start: super::RtTodo, skipped: super::RtTodo) {
     {
         let mut quoted = Box::new(false);
         {
-            fn go(index: _) {
+            fn go(index: super::RtTodo) {
                 if (index >= (input.len() as i64)) {
                     (input.len() as i64)
                 } else {
@@ -242,7 +243,7 @@ pub fn ps_stop_parsing_end(input: _, start: _, skipped: _) {
 
 /* powerShellRedirect: Some redirect | None not-a-redirect | raise via
    [Invalid] marker  */
-pub fn ps_redirect(input: _, index: _) {
+pub fn ps_redirect(input: super::RtTodo, index: super::RtTodo) {
     {
         let mut cursor = Box::new(index);
         if ((ps_at)(input, (*cursor)) == Some(b'*')) {
@@ -283,7 +284,7 @@ pub fn ps_redirect(input: _, index: _) {
                                         let valid = {
                                             let n = (redirect.len() as i64);
                                             {
-                                                fn stream_ok(c: _) {
+                                                fn stream_ok(c: super::RtTodo) {
                                                     (((c >= b'1') && (c <= b'6')) || (c == b'*'))
                                                 }
                                                 if ((n >= 1) && (redirect[((n - 1)) as usize] == b'>')) {
@@ -316,14 +317,14 @@ pub fn ps_redirect(input: _, index: _) {
 }
 
 // regex helpers
-pub fn ps_boundary_after(input: _, i: _) {
+pub fn ps_boundary_after(input: super::RtTodo, i: super::RtTodo) {
     match (ps_at)(input, i) {
         None => true,
         Some(c) => ((ps_is_space)(c) || vec![b'&', b'(', b')', b',', b';', b'{', b'|', b'}'].contains(&c)),
     }
 }
 
-pub fn ps_keyword_at(input: _, index: _) {
+pub fn ps_keyword_at(input: super::RtTodo, index: super::RtTodo) {
     {
         let mut i = Box::new(index);
         {
@@ -342,7 +343,7 @@ pub fn ps_keyword_at(input: _, index: _) {
     }
 }
 
-pub fn ps_word_paren_at(input: _, index: _, word: _) {
+pub fn ps_word_paren_at(input: super::RtTodo, index: super::RtTodo, word: super::RtTodo) {
     if (!(ps_starts_ci)(input, index, word)) {
         false
     } else {
@@ -361,7 +362,7 @@ pub fn ps_word_paren_at(input: _, index: _, word: _) {
     }
 }
 
-pub fn ps_label_at(input: _, index: _) {
+pub fn ps_label_at(input: super::RtTodo, index: super::RtTodo) {
     if ((ps_at)(input, index) != Some(b':')) {
         None
     } else {
@@ -401,11 +402,11 @@ pub fn ps_label_at(input: _, index: _) {
     }
 }
 
-pub fn ps_parameter_colon(raw: _) {
+pub fn ps_parameter_colon(raw: super::RtTodo) {
     {
         let n = (raw.len() as i64);
         (((((n >= 3) && (raw[(0) as usize] == b'-')) && (raw[((n - 1)) as usize] == b':')) && (((ps_is_letter)(raw[(1) as usize]) || (raw[(1) as usize] == b'_')) || (raw[(1) as usize] == b'?'))) && {
-            fn go(i: _) {
+            fn go(i: super::RtTodo) {
                 ((i >= (n - 1)) || (((ps_is_name_q)(raw[(i) as usize]) || (raw[(i) as usize] == b'-')) && (go)((i + 1))))
             }
             (go)(2)
@@ -413,21 +414,21 @@ pub fn ps_parameter_colon(raw: _) {
     }
 }
 
-pub fn ps_stop_parsing_at(input: _, index: _) {
+pub fn ps_stop_parsing_at(input: super::RtTodo, index: super::RtTodo) {
     ((ps_starts)(input, index, "--%") && match (ps_at)(input, (index + 3)) {
         None => true,
         Some(c) => ((ps_is_space)(c) || vec![b';', b'|', b'&', b'(', b')', b'{', b'}'].contains(&c)),
     })
 }
 
-pub fn ps_at_opener(input: _, index: _) {
+pub fn ps_at_opener(input: super::RtTodo, index: super::RtTodo) {
     match (ps_at)(input, index) {
         Some(c) => (vec![b'(', b'{', b'\'', b'"'].contains(&c) || (ps_is_name_q)(c)),
         None => false,
     }
 }
 
-pub fn ps_indexable_var_at(input: _, index: _) {
+pub fn ps_indexable_var_at(input: super::RtTodo, index: super::RtTodo) {
     match (ps_at)(input, index) {
         Some(b':') => match (ps_at)(input, (index + 1)) {
             Some(c) => (ps_is_name_q)(c),
@@ -439,15 +440,15 @@ pub fn ps_indexable_var_at(input: _, index: _) {
 }
 
 // POWERSHELL_EXPRESSION_RE approximation, faithful alternatives
-pub fn ps_expression_at(input: _, index: _) {
+pub fn ps_expression_at(input: super::RtTodo, index: super::RtTodo) {
     {
         let n = (input.len() as i64);
         {
-            fn at(i: _) {
+            fn at(i: super::RtTodo) {
                 (ps_at)(input, i)
             }
             {
-                fn scan_name(i: _) {
+                fn scan_name(i: super::RtTodo) {
                     {
                         let mut j = Box::new(i);
                         {
@@ -462,7 +463,7 @@ pub fn ps_expression_at(input: _, index: _) {
                     }
                 }
                 {
-                    fn dollar_var(i: _) {
+                    fn dollar_var(i: super::RtTodo) {
                         match (at)((i + 1)) {
                             // at '$'
                             Some(b'{') => true,
@@ -489,7 +490,7 @@ pub fn ps_expression_at(input: _, index: _) {
                         }
                     }
                     {
-                        fn number(i: _) {
+                        fn number(i: super::RtTodo) {
                             {
                                 let mut j = Box::new(i);
                                 {

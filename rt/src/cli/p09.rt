@@ -168,8 +168,9 @@ pub fn codemode_warmup_started() -> RtAny {
 // RT-TODO init:       rt_hashtbl_iter
 // RT-TODO init:         (fun _ host -> crate::codemode_exec::repl_forget host ~session_id)
 // RT-TODO init:         codemode_hosts
-;
+pub fn rt_init_repl_cancel() -> RtAny {
   crate::session_deep::repl_cancel_hook = crate::codemode_exec::cancel_session_jobs
+}
 
 
 /* Inner-tool context of each cached codemode host, so each turn
@@ -519,7 +520,7 @@ pub fn form_field_json(field: form_field) -> RtAny {
 }
 
 pub enum FormOutcome {
-    Form_answered(Vec<(String * Json)>),
+    Form_answered(Vec<(String, Json)>),
     Form_cancelled(Option<String>),
 }
 

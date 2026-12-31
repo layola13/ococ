@@ -39,7 +39,7 @@ let options = request.options;
             ("type", str "additional_tools"),
             ("role", str "developer"),
             ( "tools",
-              crate::message::Array (list_map lower_declared declared_tools) ),
+              crate::message::Array (ListMap LowerDeclared DeclaredTools) ),
           ],
       ];
   let input =
@@ -98,7 +98,7 @@ let options = request.options;
          (|include_obfuscation|            obj
              [
                ( "include_obfuscation",
-                 crate::message::bool include_obfuscation ),
+                 crate::message::bool IncludeObfuscation ),
              ])
          options.include_obfuscation)
       fields;
@@ -274,13 +274,13 @@ match usage_json { /* RT-TODO: match arms/close */
                        (crate::provider_openai::sum_tokens [ cached, cache_write ])
                        0.));
       let cost_usd, cost_source =
-        crate::turn::reported_billing (float_field "cost" usage)
+        crate::turn::reported_billing (FloatField "Cost" Usage)
           
             (option_bind (field "copilot_usage" usage)
                (float_field "total_nano_aiu"));
       Some
         {
-          crate::turn::empty_usage with
+          crate::turn::empty_usage With
           inputTokens = input;
           outputTokens = output;
           nonCachedInputTokens = non_cached;
@@ -307,7 +307,7 @@ pub struct ToolState {
 }
 pub struct Parser {
     pub metadata_key: String,
-    // RT-TODO: record field /* OpenAIFreeform.tools(request) for this stream. */   custom_tools : Vec<(String , crate::ai_freeform::custom)>
+    pub custom_tools: Vec<(String , crate::ai_freeform::custom)>,
     pub include_raw: bool,
     pub hosted: Vec<String>,
     pub message_id: Option<String>,
@@ -315,7 +315,7 @@ pub struct Parser {
     pub text_open: std::collections::HashMap<String, ()>,
     pub reasoning_open: std::collections::HashMap<String, ()>,
     pub reasoning_items: std::collections::HashMap<String, ()>,
-    pub tools: std::collections::HashMap<String, tool_state>,
+    pub tools: std::collections::HashMap<String, ToolState>,
     pub tool_order: Vec<String>,
     pub output_items: std::collections::HashMap<i64, String>,
     pub completed_compactions: std::collections::HashMap<String, ()>,
@@ -413,7 +413,7 @@ match _arg { /* RT-TODO: function arms/close */
   _ => "item"
 }}
 pub fn mint_counter() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 
 /* resolveItem: an item adopts the id already open in its output
    slot; otherwise it keeps its id or gets a locally minted one. */

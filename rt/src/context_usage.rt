@@ -38,7 +38,7 @@ pub struct ContextUsage {
 // grouped display: the raw total rounded
 // sidebar_context.rs Usage.tokens
 
-pub fn last_assistant_with_usage(mut boundary: Option<String>, mut messages: Vec<_>) {
+pub fn last_assistant_with_usage<Arg0>(mut boundary: Option<String>, mut messages: Vec<Arg0>){
     {
         let mut boundary = match /* sidebar_context.rs usage(): an empty boundary is no boundary */ boundary {
             Some("") => { None },
@@ -50,7 +50,7 @@ pub fn last_assistant_with_usage(mut boundary: Option<String>, mut messages: Vec
                 None => { None },
                 Some(id) => {
                     {
-                        fn go(mut index: i64, mut __arg: _) {
+                        fn go<Arg0>(mut index: i64, mut __arg: Arg0){
                             match __arg {
                                 [] => { None },
                                 [message, rest @ ..] => {
@@ -132,7 +132,7 @@ pub fn cost_tiers_price_cache(mut costs: Vec<crate::models_catalog::Cost>) {
     costs.into_iter().any((|cost| ((cost.cache_read > 0.) || (cost.cache_write > 0.))))
 }
 
-pub fn of_messages(mut boundary: Option<String>, mut cache_support: Option<_>, mut messages: Vec<_>) {
+pub fn of_messages<Arg0, Arg1>(mut boundary: Option<String>, mut cache_support: Option<Arg0>, mut messages: Vec<Arg1>){
     let cache_support = cache_support.unwrap_or_else(|| vec![]);
     match last_assistant_with_usage(boundary, messages) {
         None => { None },

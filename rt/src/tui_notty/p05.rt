@@ -4,9 +4,9 @@
 /* stdin readable: without this the mid-turn poller never
        consumes terminal input at all (esc/mouse sat in the tty
        buffer until the turn ended)  */
-pub fn reader_event(reader: _, term: _, timeout: _) -> Option<TermEvent> {
+pub fn reader_event(reader: super::RtTodo, term: super::RtTodo, timeout: super::RtTodo) -> Option<TermEvent> {
     {
-        fn loop_(deadline: _, zero_reads: _) {
+        fn loop_(deadline: super::RtTodo, zero_reads: super::RtTodo) {
             match (decoder_next)(reader.decoder) {
                 Some(event) => {
                     { reader.exceptional_streak = 0; };
@@ -42,7 +42,7 @@ pub fn reader_event(reader: _, term: _, timeout: _) -> Option<TermEvent> {
                                 wait
                             };
                             {
-                                fn read_and_feed(next_zero_reads: _) {
+                                fn read_and_feed(next_zero_reads: super::RtTodo) {
                                     {
                                         (reassert_console_raw_mode)(());
                                         {
@@ -168,24 +168,24 @@ pub fn reader_event(reader: _, term: _, timeout: _) -> Option<TermEvent> {
 }
 
 // RT-STUB: Condition.create
-pub fn stub_condition_create(_a0: _) -> _ { panic!("RT-STUB: Condition.create") }
+pub fn stub_condition_create(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Condition.create") }
 // RT-STUB: Condition.signal
-pub fn stub_condition_signal(_a0: _) -> _ { panic!("RT-STUB: Condition.signal") }
+pub fn stub_condition_signal(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Condition.signal") }
 // RT-STUB: Condition.wait
-pub fn stub_condition_wait(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Condition.wait") }
+pub fn stub_condition_wait(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Condition.wait") }
 // RT-STUB: Mutex.create
-pub fn stub_mutex_create(_a0: _) -> _ { panic!("RT-STUB: Mutex.create") }
+pub fn stub_mutex_create(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.create") }
 // RT-STUB: Mutex.lock
-pub fn stub_mutex_lock(_a0: _) -> _ { panic!("RT-STUB: Mutex.lock") }
+pub fn stub_mutex_lock(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.lock") }
 // RT-STUB: Mutex.unlock
-pub fn stub_mutex_unlock(_a0: _) -> _ { panic!("RT-STUB: Mutex.unlock") }
+pub fn stub_mutex_unlock(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Mutex.unlock") }
 // RT-STUB: Thread.create
-pub fn stub_thread_create(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Thread.create") }
+pub fn stub_thread_create(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Thread.create") }
 // RT-STUB: Unix.error_message
-pub fn stub_unix_error_message(_a0: _) -> _ { panic!("RT-STUB: Unix.error_message") }
+pub fn stub_unix_error_message(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.error_message") }
 // RT-STUB: Unix.isatty
-pub fn stub_unix_isatty(_a0: _) -> _ { panic!("RT-STUB: Unix.isatty") }
+pub fn stub_unix_isatty(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.isatty") }
 // RT-STUB: Unix.read
-pub fn stub_unix_read(_a0: _, _a1: _, _a2: _, _a3: _) -> _ { panic!("RT-STUB: Unix.read") }
+pub fn stub_unix_read(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo, _a3: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.read") }
 // RT-STUB: Unix.write
-pub fn stub_unix_write(_a0: _, _a1: _, _a2: _, _a3: _) -> _ { panic!("RT-STUB: Unix.write") }
+pub fn stub_unix_write(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo, _a3: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.write") }

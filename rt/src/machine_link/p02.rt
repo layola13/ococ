@@ -40,7 +40,7 @@ pub mod noise {
     }
 
     // RT-TODO: return type of cipher_encrypt to pin in compile phase.
-    pub fn cipher_encrypt(mut state: State, ad: String, plaintext: String) {
+    pub fn cipher_encrypt(mut state: crate::session_execution::State, ad: String, plaintext: String) {
         match state.key {
         None => { Ok(plaintext) },
         Some(key) => { if (state.failed || (state.nonce == i64::MIN)) { Err(Wrong_step) } else { if (((plaintext.len() as i64) + tag_length) > max_message) { { {
@@ -56,7 +56,7 @@ pub mod noise {
     }
 
     // RT-TODO: return type of cipher_decrypt to pin in compile phase.
-    pub fn cipher_decrypt(mut state: State, ad: String, ciphertext: String) {
+    pub fn cipher_decrypt(mut state: crate::session_execution::State, ad: String, ciphertext: String) {
         match state.key {
         None => { Ok(ciphertext) },
         Some(key) => { if (state.failed || (state.nonce == i64::MIN)) { Err(Wrong_step) } else { if ((ciphertext.len() as i64) > max_message) { { {
@@ -76,7 +76,7 @@ pub mod noise {
     }
 
     // RT-TODO: return type of cipher_rekey to pin in compile phase.
-    pub fn cipher_rekey(mut state: State) {
+    pub fn cipher_rekey(mut state: crate::session_execution::State) {
         match state.key {
         None => { () },
         Some(key) => { let out = aes_gcm_encrypt(key, (nonce_bytes(((-1i64)))), "".to_string(), (std::iter::repeat(0u8 as char).take(32 as usize).collect::<String>()));
@@ -491,7 +491,7 @@ pub fn valid_machine_name(name: String) -> bool {
 
 // RT-TODO: return type of welcome_name to pin in compile phase.
 
-pub fn welcome_name(machine: Machine) {
+pub fn welcome_name(machine: crate::machine_link::Machine) {
     if valid_machine_name(machine) { machine } else { { let mut slug = machine.bytes().map(|_c| (|c| { let c = (c as char).to_ascii_lowercase() as u8;
     if (((((c >= b'a') && (c <= b'z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'-')) { c } else { b'-' } })(_c) as char).collect::<String>();
     let candidate = let slug = if (((slug != "".to_string()) && (slug.as_bytes()[0 as usize] >= b'a')) && (slug.as_bytes()[0 as usize] <= b'z')) { slug } else { ("w-".to_string() + slug) };
@@ -585,7 +585,7 @@ pub fn accept_handshake(carrier: Carrier, identity: Identity /* ~(identity) */, 
 // sending the join secret (link.ts dial).
 // RT-TODO: return type of dial_handshake to pin in compile phase.
 
-pub fn dial_handshake(carrier: Carrier, home: Home /* ~home */, identity: Identity /* ~(identity) */, secret: Option<String> /* ?secret */, static_: Option<String> /* ?static */, ephemeral: Option<String> /* ?ephemeral */, rekey_interval: i64 /* ?(rekey_interval = ) */) {
+pub fn dial_handshake(carrier: Carrier, home: crate::machine_link::Home /* ~home */, identity: Identity /* ~(identity) */, secret: Option<String> /* ?secret */, static_: Option<String> /* ?static */, ephemeral: Option<String> /* ?ephemeral */, rekey_interval: i64 /* ?(rekey_interval = ) */) {
     let secret_bytes = match secret {
     Some(s) => { s },
     None => { std::iter::repeat(0u8 as char).take(32 as usize).collect::<String>() }
@@ -693,7 +693,7 @@ pub fn string_field(json: crate::json::Json, name: String) {
     }
 }
 
-pub fn valid_hello_home(home: Home) -> bool {
+pub fn valid_hello_home(home: crate::machine_link::Home) -> bool {
     let len = (home.len() as i64);
     (((((len > 0) && (home.as_bytes()[0 as usize] == b'/'))) || (((((len >= 3) && (((((home.as_bytes()[0 as usize] >= b'a') && (home.as_bytes()[0 as usize] <= b'z'))) || (((home.as_bytes()[0 as usize] >= b'A') && (home.as_bytes()[0 as usize] <= b'Z')))))) && (home.as_bytes()[1 as usize] == b':')) && (((home.as_bytes()[2 as usize] == b'\\') || (home.as_bytes()[2 as usize] == b'/')))))) || ((((len >= 2) && (home.as_bytes()[0 as usize] == b'\\')) && (home.as_bytes()[1 as usize] == b'\\'))))
 }
@@ -722,7 +722,7 @@ pub fn parse_hello(bytes: String) {
     }
 }
 
-pub fn hello_json(protocol: String /* ~protocol */, os: String /* ~os */, arch: String /* ~arch */, home: Home /* ~home */, shell: Option<String> /* ?shell */, instance: String /* ~instance */, version: Option<String> /* ?version */, capabilities: String /* ?(capabilities = [ ]) */, _unit: ()) -> crate::json::Json {
+pub fn hello_json(protocol: String /* ~protocol */, os: String /* ~os */, arch: String /* ~arch */, home: crate::machine_link::Home /* ~home */, shell: Option<String> /* ?shell */, instance: String /* ~instance */, version: Option<String> /* ?version */, capabilities: String /* ?(capabilities = [ ]) */, _unit: ()) -> crate::json::Json {
     crate::json::Json::Object((list_append(vec![("type".to_string(), crate::json::Json::String("hello".to_string())), ("protocol".to_string(), crate::json::Json::Number((protocol.to_string()))), ("os".to_string(), crate::json::Json::String(os)), ("arch".to_string(), crate::json::Json::String(arch)), ("home".to_string(), crate::json::Json::String(home))], list_append((match shell {
     Some(shell) => { vec![("shell".to_string(), crate::json::Json::String(shell))] },
     None => { Vec::new() }

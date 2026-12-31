@@ -23,7 +23,7 @@ pub fn max_media_recoveries() {
 4
 }
 pub fn route<T0, T1, T2>(provider_id: T0, model_id: T1, base_url: T2) /* RT-TODO: labelled/optional params */ {
-crate::media_limit::route_key provider_id model_id
+crate::media_limit::route_key ProviderId ModelId
     (if base_url = "" { None } else { Some(base_url) }
 
 /* ---------- history <-> Media_limit.message ---------- */
@@ -40,7 +40,7 @@ match list_assoc_opt name fields { /* RT-TODO: match arms/close */
 }}
 pub fn attachment_part() {
 match _arg { /* RT-TODO: function arms/close */
-  crate::message::Object fields
+  crate::message::Object Fields
     when (match list_assoc_opt "native" fields { /* RT-TODO: match arms/close */
           Some (crate::message::Object native) => (
               match list_assoc_opt "opencode" native { /* RT-TODO: match arms/close */
@@ -190,7 +190,7 @@ let messages = of_history history;
   (append_notes history (removed_notes bounded), measured)
 }
 pub fn measure_history<T0>(history: T0) {
-crate::media_limit::measure_media (of_history history)
+crate::media_limit::measure_media (OfHistory History)
 
 /** recoverMedia (runner/llm.ts): MediaLimit records the count
     cap from the provider detail, PayloadTooLarge tightens the
@@ -212,5 +212,5 @@ problem = "media-limit" || problem = "payload-too-large"
     no longer apply (runner/llm.ts clearSession on compaction). */
 }
 pub fn clear_session<T0>(session_id: T0) {
-crate::media_limit::clear_session service session_id
+crate::media_limit::clear_session Service SessionId
 }

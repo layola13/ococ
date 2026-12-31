@@ -87,13 +87,13 @@ pub fn inline_markdown_cont1() {
                if after < n && text[after] == '[' {
                  match bracket after { /* RT-TODO: match arms/close */
                  Some (lab2, after2) =>                      /* a link label must hold a non-whitespace
-                        character: "[a][ ]" is a shortcut plus a
+                        character: "[A][ ]" Is A Shortcut Plus A
                         literal "[ ]", not a full reference (the
                         image form already shows it that way);
                         the collapsed "[a][]" stays a reference.
                         The link text itself may be empty or
                         whitespace when the reference label is
-                        not: "[][foo]", "[ ][foo]" and the image
+                        not: "[][Foo]", "[ ][Foo]" And The Image
                         forms are full references, while the
                         collapsed "[][]" / "[ ][]" and a bare
                         "[]" stay literal, their label being
@@ -170,9 +170,9 @@ pub fn inline_markdown_cont1() {
                                if text.[q] = '(' { ')' } else { text.[q];
                              let /* RT-TODO: local rec fn */ go q =
                                if q >= n { None
-                               } } else { if text.[q] = '\\' && q + 1 < n {
+                               } else { if text.[q] = '\\' && q + 1 < n {
                                  go (q + 2)
-                               } } else { if text.[q] = closer {
+                               } else { if text.[q] = closer {
                                  Some (q + 1)
                                } else { go (q + 1);
                              (match go (q + 1) { /* RT-TODO: match arms/close */
@@ -181,9 +181,9 @@ pub fn inline_markdown_cont1() {
                            } else { false;
                  if at_line_start && valid_def {
                    Some ("\000def", after)
-                 } } else { if trim label = "" { None
+                 } else { if trim label = "" { None
                  } else { Some ("", after }
-               } } else { if trim label = "" { None
+               } else { if trim label = "" { None
                } else { Some ("", after);
              (match full { /* RT-TODO: match arms/close */
               Some (lab2, after2)
@@ -218,7 +218,7 @@ pub fn inline_markdown_cont1() {
                       match mode { /* RT-TODO: match arms/close */
                       Rendered =>                           if lab2 = "\000def" {
                             span_ctx link_ctx ("[" + label + "]")
-                          } } else { if img {
+                          } else { if img {
                           /* a full-reference image conceals its
                              label like the link form and the
                              collapsed/shortcut image forms:
@@ -237,7 +237,7 @@ pub fn inline_markdown_cont1() {
                   tokenize after2 (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
               None => plain_run i acc)
          None => plain_run i acc)
-      } } else { if
+      } else { if
         /* GFM bare autolink at a word boundary */
         ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
          || (c >= '0' && c <= '9'))
@@ -252,7 +252,7 @@ pub fn inline_markdown_cont1() {
                    |(_, bold, italic, _, strike)|                      span_ctx (md.link, bold, italic, true, strike) raw )
                 /* RT-TODO: cons */ +  acc)
         None => plain_run i acc)
-      } } else { if
+      } else { if
         c = '!' && i + 1 < n && text.[i + 1] = '['
         && parse_link (i + 1) != None
       then (
@@ -276,7 +276,7 @@ pub fn inline_markdown_cont1() {
               None => shown;
             tokenize after (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
         None => plain_run i acc)
-      } } else { if
+      } else { if
         ((not in_link) || alt_link) && c = '[' && parse_link i != None
         &&
         (match parse_link i { /* RT-TODO: match arms/close */
@@ -310,7 +310,7 @@ pub fn inline_markdown_cont1() {
               None => shown;
             tokenize after (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
         None => plain_run i acc)
-      } } else { if c = '<' {
+      } else { if c = '<' {
         /* uri/email autolink (CommonMark), else raw HTML token
            verbatim (no markdown parsing inside), else plain */
         match autolink_end_at i { /* RT-TODO: match arms/close */
@@ -328,7 +328,7 @@ pub fn inline_markdown_cont1() {
             Some after =>                 tokenize after
                   (plain_atom (string_sub text i (after - i))  /* RT-TODO: cons */ +  acc)
             None => plain_run i acc)
-      } } else { if
+      } else { if
         c = '~' && i + 1 < n && text.[i + 1] = '~' && i + 2 < n
         && not (is_space text.[i + 2] || text.[i + 2] = '\n')
         && find_strike_close "~~" (i + 2) != None
@@ -360,7 +360,7 @@ pub fn inline_markdown_cont1() {
               Source => span_ctx strike_ctx raw;
             tokenize (j + 2) (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
         None => plain_run i acc)
-      } } else { if
+      } else { if
         c = '~' && i + 1 < n && text.[i + 1] != '~'
         && not (is_space text.[i + 1] || text.[i + 1] = '\n')
         && find_strike_close "~" (i + 1) != None
@@ -392,7 +392,7 @@ pub fn inline_markdown_cont1() {
               Source => span_ctx strike_ctx raw;
             tokenize (j + 1) (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
         None => plain_run i acc)
-      } } else { if c = '*' || c = '_' {
+      } else { if c = '*' || c = '_' {
         let /* RT-TODO: local rec fn */ run j =
           if j < n && text.[j] = c { run (j + 1) } else { j;
         let after = run i;
@@ -400,7 +400,7 @@ pub fn inline_markdown_cont1() {
         tokenize after
           (INDelim (c, ref len, can_open c i len, can_close c i len)
             /* RT-TODO: cons */ +  acc)
-      } } else { if
+      } else { if
         /* session-link.ts inline hook: a complete ses_ mention
            in prose/heading text (link spans and table cells
            never reach here: labels render with [in_link], table
@@ -420,7 +420,7 @@ pub fn inline_markdown_cont1() {
                      } else { mention.text);
             tokenize mention.end_ (INAtom (mention.text, render)  /* RT-TODO: cons */ +  acc)
         None => plain_run i acc)
-      } } else { if
+      } else { if
         /* bare file path in prose: paints only when the file
            exists (resolver), so path-shaped prose stays plain */
         file_link != None && not in_link
@@ -446,7 +446,7 @@ pub fn inline_markdown_cont1() {
        it */
     let /* RT-TODO: local rec fn */ stop_at j =
       if j >= n { j
-      } } else { if
+      } else { if
         j > i
         && ((text.[j] >= 'a' && text.[j] <= 'z')
            || (text.[j] >= 'A' && text.[j] <= 'Z')
@@ -454,7 +454,7 @@ pub fn inline_markdown_cont1() {
         && string_contains " \t\n\001(*_~" text.[j - 1]
         && bare_autolink j != None
       then j
-      } } else { if
+      } else { if
         /* a session mention starts here: the plain run stops so
            tokenize can paint it as one link atom (its '_' would
            otherwise split it into a delimiter) */
@@ -462,7 +462,7 @@ pub fn inline_markdown_cont1() {
         && (text.[j] = 's' || text.[j] = '@')
         && crate::session_mention::mention_at text j != None
       then j
-      } } else { if
+      } else { if
         /* an existing-file path starts here: stop so tokenize
            paints it as one link atom */
         j > i && file_link != None && not in_link
@@ -471,7 +471,7 @@ pub fn inline_markdown_cont1() {
             Some (_, cand) => file_resolve cand != None
             None => false)
       then j
-      } } else { if j = i { stop_at (j + 1)
+      } else { if j = i { stop_at (j + 1)
       } else {
         match text.[j] { /* RT-TODO: match arms/close */
         '*' | '_' | '`' | '[' | '<' | '~' | '\\' | '&' => j
@@ -571,7 +571,7 @@ pub fn inline_markdown_cont1() {
                 };
               let next = s.dll_next;
               if remaining = 0 { unlink s
-              } } else { if can_open_d { openers: s  /* RT-TODO: cons */ +  openers;
+              } else { if can_open_d { openers: s  /* RT-TODO: cons */ +  openers;
               walk next
           _ => walk s.dll_next);
     walk head;
@@ -626,4 +626,23 @@ pub fn inline_markdown_cont1() {
 }
 
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}

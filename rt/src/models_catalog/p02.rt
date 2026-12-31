@@ -45,10 +45,10 @@ pub struct Route {
     pub system_updates: Option<bool>,
     /* RT-TODO: field / * models-dev.ts route freeform: api.capabilities.tools.freeform
      filtered to known formats. */
-  pub freeform: String list option,
+  pub freeform: Option<Vec<String>>,
     /* RT-TODO: field / * models-dev.ts route compatibility: api.compatibility
      reasoning_field / max_tokens_field / media_input. */
-  pub compatibility: Json.t option,
+  pub compatibility: Option<crate::json::Json>,
 }
 pub fn known_freeform_formats<T0>(formats: T0) {
 list_filter (|f| list_mem f [ "text", "lark", "regex" ]) formats
@@ -488,7 +488,7 @@ match
                   crate::json::Object
                     [
                       ( "text",
-                        crate::json::Object [ ("input", input), ("output", output) ]
+                        crate::json::Object [ ("Input", Input), ("Output", Output) ]
                       ),
                     ]
               None => crate::json::Null;
@@ -506,7 +506,7 @@ match
                      crate::json::Object
                        [
                          ( "input",
-                           crate::json::Array (list_map (|s| crate::json::String s) input)
+                           crate::json::Array (ListMap (|S| crate::json::String S) Input)
                          ),
                          ( "output",
                            crate::json::Array
@@ -566,7 +566,7 @@ match
              ("id", crate::json::String id),
              ("name", crate::json::String name),
              ( "env",
-               crate::json::Array (list_map (|s| crate::json::String s) environment) ),
+               crate::json::Array (ListMap (|S| crate::json::String S) Environment) ),
              ("models", crate::json::Object (list_filter_map convert models)),
            ])
   _ => None
@@ -768,7 +768,7 @@ match decode_catalog_text_collect false text { /* RT-TODO: match arms/close */
 /* --- streamed catalog decode (--mem 64 and below) ---
    [decode_catalog_text] still needs the whole 11 MB JSON text
    resident, and shares only after the ~12.7 MB unshared catalog
-   exists: a ~34 MB heap high-water mark on a cold start, which by
+   exists: A ~34 MB Heap High-Water Mark On A Cold Start, Which By
    itself breaks a 64 MB budget. Reading the members of the top
    level object/array straight from a channel (gzip's stdout, a
    cache file) and sharing each provider as it is decoded keeps
@@ -784,9 +784,9 @@ pub struct Stream_fail(String);
    ~330. Applied as each provider is decoded, so the dropped ones
    are never resident. The decoded-catalog cache is not written
    while a filter is set (it must stay complete for other tiers). */
-}
+
 pub fn snapshot_filter<T0, T1, T2, T3>(snapshot: T0, bool: T1, option_arg2: T2, ref_arg3: T3) {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn keep_snapshot<T0>(s: T0) {
 match snapshot_filter { /* RT-TODO: match arms/close */ None => true | Some(f) => f s

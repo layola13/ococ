@@ -89,7 +89,7 @@ pub fn close_handle_conpty_native() { panic!("RT-STUB close_handle_conpty_native
 pub fn unsetenv() { panic!("RT-STUB unsetenv") } // RT-TODO: signature String -> ()
 
 
-pub fn buffer_limit() {
+pub fn buffer_limit() -> i64 {
  1024 * 1024 * 2
 
 // OPENCODE_PTY_DEBUG stage markers (CI diagnosis; test_spawn
@@ -109,7 +109,7 @@ pub fn debug_log<T0>(format: T0) {
 
 
 }
-pub fn debug_poll_count() {
+pub fn debug_poll_count() -> i64 {
  0
 } // RT-TODO: value binding, call-site shape
 
@@ -117,7 +117,7 @@ pub fn debug_poll_count() {
 pub const EXITED_LIMIT: i64 = 25; // RT-TODO: value exited_limit
 
 
-pub fn replay_chunk() {
+pub fn replay_chunk() -> i64 {
  64 * 1024
 } // RT-TODO: value binding, call-site shape
 
@@ -346,7 +346,7 @@ pub fn close_proc<T0>(proc: T0) {
 // before close; this keeps close alone from leaking).
       if proc.exit_code == None { kill_proc proc;
       (/*RT-TODO try*/ close_handle_conpty_native proc.input_handle /*RT-TODO with*/ _ -> ());
-      close_conpty proc;
+      close_conpty(proc);
       (/*RT-TODO try*/ close_handle_conpty_native proc.master_handle /*RT-TODO with*/ _ -> ());
       (/*RT-TODO try*/ close_handle_conpty_native proc.job_handle /*RT-TODO with*/ _ -> ());
       proc.job_handle = 0n;
@@ -472,7 +472,7 @@ pub fn poll_proc<T0, T1, T2>(proc: T0, on_data: T1, on_exit: T2) {
 // lets the pipe reach EOF.  [on_exit] then fires from
 // the check below once that EOF (or a grace period) is
 // seen, so subscribers get the final data first.
-        close_conpty proc;
+        close_conpty(proc);
         if !proc.eof { drain ()
       }
       } else { {
@@ -484,7 +484,7 @@ pub fn poll_proc<T0, T1, T2>(proc: T0, on_data: T1, on_exit: T2) {
     if !proc.eof { drain ();
     if proc.exit_code == None { {
       if crate::platform::is_windows {
-        match wait_conpty_native proc.process_handle {
+        match wait_conpty_native(proc.process_handle) {
         Some(code) => note_exit code,
         None => if verbose { debug_log "poll wait running",
         exception exn =>
@@ -588,7 +588,7 @@ pub fn valid_utf8<T0>(s: T0) {
 
 }}}}}}}
 pub fn decode_input<T0>(data: T0) {
- if valid_utf8 data { Some data } else { None
+ if valid_utf8(data) { Some(data) } else { None
 
 // --- connect tickets (pty/ticket.ts) ---
 }
@@ -604,7 +604,7 @@ pub mod ticket {
     }
 
     pub fn scope<T0, T1, T2>(directory: T0, workspace_id: T1, pty_id: T2) {
-      { pty_id:  Some(pty_id), mcp_client:  None, directory, workspace_id }
+      Scope { pty_id: Some(pty_id), mcp_client: None, directory, workspace_id }
     }
 
     pub struct Stored {
@@ -613,20 +613,20 @@ pub mod ticket {
     }
 
     pub struct Pty {
-        pub tickets: std::collections::HashMap<String, stored>,
+        pub tickets: std::collections::HashMap<String, Stored>,
         pub ttl_seconds: f64,
         pub capacity: i64,
     }
 
     pub fn make<T0>(arg0: T0 /*RT-TODO pattern ?(ttl_seconds = 60.)*/) {
-      { tickets:  crate::hashtbl::create(64), ttl_seconds, capacity:  10_000 }
+      Pty { tickets: crate::hashtbl::create(64), ttl_seconds, capacity: 10_000 }
     }
 
     pub fn issue<T0, T1>(t: T0, scope: T1) {
       if crate::hashtbl::length(t.tickets) >= t.capacity { {
         let now = crate::unix::gettimeofday(()) ;
         crate::hashtbl::filter_map_inplace
-          (|_, stored| if stored.expires > now { Some stored } else { None)
+          (|_, stored| if stored.expires > now { Some(stored) } else { None)
           t.tickets
       };
       let ticket = random_uuid () ;
@@ -635,6 +635,7 @@ pub mod ticket {
       (ticket, max 1 (int_of_float (crate::float::round(t.ttl_seconds))))
     }
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn consume<T0, T1, T2>(t: T0, scope: T1, ticket: T2) {
       match crate::hashtbl::find_opt(t.tickets, ticket) {
       | Some(stored)
@@ -653,10 +654,8 @@ pub mod ticket {
     }
 
     // --- ordinary PTY registry (core/src/pty.ts) ---
-}}
+} // close ticket module
 
-
-}
 pub struct Info {
     pub id: String,
     pub title: String,
@@ -699,7 +698,7 @@ pub struct Subscriber {
 pub struct Session {
     pub info: Info,
     pub proc: Proc,
-    pub subscribers: std::collections::HashMap<i64, subscriber>,
+    pub subscribers: std::collections::HashMap<i64, Subscriber>,
     pub next_token: i64,
 }
 
@@ -723,7 +722,7 @@ pub struct Registry {
 
 
 pub fn make_registry<T0, T1>(arg0: T0 /*RT-TODO pattern ?(on_event = fun _ _ -> ())*/, directory: T1) {
-  { sessions:  Vec::new(), exit_order:  Vec::new(), on_event, directory }
+  Registry { sessions: Vec::new(), exit_order: Vec::new(), on_event, directory }
 }
 
 
@@ -758,8 +757,8 @@ pub fn remove_session<T0, T1>(registry: T0, id: T1) {
         crate::list::filter((|candidate| candidate.info.id != id), registry.sessions);
       registry.exit_order =
         crate::list::filter((|candidate| candidate != id), registry.exit_order);
-      teardown session;
-      close_proc session.proc;
+      teardown(session);
+      close_proc(session.proc);
       registry.on_event "pty.deleted"
         (crate::json::object [ ("id", crate::json::string(id)) ]),
 }}
@@ -805,14 +804,15 @@ pub fn poll<T0>(registry: T0) {
 }
 
 
+pub use list_ as list;
 pub fn list_<T0>(registry: T0) {
-  poll registry;
+  poll(registry);
   crate::list::map((|session| session.info), registry.sessions)
 }
 
 
 pub fn get<T0, T1>(registry: T0, id: T1) {
-  poll registry;
+  poll(registry);
   crate::option::map((|session| session.info), (find_session registry id))
 
 // PersistentPtyInfo.foregroundProcess: the tty foreground
@@ -841,7 +841,7 @@ pub fn foreground_process_of<T0, T1>(registry: T0, id: T1) {
                   go ()
             ;
             (/*RT-TODO try*/ go () /*RT-TODO with*/ _ -> ());
-            close_in ic;
+            close_in(ic);
             Some(crate::buffer::contents(buffer))
           /*RT-TODO with*/ _ -> None
         ;
@@ -858,7 +858,7 @@ pub fn foreground_process_of<T0, T1>(registry: T0, id: T1) {
                  ;
                  (match rest {
                   _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: tpgid /*RT-TODO cons*/ :: _ => (
-                      match int_of_string_opt tpgid {
+                      match int_of_string_opt(tpgid) {
                       Some(group) if group > 0 => (
                           match
                             read (crate::printf::sprintf("/proc/{}/comm", group))

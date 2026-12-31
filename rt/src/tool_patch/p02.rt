@@ -8,7 +8,7 @@
 // Part p02 of tool_patch (split at top-level declaration boundaries).
 use super::*;
 
-pub fn decode_lossy(mut bytes: _) {
+pub fn decode_lossy<Arg0>(mut bytes: Arg0){
     if crate::tool_edit::is_valid_utf8(bytes) {
         bytes
     }
@@ -69,7 +69,7 @@ pub fn decode_lossy(mut bytes: _) {
 // Environment.Failed cause message, node:fs shaped:
 // "EACCES: permission denied, open '<path>'".
 
-pub fn cause_message(mut error: _, mut syscall: String, mut path: String) {
+pub fn cause_message<Arg0>(mut error: Arg0, mut syscall: String, mut path: String){
     {
         let mut code = match error {
             unix_errno::EACCES => { "EACCES".to_string() },
@@ -147,7 +147,7 @@ pub enum Prepared {
         target: crate::tool_edit::Target, content: String, before: String, after: String, move_target: Option<crate::tool_edit::Target>
     },}
 
-pub fn prepared_target(mut __arg: _) {
+pub fn prepared_target<Arg0>(mut __arg: Arg0){
     match __arg {
         Prepared::PAdd {
             target, ..
@@ -164,7 +164,7 @@ pub fn prepared_target(mut __arg: _) {
             target
         },}}
 
-pub fn trim_diff(mut diff: _) {
+pub fn trim_diff<Arg0>(mut diff: Arg0){
     {
         let mut lines = diff.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
         {
@@ -206,7 +206,7 @@ pub fn trim_diff(mut diff: _) {
                             .collect::<Vec<_>>(), lines))
                         }}}}}}}
 
-pub fn patch_file(mut change: _, mut after_override: _) {
+pub fn patch_file<Arg0, Arg1>(mut change: Arg0, mut after_override: Arg1){
     {
         let mut (target, before, after, status) = match change {
             Prepared::PAdd {
@@ -234,7 +234,7 @@ pub fn patch_file(mut change: _, mut after_override: _) {
                     __r
                 }}}}}
 
-pub fn dedup(mut list: _) {
+pub fn dedup<Arg0>(mut list: Arg0){
     list.into_iter().fold(vec![], (|acc, item| if acc.contains(&item) {
         acc
     }
@@ -250,7 +250,7 @@ pub fn dedup(mut list: _) {
 // [format_file] mirrors Formatter.file: it may rewrite the file and
 // returns whether it formatted it.
 
-pub fn execute_locked(mut cwd: String, mut authorize: _, mut format_file: Option<_>, mut input: Input) {
+pub fn execute_locked<Arg0, Arg1>(mut cwd: String, mut authorize: Arg0, mut format_file: Option<Arg1>, mut input: Input){
     let format_file = format_file.unwrap_or_else(|| |_| false);
     if (input.patch_text == "".to_string()) {
         Error("patchText is required".to_string())
@@ -403,7 +403,7 @@ pub fn execute_locked(mut cwd: String, mut authorize: _, mut format_file: Option
                                                                                                                 target, content: next, before, after: content, move_target
                                                                                                             }))}}},}})},}})},}})},})},}})},};
                                     {
-                                        fn prepare_all(mut acc: Vec<_>, mut __arg: _) {
+                                        fn prepare_all<Arg0, Arg1>(mut acc: Vec<Arg0>, mut __arg: Arg1){
                                             match __arg {
                                                 [] => {
                                                     Ok(( {
@@ -713,7 +713,7 @@ pub fn execute_locked(mut cwd: String, mut authorize: _, mut format_file: Option
 // destination), sorted inside File_mutation so concurrent
 // multi-file patches cannot deadlock.
 
-pub fn execute(mut cwd: String, mut authorize: _, mut format_file: Option<_>, mut input: Input) {
+pub fn execute<Arg0, Arg1>(mut cwd: String, mut authorize: Arg0, mut format_file: Option<Arg1>, mut input: Input){
     match parse(input.patch_text) {
         Error(_) => { execute_locked(cwd, authorize, format_file, input) },
         Ok(hunks) => {

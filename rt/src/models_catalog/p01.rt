@@ -54,11 +54,11 @@ pub struct Capabilities {
      freeform formats (models-dev.ts route freeform, known formats
      only), or config capabilities.freeform. None/empty: freeform
      tools go out as JSON tools. */
-  pub tools_freeform: String list option,
+  pub tools_freeform: Option<Vec<String>>,
     /* RT-TODO: field / * capabilities.tools.updates: bundled ai catalog
      (providers/catalog/{anthropic,openai,opencode}.json) kinds
      add/remove/replace; core models.dev does not read it. */
-  pub tools_updates: String list,
+  pub tools_updates: Vec<String>,
     /* RT-TODO: field / * capabilities.systemUpdates: models.dev
      api.capabilities.system_updates === true, or config
      compatibility.supportsSystemUpdates (may turn off). None
@@ -91,10 +91,10 @@ pub struct ModelInfo {
     pub enabled: bool,
     /* RT-TODO: field / * experimental.speed (schema/model.ts Speed): base model id, speed
      name, faster flag. */
-  pub speed: (String * String * bool) option,
+  pub speed: Option<(String, String, bool)>,
     /* RT-TODO: field / * experimental.promotion (schema/model.ts Promotion): factor and
      the UTC day it runs until. */
-  pub promotion: (float * String) option,
+  pub promotion: Option<(f64, String)>,
     pub limit_context: i64,
     pub limit_input: Option<i64>,
     pub limit_output: i64,
@@ -208,7 +208,7 @@ let has_text = |items|
 /* --- JSON helpers --- */
 }
 pub fn field<T0, T1>(name: T0, value: T1) {
-crate::json::find name value
+crate::json::find Name Value
 }
 pub fn field_string<T0, T1>(name: T0, value: T1) {
 option_bind (field name value) crate::json::as_string
@@ -238,7 +238,7 @@ match _arg { /* RT-TODO: function arms/close */
 }}
 pub fn json_number<T0>(value: T0) {
 if float_is_integer value && abs_float value < 9.007199254740992e15 {
-    crate::json::Number (string_of_int (int_of_float value))
+    crate::json::Number (StringOfInt (IntOfFloat Value))
   } else { crate::json::Number (printf_sprintf "%.15g" value }
 }
 pub fn opt_field<T0, T1>(name: T0, encode: T1) {
@@ -259,7 +259,7 @@ match (base, overlay) { /* RT-TODO: match arms/close */
                   acc
             None => acc + [ (key, value) ])
           left right;
-      crate::json::Object merged
+      crate::json::Object Merged
   _, value => value
 }}}
 pub fn merge_overlay<T0, T1>(base: T0, overlay: T1) {
@@ -865,5 +865,4 @@ match mode_cost_json { /* RT-TODO: match arms/close */
    fold tool changes. */
 }
 
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}

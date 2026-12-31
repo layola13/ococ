@@ -181,7 +181,7 @@ pub fn apply_layout_request_inner(state: State, request: crate::json::Json) -> S
                 Some(id) if (id != "".to_string()) => id,
                 _ => crate::session::id((tui(state)).session),
             };
-            ((split_pick_open_hook().lock().unwrap().clone())({ let mut __r = state; __r.split_pick = Some((direction, base_id, renderer_path)); __r }), Action::Continue)
+            ((split_pick_open_hook().lock().clone())({ let mut __r = state; __r.split_pick = Some((direction, base_id, renderer_path)); __r }), Action::Continue)
         },
         Some("toggle") => {
             (match state.split {
@@ -309,12 +309,12 @@ pub fn layout_geometry_cache() -> &'static std::sync::Mutex<Option<((i64, i64, S
 }
 
 pub fn layout_renderer(path: String) -> Option<String> {
-    match layout_renderer_cache().lock().unwrap().clone() {
+    match layout_renderer_cache().lock().clone() {
         Some((cached_path, renderer)) if ((cached_path == path) && renderer.alive) => Some(renderer),
         _ => {
             { match crate::frontend_plugin::spawn(path) {
                 Some(renderer) => {
-                    *layout_renderer_cache().lock().unwrap() = Some((path, renderer));
+                    *layout_renderer_cache().lock() = Some((path, renderer));
                     Some(renderer)
                 },
                 None => None,
@@ -324,7 +324,7 @@ pub fn layout_renderer(path: String) -> Option<String> {
 }
 
 pub fn split_other_hit(state: State, x: i64, y: i64) -> bool {
-    match (state.split, layout_geometry_cache().lock().unwrap().clone()) {
+    match (state.split, layout_geometry_cache().lock().clone()) {
         (Some(pane), Some(((cached_w, cached_h, direction, ratio), (_, _, (ox, oy, ow, oh))))) if ((((cached_w == width(state)) && (cached_h == height(state))) && (direction == split_direction_name(pane.split_dir))) && (ratio == pane.ratio)) => ((((x >= ox) && (x < (ox + ow))) && (y >= oy)) && (y < (oy + oh))),
         _ => false,
     }
@@ -379,7 +379,7 @@ pub fn diff_base_dialog<T1>(state: State, status: String, names: T1) -> crate::t
 // routes/session openQueuedPrompts: this session's queued
 // prompts in order, footer "i of n", actions delete (ctrl+d) /
 // undo (ctrl+u); select steers (runs next).
-pub fn pending_in_session<R>(session: crate::session::Session, entry: crate::tui_dialog::SessionEntry) -> R {
+pub fn pending_in_session<R>(session: crate::session::T, entry: crate::tui_dialog::SessionEntry) -> R {
     (|__a0| list_exists((|message| (crate::message::id(message) == entry.pending_id)), __a0))(crate::session::history(session))
 }
 
@@ -493,8 +493,8 @@ pub fn models_connected(state: State) -> bool {
 // palette's session.media.view gate reads it through this hook,
 // wired right after session_gallery (same pattern as the
 // split-pick hook)
-pub fn session_gallery_nonempty_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> bool>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(State) -> bool>>> = std::sync::OnceLock::new();
+pub fn session_gallery_nonempty_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> bool + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(State) -> bool + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| false))))
 }
 
@@ -535,7 +535,7 @@ pub fn palette_dialog_of<T1>(state: State, filter: Option<String>, remote_sessio
  // Commands with no registry entry keep their own bind.
     (|__a0| list_exists((|span: crate::tui_message::SummarySpan| {
         (((((span.span_key).len() as i64 > 11) && (str_sub(&span.span_key, 0, 11) == "compaction:".to_string())) && ((span.span_offset + 1) < (offset + view))) && (((span.span_offset + span.span_height) + 1) > offset))
-    }), __a0))(group_summary_spans_of(state))) }, ((stuck_header_of(state) != None)), ((((((session_find(state) && !((is_home(state)))) && !((awaiting_visible_permission(state)))) && (visible_form(state) == None)) && (location_unavailable(state) == None)) && !((composer_visible(state))))), ((((!((awaiting_visible_permission(state))) && (visible_form(state) == None)) && (location_unavailable(state) == None)) && !((composer_visible(state))))), ((session_gallery_nonempty_hook().lock().unwrap().clone())(state)), ((state.pip_item != None)), ((state.screens.highlights_items != Vec::new())), { let mut layout = layout(state);
+    }), __a0))(group_summary_spans_of(state))) }, ((stuck_header_of(state) != None)), ((((((session_find(state) && !((is_home(state)))) && !((awaiting_visible_permission(state)))) && (visible_form(state) == None)) && (location_unavailable(state) == None)) && !((composer_visible(state))))), ((((!((awaiting_visible_permission(state))) && (visible_form(state) == None)) && (location_unavailable(state) == None)) && !((composer_visible(state))))), ((session_gallery_nonempty_hook().lock().clone())(state)), ((state.pip_item != None)), ((state.screens.highlights_items != Vec::new())), { let mut layout = layout(state);
  // routes/session actions.rs find_enabled: the experiment
  // and a mounted prompt (not home, no permission/form
  // replacing it, location present)

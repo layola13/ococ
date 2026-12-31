@@ -57,8 +57,8 @@ pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(t: &std::collections:
 pub fn hashtbl_add<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
 pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
 pub fn hashtbl_remove<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: &K) { t.remove(k); }
-pub fn hashtbl_fold<F, K: Clone, V: Clone, A>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A where F: FnMut(K, V, A) -> A { t.iter().fold(init, |acc, (k, v)| f(k.clone(), v.clone(), acc)) }
-pub fn hashtbl_iter<F, K: Clone, V: Clone>(mut f: F, t: &std::collections::HashMap<K, V>) where F: FnMut(K, V) { for (k, v) in t { f(k.clone(), v.clone()); } }
+pub fn hashtbl_fold<F, K: Clone + Eq + std::hash::Hash, V: Clone, A>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A where F: FnMut(K, V, A) -> A { t.iter().fold(init, |acc, (k, v)| f(k.clone(), v.clone(), acc)) }
+pub fn hashtbl_iter<F, K: Clone + Eq + std::hash::Hash, V: Clone>(mut f: F, t: &std::collections::HashMap<K, V>) where F: FnMut(K, V) { for (k, v) in t { f(k.clone(), v.clone()); } }
 pub fn filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string()) }
 pub fn filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|s| if s.as_os_str().is_empty() { ".".to_string() } else { s.to_string_lossy().into_owned() }).unwrap_or_else(|| ".".to_string()) }
 pub fn filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().into_owned() }
@@ -306,7 +306,7 @@ pub struct SplitPane {
  // (markdown/table/tool/composer/footer at pane width),
  // not as raw text lines; None until first refresh loads
  // it from the store
-    pub other_session: Option<crate::session::Session>,
+    pub other_session: Option<crate::session::T>,
     pub other_running: bool,
  // "Working... 12s" / "Waiting for permission" / "Queued",
  // rendered with a spinner glyph while [other_running]
@@ -370,7 +370,7 @@ pub struct State {
     pub mcp_servers: Vec<crate::tui_dialogs::McpServer>,
     pub plugin_failed: i64,
     pub skills: crate::tui_dialogs::SkillLoad,
-    pub settings_stored: Box<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue>>,
+    pub settings_stored: Box<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send>,
     pub settings_current: Option<String>,
  // DialogConfig current
     pub themes_return_settings: bool,

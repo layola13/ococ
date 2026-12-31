@@ -13,29 +13,36 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-type Refresh = Arc<dyn Fn() + Send + Sync>;
+type Refresh = Arc<dyn Fn() + Send + Sync + Drop>;
+
+// Sized cell so registration identity is Arc::ptr_eq (rattle has
+// no ptr_eq for Arc<dyn ..>); OCaml compares with ==.
+#[derive(Drop)]
+struct RefreshCell {
+    refresh: Refresh,
+}
 
 // OCaml: let mutex = Mutex.create ()
 //        let refreshes : (string, unit -> unit) Hashtbl.t
-fn refreshes() -> &'static Mutex<HashMap<String, Refresh>> {
-    static REFRESHES: OnceLock<Mutex<HashMap<String, Refresh>>> = OnceLock::new();
+fn refreshes() -> &'static Mutex<HashMap<String, Arc<RefreshCell>>> {
+    static REFRESHES: OnceLock<Mutex<HashMap<String, Arc<RefreshCell>>>> = OnceLock::new();
     REFRESHES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 pub fn register(
     integration_id: &str,
     refresh: Refresh,
-) -> Box<dyn FnOnce() + Send> {
+) -> Box<dyn FnOnce() + Send + Drop> {
+    let cell = Arc::new(RefreshCell { refresh });
     refreshes()
         .lock()
-        .unwrap()
-        .insert(integration_id.to_string(), refresh.clone());
+        .insert(integration_id.to_string(), cell.clone());
     let integration_id = integration_id.to_string();
     Box::new(move || {
-        let mut refreshes = refreshes().lock().unwrap();
+        let mut refreshes = refreshes().lock();
         // OCaml physical equality: current == refresh
         let remove = match refreshes.get(&integration_id) {
-            Some(current) => Arc::ptr_eq(current, &refresh),
+            Some(current) => Arc::ptr_eq(current, &cell),
             None => false,
         };
         if remove {
@@ -45,7 +52,7 @@ pub fn register(
 }
 
 pub fn request(integration_id: &str) {
-    let refresh = refreshes().lock().unwrap().get(integration_id).cloned();
+    let refresh = refreshes().lock().get(integration_id).cloned();
     match refresh {
         None => {}
         Some(refresh) => {
@@ -53,9 +60,9 @@ pub fn request(integration_id: &str) {
             // waiting on a Console fetch it did not ask to complete.
             // A failing reload stays in its fiber, as in the
             // original. (OCaml: try refresh () with _ -> ())
-            let _ = std::thread::spawn(move || {
+            std::thread::spawn_detached(move || {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    refresh()
+                    (refresh.refresh)()
                 }));
             });
         }

@@ -25,7 +25,7 @@ pub struct Tool {
   pub freeform: Option<crate::ai_freeform::Format>,
 }
 
-pub fn make_tool(name, description, input_schema, async_ /*RT-TODO optional param type*/, native /*RT-TODO optional param type*/, freeform /*RT-TODO optional param type*/) {
+pub fn make_tool<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5>(name: Arg0, description: Arg1, input_schema: Arg2, async_ /*RT-TODO optional param type*/: Arg3, native /*RT-TODO optional param type*/: Arg4, freeform /*RT-TODO optional param type*/: Arg5){
   Tool { name: name, description: description, input_schema: input_schema, async_: async_, native: native, freeform: freeform }
 }
 
@@ -115,7 +115,7 @@ pub struct Request {
   pub reasoning_replay: bool,
 }
 
-pub fn default_request(provider, model, messages) {
+pub fn default_request<Arg0, Arg1, Arg2>(provider: Arg0, model: Arg1, messages: Arg2){
   Request {
   provider: provider,
   base_url: "",
@@ -158,19 +158,19 @@ pub fn default_request(provider, model, messages) {
 }
 
 // --- JSON helpers over Message.json ---
-pub fn obj(fields) {
+pub fn obj<Arg0>(fields: Arg0){
   crate::message::Object(fields)
 }
 
-pub fn str(s) {
+pub fn str<Arg0>(s: Arg0){
   crate::message::String(s)
 }
 
-pub fn opt_field(name, value, fields) {
+pub fn opt_field<Arg0, Arg1, Arg2>(name: Arg0, value: Arg1, fields: Arg2){
   match value { None => { fields } Some(v) => { fields + vec![(name, v)] } }
 }
 
-pub fn json_to_string(__arg) {
+pub fn json_to_string<Arg0>(__arg: Arg0){
   match __arg {
   crate::message::Null => { "null"
   } crate::message::Bool(b) => { if b { "true" } else { "false"
@@ -190,24 +190,24 @@ pub fn json_to_string(__arg) {
     + "}" } }
 }
 
-pub fn field(name, __arg) {
+pub fn field<Arg0, Arg1>(name: Arg0, __arg: Arg1){
   match __arg {
   crate::message::Object(fields) => { list::assoc_opt(name, fields)
   } _ => { None } }
 }
 
-pub fn string_field(name, json) {
+pub fn string_field<Arg0, Arg1>(name: Arg0, json: Arg1){
   match field(name, json) { Some((crate::message::String(s))) => { Some(s) } _ => { None } }
 }
 
-pub fn float_field(name, json) {
+pub fn float_field<Arg0, Arg1>(name: Arg0, json: Arg1){
   match field(name, json) {
   Some((crate::message::Int(i))) => { Some((float_of_int(i)))
   } Some((crate::message::Float(f))) => { Some(f)
   } _ => { None } }
 }
 
-pub fn int_field(name, json) {
+pub fn int_field<Arg0, Arg1>(name: Arg0, json: Arg1){
   match field(name, json) {
   Some((crate::message::Int(i))) => { Some(i)
   } Some((crate::message::Float(f))) => { Some((int_of_float(f)))
@@ -215,7 +215,7 @@ pub fn int_field(name, json) {
 }
 
 // Message.json <-> Json.t for Ai_freeform (same shape).
-pub fn json_of_message(__arg) {
+pub fn json_of_message<Arg0>(__arg: Arg0){
   match __arg {
   crate::message::Null => { crate::json::Null
   } crate::message::Bool(b) => { crate::json::Bool(b)
@@ -227,7 +227,7 @@ pub fn json_of_message(__arg) {
     crate::json::Object((list::map((|(k, v)| (k, json_of_message(v))), fields))) } }
 }
 
-pub fn message_of_json(__arg) {
+pub fn message_of_json<Arg0>(__arg: Arg0){
   match __arg {
   crate::json::Null => { crate::message::Null
   } crate::json::Bool(b) => { crate::message::Bool(b)
@@ -241,7 +241,7 @@ pub fn message_of_json(__arg) {
     crate::message::Object((list::map((|(k, v)| (k, message_of_json(v))), fields))) } }
 }
 
-pub fn native_header(native) {
+pub fn native_header<Arg0>(native: Arg0){
   match native {
   None => { None
   } Some(entries) => {
@@ -255,7 +255,7 @@ pub fn native_header(native) {
 
 // OpenAIFreeform.tools(request): custom tools in this request by
 // name (openai-chat.ts fromRequest / parser initial).
-pub fn custom_tools(tools, formats) {
+pub fn custom_tools<Arg0, Arg1>(tools: Arg0, formats: Arg1){
   list::filter_map(
   (|tool: Tool|
     option::map(
@@ -276,7 +276,7 @@ pub fn custom_tools(tools, formats) {
 // lowerMedia (openai-chat.ts). Invalid media raises Failure with
 // the original invalidRequest wording; the runner maps it to
 // provider.invalid-request.
-pub fn audio_format(media_type) {
+pub fn audio_format<Arg0>(media_type: Arg0){
   let subtype =
     match string::split_on_char('/', media_type) {
       [_, format] => { format
@@ -293,9 +293,9 @@ pub fn audio_format(media_type) {
   } other => { other } }
 }
 
-pub fn lower_media_part(asset: crate::ai_core::media::Asset, filename) {
+pub fn lower_media_part<Arg0>(asset: crate::ai_core::media::Asset, filename: Arg0){
   let media_type = crate::mime::essence(asset.media_type);
-  fn starts(prefix) {
+  fn starts<Arg0>(prefix: Arg0){
     string::length(media_type) >= string::length(prefix)
     && string::sub(media_type, 0, (string::length(prefix))) == prefix
   }
@@ -370,7 +370,7 @@ pub fn lower_media_part(asset: crate::ai_core::media::Asset, filename) {
 
 // lowerUser: all-text content collapses to one string unless a
 // cache marker forces text parts.
-pub fn lower_user_content(marker, parts) {
+pub fn lower_user_content<Arg0, Arg1>(marker: Arg0, parts: Arg1){
   let text_only =
     list::for_all((|__arg| match __arg { crate::ai_core::content_part::Text(_) => { true } _ => { false } }), parts)
   ;
@@ -407,19 +407,19 @@ pub fn lower_user_content(marker, parts) {
 // (index included, every field kept); Kimi bare summary/encrypted
 // entries merge by stream index and replay without it. Anything
 // else is dropped at the boundary (knownReasoningDetails).
-pub fn known_reasoning_detail(detail) {
-  fn opt_string(name) {
+pub fn known_reasoning_detail<Arg0>(detail: Arg0){
+  fn opt_string<Arg0>(name: Arg0){
     match field(name, detail) {
       None => { true
     } Some((crate::message::String(_))) => { true
     } Some(_) => { false
   } } }
-  fn opt_null_string(name) {
+  fn opt_null_string<Arg0>(name: Arg0){
     match field(name, detail) {
       None | Some(crate::message::Null) | Some((crate::message::String(_))) => { true
     } Some(_) => { false
   } } }
-  fn opt_number(name) {
+  fn opt_number<Arg0>(name: Arg0){
     match field(name, detail) {
       None | Some((crate::message::Int(_))) | Some((crate::message::Float(_))) => { true
     } Some(_) => { false
@@ -462,12 +462,12 @@ pub fn known_reasoning_detail(detail) {
   } _ => { None } }
 }
 
-pub fn known_reasoning_details(details) {
+pub fn known_reasoning_details<Arg0>(details: Arg0){
   list::filter_map(known_reasoning_detail, details)
 }
 
 // Kimi rejects its stream-only index on requests.
-pub fn lower_reasoning_detail(detail) {
+pub fn lower_reasoning_detail<Arg0>(detail: Arg0){
   match string_field("type", detail) {
   Some("summary") => {
     obj(
@@ -485,17 +485,17 @@ pub fn lower_reasoning_detail(detail) {
   } _ => { detail } }
 }
 
-pub fn detail_identity(detail, name) {
+pub fn detail_identity<Arg0, Arg1>(detail: Arg0, name: Arg1){
   field(name, detail)
 }
 
-pub fn conflicting_detail_value(previous, current) {
+pub fn conflicting_detail_value<Arg0, Arg1>(previous: Arg0, current: Arg1){
   match (previous, current) {
   (Some(crate::message::Null), _) | (_, Some(crate::message::Null)) | (None, _) | (_, None) => { false
   } (Some(a), Some(b)) => { a != b } }
 }
 
-pub fn conflicting_reasoning_details(previous, detail) {
+pub fn conflicting_reasoning_details<Arg0, Arg1>(previous: Arg0, detail: Arg1){
   conflicting_detail_value(
     (detail_identity(previous, "id")),
     (detail_identity(detail, "id")))
@@ -514,14 +514,14 @@ pub fn conflicting_reasoning_details(previous, detail) {
   } _ => { false } }
 }
 
-pub fn merge_detail_value(previous, current) {
+pub fn merge_detail_value<Arg0, Arg1>(previous: Arg0, current: Arg1){
   match (previous, current) {
   (Some(crate::message::String("")), value @ Some(_)) => { value
   } (value @ Some(_), _) => { value
   } (None, value) => { value } }
 }
 
-pub fn set_detail_field(name, value, detail) {
+pub fn set_detail_field<Arg0, Arg1, Arg2>(name: Arg0, value: Arg1, detail: Arg2){
   match detail {
   crate::message::Object(fields) => {
     if list::mem_assoc(name, fields) {
@@ -533,7 +533,7 @@ pub fn set_detail_field(name, value, detail) {
   } } other => { other } }
 }
 
-pub fn merge_detail_identity(previous, detail, merged) {
+pub fn merge_detail_identity<Arg0, Arg1, Arg2>(previous: Arg0, detail: Arg1, merged: Arg2){
   let merged =
     match
       merge_detail_value(
@@ -556,7 +556,7 @@ pub fn merge_detail_identity(previous, detail, merged) {
 // into one entry; encrypted entries never merge. The merged
 // entry spreads previous then detail (detail fields win), with
 // the first non-empty signature/format kept.
-pub fn merge_reasoning_details(previous, detail) {
+pub fn merge_reasoning_details<Arg0, Arg1>(previous: Arg0, detail: Arg1){
   if conflicting_reasoning_details(previous, detail) { None
   } else {
   match (string_field("type", previous), string_field("type", detail)) {
@@ -609,7 +609,7 @@ pub fn merge_reasoning_details(previous, detail) {
   _ => { None } } } }
 
 
-pub fn append_reasoning_details(result, details) {
+pub fn append_reasoning_details<Arg0, Arg1>(result: Arg0, details: Arg1){
   list::fold_left(
   (|result, detail|
     match list::rev(result) {
@@ -642,7 +642,7 @@ pub fn default_reasoning_replay() {
 // The OpenRouter transform (providers/openrouter.ts) then drops
 // reasoning_content/reasoning_text and carries the scalar as
 // [reasoning] only beside non-empty details.
-pub fn reasoning_fields(replay, reasoning, reasoning_parts) {
+pub fn reasoning_fields<Arg0, Arg1, Arg2>(replay: Arg0, reasoning: Arg1, reasoning_parts: Arg2){
   let parts =
     match reasoning_parts {
       [] => { (
@@ -695,7 +695,7 @@ pub fn reasoning_fields(replay, reasoning, reasoning_parts) {
         } _ => { false } }),
       parts)
   ;
-  fn is_kimi(detail) {
+  fn is_kimi<Arg0>(detail: Arg0){
     match string_field("type", detail) {
       Some(("summary" | "encrypted")) => { true
     } _ => { false
@@ -785,7 +785,7 @@ pub fn reasoning_fields(replay, reasoning, reasoning_parts) {
 
 // shared.ts wrapSystemUpdate: XML-escaped wrapper.
 }}}}
-pub fn wrap_system_update(text) {
+pub fn wrap_system_update<Arg0>(text: Arg0){
   let escape =
     string::concat("",
       (list::map(
@@ -799,7 +799,7 @@ pub fn wrap_system_update(text) {
   "<system-update>\n" + escape + "\n</system-update>"
 }
 
-pub fn lower_tool_call(custom, call) {
+pub fn lower_tool_call<Arg0, Arg1>(custom: Arg0, call: Arg1){
   match list::assoc_opt(call.name, custom) {
   Some(custom) => {
     obj(
@@ -831,7 +831,7 @@ pub fn lower_tool_call(custom, call) {
       ]) } }
 }
 
-pub fn lower_assistant(custom, replay, content, text) {
+pub fn lower_assistant<Arg0, Arg1, Arg2, Arg3>(custom: Arg0, replay: Arg1, content: Arg2, text: Arg3){
   obj(
   (vec![("role", str("assistant")), ("content", content)]
   + (if tool_calls == vec![] { vec![]
@@ -843,7 +843,7 @@ pub fn lower_assistant(custom, replay, content, text) {
   + reasoning_fields(replay, reasoning, reasoning_parts)))
 }
 
-pub fn replay_of_groq(groq) {
+pub fn replay_of_groq<Arg0>(groq: Arg0){
   if groq {
   ReasoningReplay {
 
@@ -852,7 +852,7 @@ pub fn replay_of_groq(groq) {
   } else { default_reasoning_replay }
 }
 
-pub fn lower_message(custom /*RT-TODO optional param type*/, groq /*RT-TODO optional param type*/, replay /*RT-TODO optional param type*/, __arg) {
+pub fn lower_message<Arg0, Arg1, Arg2, Arg3>(custom /*RT-TODO optional param type*/: Arg0, groq /*RT-TODO optional param type*/: Arg1, replay /*RT-TODO optional param type*/: Arg2, __arg: Arg3){
   let custom = custom.unwrap_or(vec![]);
   let groq = groq.unwrap_or(false);
   let replay = replay.unwrap_or(replay_of_groq(groq));

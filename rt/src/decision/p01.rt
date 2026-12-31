@@ -62,10 +62,10 @@ match field name json { /* RT-TODO: match arms/close */
   _ => None
 }}
 pub fn obj<T0>(fields: T0) {
-crate::json::Object fields
+crate::json::Object Fields
 }
 pub fn str<T0>(s: T0) {
-crate::json::String s
+crate::json::String S
 }
 pub fn num<T0>(f: T0) {
 crate::json::Number (if float_is_integer f { printf_sprintf "%.0f" f } else { string_of_float f }
@@ -93,13 +93,13 @@ let /* RT-TODO: local rec fn */ merge a b =
     _, b => b;
   match (base, patch) { /* RT-TODO: match arms/close */
   None, None => Vec::new(),
-  Some (crate::json::Object _ as a), None => (match a { /* RT-TODO: match arms/close */ crate::json::Object f => f | _ => Vec::new()),
+  pub crate: :json::Object f => f | _ => Vec::new()),,
   None, Some (crate::json::Object f) => f,
-  Some(a), Some(b) => (match merge a b { /* RT-TODO: match arms/close */ crate::json::Object f => f | _ => Vec::new()),
+  pub crate: :json::Object f => f | _ => Vec::new()),,
   _ => Vec::new()
 
 /* --- request validation (decision.ts DecisionQuestionList) --- */
-}}}}}}
+}}}}
 pub fn validate_questions<T0>(questions: T0) {
 if questions == Vec::new() {
     Err (invalid_request "Decision questions must not be empty")

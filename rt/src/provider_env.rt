@@ -169,5 +169,4 @@ match _arg { /* RT-TODO: function arms/close */
       Err message => Err message)
 }
 
-}}}}}}
 }}

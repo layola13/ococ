@@ -32,10 +32,10 @@ let lower = string_lowercase_ascii;
 /* Endpoint render with call query (route/endpoint.ts applyQuery). */
 }
 pub fn render_url<T0, T1, T2>(base_url: T0, path: T1, query: T2) /* RT-TODO: labelled/optional params */ {
-crate::ai_core::endpoint_render base_url path query ()
+crate::ai_core::endpoint_render BaseUrl Path Query ()
 }
 pub fn render_url_opt<T0, T1, T2>(base_url: T0, path: T1, query: T2) /* RT-TODO: labelled/optional params */ {
-crate::ai_core::endpoint_render base_url path query ()
+crate::ai_core::endpoint_render BaseUrl Path Query ()
 
 /* Api.with (api-media.test.ts): chained with calls merge query and
    headers per key (later wins), an explicit undefined field is
@@ -46,7 +46,7 @@ pub struct ApiConfig {
     pub base_url: Option<Box<dyn Fn() -> String>>,
     pub query: Vec<(String , Vec<String>)>,
     pub headers: Vec<(String , String)>,
-    pub max_values: Box<dyn Fn(Option<(String) -> Option<i64>)>>,
+    pub max_values: Option<Box<dyn Fn(String) -> Option<i64>>>,
 }
 pub fn empty_api() {
 { base_url: None, query: Vec::new(), headers: Vec::new(), max_values: None }

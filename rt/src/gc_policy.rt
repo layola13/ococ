@@ -147,13 +147,13 @@ sys_word_size / 8
 /* compaction bookkeeping, main (TUI) thread only */
 }
 pub fn baseline_heap_words() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 }
 pub fn last_compact_at() {
-std::sync::Arc::new(std::sync::Mutex::new(0)).
+std::sync::Arc::new(crate::sync::Mutex::new(0)).
 }
 pub fn compactions() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 }
 pub fn requested() {
 atomic_make false
@@ -302,7 +302,7 @@ let heap = (gc_quick_stat ()).gc_heap_words;
   if heap > (2 * base) + ((8 * 1024 * 1024) / word_bytes) { compact_now ()
 
 /* Run an allocation burst that is mostly short-lived (a catalog
-   refresh: parse the models.dev body provider by provider, decode,
+   refresh: Parse The Models.dev Body Provider By Provider, Decode,
    prepare/merge copies) with a larger minor heap, so the parse
    trees die young instead of being promoted, and a lower
    space_overhead, so the major GC keeps pace instead of growing
@@ -317,7 +317,7 @@ atomic_make 0
 }
 pub fn with_burst_gc<T0>(f: T0) {
 if atomic_fetch_and_add burst_depth 1 > 0 {
-    fun::protect (|()| atomic_decr burst_depth) f
+    fun::protect (|()| AtomicDecr BurstDepth) F
   } else { {
     let saved = gc_get ();
     gc_set

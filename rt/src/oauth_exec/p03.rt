@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::p01::Loopback;
 pub struct CodeFlow {
     pub verifier: String,
     pub challenge: String,
@@ -7,972 +8,896 @@ pub struct CodeFlow {
     pub server: Loopback,
     pub received: Option<RtAny>,
     pub provider: String,
-
 }
-pub fn default_callback_error(params: RtAny, state: RtAny) {
-  if param params "state" != Some(state) { Some("Invalid OAuth state")
-  } else { Vec<If>::mem_assoc "error" params {
-    Some
-      (match param params "error_description" {
-       Some(detail) if detail != "" => detail
-       _ => (
-           match param params "error" {
-           Some(error) if error != "" => error
-           _ => "Authorization denied"))
-  } else {
-    match param params "code" {
-    Some(code) if trim code != "" => None
-    _ => Some("Missing authorization code")
-
-
-
-}}}}}}
-pub fn start_code_flow(provider: RtAny, host: RtAny, port: RtAny, path: RtAny, in_use: RtAny, ignore_state_mismatch: RtAny, check_error: RtAny, is_cancelled: RtAny) {
-  let verifier = crate::mcp_remote::new_code_verifier ();
-  let challenge = crate::mcp_remote::code_challenge verifier;
-  let state = crate::mcp_remote::new_state ();
-  match listen_loopback host port in_use {
-  Error _ as error => error
-  Ok(server) => 
-      let mut flow = 
-        {
-          verifier;
-          challenge;
-          state;
-          redirect = format! "http://%s:%d%s" host server.port path;
-          server;
-          received = None;
-          held = None;
-          provider;
-        }
-      let handle = |request| {  };
-        if request.meth != "GET" || request.path != path {
-          request.respond 404 "text/plain" ""
-        } else { if
-          ignore_state_mismatch && param request.params "state" != Some(state)
-        { request.respond 400 "text/plain" "Invalid OAuth state"
-        } else {
-          match check_error request.params state {
-          Some(error) => 
-              request.respond 400 "text/html"
-                (if is_cancelled request.params state {
-                   page_cancelled (Some(provider))
-                 } else { page_error (Some(provider)) error);
-              if flow.received = None { flow.received <- Some (Error error)
-          None => 
-              if flow.received != None {
-                request.respond 409 "text/plain"
-                  "OAuth callback already received"
-              } else { {
-                flow.held <- Some(request).respond;
-                flow.received <-
-                  Some
-                    (Ok
-                       ( option_::value (param request.params "code")
-                           /*~*/default: "",
-                         request.params ))
-
-      Ok (flow, Handle)
-
-/* Poll the listener briefly; settle through [exchange] once the
-   callback (or a pasted redirect) lands. */
-
-}}}}}}}}}
-pub fn code_flow_poll(flow: RtAny, handle: RtAny, exchange: RtAny) {
-  pub fn drain() {  };
-    match poll_loopback flow.server {
-    Some(request) => 
-        handle request;
-        drain ()
-    None => ()
-  drain ();
-  match flow.received {
-  None => None
-  Some (Error message) => Some (Failed message)
-  Some (Ok (code, Params)) => (
-      let respond = |error| {  };
-        match flow.held {
-        Some(respond) => 
-            flow.held <- None;
-            respond
-              (match error { None -> 200 | Some(_) -> 400)
-              "text/html"
-              (match error {
-               None => page_success (Some(flow).provider)
-               Some(message) => page_error (Some(flow).provider) message)
-        None => ()
-      match exchange code params {
-      Ok (label, Value) => 
-          respond None;
-          close_loopback flow.server;
-          Some (Settled (label, Value))
-      Error message => 
-          respond (Some(message));
-          close_loopback flow.server;
-          Some (Failed message))
-
-
-
-
-}}}}}}}
-pub fn code_flow_submit(flow: RtAny, check_error: RtAny, text: RtAny) {
-  match pasted /*~*/state: flow.state text {
-  Error _ as error => error
-  Ok (Provider_error (params, Error)) => 
-      let mut message = 
-        option::value (check_error params flow.state) /*~*/default: error
-      if flow.received = None { flow.received <- Some (Error message);
-      Ok ()
-  Ok (Code (params, Code)) => (
-      match check_error params flow.state {
-      Some(message) => 
-          if flow.received = None { flow.received <- Some (Error message);
-          Ok ()
-      None => 
-          if flow.received = None {
-            flow.received <- Some (Ok (code, Params));
-          Ok ())
-
-
-
-}}}}}}
-pub fn code_flow_authorization(flow: RtAny, handle: RtAny, url: RtAny, instructions: RtAny, notice: Option<RtAny>, exchange: RtAny, check_error: RtAny) {
-  authorization ?notice /*~*/paste: true url instructions
-    /*~*/poll: (|| code_flow_poll flow handle exchange)
-    /*~*/submit: (code_flow_submit flow check_error)
-    /*~*/cancel: (|| close_loopback flow.server)
-    ()
-
-
-}
-pub fn default_cancelled(params: RtAny, state: RtAny) {
-  param params "state" = Some(state) && param params "error" = Some("access_denied")
-
-/* --- gitlab pkce (gitlab.ts) --- */
-
-
-}
-pub fn gitlab_exchange(env: RtAny, instance_url: RtAny, client_id: RtAny, describe: RtAny, fields: RtAny) {
-  match
-    post_form env /*~*/url: (instance_url + "/oauth/token")
-      /*~*/headers: 
-        [
-          ("Content-Type", "application/x-www-form-urlencoded");
-          ("Accept", "application/json");
-        ]
-      (fields /*RT-TODO: list append @*/ + [ ("client_id", ClientId) ])
-  { // RT-TODO: with
-  Error _ => Error "GitLab token exchange request failed"
-  Ok(response) => 
-      if response.status < 200 || response.status >= 300 {
-        let error = |__arg0, detail| { oauth_error_fields response.body }
-        let mut detail = 
-          match detail {
-          Some(detail) => detail
-          None => (
-              match error {
-              Some(error) => error
-              None => format! "HTTP %d" response.status)
-        Error
-          (if error = Some("invalid_grant") || error = Some("invalid_client")
-           { describe detail client_id
-           } else { detail)
-      } else {
-        match json_of_body response.body {
-        Some(json) => (
-            match (jstring json "access_token", jstring json "refresh_token") {
-            Some(access), Some(refresh) => 
-                let mut expires = 
-                  env.now_ms ()
-                  + ((option_::value (jint json "expires_in") /*~*/default: 7200)
-                     * 1000)
-                Ok
-                  ( Some (option_::value (host_of instance_url) /*~*/default: ""),
-                    oauth_credential /*~*/method_id: "pkce" refresh access
-                      expires
-                      /*~*/metadata: 
-                        (Some
-                           [
-                             ("instanceUrl", crate::json::String(instance_url));
-                             ("clientID", crate::json::String(client_id));
-                           ]) )
-            _ => Error "Invalid GitLab token response")
-        None => Error "Invalid GitLab token response"
-
-
-
-}}}}}}}}
-pub fn gitlab_describe_client(client_id: RtAny) {
-  let mut source = 
-    if client_id = crate::provider_plugins::gitlab::bundled_client_id {
-      "bundled default"
-    } else { if client_id = crate::provider_plugins::gitlab::legacy_client_id {
-      "opencode-gitlab-auth application"
-    } else { "from GITLAB_OAUTH_CLIENT_ID"
-  format! "client_id used: %s... (%s)"
-    (String::sub client_id 0 (min 12 (String::length client_id)))
-    source
-
-
-
-}}}
-pub fn gitlab_grant_failure(detail: RtAny, client_id: RtAny) {
-  let mut hints = 
-    [
-      "the authorization code was already used, or came from an older login \
-       attempt. Codes are single-use and bound to one PKCE verifier, so a \
-       stale browser tab or a reloaded callback page fails here. Start a \
-       completely fresh login.";
-      format!
-        "redirect_uri sent: %s \xe2\x80\x94 the application must register \
-         this exactly"
-        crate::provider_plugins::gitlab::RedirectUri,
-      gitlab_describe_client client_id;
-    ]
-    /*RT-TODO: list append @*/ +
-    if client_id != crate::provider_plugins::gitlab::bundled_client_id {
-      [
-        "confirm that application registers the redirect URI above, grants \
-         the `api` scope, and is NOT marked \"Confidential\" (PKCE requires \
-         a public client). Unset GITLAB_OAUTH_CLIENT_ID to fall back to the \
-         bundled application.";
-      ]
-    } else { []
-  detail + "\n\nLikely causes:\n- " + String::concat "\n- " hints
-
-
-
-}}
-pub fn gitlab_authorize(env: RtAny, answer: RtAny) {
-  let mut override = 
-    match env.getenv "GITLAB_OAUTH_CLIENT_ID" {
-    Some(value) if trim value != "" => Some (trim value)
-    _ => None
-  let mut client_id = 
-    option::value override /*~*/default: crate::provider_plugins::gitlab::bundled_client_id
-  let mut raw = 
-    match answer_string answer "instanceUrl" {
-    Some(value) if trim value != "" => trim value
-    _ => 
-        option::value (env.getenv "GITLAB_INSTANCE_URL")
-          /*~*/default: "https://gitlab.com"
-  match origin_of raw {
-  None => Error (format! "Invalid URL: %s" raw)
-  Some(origin) => 
-      let mut path = 
-        strip_trailing_slashes
-          (String::sub raw (String::length origin)
-             (String::length raw - String::length origin))
-      let mut instance_url = origin + path;
-      let mut host = option::value (host_of raw) /*~*/default: "";
-      if override = None && host != crate::provider_plugins::gitlab::gitlab_com_host
-      {
-        Error
-          (format!
-             "The bundled GitLab OAuth application only exists on %s. To \
-              sign in to %s, register an OAuth application there with \
-              redirect URI %s and the `%s` scope (not marked \
-              \"Confidential\"), then set GITLAB_OAUTH_CLIENT_ID to its \
-              application ID."
-             crate::provider_plugins::gitlab::gitlab_com_host host
-             crate::provider_plugins::gitlab::redirect_uri
-             crate::provider_plugins::gitlab::OauthScope)
-      } else {
-        match
-          start_code_flow /*~*/provider: "GitLab" /*~*/host: "127.0.0.1" /*~*/port: 8080
-            /*~*/path: "/callback"
-            /*~*/in_use: 
-              (Some
-                 (|port|
-                   format!
-                     "GitLab login needs local port %d, but it is already in \
-                      use. Stop the process using that port and try again."
-                     port))
-            /*~*/ignore_state_mismatch: false
-            /*~*/check_error: default_callback_error
-            /*~*/is_cancelled: default_cancelled
-        { // RT-TODO: with
-        Error _ as error => error
-        Ok (flow, Handle) => 
-            let mut url = 
-              instance_url + "/oauth/authorize?"
-              + form_encode
-                  [
-                    ("client_id", ClientId);
-                    ("redirect_uri", crate::provider_plugins::gitlab::RedirectUri);
-                    ("response_type", "code");
-                    ("state", flow.state);
-                    ("scope", crate::provider_plugins::gitlab::OauthScope);
-                    ("code_challenge", flow.challenge);
-                    ("code_challenge_method", "S256");
-                  ]
-            Ok
-              (code_flow_authorization flow handle url
-                 /*~*/instructions: 
-                   "Complete authorization in your browser. This window \
-                    will close automatically."
-                 /*~*/exchange: (fun code _params ->
-                   gitlab_exchange env instance_url client_id
-                     /*~*/describe: gitlab_grant_failure
-                     [
-                       ("grant_type", "authorization_code");
-                       ("code", Code);
-                       ("redirect_uri", crate::provider_plugins::gitlab::RedirectUri);
-                       ("code_verifier", flow.verifier);
-                     ])
-                 /*~*/check_error: default_callback_error ())
-
-/* --- poe browser (poe.ts) --- */
-
-
-
-}}}}}}
-pub fn poe_callback_error(params: RtAny, state: RtAny) {
-  crate::provider_plugins::poe::callback_error state /*~*/param: (param params)
-
-
-}
-pub fn poe_authorize(env: RtAny) {
-  match
-    start_code_flow /*~*/provider: "Poe" /*~*/host: "127.0.0.1" /*~*/port: 0 /*~*/path: "/callback"
-      /*~*/in_use: None /*~*/ignore_state_mismatch: false
-      /*~*/check_error: poe_callback_error
-      /*~*/is_cancelled: (fun params state ->
-        crate::provider_plugins::poe::cancelled state /*~*/param: (param params))
-  { // RT-TODO: with
-  Error _ as error => error
-  Ok (flow, Handle) => 
-      let mut url = 
-        crate::provider_plugins::poe::authorize_url /*~*/redirect_uri: flow.redirect
-          /*~*/challenge: flow.challenge /*~*/state: flow.state
-      Ok
-        (code_flow_authorization flow handle url
-           /*~*/instructions: 
-             "Complete authorization in your browser. This window will \
-              close automatically."
-           /*~*/exchange: (fun code _params ->
-             match
-               post_form env /*~*/url: crate::provider_plugins::poe::token_url
-                 /*~*/headers: 
-                   [ ("Content-Type", "application/x-www-form-urlencoded") ]
-                 [
-                   ("grant_type", "authorization_code");
-                   ("client_id", crate::provider_plugins::poe::ClientId);
-                   ("code", Code);
-                   ("redirect_uri", flow.redirect);
-                   ("code_verifier", flow.verifier);
-                 ]
-             { // RT-TODO: with
-             Error _ => Error "Poe token exchange request failed"
-             Ok(response) => 
-                 if response.status < 200 || response.status >= 300 {
-                   let _error = |__arg0, detail| { oauth_error_fields response.body }
-                   Error
-                     (match detail {
-                      Some(detail)
-                        when !(contains /*~*/needle: code detail)
-                             && !(contains /*~*/needle: flow.verifier detail) ->
-                          "Poe token exchange failed: " + detail
-                      _ => 
-                          format! "Poe token exchange failed (%d)"
-                            response.status)
-                 } else {
-                   match json_of_body response.body {
-                   Some(json) => (
-                       match jstring json "api_key" {
-                       Some(access)
-                         when trim access != ""
-                              && not
-                                   (String::exists
-                                      (|c| c = b' ' || c = b'\t' || c = b'\n')
-                                      access) -> (
-                           let mut expires_in = 
-                             match crate::json::find "api_key_expires_in" json {
-                             Some(crate::json::Null) | None => None
-                             Some(value) => crate::json::as_int value
-                           match
-                             crate::provider_plugins::poe::expires
-                               /*~*/now_ms: (env.now_ms ()) expires_in
-                           { // RT-TODO: with
-                           Ok(expires) => 
-                               Ok
-                                 ( None,
-                                   oauth_credential /*~*/method_id: "browser"
-                                     /*~*/refresh: "" access expires
-                                     /*~*/metadata: None )
-                           Error _ as error => error)
-                       _ => Error "Invalid Poe token response")
-                   None => Error "Invalid Poe token response")
-           /*~*/check_error: poe_callback_error ())
-
-/* --- snowflake browser (snowflake-cortex.ts) --- */
-
-
-
-}}}}}}}}}
-pub fn snowflake_normalize_account(value: RtAny) {
-  let mut value = trim value;
-  let mut lower = String::lowercase_ascii value;
-  let mut value = 
-    if starts_with /*~*/prefix: "https://" lower {
-      String::sub value 8 (String::length value - 8)
-    } else { if starts_with /*~*/prefix: "http://" lower {
-      String::sub value 7 (String::length value - 7)
-    } else { value
-  let mut value = strip_trailing_slashes value;
-  let mut suffix = ".snowflakecomputing.com";
-  if
-    String::length value > String::length suffix
-    && String::lowercase_ascii
-         (String::sub value (String::length value - String::length suffix)
-            (String::length suffix))
-       = suffix
-  { String::sub value 0 (String::length value - String::length suffix)
-  } else { value
-
-
-
-}}}}
-pub fn snowflake_token(env: RtAny, account: RtAny, fields: RtAny) {
-  if account = "" { Error "Snowflake account is required"
-  } else {
-    match
-      post_form env
-        /*~*/url: (crate::provider_plugins::snowflake::issuer account + "/oauth/token-request")
-        /*~*/headers: 
-          [
-            ("Accept", "application/json");
-            ("User-Agent", env.user_agent);
-            ( "Authorization",
-              "Basic "
-              + base64_encode
-                  (crate::provider_plugins::snowflake::client_id + ":"
-                   + crate::provider_plugins::snowflake::ClientId) );
-            ("Content-Type", "application/x-www-form-urlencoded");
-          ]
-        (fields /*RT-TODO: list append @*/ + [ ("client_id", crate::provider_plugins::snowflake::ClientId) ])
-    { // RT-TODO: with
-    Error _ as error => error
-    Ok(response) => 
-        if response.status < 200 || response.status >= 300 {
-          Error
-            (format! "Snowflake token request failed (%d): %s"
-               response.status response.body)
-        } else {
-          match json_of_body response.body {
-          Some(json) => (
-              match jstring json "access_token" {
-              Some(access) if access != "" => 
-                  let mut refresh = 
-                    match jstring json "refresh_token" {
-                    Some(refresh) if refresh != "" => Some(refresh)
-                    _ => list::assoc_opt "refresh_token" fields
-                  (match refresh {
-                   None => 
-                       Error
-                         "Snowflake token response did not include \
-                          refresh_token"
-                   Some(refresh) => 
-                       let mut expires = 
-                         env.now_ms ()
-                         + ((option_::value (jint json "expires_in") /*~*/default: 600)
-                            * 1000)
-                       Ok
-                         ( Some(account),
-                           oauth_credential /*~*/method_id: "browser" refresh
-                             access expires
-                             /*~*/metadata: 
-                               (Some [ ("account", crate::json::String(account)) ]) ))
-              _ => Error "Snowflake token response did not include refresh_token")
-          None => Error "Snowflake token response did not include refresh_token"
-
-
-
-}}}}}}}}
-pub fn snowflake_authorize(env: RtAny, answer: RtAny) {
-  let mut account = 
-    snowflake_normalize_account
-      (option_::value (answer_string answer "account") /*~*/default: "")
-  if account = "" { Error "Snowflake account is required"
-  } else {
-    let mut role = 
-      trim (option_::value (answer_string answer "role") /*~*/default: "")
-    /* pkce(48): 48-byte verifier. */
-    let mut verifier = crate::mcp_remote::base64url (crate::mcp_remote::random_bytes 48);
-    let mut challenge = crate::mcp_remote::code_challenge verifier;
-    let mut state = crate::mcp_remote::new_state ();
-    match listen_loopback /*~*/host: "127.0.0.1" /*~*/port: 0 /*~*/in_use: None {
-    Error _ as error => error
-    Ok(server) => 
-        let mut redirect = format! "http://127.0.0.1:%d/" server.port;
-        let mut received = ref None;
-        let mut held = ref None;
-        let handle = |request| {  };
-          if request.path != "/" { request.respond 404 "text/plain" ""
-          } else {
-            let mut value = param request.params "code";
-            let mut error = 
-              if param request.params "state" != Some(state) {
-                Some("Invalid OAuth state")
-              } else {
-                match param request.params "error_description" {
-                Some(error) if error != "" => Some(error)
-                _ => (
-                    match param request.params "error" {
-                    Some(error) if error != "" => Some(error)
-                    _ => (
-                        match value {
-                        Some(code) if code != "" => None
-                        _ => Some("Missing authorization code")))
-            match error {
-            Some(error) => 
-                request.respond 400 "text/html"
-                  (if
-                     param request.params "state" = Some(state)
-                     && param request.params "error" = Some("access_denied")
-                   { page_cancelled (Some("Snowflake"))
-                   } else { page_error (Some("Snowflake")) error);
-                if *received = None { received = Some (Error error)
-            None => 
-                /* First settlement wins (Deferred in the original). */
-                if *received = None { {
-                  held = Some(request).respond;
-                  received = Some (Ok (option_::value value /*~*/default: ""))
-
-                } else { request.respond 409 "text/plain" ""
-        let mut scope = 
-          if role = "" { "refresh_token"
-          } else { if
-            String::for_all
-              (|c|
-                (c >= b'a' && c <= b'z')
-                || (c >= b'A' && c <= b'Z')
-                || (c >= b'0' && c <= b'9')
-                || c = b'-' || c = b'_')
-              role
-          { "refresh_token session:role:" + role
-          } else { "refresh_token session:role-encoded:" + url_encode role
-        let mut url = 
-          crate::provider_plugins::snowflake::issuer account + "/oauth/authorize?"
-          + form_encode
-              [
-                ("client_id", crate::provider_plugins::snowflake::ClientId);
-                ("response_type", "code");
-                ("redirect_uri", Redirect);
-                ("state", State);
-                ("scope", Scope);
-                ("code_challenge", Challenge);
-                ("code_challenge_method", "S256");
-              ]
-        let poll = || {  };
-          let drain = || {  };
-            match poll_loopback server {
-            Some(request) => 
-                handle request;
-                drain ()
-            None => ()
-          drain ();
-          match *received {
-          None => None
-          Some (Error message) => Some (Failed message)
-          Some (Ok(code)) => (
-              match
-                snowflake_token env account
-                  [
-                    ("grant_type", "authorization_code");
-                    ("code", Code);
-                    ("redirect_uri", Redirect);
-                    ("code_verifier", Verifier);
-                  ]
-              { // RT-TODO: with
-              Ok (label, Value) => 
-                  (match *held {
-                   Some(respond) => 
-                       respond 200 "text/html" (page_success (Some("Snowflake")))
-                   None => ());
-                  close_loopback server;
-                  Some (Settled (label, Value))
-              Error message => 
-                  (match *held {
-                   Some(respond) => 
-                       respond 400 "text/html"
-                         (page_error (Some("Snowflake")) message)
-                   None => ());
-                  close_loopback server;
-                  Some (Failed message))
-        Ok
-          (authorization /*~*/paste: true url
-             /*~*/instructions: "Complete Snowflake sign-in in your browser."
-             poll
-             /*~*/submit: (|text|
-               match pasted state text {
-               Error _ as error => error
-               Ok (Provider_error (_, Error)) => 
-                   if *received = None { received = Some (Error error);
-                   Ok ()
-               Ok (Code (_, Code)) => 
-                   if *received = None { received = Some (Ok(code));
-                   Ok ())
-             /*~*/cancel: (|| close_loopback server)
-             ())
-
-/* --- chatgpt token sharing (chatgpt.ts) --- */
-
-
-}}}}}}}}}}}}}}}}}}}}}}}
-pub fn chatgpt_metadata(value: RtAny) {
-  match value {
-  Some
-      (crate::credential::OAuth { metadata = Some(metadata); _ }) -> (
-      Vec<Match>::assoc_opt "clientID" metadata {
-      Some (crate::json::String(client_id)) => 
-          let mut email = 
-            Vec<Match>::assoc_opt "email" metadata {
-            Some (crate::json::String(email)) => Some(email)
-            _ => None
-          Some (client_id, Email)
-      _ => None)
-  _ => None
-
-
-
-}}}}
-pub fn chatgpt_authorize(env: RtAny) {
-  let mut host_id = 
-    match env.storage_get crate::provider_plugins::chatgpt::host_id_storage_key {
-    Some (crate::json::String(host_id)) => host_id
-    _ => 
-        let mut uuid = 
-          let Vec<u8> = crate::mcp_remote::random_bytes 16;
-          let mut hex = 
-            String::concat ""
-              (list_::init 16 (|i|
-                   format! "%02x" (u8::code Vec<u8>[i])))
-          format! "%s-%s-%s-%s-%s"
-            (String::sub hex 0 8) (String::sub hex 8 4) (String::sub hex 12 4)
-            (String::sub hex 16 4) (String::sub hex 20 12)
-        let mut host_id = "urn:uuid:" + uuid;
-        env.storage_set crate::provider_plugins::chatgpt::host_id_storage_key
-          (crate::json::String(host_id));
-        host_id
-  let mut verifier = crate::mcp_remote::new_code_verifier ();
-  let mut challenge = crate::mcp_remote::code_challenge verifier;
-  let mut state = crate::mcp_remote::new_state ();
-  let mut nonce = crate::mcp_remote::new_state ();
-  let mut metadata = chatgpt_metadata (env.active_credential "openai");
-  let mut expired = 
-    match env.storage_get crate::provider_plugins::chatgpt::expired_storage_key {
-    Some (crate::json::Array(items)) => list::filter_map crate::json::as_string items
-    _ => []
-  let mut reconnect = 
-    match metadata {
-    Some (client_id, _) as metadata Vec<If>::mem client_id expired => 
-        metadata
-    _ => None
-  let mut saved_id = option::map fst reconnect;
-  match listen_loopback /*~*/host: "127.0.0.1" /*~*/port: 0 /*~*/in_use: None {
-  Error _ as error => error
-  Ok(server) => 
-      let mut redirect = 
-        format! "http://127.0.0.1:%d/auth/callback" server.port
-      let mut received = ref None;
-      let mut held = ref None;
-      let handle = |request| {  };
-        if request.path != "/auth/callback" {
-          request.respond 404 "text/plain" "Not found"
-        } else {
-          let mut error = 
-            match param request.params "error_description" {
-            Some(_) as error => error
-            None => param request.params "error"
-          let mut code = param request.params "code";
-          match error {
-          Some(error) => 
-              if *received = None { received = Some (Error error);
-              request.respond 400 "text/html"
-                (if
-                   param request.params "state" = Some(state)
-                   && param request.params "error" = Some("access_denied")
-                 { page_cancelled (Some("ChatGPT"))
-                 } else { page_error (Some("ChatGPT")) error)
-          None => 
-              if code = None || param request.params "state" != Some(state)
-              { {
-                let mut message = 
-                  if code != None { "Invalid OAuth state"
-                  } else { "Missing authorization code"
-                if *received = None { received = Some (Error message);
-                request.respond 400 "text/html"
-                  (page_error (Some("ChatGPT")) message)
-
-              } else { if *received != None {
-                request.respond 409 "text/plain"
-                  "OAuth callback already received"
-              } else { {
-                held = Some(request).respond;
-                received =
-                  Some
-                    (Ok
-                       ( option_::value code /*~*/default: "",
-                         param request.params "client_id" ))
-              }
-      let mut url = 
-        crate::provider_plugins::chatgpt::issuer + "/api/accounts/authorize?"
-        + form_encode
-            ([
-               ( "client_id",
-                 option_::value saved_id
-                   /*~*/default: crate::provider_plugins::chatgpt::registration_client_id );
-             ]
-            /*RT-TODO: list append @*/ + (if saved_id = None {
-                 [ ("agent_name_hint", crate::provider_plugins::chatgpt::AgentName) ]
-               } else { [])
-            /*RT-TODO: list append @*/ + [ ("ext_agent_host_id", HostId) ]
-            /*RT-TODO: list append @*/ + (match reconnect {
-               Some (_, Some(email)) => [ ("login_hint", Email) ]
-               _ => [])
-            /*RT-TODO: list append @*/ + [
-                ("response_type", "code");
-                ("redirect_uri", Redirect);
-                ( "scope",
-                  "openid profile email offline_access resource.invoke "
-                  + crate::provider_plugins::chatgpt::token_sharing_scope );
-                ("resource", crate::provider_plugins::chatgpt::Resource);
-                ("state", State);
-                ("nonce", Nonce);
-                ("code_challenge_method", "S256");
-                ("code_challenge", Challenge);
-              ])
-      let exchange = |code, client_id| {  };
-        match
-          post_form env /*~*/url: crate::provider_plugins::chatgpt::token_url
-            /*~*/headers: 
-              [
-                ("Content-Type", "application/x-www-form-urlencoded");
-                ("User-Agent", env.user_agent);
-              ]
-            [
-              ("grant_type", "authorization_code");
-              ("client_id", ClientId);
-              ("code", Code);
-              ("code_verifier", Verifier);
-              ("redirect_uri", Redirect);
-              ("resource", crate::provider_plugins::chatgpt::Resource);
-            ]
-        { // RT-TODO: with
-        Error _ as error => error
-        Ok(response) => 
-            if response.status < 200 || response.status >= 300 {
-              Error (format! "Request failed: %d" response.status)
-            } else {
-              match json_of_body response.body {
-              None => Error (format! "Request failed: %d" response.status)
-              Some(json) => 
-                  let mut scope = option::value (jstring json "scope") /*~*/default: "";
-                  if
-                    not
-                      (list_::mem crate::provider_plugins::chatgpt::token_sharing_scope
-                         (String::split_on_char b' ' scope))
-                  {
-                    Error
-                      "ChatGPT sign-in finished without token sharing. Sign \
-                       in again and allow token sharing, or connect OpenAI \
-                       with an API key."
-                  } else {
-                    match jstring json "id_token" {
-                    None => Error "ChatGPT sign-in did not return an ID token."
-                    Some(id_token) => (
-                        /* verifyIDToken: RS256 JWKS + iss/aud/exp/nonce/sub */
-                        let mut verified = 
-                          match
-                            get env
-                              /*~*/url: 
-                                (crate::provider_plugins::chatgpt::issuer
-                               + "/.well-known/jwks.json")
-                              /*~*/headers: 
-                                [
-                                  ("Accept", "application/json");
-                                  ("User-Agent", env.user_agent);
-                                ]
-                          { // RT-TODO: with
-                          Ok(response)
-                            when response.status >= 200
-                                 && response.status < 300 -> (
-                              match json_of_body response.body {
-                              Some(jwks) => 
-                                  verify_rs256 jwks /*~*/token: id_token
-                              None => Error "jwks")
-                          Ok(_) => Error "jwks"
-                          Error _ as error => error
-                        match verified {
-                        Error _ => 
-                            Error "ChatGPT sign-in returned an invalid ID token."
-                        Ok () => (
-                            match jwt_claims id_token {
-                            Some(claims) => 
-                                let mut sub = jstring claims "sub";
-                                let mut aud_ok = 
-                                  match crate::json::find "aud" claims {
-                                  Some (crate::json::String(aud)) => aud = client_id
-                                  Some (crate::json::Array(items)) => 
-                                      list::exists
-                                        (|item|
-                                          crate::json::as_string item
-                                          = Some(client_id))
-                                        items
-                                  _ => false
-                                let mut now_s = env.now_ms () / 1000;
-                                if
-                                  jstring claims "iss"
-                                  != Some(crate::provider_plugins::chatgpt::Issuer)
-                                  || *aud_ok
-                                  || (match jint claims "exp" {
-                                      Some(exp) => exp <= now_s
-                                      None => true)
-                                  || (match jint claims "nbf" {
-                                      Some(nbf) => nbf > now_s
-                                      None => false)
-                                  || sub = None
-                                  || trim (option_::value sub /*~*/default: "") = ""
-                                  || jstring claims "nonce" != Some(nonce)
-                                {
-                                  Error
-                                    "ChatGPT sign-in returned an invalid ID \
-                                     token."
-                                } else {
-                                  let mut email = jstring claims "email";
-                                  (match
-                                     ( jstring json "access_token",
-                                       jstring json "refresh_token" )
-                                   { // RT-TODO: with
-                                   Some(access), Some(refresh)
-                                     when access != "" && refresh != "" ->
-                                       let mut stale = 
-                                         match
-                                           env.storage_get
-                                             crate::provider_plugins::Chatgpt
-                                             .expired_storage_key
-                                         { // RT-TODO: with
-                                         Some (crate::json::Array(items)) => 
-                                             list::filter_map crate::json::as_string
-                                               items
-                                         _ => []
-                                       Vec<If>::mem client_id stale {
-                                         env.storage_set
-                                           crate::provider_plugins::Chatgpt
-                                           .expired_storage_key
-                                           (crate::json::Array
-                                              (list_::map
-                                                 (|id| crate::json::String(id))
-                                                 (list_::filter
-                                                    (|id| id != client_id)
-                                                    stale)));
-                                       let mut expires = 
-                                         env.now_ms ()
-                                         + int_of_float
-                                             (option_::value
-                                                (jfloat json "expires_in")
-                                                /*~*/default: 3600.
-                                             * 1000.)
-                                       let mut scopes = 
-                                         scope /*RT-TODO: pipe |>*/ String::split_on_char b' '
-                                         /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
-                                       Ok
-                                         ( None,
-                                           oauth_credential
-                                             /*~*/method_id: 
-                                               "chatgpt-token-sharing"
-                                             refresh access expires
-                                             /*~*/metadata: 
-                                               (Some
-                                                  ([
-                                                     ( "clientID",
-                                                       crate::json::String client_id ),
-                                                     ( "scopes",
-                                                       crate::json::Array
-                                                         (list_::map
-                                                            (|s|
-                                                              crate::json::String(s))
-                                                            scopes) );
-                                                   ]
-                                                  /*RT-TODO: list append @*/ +
-                                                  match email {
-                                                  Some(email)
-                                                    when email != "" ->
-                                                      [ ("email", crate::json::String(email)) ]
-                                                  _ => [])) )
-                                   _ => 
-                                       Error
-                                         (format! "Request failed: %d"
-                                            response.status))
-                            None => 
-                                Error
-                                  "ChatGPT sign-in returned an invalid ID \
-                                   token."))
-      let poll = || {  };
-        let drain = || {  };
-          match poll_loopback server {
-          Some(request) => 
-              handle request;
-              drain ()
-          None => ()
-        drain ();
-        match *received {
-        None => None
-        Some (Error message) => Some (Failed message)
-        Some (Ok (code, ReturnedClientId)) => (
-            let mut result = 
-              match (saved_id, ReturnedClientId) {
-              Some(saved), Some(returned) if saved != returned => 
-                  Error
-                    "ChatGPT returned a different client than this \
-                     connection. Connect again."
-              _ => (
-                  let mut client_id = 
-                    match saved_id {
-                    Some(_) as id => id
-                    None => returned_client_id
-                  match client_id {
-                  None => 
-                      Error
-                        "ChatGPT sign-in did not return a client ID. Connect \
-                         again."
-                  Some(client_id) => exchange code client_id)
-            (match *held {
-             Some(respond) => 
-                 respond
-                   (match result { Ok(_) -> 200 | Error _ -> 400)
-                   "text/html"
-                   (match result {
-                    Ok(_) => page_success (Some("ChatGPT"))
-                    Error message => page_error (Some("ChatGPT")) message)
-             None => ());
-            close_loopback server;
-            match result {
-            Ok (label, Value) => Some (Settled (label, Value))
-            Error message => Some (Failed message))
-      Ok
-        (authorization /*~*/paste: true url
-           /*~*/instructions: 
-             "Complete authorization in your browser. This window will \
-              close automatically."
-           poll
-           /*~*/submit: (|text|
-             match pasted state text {
-             Error _ as error => error
-             Ok (Provider_error (_, Error)) => 
-                 if *received = None { received = Some (Error error);
-                 Ok ()
-             Ok (Code (params, Code)) => 
-                 if *received = None {
-                   received = Some (Ok (code, param params "client_id"));
-                 Ok ())
-           /*~*/cancel: (|| close_loopback server)
-           ())
-
-/* --- openai codex browser legacy (openai.ts) --- */
-
-
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn default_callback_error(params: RtAny, state: RtAny) { panic!("RT-TODO: oauth_exec::default_callback_error body not yet ported"); }
+//  if param params "state" != Some(state) { Some("Invalid OAuth state")
+//  } else { Vec<If>::mem_assoc "error" params {
+//    Some
+//      (match param params "error_description" {
+//       Some(detail) if detail != "" => detail
+//       _ => (
+//           match param params "error" {
+//           Some(error) if error != "" => error
+//           _ => "Authorization denied"))
+//  } else {
+//    match param params "code" {
+//    Some(code) if trim code != "" => None
+//    _ => Some("Missing authorization code")
+pub fn start_code_flow(provider: RtAny, host: RtAny, port: RtAny, path: RtAny, in_use: RtAny, ignore_state_mismatch: RtAny, check_error: RtAny, is_cancelled: RtAny) { panic!("RT-TODO: oauth_exec::start_code_flow body not yet ported"); }
+//  let verifier = crate::mcp_remote::new_code_verifier ();
+//  let challenge = crate::mcp_remote::code_challenge verifier;
+//  let state = crate::mcp_remote::new_state ();
+//  match listen_loopback host port in_use {
+//  Error _ as error => error
+//  Ok(server) =>
+//      let mut flow =
+//        {
+//          verifier;
+//          challenge;
+//          state;
+//          redirect = format! "http://%s:%d%s" host server.port path;
+//          server;
+//          received = None;
+//          held = None;
+//          provider;
+//      let handle = |request| {  };
+//        if request.meth != "GET" || request.path != path {
+//          request.respond 404 "text/plain" ""
+//        } else { if
+//          ignore_state_mismatch && param request.params "state" != Some(state)
+//        { request.respond 400 "text/plain" "Invalid OAuth state"
+//        } else {
+//          match check_error request.params state {
+//          Some(error) =>
+//              request.respond 400 "text/html"
+//                (if is_cancelled request.params state {
+//                   page_cancelled (Some(provider))
+//                 } else { page_error (Some(provider)) error);
+//              if flow.received = None { flow.received <- Some (Error error)
+//          None =>
+//              if flow.received != None {
+//                request.respond 409 "text/plain"
+//                  "OAuth callback already received"
+//              } else { {
+//                flow.held <- Some(request).respond;
+//                flow.received <-
+//                  Some
+//                    (Ok
+//                       ( option_::value (param request.params "code")
+//                           /*~*/default: "",
+//                         request.params ))
+//      Ok (flow, Handle)
+// /* Poll the listener briefly; settle through [exchange] once the
+//   callback (or a pasted redirect) lands. */
+pub fn code_flow_poll(flow: RtAny, handle: RtAny, exchange: RtAny) { panic!("RT-TODO: oauth_exec::code_flow_poll body not yet ported"); }
+//  pub fn drain() {  };
+//    match poll_loopback flow.server {
+//    Some(request) =>
+//        handle request;
+//        drain ()
+//    None => ()
+//  drain ();
+//  match flow.received {
+//  None => None
+//  Some (Error message) => Some (Failed message)
+//  Some (Ok (code, Params)) => (
+//      let respond = |error| {  };
+//        match flow.held {
+//        Some(respond) =>
+//            flow.held <- None;
+//            respond
+//              (match error { None -> 200 | Some(_) -> 400)
+//              "text/html"
+//              (match error {
+//               None => page_success (Some(flow).provider)
+//               Some(message) => page_error (Some(flow).provider) message)
+//        None => ()
+//      match exchange code params {
+//      Ok (label, Value) =>
+//          respond None;
+//          close_loopback flow.server;
+//          Some (Settled (label, Value))
+//      Error message =>
+//          respond (Some(message));
+//          close_loopback flow.server;
+//          Some (Failed message))
+pub fn code_flow_submit(flow: RtAny, check_error: RtAny, text: RtAny) { panic!("RT-TODO: oauth_exec::code_flow_submit body not yet ported"); }
+//  match pasted /*~*/state: flow.state text {
+//  Error _ as error => error
+//  Ok (Provider_error (params, Error)) =>
+//      let mut message =
+//        option::value (check_error params flow.state) /*~*/default: error
+//      if flow.received = None { flow.received <- Some (Error message);
+//      Ok ()
+//  Ok (Code (params, Code)) => (
+//      match check_error params flow.state {
+//      Some(message) =>
+//          if flow.received = None { flow.received <- Some (Error message);
+//          Ok ()
+//      None =>
+//          if flow.received = None {
+//            flow.received <- Some (Ok (code, Params));
+//          Ok ())
+pub fn code_flow_authorization(flow: RtAny, handle: RtAny, url: RtAny, instructions: RtAny, notice: Option<RtAny>, exchange: RtAny, check_error: RtAny) { panic!("RT-TODO: oauth_exec::code_flow_authorization body not yet ported"); }
+//  authorization ?notice /*~*/paste: true url instructions
+//    /*~*/poll: (|| code_flow_poll flow handle exchange)
+//    /*~*/submit: (code_flow_submit flow check_error)
+//    /*~*/cancel: (|| close_loopback flow.server)
+//    ()
+pub fn default_cancelled(params: RtAny, state: RtAny) { panic!("RT-TODO: oauth_exec::default_cancelled body not yet ported"); }
+//  param params "state" = Some(state) && param params "error" = Some("access_denied")
+// /* --- gitlab pkce (gitlab.ts) --- */
+pub fn gitlab_exchange(env: RtAny, instance_url: RtAny, client_id: RtAny, describe: RtAny, fields: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_exchange body not yet ported"); }
+//  match
+//    post_form env /*~*/url: (instance_url + "/oauth/token")
+//      /*~*/headers:
+//        [
+//          ("Content-Type", "application/x-www-form-urlencoded");
+//          ("Accept", "application/json");
+//        ]
+//      (fields /*RT-TODO: list append @*/ + [ ("client_id", ClientId) ])
+//  { // RT-TODO: with
+//  Error _ => Error "GitLab token exchange request failed"
+//  Ok(response) =>
+//      if response.status < 200 || response.status >= 300 {
+//        let error = |__arg0, detail| { oauth_error_fields response.body }
+//        let mut detail =
+//          match detail {
+//          Some(detail) => detail
+//          None => (
+//              match error {
+//              Some(error) => error
+//              None => format! "HTTP %d" response.status)
+//        Error
+//          (if error = Some("invalid_grant") || error = Some("invalid_client")
+//           { describe detail client_id
+//           } else { detail)
+//      } else {
+//        match json_of_body response.body {
+//        Some(json) => (
+//            match (jstring json "access_token", jstring json "refresh_token") {
+//            Some(access), Some(refresh) =>
+//                let mut expires =
+//                  env.now_ms ()
+//                  + ((option_::value (jint json "expires_in") /*~*/default: 7200)
+//                     * 1000)
+//                Ok
+//                  ( Some (option_::value (host_of instance_url) /*~*/default: ""),
+//                    oauth_credential /*~*/method_id: "pkce" refresh access
+//                      expires
+//                      /*~*/metadata:
+//                        (Some
+//                           [
+//                             ("instanceUrl", crate::json::String(instance_url));
+//                             ("clientID", crate::json::String(client_id));
+//                           ]) )
+//            _ => Error "Invalid GitLab token response")
+//        None => Error "Invalid GitLab token response"
+pub fn gitlab_describe_client(client_id: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_describe_client body not yet ported"); }
+//  let mut source =
+//    if client_id = crate::provider_plugins::gitlab::bundled_client_id {
+//      "bundled default"
+//    } else { if client_id = crate::provider_plugins::gitlab::legacy_client_id {
+//      "opencode-gitlab-auth application"
+//    } else { "from GITLAB_OAUTH_CLIENT_ID"
+//  format! "client_id used: %s... (%s)"
+//    (String::sub client_id 0 (min 12 (String::length client_id)))
+//    source
+pub fn gitlab_grant_failure(detail: RtAny, client_id: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_grant_failure body not yet ported"); }
+//  let mut hints =
+//    [
+//      "the authorization code was already used, or came from an older login \
+//       attempt. Codes are single-use and bound to one PKCE verifier, so a \
+//       stale browser tab or a reloaded callback page fails here. Start a \
+//       completely fresh login.";
+//      format!
+//        "redirect_uri sent: %s \xe2\x80\x94 the application must register \
+//         this exactly"
+//        crate::provider_plugins::gitlab::RedirectUri,
+//      gitlab_describe_client client_id;
+//    ]
+//    /*RT-TODO: list append @*/ +
+//    if client_id != crate::provider_plugins::gitlab::bundled_client_id {
+//      [
+//        "confirm that application registers the redirect URI above, grants \
+//         the `api` scope, and is NOT marked \"Confidential\" (PKCE requires \
+//         a public client). Unset GITLAB_OAUTH_CLIENT_ID to fall back to the \
+//         bundled application.";
+//      ]
+//    } else { []
+//  detail + "\n\nLikely causes:\n- " + String::concat "\n- " hints
+pub fn gitlab_authorize(env: RtAny, answer: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_authorize body not yet ported"); }
+//  let mut override =
+//    match env.getenv "GITLAB_OAUTH_CLIENT_ID" {
+//    Some(value) if trim value != "" => Some (trim value)
+//    _ => None
+//  let mut client_id =
+//    option::value override /*~*/default: crate::provider_plugins::gitlab::bundled_client_id
+//  let mut raw =
+//    match answer_string answer "instanceUrl" {
+//    Some(value) if trim value != "" => trim value
+//    _ =>
+//        option::value (env.getenv "GITLAB_INSTANCE_URL")
+//          /*~*/default: "https://gitlab.com"
+//  match origin_of raw {
+//  None => Error (format! "Invalid URL: %s" raw)
+//  Some(origin) =>
+//      let mut path =
+//        strip_trailing_slashes
+//          (String::sub raw (String::length origin)
+//             (String::length raw - String::length origin))
+//      let mut instance_url = origin + path;
+//      let mut host = option::value (host_of raw) /*~*/default: "";
+//      if override = None && host != crate::provider_plugins::gitlab::gitlab_com_host
+//      {
+//        Error
+//          (format!
+//             "The bundled GitLab OAuth application only exists on %s. To \
+//              sign in to %s, register an OAuth application there with \
+//              redirect URI %s and the `%s` scope (not marked \
+//              \"Confidential\"), then set GITLAB_OAUTH_CLIENT_ID to its \
+//              application ID."
+//             crate::provider_plugins::gitlab::gitlab_com_host host
+//             crate::provider_plugins::gitlab::redirect_uri
+//             crate::provider_plugins::gitlab::OauthScope)
+//      } else {
+//        match
+//          start_code_flow /*~*/provider: "GitLab" /*~*/host: "127.0.0.1" /*~*/port: 8080
+//            /*~*/path: "/callback"
+//            /*~*/in_use:
+//              (Some
+//                 (|port|
+//                   format!
+//                     "GitLab login needs local port %d, but it is already in \
+//                      use. Stop the process using that port and try again."
+//                     port))
+//            /*~*/ignore_state_mismatch: false
+//            /*~*/check_error: default_callback_error
+//            /*~*/is_cancelled: default_cancelled
+//        { // RT-TODO: with
+//        Error _ as error => error
+//        Ok (flow, Handle) =>
+//            let mut url =
+//              instance_url + "/oauth/authorize?"
+//              + form_encode
+//                  [
+//                    ("client_id", ClientId);
+//                    ("redirect_uri", crate::provider_plugins::gitlab::RedirectUri);
+//                    ("response_type", "code");
+//                    ("state", flow.state);
+//                    ("scope", crate::provider_plugins::gitlab::OauthScope);
+//                    ("code_challenge", flow.challenge);
+//                    ("code_challenge_method", "S256");
+//                  ]
+//            Ok
+//              (code_flow_authorization flow handle url
+//                 /*~*/instructions:
+//                   "Complete authorization in your browser. This window \
+//                    will close automatically."
+//                 /*~*/exchange: (fun code _params ->
+//                   gitlab_exchange env instance_url client_id
+//                     /*~*/describe: gitlab_grant_failure
+//                     [
+//                       ("grant_type", "authorization_code");
+//                       ("code", Code);
+//                       ("redirect_uri", crate::provider_plugins::gitlab::RedirectUri);
+//                       ("code_verifier", flow.verifier);
+//                     ])
+//                 /*~*/check_error: default_callback_error ())
+// /* --- poe browser (poe.ts) --- */
+pub fn poe_callback_error(params: RtAny, state: RtAny) { panic!("RT-TODO: oauth_exec::poe_callback_error body not yet ported"); }
+//  crate::provider_plugins::poe::callback_error state /*~*/param: (param params)
+pub fn poe_authorize(env: RtAny) { panic!("RT-TODO: oauth_exec::poe_authorize body not yet ported"); }
+//  match
+//    start_code_flow /*~*/provider: "Poe" /*~*/host: "127.0.0.1" /*~*/port: 0 /*~*/path: "/callback"
+//      /*~*/in_use: None /*~*/ignore_state_mismatch: false
+//      /*~*/check_error: poe_callback_error
+//      /*~*/is_cancelled: (fun params state ->
+//        crate::provider_plugins::poe::cancelled state /*~*/param: (param params))
+//  { // RT-TODO: with
+//  Error _ as error => error
+//  Ok (flow, Handle) =>
+//      let mut url =
+//        crate::provider_plugins::poe::authorize_url /*~*/redirect_uri: flow.redirect
+//          /*~*/challenge: flow.challenge /*~*/state: flow.state
+//      Ok
+//        (code_flow_authorization flow handle url
+//           /*~*/instructions:
+//             "Complete authorization in your browser. This window will \
+//              close automatically."
+//           /*~*/exchange: (fun code _params ->
+//             match
+//               post_form env /*~*/url: crate::provider_plugins::poe::token_url
+//                 /*~*/headers:
+//                   [ ("Content-Type", "application/x-www-form-urlencoded") ]
+//                 [
+//                   ("grant_type", "authorization_code");
+//                   ("client_id", crate::provider_plugins::poe::ClientId);
+//                   ("code", Code);
+//                   ("redirect_uri", flow.redirect);
+//                   ("code_verifier", flow.verifier);
+//                 ]
+//             { // RT-TODO: with
+//             Error _ => Error "Poe token exchange request failed"
+//             Ok(response) =>
+//                 if response.status < 200 || response.status >= 300 {
+//                   let _error = |__arg0, detail| { oauth_error_fields response.body }
+//                   Error
+//                     (match detail {
+//                      Some(detail)
+//                        when !(contains /*~*/needle: code detail)
+//                             && !(contains /*~*/needle: flow.verifier detail) ->
+//                          "Poe token exchange failed: " + detail
+//                      _ =>
+//                          format! "Poe token exchange failed (%d)"
+//                            response.status)
+//                 } else {
+//                   match json_of_body response.body {
+//                   Some(json) => (
+//                       match jstring json "api_key" {
+//                       Some(access)
+//                         when trim access != ""
+//                              && not
+//                                   (String::exists
+//                                      (|c| c = b' ' || c = b'\t' || c = b'\n')
+//                                      access) -> (
+//                           let mut expires_in =
+//                             match crate::json::find "api_key_expires_in" json {
+//                             Some(crate::json::Null) | None => None
+//                             Some(value) => crate::json::as_int value
+//                           match
+//                             crate::provider_plugins::poe::expires
+//                               /*~*/now_ms: (env.now_ms ()) expires_in
+//                           { // RT-TODO: with
+//                           Ok(expires) =>
+//                               Ok
+//                                 ( None,
+//                                   oauth_credential /*~*/method_id: "browser"
+//                                     /*~*/refresh: "" access expires
+//                                     /*~*/metadata: None )
+//                           Error _ as error => error)
+//                       _ => Error "Invalid Poe token response")
+//                   None => Error "Invalid Poe token response")
+//           /*~*/check_error: poe_callback_error ())
+// /* --- snowflake browser (snowflake-cortex.ts) --- */
+pub fn snowflake_normalize_account(value: RtAny) { panic!("RT-TODO: oauth_exec::snowflake_normalize_account body not yet ported"); }
+//  let mut value = trim value;
+//  let mut lower = String::lowercase_ascii value;
+//  let mut value =
+//    if starts_with /*~*/prefix: "https://" lower {
+//      String::sub value 8 (String::length value - 8)
+//    } else { if starts_with /*~*/prefix: "http://" lower {
+//      String::sub value 7 (String::length value - 7)
+//    } else { value
+//  let mut value = strip_trailing_slashes value;
+//  let mut suffix = ".snowflakecomputing.com";
+//  if
+//    String::length value > String::length suffix
+//    && String::lowercase_ascii
+//         (String::sub value (String::length value - String::length suffix)
+//            (String::length suffix))
+//       = suffix
+//  { String::sub value 0 (String::length value - String::length suffix)
+//  } else { value
+pub fn snowflake_token(env: RtAny, account: RtAny, fields: RtAny) { panic!("RT-TODO: oauth_exec::snowflake_token body not yet ported"); }
+//  if account = "" { Error "Snowflake account is required"
+//  } else {
+//    match
+//      post_form env
+//        /*~*/url: (crate::provider_plugins::snowflake::issuer account + "/oauth/token-request")
+//        /*~*/headers:
+//          [
+//            ("Accept", "application/json");
+//            ("User-Agent", env.user_agent);
+//            ( "Authorization",
+//              "Basic "
+//              + base64_encode
+//                  (crate::provider_plugins::snowflake::client_id + ":"
+//                   + crate::provider_plugins::snowflake::ClientId) );
+//            ("Content-Type", "application/x-www-form-urlencoded");
+//          ]
+//        (fields /*RT-TODO: list append @*/ + [ ("client_id", crate::provider_plugins::snowflake::ClientId) ])
+//    { // RT-TODO: with
+//    Error _ as error => error
+//    Ok(response) =>
+//        if response.status < 200 || response.status >= 300 {
+//          Error
+//            (format! "Snowflake token request failed (%d): %s"
+//               response.status response.body)
+//        } else {
+//          match json_of_body response.body {
+//          Some(json) => (
+//              match jstring json "access_token" {
+//              Some(access) if access != "" =>
+//                  let mut refresh =
+//                    match jstring json "refresh_token" {
+//                    Some(refresh) if refresh != "" => Some(refresh)
+//                    _ => list::assoc_opt "refresh_token" fields
+//                  (match refresh {
+//                   None =>
+//                       Error
+//                         "Snowflake token response did not include \
+//                          refresh_token"
+//                   Some(refresh) =>
+//                       let mut expires =
+//                         env.now_ms ()
+//                         + ((option_::value (jint json "expires_in") /*~*/default: 600)
+//                            * 1000)
+//                       Ok
+//                         ( Some(account),
+//                           oauth_credential /*~*/method_id: "browser" refresh
+//                             access expires
+//                             /*~*/metadata:
+//                               (Some [ ("account", crate::json::String(account)) ]) ))
+//              _ => Error "Snowflake token response did not include refresh_token")
+//          None => Error "Snowflake token response did not include refresh_token"
+pub fn snowflake_authorize(env: RtAny, answer: RtAny) { panic!("RT-TODO: oauth_exec::snowflake_authorize body not yet ported"); }
+//  let mut account =
+//    snowflake_normalize_account
+//      (option_::value (answer_string answer "account") /*~*/default: "")
+//  if account = "" { Error "Snowflake account is required"
+//  } else {
+//    let mut role =
+//      trim (option_::value (answer_string answer "role") /*~*/default: "")
+//    /* pkce(48): 48-byte verifier. */
+//    let mut verifier = crate::mcp_remote::base64url (crate::mcp_remote::random_bytes 48);
+//    let mut challenge = crate::mcp_remote::code_challenge verifier;
+//    let mut state = crate::mcp_remote::new_state ();
+//    match listen_loopback /*~*/host: "127.0.0.1" /*~*/port: 0 /*~*/in_use: None {
+//    Error _ as error => error
+//    Ok(server) =>
+//        let mut redirect = format! "http://127.0.0.1:%d/" server.port;
+//        let mut received = ref None;
+//        let mut held = ref None;
+//        let handle = |request| {  };
+//          if request.path != "/" { request.respond 404 "text/plain" ""
+//          } else {
+//            let mut value = param request.params "code";
+//            let mut error =
+//              if param request.params "state" != Some(state) {
+//                Some("Invalid OAuth state")
+//              } else {
+//                match param request.params "error_description" {
+//                Some(error) if error != "" => Some(error)
+//                _ => (
+//                    match param request.params "error" {
+//                    Some(error) if error != "" => Some(error)
+//                    _ => (
+//                        match value {
+//                        Some(code) if code != "" => None
+//                        _ => Some("Missing authorization code")))
+//            match error {
+//            Some(error) =>
+//                request.respond 400 "text/html"
+//                  (if
+//                     param request.params "state" = Some(state)
+//                     && param request.params "error" = Some("access_denied")
+//                   { page_cancelled (Some("Snowflake"))
+//                   } else { page_error (Some("Snowflake")) error);
+//                if *received = None { received = Some (Error error)
+//            None =>
+//                /* First settlement wins (Deferred in the original). */
+//                if *received = None { {
+//                  held = Some(request).respond;
+//                  received = Some (Ok (option_::value value /*~*/default: ""))
+//                } else { request.respond 409 "text/plain" ""
+//        let mut scope =
+//          if role = "" { "refresh_token"
+//          } else { if
+//            String::for_all
+//              (|c|
+//                (c >= b'a' && c <= b'z')
+//                || (c >= b'A' && c <= b'Z')
+//                || (c >= b'0' && c <= b'9')
+//                || c = b'-' || c = b'_')
+//              role
+//          { "refresh_token session:role:" + role
+//          } else { "refresh_token session:role-encoded:" + url_encode role
+//        let mut url =
+//          crate::provider_plugins::snowflake::issuer account + "/oauth/authorize?"
+//          + form_encode
+//              [
+//                ("client_id", crate::provider_plugins::snowflake::ClientId);
+//                ("response_type", "code");
+//                ("redirect_uri", Redirect);
+//                ("state", State);
+//                ("scope", Scope);
+//                ("code_challenge", Challenge);
+//                ("code_challenge_method", "S256");
+//              ]
+//        let poll = || {  };
+//          let drain = || {  };
+//            match poll_loopback server {
+//            Some(request) =>
+//                handle request;
+//                drain ()
+//            None => ()
+//          drain ();
+//          match *received {
+//          None => None
+//          Some (Error message) => Some (Failed message)
+//          Some (Ok(code)) => (
+//              match
+//                snowflake_token env account
+//                  [
+//                    ("grant_type", "authorization_code");
+//                    ("code", Code);
+//                    ("redirect_uri", Redirect);
+//                    ("code_verifier", Verifier);
+//                  ]
+//              { // RT-TODO: with
+//              Ok (label, Value) =>
+//                  (match *held {
+//                   Some(respond) =>
+//                       respond 200 "text/html" (page_success (Some("Snowflake")))
+//                   None => ());
+//                  close_loopback server;
+//                  Some (Settled (label, Value))
+//              Error message =>
+//                  (match *held {
+//                   Some(respond) =>
+//                       respond 400 "text/html"
+//                         (page_error (Some("Snowflake")) message)
+//                   None => ());
+//                  close_loopback server;
+//                  Some (Failed message))
+//        Ok
+//          (authorization /*~*/paste: true url
+//             /*~*/instructions: "Complete Snowflake sign-in in your browser."
+//             poll
+//             /*~*/submit: (|text|
+//               match pasted state text {
+//               Error _ as error => error
+//               Ok (Provider_error (_, Error)) =>
+//                   if *received = None { received = Some (Error error);
+//                   Ok ()
+//               Ok (Code (_, Code)) =>
+//                   if *received = None { received = Some (Ok(code));
+//                   Ok ())
+//             /*~*/cancel: (|| close_loopback server)
+//             ())
+// /* --- chatgpt token sharing (chatgpt.ts) --- */
+pub fn chatgpt_metadata(value: RtAny) { panic!("RT-TODO: oauth_exec::chatgpt_metadata body not yet ported"); }
+//  match value {
+//  Some
+//      (crate::credential::OAuth { metadata = Some(metadata); _ }) -> (
+//      Vec<Match>::assoc_opt "clientID" metadata {
+//      Some (crate::json::String(client_id)) =>
+//          let mut email =
+//            Vec<Match>::assoc_opt "email" metadata {
+//            Some (crate::json::String(email)) => Some(email)
+//            _ => None
+//          Some (client_id, Email)
+//      _ => None)
+//  _ => None
+pub fn chatgpt_authorize(env: RtAny) { panic!("RT-TODO: oauth_exec::chatgpt_authorize body not yet ported"); }
+//  let mut host_id =
+//    match env.storage_get crate::provider_plugins::chatgpt::host_id_storage_key {
+//    Some (crate::json::String(host_id)) => host_id
+//    _ =>
+//        let mut uuid =
+//          let Vec<u8> = crate::mcp_remote::random_bytes 16;
+//          let mut hex =
+//            String::concat ""
+//              (list_::init 16 (|i|
+//                   format! "%02x" (u8::code Vec<u8>[i])))
+//          format! "%s-%s-%s-%s-%s"
+//            (String::sub hex 0 8) (String::sub hex 8 4) (String::sub hex 12 4)
+//            (String::sub hex 16 4) (String::sub hex 20 12)
+//        let mut host_id = "urn:uuid:" + uuid;
+//        env.storage_set crate::provider_plugins::chatgpt::host_id_storage_key
+//          (crate::json::String(host_id));
+//        host_id
+//  let mut verifier = crate::mcp_remote::new_code_verifier ();
+//  let mut challenge = crate::mcp_remote::code_challenge verifier;
+//  let mut state = crate::mcp_remote::new_state ();
+//  let mut nonce = crate::mcp_remote::new_state ();
+//  let mut metadata = chatgpt_metadata (env.active_credential "openai");
+//  let mut expired =
+//    match env.storage_get crate::provider_plugins::chatgpt::expired_storage_key {
+//    Some (crate::json::Array(items)) => list::filter_map crate::json::as_string items
+//    _ => []
+//  let mut reconnect =
+//    match metadata {
+//    Some (client_id, _) as metadata Vec<If>::mem client_id expired =>
+//        metadata
+//    _ => None
+//  let mut saved_id = option::map fst reconnect;
+//  match listen_loopback /*~*/host: "127.0.0.1" /*~*/port: 0 /*~*/in_use: None {
+//  Error _ as error => error
+//  Ok(server) =>
+//      let mut redirect =
+//        format! "http://127.0.0.1:%d/auth/callback" server.port
+//      let mut received = ref None;
+//      let mut held = ref None;
+//      let handle = |request| {  };
+//        if request.path != "/auth/callback" {
+//          request.respond 404 "text/plain" "Not found"
+//        } else {
+//          let mut error =
+//            match param request.params "error_description" {
+//            Some(_) as error => error
+//            None => param request.params "error"
+//          let mut code = param request.params "code";
+//          match error {
+//          Some(error) =>
+//              if *received = None { received = Some (Error error);
+//              request.respond 400 "text/html"
+//                (if
+//                   param request.params "state" = Some(state)
+//                   && param request.params "error" = Some("access_denied")
+//                 { page_cancelled (Some("ChatGPT"))
+//                 } else { page_error (Some("ChatGPT")) error)
+//          None =>
+//              if code = None || param request.params "state" != Some(state)
+//              { {
+//                let mut message =
+//                  if code != None { "Invalid OAuth state"
+//                  } else { "Missing authorization code"
+//                if *received = None { received = Some (Error message);
+//                request.respond 400 "text/html"
+//                  (page_error (Some("ChatGPT")) message)
+//              } else { if *received != None {
+//                request.respond 409 "text/plain"
+//                  "OAuth callback already received"
+//              } else { {
+//                held = Some(request).respond;
+//                received =
+//                  Some
+//                    (Ok
+//                       ( option_::value code /*~*/default: "",
+//                         param request.params "client_id" ))
+//      let mut url =
+//        crate::provider_plugins::chatgpt::issuer + "/api/accounts/authorize?"
+//        + form_encode
+//            ([
+//               ( "client_id",
+//                 option_::value saved_id
+//                   /*~*/default: crate::provider_plugins::chatgpt::registration_client_id );
+//             ]
+//            /*RT-TODO: list append @*/ + (if saved_id = None {
+//                 [ ("agent_name_hint", crate::provider_plugins::chatgpt::AgentName) ]
+//               } else { [])
+//            /*RT-TODO: list append @*/ + [ ("ext_agent_host_id", HostId) ]
+//            /*RT-TODO: list append @*/ + (match reconnect {
+//               Some (_, Some(email)) => [ ("login_hint", Email) ]
+//               _ => [])
+//            /*RT-TODO: list append @*/ + [
+//                ("response_type", "code");
+//                ("redirect_uri", Redirect);
+//                ( "scope",
+//                  "openid profile email offline_access resource.invoke "
+//                  + crate::provider_plugins::chatgpt::token_sharing_scope );
+//                ("resource", crate::provider_plugins::chatgpt::Resource);
+//                ("state", State);
+//                ("nonce", Nonce);
+//                ("code_challenge_method", "S256");
+//                ("code_challenge", Challenge);
+//              ])
+//      let exchange = |code, client_id| {  };
+//        match
+//          post_form env /*~*/url: crate::provider_plugins::chatgpt::token_url
+//            /*~*/headers:
+//              [
+//                ("Content-Type", "application/x-www-form-urlencoded");
+//                ("User-Agent", env.user_agent);
+//              ]
+//            [
+//              ("grant_type", "authorization_code");
+//              ("client_id", ClientId);
+//              ("code", Code);
+//              ("code_verifier", Verifier);
+//              ("redirect_uri", Redirect);
+//              ("resource", crate::provider_plugins::chatgpt::Resource);
+//            ]
+//        { // RT-TODO: with
+//        Error _ as error => error
+//        Ok(response) =>
+//            if response.status < 200 || response.status >= 300 {
+//              Error (format! "Request failed: %d" response.status)
+//            } else {
+//              match json_of_body response.body {
+//              None => Error (format! "Request failed: %d" response.status)
+//              Some(json) =>
+//                  let mut scope = option::value (jstring json "scope") /*~*/default: "";
+//                  if
+//                    not
+//                      (list_::mem crate::provider_plugins::chatgpt::token_sharing_scope
+//                         (String::split_on_char b' ' scope))
+//                  {
+//                    Error
+//                      "ChatGPT sign-in finished without token sharing. Sign \
+//                       in again and allow token sharing, or connect OpenAI \
+//                       with an API key."
+//                  } else {
+//                    match jstring json "id_token" {
+//                    None => Error "ChatGPT sign-in did not return an ID token."
+//                    Some(id_token) => (
+//                        /* verifyIDToken: RS256 JWKS + iss/aud/exp/nonce/sub */
+//                        let mut verified =
+//                          match
+//                            get env
+//                              /*~*/url:
+//                                (crate::provider_plugins::chatgpt::issuer
+//                               + "/.well-known/jwks.json")
+//                              /*~*/headers:
+//                                [
+//                                  ("Accept", "application/json");
+//                                  ("User-Agent", env.user_agent);
+//                                ]
+//                          { // RT-TODO: with
+//                          Ok(response)
+//                            when response.status >= 200
+//                                 && response.status < 300 -> (
+//                              match json_of_body response.body {
+//                              Some(jwks) =>
+//                                  verify_rs256 jwks /*~*/token: id_token
+//                              None => Error "jwks")
+//                          Ok(_) => Error "jwks"
+//                          Error _ as error => error
+//                        match verified {
+//                        Error _ =>
+//                            Error "ChatGPT sign-in returned an invalid ID token."
+//                        Ok () => (
+//                            match jwt_claims id_token {
+//                            Some(claims) =>
+//                                let mut sub = jstring claims "sub";
+//                                let mut aud_ok =
+//                                  match crate::json::find "aud" claims {
+//                                  Some (crate::json::String(aud)) => aud = client_id
+//                                  Some (crate::json::Array(items)) =>
+//                                      list::exists
+//                                        (|item|
+//                                          crate::json::as_string item
+//                                          = Some(client_id))
+//                                        items
+//                                  _ => false
+//                                let mut now_s = env.now_ms () / 1000;
+//                                if
+//                                  jstring claims "iss"
+//                                  != Some(crate::provider_plugins::chatgpt::Issuer)
+//                                  || *aud_ok
+//                                  || (match jint claims "exp" {
+//                                      Some(exp) => exp <= now_s
+//                                      None => true)
+//                                  || (match jint claims "nbf" {
+//                                      Some(nbf) => nbf > now_s
+//                                      None => false)
+//                                  || sub = None
+//                                  || trim (option_::value sub /*~*/default: "") = ""
+//                                  || jstring claims "nonce" != Some(nonce)
+//                                {
+//                                  Error
+//                                    "ChatGPT sign-in returned an invalid ID \
+//                                     token."
+//                                } else {
+//                                  let mut email = jstring claims "email";
+//                                  (match
+//                                     ( jstring json "access_token",
+//                                       jstring json "refresh_token" )
+//                                   { // RT-TODO: with
+//                                   Some(access), Some(refresh)
+//                                     when access != "" && refresh != "" ->
+//                                       let mut stale =
+//                                         match
+//                                           env.storage_get
+//                                             crate::provider_plugins::Chatgpt
+//                                             .expired_storage_key
+//                                         { // RT-TODO: with
+//                                         Some (crate::json::Array(items)) =>
+//                                             list::filter_map crate::json::as_string
+//                                               items
+//                                         _ => []
+//                                       Vec<If>::mem client_id stale {
+//                                         env.storage_set
+//                                           crate::provider_plugins::Chatgpt
+//                                           .expired_storage_key
+//                                           (crate::json::Array
+//                                              (list_::map
+//                                                 (|id| crate::json::String(id))
+//                                                 (list_::filter
+//                                                    (|id| id != client_id)
+//                                                    stale)));
+//                                       let mut expires =
+//                                         env.now_ms ()
+//                                         + int_of_float
+//                                             (option_::value
+//                                                (jfloat json "expires_in")
+//                                                /*~*/default: 3600.
+//                                             * 1000.)
+//                                       let mut scopes =
+//                                         scope /*RT-TODO: pipe |>*/ String::split_on_char b' '
+//                                         /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
+//                                       Ok
+//                                         ( None,
+//                                           oauth_credential
+//                                             /*~*/method_id:
+//                                               "chatgpt-token-sharing"
+//                                             refresh access expires
+//                                             /*~*/metadata:
+//                                               (Some
+//                                                  ([
+//                                                     ( "clientID",
+//                                                       crate::json::String client_id ),
+//                                                     ( "scopes",
+//                                                       crate::json::Array
+//                                                         (list_::map
+//                                                            (|s|
+//                                                              crate::json::String(s))
+//                                                            scopes) );
+//                                                   ]
+//                                                  /*RT-TODO: list append @*/ +
+//                                                  match email {
+//                                                  Some(email)
+//                                                    when email != "" ->
+//                                                      [ ("email", crate::json::String(email)) ]
+//                                                  _ => [])) )
+//                                   _ =>
+//                                       Error
+//                                         (format! "Request failed: %d"
+//                                            response.status))
+//                            None =>
+//                                Error
+//                                  "ChatGPT sign-in returned an invalid ID \
+//                                   token."))
+//      let poll = || {  };
+//        let drain = || {  };
+//          match poll_loopback server {
+//          Some(request) =>
+//              handle request;
+//              drain ()
+//          None => ()
+//        drain ();
+//        match *received {
+//        None => None
+//        Some (Error message) => Some (Failed message)
+//        Some (Ok (code, ReturnedClientId)) => (
+//            let mut result =
+//              match (saved_id, ReturnedClientId) {
+//              Some(saved), Some(returned) if saved != returned =>
+//                  Error
+//                    "ChatGPT returned a different client than this \
+//                     connection. Connect again."
+//              _ => (
+//                  let mut client_id =
+//                    match saved_id {
+//                    Some(_) as id => id
+//                    None => returned_client_id
+//                  match client_id {
+//                  None =>
+//                      Error
+//                        "ChatGPT sign-in did not return a client ID. Connect \
+//                         again."
+//                  Some(client_id) => exchange code client_id)
+//            (match *held {
+//             Some(respond) =>
+//                 respond
+//                   (match result { Ok(_) -> 200 | Error _ -> 400)
+//                   "text/html"
+//                   (match result {
+//                    Ok(_) => page_success (Some("ChatGPT"))
+//                    Error message => page_error (Some("ChatGPT")) message)
+//             None => ());
+//            close_loopback server;
+//            match result {
+//            Ok (label, Value) => Some (Settled (label, Value))
+//            Error message => Some (Failed message))
+//      Ok
+//        (authorization /*~*/paste: true url
+//           /*~*/instructions:
+//             "Complete authorization in your browser. This window will \
+//              close automatically."
+//           poll
+//           /*~*/submit: (|text|
+//             match pasted state text {
+//             Error _ as error => error
+//             Ok (Provider_error (_, Error)) =>
+//                 if *received = None { received = Some (Error error);
+//                 Ok ()
+//             Ok (Code (params, Code)) =>
+//                 if *received = None {
+//                   received = Some (Ok (code, param params "client_id"));
+//                 Ok ())
+//           /*~*/cancel: (|| close_loopback server)
+//           ())
+// /* --- openai codex browser legacy (openai.ts) --- */

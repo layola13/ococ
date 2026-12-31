@@ -1,7 +1,18 @@
 // Ported from lib/pty.ml (ococ 0.1.249)
 // part 05 of pty
 
-// RT-TODO: continuation of oversized declaration above
+pub mod persistent {
+    pub use super::super::p04::persistent::*;
+    pub use super::super::p03::persistent::CreateInput;
+
+    // RT-TODO: continuation of process_json_of_pipe (p04) across the part
+    // split; head reconstructed from the p04 tail (pid match).
+    pub fn process_json_of_pipe_continuation<T0>(pipe: T0) {
+      crate::json::object
+        ([
+           ( "pid",
+             match pipe.pipe_pid {
+             Some(pid) => jnum pid,
              None => crate::json::null );
            ( "command",
              crate::json::array((crate::list::map((|arg| crate::json::string(arg)), pipe.pipe_command)))
@@ -55,6 +66,7 @@
          ])
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn process_json_of_terminal<T0, T1>(registry: T0, terminal: T1) {
       let _ = registry;
       crate::json::object
@@ -98,7 +110,7 @@
                   None => crate::json::null ),
                   }
                 ( "foreground_process",
-                  match foreground_process terminal {
+                  match foreground_process(terminal) {
                   Some(name) => crate::json::string(name),
                   None => crate::json::null ),
                   }
@@ -108,7 +120,7 @@
         ]
     }
 
-    pub fn exited_json_of_pipe(pipe: pipe_process) {
+    pub fn exited_json_of_pipe(pipe: PipeProcess) {
       crate::json::object
         ([
            ("type_", crate::json::string("exited")),
@@ -218,11 +230,12 @@
         registry
 }}
 
+    }}} // RT-TODO: close previous declaration (part-split shape)
     pub fn poll<T0>(registry: T0) {
       match registry.daemon {
       Some(_) => (),
       None =>
-          poll_local registry;
+          poll_local(registry);
           poll_pipes registry,
 }}
 
@@ -240,6 +253,8 @@
       /*RT-TODO with*/ Daemon_error error if /*RT-TODO guard*/ error.kind = "request" -> None
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
+    pub use list_ as list;
     pub fn list_<T0, T1>(registry: T0, session_id: T1) {
       match registry.daemon {
       None => list_local registry session_id,
@@ -273,7 +288,7 @@
       match registry.daemon {
       None => get_local registry id,
       Some(transport) => (
-          match parse_numeric_id id {
+          match parse_numeric_id(id) {
           None => None,
           Some(numeric_id) => (
               match
@@ -290,7 +305,7 @@
       crate::json::object((crate::list::map((|(key, value)| (key, crate::json::string(value))), env)))
     }
 
-    pub fn create<T0, T1>(registry: T0, session_id: T1, input: create_input) {
+    pub fn create<T0, T1>(registry: T0, session_id: T1, input: CreateInput) {
       match registry.daemon {
       None => create_local registry session_id input,
       Some(transport) =>
@@ -356,11 +371,12 @@
 // as its session's current one.
 }}
 
+    }}}} // RT-TODO: close previous declaration (part-split shape)
     pub fn daemon_command<T0, T1, T2, T3, T4>(registry: T0, transport: T1, id: T2, op: T3, body: T4) {
       match get registry id {
       None => false,
       Some(info) => (
-          match parse_numeric_id id {
+          match parse_numeric_id(id) {
           None => false,
           Some(numeric_id) => (
               /*RT-TODO try*/
@@ -382,6 +398,7 @@
           },
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn resize<T0, T1, T2, T3, T4>(registry: T0, id: T1, cols: T2, rows: T3, attachment_id: T4) {
       match registry.daemon {
       None => resize_local registry id cols rows attachment_id,
@@ -464,6 +481,7 @@
           },
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn snapshot<T0, T1>(registry: T0, id: T1) {
       match registry.daemon {
       None => snapshot_local registry id,
@@ -518,6 +536,7 @@
           },
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn read<T0, T1, T2>(registry: T0, session_id: T1, lines: T2) {
       match registry.daemon {
       None => read_local registry session_id lines,
@@ -617,6 +636,7 @@
           },
 }}
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn remove<T0, T1>(registry: T0, id: T1) {
       match registry.daemon {
       None => remove_local registry id,
@@ -652,6 +672,7 @@
           },
 }}
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn shutdown<T0>(registry: T0) {
       registry.handoff_expires_at = 0;
       match registry.daemon {
@@ -742,7 +763,7 @@
                               ("takeover", crate::json::bool(takeover)),
                             ]));
                     let initial =
-                      match read_frame fd {
+                      match read_frame(fd) {
                       None =>
                           panic! /*RT-TODO raise*/
                             (daemon_error "connect"
@@ -785,7 +806,7 @@
                     let pump () =
                       (/*RT-TODO try*/
                          let /*RT-TODO rec*/ go () =
-                           match read_frame fd {
+                           match read_frame(fd) {
                            None => (),
                            Some(frame) =>
                                if crate::string::length(frame) > 0 && frame.[0] = '\000'
@@ -929,3 +950,5 @@
     // Pipe processes over the daemon (index.ts createPipe et al.). Only,
           },
       }
+
+}}}}}}}}}} // RT-TODO: close module/declaration (part-split shape)

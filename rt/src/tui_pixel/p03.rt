@@ -8,8 +8,8 @@
 // Part p03 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
 
-pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut height: i64, mut index: i64, mut playing: bool,
-mut position: i64, mut duration: i64, mut muted: _, mut volume: _, mut loop_: _, mut info: _, mut keys: _, mut keys_scroll: _, mut osd: _, mut zoom: _, mut items: Vec<_>) {
+pub fn media_viewer_image<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8>(mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut index: i64, mut playing: bool,
+mut position: i64, mut duration: i64, mut muted: Arg0, mut volume: Arg1, mut loop_: Arg2, mut info: Arg3, mut keys: Arg4, mut keys_scroll: Arg5, mut osd: Arg6, mut zoom: Arg7, mut items: Vec<Arg8>){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut bg = theme.background_base;
@@ -393,8 +393,8 @@ mut position: i64, mut duration: i64, mut muted: _, mut volume: _, mut loop_: _,
 // pip.tsx: floating mini player, title row (⠿ name ⤢ ✕) on
 // raised.high, video area, transport row; raised.base body
 
-pub fn media_pip_image(mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut height: i64, mut item: _, mut playing: bool, mut position: i64, mut duration: i64,
-mut muted: _, mut loop_: _, mut moved: Option<_>) {
+pub fn media_pip_image<Arg0, Arg1, Arg2, Arg3>(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut item: Arg0, mut playing: bool, mut position: i64, mut duration: i64,
+mut muted: Arg1, mut loop_: Arg2, mut moved: Option<Arg3>){
     {
         let mut pip_w = crate::tui_screens::media_pip_width(width);
         {
@@ -456,12 +456,12 @@ pub fn span(mut bold: Option<bool>, mut fg: crate::tui_theme::Color, mut text: S
         span_text: text, span_fg: fg, span_bold: bold
     }}
 
-pub fn span_tokens(mut spans: Vec<_>) {
+pub fn span_tokens<Arg0>(mut spans: Vec<Arg0>){
     {
         let split = |text| {
             let mut n = (text.len() as i64);
             {
-                fn go(mut i: i64, mut acc: Vec<_>) {
+                fn go<Arg0>(mut i: i64, mut acc: Vec<Arg0>){
                     if (i >= n) {
                         {
                             let mut __v = acc;
@@ -491,11 +491,11 @@ pub fn span_tokens(mut spans: Vec<_>) {
         spans)
     }}
 
-pub fn span_image(mut bg: crate::tui_theme::Color, mut sp: _, mut s: String) {
+pub fn span_image<Arg0>(mut bg: crate::tui_theme::Color, mut sp: Arg0, mut s: String){
     text(Some(sp.span_fg), bg, Some(sp.span_bold), (crate::tui::text_width(s)), s)
 }
 
-pub fn styled_paragraph(mut bg: crate::tui_theme::Color, mut width: i64, mut spans: Vec<_>) {
+pub fn styled_paragraph<Arg0>(mut bg: crate::tui_theme::Color, mut width: i64, mut spans: Vec<Arg0>){
     if (width <= 0) {
         blank(0, 1)
     }
@@ -504,7 +504,7 @@ pub fn styled_paragraph(mut bg: crate::tui_theme::Color, mut width: i64, mut spa
             let mut tokens = span_tokens(spans);
             {
                 let chunks = |text| {
-                    fn go(mut text: String, mut acc: Vec<_>) {
+                    fn go<Arg0>(mut text: String, mut acc: Vec<Arg0>){
                         if (/* hard-split a word wider than the line into cell chunks */ crate::tui::text_width(text) <= width) {
                             {
                                 let mut __v = (cons(text, acc));
@@ -599,7 +599,7 @@ pub fn styled_paragraph(mut bg: crate::tui_theme::Color, mut width: i64, mut spa
 // Scrollbox window over a body image: exact view height, offset
 // clamped, no scrollbar (scrollbarOptions visible:false).
 
-pub fn scroll_image(mut bg: crate::tui_theme::Color, mut width: i64, mut view_height: _, mut offset: i64, mut body: _) {
+pub fn scroll_image<Arg0, Arg1>(mut bg: crate::tui_theme::Color, mut width: i64, mut view_height: Arg0, mut offset: i64, mut body: Arg1){
     {
         let mut total = notty_image::height(body);
         {
@@ -609,7 +609,7 @@ pub fn scroll_image(mut bg: crate::tui_theme::Color, mut width: i64, mut view_he
                 exact(bg, width, view, (notty_image::vcrop(offset, (std::cmp::max(0, (((total - offset) - view)))), body)))
             }}}}
 
-pub fn gap_rows(mut bg: crate::tui_theme::Color, mut width: i64, mut images: Vec<_>) {
+pub fn gap_rows<Arg0>(mut bg: crate::tui_theme::Color, mut width: i64, mut images: Vec<Arg0>){
     notty_image::vcat((|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, img| if (i == 0) {
         img
     }
@@ -622,7 +622,7 @@ pub fn gap_rows(mut bg: crate::tui_theme::Color, mut width: i64, mut images: Vec
 // Legacy ok button (dialog-help/dialog-highlights legacyFooter):
 // paddingLeft/Right 3, background action.primary.focused.
 
-pub fn legacy_ok_button(mut theme: crate::tui_theme::TuiTheme) {
+pub fn legacy_ok_button(mut theme: crate::tui_theme::T) {
     {
         let mut bg = theme.focused;
         row(bg, 8, (notty_image::hcat(vec![fill(3, 1, bg), text(Some(theme.focused), bg, None, 2, "ok".to_string()), fill(3, 1, bg)])))
@@ -632,8 +632,8 @@ pub fn legacy_ok_button(mut theme: crate::tui_theme::TuiTheme) {
 // primary ok/enter; legacy footer is the right-aligned ok
 // button alone.
 
-pub fn help_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
-mut palette_shortcut: _) {
+pub fn help_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+mut palette_shortcut: Arg0){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut bg = theme.dialog_background_base;
@@ -654,8 +654,8 @@ mut palette_shortcut: _) {
 // DialogStatus: medium; bullet colored by status, bold name,
 // muted detail word-wrapped in the column after bullet+gap.
 
-pub fn status_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
-mut servers: Vec<_>) {
+pub fn status_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+mut servers: Vec<Arg0>){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut bg = theme.dialog_background_base;
@@ -704,8 +704,8 @@ mut servers: Vec<_>) {
 // word-wrapped, primary copy (success-colored once copied, key
 // kept): c in new designs, enter in legacy.
 
-pub fn debug_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
-mut copied: bool, mut entries: _) {
+pub fn debug_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+mut copied: bool, mut entries: Arg0){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut bg = theme.dialog_background_base;
@@ -767,7 +767,7 @@ mut copied: bool, mut entries: _) {
 // model rows base. (The original limits view is a DialogSelect;
 // the replica state carries lines, not structured rows.)
 
-pub fn usage_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut lines: Vec<_>) {
+pub fn usage_image<Arg0>(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut lines: Vec<Arg0>){
     {
         let mut bg = theme.dialog_background_base;
         {
@@ -798,7 +798,7 @@ pub fn usage_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_t
 // padding, bold title, muted body with backtick code spans in
 // text.base. Primary ok/enter.
 
-pub fn highlights_body_image(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut items: Vec<_>) {
+pub fn highlights_body_image<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut items: Vec<Arg0>){
     {
         let mut band = theme.background_raised_high;
         {
@@ -825,8 +825,8 @@ pub fn highlights_body_image(mut theme: crate::tui_theme::Tui_theme, mut width: 
                     (notty_image::height(content)), band)])
                 }}}}}
 
-pub fn highlights_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
-mut offset: Option<i64>, mut version: _, mut items: Vec<_>) {
+pub fn highlights_image<Arg0, Arg1>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+mut offset: Option<i64>, mut version: Arg0, mut items: Vec<Arg1>){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let offset = offset.unwrap_or_else(|| 0);
     {

@@ -601,23 +601,24 @@ pub mod state {
   pub struct Failure { pub state: String, pub cause: exn  }
 
   pub struct Group {
-    pub failed: bool;
-    pub registrations: Vec<GroupedRegistration>;
+    pub failed: bool,
+    pub registrations: Vec<GroupedRegistration>,
     pub report: RtAny,
   }
 
-  pub const GROUPED_REGISTRATION: RtAny = {
+  pub struct GroupedRegistration {
     pub remove: RtAny,
+    pub notify: RtAny,
     /* The owning State, for per-domain notification dedupe: each
        registration has its own notify closure. */
-    pub owner: obj::t,
+    pub owner: RtAny,
   }
 
-  let group = |report| { { failed = false; registrations = []; report } };
+  pub fn group(report: RtAny) { { failed = false; registrations = []; report } }
 
-  let group_failed = |group| { group.failed };
+  pub fn group_failed(group: RtAny) { group.failed }
 
-  let disable = |group, failure| {  };
+  pub fn disable(group: RtAny, failure: RtAny) {
     if *group.failed { {
       group.failed <- true;
       let mut notifications = ref [];
@@ -636,21 +637,25 @@ pub mod state {
       group.report failure (||
           list::iter (|_, notify| notify ()) (list_::rev *notifications))
 
+   } } } }
   pub struct Batch {
-    pub active: bool;
+    pub active: bool,
     pub shutdown: bool,
-    pub notifications: (() ) list;
+    pub notifications: Vec<RtAny>,
   }
 
-  let mut current_batch = None;
-  let mut current_group = None;
+  // RT-TODO: original: let current_batch : option<batch> ref = ref None
+  pub static current_batch: std::sync::Mutex<Option<Batch>> = std::sync::Mutex::new(None);
+  // RT-TODO: original: let current_group : option<group> ref = ref None
+  pub static current_group: std::sync::Mutex<Option<Group>> = std::sync::Mutex::new(None);
 
-  let with_group = |group, run| {  };
+  pub fn with_group(group: RtAny, run: RtAny) {
     let mut previous = *current_group;
     current_group = Some(group);
     fun_mod::protect /*~*/finally: (|| current_group = previous) run
 
-  let run_batch = |shutdown, run| {  };
+   }
+  pub fn run_batch(shutdown: RtAny, run: RtAny) {
     match *current_batch {
     Some(batch) if batch.active && *shutdown => run ()
     _ => 
@@ -678,12 +683,13 @@ pub mod state {
         Ok(_), Some(cause) => raise cause
         Ok(value), None => value)
 
-  let batch = |run| { run_batch false run };
-  let shutdown = |run| { run_batch true run };
+   } } } } } }
+  pub fn batch(run: RtAny) { run_batch false run }
+  pub fn shutdown(run: RtAny) { run_batch true run }
 
   /* State.changes: notify only when the serialized projection
      differs from the last notified value; first always runs. */
-  let changes = |project, notify| {  };
+  pub fn changes(project: RtAny, notify: RtAny) {
     let mut published = ref None;
     |state|
       let mut next = crate::json::Jsono_string (project state);
@@ -692,27 +698,31 @@ pub mod state {
         notify state
       }
 
-  type ('state, 'editor) t = {
+   } }
+  pub struct t<State, Editor> {
     pub name: String,
-    pub initial: Option<RtAny>,
+    pub initial: RtAny,
+    pub editor: RtAny,
+    pub notify_state: RtAny,
+    pub _editor_phantom: core::marker::PhantomData<Editor>,
     /* None until the first [get] rebuild: [initial] may parse a
        whole-catalog seed, and a registry whose domains are never
        read (every plugin needs_state=false, empty transforms)
        must not pay for it at load. */
-    pub value: 'Option<State>;
-    pub transforms: Vec<Transform>;
-    pub dirty: bool;
-    pub closed: bool;
-    pub version: i64;
-    pub notify_thunk: (() ) option;
+    pub value: Option<State>,
+    pub transforms: Vec<Transform>,
+    pub dirty: bool,
+    pub closed: bool,
+    pub version: i64,
+    pub notify_thunk: Option<RtAny>,
   }
 
-  pub const TRANSFORM: RtAny = {
+  pub struct Transform {
     pub run: RtAny,
     pub transform_group: Option<Group>,
   }
 
-  let create = |(name| { "anonymous") initial editor ?notify () = };
+  pub fn create(name: RtAny, initial: RtAny, editor: RtAny, notify: Option<RtAny>) { // RT-TODO: labelled/optional params, name default "anonymous"
     {
       name;
       initial;
@@ -726,13 +736,15 @@ pub mod state {
       notify_thunk = None;
     }
 
-  let invalidate = |state| {  };
+   }
+  pub fn invalidate(state: RtAny) {
     state.dirty <- true;
     state.version <- state.version + 1
 
-  let revision = |state| { state.version };
+   }
+  pub fn revision(state: RtAny) { state.version }
 
-  let get = |state| {  };
+  pub fn get(state: RtAny) {
     match state.value {
     Some(value) if state.closed || *state.dirty => value
     None if state.closed => 
@@ -766,7 +778,8 @@ pub mod state {
     }
 
   /* One stable notify thunk per State, so a batch holds it once. */
-  let notify_thunk = |state| {  };
+   } } } } } } }
+  pub fn notify_thunk(state: RtAny) {
     match state.notify_thunk {
     Some(thunk) => thunk
     None => 
@@ -777,7 +790,8 @@ pub mod state {
         state.notify_thunk <- Some(thunk);
         thunk
 
-  let changed = |state| {  };
+   } } } }
+  pub fn changed(state: RtAny) {
     if *state.closed { {
       invalidate state;
       match *current_batch {
@@ -791,7 +805,8 @@ pub mod state {
       _ => notify_thunk state ()
     }
 
-  let transform = |state, update| {  };
+   } } } } }
+  pub fn transform(state: RtAny, update: RtAny) {
     let mut group = *current_group;
     match group {
     Some(group) if group.failed => || ()
@@ -831,7 +846,8 @@ pub mod state {
         changed state;
         || if registration.remove () { changed state
 
-  let reload = |state| { changed state };
+   } } } } } }
+  pub fn reload(state: RtAny) { changed state }
 
 /* ---------- domain registries over State ---------- */
 
@@ -844,6 +860,4 @@ pub mod state {
 /* Per-domain seed builders, evaluated only if that domain is
    read. [skill] defaults to the empty object: the host seed
    carries no skills, only plugin transforms add them. */
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}

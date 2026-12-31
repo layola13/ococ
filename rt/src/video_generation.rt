@@ -133,7 +133,7 @@ let string = |name|
       match (crate::json::find "blobs" json, int "finished") { /* RT-TODO: match arms/close */
       Some (crate::json::Array items), Some(finished) =>           let blobs =
             list_filter_map
-              (match _arg { /* RT-TODO: function arms/close */ crate::json::String id => Some(id) | _ => None)
+              pub crate: :json::String id => Some(id) | _ => None),
               items;
           if list_length blobs == list_length items {
             Some (Completed { blobs; finished; model; location; created })
@@ -149,7 +149,7 @@ let string = |name|
 /* Where the job's [index]th video is saved: the path itself for
    the first, then [cat-1.mp4], [cat-2.mp4], ... (win32 extname
    for drive/UNC paths, posix for absolute, host otherwise). */
-}}}}}}}}}
+}}}}}}}}
 pub fn video_path<T0, T1>(file: T0, index: T1) {
 if index == 0 { file
   } else {
@@ -300,7 +300,7 @@ let queued =
     } else {
       [
         ( "previews",
-          crate::json::Array (list_map (|url| crate::json::String url) status.preview_urls)
+          crate::json::Array (ListMap (|Url| crate::json::String Url) Status.preview_urls)
         ),
       ];
   if fields == Vec::new() { None } else { Some (crate::json::Object fields }
@@ -388,14 +388,14 @@ match crate::kv::get service.db (prefix + id) { /* RT-TODO: match arms/close */
   None => None
 }}
 pub fn store<T0, T1, T2>(service: T0, id: T1, record: T2) {
-crate::kv::set service.db (prefix + id) (encode record)
+crate::kv::set Service.db (Prefix + Id) (Encode Record)
 }
 pub fn remove_record<T0, T1>(service: T0, id: T1) {
-crate::kv::remove service.db (prefix + id)
+crate::kv::remove Service.db (Prefix + Id)
 }
 pub enum Outcome {
     Completed_outcome(Vec<String>),
-    Error_outcome(String , String
+    Error_outcome(String , String),
 
 /* Writes the outcome only if the job is still running; one
    cancelled meanwhile keeps its record and drops what this server
@@ -423,7 +423,7 @@ let record =
           };
   let updated =
     match
-      crate::sqlite_store::exec service.db
+      crate::sqlite_store::exec Service.db
         ("UPDATE kv SET value = "
         + crate::sqlite_store::sql_text (crate::json::to_string (encode record))
         + ", time_updated = " + string_of_int now + " WHERE key = "
@@ -482,12 +482,11 @@ pub enum ProviderStatus {
     Status_other(String),
 }
 pub struct Callbacks {
-    pub status: Box<dyn Fn(String, record) -> Result<provider_status, String,String>>,
+    pub status: Box<dyn Fn(String, Record) -> Result<ProviderStatus, String>>,
     /* RT-TODO: field / * Download every video, all or nothing; error is
      (reason, message) for the retryable-reason check. */
-  download :
-    id:string -> record -> (downloaded li */
-    pub cancel: Box<dyn Fn(String, record) -> ()>,
+  pub download: Box<dyn Fn(String, Record) -> Result<Vec<Downloaded>, (String, String)>>,
+    pub cancel: Box<dyn Fn(String, Record) -> ()>,
     pub progress: Box<dyn Fn(String, crate::json::Json) -> ()>,
 }
 pub fn check<T0, T1, T2, T3, T4>(service: T0, callbacks: T1, retry_delay_s: T2, id: T3, now: T4) /* RT-TODO: labelled/optional params */ {
@@ -501,7 +500,7 @@ match load service id { /* RT-TODO: match arms/close */
              now)
       } else {
         /* A status read that fails is tried again at the next
-           check: the provider may be briefly unavailable. */
+           check: The Provider May Be Briefly Unavailable. */
         let status =
           match callbacks.status id job { /* RT-TODO: match arms/close */
           Ok(status) => status,
@@ -583,7 +582,7 @@ let rows = crate::kv::scan_all service.db 500. prefix;
     running != Vec::new()
     &&
     let lease =
-      crate::kv::Leader_lease.make service.db leader_key service.owner
+      crate::kv::crate::leader_lease::Make Service.db LeaderKey Service.owner
         leader_ttl_ms;
     crate::kv::Leader_lease.claim lease now;
   if leading {

@@ -8,8 +8,8 @@
 // Part p06 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
 
-pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut frame: Option<i64>, mut animations: Option<_>, mut theme: crate::tui_theme::Tui_theme,
-mut width: i64, mut height: i64, mut footer_hovered: Option<_>, mut state: crate::tui_dialog::State) {
+pub fn select_image<Arg0, Arg1>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut frame: Option<i64>, mut animations: Option<Arg0>, mut theme: crate::tui_theme::T,
+mut width: i64, mut height: i64, mut footer_hovered: Option<Arg1>, mut state: crate::tui_dialog::State){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let frame = frame.unwrap_or_else(|| 0);
     let animations = animations.unwrap_or_else(|| true);
@@ -350,7 +350,7 @@ mut width: i64, mut height: i64, mut footer_hovered: Option<_>, mut state: crate
                                                                                                                                         {
                                                                                                                                             let mut rest = std::cmp::max(0, (((budget - crate::tui::text_width(title_shown)) - 1)));
                                                                                                                                             {
-                                                                                                                                                fn render(mut rest: Vec<_>, mut __arg: _) {
+                                                                                                                                                fn render<Arg0, Arg1>(mut rest: Vec<Arg0>, mut __arg: Arg1){
                                                                                                                                                     match __arg {
                                                                                                                                                         [] => {
                                                                                                                                                             vec![]
@@ -377,7 +377,7 @@ mut width: i64, mut height: i64, mut footer_hovered: Option<_>, mut state: crate
                                                                                                                                     let mut title_img = match /* ui/select.rs option_row: title spans keep their own colors, clipped to the row budget like the plain title */ crate::tui_dialog::title_span_line_segments(item, i) {
                                                                                                                                         Some(segments) => {
                                                                                                                                             {
-                                                                                                                                                fn render(mut budget: _, mut __arg: _) {
+                                                                                                                                                fn render<Arg0, Arg1>(mut budget: Arg0, mut __arg: Arg1){
                                                                                                                                                     match __arg {
                                                                                                                                                         [] => {
                                                                                                                                                             vec![]
@@ -464,7 +464,7 @@ mut width: i64, mut height: i64, mut footer_hovered: Option<_>, mut state: crate
                                                                             vec![exact(bg, bw, 1, (notty_image::hcat(vec![fill(list_inset, 1, bg), /* ui/select.rs: details cut in the middle to the content width (min(dialog, terminal) - 12) */ text(theme.text_muted, bg, inner, (crate::tui_dialog::truncate_middle_chars((crate::tui_dialog::details_width(width, state)), detail)))])))]
                                                                         },};
                                                                     {
-                                                                        fn drop(mut count: i64, mut images: Vec<_>) {
+                                                                        fn drop<Arg0>(mut count: i64, mut images: Vec<Arg0>){
                                                                             if (count <= 0) {
                                                                                 images
                                                                             }
@@ -478,7 +478,7 @@ mut width: i64, mut height: i64, mut footer_hovered: Option<_>, mut state: crate
                                                                                     },}}}
                                                                         /* RT-TODO: recursive local fn captures */;
                                                                         {
-                                                                            fn take(mut count: i64, mut images: Vec<_>) {
+                                                                            fn take<Arg0>(mut count: i64, mut images: Vec<Arg0>){
                                                                                 if (count <= 0) {
                                                                                     vec![]
                                                                                 }
@@ -492,7 +492,7 @@ mut width: i64, mut height: i64, mut footer_hovered: Option<_>, mut state: crate
                                                                                         },}}}
                                                                             /* RT-TODO: recursive local fn captures */;
                                                                             {
-                                                                                fn go(mut offset: i64, mut acc: Vec<_>, mut __arg: _) {
+                                                                                fn go<Arg0, Arg1>(mut offset: i64, mut acc: Vec<Arg0>, mut __arg: Arg1){
                                                                                     match __arg {
                                                                                         [] => {
                                                                                             {
@@ -704,9 +704,9 @@ pub fn prompt_layout(mut width: i64, mut height: i64, mut busy: Option<bool>) {
 // spinner line), DialogButtons [Submit] active right-aligned.
 // Long values scroll horizontally to keep the cursor visible.
 
-pub fn prompt_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut description: Option<String>, mut hints: Option<Vec<_>>, mut fit: Option<bool>,
-mut size: Option<i64>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut busy: Option<bool>, mut busy_text: Option<_>, mut title: String,
-mut placeholder: _, mut value: _, mut cursor: _) {
+pub fn prompt_image<Arg0, Arg1, Arg2, Arg3, Arg4>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut description: Option<String>, mut hints: Option<Vec<Arg0>>, mut fit: Option<bool>,
+mut size: Option<i64>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut busy: Option<bool>, mut busy_text: Option<Arg1>, mut title: String,
+mut placeholder: Arg2, mut value: Arg3, mut cursor: Arg4){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let hints = hints.unwrap_or_else(|| vec![]);
     let fit = fit.unwrap_or_else(|| false);
@@ -732,7 +732,7 @@ mut placeholder: _, mut value: _, mut cursor: _) {
                                     let mut offset = std::cmp::max(0, ((crate::tui::text_width(before) - std::cmp::max(0, ((inner - 1))))));
                                     {
                                         let mut shown = {
-                                            fn drop(mut s: String, mut cells: _) {
+                                            fn drop<Arg0>(mut s: String, mut cells: Arg0){
                                                 if ((/* drop [offset] cells from the front */ cells <= 0) || (s == "".to_string())) {
                                                     s
                                                 }
@@ -785,7 +785,7 @@ mut placeholder: _, mut value: _, mut cursor: _) {
                                 false, title, body, None, buttons)
                             }}}}}}}}
 
-pub fn prompt_cursor(mut width: i64, mut height: i64, mut value: _, mut cursor: _) {
+pub fn prompt_cursor<Arg0, Arg1>(mut width: i64, mut height: i64, mut value: Arg0, mut cursor: Arg1){
     {
         let mut lay = prompt_layout(width, height, None);
         {
@@ -804,14 +804,14 @@ pub fn prompt_cursor(mut width: i64, mut height: i64, mut value: _, mut cursor: 
 // ---------- component/dialog-integration.tsx subviews ----------
 // LinkRows: at most two rows, broken where a URL would wrap.
 
-pub fn connect_link_rows_image(mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut url: String) {
+pub fn connect_link_rows_image(mut theme: crate::tui_theme::T, mut width: i64, mut url: String) {
     {
         let mut bg = theme.dialog_background_base;
         notty_image::vcat((|__x| __x.into_iter().map((|line| row(bg, width, (text(Some(theme.link), bg, None, width, line))))).collect::<Vec<_>>(), crate::connect::link_rows((((width + ((2 * inset))) + 2)), url)))
     }}
 
-pub fn connect_description_image(mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut instructions: Option<_>, mut notice: Option<_>, mut url: Option<String>,
-mut error: Option<_>, mut extra: Option<_>) {
+pub fn connect_description_image<Arg0, Arg1, Arg2, Arg3>(mut theme: crate::tui_theme::T, mut width: i64, mut instructions: Option<Arg0>, mut notice: Option<Arg1>, mut url: Option<String>,
+mut error: Option<Arg2>, mut extra: Option<Arg3>){
     {
         let mut bg = theme.dialog_background_base;
         {

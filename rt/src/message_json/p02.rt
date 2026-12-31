@@ -5,70 +5,63 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /* Session.Message.AssistantContent, tagged by type. */
-pub fn assistant_content_to_json<T0>(__arg: T0) {
-match __arg { crate::message::Json::Text({ text, native }) => { crate::message::Json::Object(({ let mut __v = vec![("type",
-                                crate::message::Json::String("text"))]; __v.extend({ let mut __v = vec![("text",
+pub fn assistant_content_to_json(__arg: crate::message::AssistantContent) -> crate::message::Json {
+match __arg { crate::message::AssistantContent::Text { text, native } => { crate::message::Json::Object(({ let mut __v = vec![("type".to_string(),
+                                crate::message::Json::String("text".to_string()))]; __v.extend({ let mut __v = vec![("text".to_string(),
                                 crate::message::Json::String(text))]; __v.extend(super::opt_field("native",
                                 (native.map(super::record_to_json)), Vec::new())); __v }); __v })) },
-        crate::message::Json::Reasoning({ text, native, time_created, time_completed }) => { { let time = match (time_created,
-                    time_completed) { (None, None) => { Vec::new() }, _ => { vec![("time", super::time_to_json(vec![("created",
-                                time_created), ("completed", time_completed)]))] } }; crate::message::Json::Object(({ let mut __v = vec![("type",
-                                crate::message::Json::String("reasoning"))]; __v.extend({ let mut __v = vec![("text",
+        crate::message::AssistantContent::Reasoning { text, native, time_created, time_completed } => { { let time = match (time_created,
+                    time_completed) { (None, None) => { Vec::new() }, _ => { vec![("time".to_string(), super::time_to_json(vec![("created",
+                                time_created), ("completed", time_completed)]))] } }; crate::message::Json::Object(({ let mut __v = vec![("type".to_string(),
+                                crate::message::Json::String("reasoning".to_string()))]; __v.extend({ let mut __v = vec![("text".to_string(),
                                 crate::message::Json::String(text))]; __v.extend(super::opt_field("native",
                                 (native.map(super::record_to_json)), time)); __v }); __v })) } },
-        crate::message::Json::Compaction_part({ provider, id, encrypted, text }) => { crate::message::Json::Object((super::vec_concat(({ let mut __v = vec![("type",
-                                crate::message::Json::String("compaction"))]; __v.extend({ let mut __v = vec![("provider",
+        crate::message::AssistantContent::Compaction_part { provider, id, encrypted, text } => { crate::message::Json::Object((super::vec_concat(({ let mut __v = vec![("type".to_string(),
+                                crate::message::Json::String("compaction".to_string()))]; __v.extend({ let mut __v = vec![("provider".to_string(),
                                 crate::message::Json::String(provider))]; __v.extend(super::opt_field("id",
                                 (id.map((|v| {  crate::message::Json::String(v) }))), Vec::new()));
-                                __v }); __v }), (match (encrypted, text) { (Some(encrypted), _) => { vec![("encrypted",
-                                crate::message::Json::String(encrypted))] }, (None, Some(text)) => { vec![("text",
-                                crate::message::Json::String(text))] }, (None, None) => { vec![("text",
-                                crate::message::Json::Null)] } })))) }, crate::message::Json::Tool({ id,
-                name, executed, native, state, time_created, time_ran, time_completed }) => { crate::message::Json::Object(({ let mut __v = vec![("type",
-                                crate::message::Json::String("tool"))]; __v.extend({ let mut __v = vec![("id",
-                                crate::message::Json::String(id))]; __v.extend({ let mut __v = vec![("name",
+                                __v }); __v }), (match (encrypted, text) { (Some(encrypted), _) => { vec![("encrypted".to_string(),
+                                crate::message::Json::String(encrypted))] }, (None, Some(text)) => { vec![("text".to_string(),
+                                crate::message::Json::String(text))] }, (None, None) => { vec![("text".to_string(),
+                                crate::message::Json::Null)] } })))) }, crate::message::AssistantContent::Tool { id,
+                name, executed, native, state, time_created, time_ran, time_completed } => { crate::message::Json::Object(({ let mut __v = vec![("type".to_string(),
+                                crate::message::Json::String("tool".to_string()))]; __v.extend({ let mut __v = vec![("id".to_string(),
+                                crate::message::Json::String(id))]; __v.extend({ let mut __v = vec![("name".to_string(),
                                 crate::message::Json::String(name))]; __v.extend(super::opt_field("executed",
                                 (executed.map((|v| {  crate::message::Json::Bool(v) }))), (super::opt_field("native",
-                                (native.map(super::record_to_json)), vec![("state", super::tool_state_to_json(state)),
-                                ("time", super::time_to_json(vec![("created", Some(time_created)),
+                                (native.map(super::record_to_json)), vec![("state".to_string(), super::tool_state_to_json(state)),
+                                ("time".to_string(), super::time_to_json(vec![("created", Some(time_created)),
                                 ("ran", time_ran), ("completed", time_completed)]))])))); __v });
                                 __v }); __v })) } }
 }
 
-pub fn assistant_content_of_json<T0>(value: T0) {
+pub fn assistant_content_of_json(value: crate::message::Json) -> Result<crate::message::AssistantContent, String> {
 
-{ let fields = super::record_of_json(value)?; { let type_ = (super::required("type", fields)).and_then(super::as_string)?;
-            match type_ { "text" => { { let text = (super::required("text", fields)).and_then(super::as_string)?;
-                        { let native = super::opt_record(fields, "native")?; Ok((crate::message::Json::Text { text,
-                                native })) } } }, "reasoning" => { { let text = (super::required("text",
-                                fields)).and_then(super::as_string)?; { let native = super::opt_record(fields,
-                                "native")?; { let time_created = super::opt_time_field(fields,
-                                "created")?; { let time_completed = super::opt_time_field(fields,
-                                "completed")?; Ok((crate::message::Json::Reasoning { text, native,
-                                time_created, time_completed })) } } } } }, "compaction" => { { let provider = (super::required("provider",
-                                fields)).and_then(super::as_string)?; { let id = match super::field("id",
-                                fields) { Some(crate::message::Json::String(id)) => { Some(id) },
-                                _ => { None } }; { let encrypted = match super::field("encrypted",
-                                fields) { Some(crate::message::Json::String(encrypted)) => { Some(encrypted) },
-                                _ => { None } }; { let text = match super::field("text", fields) { Some(crate::message::Json::String(text)) => { Some(text) },
-                                _ => { None } }; Ok((crate::message::Json::Compaction_part { provider,
-                                id, encrypted, text })) } } } } }, "tool" => { { let id = (super::required("id",
-                                fields)).and_then(super::as_string)?; { let name = (super::required("name",
-                                fields)).and_then(super::as_string)?; { let executed = match super::field("executed",
-                                fields) { None => { Ok(None) }, Some(value) => { { let b = super::as_bool(value)?;
-                                Ok((Some(b))) } } }?; { let native = super::opt_record(fields,
-                                "native")?; { let state = (super::required("state", fields)).and_then(super::tool_state_of_json)?;
-                                { let time_created = super::time_field(fields, "created")?; { let time_ran = super::opt_time_field(fields,
-                                "ran")?; { let time_completed = super::opt_time_field(fields, "completed")?;
-                                Ok((crate::message::Json::Tool { id, name, executed, native, state,
-                                time_created, time_ran, time_completed })) } } } } } } } } }, other => { Error((super::str_concat(&"unknown assistant content type: ",
-                                &other))) } } } }
+{ let fields = super::record_of_json(value)?; { let type_ = (super::required("type", &fields)).and_then(super::as_string)?;
+            match type_.as_str() { "text" => { { let text = (super::required("text", &fields)).and_then(super::as_string)?;
+                        { let native = super::opt_record(&fields, "native")?; Ok((crate::message::AssistantContent::Text { text,
+                                native })) } } }, "reasoning" => { { let text = (super::required("text", &fields)).and_then(super::as_string)?; { let native = super::opt_record(&fields,
+                                "native")?; { let time_created = super::opt_time_field(&fields,
+                                "created")?; { let time_completed = super::opt_time_field(&fields,
+                                "completed")?; Ok((crate::message::AssistantContent::Reasoning { text, native,
+                                time_created, time_completed })) } } } } }, "compaction" => { { let provider = (super::required("provider", &fields)).and_then(super::as_string)?; { let id = match super::field("id", &fields) { Some(crate::message::Json::String(id)) => { Some(id) },
+                                _ => { None } }; { let encrypted = match super::field("encrypted", &fields) { Some(crate::message::Json::String(encrypted)) => { Some(encrypted) },
+                                _ => { None } }; { let text = match super::field("text", &fields) { Some(crate::message::Json::String(text)) => { Some(text) },
+                                _ => { None } }; Ok((crate::message::AssistantContent::Compaction_part { provider,
+                                id, encrypted, text })) } } } } }, "tool" => { { let id = (super::required("id", &fields)).and_then(super::as_string)?; { let name = (super::required("name", &fields)).and_then(super::as_string)?; { let executed = match super::field("executed", &fields) { None => { Ok::<Option<bool>, String>(None) }, Some(value) => { { let b = super::as_bool(value)?;
+                                Ok((Some(b))) } } }?; { let native = super::opt_record(&fields,
+                                "native")?; { let state = (super::required("state", &fields)).and_then(super::tool_state_of_json)?;
+                                { let time_created = super::time_field(&fields, "created")?; { let time_ran = super::opt_time_field(&fields,
+                                "ran")?; { let time_completed = super::opt_time_field(&fields, "completed")?;
+                                Ok((crate::message::AssistantContent::Tool { id, name, executed, native, state,
+                                time_created, time_ran, time_completed })) } } } } } } } } }, other => { Err(super::str_concat(&"unknown assistant content type: ",
+                                &other)) } } } }
 }
 
-pub fn base_fields(base: crate::message::Base) {
+pub fn base_fields(base: crate::message::Base) -> Vec<(String, crate::message::Json)> {
 
-{ let mut __v = vec![("id", crate::message::Json::String(base.id))]; __v.extend(super::opt_field("metadata",
-                (base.metadata.map(super::record_to_json)), vec![("time", super::time_to_json(vec![("created",
+{ let mut __v = vec![("id".to_string(), crate::message::Json::String(base.id))]; __v.extend(super::opt_field("metadata",
+                (base.metadata.map(super::record_to_json)), vec![("time".to_string(), super::time_to_json(vec![("created",
                                 Some(base.time_created))]))])); __v }
 }
 
@@ -78,7 +71,7 @@ pub fn base_fields(base: crate::message::Base) {
    original fork projection copies row.data raw. A known field
    that is absent stays absent (its deletion is intentional),
    so only names outside this set are carried. */
-pub fn known_fields<T0>(__arg: T0) {
+pub fn known_fields(__arg: &str) -> Vec<&'static str> {
 match __arg { "user" => { vec!["text", "files", "agents", "skills"] }, "assistant" => { vec!["agent",
                 "model", "credentialID", "content", "snapshot", "finish", "rawFinish", "native",
                 "cost", "tokens", "error", "retry"] }, "system" | "synthetic" => { vec!["text", "description"] },
@@ -89,342 +82,473 @@ match __arg { "user" => { vec!["text", "files", "agents", "skills"] }, "assistan
         "shell" => { vec!["shellID", "command", "status", "exit", "output"] }, _ => { Vec::new() } }
 }
 
-pub fn base_of_json<T0>(fields: T0) {
+pub fn base_of_json(fields: &Vec<(String, crate::message::Json)>) -> Result<crate::message::Base, String> {
 
-{ let id = (super::required("id", fields)).and_then(super::as_string)?; if (!((((id.len() as i64) >= 4) && (id[(0 as usize)..((0 + 4) as usize)].to_string() == "msg_")))) { Error((super::str_concat(&"invalid message id: ",
-                        &id))) } else { { let metadata = super::opt_record(fields, "metadata")?;
-                { let time_created = super::time_field(fields, "created")?; { let type_ = match super::field("type",
-                            fields) { Some(crate::message::Json::String(type_)) => { type_ }, _ => { "" } };
+{ let id = (super::required("id", &fields)).and_then(super::as_string)?; if (!((((id.len() as i64) >= 4) && (id[(0 as usize)..((0 + 4) as usize)].to_string() == "msg_")))) { Err(super::str_concat(&"invalid message id: ",
+                        &id)) } else { { let metadata = super::opt_record(&fields, "metadata")?;
+                { let time_created = super::time_field(&fields, "created")?; { let type_ = match super::field("type", &fields) { Some(crate::message::Json::String(type_)) => { type_ }, _ => { "".to_string() } };
                         { let known = { let mut __v = vec!["id"]; __v.extend({ let mut __v = vec!["type"];
                                 __v.extend({ let mut __v = vec!["metadata"]; __v.extend({ let mut __v = vec!["time"];
-                                __v.extend(known_fields(type_)); __v }); __v }); __v });
-                                __v }; { let extra = fields.iter().cloned().filter(|__x| ((|(name,
-                                _)| {  (!(known.contains(&name))) }))(__x.clone())).collect::<Vec<_>>();
-                                Ok(/*RT-TODO: record type*/ crate::message::Record { id, metadata,
+                                __v.extend(known_fields(&type_)); __v }); __v }); __v });
+                                __v }; { let extra = fields.iter().cloned().filter(|(name, _)| !(known.contains(&name.as_str()))).collect::<Vec<_>>();
+                                Ok(/*RT-TODO: record type*/ crate::message::Base { id, metadata,
                                 time_created, extra }) } } } } } } }
 }
 
-pub fn opt_json_array<T0>(fields: T0, name: String) {
+pub fn opt_json_array(fields: &Vec<(String, crate::message::Json)>, name: &str) -> Result<Option<Vec<crate::message::Json>>, String> {
 
 match super::field(name, fields) { None => { Ok(None) }, Some(value) => { { let items = super::as_array(value)?;
                 Ok((Some(items))) } } }
 }
 
-pub fn location_ref_to_json(loc: crate::message::LocationRef) {
+pub fn location_ref_to_json(loc: crate::message::LocationRef) -> crate::message::Json {
 
-crate::message::Json::Object(({ let mut __v = vec![("directory", crate::message::Json::String(loc.directory))];
+crate::message::Json::Object(({ let mut __v = vec![("directory".to_string(), crate::message::Json::String(loc.directory))];
                 __v.extend(super::opt_field("workspaceID", (loc.workspaceID.map((|v| {  crate::message::Json::String(v) }))),
                         Vec::new())); __v }))
 }
 
-pub fn location_ref_of_json<T0>(value: T0) {
+pub fn location_ref_of_json(value: crate::message::Json) -> Result<crate::message::LocationRef, String> {
 
-{ let fields = super::record_of_json(value)?; { let directory = (super::required("directory",
-                    fields)).and_then(super::as_string)?; { let workspaceID = super::opt_string(fields,
-                    "workspaceID")?; Ok(/*RT-TODO: record type*/ crate::message::Record { directory,
+{ let fields = super::record_of_json(value)?; { let directory = (super::required("directory", &fields)).and_then(super::as_string)?; { let workspaceID = super::opt_string(&fields,
+                    "workspaceID")?; Ok(/*RT-TODO: record type*/ crate::message::LocationRef { directory,
                         workspaceID }) } } }
 }
 
-pub fn shell_output_to_json(o: crate::message::ShellOutput) {
+pub fn shell_output_to_json(o: crate::message::ShellOutput) -> crate::message::Json {
 
-crate::message::Json::Object(vec![("output", crate::message::Json::String(o.output)), ("cursor",
-                crate::message::Json::Int(o.cursor)), ("size", crate::message::Json::Int(o.size)),
-            ("truncated", crate::message::Json::Bool(o.truncated))])
+crate::message::Json::Object(vec![("output".to_string(), crate::message::Json::String(o.output)), ("cursor".to_string(),
+                crate::message::Json::Int(o.cursor)), ("size".to_string(), crate::message::Json::Int(o.size)),
+            ("truncated".to_string(), crate::message::Json::Bool(o.truncated))])
 }
 
-pub fn shell_output_of_json<T0>(value: T0) {
+pub fn shell_output_of_json(value: crate::message::Json) -> Result<crate::message::ShellOutput, String> {
 
-{ let fields = super::record_of_json(value)?; { let output = (super::required("output", fields)).and_then(super::as_string)?;
-            { let cursor = (super::required("cursor", fields)).and_then(super::as_int)?; { let size = (super::required("size",
-                            fields)).and_then(super::as_int)?; { let truncated = (super::required("truncated",
-                                fields)).and_then(super::as_bool)?; Ok(/*RT-TODO: record type*/ crate::message::Record { output,
-                                cursor, size, truncated }) } } } } }
+{ let fields = super::record_of_json(value)?; { let output = (super::required("output", &fields)).and_then(super::as_string)?;
+            { let cursor = (super::required("cursor", &fields)).and_then(super::as_int)?; { let size = (super::required("size", &fields)).and_then(super::as_int)?; { let truncated = (super::required("truncated", &fields)).and_then(super::as_bool)?; Ok(/*RT-TODO: record type*/ crate::message::ShellOutput { output, cursor, size, truncated }) } } } } }
 }
 
-pub fn to_json(message: String) {
+pub fn to_json(message: crate::message::T) -> crate::message::Json {
 
-{ let base = base_fields((crate::message::base_of(message))); { let fields = match message { crate::message::Json::User(m) => { super::vec_concat(base,
-                        ({ let mut __v = vec![("text", crate::message::Json::String(m.text))]; __v.extend(super::opt_field("files",
-                                (m.files.map((|items| {  crate::message::Json::Array(items) }))),
-                                (super::opt_field("agents", (m.agents.map((|items| {  crate::message::Json::Array(items) }))),
-                                (super::opt_field("skills", (m.skills.map((|items| {  crate::message::Json::Array(items) }))),
-                                vec![("type", crate::message::Json::String("user"))])))))); __v })) },
-                crate::message::Json::Assistant(m) => { { let time = super::time_to_json(vec![("created",
-                                Some(m.base.time_created)), ("firstToken", m.time_first_token), ("streamed",
-                                m.time_streamed), ("completed", m.time_completed)]); { let base = /* Assistant time replaces the Base time object. */ base.iter().cloned().map((|(name,
-                                value)| {  if (name == "time") { (name, time) } else { (name, value) } })).collect::<Vec<_>>();
-                            super::vec_concat(base, ({ let mut __v = vec![("type", crate::message::Json::String("assistant"))];
-                                __v.extend({ let mut __v = vec![("agent", crate::message::Json::String(m.agent))];
-                                __v.extend({ let mut __v = vec![("model", super::model_ref_to_json(m.model))];
-                                __v.extend(super::opt_field("credentialID", (m.credentialID.map((|v| {  crate::message::Json::String(v) }))),
-                                ({ let mut __v = vec![("content", crate::message::Json::Array((m.content.iter().cloned().map(assistant_content_to_json).collect::<Vec<_>>())))];
-                                __v.extend(super::opt_field("snapshot", (m.snapshot.map(super::snapshot_to_json)),
-                                (super::opt_field("finish", (m.finish.map((|v| {  crate::message::Json::String(v) }))),
-                                (super::opt_field("rawFinish", (m.rawFinish.map((|v| {  crate::message::Json::String(v) }))),
-                                (super::opt_field("native", (m.native.map(super::record_to_json)),
-                                (super::opt_field("cost", (m.cost.map((|v| {  crate::message::Json::Float(v) }))),
-                                (super::opt_field("tokens", (m.tokens.map(super::tokens_to_json)),
-                                (super::opt_field("error", (m.error.map(super::error_to_json)),
-                                (super::opt_field("retry", (m.retry.map(super::retry_to_json)),
+{ let extra_fields = (crate::message::base_of(message.clone())).extra; let base = base_fields((crate::message::base_of(message.clone()))); { let fields = match message { crate::message::T::User { base: _, text, files, agents, skills } => { super::vec_concat(base,
+                        ({ let mut __v = vec![("text".to_string(), crate::message::Json::String(text))]; __v.extend(super::opt_field("files",
+                                (files.map((|items| {  crate::message::Json::Array(items) }))),
+                                (super::opt_field("agents", (agents.map((|items| {  crate::message::Json::Array(items) }))),
+                                (super::opt_field("skills", (skills.map((|items| {  crate::message::Json::Array(items) }))),
+                                vec![("type".to_string(), crate::message::Json::String("user".to_string()))])))))); __v })) },
+                crate::message::T::Assistant { base: msg_base, agent, model, credentialID, content, snapshot, finish, rawFinish, native, cost, tokens, error, retry, time_first_token, time_streamed, time_completed } => { { let time = super::time_to_json(vec![("created",
+                                Some(msg_base.time_created)), ("firstToken", time_first_token), ("streamed",
+                                time_streamed), ("completed", time_completed)]); { let base = /* Assistant time replaces the Base time object. */ base.iter().cloned().map((|(name,
+                                value)| {  if (name == "time") { (name, time.clone()) } else { (name, value) } })).collect::<Vec<_>>();
+                            super::vec_concat(base, ({ let mut __v = vec![("type".to_string(), crate::message::Json::String("assistant".to_string()))];
+                                __v.extend({ let mut __v = vec![("agent".to_string(), crate::message::Json::String(agent))];
+                                __v.extend({ let mut __v = vec![("model".to_string(), super::model_ref_to_json(model))];
+                                __v.extend(super::opt_field("credentialID", (credentialID.map((|v| {  crate::message::Json::String(v) }))),
+                                ({ let mut __v = vec![("content".to_string(), crate::message::Json::Array((content.iter().cloned().map(assistant_content_to_json).collect::<Vec<_>>())))];
+                                __v.extend(super::opt_field("snapshot", (snapshot.map(super::snapshot_to_json)),
+                                (super::opt_field("finish", (finish.map((|v| {  crate::message::Json::String(v) }))),
+                                (super::opt_field("rawFinish", (rawFinish.map((|v| {  crate::message::Json::String(v) }))),
+                                (super::opt_field("native", (native.map(super::record_to_json)),
+                                (super::opt_field("cost", (cost.map((|v| {  crate::message::Json::Float(v) }))),
+                                (super::opt_field("tokens", (tokens.map(super::tokens_to_json)),
+                                (super::opt_field("error", (error.map(super::error_to_json)),
+                                (super::opt_field("retry", (retry.map(super::retry_to_json)),
                                 Vec::new())))))))))))))))); __v }))); __v }); __v }); __v })) } } },
-                crate::message::Json::System(m) => { super::vec_concat(base, ({ let mut __v = vec![("type",
-                                crate::message::Json::String("system"))]; __v.extend({ let mut __v = vec![("text",
-                                crate::message::Json::String(m.text))]; __v.extend(super::opt_field("description",
-                                (m.description.map((|v| {  crate::message::Json::String(v) }))),
-                                Vec::new())); __v }); __v })) }, crate::message::Json::Synthetic(m) => { super::vec_concat(base,
-                        ({ let mut __v = vec![("text", crate::message::Json::String(m.text))]; __v.extend(super::opt_field("description",
-                                (m.description.map((|v| {  crate::message::Json::String(v) }))),
-                                vec![("type", crate::message::Json::String("synthetic"))])); __v })) },
-                crate::message::Json::AgentSelected(m) => { super::vec_concat(base, ({ let mut __v = vec![("type",
-                                crate::message::Json::String("agent-switched"))]; __v.extend({ let mut __v = vec![("agent",
-                                crate::message::Json::String(m.agent))]; __v.extend(super::opt_field("previous",
-                                (m.previous.map((|v| {  crate::message::Json::String(v) }))), Vec::new()));
-                                __v }); __v })) }, crate::message::Json::ModelSelected(m) => { super::vec_concat(base,
-                        ({ let mut __v = vec![("type", crate::message::Json::String("model-switched"))];
-                                __v.extend({ let mut __v = vec![("model", super::model_ref_to_json(m.model))];
-                                __v.extend(super::opt_field("previous", (m.previous.map(super::model_ref_to_json)),
-                                Vec::new())); __v }); __v })) }, crate::message::Json::Idle(m) => { super::vec_concat(base,
-                        ({ let mut __v = vec![("type", crate::message::Json::String("idle"))]; __v.extend({ let mut __v = vec![("outcome",
-                                crate::message::Json::String(m.outcome))]; __v.extend(super::opt_field("error",
-                                (m.error.map(super::error_to_json)), Vec::new())); __v }); __v })) },
-                crate::message::Json::Compaction(m) => { { let (status, extra) = match m.status { crate::message::Json::Compaction_running({ summary }) => { ("running",
-                                vec![("summary", crate::message::Json::String(summary))]) }, crate::message::Json::Compaction_completed(c) => { { let native = /* Schema order: model, credentialID, native, summary,
-                 cost, tokens. */ match (c.native_messages,
-                                c.native_extra) { (None, []) => { None }, (messages, extra) => { Some((crate::message::Json::Object((super::opt_field("messages",
+                crate::message::T::System { base: _, text, description } => { super::vec_concat(base, ({ let mut __v = vec![("type".to_string(),
+                                crate::message::Json::String("system".to_string()))]; __v.extend({ let mut __v = vec![("text".to_string(),
+                                crate::message::Json::String(text))]; __v.extend(super::opt_field("description",
+                                (description.map((|v| {  crate::message::Json::String(v) }))),
+                                Vec::new())); __v }); __v })) }, crate::message::T::Synthetic { base: _, text, description } => { super::vec_concat(base,
+                        ({ let mut __v = vec![("text".to_string(), crate::message::Json::String(text))]; __v.extend(super::opt_field("description",
+                                (description.map((|v| {  crate::message::Json::String(v) }))),
+                                vec![("type".to_string(), crate::message::Json::String("synthetic".to_string()))])); __v })) },
+                crate::message::T::AgentSelected { base: _, agent, previous } => { super::vec_concat(base, ({ let mut __v = vec![("type".to_string(),
+                                crate::message::Json::String("agent-switched".to_string()))]; __v.extend({ let mut __v = vec![("agent".to_string(),
+                                crate::message::Json::String(agent))]; __v.extend(super::opt_field("previous",
+                                (previous.map((|v| {  crate::message::Json::String(v) }))), Vec::new()));
+                                __v }); __v })) }, crate::message::T::ModelSelected { base: _, model, previous } => { super::vec_concat(base,
+                        ({ let mut __v = vec![("type".to_string(), crate::message::Json::String("model-switched".to_string()))];
+                                __v.extend({ let mut __v = vec![("model".to_string(), super::model_ref_to_json(model))];
+                                __v.extend(super::opt_field("previous", (previous.map(super::model_ref_to_json)),
+                                Vec::new())); __v }); __v })) }, crate::message::T::Idle { base: _, outcome, error } => { super::vec_concat(base,
+                        ({ let mut __v = vec![("type".to_string(), crate::message::Json::String("idle".to_string()))]; __v.extend({ let mut __v = vec![("outcome".to_string(),
+                                crate::message::Json::String(outcome))]; __v.extend(super::opt_field("error",
+                                (error.map(super::error_to_json)), Vec::new())); __v }); __v })) },
+                crate::message::T::Compaction { base: _, reason, status } => { { let (status, extra) = match status { crate::message::CompactionStatus::Compaction_running { summary } => { ("running",
+                                vec![("summary".to_string(), crate::message::Json::String(summary))]) }, crate::message::CompactionStatus::Compaction_completed { model, credentialID, native_messages, native_extra, summary, cost, tokens } => { { let native = /* Schema order: model, credentialID, native, summary,
+                 cost, tokens. */ match (native_messages,
+                                native_extra) { (None, extra) if extra.is_empty() => { None }, (messages, extra) => { Some((crate::message::Json::Object((super::opt_field("messages",
                                 (messages.map((|items| {  crate::message::Json::Array(items) }))),
-                                extra))))) } }; { let fields = super::opt_field("model", (c.model.map(super::model_ref_to_json)),
-                                (super::opt_field("credentialID", (c.credentialID.map((|v| {  crate::message::Json::String(v) }))),
-                                (super::opt_field("native", native, ({ let mut __v = vec![("summary",
-                                crate::message::Json::String(c.summary))]; __v.extend(super::opt_field("cost",
-                                (c.cost.map((|v| {  crate::message::Json::Float(v) }))), (super::opt_field("tokens",
-                                (c.tokens.map(super::tokens_to_json)), Vec::new())))); __v }))))));
-                                ("completed", fields) } } }, crate::message::Json::Compaction_failed(f) => { { let fields = vec![("error",
-                                super::error_to_json(f.error))]; { let fields = super::opt_field("cost",
-                                (f.cost.map((|v| {  crate::message::Json::Float(v) }))), fields);
-                                { let fields = super::opt_field("tokens", (f.tokens.map(super::tokens_to_json)),
+                                extra))))) } }; { let fields = super::opt_field("model", (model.map(super::model_ref_to_json)),
+                                (super::opt_field("credentialID", (credentialID.map((|v| {  crate::message::Json::String(v) }))),
+                                (super::opt_field("native", native, ({ let mut __v = vec![("summary".to_string(),
+                                crate::message::Json::String(summary))]; __v.extend(super::opt_field("cost",
+                                (cost.map((|v| {  crate::message::Json::Float(v) }))), (super::opt_field("tokens",
+                                (tokens.map(super::tokens_to_json)), Vec::new())))); __v }))))));
+                                ("completed", fields) } } }, crate::message::CompactionStatus::Compaction_failed { error, cost, tokens } => { { let fields = vec![("error".to_string(),
+                                super::error_to_json(error))]; { let fields = super::opt_field("cost",
+                                (cost.map((|v| {  crate::message::Json::Float(v) }))), fields);
+                                { let fields = super::opt_field("tokens", (tokens.map(super::tokens_to_json)),
                                 fields); ("failed", fields) } } } } }; super::vec_concat(base,
-                            ({ let mut __v = vec![("type", crate::message::Json::String("compaction"))];
-                                __v.extend({ let mut __v = vec![("status", crate::message::Json::String(status))];
-                                __v.extend({ let mut __v = vec![("reason", crate::message::Json::String(m.reason))];
-                                __v.extend(extra); __v }); __v }); __v })) } }, crate::message::Json::LocationSwitched(m) => { { let previous = m.previous.map((|(loc,
-                                projectID, subpath)| {  crate::message::Json::Object(({ let mut __v = vec![("location",
+                            ({ let mut __v = vec![("type".to_string(), crate::message::Json::String("compaction".to_string()))];
+                                __v.extend({ let mut __v = vec![("status".to_string(), crate::message::Json::String(status.to_string()))];
+                                __v.extend({ let mut __v = vec![("reason".to_string(), crate::message::Json::String(reason))];
+                                __v.extend(extra); __v }); __v }); __v })) } }, crate::message::T::LocationSwitched { base: _, location, projectID, subpath, previous } => { { let previous = previous.map((|(loc,
+                                projectID, subpath)| {  crate::message::Json::Object(({ let mut __v = vec![("location".to_string(),
                                 location_ref_to_json(loc))]; __v.extend(super::opt_field("projectID",
                                 (projectID.map((|v| {  crate::message::Json::String(v) }))), (super::opt_field("subpath",
                                 (subpath.map((|v| {  crate::message::Json::String(v) }))), Vec::new()))));
-                                __v })) })); super::vec_concat(base, ({ let mut __v = vec![("type",
-                                crate::message::Json::String("location-switched"))]; __v.extend({ let mut __v = vec![("location",
-                                location_ref_to_json(m.location))]; __v.extend(super::opt_field("projectID",
-                                (m.projectID.map((|v| {  crate::message::Json::String(v) }))), (super::opt_field("subpath",
-                                (m.subpath.map((|v| {  crate::message::Json::String(v) }))), (super::opt_field("previous",
-                                previous, Vec::new())))))); __v }); __v })) } }, crate::message::Json::Skill(m) => { super::vec_concat(base,
-                        vec![("type", crate::message::Json::String("skill")), ("skill", crate::message::Json::String(m.skill)),
-                            ("name", crate::message::Json::String(m.name)), ("text", crate::message::Json::String(m.text))]) },
-                crate::message::Json::Shell(m) => { { let time = /* Shell time replaces the Base time object (created +
+                                __v })) })); super::vec_concat(base, ({ let mut __v = vec![("type".to_string(),
+                                crate::message::Json::String("location-switched".to_string()))]; __v.extend({ let mut __v = vec![("location".to_string(),
+                                location_ref_to_json(location))]; __v.extend(super::opt_field("projectID",
+                                (projectID.map((|v| {  crate::message::Json::String(v) }))), (super::opt_field("subpath",
+                                (subpath.map((|v| {  crate::message::Json::String(v) }))), (super::opt_field("previous",
+                                previous, Vec::new())))))); __v }); __v })) } }, crate::message::T::Skill { base: _, skill, name, text } => { super::vec_concat(base,
+                        vec![("type".to_string(), crate::message::Json::String("skill".to_string())), ("skill".to_string(), crate::message::Json::String(skill)),
+                            ("name".to_string(), crate::message::Json::String(name)), ("text".to_string(), crate::message::Json::String(text))]) },
+                crate::message::T::Shell { base: msg_base, shellID, command, status, exit, output, time_completed } => { { let time = /* Shell time replaces the Base time object (created +
            optional completed), as with Assistant. */ super::time_to_json(vec![("created",
-                                Some(m.base.time_created)), ("completed", m.time_completed)]); { let base = base.iter().cloned().map((|(name,
-                                value)| {  if (name == "time") { (name, time) } else { (name, value) } })).collect::<Vec<_>>();
-                            super::vec_concat(base, ({ let mut __v = vec![("type", crate::message::Json::String("shell"))];
-                                __v.extend({ let mut __v = vec![("shellID", crate::message::Json::String(m.shellID))];
-                                __v.extend({ let mut __v = vec![("command", crate::message::Json::String(m.command))];
-                                __v.extend({ let mut __v = vec![("status", crate::message::Json::String(m.status))];
-                                __v.extend(super::opt_field("exit", (m.exit.map((|v| {  crate::message::Json::Float(v) }))),
-                                (super::opt_field("output", (m.output.map(shell_output_to_json)),
+                                Some(msg_base.time_created)), ("completed", time_completed)]); { let base = base.iter().cloned().map((|(name,
+                                value)| {  if (name == "time") { (name, time.clone()) } else { (name, value) } })).collect::<Vec<_>>();
+                            super::vec_concat(base, ({ let mut __v = vec![("type".to_string(), crate::message::Json::String("shell".to_string()))];
+                                __v.extend({ let mut __v = vec![("shellID".to_string(), crate::message::Json::String(shellID))];
+                                __v.extend({ let mut __v = vec![("command".to_string(), crate::message::Json::String(command))];
+                                __v.extend({ let mut __v = vec![("status".to_string(), crate::message::Json::String(status.to_string()))];
+                                __v.extend(super::opt_field("exit", (exit.map((|v| {  crate::message::Json::Float(v) }))),
+                                (super::opt_field("output", (output.map(shell_output_to_json)),
                                 Vec::new())))); __v }); __v }); __v }); __v })) } } } }; { let extra = /* Unknown fields ride back out after the known ones; a name
-     the encoder now writes wins over a carried copy. */ (crate::message::base_of(message)).extra.iter().cloned().filter(|__x| ((|(name,
-                                _)| {  (!(fields.iter().any(|(__k, _)| __k == &name))) }))(__x.clone())).collect::<Vec<_>>();
+     the encoder now writes wins over a carried copy. */ extra_fields.iter().cloned().filter(|(name, _)| !(fields.iter().any(|(k, _)| k == name))).collect::<Vec<_>>();
                 crate::message::Json::Object((super::vec_concat(fields, extra))) } } }
 }
 
-pub fn of_json<T0>(value: T0) {
+pub fn of_json(value: crate::message::Json) -> Result<crate::message::T, String> {
 
-{ let fields = super::record_of_json(value)?; { let type_ = (super::required("type", fields)).and_then(super::as_string)?;
-            { let base = base_of_json(fields)?; match type_ { "user" => { { let text = (super::required("text",
-                                fields)).and_then(super::as_string)?; { let files = opt_json_array(fields,
-                                "files")?; { let agents = opt_json_array(fields, "agents")?;
-                                { let skills = opt_json_array(fields, "skills")?; Ok((crate::message::Json::User { base,
-                                text, files, agents, skills })) } } } } }, "assistant" => { { let agent = (super::required("agent",
-                                fields)).and_then(super::as_string)?; { let model = (super::required("model",
-                                fields)).and_then(super::model_ref_of_json)?; { let credentialID = super::opt_string(fields,
-                                "credentialID")?; { let content_items = (super::required("content",
-                                fields)).and_then(super::as_array)?; { let content = content_items.iter().cloned().rev().fold((Ok(Vec::new())),
-                                |__acc, __x| ((|item, acc| {  { let rest = acc?; { let parsed = assistant_content_of_json(item)?;
-                                Ok(({ let mut __v = vec![parsed]; __v.extend(rest); __v })) } } }))(__x,
-                                __acc))?; { let snapshot = match super::field("snapshot", fields) { None => { Ok(None) },
+{ let fields = super::record_of_json(value)?; { let type_ = (super::required("type", &fields)).and_then(super::as_string)?;
+            { let base = base_of_json(&fields)?; match type_.as_str() { "user" => { { let text = (super::required("text", &fields)).and_then(super::as_string)?; { let files = opt_json_array(&fields,
+                                "files")?; { let agents = opt_json_array(&fields, "agents")?;
+                                { let skills = opt_json_array(&fields, "skills")?; Ok((crate::message::T::User { base,
+                                text, files, agents, skills })) } } } } }, "assistant" => { { let agent = (super::required("agent", &fields)).and_then(super::as_string)?; { let model = (super::required("model", &fields)).and_then(super::model_ref_of_json)?; { let credentialID = super::opt_string(&fields,
+                                "credentialID")?; { let content_items = (super::required("content", &fields)).and_then(super::as_array)?; { let content = { let mut content = Vec::new(); for item in content_items.iter().cloned() { content.push(assistant_content_of_json(item)?); } content };
+                                { let snapshot = match super::field("snapshot", &fields) { None => { Ok::<Option<crate::message::AssistantSnapshot>, String>(None) },
                                 Some(value) => { { let parsed = super::snapshot_of_json(value)?;
-                                Ok((Some(parsed))) } } }?; { let finish = super::opt_string(fields,
-                                "finish")?; { let rawFinish = super::opt_string(fields, "rawFinish")?;
-                                { let native = super::opt_record(fields, "native")?; { let cost = super::opt_float(fields,
-                                "cost")?; { let tokens = match super::field("tokens", fields) { None => { Ok(None) },
+                                Ok((Some(parsed))) } } }?; { let finish = super::opt_string(&fields,
+                                "finish")?; { let rawFinish = super::opt_string(&fields, "rawFinish")?;
+                                { let native = super::opt_record(&fields, "native")?; { let cost = super::opt_float(&fields,
+                                "cost")?; { let tokens = match super::field("tokens", &fields) { None => { Ok::<Option<crate::message::Tokens>, String>(None) },
                                 Some(value) => { { let parsed = super::tokens_of_json(value)?;
-                                Ok((Some(parsed))) } } }?; { let error = super::opt_error(fields,
-                                "error")?; { let retry = match super::field("retry", fields) { None => { Ok(None) },
+                                Ok((Some(parsed))) } } }?; { let error = super::opt_error(&fields,
+                                "error")?; { let retry = match super::field("retry", &fields) { None => { Ok::<Option<crate::message::AssistantRetry>, String>(None) },
                                 Some(value) => { { let parsed = super::retry_of_json(value)?; Ok((Some(parsed))) } } }?;
-                                { let time_first_token = super::opt_time_field(fields, "firstToken")?;
-                                { let time_streamed = super::opt_time_field(fields, "streamed")?;
-                                { let time_completed = super::opt_time_field(fields, "completed")?;
-                                Ok((crate::message::Json::Assistant { base, agent, model, credentialID,
+                                { let time_first_token = super::opt_time_field(&fields, "firstToken")?;
+                                { let time_streamed = super::opt_time_field(&fields, "streamed")?;
+                                { let time_completed = super::opt_time_field(&fields, "completed")?;
+                                Ok((crate::message::T::Assistant { base, agent, model, credentialID,
                                 content, snapshot, finish, rawFinish, native, cost, tokens, error,
                                 retry, time_first_token, time_streamed, time_completed })) } } } } } } } } } } } } } } } } },
-                    "system" => { { let text = (super::required("text", fields)).and_then(super::as_string)?;
-                            { let description = super::opt_string(fields, "description")?; Ok((crate::message::Json::System { base,
-                                text, description })) } } }, "synthetic" => { { let text = (super::required("text",
-                                fields)).and_then(super::as_string)?; { let description = super::opt_string(fields,
-                                "description")?; Ok((crate::message::Json::Synthetic { base, text,
-                                description })) } } }, "agent-switched" => { { let agent = (super::required("agent",
-                                fields)).and_then(super::as_string)?; { let previous = super::opt_string(fields,
-                                "previous")?; Ok((crate::message::Json::AgentSelected { base, agent,
-                                previous })) } } }, "model-switched" => { { let model = (super::required("model",
-                                fields)).and_then(super::model_ref_of_json)?; { let previous = match super::field("previous",
-                                fields) { None => { Ok(None) }, Some(value) => { { let parsed = super::model_ref_of_json(value)?;
-                                Ok((Some(parsed))) } } }?; Ok((crate::message::Json::ModelSelected { base,
-                                model, previous })) } } }, "idle" => { { let outcome = (super::required("outcome",
-                                fields)).and_then(super::as_string)?; if (!(vec!["succeeded", "failed",
-                                "interrupted"].contains(&outcome))) { Error((super::str_concat(&"invalid idle outcome: ",
-                                &outcome))) } else { { let error = super::opt_error(fields, "error")?;
-                                Ok((crate::message::Json::Idle { base, outcome, error })) } } } },
-                    "compaction" => { { let status = (super::required("status", fields)).and_then(super::as_string)?;
-                            { let reason = (super::required("reason", fields)).and_then(super::as_string)?;
-                                if (!(vec!["auto", "manual"].contains(&reason))) { Error((super::str_concat(&"invalid compaction reason: ",
-                                &reason))) } else { { let opt_tokens = match super::field("tokens",
-                                fields) { None => { Ok(None) }, Some(value) => { { let parsed = super::tokens_of_json(value)?;
-                                Ok((Some(parsed))) } } }; { let status = match status { "running" => { { let summary = (super::required("summary",
-                                fields)).and_then(super::as_string)?; Ok((crate::message::Json::Compaction_running { summary })) } },
-                                "completed" => { { let model = match super::field("model", fields) { None => { Ok(None) },
+                    "system" => { { let text = (super::required("text", &fields)).and_then(super::as_string)?;
+                            { let description = super::opt_string(&fields, "description")?; Ok((crate::message::T::System { base,
+                                text, description })) } } }, "synthetic" => { { let text = (super::required("text", &fields)).and_then(super::as_string)?; { let description = super::opt_string(&fields,
+                                "description")?; Ok((crate::message::T::Synthetic { base, text,
+                                description })) } } }, "agent-switched" => { { let agent = (super::required("agent", &fields)).and_then(super::as_string)?; { let previous = super::opt_string(&fields,
+                                "previous")?; Ok((crate::message::T::AgentSelected { base, agent,
+                                previous })) } } }, "model-switched" => { { let model = (super::required("model", &fields)).and_then(super::model_ref_of_json)?; { let previous = match super::field("previous", &fields) { None => { Ok::<Option<crate::message::ModelRef>, String>(None) }, Some(value) => { { let parsed = super::model_ref_of_json(value)?;
+                                Ok((Some(parsed))) } } }?; Ok((crate::message::T::ModelSelected { base,
+                                model, previous })) } } }, "idle" => { { let outcome = (super::required("outcome", &fields)).and_then(super::as_string)?; if (!(vec!["succeeded", "failed",
+                                "interrupted"].contains(&outcome.as_str()))) { Err(super::str_concat(&"invalid idle outcome: ",
+                                &outcome)) } else { { let error = super::opt_error(&fields, "error")?;
+                                Ok((crate::message::T::Idle { base, outcome, error })) } } } },
+                    "compaction" => { { let status = (super::required("status", &fields)).and_then(super::as_string)?;
+                            { let reason = (super::required("reason", &fields)).and_then(super::as_string)?;
+                                if (!(vec!["auto", "manual"].contains(&reason.as_str()))) { Err(super::str_concat(&"invalid compaction reason: ",
+                                &reason)) } else { { let opt_tokens = match super::field("tokens", &fields) { None => { Ok::<Option<crate::message::Tokens>, String>(None) }, Some(value) => { { let parsed = super::tokens_of_json(value)?;
+                                Ok((Some(parsed))) } } }; { let status = match status.as_str() { "running" => { { let summary = (super::required("summary", &fields)).and_then(super::as_string)?; Ok((crate::message::CompactionStatus::Compaction_running { summary })) } },
+                                "completed" => { { let model = match super::field("model", &fields) { None => { Ok::<Option<crate::message::ModelRef>, String>(None) },
                                 Some(value) => { { let parsed = super::model_ref_of_json(value)?;
-                                Ok((Some(parsed))) } } }?; { let credentialID = super::opt_string(fields,
-                                "credentialID")?; { let (native_messages, native_extra) = match super::field("native",
-                                fields) { None => { Ok((None, Vec::new())) }, Some(crate::message::Json::Object(native)) => { ({ let extra = native.iter().cloned().filter(|__x| ((|(name,
-                                _)| {  (name != "messages") }))(__x.clone())).collect::<Vec<_>>();
-                                match super::list_assoc_opt(&"messages", &native) { None => { Ok((None,
+                                Ok((Some(parsed))) } } }?; { let credentialID = super::opt_string(&fields,
+                                "credentialID")?; { let (native_messages, native_extra) = match super::field("native", &fields) { None => { Ok((None, Vec::new())) }, Some(crate::message::Json::Object(native)) => { ({ let extra = native.iter().cloned().filter(|(name, _)| name != "messages").collect::<Vec<_>>();
+                                match super::list_assoc_opt(&"messages".to_string(), &native) { None => { Ok((None,
                                 extra)) }, Some(crate::message::Json::Array(messages)) => { Ok((Some(messages),
-                                extra)) }, Some(_) => { Error("expected native.messages array") } } }) },
-                                Some(_) => { Error("expected native object") } }?; { let summary = (super::required("summary",
-                                fields)).and_then(super::as_string)?; { let cost = super::opt_float(fields,
-                                "cost")?; { let tokens = opt_tokens?; Ok((crate::message::Json::Compaction_completed { model,
+                                extra)) }, Some(_) => { Err("expected native.messages array".to_string()) } } }) },
+                                Some(_) => { Err("expected native object".to_string()) } }?; { let summary = (super::required("summary", &fields)).and_then(super::as_string)?; { let cost = super::opt_float(&fields,
+                                "cost")?; { let tokens = opt_tokens?; Ok((crate::message::CompactionStatus::Compaction_completed { model,
                                 credentialID, native_messages, native_extra, summary, cost, tokens })) } } } } } } },
-                                "failed" => { { let error = match super::field("error", fields) { Some(value) => { super::error_of_json(value) },
-                                None => { Error("missing field: error") } }?; { let cost = super::opt_float(fields,
-                                "cost")?; { let tokens = opt_tokens?; Ok((crate::message::Json::Compaction_failed { error,
-                                cost, tokens })) } } } }, other => { Error((super::str_concat(&"invalid compaction status: ",
-                                &other))) } }?; Ok((crate::message::Json::Compaction { base, reason,
-                                status })) } } } } } }, "location-switched" => { { let location = (super::required("location",
-                                fields)).and_then(location_ref_of_json)?; { let projectID = super::opt_string(fields,
-                                "projectID")?; { let subpath = super::opt_string(fields, "subpath")?;
-                                { let previous = match super::field("previous", fields) { None => { Ok(None) },
-                                Some(value) => { { let prev = super::record_of_json(value)?; { let loc = (super::required("location",
-                                prev)).and_then(location_ref_of_json)?; { let prev_project = super::opt_string(prev,
-                                "projectID")?; { let prev_subpath = super::opt_string(prev, "subpath")?;
-                                Ok((Some((loc, prev_project, prev_subpath)))) } } } } } }?; Ok((crate::message::Json::LocationSwitched { base,
-                                location, projectID, subpath, previous })) } } } } }, "skill" => { { let skill = (super::required("skill",
-                                fields)).and_then(super::as_string)?; { let name = (super::required("name",
-                                fields)).and_then(super::as_string)?; { let text = (super::required("text",
-                                fields)).and_then(super::as_string)?; Ok((crate::message::Json::Skill { base,
-                                skill, name, text })) } } } }, "shell" => { { let shellID = (super::required("shellID",
-                                fields)).and_then(super::as_string)?; { let command = (super::required("command",
-                                fields)).and_then(super::as_string)?; { let status = (super::required("status",
-                                fields)).and_then(super::as_string)?; if (!(vec!["running", "exited",
-                                "timeout", "killed"].contains(&status))) { Error((super::str_concat(&"invalid shell status: ",
-                                &status))) } else { { let exit = super::opt_float(fields, "exit")?;
-                                { let output = match super::field("output", fields) { None => { Ok(None) },
+                                "failed" => { { let error = match super::field("error", &fields) { Some(value) => { super::error_of_json(value) },
+                                None => { Err("missing field: error".to_string()) } }?; { let cost = super::opt_float(&fields,
+                                "cost")?; { let tokens = opt_tokens?; Ok((crate::message::CompactionStatus::Compaction_failed { error,
+                                cost, tokens })) } } } }, other => { Err(super::str_concat(&"invalid compaction status: ",
+                                &other)) } }?; Ok((crate::message::T::Compaction { base, reason,
+                                status })) } } } } } }, "location-switched" => { { let location = (super::required("location", &fields)).and_then(location_ref_of_json)?; { let projectID = super::opt_string(&fields,
+                                "projectID")?; { let subpath = super::opt_string(&fields, "subpath")?;
+                                { let previous = match super::field("previous", &fields) { None => { Ok::<Option<(crate::message::LocationRef, Option<String>, Option<String>)>, String>(None) },
+                                Some(value) => { { let prev = super::record_of_json(value)?; { let loc = (super::required("location", &prev)).and_then(location_ref_of_json)?; { let prev_project = super::opt_string(&prev,
+                                "projectID")?; { let prev_subpath = super::opt_string(&prev, "subpath")?;
+                                Ok((Some((loc, prev_project, prev_subpath)))) } } } } } }?; Ok((crate::message::T::LocationSwitched { base,
+                                location, projectID, subpath, previous })) } } } } }, "skill" => { { let skill = (super::required("skill", &fields)).and_then(super::as_string)?; { let name = (super::required("name", &fields)).and_then(super::as_string)?; { let text = (super::required("text", &fields)).and_then(super::as_string)?; Ok((crate::message::T::Skill { base,
+                                skill, name, text })) } } } }, "shell" => { { let shellID = (super::required("shellID", &fields)).and_then(super::as_string)?; { let command = (super::required("command", &fields)).and_then(super::as_string)?; { let status = (super::required("status", &fields)).and_then(super::as_string)?; if (!(vec!["running", "exited",
+                                "timeout", "killed"].contains(&status.as_str()))) { Err(super::str_concat(&"invalid shell status: ",
+                                &status)) } else { { let exit = super::opt_float(&fields, "exit")?;
+                                { let output = match super::field("output", &fields) { None => { Ok::<Option<crate::message::ShellOutput>, String>(None) },
                                 Some(value) => { { let parsed = shell_output_of_json(value)?;
-                                Ok((Some(parsed))) } } }?; { let time_completed = super::opt_time_field(fields,
-                                "completed")?; Ok((crate::message::Json::Shell { base, shellID, command,
-                                status, exit, output, time_completed })) } } } } } } } }, other => { Error((super::str_concat(&"unknown message type: ",
-                                &other))) } } } } }
+                                Ok((Some(parsed))) } } }?; { let time_completed = super::opt_time_field(&fields,
+                                "completed")?; Ok((crate::message::T::Shell { base, shellID, command,
+                                status, exit, output, time_completed })) } } } } } } } }, other => { Err(super::str_concat(&"unknown message type: ",
+                                &other)) } } } } }
 }
 
 /* --- JSON text --- */
-pub fn escape_string<T0, T1>(buffer: T0, s: T1) {
-
-{ { buffer.push(b'"' as char); }; { for __c in s.bytes() { ((|c| {  match c { b'"' => { { buffer.push_str(&"\\\"");
-                        } }, b'\\' => { { buffer.push_str(&"\\\\"); } }, b'\n' => { { buffer.push_str(&"\\n");
-                        } }, b'\r' => { { buffer.push_str(&"\\r"); } }, b'\t' => { { buffer.push_str(&"\\t");
-                        } }, b'\b' => { { buffer.push_str(&"\\b"); } }, b'\x0c' => { { buffer.push_str(&"\\f");
-                        } }, c if ((c as i64) < 0x20) => { { buffer.push_str(&(format!("\\u{04x}",
-                                ((c as i64))))); } }, c => { { buffer.push(c as char); } } } }))(__c); } }; { buffer.push(b'"' as char); } }
+pub fn escape_string(buffer: &mut String, s: String) {
+    buffer.push(b'"' as char);
+    for c in s.bytes() {
+        match c {
+            b'"' => { buffer.push_str(&"\\\""); },
+            b'\\' => { buffer.push_str(&"\\\\"); },
+            b'\n' => { buffer.push_str(&"\\n"); },
+            b'\r' => { buffer.push_str(&"\\r"); },
+            b'\t' => { buffer.push_str(&"\\t"); },
+            b'\x08' => { buffer.push_str(&"\\b"); },
+            b'\x0c' => { buffer.push_str(&"\\f"); },
+            c if ((c as i64) < 0x20) => { buffer.push_str(&(format!("\\u{:04x}", (c as i64)))); },
+            c => { buffer.push(c as char); },
+        }
+    }
+    buffer.push(b'"' as char);
 }
 
-pub fn write_json<T0, T1>(buffer: T0, __arg: T1) {
-
-match __arg { crate::message::Json::Null => { { buffer.push_str(&"null"); } }, crate::message::Json::Bool(b) => { { buffer.push_str(&(if b { "true" } else { "false" }));
-                } }, crate::message::Json::Int(i) => { { buffer.push_str(&(i.to_string())); } },
-        crate::message::Json::Float(f) => { if ((f.fract() == 0.0) && (f.abs() < 1e15)) { { buffer.push_str(&(format!("{.1}",
-                                f))); } } else { { buffer.push_str(&(format!("{.17}", f))); } } },
-        crate::message::Json::String(s) => { escape_string(buffer, s) }, crate::message::Json::Array(items) => { { { buffer.push(b'[' as char);
-                        }; { for (__i, __x) in items.iter().cloned().enumerate() { ((|i: i64, item| {  { if (i > 0) { { buffer.push(b',
-                                ' as char); }; }; write_json(buffer, item) } }))(__i as i64, __x);
-                            } }; { buffer.push(b']' as char); } } }, crate::message::Json::Object(fields) => { { { buffer.push(b'{' as char);
-                        }; { for (__i, __x) in fields.iter().cloned().enumerate() { ((|i: i64, (name,
-                                value)| {  { if (i > 0) { { buffer.push(b',' as char); }; }; escape_string(buffer,
-                                name); { buffer.push(b':' as char); }; write_json(buffer, value) } }))(__i as i64,
-                                __x); } }; { buffer.push(b'}' as char); } } } }
+pub fn write_json(buffer: &mut String, __arg: crate::message::Json) {
+    match __arg {
+        crate::message::Json::Null => { buffer.push_str(&"null"); },
+        crate::message::Json::Bool(b) => { buffer.push_str(&(if b { "true" } else { "false" })); },
+        crate::message::Json::Int(i) => { buffer.push_str(&(i.to_string())); },
+        crate::message::Json::Float(f) => {
+            if ((f.fract() == 0.0) && (f.abs() < 1e15)) {
+                buffer.push_str(&(format!("{:.1}", f)));
+            } else {
+                buffer.push_str(&(format!("{:.17}", f)));
+            }
+        },
+        crate::message::Json::String(s) => { escape_string(buffer, s); },
+        crate::message::Json::Array(items) => {
+            buffer.push(b'[' as char);
+            for (i, item) in items.iter().cloned().enumerate() {
+                if (i > 0) {
+                    buffer.push(b',' as char);
+                }
+                write_json(buffer, item);
+            }
+            buffer.push(b']' as char);
+        },
+        crate::message::Json::Object(fields) => {
+            buffer.push(b'{' as char);
+            for (i, (name, value)) in fields.iter().cloned().enumerate() {
+                if (i > 0) {
+                    buffer.push(b',' as char);
+                }
+                escape_string(buffer, name);
+                buffer.push(b':' as char);
+                write_json(buffer, value);
+            }
+            buffer.push(b'}' as char);
+        },
+    }
 }
 
-pub fn json_to_string<T0>(value: T0) {
-
-{ let mut buffer = String::with_capacity(256 as usize); { write_json(buffer, value); buffer.clone() } }
+pub fn json_to_string(value: crate::message::Json) -> String {
+    let mut buffer = String::with_capacity(256);
+    write_json(&mut buffer, value);
+    buffer
 }
 
-pub fn to_string(message: String) {
-
-json_to_string((to_json(message)))
+pub fn to_string(message: crate::message::T) -> String {
+    json_to_string((to_json(message)))
 }
 
-pub fn json_of_string<T0>(input: T0) {
-
-{ let length = (input.len() as i64); { let mut pos = 0; { let fail = |message: String| {  return Err((super::str_concat(&super::str_concat(&message,
-                                &" at "), &pos.clone().to_string())).message.clone() /*RT-TODO: Failure exception to Err(String); limited/retry fields lost*/) };
-                { let peek = || {  if (pos.clone() < length) { Some(input.as_bytes()[pos.clone() as usize]) } else { None } };
-                    { let skip_ws = || {  while ((pos.clone() < length) && (((((input.as_bytes()[pos.clone() as usize] == b' ') || (input.as_bytes()[pos.clone() as usize] == b'\n')) || (input.as_bytes()[pos.clone() as usize] == b'\r')) || (input.as_bytes()[pos.clone() as usize] == b'\t')))) { { pos += 1;
-                                }; } }; { let expect = |char| {  { skip_ws(); match peek() { Some(c) if (c == char) => { { pos += 1;
-                                } }, _ => { fail((super::str_concat(&"expected ", &std::iter::repeat(char as char).take(1 as usize).collect::<String>()))) } } } };
-                            { let parse_string = || {  { expect(b'"'); { let mut buffer = String::with_capacity(32 as usize); { fn loop_() {  match peek() { None => { fail("unterminated string") }, Some(b'"') => { { { pos += 1;
-                                }; buffer.clone() } }, Some(b'\\') => { ({ { pos += 1; }; match peek() { None => { fail("unterminated escape") },
-                                Some(c) => { { { pos += 1; }; (match c { b'"' => { { buffer.push(b'"' as char);
-                                } }, b'\\' => { { buffer.push(b'\\' as char); } }, b'/' => { { buffer.push(b'/' as char);
-                                } }, b'n' => { { buffer.push(b'\n' as char); } }, b'r' => { { buffer.push(b'\r' as char);
-                                } }, b't' => { { buffer.push(b'\t' as char); } }, b'b' => { { buffer.push(b'\b' as char);
-                                } }, b'f' => { { buffer.push(b'\x0c' as char); } }, b'u' => { { if ((pos.clone() + 4) > length) { fail("short unicode escape");
-                                }; { let hex = input[(pos.clone() as usize)..((pos.clone() + 4) as usize)].to_string();
-                                { { pos = (pos.clone() + 4); }; { let code = match (|| -> Result<_,
-                                String> { Ok((super::str_concat(&"0x", &hex)).parse::<i64>().expect("int_of_string")) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { Failure(_) => { fail("bad unicode escape") },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; if (code < 0x80) { { buffer.push(((code as u8)) as char);
-                                } } else { if (code < 0x800) { { { { buffer.push(((((0xc0 | ((code >> 6)))) as u8)) as char);
-                                }; { buffer.push(((((0x80 | ((code & 0x3f)))) as u8)) as char); } } } } else { { { { buffer.push(((((0xe0 | ((code >> 12)))) as u8)) as char);
-                                }; { buffer.push(((((0x80 | ((((code >> 6)) & 0x3f)))) as u8)) as char);
-                                }; { buffer.push(((((0x80 | ((code & 0x3f)))) as u8)) as char); } } } } } } } } } },
-                                _ => { fail("bad escape") } }); loop_() } } } }) }, Some(c) => { { { buffer.push(c as char);
-                                }; { pos += 1; }; loop_() } } } } /*RT-TODO: recursive local fn captures*/ loop_() } } } };
-    { let parse_number = || {  { let start = pos.clone(); { while ((pos.clone() < length) && ({ let c = input.as_bytes()[pos.clone() as usize];
-                                ((((((((c >= b'0') && (c <= b'9'))) || (c == b'-')) || (c == b'+')) || (c == b'.')) || (c == b'e')) || (c == b'E')) })) { { pos += 1;
-                            }; }; { let text = input[(start as usize)..((start + ((pos.clone() - start))) as usize)].to_string();
-                        if ((text.contains(b'.' as char) || text.contains(b'e' as char)) || text.contains(b'E' as char)) { match (|| -> Result<_,
-                                String> { Ok(crate::message::Json::Float((text.parse::<f64>().expect("float_of_string")))) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { Failure(_) => { fail("bad number") }, _ => return Err(__e) } } /*RT-TODO: try/exception*/ } else { match (|| -> Result<_,
-                                String> { Ok(crate::message::Json::Int((text.parse::<i64>().expect("int_of_string")))) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { Failure(_) => { (match (|| -> Result<_, String> { Ok(crate::message::Json::Float((text.parse::<f64>().expect("float_of_string")))) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { Failure(_) => { fail("bad number") }, _ => return Err(__e) } } /*RT-TODO: try/exception*/) },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/ } } } } }; { let literal = |word,
-            value| {  if (((pos.clone() + (word.len() as i64)) <= length) && (input[(pos.clone() as usize)..((pos.clone() + ((word.len() as i64))) as usize)].to_string() == word)) { { { { pos = (pos.clone() + (word.len() as i64));
-                                }; value } } } else { fail((super::str_concat(&"expected ", &word))) } };
-            { fn parse_value() {  { skip_ws(); match peek() { None => { fail("unexpected end") },
-                            Some(b'{') => { { { pos += 1; }; skip_ws(); if (peek() == Some(b'}')) { { { { pos += 1;
-                                }; crate::message::Json::Object(Vec::new()) } } } else { { fn fields<T0>(acc: T0) {  { let name = parse_string();
-                                { expect(b':'); { let value = parse_value(); { skip_ws(); match peek() { Some(b',
-                                ') => { { { pos += 1; }; fields(({ let mut __v = vec![(name, value)];
-                                __v.extend(acc); __v })) } }, Some(b'}') => { { { pos += 1; }; crate::message::Json::Object(({ let mut __v = ({ let mut __v = vec![(name,
-                                value)]; __v.extend(acc); __v }).clone(); __v.reverse(); __v })) } },
-                                _ => { fail("expected , or }") } } } } } } } /*RT-TODO: recursive local fn captures*/ fields(Vec::new()) } } } },
-                        Some(b'[') => { { { pos += 1; }; skip_ws(); if (peek() == Some(b']')) { { { { pos += 1;
-                                }; crate::message::Json::Array(Vec::new()) } } } else { { fn items<T0>(acc: T0) {  { let value = parse_value();
-                                { skip_ws(); match peek() { Some(b',') => { { { pos += 1; }; items(({ let mut __v = vec![value];
-                                __v.extend(acc); __v })) } }, Some(b']') => { { { pos += 1; }; crate::message::Json::Array(({ let mut __v = ({ let mut __v = vec![value];
-                                __v.extend(acc); __v }).clone(); __v.reverse(); __v })) } }, _ => { fail("expected , or ]") } } } } } /*RT-TODO: recursive local fn captures*/ items(Vec::new()) } } } },
-                    Some(b'"') => { crate::message::Json::String((parse_string())) }, Some(b't') => { literal("true", (crate::message::Json::Bool(true))) }, Some(b'f') => { literal("false", (crate::message::Json::Bool(false))) }, Some(b'n') => { literal("null", crate::message::Json::Null) }, Some(_) => { parse_number() } } } } /*RT-TODO: recursive local fn captures*/ match (|| -> Result<_, String> { Ok({ let value = parse_value(); { skip_ws(); if (pos.clone() != length) { Error("trailing characters after JSON value") } else { Ok(value) } } }) })() { Ok(__v) => __v, Err(__e) => match __e { Failure(message) => { Error(message) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/ } } } } } } } } } }
+fn json_fail(message: String, pos: i64) -> String {
+    super::str_concat(&super::str_concat(&message, &" at "), &pos.to_string())
 }
 
-pub fn of_string<T0>(input: T0) {
+fn json_peek(input: &str, pos: i64) -> Option<u8> {
+    if (pos < (input.len() as i64)) { Some(input.as_bytes()[pos as usize]) } else { None }
+}
+
+fn json_skip_ws(input: &str, pos: &mut i64) {
+    while ((*pos) < (input.len() as i64)) && ((input.as_bytes()[(*pos) as usize] == b' ') || (input.as_bytes()[(*pos) as usize] == b'\n') || (input.as_bytes()[(*pos) as usize] == b'\r') || (input.as_bytes()[(*pos) as usize] == b'\t')) {
+        *pos += 1;
+    }
+}
+
+fn json_expect(input: &str, pos: &mut i64, char: u8) -> Result<(), String> {
+    json_skip_ws(input, pos);
+    match json_peek(input, *pos) {
+        Some(c) if (c == char) => { *pos += 1; Ok(()) },
+        _ => Err(json_fail(super::str_concat(&"expected ", &std::iter::repeat(char as char).take(1).collect::<String>()), *pos)),
+    }
+}
+
+fn json_parse_string(input: &str, pos: &mut i64) -> Result<String, String> {
+    json_expect(input, pos, b'"')?;
+    let mut buffer = String::with_capacity(32);
+    loop {
+        match json_peek(input, *pos) {
+            None => return Err(json_fail("unterminated string".to_string(), *pos)),
+            Some(b'"') => {
+                *pos += 1;
+                return Ok(buffer);
+            },
+            Some(b'\\') => {
+                *pos += 1;
+                match json_peek(input, *pos) {
+                    None => return Err(json_fail("unterminated escape".to_string(), *pos)),
+                    Some(c) => {
+                        *pos += 1;
+                        match c {
+                            b'"' => { buffer.push(b'"' as char); },
+                            b'\\' => { buffer.push(b'\\' as char); },
+                            b'/' => { buffer.push(b'/' as char); },
+                            b'n' => { buffer.push(b'\n' as char); },
+                            b'r' => { buffer.push(b'\r' as char); },
+                            b't' => { buffer.push(b'\t' as char); },
+                            b'b' => { buffer.push(b'\x08' as char); },
+                            b'f' => { buffer.push(b'\x0c' as char); },
+                            b'u' => {
+                                if (((*pos) + 4) > (input.len() as i64)) {
+                                    return Err(json_fail("short unicode escape".to_string(), *pos));
+                                }
+                                let hex = input[((*pos) as usize)..(((*pos) + 4) as usize)].to_string();
+                                *pos = ((*pos) + 4);
+                                let code = match i64::from_str_radix(&hex, 16) {
+                                    Ok(code) => code,
+                                    Err(_) => return Err(json_fail("bad unicode escape".to_string(), *pos)),
+                                };
+                                if (code < 0x80) {
+                                    buffer.push(((code as u8)) as char);
+                                } else if (code < 0x800) {
+                                    buffer.push(((((0xc0 | ((code >> 6)))) as u8)) as char);
+                                    buffer.push(((((0x80 | ((code & 0x3f)))) as u8)) as char);
+                                } else {
+                                    buffer.push(((((0xe0 | ((code >> 12)))) as u8)) as char);
+                                    buffer.push(((((0x80 | ((((code >> 6)) & 0x3f)))) as u8)) as char);
+                                    buffer.push(((((0x80 | ((code & 0x3f)))) as u8)) as char);
+                                }
+                            },
+                            _ => return Err(json_fail("bad escape".to_string(), *pos)),
+                        }
+                    },
+                }
+            },
+            Some(c) => {
+                buffer.push(c as char);
+                *pos += 1;
+            },
+        }
+    }
+}
+
+fn json_parse_number(input: &str, pos: &mut i64) -> Result<crate::message::Json, String> {
+    let start = *pos;
+    while ((*pos) < (input.len() as i64)) && {
+        let c = input.as_bytes()[(*pos) as usize];
+        ((((((((c >= b'0') && (c <= b'9'))) || (c == b'-')) || (c == b'+')) || (c == b'.')) || (c == b'e')) || (c == b'E'))
+    } {
+        *pos += 1;
+    }
+    let text = input[(start as usize)..((start + (((*pos) - start))) as usize)].to_string();
+    if ((text.contains(b'.' as char) || text.contains(b'e' as char)) || text.contains(b'E' as char)) {
+        match text.parse::<f64>() {
+            Ok(value) => Ok(crate::message::Json::Float(value)),
+            Err(_) => Err(json_fail("bad number".to_string(), *pos)),
+        }
+    } else {
+        match text.parse::<i64>() {
+            Ok(value) => Ok(crate::message::Json::Int(value)),
+            Err(_) => match text.parse::<f64>() {
+                Ok(value) => Ok(crate::message::Json::Float(value)),
+                Err(_) => Err(json_fail("bad number".to_string(), *pos)),
+            },
+        }
+    }
+}
+
+fn json_literal(input: &str, pos: &mut i64, word: &str, value: crate::message::Json) -> Result<crate::message::Json, String> {
+    if ((((*pos) + (word.len() as i64)) <= (input.len() as i64)) && (input[((*pos) as usize)..(((*pos) + ((word.len() as i64))) as usize)].to_string() == word)) {
+        *pos = ((*pos) + (word.len() as i64));
+        Ok(value)
+    } else {
+        Err(json_fail(super::str_concat(&"expected ", &word.to_string()), *pos))
+    }
+}
+
+fn json_parse_value(input: &str, pos: &mut i64) -> Result<crate::message::Json, String> {
+    json_skip_ws(input, pos);
+    match json_peek(input, *pos) {
+        None => Err(json_fail("unexpected end".to_string(), *pos)),
+        Some(b'{') => {
+            *pos += 1;
+            json_skip_ws(input, pos);
+            if (json_peek(input, *pos) == Some(b'}')) {
+                *pos += 1;
+                Ok(crate::message::Json::Object(Vec::new()))
+            } else {
+                let mut fields = Vec::new();
+                loop {
+                    let name = json_parse_string(input, pos)?;
+                    json_expect(input, pos, b':')?;
+                    let value = json_parse_value(input, pos)?;
+                    fields.push((name, value));
+                    json_skip_ws(input, pos);
+                    match json_peek(input, *pos) {
+                        Some(b',') => { *pos += 1; },
+                        Some(b'}') => {
+                            *pos += 1;
+                            return Ok(crate::message::Json::Object(fields));
+                        },
+                        _ => return Err(json_fail("expected , or }".to_string(), *pos)),
+                    }
+                }
+            }
+        },
+        Some(b'[') => {
+            *pos += 1;
+            json_skip_ws(input, pos);
+            if (json_peek(input, *pos) == Some(b']')) {
+                *pos += 1;
+                Ok(crate::message::Json::Array(Vec::new()))
+            } else {
+                let mut items = Vec::new();
+                loop {
+                    let value = json_parse_value(input, pos)?;
+                    items.push(value);
+                    json_skip_ws(input, pos);
+                    match json_peek(input, *pos) {
+                        Some(b',') => { *pos += 1; },
+                        Some(b']') => {
+                            *pos += 1;
+                            return Ok(crate::message::Json::Array(items));
+                        },
+                        _ => return Err(json_fail("expected , or ]".to_string(), *pos)),
+                    }
+                }
+            }
+        },
+        Some(b'"') => Ok(crate::message::Json::String(json_parse_string(input, pos)?)),
+        Some(b't') => json_literal(input, pos, "true", crate::message::Json::Bool(true)),
+        Some(b'f') => json_literal(input, pos, "false", crate::message::Json::Bool(false)),
+        Some(b'n') => json_literal(input, pos, "null", crate::message::Json::Null),
+        Some(_) => json_parse_number(input, pos),
+    }
+}
+
+pub fn json_of_string(input: String) -> Result<crate::message::Json, String> {
+    let mut pos = 0;
+    let value = json_parse_value(&input, &mut pos)?;
+    json_skip_ws(&input, &mut pos);
+    if (pos != (input.len() as i64)) {
+        Err("trailing characters after JSON value".to_string())
+    } else {
+        Ok(value)
+    }
+}
+
+pub fn of_string(input: String) -> Result<crate::message::T, String> {
 
 { let value = json_of_string(input)?; of_json(value) }
 }

@@ -1,5 +1,6 @@
 // Ported from lib/tool_loop.ml (ococ 0.1.249)
 // part 01 of tool_loop
+use super::{p02::*, p03::*, p04::*};
 
 // Tool execution loop_, mirroring opencode's core session runner:
 // packages/core/src/session/runner/step.ts (local tool calls start
@@ -74,7 +75,7 @@ pub fn definition<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(name: T0, id: T1, desc
 }
 
 
-pub fn qualified_path(definition: definition) {
+pub fn qualified_path(definition: Definition) {
   match definition.namespace {
   Some(namespace) => namespace  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  definition.leaf_name,
   None => definition.name,
@@ -209,7 +210,7 @@ pub fn find<T0>(name: T0) {
 }
 
 
-pub fn effective_description(definition: definition) {
+pub fn effective_description(definition: Definition) {
  definition.description
 
 // runner/llm.ts: appended as an assistant message on the final
@@ -271,7 +272,7 @@ pub fn dismissed_error<T0, T1>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TOD
 pub struct HostFailure {
     pub message: String,
     pub type_: String,
-    pub metadata: Vec<String ,  Option<crate::message::Json>>,
+    pub metadata: Vec<(String, Option<crate::message::Json>)>,
 }
 
 
@@ -296,8 +297,8 @@ pub struct Context {
     pub permission_scope: Option<String>,
     pub on_save: Box<dyn Fn(String, String) -> ()>,
     pub unattended: Option<crate::permission::Ruleset>,
-    pub managed: Box<dyn Fn(()) -> crate::permission::Vec<ManagedStatement>>,
-    pub ask: Box<dyn Fn(crate::permission::Request) -> crate::permission::Reply , Option<String>>,
+    pub managed: Box<dyn Fn(()) -> Vec<crate::permission::ManagedStatement>>,
+    pub ask: Box<dyn Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>)>,
     pub last_step: bool,
     pub ends_turn_tool: Option<String>,
     pub formatter: Option<crate::formatter::Formatter>,
@@ -305,54 +306,56 @@ pub struct Context {
     pub parent_call_id: std::sync::Arc<std::sync::Mutex<Option<String>>>, // RT-TODO ref_
     pub todo_enabled: Option<bool>,
     pub full_codemode: bool,
-    pub structured_output: (crate::message::Json - Result<String, String>)>,
+    pub structured_output: Option<Box<dyn Fn(crate::message::Json) -> Result<String, String>>>,
     pub todo_state: crate::tool_task::todo::State,
     pub question_ask: Box<dyn Fn(Option<crate::tool_task::question::FormRequest>) -> crate::tool_task::question::FormState>,
-    pub subagent_handler: Box<dyn Fn((crate::message::Json ,  (Vec<(String, crate::message::Json)>, ())) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, host_failure>)>>,
-    pub websearch_handler: Box<dyn Fn((crate::message::Json ,  (Vec<(String, crate::message::Json)>, ())) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, host_failure>)>>,
-    pub namespace_handler: Box<dyn Fn((String, crate::message::Json) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
-    pub skill_resolve: Box<dyn Fn((String) -> Result<Option<crate::instructions::Skill>Option<, String>)>>,
-    pub instruction_discover: Box<dyn Fn(Option<crate::tool_read::DiscoverInfo>) -> ()>>,
-    pub wait_handler: (() - Result<String, String>)>,
-    pub cancel_handler: Vec<(String> - Result<String, String>)>,
-    pub env_secret_handler: Box<dyn Fn((crate::tool_hooks::env_secret::Input) -> Result<crate::tool_hooks::env_secret::Option<result, String>)>>,
-    pub shell_env: Box<dyn Fn((()) -> Vec<String , Option<String>)>>,
-    pub redactor: Box<dyn Fn(Option<()) -> crate::tool_hooks::env_secret::Redactor>>,
-    pub media_handler: Box<dyn Fn(Option<(message_id:String>, String, String, crate::message::Json) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
-    pub cd_handler: Box<dyn Fn((:tool_cd_classify::cd::Authorize, Option<String>) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
+    pub subagent_handler: Option<Box<dyn Fn(crate::message::Json, Vec<(String, crate::message::Json)>) -> Result<(String, Option<crate::message::Json>, Vec<(String, Option<crate::message::Json>)>), HostFailure>>>,
+    pub websearch_handler: Option<Box<dyn Fn(crate::message::Json, Vec<(String, crate::message::Json)>) -> Result<(String, Option<crate::message::Json>, Vec<(String, Option<crate::message::Json>)>), HostFailure>>>,
+    pub namespace_handler: Option<Box<dyn Fn(String, crate::message::Json) -> Result<(String, Option<crate::message::Json>, Vec<(String, Option<crate::message::Json>)>), String>>>,
+    pub skill_resolve: Option<Box<dyn Fn(String) -> Result<Option<crate::instructions::Skill>, String>>>,
+    pub instruction_discover: Option<Box<dyn Fn(Option<crate::tool_read::DiscoverInfo>) -> ()>>,
+    pub wait_handler: Option<Box<dyn Fn(()) -> Result<String, String>>>,
+    pub cancel_handler: Option<Box<dyn Fn(String) -> Result<String, String>>>,
+    pub env_secret_handler: Option<Box<dyn Fn(crate::tool_hooks::env_secret::Input) -> Result<crate::tool_hooks::env_secret::Result, String>>>,
+    pub shell_env: Option<Box<dyn Fn(()) -> Vec<(String, Option<String>)>>>,
+    pub redactor: Option<Box<dyn Fn(()) -> crate::tool_hooks::env_secret::Redactor>>,
+    pub media_handler: Option<Box<dyn Fn(Option<String>, String, String, crate::message::Json) -> Result<(String, Option<crate::message::Json>, Vec<(String, Option<crate::message::Json>)>), String>>>,
+    pub cd_handler: Option<Box<dyn Fn(crate::tool_cd_classify::cd::Authorize, Option<String>) -> Result<(String, Option<crate::message::Json>, Vec<(String, Option<crate::message::Json>)>), String>>>,
     pub automation: bool,
     pub subagent_join: bool,
     pub codemode_shell_timeout: bool,
     pub wait_offered: bool,
-    pub classify_handler: Box<dyn Fn((crate::message::Json) -> Result<String ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
+    pub classify_handler: Option<Box<dyn Fn(crate::message::Json) -> Result<(String, Option<crate::message::Json>, Vec<(String, Option<crate::message::Json>)>), String>>>,
     pub tool_output: Option<crate::tool_output::ToolOutput>,
-    pub shell_select: crate::platform::shell::Option<T>,
-    pub progress: (id:String -> Vec<(String, crate::message::Json)> - ())>,
+    pub shell_select: Option<crate::platform::shell::Select>, // RT-TODO: shell select type name
+    pub progress: Option<Box<dyn Fn(String, Vec<(String, crate::message::Json)>) -> ()>>,
     pub agent_id: Option<String>,
     pub home: Option<String>,
     pub simulated_tools: Vec<(String, String)>,
-    pub simulated_handler: Box<dyn Fn((String, crate::message::Json) -> Result<crate::message::Vec<ToolContent> ,  Option<crate::message::Json> ,  Vec<String ,  Option<crate::message::Json>>Option<, String>)>>,
+    pub simulated_handler: Option<Box<dyn Fn(String, crate::message::Json) -> Result<(Vec<crate::message::ToolContent>, Option<crate::message::Json>, Vec<(String, Option<crate::message::Json>)>), String>>>,
     pub extra_tools: Vec<String>,
-    pub extra_handler: (String -> crate::message::Json - Result<String, String>)>,
+    pub extra_handler: Option<Box<dyn Fn(String, crate::message::Json) -> Result<String, String>>>,
 }
 
-let make_context cwd ?location ?project_directory session_id ?message_id ?(policy = crate::permission::empty)
-    ?(saved = Vec::new()) ?unattended ?(managed = Vec::new()) ?managed_fn
-    ?(ask =
-      |_| (crate::permission::reject, Some crate::permission::permission_rejected_feedback))
-    ?(last_step = false) ?ends_turn_tool ?formatter ?(codemode = false)
-    ?todo_enabled ?(full_codemode = false)
-    ?structured_output ?(todo_state = crate::tool_task::todo::create_state(()))
-    ?question_ask ?subagent_handler ?websearch_handler ?namespace_handler
-    ?skill_resolve ?instruction_discover ?wait_handler ?cancel_handler
-    ?env_secret_handler
-    ?shell_env ?redactor ?media_handler ?cd_handler ?classify_handler
-    ?tool_output ?shell_select ?progress ?(automation = false)
-    ?(subagent_join = false) ?(codemode_shell_timeout = false)
-    ?(wait_offered = false)
-    ?agent_id ?home ?(simulated_tools = Vec::new()) ?simulated_handler
-    ?(extra_tools = Vec::new()) ?extra_handler
-    ?permission_scope ?(on_save = |_, _| ()) () =
+// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
+// let make_context cwd ?location ?project_directory session_id ?message_id ?(policy = crate::permission::empty)
+//     ?(saved = Vec::new()) ?unattended ?(managed = Vec::new()) ?managed_fn
+//     ?(ask =
+//       |_| (crate::permission::reject, Some crate::permission::permission_rejected_feedback))
+//     ?(last_step = false) ?ends_turn_tool ?formatter ?(codemode = false)
+//     ?todo_enabled ?(full_codemode = false)
+//     ?structured_output ?(todo_state = crate::tool_task::todo::create_state(()))
+//     ?question_ask ?subagent_handler ?websearch_handler ?namespace_handler
+//     ?skill_resolve ?instruction_discover ?wait_handler ?cancel_handler
+//     ?env_secret_handler
+//     ?shell_env ?redactor ?media_handler ?cd_handler ?classify_handler
+//     ?tool_output ?shell_select ?progress ?(automation = false)
+//     ?(subagent_join = false) ?(codemode_shell_timeout = false)
+//     ?(wait_offered = false)
+//     ?agent_id ?home ?(simulated_tools = Vec::new()) ?simulated_handler
+//     ?(extra_tools = Vec::new()) ?extra_handler
+//     ?permission_scope ?(on_save = |_, _| ()) () =
+pub fn make_context<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35, T36, T37, T38, T39, T40, T41, T42, T43, T44, T45, T46, T47>(cwd: T0, location: T1, project_directory: T2, session_id: T3, message_id: T4, policy: T5, saved: T6, unattended: T7, managed: T8, managed_fn: T9, ask: T10, last_step: T11, ends_turn_tool: T12, formatter: T13, codemode: T14, todo_enabled: T15, full_codemode: T16, structured_output: T17, todo_state: T18, question_ask: T19, subagent_handler: T20, websearch_handler: T21, namespace_handler: T22, skill_resolve: T23, instruction_discover: T24, wait_handler: T25, cancel_handler: T26, env_secret_handler: T27, shell_env: T28, redactor: T29, media_handler: T30, cd_handler: T31, classify_handler: T32, tool_output: T33, shell_select: T34, progress: T35, automation: T36, subagent_join: T37, codemode_shell_timeout: T38, wait_offered: T39, agent_id: T40, home: T41, simulated_tools: T42, simulated_handler: T43, extra_tools: T44, extra_handler: T45, permission_scope: T46, on_save: T47) {
   {
     cwd;
     location:  crate::option::value(location) , cwd;
@@ -409,6 +412,7 @@ let make_context cwd ?location ?project_directory session_id ?message_id ?(polic
   }
 
 
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn format_file<T0, T1>(context: T0, path: T1) {
   match context.formatter {
   Some(formatter) => crate::formatter::file(formatter, path),
@@ -432,7 +436,7 @@ pub fn call<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(provider_executed = fal
 
 
 pub enum Outcome {
-    Completed { content: crate::message::Vec<ToolContent>, metadata: Vec<String ,  Option<crate::message::Json>>, output: Option<crate::message::Json> },
+    Completed { content: Vec<crate::message::ToolContent>, metadata: Vec<(String, Option<crate::message::Json>)>, output: Option<crate::message::Json> },
     Failed(crate::message::Error),
     Declined,
 }
@@ -441,7 +445,7 @@ pub enum Outcome {
 pub struct Settled {
     pub call: Call,
     pub outcome: Outcome,
-    pub error_metadata: Vec<String ,  Option<crate::message::Json>>,
+    pub error_metadata: Vec<(String, Option<crate::message::Json>)>,
     pub content: crate::message::AssistantContent,
 }
 
@@ -451,7 +455,7 @@ pub fn input_record() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn declined_error_for(call: call) {
+pub fn declined_error_for(call: Call) {
   if call.name = "question" { dismissed_error } else { declined_error
 }
 
@@ -725,6 +729,7 @@ pub fn json_to_string<T0, T1>(arg0: T0 /*RT-TODO pattern ?(indent = None)*/, jso
 
 
 }
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn invalid_arguments<T0, T1, T2, T3>(signature: T0, name: T1, issues: T2, input: T3) {
   let shown = crate::list::filteri((|i, _| i < 5), issues) ;
   let details =
@@ -753,6 +758,7 @@ pub fn invalid_arguments<T0, T1, T2, T3>(signature: T0, name: T1, issues: T2, in
 
 
 }
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn expected_input_signature<T0, T1>(context: T0, name: T1) {
   match name {
   "shell" =>

@@ -497,7 +497,7 @@ pub struct TurnPublisher {
     pub next_reasoning_ordinal: i64,
     pub tools: std::collections::HashMap<String, TurnTool>,
     pub pending_finish:
-    Option<(crate::turn::finish_details , Option<crate::turn::Usage> , crate::turn::Native)>;
+    Option<(crate::turn::finish_details , Option<crate::turn::Usage> , crate::turn::Native)>,
     pub failure: Option<crate::message::Error>,
     pub closed: bool,
     /* step.ts Input: the resolved credential and catalog pricing
@@ -798,7 +798,4 @@ pub fn turn_publish_step_terminal(publisher: RtAny) {
         /*~*/cost: recorded.cost /*~*/tokens: (turn_tokens_json_of recorded)
         ?snapshot ?files ()
   None, None => ()
-
-
-
 }}}}}}

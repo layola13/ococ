@@ -1,37 +1,31 @@
 // Ported from lib/browser_tools.ml (ococ 0.1.249).
 // Part p01 of crate::browser_tools; split at declaration boundaries.
-// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-// Shared translation helpers (OCaml stdlib semantics used by this module).
 pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
-pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
-pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
-pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+pub fn vec_concat<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn cmp_i64<T: Ord + Drop>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn list_assoc_opt<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
     list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
-pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
-    V)> {
+pub fn list_remove_assoc<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Vec<(K, V)> {
     list.iter().filter(|(k, _)| k != key).cloned().collect()
 }
-pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
-    xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
+pub fn list_fold_left2<A: Clone + Drop, B: Clone + Drop, C: Drop, F: Fn(C, A, B) -> C + Drop>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+    let mut acc = init;
+    for (a, b) in xs.iter().cloned().zip(ys.iter().cloned()) { acc = f(acc, a, b); }
+    acc
 }
 pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
     let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| e.to_string())?;
-        names.push(entry.file_name().to_string_lossy().into_owned());
-    }
+    for entry in entries { names.push(entry.map_err(|e| e.to_string())?.file_name().to_string_lossy().into_owned()); }
     Ok(names)
 }
 pub fn unix_mkdir(path: &str, perm: i64) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt as _;
-    std::fs::create_dir(path).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::AlreadyExists { "EEXIST".to_string() } else { e.to_string() }
-    })?;
+    std::fs::create_dir(path).map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { "EEXIST".to_string() } else { e.to_string() })?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(perm as u32)).map_err(|e| e.to_string())
 }
 pub fn unix_openfile(path: &str, flags: &Vec<String>, perm: i64) -> Result<std::fs::File, String> {
@@ -64,650 +58,906 @@ pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, 
     }
 }
 
-/* Browser plugin tool execution + RPC dispatch: a 1:1 semantic port of
-   opencode v2.6.6 packages/plugin-browser/src/tools.ts (execute /
-   normalizeAction / waitPlan / wait / show / previewable / modelResult /
-   decodeResult), files.ts (authorize / uploadPath / read / exportPaths /
-   save / exportRoot / locate / entry / captureName), preview-path.ts and
-   workspace.ts, on top of browser_rpc.ml (contract) and
-   browser_connection.ml (registry). The connection.ts refuse/authorize
-   split is: refuse arrives through [refuse_hook] (deny rules only, no
-   prompt); the connected check is [Browser_connection.select_connection];
-   authorize's [browser] permission assert is the caller's tool-loop
-   business (the operation resources are [operation], plus ["preview"]
-   for the path forms), while the file leaf asserts (read / edit /
-   external_directory) run here through [Permission.assert_leaf], as
-   files.ts does.
+use crate::json::Json;
 
-   Approximations, where the original leans on a JS engine or Node:
-   - evaluate asyncBody has no JS compiler: a script containing the word
-     return/await is wrapped in an async IIFE, expression form for a
-     lone expression, body form otherwise (see [async_body]).
-   - URL href normalization (scheme/host case, default port, dot
-     segments, percent-encoding) is a local approximation of WHATWG URL.
-   - files.authorize has no project directory here (execute receives
-     only the session directory), so outside means outside [directory].
-   - locate/entry are lexical + realpath checks as in the original, but
-     file: URL parsing and the line-suffix strip are hand-rolled.
-   - An element-wait probe still running at the deadline is cut by the
-     request timeout instead of Effect cancellation. */
-/* ---------- injected hooks + the global connection ---------- */
-/** Control events (attached/command/cancel) leave through here; the
-    wiring publishes them on the session's event channel. */
-/*RT-TODO: global publish_hook as OnceLock<Mutex<_>>*/
-pub fn publish_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, crate::json::Json) -> () + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, crate::json::Json) -> () + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
+pub type PublishHook = Arc<dyn Fn(String, Json) -> () + Send + Sync + Drop>;
+pub fn publish_hook() -> &'static Mutex<Option<PublishHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<PublishHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type GrantHook = Arc<dyn Fn(String, String) -> bool + Send + Sync + Drop>;
+pub fn grant_hook() -> &'static Mutex<Option<GrantHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<GrantHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type RevokeHook = Arc<dyn Fn(String, String) -> () + Send + Sync + Drop>;
+pub fn revoke_hook() -> &'static Mutex<Option<RevokeHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<RevokeHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type RefuseHook = Arc<dyn Fn(String, Vec<String>) -> Option<String> + Send + Sync + Drop>;
+pub fn refuse_hook() -> &'static Mutex<Option<RefuseHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<RefuseHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type StreamEnabledHook = Arc<dyn Fn() -> bool + Send + Sync + Drop>;
+pub fn stream_enabled_hook() -> &'static Mutex<Option<StreamEnabledHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<StreamEnabledHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type ReservedLocalPortsHook = Arc<dyn Fn() -> Vec<i64> + Send + Sync + Drop>;
+pub fn reserved_local_ports_hook() -> &'static Mutex<Option<ReservedLocalPortsHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<ReservedLocalPortsHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type OnUpgrade = Arc<dyn Fn(crate::browser_stream_mux::Socket) -> Option<crate::browser_stream_mux::Mux> + Send + Sync + Drop>;
+pub type IssueTicketHook = Arc<dyn Fn(String, String, i64, i64, OnUpgrade) -> Result<Json, String> + Send + Sync + Drop>;
+pub fn issue_ticket_hook() -> &'static Mutex<Option<IssueTicketHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<IssueTicketHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type RevokeAttachmentHook = Arc<dyn Fn(String, String, i64) -> () + Send + Sync + Drop>;
+pub fn revoke_attachment_hook() -> &'static Mutex<Option<RevokeAttachmentHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<RevokeAttachmentHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type AttachGuardHook = Arc<dyn Fn(String) -> Result<(), String> + Send + Sync + Drop>;
+pub fn attach_guard_hook() -> &'static Mutex<Option<AttachGuardHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<AttachGuardHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type GrantForgetHook = Arc<dyn Fn(String) -> () + Send + Sync + Drop>;
+pub fn grant_forget_hook() -> &'static Mutex<Option<GrantForgetHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<GrantForgetHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+pub type PromptHook = Arc<dyn Fn(String) -> () + Send + Sync + Drop>;
+pub fn prompt_hook() -> &'static Mutex<Option<PromptHook>> {
+    static CELL: std::sync::OnceLock<Mutex<Option<PromptHook>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
 }
 
-/** Grant/revoke the browser permission for an attachment; grant
-    returning [false] fails the attach as unavailable. */
-/*RT-TODO: global grant_hook as OnceLock<Mutex<_>>*/
-pub fn grant_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
+pub fn connection() -> &'static Mutex<crate::browser_connection::BrowserConnection> {
+    static CELL: std::sync::OnceLock<Mutex<crate::browser_connection::BrowserConnection>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(crate::browser_connection::make(
+        Arc::new(|session_id: String, control: Json| {
+            let hook = (*publish_hook().lock()).clone();
+            if let Some(publish) = hook { publish(session_id, control); }
+        }),
+        Some(Arc::new(|json: Json| crate::browser_rpc::state_of_json(json).is_ok())),
+        Some(Arc::new(|json: Json| crate::browser_rpc::validate_action(json).is_ok())),
+        Some(Arc::new(|session_id: String, connection_id: String| {
+            let hook = (*grant_hook().lock()).clone();
+            match hook { Some(grant) => grant(session_id, connection_id), None => true }
+        })),
+        Some(Arc::new(|session_id: String, connection_id: String| {
+            let hook = (*revoke_hook().lock()).clone();
+            if let Some(revoke) = hook { revoke(session_id, connection_id); }
+        })),
+        Some(Arc::new(|| {
+            let hook = (*stream_enabled_hook().lock()).clone();
+            match hook { Some(enabled) => enabled(), None => false }
+        })),
+        Some(Arc::new(|| {
+            let hook = (*reserved_local_ports_hook().lock()).clone();
+            match hook { Some(ports) => ports(), None => Vec::new() }
+        })),
+        None,
+        Some(Arc::new(|session_id: String, connection_id: String, attempt: i64| {
+            let hook = (*revoke_attachment_hook().lock()).clone();
+            if let Some(revoke) = hook { revoke(session_id, connection_id, attempt); }
+        })),
+    )))
 }
 
-/*RT-TODO: global revoke_hook as OnceLock<Mutex<_>>*/
-pub fn revoke_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String) -> () + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String) -> () + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
+pub fn is_attached(session_id: String) -> bool {
+    crate::browser_connection::is_attached((*connection().lock()).clone(), session_id)
 }
 
-/** Deny-rule check (connection.ts refuse/denial): given the operation
-    resources a call stands for, return the denial wording to fail with,
-    or [None] to let it run. Never prompts. */
-/*RT-TODO: global refuse_hook as OnceLock<Mutex<_>>*/
-pub fn refuse_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, Vec<String>) -> Option<String> + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, Vec<String>) -> Option<String> + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
+pub fn attached_sessions() -> &'static Mutex<HashMap<String, String>> {
+    static CELL: std::sync::OnceLock<Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(HashMap::new()))
 }
-
-/** Stream tunnel host (tunnel-host.ts Interface): the
-    browser_stream_tunnel flag, server-owned reserved local ports,
-    ticket issue/revoke on the gateway. No hook = no tunnel host,
-    streaming stays disabled and legacy tunnels run policy-free. */
-/*RT-TODO: global stream_enabled_hook as OnceLock<Mutex<_>>*/
-pub fn stream_enabled_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
+pub fn attached_mutex() -> &'static Mutex<()> {
+    static CELL: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(()))
 }
-
-/*RT-TODO: global reserved_local_ports_hook as OnceLock<Mutex<_>>*/
-pub fn reserved_local_ports_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn() -> Vec<i64> + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn() -> Vec<i64> + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
-}
-
-/*RT-TODO: global issue_ticket_hook as OnceLock<Mutex<_>>*/
-pub fn issue_ticket_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String,
-    i64, i64, std::sync::Arc<dyn Fn(crate::browser_stream_mux::Socket) -> Option<crate::browser_stream_mux::Mux> + Send + Sync>) -> Result<crate::json::Json, String> + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String, i64,
-        i64, std::sync::Arc<dyn Fn(crate::browser_stream_mux::Socket) -> Option<crate::browser_stream_mux::Mux> + Send + Sync>) -> Result<crate::json::Json,
-    String> + Send + Sync>>>> = std::sync::OnceLock::new();
-CELL.get_or_init(|| std::sync::Mutex::new(None))
-}
-
-/*RT-TODO: global revoke_attachment_hook as OnceLock<Mutex<_>>*/
-pub fn revoke_attachment_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String,
-    String, i64) -> () + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String, i64) -> () + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
-}
-
-/** Attach pre-check (connection.ts attach): session exists and
-    belongs to this location, else the unavailable wording. */
-/*RT-TODO: global attach_guard_hook as OnceLock<Mutex<_>>*/
-pub fn attach_guard_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> Result<(), String> + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> Result<(),
-    String> + Send + Sync>>>> = std::sync::OnceLock::new();
-CELL.get_or_init(|| std::sync::Mutex::new(None))
-}
-
-/** Forget the stored grant owner record (session.deleted: the grant
-    went with the session, no revoke will forget it). */
-/*RT-TODO: global grant_forget_hook as OnceLock<Mutex<_>>*/
-pub fn grant_forget_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
-}
-
-/** session.prompt hook: a child copies its parent's grant but not
-    the attachment; revoke it while the child's prompt is admitted. */
-/*RT-TODO: global prompt_hook as OnceLock<Mutex<_>>*/
-pub fn prompt_hook() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync>>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync>>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
-}
-
-/*RT-TODO: global connection as OnceLock<Mutex<_>>*/
-pub fn connection() -> &'static std::sync::Mutex<crate::browser_connection::BrowserConnection> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<crate::browser_connection::BrowserConnection>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(crate::browser_connection::make(/*publish=*/(|session_id: String,
-                    control| {  match publish_hook().lock().unwrap().clone() { Some(publish) => { publish(/*session_id=*/session_id,
-                                control) }, None => { () } } }), /*validate_state=*/(|json| {  match crate::browser_rpc::state_of_json(json) { Ok(_) => { true },
-                            Error(_) => { false } } }), /*validate_action=*/(|json| {  match crate::browser_rpc::validate_action(json) { Ok(_) => { true },
-                            Error(_) => { false } } }), /*grant=*/(|session_id: String, connection_id: String| {  match grant_hook().lock().unwrap().clone() { Some(grant) => { grant(/*session_id=*/session_id,
-                                /*connection_id=*/connection_id) }, None => { true } } }), /*revoke=*/(|session_id: String,
-                    connection_id: String| {  match revoke_hook().lock().unwrap().clone() { Some(revoke) => { revoke(/*session_id=*/session_id,
-                                /*connection_id=*/connection_id) }, None => { () } } }), /*stream_enabled=*/(|| {  match stream_enabled_hook().lock().unwrap().clone() { Some(enabled) => { enabled() },
-                            None => { false } } }), /*reserved_local_ports=*/(|| {  match reserved_local_ports_hook().lock().unwrap().clone() { Some(ports) => { ports() },
-                            None => { Vec::new() } } }), /*on_attachment_closed=*/(|session_id: String,
-                    connection_id: String, attempt: i64| {  match revoke_attachment_hook().lock().unwrap().clone() { Some(revoke) => { revoke(/*session_id=*/session_id,
-                                /*connection_id=*/connection_id, /*attempt=*/attempt) }, None => { () } } }))))
-}
-
-pub fn is_attached(session_id: String) {
-
-crate::browser_connection::is_attached(connection().lock().unwrap().clone(), /*session_id=*/session_id)
-}
-
-/* Sessions with a live attach RPC in flight, by connection id, so
-   [any_attached] can answer without enumerating the registry. A
-   replaced attach's wait returning must not drop its successor. */
-/*RT-TODO: global attached_sessions as OnceLock<Mutex<_>>*/
-pub fn attached_sessions() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::with_capacity(16 as usize)))
-}
-
-/*RT-TODO: global attached_mutex as OnceLock<Mutex<_>>*/
-pub fn attached_mutex() -> &'static std::sync::Mutex<()> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-CELL.get_or_init(|| std::sync::Mutex::new(()))
-}
-
-pub fn any_attached() {
-
-{ { let _mutex_guard = attached_mutex().lock().unwrap(); /*RT-TODO: Mutex.lock guard scope (unlock site)*/ };
-        { let any = ((attached_sessions().lock().unwrap().len() as i64) > 0); { { /*RT-TODO: Mutex.unlock (guard dropped at scope end)*/ };
-                any } } }
+pub fn any_attached() -> bool {
+    let _guard = attached_mutex().lock();
+    !attached_sessions().lock().is_empty()
 }
 
 /* ---------- small helpers ---------- */
-/* let* is Result bind, translated with ? */
 
-pub fn starts_with<T0>(prefix: String, s: T0) {
-
-(((s.len() as i64) >= (prefix.len() as i64)) && (s[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix))
+pub fn starts_with(prefix: &str, s: &str) -> bool { s.starts_with(prefix) }
+pub fn starts_with_ci(prefix: &str, s: &str) -> bool {
+    s.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase())
 }
-
-pub fn starts_with_ci<T0>(prefix: String, s: T0) {
-
-starts_with((prefix.to_ascii_lowercase()), (s.to_ascii_lowercase()))
-}
-
-pub fn contains_sub(hay: String, needle: String) {
-
-{ let hn = (hay.len() as i64); let nn = (needle.len() as i64); if (nn == 0) { true } else { { fn go(i: i64) {  (((i + nn) <= hn) && (((hay[(i as usize)..((i + nn) as usize)].to_string() == needle) || go(((i + 1)))))) } /*RT-TODO: recursive local fn captures*/ go(0) } } }
-}
-
-pub fn is_alpha<T0>(c: T0) {
-
-((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z'))))
-}
-
-pub fn is_digit<T0>(c: T0) {
-
-((c >= b'0') && (c <= b'9'))
-}
-
-pub fn is_word<T0>(c: T0) {
-
-((is_alpha(c) || is_digit(c)) || (c == b'_'))
-}
+pub fn contains_sub(hay: &str, needle: &str) -> bool { hay.contains(needle) }
+pub fn is_alpha(c: u8) -> bool { c.is_ascii_alphabetic() }
+pub fn is_digit(c: u8) -> bool { c.is_ascii_digit() }
+pub fn is_word(c: u8) -> bool { is_alpha(c) || is_digit(c) || c == b'_' }
 
 /* \bword\b, ASCII flavour, as in asyncBody's /\b(?:return|await)\b/. */
-pub fn contains_word<T0, T1>(word: T0, s: T1) {
-
-{ let n = (s.len() as i64); let m = (word.len() as i64); { fn go(i: i64) {  if ((i + m) > n) { false } else { if (((s[(i as usize)..((i + m) as usize)].to_string() == word) && (((i == 0) || (!(is_word(s.as_bytes()[(i - 1) as usize])))))) && ((((i + m) == n) || (!(is_word(s.as_bytes()[(i + m) as usize])))))) { true } else { go(((i + 1))) } } } /*RT-TODO: recursive local fn captures*/ go(0) } }
+pub fn contains_word(word: &str, s: &str) -> bool {
+    let bytes = s.as_bytes();
+    let n = bytes.len();
+    let m = word.len();
+    if m == 0 || m > n { return false; }
+    for i in 0..=(n - m) {
+        if &s[i..i + m] == word
+            && (i == 0 || !is_word(bytes[i - 1]))
+            && (i + m == n || !is_word(bytes[i + m])) {
+            return true;
+        }
+    }
+    false
 }
 
 /* JS number formatting for counts the desktop reports. */
-pub fn js_number<T0>(f: T0) {
-
-if ((f.fract() == 0.0) && (abs_float(f) < 1e15)) { ((f as i64)).to_string() } else { format!("{}",
-            f) }
+pub fn js_number(f: f64) -> String {
+    if f == f.trunc() && f.abs() < 1e15 {
+        format!("{}", f as i64)
+    } else {
+        let text = format!("{:.6}", f);
+        let text = text.trim_end_matches('0').trim_end_matches('.');
+        text.to_string()
+    }
 }
 
-pub fn json_stringify<T0>(s: T0) {
+pub fn json_stringify(s: &str) -> String { crate::json::to_string(Json::String(s.to_string())) }
 
-crate::json::to_string((crate::json::Json::String(s)))
+pub fn format_g17(value: f64) -> String {
+    let text = format!("{:.16e}", value);
+    match text.split_once('e') {
+        Some((mantissa, exponent)) => {
+            let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+            format!("{}e{}", mantissa, exponent)
+        }
+        None => text,
+    }
 }
 
 /* Message.json <-> Json.t; numbers keep an exact-enough spelling. */
-pub fn json_of_message<T0>(__arg: T0) {
-match __arg { crate::message::Json::Null => { crate::json::Json::Null }, crate::message::Json::Bool(value) => { crate::json::Json::Bool(value) },
-        crate::message::Json::Int(value) => { crate::json::Json::Number((value.to_string())) }, crate::message::Json::Float(value) => { crate::json::Json::Number((if ((value.fract() == 0.0) && (abs_float(value) < 9.007199254740992e15)) { ((value as i64)).to_string() } else { format!("{.17}",
-                            value) })) }, crate::message::Json::String(text) => { crate::json::Json::String(text) },
-        crate::message::Json::Array(items) => { crate::json::Json::Array((items.iter().cloned().map(json_of_message).collect::<Vec<_>>())) },
-        crate::message::Json::Object(fields) => { crate::json::Json::Object((fields.iter().cloned().map((|(key,
-                                value)| {  (key, json_of_message(value)) })).collect::<Vec<_>>())) } }
+pub fn json_of_message(value: crate::message::Json) -> Json {
+    match value {
+        crate::message::Json::Null => Json::Null,
+        crate::message::Json::Bool(value) => Json::Bool(value),
+        crate::message::Json::Int(value) => Json::Number(value.to_string()),
+        crate::message::Json::Float(value) => Json::Number(
+            if value == value.trunc() && value.abs() < 9.007199254740992e15 {
+                format!("{}", value as i64)
+            } else {
+                format_g17(value)
+            },
+        ),
+        crate::message::Json::String(text) => Json::String(text),
+        crate::message::Json::Array(items) => {
+            Json::Array(items.into_iter().map(json_of_message).collect())
+        }
+        crate::message::Json::Object(fields) => Json::Object(
+            fields.into_iter().map(|(key, value)| (key, json_of_message(value))).collect(),
+        ),
+    }
 }
 
-pub fn message_of_json<T0>(__arg: T0) {
-match __arg { crate::json::Json::Null => { crate::message::Json::Null }, crate::json::Json::Bool(value) => { crate::message::Json::Bool(value) },
-        crate::json::Json::Number(raw) => { (match raw.parse::<i64>().ok() { Some(value) => { crate::message::Json::Int(value) },
-                    None => { (match raw.parse::<f64>().ok() { Some(value) if ((value.fract() == 0.0) && (abs_float(value) < 9.007199254740992e15)) => { crate::message::Json::Int(((value as i64))) },
-                                Some(value) => { crate::message::Json::Float(value) }, None => { crate::message::Json::String(raw) } }) } }) },
-        crate::json::Json::String(text) => { crate::message::Json::String(text) }, crate::json::Json::Array(items) => { crate::message::Json::Array((items.iter().cloned().map(message_of_json).collect::<Vec<_>>())) },
-        crate::json::Json::Object(fields) => { crate::message::Json::Object((fields.iter().cloned().map((|(key,
-                                value)| {  (key, message_of_json(value)) })).collect::<Vec<_>>())) } }
+pub fn message_of_json(value: Json) -> crate::message::Json {
+    match value {
+        Json::Null => crate::message::Json::Null,
+        Json::Bool(value) => crate::message::Json::Bool(value),
+        Json::Number(raw) => match raw.parse::<i64>() {
+            Ok(value) => crate::message::Json::Int(value),
+            Err(_) => match raw.parse::<f64>() {
+                Ok(value) if value == value.trunc() && value.abs() < 9.007199254740992e15 => {
+                    crate::message::Json::Int(value as i64)
+                }
+                Ok(value) => crate::message::Json::Float(value),
+                Err(_) => crate::message::Json::String(raw),
+            },
+        },
+        Json::String(text) => crate::message::Json::String(text),
+        Json::Array(items) => {
+            crate::message::Json::Array(items.into_iter().map(message_of_json).collect())
+        }
+        Json::Object(fields) => crate::message::Json::Object(
+            fields.into_iter().map(|(key, value)| (key, message_of_json(value))).collect(),
+        ),
+    }
 }
 
-pub fn fields_of<T0>(__arg: T0) {
-match __arg { crate::json::Json::Object(fields) => { fields }, _ => { Vec::new() } }
+pub fn fields_of(value: Json) -> Vec<(String, Json)> {
+    match value { Json::Object(fields) => fields, _ => Vec::new() }
 }
 
-pub fn string_field<T0>(name: String, json: T0) {
-
-match crate::json::find(name, json) { Some(crate::json::Json::String(s)) => { Some(s) }, _ => { None } }
+pub fn string_field(name: &str, json: &Json) -> Option<String> {
+    match crate::json::find(name, json.clone()) {
+        Some(Json::String(s)) => Some(s),
+        _ => None,
+    }
 }
 
-pub fn number_field<T0>(name: String, json: T0) {
-
-match crate::json::find(name, json) { Some(value) => { crate::json::as_float(value) }, None => { None } }
+pub fn number_field(name: &str, json: &Json) -> Option<f64> {
+    match crate::json::find(name, json.clone()) {
+        Some(value) => crate::json::as_float(value),
+        None => None,
+    }
 }
 
 /* {...json, name: value}: replace in place, else append, as JS spread. */
-pub fn set_field<T0, T1>(name: String, value: T0, __arg: T1) {
-
-match __arg { crate::json::Json::Object(fields) => { if fields.iter().any(|(__k, _)| __k == &name) { crate::json::Json::Object((fields.iter().cloned().map((|(key,
-                                old)| {  if (key == name) { (key, value) } else { (key, old) } })).collect::<Vec<_>>())) } else { crate::json::Json::Object((vec_concat(fields,
-                            vec![(name, value)]))) } }, other => { other } }
+pub fn set_field(name: &str, value: Json, json: Json) -> Json {
+    match json {
+        Json::Object(fields) => {
+            if fields.iter().any(|(key, _)| key == name) {
+                Json::Object(fields.into_iter().map(|(key, old)| {
+                    if key == name { (key, value.clone()) } else { (key, old) }
+                }).collect())
+            } else {
+                let mut fields = fields;
+                fields.push((name.to_string(), value));
+                Json::Object(fields)
+            }
+        }
+        other => other,
+    }
 }
 
-pub fn remove_field<T0>(name: String, __arg: T0) {
-
-match __arg { crate::json::Json::Object(fields) => { crate::json::Json::Object((fields.iter().cloned().filter(|__x| ((|(key,
-                                _)| {  (key != name) }))(__x.clone())).collect::<Vec<_>>())) }, other => { other } }
+pub fn remove_field(name: &str, json: Json) -> Json {
+    match json {
+        Json::Object(fields) => {
+            Json::Object(fields.into_iter().filter(|(key, _)| key != name).collect())
+        }
+        other => other,
+    }
 }
 
-pub fn uuid() {
-
-{ let bytes = vec![0u8; 16 as usize]; { let filled = match (|| -> Result<_, String> { Ok({ { 0[(16 as usize)..((16 + bytes) as usize)].copy_from_slice(&(crate::platform::process::random_bytes(16))[(0 as usize)..((0 + bytes) as usize)]);
-                                }; true }) })() { Ok(__v) => __v, Err(__e) => match __e { _ => { false } } } /*RT-TODO: try/exception*/;
-            { if (!filled) { { { let seed = ((((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) * 1_000_000.0)) as i64) ^ |__x| (std::process::id() as i64)); for i in (0)..=(15) { { bytes[i as usize] = ((((((seed >> (((i % 4) * 8)))) & 0xff)) as u8)); }; } } }; }; { bytes[6 as usize] = (((((((bytes[6 as usize]) as i64)) | 0x40)) as u8)); }; { bytes[8 as usize] = (((((((bytes[8 as usize]) as i64)) | 0x80)) as u8)); }; { let mut hex = String::with_capacity(36 as usize);
-                    { { for (__i, __b) in bytes.iter().enumerate() { ((|i: i64, byte| {  { if ((((i == 4) || (i == 6)) || (i == 8)) || (i == 10)) { { hex.push(b'-' as char);
-                                }; }; { hex.push_str(&(format!("{02x}", ((byte as i64))))); } } }))(__i as i64,
-                                *__b); } }; hex.clone() } } } } }
+pub fn uuid() -> String {
+    let random = std::panic::catch_unwind(|| crate::platform::process::random_bytes(16)).ok();
+    let mut bytes: Vec<u8> = match random {
+        Some(bytes) if bytes.len() >= 16 => bytes[..16].to_vec(),
+        _ => {
+            let seed = (std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_micros() as i64)
+                .unwrap_or(0))
+                ^ (std::process::id() as i64);
+            (0..16).map(|i| ((seed >> ((i % 4) * 8)) & 0xff) as u8).collect()
+        }
+    };
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let mut hex = String::with_capacity(36);
+    for (i, byte) in bytes.iter().enumerate() {
+        if i == 4 || i == 6 || i == 8 || i == 10 { hex.push('-'); }
+        hex.push_str(&format!("{:02x}", byte));
+    }
+    hex
 }
 
 /* ---------- paths (node:path, POSIX flavour) ---------- */
-pub fn strip_trailing_slash(path: String) {
 
-{ fn go(path: String) {  if (((path.len() as i64) > 1) && (path.as_bytes()[((path.len() as i64) - 1) as usize] == b'/')) { go((path[(0 as usize)..((0 + (((path.len() as i64) - 1))) as usize)].to_string())) } else { path } } /*RT-TODO: recursive local fn captures*/ go(path) }
+pub fn strip_trailing_slash(path: &str) -> String {
+    let mut path = path.to_string();
+    while path.len() > 1 && path.ends_with('/') { path.pop(); }
+    path
 }
 
 /* path.resolve: absolute wins, "." and ".." collapse lexically. */
-pub fn resolve_path(directory: String, path: String) {
-
-{ let joined = if starts_with("/", path) { path } else { if starts_with("/", directory) { str_concat(&str_concat(&strip_trailing_slash(directory),
-                        &"/"), &path) } else { str_concat(&str_concat(&str_concat(&str_concat(&std::env::current_dir().map(|__p| __p.to_string_lossy().into_owned()).unwrap_or_default(),
-                                &"/"), &directory), &"/"), &path) } }; { let parts = (joined.split(b'/' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).iter().cloned().fold(Vec::new(),
-                |__acc, __x| ((|acc, part| {  match part { "" | "." => { acc }, ".." => { (match acc { [_,
-                                rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { rest }, [] => { Vec::new() } }) },
-                                part => { { let mut __v = vec![part]; __v.extend(acc); __v } } } }))(__acc,
-                    __x)); str_concat(&"/", &({ let mut __v = parts.clone(); __v.reverse();
-                        __v }).join(&"/")) } }
+pub fn resolve_path(directory: &str, path: &str) -> String {
+    let joined = if starts_with("/", path) {
+        path.to_string()
+    } else if starts_with("/", directory) {
+        format!("{}/{}", strip_trailing_slash(directory), path)
+    } else {
+        let cwd = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        format!("{}/{}/{}", cwd, directory, path)
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in joined.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => { parts.pop(); }
+            part => parts.push(part),
+        }
+    }
+    format!("/{}", parts.join("/"))
 }
 
 /* FSUtil.contains, lexical. */
-pub fn contains_path<T0, T1>(parent: T0, child: T1) {
-
-{ let parent = strip_trailing_slash(parent); ((child == parent) || starts_with((if (parent == "/") { "/" } else { str_concat(&parent,
-                            &"/") }), child)) }
+pub fn contains_path(parent: &str, child: &str) -> bool {
+    let parent = strip_trailing_slash(parent);
+    let prefix = if parent == "/" { "/".to_string() } else { format!("{}/", parent) };
+    child == parent || starts_with(&prefix, child)
 }
 
-pub fn relative_path<T0, T1>(parent: T0, child: T1) {
-
-{ let parent = strip_trailing_slash(parent); if (child == parent) { "" } else { if ((parent == "/") && starts_with("/",
-                    child)) { child[(1 as usize)..((1 + (((child.len() as i64) - 1))) as usize)].to_string() } else { if starts_with((str_concat(&parent,
-                            &"/")), child) { child[((((parent.len() as i64) + 1)) as usize)..(((((parent.len() as i64) + 1)) + ((((child.len() as i64) - (parent.len() as i64)) - 1))) as usize)].to_string() } else { child } } } }
+pub fn relative_path(parent: &str, child: &str) -> String {
+    let parent = strip_trailing_slash(parent);
+    if child == parent {
+        String::new()
+    } else if parent == "/" && starts_with("/", child) {
+        child[1..].to_string()
+    } else if starts_with(&format!("{}/", parent), child) {
+        child[parent.len() + 1..].to_string()
+    } else {
+        child.to_string()
+    }
 }
 
-pub fn basename(path: String) {
-
-match path.rfind(b'/' as char).map(|__i| __i as i64) { Some(i) => { path[(((i + 1)) as usize)..((((i + 1)) + ((((path.len() as i64) - i) - 1))) as usize)].to_string() },
-        None => { path } }
+pub fn basename(path: &str) -> String {
+    match path.rfind('/') {
+        Some(i) => path[i + 1..].to_string(),
+        None => path.to_string(),
+    }
 }
 
-pub fn dirname(path: String) {
-
-match path.rfind(b'/' as char).map(|__i| __i as i64) { Some(0) => { "/" }, Some(i) => { path[(0 as usize)..((0 + i) as usize)].to_string() },
-        None => { "." } }
+pub fn dirname(path: &str) -> String {
+    match path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+        None => ".".to_string(),
+    }
 }
 
-pub fn extname(path: String) {
-
-{ let name = basename(path); match name.rfind(b'.' as char).map(|__i| __i as i64) { Some(i) if (i > 0) => { (name[(i as usize)..((i + (((name.len() as i64) - i))) as usize)].to_string()).to_ascii_lowercase() },
-            _ => { "" } } }
+pub fn extname(path: &str) -> String {
+    let name = basename(path);
+    match name.rfind('.') {
+        Some(i) if i > 0 => name[i..].to_ascii_lowercase(),
+        _ => String::new(),
+    }
 }
 
-pub fn home_directory() {
-
-{ let home = (crate::platform::paths::current()).home; if (home != "") { home } else { match std::env::var(&"HOME").ok() { Some(home) => { home },
-                None => { "" } } } }
+pub fn home_directory() -> String {
+    let home = crate::platform::paths::current().home;
+    if !home.is_empty() {
+        home
+    } else {
+        std::env::var("HOME").unwrap_or_default()
+    }
 }
 
 /* ---------- files.ts authorize / read / save ---------- */
-/* BrowserFiles.authorize, with the session directory standing in for
-   both directory and project root: outside paths assert
-   external_directory (dirname + "/ *") first, then read/edit assert with
-   workspace-relative resources inside, absolute outside. */
-pub fn authorize_files<T0, T1>(directory: String, action: T0, paths: T1) {
 
-{ let outside = paths.iter().cloned().filter(|__x| ((|file| {  (!(contains_path(directory,
-                                file))) }))(__x.clone())).collect::<Vec<_>>(); { let metadata = vec![("input",
-                    crate::message::Json::Object(vec![("paths", crate::message::Json::Array((paths.iter().cloned().map((|path: String| {  crate::message::Json::String(path) })).collect::<Vec<_>>())))]))];
-            { let assert_leaf = |action, resources, save| {  crate::permission::assert_leaf(/*RT-TODO: record type*/ crate::permission::Record { action,
-                            resources, save, metadata }) }; { let () = match outside { [] => { Ok() },
-                        _ => { { let resources = outside.iter().cloned().fold(Vec::new(), |__acc,
-                                __x| ((|acc, file| {  { let resource = str_concat(&dirname(file),
-                                &"/*"); if acc.contains(&resource) { acc } else { vec_concat(acc,
-                                vec![resource]) } } }))(__acc, __x)); assert_leaf("external_directory",
-                                resources, (Some(Vec::new()))) } } }?; { let resources = paths.iter().cloned().map((|file| {  if outside.contains(&file) { file } else { { let relative = relative_path(directory,
-                                file); if (relative == "") { "." } else { relative } } } })).collect::<Vec<_>>();
-                        { let save = if ((outside != Vec::new()) || resources.iter().cloned().any((|resource| {  (resource.contains(b'*' as char) || resource.contains(b'?' as char)) }))) { Some(Vec::new()) } else { Some(resources) };
-                            assert_leaf(action, resources, save) } } } } } }
+pub fn authorize_files(directory: &str, action: &str, paths: Vec<String>) -> Result<(), String> {
+    let outside: Vec<String> = paths.iter().filter(|file| !contains_path(directory, file)).cloned().collect();
+    let metadata = vec![("input".to_string(), crate::message::Json::Object(vec![
+        ("paths".to_string(), crate::message::Json::Array(
+            paths.iter().cloned().map(crate::message::Json::String).collect())),
+    ]))];
+    let assert_leaf = |action: &str, resources: Vec<String>, save: Option<Vec<String>>| {
+        crate::permission::assert_leaf(crate::permission::LeafRequest {
+            action: action.to_string(), resources, save, metadata: metadata.clone(),
+        })
+    };
+    if !outside.is_empty() {
+        let mut resources: Vec<String> = Vec::new();
+        for file in &outside {
+            let resource = format!("{}/*", dirname(file));
+            if !resources.contains(&resource) { resources.push(resource); }
+        }
+        assert_leaf("external_directory", resources, Some(Vec::new()))?;
+    }
+    let resources: Vec<String> = paths.iter().map(|file| {
+        if outside.contains(file) {
+            file.clone()
+        } else {
+            let relative = relative_path(directory, file);
+            if relative.is_empty() { ".".to_string() } else { relative }
+        }
+    }).collect();
+    let save = if !outside.is_empty()
+        || resources.iter().any(|resource| resource.contains('*') || resource.contains('?')) {
+        Some(Vec::new())
+    } else {
+        Some(resources.clone())
+    };
+    assert_leaf(action, resources, save)
 }
 
-pub fn unix_code<T0>(__arg: T0) {
-match __arg { "ENOENT" /*RT-TODO: Unix error/flag as string*/ => { "ENOENT" }, "ENOTDIR" /*RT-TODO: Unix error/flag as string*/ => { "ENOTDIR" },
-        "EACCES" /*RT-TODO: Unix error/flag as string*/ => { "EACCES" }, "EPERM" /*RT-TODO: Unix error/flag as string*/ => { "EPERM" },
-        "EISDIR" /*RT-TODO: Unix error/flag as string*/ => { "EISDIR" }, "ENOSPC" /*RT-TODO: Unix error/flag as string*/ => { "ENOSPC" },
-        "EEXIST" /*RT-TODO: Unix error/flag as string*/ => { "EEXIST" }, "ENAMETOOLONG" /*RT-TODO: Unix error/flag as string*/ => { "ENAMETOOLONG" },
-        "ELOOP" /*RT-TODO: Unix error/flag as string*/ => { "ELOOP" }, _ => { "EIO" } }
+pub fn unix_code(error: &str) -> &'static str {
+    match error {
+        "ENOENT" => "ENOENT",
+        "ENOTDIR" => "ENOTDIR",
+        "EACCES" => "EACCES",
+        "EPERM" => "EPERM",
+        "EISDIR" => "EISDIR",
+        "ENOSPC" => "ENOSPC",
+        "EEXIST" => "EEXIST",
+        "ENAMETOOLONG" => "ENAMETOOLONG",
+        "ELOOP" => "ELOOP",
+        _ => "EIO",
+    }
+}
+
+pub fn unix_error_message(error: &str) -> String {
+    let message = match error {
+        "ENOENT" => "No such file or directory",
+        "ENOTDIR" => "Not a directory",
+        "EACCES" => "Permission denied",
+        "EPERM" => "Operation not permitted",
+        "EISDIR" => "Is a directory",
+        "ENOSPC" => "No space left on device",
+        "EEXIST" => "File exists",
+        "ENAMETOOLONG" => "File name too long",
+        "ELOOP" => "Too many levels of symbolic links",
+        other => other,
+    };
+    message.to_string()
+}
+
+pub fn error_code_of(message: &str) -> String {
+    // std::fs error strings carry "(os error N)"; map the common ones
+    // back to the Unix code names the OCaml version pattern-matched on.
+    for (needle, code) in [
+        ("(os error 2)", "ENOENT"), ("(os error 20)", "ENOTDIR"),
+        ("(os error 13)", "EACCES"), ("(os error 1)", "EPERM"),
+        ("(os error 21)", "EISDIR"), ("(os error 28)", "ENOSPC"),
+        ("(os error 17)", "EEXIST"), ("(os error 36)", "ENAMETOOLONG"),
+        ("(os error 40)", "ELOOP"),
+    ] {
+        if message.contains(needle) { return code.to_string(); }
+    }
+    if message == "EEXIST" { return message.to_string(); }
+    "EIO".to_string()
 }
 
 /* files.ts failure(): the recovery wording per direction, then details
    capped at 400 characters with the errno code prefixed once. */
-pub fn file_failure<T0, T1>(operation: T0, detail: T1) {
-
-{ let detail = if ((detail.len() as i64) > 400) { detail[(0 as usize)..((0 + 400) as usize)].to_string() } else { detail };
-        { let recovery = if (operation == "save") { "The browser may have completed the capture, but no server-local \
-       export is confirmed. Check free space and write access on the \
-       server. Use browser.files.list({tabID}) and \
-       browser.files.get({tabID,fileID}) to retrieve an existing completed \
-       capture instead of repeating its browser action." } else { "Upload paths are on the server, not the desktop. Check that each \
-       path exists, is a file, and is readable on the server; correct \
-       paths or select smaller files before retrying." };
-            format!("Cannot {} browser files on the server. {} Details: {}", operation, recovery,
-                detail) } }
+pub fn file_failure(operation: &str, detail: String) -> String {
+    let detail = if detail.len() > 400 { detail[..400].to_string() } else { detail };
+    let recovery = if operation == "save" {
+        "The browser may have completed the capture, but no server-local export is confirmed. Check free space and write access on the server. Use browser.files.list({tabID}) and browser.files.get({tabID,fileID}) to retrieve an existing completed capture instead of repeating its browser action."
+    } else {
+        "Upload paths are on the server, not the desktop. Check that each path exists, is a file, and is readable on the server; correct paths or select smaller files before retrying."
+    };
+    format!("Cannot {} browser files on the server. {} Details: {}", operation, recovery, detail)
 }
 
-pub fn unix_failure<T0, T1, T2>(operation: T0, syscall: T1, path: String, error: T2) {
-
-file_failure(operation, (format!("{}: {}, {} '{}'", (unix_code(error)), ((error.clone() /*RT-TODO: Unix.error_message*/).to_ascii_lowercase()),
-                syscall, path)))
+pub fn unix_failure(operation: &str, syscall: &str, path: &str, error: &str) -> String {
+    file_failure(operation, format!("{}: {}, {} '{}'", unix_code(error),
+        unix_error_message(error).to_ascii_lowercase(), syscall, path))
 }
 
 /* uploadPath: ~/ expands against the home directory, the rest resolves
    against the workspace. */
-pub fn upload_path<T0>(directory: String, input: T0) {
-
-{ let path = if (input == "~") { home_directory() } else { if starts_with("~/",
-                input) { str_concat(&home_directory(), &input[(1 as usize)..((1 + (((input.len() as i64) - 1))) as usize)].to_string()) } else { input } };
-        resolve_path(directory, path) }
+pub fn upload_path(directory: &str, input: String) -> String {
+    let path = if input == "~" {
+        home_directory()
+    } else if starts_with("~/", &input) {
+        format!("{}{}", home_directory(), &input[1..])
+    } else {
+        input
+    };
+    resolve_path(directory, &path)
 }
 
-pub fn mime_types() {
-vec![(".txt", "text/plain"), (".csv", "text/csv"), (".json", "application/json"), (".html", "text/html"),
-        (".png", "image/png"), (".jpg", "image/jpeg"), (".jpeg", "image/jpeg"), (".webp", "image/webp"),
-        (".gif", "image/gif"), (".svg", "image/svg+xml"), (".pdf", "application/pdf"), (".zip", "application/zip"),
+pub fn mime_types() -> Vec<(&'static str, &'static str)> {
+    vec![(".txt", "text/plain"), (".csv", "text/csv"), (".json", "application/json"),
+        (".html", "text/html"), (".png", "image/png"), (".jpg", "image/jpeg"),
+        (".jpeg", "image/jpeg"), (".webp", "image/webp"), (".gif", "image/gif"),
+        (".svg", "image/svg+xml"), (".pdf", "application/pdf"), (".zip", "application/zip"),
         (".gz", "application/gzip")]
 }
 
-/* BrowserFiles.physical + read: realpath each upload (changed targets
-   are re-authorized by the caller), then read regular files whose
-   total stays within MAX_FILE_BYTES. [names] are the resolved paths
-   the model named; the file name the desktop sees is their basename. */
-pub fn read_uploads<T0>(directory: String, paths: T0) {
-
-{ let () = authorize_files(/*directory=*/directory, "read", paths)?; { let physical = paths.iter().cloned().fold((Ok(Vec::new())),
-                |__acc, __x| ((|acc, path: String| {  match acc { Error(_) => { acc }, Ok(done_) => { (match (|| -> Result<_,
-                                String> { Ok(Ok((vec_concat(done_, vec![std::fs::canonicalize(&path).map(|__p| __p.to_string_lossy().into_owned()).map_err(|__e| __e.to_string())?])))) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/((error,
-                                _, _)) => { Error((unix_failure("read", "realpath", path,
-                                error))) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/) } } }))(__acc,
-                    __x)); { let physical = physical?; { let changed = (physical.iter().cloned().zip(paths.iter().cloned()).collect::<Vec<_>>()).iter().cloned().filter_map((|(physical,
-                                path)| {  if (physical != path) { Some(physical) } else { None } })).collect::<Vec<_>>();
-                    { let () = if (changed == Vec::new()) { Ok() } else { authorize_files(/*directory=*/directory,
-                                "read", changed) }?; { fn read_all<T0, T1, T2>(remaining: T0, acc: T1,
-                                __arg: T2) {  match __arg { [] => { Ok(({ let mut __v = acc.clone();
-                                __v.reverse(); __v })) }, [(physical, name), rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { (match (|| -> Result<_,
-                                String> { Ok({ let info = std::fs::metadata(&physical).map_err(|__e| __e.to_string())?;
-                                if (info.st_kind != true /*S_REG*/) { Error((file_failure("read",
-                                "Upload paths must name regular files."))) } else { if (info.st_size > remaining) { Error((file_failure("read",
-                                "The selected upload files exceed 5 MiB in total."))) } else { { let ic = std::io::BufReader::new(std::fs::File::open(&physical).expect("open_in_bin"));
-                                { let data = match (|| -> Result<_, String> { Ok(really_input_string(&mut ic,
-                                info.st_size)) })() { Ok(__v) => __v, Err(__e) => match __e { End_of_file => { { { drop(ic);
-                                }; return Err("The upload file changed while it was being read.".message.clone() /*RT-TODO: Failure exception to Err(String); limited/retry fields lost*/) } },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; { { drop(ic);
-                                }; { let name = basename(name); { let file: crate::browser_rpc::File = crate::browser_rpc::File { file_id: str_concat(&"file_",
-                                &uuid()), file_name: name, file_mime: (list_assoc_opt(&(extname(name)),
-                                &mime_types())).unwrap_or("application/octet-stream"), data };
-                                read_all(((remaining - (data.len() as i64))), ({ let mut __v = vec![file];
-                                __v.extend(acc); __v }), rest) } } } } } } } }) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { Failure(message) => { Error((file_failure("read",
-                                message))) }, "Unix_error" /*RT-TODO: Unix error/flag as string*/((error,
-                                _, _)) => { Error((unix_failure("read", "open", physical,
-                                error))) }, Sys_error(message) => { Error((file_failure("read",
-                                message))) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/) } } } /*RT-TODO: recursive local fn captures*/ read_all(crate::browser_rpc::max_file_bytes,
-                                Vec::new(), (physical.iter().cloned().zip(paths.iter().cloned()).collect::<Vec<_>>())) } } } } } }
+pub fn read_uploads(directory: &str, paths: Vec<String>) -> Result<Vec<crate::browser_rpc::File>, String> {
+    authorize_files(directory, "read", paths.clone())?;
+    let mut physical: Vec<String> = Vec::new();
+    for path in &paths {
+        match std::fs::canonicalize(path) {
+            Ok(resolved) => physical.push(resolved.to_string_lossy().into_owned()),
+            Err(e) => return Err(unix_failure("read", "realpath", path, &error_code_of(&e.to_string()))),
+        }
+    }
+    let changed: Vec<String> = physical.iter().zip(paths.iter())
+        .filter(|(physical, path)| physical != path)
+        .map(|(physical, _)| physical.clone()).collect();
+    if !changed.is_empty() { authorize_files(directory, "read", changed)?; }
+    let mut remaining = crate::browser_rpc::max_file_bytes;
+    let mut files: Vec<crate::browser_rpc::File> = Vec::new();
+    for (physical, name) in physical.iter().zip(paths.iter()) {
+        let info = match std::fs::metadata(physical) {
+            Ok(info) => info,
+            Err(e) => return Err(unix_failure("read", "open", physical, &error_code_of(&e.to_string()))),
+        };
+        if !info.is_file() {
+            return Err(file_failure("read", "Upload paths must name regular files.".to_string()));
+        }
+        if (info.len() as i64) > remaining {
+            return Err(file_failure("read", "The selected upload files exceed 5 MiB in total.".to_string()));
+        }
+        let data = match std::fs::read(physical) {
+            Ok(bytes) => {
+                if (bytes.len() as i64) != (info.len() as i64) {
+                    return Err(file_failure("read", "The upload file changed while it was being read.".to_string()));
+                }
+                String::from_utf8_lossy(&bytes).into_owned()
+            }
+            Err(e) => return Err(file_failure("read", e.to_string())),
+        };
+        remaining -= data.len() as i64;
+        let name = basename(name);
+        let mime = list_assoc_opt(&extname(&name).as_str(), &mime_types())
+            .unwrap_or("application/octet-stream");
+        files.push(crate::browser_rpc::File {
+            file_id: format!("file_{}", uuid()),
+            file_name: name,
+            file_mime: mime.to_string(),
+            data,
+        });
+    }
+    Ok(files)
 }
 
 /* exportRoot: one private cache tree per session, the session id
    hashed so it is never interpreted as a directory path. */
-pub fn export_root(session_id: String) {
-
-str_concat(&str_concat(&(crate::platform::paths::current()).cache, &"/browser-exports/"),
-        &crate::provider_bedrock::sha256_hex(session_id))
+pub fn export_root(session_id: &str) -> String {
+    format!("{}/browser-exports/{}", crate::platform::paths::current().cache,
+        crate::provider_bedrock::sha256_hex(session_id))
 }
 
 /* captureName: sanitize, cap at the last 160 characters, and never let
    "." / ".." / a Windows device name name the file. */
-pub fn capture_name(name: String) {
-
-{ let sanitized = name.bytes().map((|c| {  if ((((is_alpha(c) || is_digit(c)) || (c == b'.')) || (c == b'_')) || (c == b'-')) { c } else { b'_' } })).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>();
-        { let sanitized = if ((sanitized.len() as i64) > 160) { sanitized[((((sanitized.len() as i64) - 160)) as usize)..(((((sanitized.len() as i64) - 160)) + 160) as usize)].to_string() } else { sanitized };
-            { let device = { let lower = sanitized.to_ascii_lowercase(); { let stem = match lower.find(b'.' as char).map(|__i| __i as i64) { Some(i) => { lower[(0 as usize)..((0 + i) as usize)].to_string() },
-                            None => { lower } }; (vec!["con", "prn", "aux", "nul"].contains(&stem) || ((((((stem.len() as i64) == 4) && ((starts_with("com",
-                                stem) || starts_with("lpt", stem)))) && (stem.as_bytes()[3 as usize] >= b'1')) && (stem.as_bytes()[3 as usize] <= b'9')))) } };
-                if ((((sanitized == "") || (sanitized == ".")) || (sanitized == "..")) || device) { "capture" } else { sanitized } } } }
+pub fn capture_name(name: &str) -> String {
+    let mut sanitized: String = name.bytes().map(|c| {
+        if is_alpha(c) || is_digit(c) || c == b'.' || c == b'_' || c == b'-' { c as char } else { '_' }
+    }).collect();
+    if sanitized.len() > 160 {
+        sanitized = sanitized[sanitized.len() - 160..].to_string();
+    }
+    let device = {
+        let lower = sanitized.to_ascii_lowercase();
+        let stem = match lower.find('.') {
+            Some(i) => lower[..i].to_string(),
+            None => lower,
+        };
+        ["con", "prn", "aux", "nul"].contains(&stem.as_str())
+            || (stem.len() == 4
+                && (starts_with("com", &stem) || starts_with("lpt", &stem))
+                && stem.as_bytes()[3] >= b'1' && stem.as_bytes()[3] <= b'9')
+    };
+    if sanitized.is_empty() || sanitized == "." || sanitized == ".." || device {
+        "capture".to_string()
+    } else {
+        sanitized
+    }
 }
 
-pub fn mkdir_private(path: String) {
-
-match (|| -> Result<_, String> { Ok(unix_mkdir(&path, 0o700)?) })() { Ok(__v) => __v, Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(("EEXIST" /*RT-TODO: Unix error/flag as string*/,
-                    _, _)) => { () }, _ => return Err(__e) } } /*RT-TODO: try/exception*/
+pub fn mkdir_private(path: &str) {
+    match unix_mkdir(path, 0o700) {
+        Ok(()) => {}
+        Err(e) if e == "EEXIST" => {}
+        Err(e) => panic!("{}", e),
+    }
 }
 
-pub fn mkdir_p_private(path: String) {
-
-{ fn go(path: String) {  if (((path == "") || (path == "/")) || (path == ".")) { () } else { if std::path::Path::new(&path).exists() { () } else { { { go((dirname(path)));
-                            mkdir_private(path) } } } } } /*RT-TODO: recursive local fn captures*/ go(path) }
+pub fn mkdir_p_private(path: &str) {
+    if path.is_empty() || path == "/" || path == "." { return; }
+    if std::path::Path::new(path).exists() { return; }
+    mkdir_p_private(&dirname(path));
+    mkdir_private(path);
 }
 
 /* exportPaths + save: <root>/<uuid>/<index>/<captureName>, written
    wx 0o600 under 0o700 directories; the plan is returned first so the
    caller can authorize edit on the exact paths. */
-pub fn export_plan(session_id: String, files: Vec<crate::browser_rpc::File>) {
-
-{ let directory = str_concat(&str_concat(&export_root(session_id), &"/"),
-            &uuid()); { let paths = files.iter().cloned().enumerate().map(|(__i, __x)| ((|index: i64,
-                        file: crate::browser_rpc::File| {  str_concat(&str_concat(&str_concat(&str_concat(&directory,
-                                &"/"), &index.to_string()), &"/"), &capture_name(file.file_name)) }))(__i as i64,
-                    __x)).collect::<Vec<_>>(); (directory, paths) } }
+pub fn export_plan(session_id: &str, files: &Vec<crate::browser_rpc::File>) -> (String, Vec<String>) {
+    let directory = format!("{}/{}", export_root(session_id), uuid());
+    let paths = files.iter().enumerate().map(|(index, file)| {
+        format!("{}/{}/{}", directory, index, capture_name(&file.file_name))
+    }).collect();
+    (directory, paths)
 }
 
-pub fn save_exports<T0>(files: Vec<crate::browser_rpc::File>, (directory, paths): T0) {
-
-if (files == Vec::new()) { Ok(Vec::new()) } else { { let total = files.iter().cloned().fold(0, |__acc,
-                __x| ((|sum, file: crate::browser_rpc::File| {  (sum + (file.data.len() as i64)) }))(__acc,
-                    __x)); if (total > crate::browser_rpc::max_file_bytes) { Error((file_failure("save",
-                            "Capture files exceed the 5 MiB total transfer limit. Use a \
-            smaller screenshot, a shorter trace/profile, or a smaller page \
-            for heap capture; do not retry the identical capture."))) } else { match (|| -> Result<_,
-                    String> { Ok({ mkdir_p_private((dirname(directory))); mkdir_private(directory);
-                                Ok((files.iter().cloned().zip(paths.iter().cloned()).map(|(__a, __b)| ((|file: crate::browser_rpc::File,
-                                path: String| {  { mkdir_private((dirname(path)));
-                                { let fd = unix_openfile(&path, &vec!["O_WRONLY", "O_CREAT",
-                                "O_EXCL"], 0o600)?; { let bytes = file.data.clone().into_bytes();
-                                { fn write_all(offset: i64) {  if (offset < (bytes.len() as i64)) { write_all(((offset + { use std::io::Write as _;
-                                fd.write(&bytes[(offset as usize)..((offset + (((bytes.len() as i64) - offset))) as usize)]).map(|__n| __n as i64).expect("Unix.write") })));
-                                } } /*RT-TODO: recursive local fn captures*/ { (match (|| -> Result<_,
-                                String> { Ok(write_all(0)) })() { Ok(__v) => __v, Err(__e) => match __e { exn => { { { drop(fd);
-                                }; return Err(exn.to_string() /*RT-TODO: raise to Err(String)*/) } },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/); { drop(fd);
-                                }; crate::json::Json::Object(vec![("id", crate::json::Json::String(file.file_id)),
-                                ("name", crate::json::Json::String(file.file_name)), ("mime", crate::json::Json::String(file.file_mime)),
-                                ("bytes", crate::json::Json::Number((((file.data.len() as i64)).to_string()))),
-                                ("path", crate::json::Json::String(path))]) } } } } } }))(__a, __b)).collect::<Vec<_>>())) }) })() { Ok(__v) => __v,
-                    Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/((error,
-                                _, _)) => { Error((unix_failure("save", "open", directory,
-                                error))) }, Sys_error(message) => { Error((file_failure("save",
-                                message))) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/ } } }
+pub fn save_exports(files: Vec<crate::browser_rpc::File>, plan: (String, Vec<String>)) -> Result<Vec<Json>, String> {
+    let (directory, paths) = plan;
+    if files.is_empty() { return Ok(Vec::new()); }
+    let total: i64 = files.iter().map(|file| file.data.len() as i64).sum();
+    if total > crate::browser_rpc::max_file_bytes {
+        return Err(file_failure("save",
+            "Capture files exceed the 5 MiB total transfer limit. Use a smaller screenshot, a shorter trace/profile, or a smaller page for heap capture; do not retry the identical capture.".to_string()));
+    }
+    let write = |files: &Vec<crate::browser_rpc::File>| -> Result<Vec<Json>, String> {
+        mkdir_p_private(&dirname(&directory));
+        mkdir_private(&directory);
+        let mut saved = Vec::new();
+        for (file, path) in files.iter().zip(paths.iter()) {
+            mkdir_private(&dirname(path));
+            let mut fd = unix_openfile(path,
+                &vec!["O_WRONLY".to_string(), "O_CREAT".to_string(), "O_EXCL".to_string()], 0o600)?;
+            use std::io::Write as _;
+            fd.write_all(file.data.as_bytes()).map_err(|e| e.to_string())?;
+            drop(fd);
+            saved.push(Json::Object(vec![
+                ("id".to_string(), Json::String(file.file_id.clone())),
+                ("name".to_string(), Json::String(file.file_name.clone())),
+                ("mime".to_string(), Json::String(file.file_mime.clone())),
+                ("bytes".to_string(), Json::Number((file.data.len() as i64).to_string())),
+                ("path".to_string(), Json::String(path.clone())),
+            ]));
+        }
+        Ok(saved)
+    };
+    match write(&files) {
+        Ok(saved) => Ok(saved),
+        Err(message) => {
+            let code = error_code_of(&message);
+            if code != "EIO" || message.contains("(os error") {
+                Err(unix_failure("save", "open", &directory, &code))
+            } else {
+                Err(file_failure("save", message))
+            }
+        }
+    }
 }
 
 /* ---------- preview-path.ts / files.ts entry + locate ---------- */
 /* previewPath: portable workspace-relative segments only. */
-pub fn preview_path(path: String) {
-
-{ let drive = (((((path.len() as i64) >= 3) && is_alpha(path.as_bytes()[0 as usize])) && (path.as_bytes()[1 as usize] == b':')) && (path.as_bytes()[2 as usize] == b'/'));
-        (((!drive)) && (path.split(b'/' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).iter().cloned().all((|part| {  ((((part != "") && (part != ".")) && (part != "..")) && part.bytes().all((|c| {  ((c != b'\\') && (c >= b'\x20')) }))) }))) }
+pub fn preview_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    let drive = path.len() >= 3 && is_alpha(bytes[0]) && bytes[1] == b':' && bytes[2] == b'/';
+    !drive && path.split('/').all(|part| {
+        !part.is_empty() && part != "." && part != ".."
+            && part.bytes().all(|c| c != b'\\' && c >= 0x20)
+    })
 }
 
-pub fn workspace_prefix(session_id: String) {
-
-str_concat(&str_concat(&"workspace://", &session_id.to_ascii_lowercase()), &"/")
+pub fn workspace_prefix(session_id: &str) -> String {
+    format!("workspace://{}/", session_id.to_ascii_lowercase())
 }
 
-pub fn percent_decode<T0>(s: T0) {
-
-{ let hex = |c| {  if is_digit(c) { ((c as i64) - (b'0' as i64)) } else { if ((c >= b'a') && (c <= b'f')) { (((c as i64) - (b'a' as i64)) + 10) } else { if ((c >= b'A') && (c <= b'F')) { (((c as i64) - (b'A' as i64)) + 10) } else { (-1) } } } };
-        { let n = (s.len() as i64); { let mut buf = String::with_capacity(n as usize); { fn go(i: i64) {  if (i >= n) { Some((buf.clone())) } else { if (s.as_bytes()[i as usize] == b'%') { if ((((i + 2) < n) && (hex(s.as_bytes()[(i + 1) as usize]) >= 0)) && (hex(s.as_bytes()[(i + 2) as usize]) >= 0)) { { { { buf.push((((hex(s.as_bytes()[(i + 1) as usize]) << 4) | hex(s.as_bytes()[(i + 2) as usize])) as u8) as char);
-                                }; go(((i + 3))) } } } else { None } } else { { { { buf.push(s.as_bytes()[i as usize] as char);
-                                }; go(((i + 1))) } } } } } /*RT-TODO: recursive local fn captures*/ go(0) } } } }
+pub fn percent_decode(s: &str) -> Option<String> {
+    let hex = |c: u8| -> i64 {
+        if is_digit(c) { (c - b'0') as i64 }
+        else if (b'a'..=b'f').contains(&c) { (c - b'a') as i64 + 10 }
+        else if (b'A'..=b'F').contains(&c) { (c - b'A') as i64 + 10 }
+        else { -1 }
+    };
+    let bytes = s.as_bytes();
+    let n = bytes.len();
+    let mut buf: Vec<u8> = Vec::with_capacity(n);
+    let mut i = 0;
+    while i < n {
+        if bytes[i] == b'%' {
+            if i + 2 < n && hex(bytes[i + 1]) >= 0 && hex(bytes[i + 2]) >= 0 {
+                buf.push(((hex(bytes[i + 1]) << 4) | hex(bytes[i + 2])) as u8);
+                i += 3;
+            } else {
+                return None;
+            }
+        } else {
+            buf.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 /* remotePath: parse before URL normalization; reject alternate
    authorities, dot segments and encoded separators. */
-pub fn remote_path<T0>(address: T0, prefix: String) {
-
-if (!(starts_with_ci(prefix, address))) { None } else { { let rest = address[(((prefix.len() as i64)) as usize)..((((prefix.len() as i64)) + (((address.len() as i64) - (prefix.len() as i64)))) as usize)].to_string();
-            { let encoded = match rest.find(b'?' as char).map(|__i| __i as i64) { Some(i) => { rest[(0 as usize)..((0 + i) as usize)].to_string() },
-                    None => { (match rest.find(b'#' as char).map(|__i| __i as i64) { Some(i) => { rest[(0 as usize)..((0 + i) as usize)].to_string() },
-                                None => { rest } }) } }; if (((encoded == "") || contains_sub((encoded.to_ascii_lowercase()),
-                            "%2f")) || contains_sub((encoded.to_ascii_lowercase()), "%5c")) { None } else { match percent_decode(encoded) { Some(path) if preview_path(path) => { Some(path) },
-                        _ => { None } } } } } }
+pub fn remote_path(address: &str, prefix: &str) -> Option<String> {
+    if !starts_with_ci(prefix, address) { return None; }
+    let rest = &address[prefix.len()..];
+    let encoded = match rest.find('?') {
+        Some(i) => &rest[..i],
+        None => match rest.find('#') {
+            Some(i) => &rest[..i],
+            None => rest,
+        },
+    };
+    let lower = encoded.to_ascii_lowercase();
+    if encoded.is_empty() || contains_sub(&lower, "%2f") || contains_sub(&lower, "%5c") {
+        return None;
+    }
+    match percent_decode(encoded) {
+        Some(path) if preview_path(&path) => Some(path),
+        _ => None,
+    }
 }
 
 /* address: a scheme such as https:, skill: or file:; a drive letter
    is no scheme (/^[a-z][a-z\d+.-]+:/i on the trimmed text). */
-pub fn is_address(path: String) {
-
-{ let value = path.trim().to_string(); { let n = (value.len() as i64); if ((n < 3) || (!(is_alpha(value.as_bytes()[0 as usize])))) { false } else { { fn go(i: i64) {  if (i >= n) { false } else { if (value.as_bytes()[i as usize] == b':') { (i >= 2) } else { if ((((is_alpha(value.as_bytes()[i as usize]) || is_digit(value.as_bytes()[i as usize])) || (value.as_bytes()[i as usize] == b'+')) || (value.as_bytes()[i as usize] == b'-')) || (value.as_bytes()[i as usize] == b'.')) { go(((i + 1))) } else { false } } } } /*RT-TODO: recursive local fn captures*/ go(1) } } } }
+pub fn is_address(path: &str) -> bool {
+    let value = path.trim();
+    let bytes = value.as_bytes();
+    if bytes.len() < 3 || !is_alpha(bytes[0]) { return false; }
+    for i in 1..bytes.len() {
+        let c = bytes[i];
+        if c == b':' { return i >= 2; }
+        if !(is_alpha(c) || is_digit(c) || c == b'+' || c == b'-' || c == b'.') {
+            return false;
+        }
+    }
+    false
 }
 
 /* A file: address as a local path: empty for one that names another
    host, [None] for text that is no address or path at all. */
-pub fn local_path<T0>(value: T0) {
-
-if starts_with_ci("file:", value) { { let rest = value[(5 as usize)..((5 + (((value.len() as i64) - 5))) as usize)].to_string();
-            { let path = if starts_with("//", rest) { { let after = rest[(2 as usize)..((2 + (((rest.len() as i64) - 2))) as usize)].to_string();
-                        match after.find(b'/' as char).map(|__i| __i as i64) { Some(i) => { { let host = after[(0 as usize)..((0 + i) as usize)].to_string();
-                                if (host != "") { Some("") } else { Some((after[(i as usize)..((i + (((after.len() as i64) - i))) as usize)].to_string())) } } },
-                            None => { if (after == "") { Some("") } else { Some("") } } } } } else { Some(rest) };
-                match path { Some("") => { Some("") }, Some(path) => { (match percent_decode(path) { Some(decoded) => { Some((decoded.bytes().map((|c| {  if (c == b'\\') { b'/' } else { c } })).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>())) },
-                                None => { None } }) }, None => { None } } } } } else { Some((value.bytes().map((|c| {  if (c == b'\\') { b'/' } else { c } })).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>())) }
+pub fn local_path(value: &str) -> Option<String> {
+    if starts_with_ci("file:", value) {
+        let rest = &value[5..];
+        let path = if starts_with("//", rest) {
+            let after = &rest[2..];
+            match after.find('/') {
+                Some(i) => {
+                    let host = &after[..i];
+                    if !host.is_empty() { Some(String::new()) } else { Some(after[i..].to_string()) }
+                }
+                None => Some(String::new()),
+            }
+        } else {
+            Some(rest.to_string())
+        };
+        match path {
+            Some(path) if path.is_empty() => Some(String::new()),
+            Some(path) => match percent_decode(&path) {
+                Some(decoded) => Some(decoded.replace('\\', "/")),
+                None => None,
+            },
+            None => None,
+        }
+    } else {
+        Some(value.replace('\\', "/"))
+    }
 }
 
 /* The line suffix entry() drops: #L12, #L12C3-L20, :12, :12:3, :12-20. */
-pub fn strip_line_suffix<T0>(s: T0) {
-
-{ let n = (s.len() as i64); { let digits_from = |i: i64| {  { let mut j = i; { while ((j.clone() < n) && is_digit(s.as_bytes()[j.clone() as usize])) { { j += 1;
-                                }; }; if (j.clone() == i) { None } else { Some(j.clone()) } } } };
-            { let hash_suffix = |i: i64| {  /* s.[i] = '#', then L\d+(C\d+)?(-L?\d+(C\d+)?)? to the end */ if (((i + 1) >= n) || (((s.as_bytes()[(i + 1) as usize] != b'L') && (s.as_bytes()[(i + 1) as usize] != b'l')))) { false } else { { let column = |j: i64| {  if ((j < n) && (((s.as_bytes()[j as usize] == b'C') || (s.as_bytes()[j as usize] == b'c')))) { digits_from(((j + 1))) } else { Some(j) } };
-                            match digits_from(((i + 2))) { None => { false }, Some(j) => { (match column(j) { None => { false },
-                                Some(j) => { if (j == n) { true } else { if (s.as_bytes()[j as usize] == b'-') { { let j = if (((j + 1) < n) && (((s.as_bytes()[(j + 1) as usize] == b'L') || (s.as_bytes()[(j + 1) as usize] == b'l')))) { (j + 2) } else { (j + 1) };
-                                match digits_from(j) { None => { false }, Some(j) => { (match column(j) { Some(j) => { (j == n) },
-                                None => { false } }) } } } } else { false } } } }) } } } } }; { let colon_suffix = |i: i64| {  /* s.[i] = ':', then \d+(:\d+)?(-\d+(:\d+)?)?:? to the end */ match digits_from(((i + 1))) { None => { false },
-                            Some(j) => { { let j = if ((j < n) && (s.as_bytes()[j as usize] == b':')) { match digits_from(((j + 1))) { Some(k) => { k },
-                                None => { j } } } else { j }; { let j = if ((j < n) && (s.as_bytes()[j as usize] == b'-')) { match digits_from(((j + 1))) { Some(k) => { if ((k < n) && (s.as_bytes()[k as usize] == b':')) { match digits_from(((k + 1))) { Some(m) => { m },
-                                None => { k } } } else { k } }, None => { j } } } else { j }; { let j = if ((j < n) && (s.as_bytes()[j as usize] == b':')) { (j + 1) } else { j };
-                                (j == n) } } } } } }; { fn scan(i: i64) {  if (i >= n) { s } else { if ((s.as_bytes()[i as usize] == b'#') && hash_suffix(i)) { s[(0 as usize)..((0 + i) as usize)].to_string() } else { if ((s.as_bytes()[i as usize] == b':') && colon_suffix(i)) { s[(0 as usize)..((0 + i) as usize)].to_string() } else { scan(((i + 1))) } } } } /*RT-TODO: recursive local fn captures*/ scan(0) } } } } }
+pub fn strip_line_suffix(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let n = bytes.len();
+    let digits_from = |i: usize| -> Option<usize> {
+        let mut j = i;
+        while j < n && is_digit(bytes[j]) { j += 1; }
+        if j == i { None } else { Some(j) }
+    };
+    let column = |j: usize| -> Option<usize> {
+        if j < n && (bytes[j] == b'C' || bytes[j] == b'c') {
+            digits_from(j + 1)
+        } else {
+            Some(j)
+        }
+    };
+    let hash_suffix = |i: usize| -> bool {
+        if i + 1 >= n || (bytes[i + 1] != b'L' && bytes[i + 1] != b'l') { return false; }
+        match digits_from(i + 2).and_then(column) {
+            None => false,
+            Some(j) => {
+                if j == n { true }
+                else if bytes[j] == b'-' {
+                    let j = if j + 1 < n && (bytes[j + 1] == b'L' || bytes[j + 1] == b'l') { j + 2 } else { j + 1 };
+                    match digits_from(j).and_then(column) {
+                        Some(j) => j == n,
+                        None => false,
+                    }
+                } else { false }
+            }
+        }
+    };
+    let colon_suffix = |i: usize| -> bool {
+        match digits_from(i + 1) {
+            None => false,
+            Some(j) => {
+                let j = if j < n && bytes[j] == b':' {
+                    digits_from(j + 1).unwrap_or(j)
+                } else { j };
+                let j = if j < n && bytes[j] == b'-' {
+                    match digits_from(j + 1) {
+                        Some(k) => {
+                            if k < n && bytes[k] == b':' {
+                                digits_from(k + 1).unwrap_or(k)
+                            } else { k }
+                        }
+                        None => j,
+                    }
+                } else { j };
+                let j = if j < n && bytes[j] == b':' { j + 1 } else { j };
+                j == n
+            }
+        }
+    };
+    for i in 0..n {
+        if bytes[i] == b'#' && hash_suffix(i) { return s[..i].to_string(); }
+        if bytes[i] == b':' && colon_suffix(i) { return s[..i].to_string(); }
+    }
+    s.to_string()
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Entry {
-Entry_unresolved,
-Entry_outside(String),
-Entry_invalid(String),
-Entry_inside(String),
+    Entry_unresolved,
+    Entry_outside(String),
+    Entry_invalid(String),
+    Entry_inside(String),
 }
 
-/* absolute */
 /* files.ts entry: decided from the text alone, no look at the disk. */
-pub fn entry_of(directory: String, path: String) -> Option<Entry> {
-
-/* absolute */ /* absolute */ { let value = path.trim().to_string(); if (is_address(value) && (!(starts_with_ci("file:",
-                        value)))) { None } else { match local_path(value) { None => { Some(Entry::Entry_unresolved) },
-                Some("") => { Some((Entry::Entry_outside(value))) }, Some(local) => { { let plain = strip_line_suffix(local);
-                        { let absolute = resolve_path(directory, plain); if (!(contains_path(directory,
-                                absolute))) { Some((Entry::Entry_outside(absolute))) } else { { let name = relative_path(directory,
-                                absolute); if ((name != "") && (!(preview_path(name)))) { Some((Entry::Entry_invalid(absolute))) } else { Some((Entry::Entry_inside(absolute))) } } } } } } } } }
+pub fn entry_of(directory: &str, path: String) -> Option<Entry> {
+    let value = path.trim().to_string();
+    if is_address(&value) && !starts_with_ci("file:", &value) {
+        return None;
+    }
+    match local_path(&value) {
+        None => Some(Entry::Entry_unresolved),
+        Some(local) if local.is_empty() => Some(Entry::Entry_outside(value)),
+        Some(local) => {
+            let plain = strip_line_suffix(&local);
+            let absolute = resolve_path(directory, &plain);
+            if !contains_path(directory, &absolute) {
+                Some(Entry::Entry_outside(absolute))
+            } else {
+                let name = relative_path(directory, &absolute);
+                if !name.is_empty() && !preview_path(&name) {
+                    Some(Entry::Entry_invalid(absolute))
+                } else {
+                    Some(Entry::Entry_inside(absolute))
+                }
+            }
+        }
+    }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Located {
-pub absolute: String,
-pub found: bool,
-pub is_directory: bool,
-pub outside: bool,
-pub invalid: bool,
+    pub absolute: String,
+    pub found: bool,
+    pub is_directory: bool,
+    pub outside: bool,
+    pub invalid: bool,
 }
 
 /* files.ts locate + workspace.ts workspaceTarget: resolve and
    authorize the exact entry; both the name and its physical target
    must stay inside the workspace. */
-pub fn locate(directory: String, path: String) -> Result<Option<Located>, String> {
-
-match entry_of(/*directory=*/directory, path) { None => { Ok(None) }, Some(Entry::Entry_unresolved) => { Error("This path does not resolve to a file inside the workspace.") },
-        Some(Entry::Entry_outside(absolute)) => { Ok((Some(Located { absolute,
-                            found: false, is_directory: false, outside: true, invalid: false }))) },
-        Some(Entry::Entry_invalid(absolute)) => { Ok((Some(Located { absolute,
-                            found: false, is_directory: false, outside: false, invalid: true }))) },
-        Some(Entry::Entry_inside(absolute)) => { { let () = authorize_files(/*directory=*/directory,
-                    "read", vec![absolute])?; { let target = match (|| -> Result<_, String> { Ok(Ok((Some((std::fs::canonicalize(&absolute).map(|__p| __p.to_string_lossy().into_owned()).map_err(|__e| __e.to_string())?))))) })() { Ok(__v) => __v,
-                        Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/((error,
-                                _, _)) => { if ((error == "ENOENT" /*RT-TODO: Unix error code as string*/) || (error == "ENOTDIR" /*RT-TODO: Unix error code as string*/)) { Ok(None) } else { Error("This path does not resolve to a file inside the workspace.") } },
-                            _ => return Err(__e) } } /*RT-TODO: try/exception*/; { let target = target?;
-                        (match target { None => { Ok((Some(Located { absolute, found: false,
-                                is_directory: false, outside: false, invalid: false }))) }, Some(target) => { { let root = match (|| -> Result<_,
-                                String> { Ok(Ok((std::fs::canonicalize(&directory).map(|__p| __p.to_string_lossy().into_owned()).map_err(|__e| __e.to_string())?))) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) => { Error("This path does not resolve to a file inside the workspace.") },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; { let root = root?;
-                                if (!(contains_path(root, target))) { Ok((Some(Located { absolute,
-                                found: false, is_directory: false, outside: true, invalid: false }))) } else { { let physical = /* The physical file, named under the workspace as the
-               session spells it. */ resolve_path(directory,
-                                (relative_path(root, target))); { let () = if (physical != absolute) { authorize_files(/*directory=*/directory,
-                                "read", vec![physical]) } else { Ok() }?; { let info = match (|| -> Result<_,
-                                String> { Ok(Ok((std::fs::metadata(&target).map_err(|__e| __e.to_string())?))) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) => { Error("This path does not resolve to a file inside the workspace.") },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; { let info = info?;
-                                Ok((Some(Located { absolute: physical, found: (info.st_kind == true /*S_REG*/),
-                                is_directory: (info.st_kind == true /*S_DIR*/), outside: false,
-                                invalid: false }))) } } } } } } } } }) } } } } }
+pub fn locate(directory: &str, path: String) -> Result<Option<Located>, String> {
+    let unresolved = || "This path does not resolve to a file inside the workspace.".to_string();
+    match entry_of(directory, path) {
+        None => Ok(None),
+        Some(Entry::Entry_unresolved) => Err(unresolved()),
+        Some(Entry::Entry_outside(absolute)) => Ok(Some(Located {
+            absolute, found: false, is_directory: false, outside: true, invalid: false,
+        })),
+        Some(Entry::Entry_invalid(absolute)) => Ok(Some(Located {
+            absolute, found: false, is_directory: false, outside: false, invalid: true,
+        })),
+        Some(Entry::Entry_inside(absolute)) => {
+            authorize_files(directory, "read", vec![absolute.clone()])?;
+            let target = match std::fs::canonicalize(&absolute) {
+                Ok(resolved) => Some(resolved.to_string_lossy().into_owned()),
+                Err(e) => {
+                    let code = error_code_of(&e.to_string());
+                    if code == "ENOENT" || code == "ENOTDIR" { None } else { return Err(unresolved()); }
+                }
+            };
+            match target {
+                None => Ok(Some(Located {
+                    absolute, found: false, is_directory: false, outside: false, invalid: false,
+                })),
+                Some(target) => {
+                    let root = match std::fs::canonicalize(directory) {
+                        Ok(resolved) => resolved.to_string_lossy().into_owned(),
+                        Err(_) => return Err(unresolved()),
+                    };
+                    if !contains_path(&root, &target) {
+                        return Ok(Some(Located {
+                            absolute, found: false, is_directory: false, outside: true, invalid: false,
+                        }));
+                    }
+                    /* The physical file, named under the workspace as the
+                       session spells it. */
+                    let physical = resolve_path(directory, &relative_path(&root, &target));
+                    if physical != absolute {
+                        authorize_files(directory, "read", vec![physical.clone()])?;
+                    }
+                    let info = match std::fs::metadata(&target) {
+                        Ok(info) => info,
+                        Err(_) => return Err(unresolved()),
+                    };
+                    Ok(Some(Located {
+                        absolute: physical,
+                        found: info.is_file(),
+                        is_directory: info.is_dir(),
+                        outside: false,
+                        invalid: false,
+                    }))
+                }
+            }
+        }
+    }
 }

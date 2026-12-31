@@ -232,7 +232,7 @@ pub fn tips_common() {
 }
 pub fn tips_suggestion(state: RtAny) {
   if
-    /*state.tips) || state.mode != Normal
+    (!state.tips) || state.mode != Normal
     || state.autocomplete != None
     || state.cursor != String::length state.text
     || String::length state.text < 2
@@ -263,6 +263,7 @@ pub fn tips_suggestion(state: RtAny) {
    (state-relevant) option. Always on, unlike /cxu-tips.
    Returns (display, accept). */
 }
+}}}
 pub fn slash_arg_options(state: RtAny, name: RtAny, args: RtAny) {
   let has = |flag| { list::mem flag state.hint_state in };
   let on_off_status = |on_flag| {  };
@@ -302,6 +303,7 @@ pub fn slash_arg_options(state: RtAny, name: RtAny, args: RtAny) {
   _ => []
 
 }
+}}}}
 pub fn slash_ghost(state: RtAny) {
   if
     state.mode != Normal
@@ -359,6 +361,7 @@ pub fn slash_ghost(state: RtAny) {
                Some (display, accept))
 
 }
+}}}}}}}}}}}}
 pub fn ghost_suggestion(state: RtAny) {
   match slash_ghost state {
   Some(_) as hit => hit
@@ -366,6 +369,7 @@ pub fn ghost_suggestion(state: RtAny) {
       option::map (|suffix| (suffix, suffix)) (tips_suggestion state)
 
 
+}
 }
 pub fn step(state: RtAny, key: RtAny) {
   /* Autocomplete layer claims its keys first. */
@@ -619,6 +623,7 @@ pub fn step(state: RtAny, key: RtAny) {
 /* After a text-changing key the caller refreshes autocomplete { // RT-TODO: with fresh
    candidates (Autocomplete.onInput); this is the combined convenience. */
 }
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 pub fn step_with_candidates(state: RtAny, candidates: RtAny, key: RtAny) {
   let mut before_ac = state.autocomplete;
   let mut before_text = state.text;

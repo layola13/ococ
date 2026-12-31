@@ -146,7 +146,7 @@ pub fn url_encode(value: _) {
             { buf.push(c as char); }
         }
         c => {
-            { buf.push_str(&format!("%{02:X}", (c as i64))); }
+            { buf.push_str(&format!("%{:02X}", (c as i64))); }
         }
     })(*__c); }
     buf.clone()

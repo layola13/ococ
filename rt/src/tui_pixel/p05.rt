@@ -8,7 +8,7 @@
 // Part p05 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
 
-pub fn execute_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+pub fn execute_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
 mut offset: Option<i64>, mut title: Option<String>, mut label: Option<String>, mut copied: bool, mut view: crate::tui_screens::ExecuteView) {
     let new_designs = new_designs.unwrap_or_else(|| true);
     let offset = offset.unwrap_or_else(|| 0);
@@ -152,7 +152,7 @@ mut offset: Option<i64>, mut title: Option<String>, mut label: Option<String>, m
 // DialogAlert: muted message; new-designs primary ok enter,
 // legacy right-aligned ok button padding 3.
 
-pub fn alert_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+pub fn alert_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
 mut title: String, mut message: String) {
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
@@ -177,8 +177,8 @@ mut title: String, mut message: String) {
 // Copy/Export buttons padding 4 gap 1, the focused one on the
 // focused background, the other on action.primary.base.
 
-pub fn export_options_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut selected_row: Option<_>, mut theme: crate::tui_theme::Tui_theme,
-mut width: i64, mut height: i64, mut options: crate::tui_screens::ExportOptions) {
+pub fn export_options_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut selected_row: Option<Arg0>, mut theme: crate::tui_theme::T,
+mut width: i64, mut height: i64, mut options: crate::tui_screens::ExportOptions){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let selected_row = selected_row.unwrap_or_else(|| "format".to_string());
     {
@@ -332,7 +332,7 @@ mut width: i64, mut height: i64, mut options: crate::tui_screens::ExportOptions)
 // success); legacy plain path + right-aligned Close button
 // padding 3.
 
-pub fn export_result_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+pub fn export_result_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
 mut copied: bool, mut path: String) {
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
@@ -365,7 +365,7 @@ mut copied: bool, mut path: String) {
 // Generic info panel (rename / mcp-detail placeholders) through
 // the same shell: lines base, footer actions primary.
 
-pub fn panel_image(mut base: Option<notty_image::Image>, mut offset: Option<i64>, mut max_body_height: Option<i64>, mut theme: crate::tui_theme::Tui_theme,
+pub fn panel_image(mut base: Option<notty_image::Image>, mut offset: Option<i64>, mut max_body_height: Option<i64>, mut theme: crate::tui_theme::T,
 mut width: i64, mut height: i64, mut panel: crate::tui_dialogs::Panel) {
     let offset = offset.unwrap_or_else(|| 0);
     {

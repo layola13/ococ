@@ -502,7 +502,7 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                             found
                                             }, None => { if crate::session_claim::foreign_active(id) {
                                             None
-                                            }  else { { let mut session = crate::session::create(/* RT-TODO: record type */ RtRecord {
+                                            }  else { { let mut session = crate::session::create(/* RT-TODO: record type */ crate::session::Location {
                                             directory: env.directory, workspaceID: None
                                             }, id); { { let _ = (crate::session_store::put(env.store, session));
                                             }; Some(session)

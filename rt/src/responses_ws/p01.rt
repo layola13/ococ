@@ -17,7 +17,7 @@ pub const protocol: &str = "open-responses.websocket.v1";
 // request, so no sqrequest-side change is needed.
 pub const websocket_protocol_header: &str = "responses_websockets=2026-02-06";
 
-pub fn with_openai_beta(headers) {
+pub fn with_openai_beta<Arg0>(headers: Arg0){
   if
   list::exists(
     (|(name, _)| string::lowercase_ascii(name) == "openai-beta"),
@@ -29,8 +29,8 @@ pub fn with_openai_beta(headers) {
 // azure.ts channel enabled/url: only the v1 Responses endpoint on an
 // Azure OpenAI host upgrades, and api-version drops for the socket.
 // Returns the socket URL (still https; caller swaps scheme).
-pub fn azure_websocket_url(url) {
-  fn starts(prefix) {
+pub fn azure_websocket_url<Arg0>(url: Arg0){
+  fn starts<Arg0>(prefix: Arg0){
     string::length(url) >= string::length(prefix)
     && string::sub(url, 0, (string::length(prefix))) == prefix
   }
@@ -54,7 +54,7 @@ pub fn azure_websocket_url(url) {
         let params =
           if query == "" { vec![] } else { string::split_on_char('&', query)
         };
-        fn ends(suffix, value) {
+        fn ends<Arg0, Arg1>(suffix: Arg0, value: Arg1){
           string::length(value) >= string::length(suffix)
           && string::sub(value,
                (string::length(value) - string::length(suffix)),
@@ -82,8 +82,8 @@ pub fn azure_websocket_url(url) {
   }
 }
 
-pub fn to_websocket_url(url) {
-  fn swap(prefix, replacement) {
+pub fn to_websocket_url<Arg0>(url: Arg0){
+  fn swap<Arg0, Arg1>(prefix: Arg0, replacement: Arg1){
     if
       string::length(url) >= string::length(prefix)
       && string::sub(url, 0, (string::length(prefix))) == prefix
@@ -101,7 +101,7 @@ pub fn to_websocket_url(url) {
 
 // channel message(): strip stream/stream_options/background, tag
 // response.create. Body must be a JSON object.
-pub fn channel_message(body) {
+pub fn channel_message<Arg0>(body: Arg0){
   match crate::json::parse(body) {
     Ok((crate::json::Object(fields))) => {
       let fields =
@@ -115,13 +115,13 @@ pub fn channel_message(body) {
   }
 }
 
-pub fn field(name, __arg) {
+pub fn field<Arg0, Arg1>(name: Arg0, __arg: Arg1){
   match __arg {
   crate::json::Object(fields) => { list::assoc_opt(name, fields)
   } _ => { None } }
 }
 
-pub fn string_field(name, json) {
+pub fn string_field<Arg0, Arg1>(name: Arg0, json: Arg1){
   match field(name, json) { Some((crate::json::String(value))) => { Some(value) } _ => { None } }
 }
 
@@ -132,7 +132,7 @@ pub struct Checkpoint {
   pub output: Vec<crate::json::Json>,
 }
 
-pub fn canonical(__arg) {
+pub fn canonical<Arg0>(__arg: Arg0){
   match __arg {
   crate::json::Object(fields) => {
     let fields =
@@ -150,7 +150,7 @@ pub fn canonical(__arg) {
   } other => { crate::json::to_string(other) } }
 }
 
-pub fn comparable(item) {
+pub fn comparable<Arg0>(item: Arg0){
   match (string_field("type", item), string_field("role", item)) {
   (Some("message"), Some("assistant")) => {
     let content =
@@ -209,7 +209,7 @@ pub fn comparable(item) {
   } _ => { item } }
 }
 
-pub fn invariant(request) {
+pub fn invariant<Arg0>(request: Arg0){
   match request {
     crate::json::Object(fields) => {
       let has_budget = list::mem_assoc("max_output_tokens", fields);
@@ -228,20 +228,20 @@ pub fn invariant(request) {
   }
 }
 
-pub fn input_items(request) {
+pub fn input_items<Arg0>(request: Arg0){
   match field("input", request) {
   Some((crate::json::Array(items))) => { Some(items)
   } _ => { None } }
 }
 
-pub fn incremental(request, checkpoint: Checkpoint) {
+pub fn incremental<Arg0>(request: Arg0, checkpoint: Checkpoint){
   match (input_items(request), input_items(checkpoint.request)) {
   (Some(input), Some(previous_input))
     if canonical(invariant(request)) == canonical(invariant(checkpoint.request)) => {
     let baseline = previous_input + checkpoint.output;
     if list::length(input) <= list::length(baseline) { None
     } else {
-      fn prefix_matches(index, __arg) { match __arg {
+      fn prefix_matches<Arg0, Arg1>(index: Arg0, __arg: Arg1){ match __arg {
           [] => { true
         } [item, rest @ ..] => {
             canonical((comparable(item)))
@@ -267,7 +267,7 @@ pub type ContinuationShape = std::sync::Arc<dyn Fn(crate::json::Json) -> Option<
 // xai-responses.ts continuation: a chain continues only from stored
 // responses (store:false, the xAI default, goes full over the reused
 // socket) and instructions never ride beside previous_response_id.
-pub fn xai_continuation_shape(request) -> ContinuationShape {
+pub fn xai_continuation_shape<Arg0>(request: Arg0)-> ContinuationShape {
   match request {
   crate::json::Object(fields) => {
     if list::assoc_opt("store", fields) == Some((crate::json::Bool(false))) { None
@@ -278,7 +278,7 @@ pub fn xai_continuation_shape(request) -> ContinuationShape {
   } } _ => { None } }
 }
 
-pub fn create(shape /*RT-TODO optional param type*/, checkpoint /*RT-TODO optional param type*/, request) {
+pub fn create<Arg0, Arg1, Arg2>(shape /*RT-TODO optional param type*/: Arg0, checkpoint /*RT-TODO optional param type*/: Arg1, request: Arg2){
   let request =
     match request {
       crate::json::Object(fields) => {
@@ -334,16 +334,16 @@ pub struct Observer {
   pub mode: Mode,
 }
 
-pub fn make_observer(name, request, mode) {
+pub fn make_observer<Arg0, Arg1, Arg2>(name: Arg0, request: Arg1, mode: Arg2){
   Observer { name: name, response_id: None, terminal: false, output: vec![], request: request, mode: mode }
 }
 
-pub fn event_error(_observer, message, frame) {
+pub fn event_error<Arg0, Arg1, Arg2>(_observer: Arg0, message: Arg1, frame: Arg2){
   crate::provider_transport::make_error(message, "invalid-output",
   frame, ())
 }
 
-pub fn provider_failure(observer, frame, event) {
+pub fn provider_failure<Arg0, Arg1, Arg2>(observer: Arg0, frame: Arg1, event: Arg2){
   let detail =
     match field("error", event) {
       Some(error) => { error
@@ -362,7 +362,7 @@ pub fn provider_failure(observer, frame, event) {
             frame, ()))
 }
 
-pub fn observe(observer, frame) {
+pub fn observe<Arg0, Arg1>(observer: Arg0, frame: Arg1){
   match crate::json::parse(frame) {
   Error(_) => {
     Provider_failure(
@@ -535,7 +535,7 @@ pub static on_event: std::sync::Mutex<Box<std::sync::Arc<dyn Fn(Event) -> () + S
 
 pub static counters: std::sync::Mutex<std::collections::HashMap<String, i64>> = std::sync::Mutex::new(std::collections::HashMap::new());
 
-pub fn emit(session, type_, attributes) {
+pub fn emit<Arg0, Arg1, Arg2>(session: Arg0, type_: Arg1, attributes: Arg2){
   mutex::lock(pool_mutex);
   hashtbl::replace(counters, type_,
     (option::value((hashtbl::find_opt(counters, type_)), 0) + 1));
@@ -564,7 +564,7 @@ pub const max_stream_failures: i64 = 5;
 
 pub static session_locks: std::sync::Mutex<std::collections::HashMap<String, std::sync::Mutex<()>>> = std::sync::Mutex::new(std::collections::HashMap::new());
 
-pub fn session_lock(session) {
+pub fn session_lock<Arg0>(session: Arg0){
   mutex::lock(pool_mutex);
   let lock =
     match hashtbl::find_opt(session_locks, session) {
@@ -578,16 +578,16 @@ pub fn session_lock(session) {
   lock
 }
 
-pub fn write_line(fd, text) {
+pub fn write_line<Arg0, Arg1>(fd: Arg0, text: Arg1){
   let bytes = bytes::of_string((text + "\n"));
-  fn go(offset) {
+  fn go<Arg0>(offset: Arg0){
     if offset < bytes::length(bytes) {
       go((offset + rt_stub_unix_write(fd, bytes, offset, (bytes::length(bytes) - offset))))
   } }
   go(0)
 }
 
-pub fn read_line(host, timeout_ms) {
+pub fn read_line<Arg0, Arg1>(host: Arg0, timeout_ms: Arg1){
   match host.pending {
     [line, rest @ ..] => {
       host.pending = rest;

@@ -27,25 +27,25 @@ pub fn default_version() {
 /* --- JSON helpers --- */
 }
 pub fn obj<T0>(fields: T0) {
-crate::json::Object fields
+crate::json::Object Fields
 }
 pub fn str<T0>(s: T0) {
-crate::json::String s
+crate::json::String S
 }
 pub fn bool<T0>(b: T0) {
-crate::json::bool b
+crate::json::bool B
 }
 pub fn int<T0>(i: T0) {
-crate::json::Number (string_of_int i)
+crate::json::Number (StringOfInt I)
 }
 pub fn arr<T0>(items: T0) {
-crate::json::Array items
+crate::json::Array Items
 }
 pub fn opt_field<T0, T1, T2>(name: T0, value: T1, fields: T2) {
 match value { /* RT-TODO: match arms/close */ None => fields | Some(v) => fields + [ (name, v) ]
 }}
 pub fn field<T0, T1>(name: T0, json: T1) {
-crate::json::find name json
+crate::json::find Name Json
 }
 pub fn string_field<T0, T1>(name: T0, json: T1) {
 option_bind (field name json) crate::json::as_string
@@ -371,9 +371,9 @@ let unsupported =
 pub struct PromptContent {
     pub text: String,
     pub files: Vec<(String , Option<String>)>,
-    // RT-TODO: record field /* uri, name */   synthetic : Vec<String>
+    pub synthetic: Vec<String>,
     pub slash: Option<(String , String)>,
-    // RT-TODO: record field /* name, args */
+    /* RT-TODO: record field name, args */
 }/* prompt.ts detectSlashCommand: trim, split on any whitespace;
    "/ name" has an empty name and is not a command. */
 pub fn detect_slash<T0>(text: T0) {
@@ -758,7 +758,7 @@ pub struct Attached {
 }/* The prompt turn seam: given the session and prepared prompt, emit
    session/update values through [emit] and return the prompt
    response JSON (see prompt_response) or an rpc_error. */
-pub type Turn = Box<dyn Fn(String, prompt_content, (crate::json::Json, ())) -> Result<crate::json::Json, rpc_error,String>
+pub type Turn = Box<dyn Fn(String, PromptContent, (crate::json::Json, ())) -> Result<crate::json::Json, RpcError>>;
 
 /* acp/catalog.ts Catalog + config-option.ts: models/modes the
    client can pick from. The catalog is location-scoped: the host
@@ -766,7 +766,7 @@ pub type Turn = Box<dyn Fn(String, prompt_content, (crate::json::Json, ())) -> R
    entries are cached per resolved cwd like catalog.ts. The plain
    [catalog] seam stays for tests that inject a fixed catalog;
    with no [catalog_for] there is no location and no NotReady
-   gate, matching the injected config_options seam. */>;
+   gate, matching the injected config_options seam. */
 pub struct CatalogModel {
     pub provider_id: String,
     pub provider_name: String,
@@ -793,29 +793,28 @@ pub fn empty_catalog() {
 }
 pub struct Server {
     pub version: String,
-    pub catalog: Box<dyn Fn(()) -> catalog>,
+    pub catalog: Box<dyn Fn(()) -> Catalog>,
     /* RT-TODO: field / * catalog.ts Interface.get/reload, host-wired per location. */
-  pub catalog_for: Box<dyn Fn((cwd:string) -> (catalog, rpc_error) re */>,
-    pub catalog_entries: std::collections::HashMap<String, catalog>,
+  pub catalog_for: Option<Box<dyn Fn(String) -> Result<Catalog, RpcError>>>,
+    pub catalog_entries: std::collections::HashMap<String, Catalog>,
     pub catalog_mutex: std::sync::Mutex<()>,
     /* RT-TODO: field / * catalog.ts poll: retry a NotReady load every 25ms for up to
      5s while a cold location activates. */
   pub catalog_poll_spacing: Float,
     pub catalog_poll_budget: f64,
     pub store: crate::session_store::SessionStore,
-    pub attached: std::collections::HashMap<String, attached>,
+    pub attached: std::collections::HashMap<String, Attached>,
     pub capabilities: Capabilities,
-    pub config_options: Box<dyn Fn(attached) -> Vec<crate::json::Json>>,
+    pub config_options: Box<dyn Fn(Attached) -> Vec<crate::json::Json>>,
     pub turn: Turn,
     /* RT-TODO: field / * Server->client request channel (elicitation/create), installed
      by serve_stdio: writes the request, reads until the matching
      response, queues interleaved client messages. */
-  mutable request_client :
-    (string -> Json.t -> (J */
+  pub request_client: Option<Box<dyn Fn(String, crate::json::Json) -> Result<crate::json::Json, RpcError>>>,
     /* RT-TODO: field / * Notification sink installed by handle while dispatching, so a
      turn can emit ext notifications (child_update) live in order
      with session/update notifications. */
-  pub current_emit: Option<Box<dyn Fn(Json.t) -> unit>>,
+  pub current_emit: Option<Box<dyn Fn(crate::json::Json) -> ()>>,
     /* RT-TODO: field / * Background consumer (turn.ts handoff/followBackground): work
      that outlives the root turn -- background children, shells and
      the turns their notices wake -- still reaches the client.
@@ -824,33 +823,33 @@ pub struct Server {
      being dropped. [emit_mutex] serializes the dispatch buffer
      against background writers so a notification cannot land in a
      buffer whose response was already written. */
-  pub background_write: Option<Box<dyn Fn(Json.t) -> unit>>,
+  pub background_write: Option<Box<dyn Fn(crate::json::Json) -> ()>>,
     pub emit_mutex: std::sync::Mutex<()>,
     pub next_request_id: i64,
     /* RT-TODO: field / * Notifications the original sends after the response
      (available_commands_update / config_option_update on attach). */
-  pub after_response: Json.t list,
+  pub after_response: Vec<crate::json::Json>,
     /* RT-TODO: field / * _session/steering handler installed by the host: admit the
      prepared prompt as a steer inbox item (resume:false);
      returns false when no turn is running. */
-  pub steer_handler: (String -> prompt_content ->,
+  pub steer_handler: Option<Box<dyn Fn(String, PromptContent) -> bool>>,
     /* RT-TODO: field / * Host persistence (service.ts talks to the server store, never
      a private one): cli wires the shared DB-backed store plus a
      per-operation persist, so list/load/delete survive restarts
      and a delete cannot resurrect at exit. */
-  pub persist: Box<dyn Fn(Session.t) -> unit */>,
+  pub persist: Box<dyn Fn(crate::session::Session) -> ()>,
     pub db: Option<crate::sqlite_store::SqliteStore>,
     /* RT-TODO: field / * session/cancel + close interrupt the running turn
      (turn.ts cancel/close -> session.interrupt). */
-  pub cancel_handler: Option<Box<dyn Fn(String) -> unit>>,
+  pub cancel_handler: Option<Box<dyn Fn(String) -> ()>>,
     /* RT-TODO: field / * turn.ts FiberMap: one active prompt per session; a second
      concurrent prompt fails instead of queueing behind dispatch. */
-  pub active_prompts: (String, unit) Hashtbl.t,
+  pub active_prompts: std::collections::HashMap<String, ()>,
     pub state_mutex: std::sync::Mutex<()>,
     /* RT-TODO: field / * Per-dispatch context keyed by thread: concurrent requests
      (prompt + cancel/steer/other session) each own their emit
      sink and after-response queue instead of sharing globals. */
-  pub dispatches: Box<dyn Fn((int, (Json.t) -> unit) * Json.t list re */>,
+  pub dispatches: std::collections::HashMap<i64, (Box<dyn Fn(crate::json::Json) -> ()>, std::sync::Arc<std::sync::Mutex<Vec<crate::json::Json>>>)>,
 }
 pub fn create_server<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(version: T0, default_version: T1, config_options: T2, _arg3: T3, catalog: T4, empty_catalog: T5, catalog_for: T6, catalog_poll: T7, store: T8, persist: T9, db: T10, turn: T11) /* RT-TODO: labelled/optional params */ {
 {

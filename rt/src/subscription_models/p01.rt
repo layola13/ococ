@@ -8,7 +8,7 @@
    - gitlab.ts (workflow models transform; the SDK owns discovery)
    Pure decoders/transforms; HTTP wiring lives in cli.ml. */
 pub fn field<T0, T1>(name: T0, json: T1) {
-crate::json::find name json
+crate::json::find Name Json
 }
 pub fn fstring<T0, T1>(name: T0, json: T1) {
 option_bind (field name json) crate::json::as_string
@@ -29,12 +29,12 @@ let base = match existing { /* RT-TODO: match arms/close */ Some (crate::json::O
 
 /* ---------- Copilot ---------- */
 }
-module Copilot = struct
+pub mod copilot {
   pub const api_version: &str = "2026-08-01";
   pub const user_api_version: &str = "2025-04-01";
   let standard_tiers = [ "efficiency", "balance", "intelligence" ]
   pub const auto_id: &str = "auto";
-  type remote = {
+  pub struct Remote {
     id : String;
     name : String;
     version : String;
@@ -143,7 +143,7 @@ module Copilot = struct
                       = Some(true) =>                    Some(id),
                _ => None)
 
-  type endpoint = Messages | Responses | Chat
+  pub enum Endpoint { Messages, Responses, Chat }
 
   let fallback_endpoint = |id|
     let gpt_major =
@@ -193,7 +193,7 @@ module Copilot = struct
                  ("reasoningEffort", crate::json::String effort),
                  ("reasoningSummary", crate::json::String "auto"),
                  ( "include",
-                   crate::json::Array [ crate::json::String "reasoning.encrypted_content" ] ),
+                   crate::json::Array [ crate::json::String "Reasoning.encrypted_content" ] ),
                ]))
         remote.efforts
     } else { if remote.efforts != Vec::new() && remote.adaptive {
@@ -396,8 +396,8 @@ farray "model_routers" json
 
 /* ---------- LiteLLM ---------- */
 }
-module Litellm = struct
-  type discovered = {
+pub mod litellm {
+  pub struct Discovered {
     id : String;
     listed : bool;
     claude : bool;
@@ -613,7 +613,7 @@ let models =
 pub struct GitlabModel {
     pub id: String,
     pub name: String,
-    pub ref: String,
+    pub ref_: String,
     pub context: i64,
     pub output: i64,
 }
@@ -645,8 +645,8 @@ let added =
 
 /* ---------- Copilot Auto routing (github-copilot.ts route/resolve) ---------- */
 }
-module Copilot_auto = struct
-  type session_route = {
+pub mod copilot_auto {
+  pub struct SessionRoute {
     model : String;
     account : String;
     tier : Option<String>;
@@ -665,7 +665,7 @@ module Copilot_auto = struct
           Some(tier) => [ ("tier", crate::json::String tier) ],
           None => Vec::new()))
 
-  type picked = { session_token : String, expires_at_s : f64, model : String }
+  pub struct Picked { session_token : String, expires_at_s : f64, model : String }
 
   let decode_picked = |json|
     match
@@ -779,3 +779,6 @@ module Copilot_auto = struct
 /* ---------- Google AI plan quota (google-ai-plan.ts http hooks) ---------- */
 
 }}}}}}}}}
+}
+}
+}

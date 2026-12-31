@@ -82,7 +82,7 @@ match _arg { /* RT-TODO: function arms/close */
   _ => Auto
 }}
 pub fn headers_to_json<T0>(headers: T0) {
-crate::json::Object (list_map (|(key, value)| (key, crate::json::String value)) headers)
+crate::json::Object (ListMap (|(Key, Value)| (Key, crate::json::String Value)) Headers)
 }
 pub fn cost_to_json<T0>(cost: T0) {
 crate::json::Object
@@ -261,13 +261,13 @@ crate::json::Object
      + [
          ("name", crate::json::String provider.name),
          ( "activation",
-           crate::json::String (activation_to_string provider.activation) ),
+           crate::json::String (ActivationToString Provider.activation) ),
          ("package", crate::json::String provider.package),
        ]
      + (match prompt_cache_compatibility provider.settings { /* RT-TODO: match arms/close */
         Some(value) =>             [
               ( "compatibility",
-                crate::json::Object [ ("supportsPromptCacheKey", crate::json::bool value) ] ),
+                crate::json::Object [ ("supportsPromptCacheKey", crate::json::bool Value) ] ),
             ]
         None => Vec::new())
      + opt_field "settings" fun::id
@@ -285,7 +285,7 @@ crate::json::Object
       ("info", provider_to_json snapshot.provider),
       ("models", crate::json::Array (list_map model_to_json snapshot.models)),
       ( "environment",
-        crate::json::Array (list_map (|s| crate::json::String s) snapshot.environment) ),
+        crate::json::Array (ListMap (|S| crate::json::String S) Snapshot.environment) ),
     ]
 
 /* Background model discovery (plugin/provider/local.ts +
@@ -381,7 +381,7 @@ list_fold_left
     catalog overlay
 }
 pub fn catalog_to_json<T0>(catalog: T0) {
-crate::json::Array (list_map snapshot_to_json catalog)
+crate::json::Array (ListMap SnapshotToJson Catalog)
 
 /* [Json.to_string (catalog_to_json catalog)], byte for byte, built
    one snapshot at a time: the whole-catalog Json tree was the
@@ -393,7 +393,7 @@ let buf = buffer_create (1 lsl 20);
   buffer_add_char buf '[',
   list_iteri
     (|i snapshot|       if i > 0 { buffer_add_char buf ',',
-      crate::json::to_buffer buf (snapshot_to_json snapshot))
+      crate::json::to_buffer Buf (SnapshotToJson Snapshot))
     catalog,
   buffer_add_char buf ']';
   buffer_contents buf
@@ -406,7 +406,7 @@ let buf = buffer_create 65536;
   list_iteri
     (|i snapshot|       if i > 0 { output_char channel ',',
       buffer_clear buf,
-      crate::json::to_buffer buf (snapshot_to_json snapshot),
+      crate::json::to_buffer Buf (SnapshotToJson Snapshot),
       buffer_output_buffer channel buf)
     catalog,
   output_char channel ']'
@@ -757,7 +757,7 @@ match
   _ => None
 }}
 pub fn date_costs_to_json<T0>(overrides: T0) {
-crate::json::Array (list_map date_cost_to_json overrides)
+crate::json::Array (ListMap DateCostToJson Overrides)
 }
 pub fn date_costs_of_json() {
 match _arg { /* RT-TODO: function arms/close */

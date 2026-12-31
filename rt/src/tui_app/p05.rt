@@ -72,7 +72,7 @@ pub fn split_take_last<T1, R>(n: i64, lines: T1) -> R {
     if (excess <= 0) {
         lines
     } else {
-        fn drop<T1, T2>(k: T1, __arg: T2) -> Vec {
+        fn drop<T1: Clone>(k: i64, __arg: Vec<T1>) -> Vec<T1> {
             match __arg {
             [] => Vec::new(),
             [_, rest @ ..] if (k > 0) => drop(((k - 1)), rest),
@@ -129,7 +129,7 @@ pub fn split_tool_line<R>(name: String, tool_state: crate::message::ToolState) -
     })
 }
 
-pub fn split_message_lines(message: crate::message::Message) -> Vec {
+pub fn split_message_lines(message: crate::message::Message) -> Vec<String> {
     match message {
         crate::message::Assistant { content, error, .. } => {
             let mut lines = list_concat_map((|__arg| match __arg {
@@ -159,7 +159,7 @@ pub fn split_queued_texts<R>(state: State, other_id: String) -> R {
 // Transcript tail: newest history that fits the budget, then
 // the in-flight assistant message (streaming text + tool
 // activity), then prompts queued for the session.
-pub fn split_lines_of<T1, R>(session: crate::session::Session, live: crate::tui_live::State, queued_texts: T1) -> R {
+pub fn split_lines_of<T1, R>(session: crate::session::T, live: crate::tui_live::State, queued_texts: T1) -> R {
     let mut history = crate::session::history(session);
     let mut live_lines = match live {
         Some(live) if crate::tui_live::is_running(live) => {
@@ -232,7 +232,7 @@ match (|| -> Result<_, String> { Ok({ crate::session_claim::foreign_active(other
 // open, focus swap, tab switch onto the other session): its
 // in-flight output and running status carry over, nothing
 // freezes at the swap.
-pub fn split_pane_of(state: State, split_dir: String, session: crate::session::Session, live: crate::tui_live::State, now: f64) -> SplitPane {
+pub fn split_pane_of(state: State, split_dir: String, session: crate::session::T, live: crate::tui_live::State, now: f64) -> SplitPane {
     let mut other_id = crate::session::id(session);
     let mut queued_texts = split_queued_texts(state, other_id);
     let mut running = ((drive_running(other_id) || (match live {
@@ -294,7 +294,7 @@ pub fn split_refresh(now: Option<f64>, force: Option<bool>, state: State) -> Sta
     // the stored history.
                 let (reloaded, other_reloaded_at) = if (want_reload && ((now - pane.other_reloaded_at) >= 1.0)) {
                     ((/* RT-TODO: try/with -> Result<_, String> propagation */
-match (|| -> Result<_, String> { Ok({ (reload_session_hook().lock().unwrap().clone())(other_id) }) })() {
+match (|| -> Result<_, String> { Ok({ (reload_session_hook().lock().clone())(other_id) }) })() {
                         Ok(__v) => __v,
                         Err(_ /* _ */) => None,
                     }), now)
@@ -577,7 +577,7 @@ pub fn insert_editor_mention(state: State, directory: bool, mention: crate::edit
     sync_input({ let mut __r = state; __r.input = crate::tui_input::insert_text(state.input, append); __r })
 }
 
-pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tui_sidebar::Sidebar>, tabs: Option<crate::tui_sidebar::TabsState>, composer: Option<crate::tui_sidebar::Composer>, candidates: Option<crate::tui_input::Candidates>, commands: Option<Vec<crate::tui_dialog::Command>>, models: Option<Vec<crate::tui_dialog::ModelEntry>>, agents: Option<Vec<(String, Option<String>)>>, primary_agents: Option<Vec<String>>, agent_colors: Option<Vec<(String, Option<String>)>>, agent_models: Option<Vec<(String, Option<crate::model_ref::ModelRef>)>>, config_model: Option<crate::model_ref::ModelRef>, sessions: Option<Vec<crate::tui_dialog::SessionEntry>>, session_all_projects: Option<bool>, session_pinned: Option<Vec<String>>, session_tabs_enabled: Option<bool>, integrations: Option<Vec<crate::connect::Integration>>, variants: Option<Vec<String>>, variant_current: Option<String>, model_variants: Option<Vec<(String, Vec<String>)>>, mcp_servers: Option<Vec<crate::tui_dialogs::McpServer>>, plugin_failed: Option<i64>, skills: Option<crate::tui_dialogs::SkillLoad>, settings_stored: Option<Box<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue>>>, usage_lines: Option<Vec<String>>, usage_view: Option<crate::tui_dialogs::UsageView>, debug_entries: Option<Vec<crate::tui_dialogs::DebugEntry>>, screens: Option<crate::tui_screens::Data>, themes: Option<crate::tui_themes::Registry>, theme_name: Option<String>, theme_mode: Option<crate::tui_theme::Mode>, layout: Option<String>, tui: T1) -> State {
+pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tui_sidebar::Sidebar>, tabs: Option<crate::tui_sidebar::TabsState>, composer: Option<crate::tui_sidebar::Composer>, candidates: Option<crate::tui_input::Candidates>, commands: Option<Vec<crate::tui_dialog::Command>>, models: Option<Vec<crate::tui_dialog::ModelEntry>>, agents: Option<Vec<(String, Option<String>)>>, primary_agents: Option<Vec<String>>, agent_colors: Option<Vec<(String, Option<String>)>>, agent_models: Option<Vec<(String, Option<crate::model_ref::ModelRef>)>>, config_model: Option<crate::model_ref::ModelRef>, sessions: Option<Vec<crate::tui_dialog::SessionEntry>>, session_all_projects: Option<bool>, session_pinned: Option<Vec<String>>, session_tabs_enabled: Option<bool>, integrations: Option<Vec<crate::connect::Integration>>, variants: Option<Vec<String>>, variant_current: Option<String>, model_variants: Option<Vec<(String, Vec<String>)>>, mcp_servers: Option<Vec<crate::tui_dialogs::McpServer>>, plugin_failed: Option<i64>, skills: Option<crate::tui_dialogs::SkillLoad>, settings_stored: Option<Box<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send>>, usage_lines: Option<Vec<String>>, usage_view: Option<crate::tui_dialogs::UsageView>, debug_entries: Option<Vec<crate::tui_dialogs::DebugEntry>>, screens: Option<crate::tui_screens::Data>, themes: Option<crate::tui_themes::Registry>, theme_name: Option<String>, theme_mode: Option<crate::tui_theme::Mode>, layout: Option<String>, tui: T1) -> State {
     let width = width.unwrap_or_else(|| 80);
     let height = height.unwrap_or_else(|| 24);
     let candidates = candidates.unwrap_or_else(|| crate::tui_input::no_candidates);
@@ -628,7 +628,7 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
     };
     let mut state = State {
         live: crate::tui_live::create(width, height, tui),
-        input: crate::tui_input::create((std::cmp::max(1, ((width - 3)))), (paste_full_stored(settings_stored)), (crate::prompt_attach::load_history((crate::platform_paths::current()).state))),
+        input: crate::tui_input::create((std::cmp::max(1, ((width - 3)))), (paste_full_stored(settings_stored)), (crate::prompt_attach::load_history((crate::platform::paths::current()).state))),
         sidebar: sidebar,
         tabs: tabs,
         composer: composer,
@@ -756,7 +756,7 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         execute_copied: None,
         alert_title: "".to_string(),
         alert_message: "".to_string(),
-        export_options: crate::tui_screens::TuiScreens {
+        export_options: crate::tui_screens::ExportOptions {
             export_format: crate::tui_screens::Export_markdown,
             export_location: crate::tui_screens::Export_project,
             export_thinking: true,

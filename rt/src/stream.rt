@@ -265,6 +265,7 @@ pub mod json {
 }}
 
 }}}}}}}}}}}
+} // RT-TODO: close unclosed brace(s) before next item
 pub fn done_terminal<T0>(payload: T0) {
  payload = "[DONE]"
 

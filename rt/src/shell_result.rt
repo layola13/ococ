@@ -156,7 +156,7 @@ pub fn signal_number<T0>(arg0: T0) { match arg0 {
  }
 } // RT-TODO: value binding, call-site shape
 
-pub fn exit_code(output: output) {
+pub fn exit_code(output: Output) {
   match output.exit {
   Some(exit) => string_of_int exit,
   None => (
@@ -170,7 +170,7 @@ pub fn exit_code(output: output) {
       },
 }}
 
-pub fn notice<T0>(timeout_ms: T0, output: output) {
+pub fn notice<T0>(timeout_ms: T0, output: Output) {
   match output.killed {
   Some(killed) => Some(killed),
   None =>
@@ -203,7 +203,8 @@ pub fn notice<T0>(timeout_ms: T0, output: output) {
 }}
 
 }}
-pub fn metadata(output: output) {
+} // RT-TODO: close unclosed brace(s) before next item
+pub fn metadata(output: Output) {
   [ ("truncated", crate::json::bool(output.truncated)) ]
   /*RT-TODO append*/ + (match output.exit {
     Some(exit) => [ ("exit", crate::json::number((string_of_int exit))) ],
@@ -237,7 +238,7 @@ pub fn utf16_length<T0>(s: T0) {
 }
 
 }}}}
-pub fn background_metadata(output: output) {
+pub fn background_metadata(output: Output) {
   let text = if output.output != "" { output.output } else { no_output output.exit ;
   [ ("outputLength", crate::json::number((string_of_int (utf16_length text)))) ]
 

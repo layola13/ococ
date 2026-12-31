@@ -12,7 +12,7 @@
    cancel on interrupt, no cancel after a terminal status or on
    timeout) are made deterministically. A route operation that
    never returns is [Hang].  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Error {
     pub tag: String,
     pub message: String,
@@ -22,14 +22,14 @@ pub struct Error {
     pub retryable: bool,
 }
 
-pub fn make_error<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5>(tag: Tg0, message: Tg1, _unit: (), problem: Tg2, scope: Tg3, timeout_ms: Tg4, retryable: Tg5) {
+pub fn make_error(tag: String, message: String, _unit: (), problem: Option<String>, scope: Option<String>, timeout_ms: Option<i64>, retryable: Option<bool>) -> Error {
     let retryable = retryable.unwrap_or(false);
     Error { tag, message, problem, scope, timeout_ms, retryable }
 }
 
 /* Running status fields (generation.ts Status): progress plus the
    provider-defined render/queue/phase fields.  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Running {
     pub progress: Option<f64>,
     pub window: Option<f64>,
@@ -46,11 +46,11 @@ pub struct Running {
     pub preview_urls: Option<Vec<String>>,
 }
 
-pub fn running<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5, Tg6, Tg7, Tg8, Tg9, Tg10, Tg11, Tg12>(_unit: (), progress: Tg0, window: Tg1, total_windows: Tg2, rendered_seconds: Tg3, eta_seconds: Tg4, queue_position: Tg5, queue_wait_seconds: Tg6, phase: Tg7, step: Tg8, total_steps: Tg9, refine_step: Tg10, refine_total: Tg11, preview_urls: Tg12) {
+pub fn running(_unit: (), progress: Option<f64>, window: Option<f64>, total_windows: Option<f64>, rendered_seconds: Option<f64>, eta_seconds: Option<f64>, queue_position: Option<f64>, queue_wait_seconds: Option<f64>, phase: Option<String>, step: Option<f64>, total_steps: Option<f64>, refine_step: Option<f64>, refine_total: Option<f64>, preview_urls: Option<Vec<String>>) -> Running {
     Running { progress, window, total_windows, rendered_seconds, eta_seconds, queue_position, queue_wait_seconds, phase, step, total_steps, refine_step, refine_total, preview_urls }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Status {
     Running(Running),
     Completed,
@@ -59,38 +59,38 @@ pub enum Status {
     Expired,
 }
 
-pub fn is_terminal<Tg0>(__arg: Tg0) {
+pub fn is_terminal(__arg: Status) -> bool {
     match __arg {
-        Running(_) => false,
+        Status::Running(_) => false,
         _ => true,
     }
 }
 
-pub fn status_name<Tg0>(__arg: Tg0) {
+pub fn status_name(__arg: Status) -> &'static str {
     match __arg {
-        Running(_) => "running",
-        Completed => "completed",
-        Failed(_) => "failed",
-        Cancelled => "cancelled",
-        Expired => "expired",
+        Status::Running(_) => "running",
+        Status::Completed => "completed",
+        Status::Failed(_) => "failed",
+        Status::Cancelled => "cancelled",
+        Status::Expired => "expired",
     }
 }
 
 // An operation either answers now or never (Effect.never).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Outcome<A> {
     Ready(A),
     Hang,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Drop)]
 pub struct Route<A> {
     pub status: fn(()) -> Outcome<Status>,
     pub result: fn(()) -> Outcome<Result<A, Error>>,
     pub cancel: Option<fn(()) -> Outcome<Result<(), Error>>>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Drop)]
 pub struct Started<A> {
     pub id: String,
     pub status: Status,
@@ -99,15 +99,15 @@ pub struct Started<A> {
 
 /* --- durations (Effect Duration.Input: a number is milliseconds,
    strings are "<n> <unit>") ---  */
-pub fn duration_of_string<Tg0>(input: Tg0) {
+pub fn duration_of_string(input: String) -> Option<f64> {
     {
         let input = input.trim().to_string();
-        match input.split(b' ' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().filter(|x| ((|a, b| (a != b))(""))(x.clone())).collect::<Vec<_>>() {
-            [number] => (float_of_string_opt)(number),
-            [number, unit] => match (float_of_string_opt)(number) {
+        match input.split(b' ' as char).map(|x| x.to_string()).filter(|x| x != "").collect::<Vec<_>>().as_slice() {
+            [number] => number.parse::<f64>().ok(),
+            [number, unit] => match number.parse::<f64>().ok() {
                 None => None,
                 Some(value) => {
-                    let factor = match unit {
+                    let factor = match unit.as_str() {
                         "nanos" | "nano" | "ns" => Some(1e-6),
                         "micros" | "micro" | "us" => Some(1e-3),
                         "millis" | "milli" | "ms" => Some(1.0),
@@ -127,23 +127,23 @@ pub fn duration_of_string<Tg0>(input: Tg0) {
 }
 
 // Duration.format, the spellings the timeout message can carry.
-pub fn format_duration<Tg0>(ms: Tg0) {
+pub fn format_duration(ms: f64) -> String {
     {
-        fn trim<Tg0>(value: Tg0) {
+        fn trim(value: f64) -> String {
             if (value).fract() == 0.0 {
                 ((value as i64)).to_string()
             } else {
                 {
                     let text = format!("{:.3}", value);
                     {
-                        fn strip<Tg0>(i: Tg0) {
-                            if ((i > 0) && (text[((i - 1)) as usize] == b'0')) {
-                                (strip)((i - 1))
+                        fn strip(text: &str, i: i64) -> i64 {
+                            if ((i > 0) && (text.as_bytes()[((i - 1)) as usize] == b'0')) {
+                                (strip)(text, (i - 1))
                             } else {
                                 i
                             }
                         }
-                        text[(0) as usize..((0) + ((strip)((text.len() as i64)))) as usize].to_string()
+                        text[(0) as usize..((0) + ((strip)(&text, (text.len() as i64)))) as usize].to_string()
                     }
                 }
             }
@@ -166,7 +166,7 @@ pub fn format_duration<Tg0>(ms: Tg0) {
                             if (ms > 0.0) {
                                 format!("{}{}", (trim)((ms * 1000.0)), "µs")
                             } else {
-                                "0"
+                                "0".to_string()
                             }
                         }
                     }
@@ -176,43 +176,44 @@ pub fn format_duration<Tg0>(ms: Tg0) {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Polling {
     pub interval_ms: f64,
     pub timeout_ms: f64,
 }
 
-pub fn default_polling() {
+pub fn default_polling() -> Polling {
     Polling { interval_ms: 5000.0, timeout_ms: 600_000.0 }
 }
 
 /* polling(): parse options.poll before submission; an unparsable
    duration fails as an invalid request naming the field.  */
-pub fn polling<Tg0, Tg1>(_unit: (), interval: Tg0, timeout: Tg1) {
+pub fn polling(_unit: (), interval: Option<String>, timeout: Option<String>) -> Result<Polling, Error> {
     {
-        fn parse<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
+        fn parse(name: &str, __arg: Option<String>) -> Result<Option<f64>, Error> {
             match __arg {
                 None => Ok(None),
-                Some(input) => match (duration_of_string)(input) {
+                Some(input) => match (duration_of_string)(input.clone()) {
                     Some(ms) => Ok(Some(ms)),
-                    None => Err((make_error)("InvalidRequest", format!("poll.{} is not a valid duration: {}", name, input), ())),
+                    None => Err((make_error)("InvalidRequest".to_string(), format!("poll.{} is not a valid duration: {}", name, input), (), None, None, None, None)),
                 },
             }
         }
         match ((parse)("interval", interval), (parse)("timeout", timeout)) {
-            (Ok(interval), Ok(timeout)) => Ok(Polling { interval_ms: interval.unwrap_or(default_polling.interval_ms), timeout_ms: timeout.unwrap_or(default_polling.timeout_ms) }),
-            (Err(error), _ | _, Err(error)) => Err(error),
+            (Ok(interval), Ok(timeout)) => Ok(Polling { interval_ms: interval.unwrap_or(default_polling().interval_ms), timeout_ms: timeout.unwrap_or(default_polling().timeout_ms) }),
+            (Err(error), _) => Err(error),
+            (_, Err(error)) => Err(error),
         }
     }
 }
 
-pub fn timeout_error<Tg0, Tg1>(id: Tg0, timeout_ms: Tg1) {
-    (make_error)("Timeout", format!("Generation {} did not finish within {}", id, (format_duration)(timeout_ms)), "poll", ((std::cmp::max(0.0, timeout_ms)).ceil() as i64), false, ())
+pub fn timeout_error(id: String, timeout_ms: f64) -> Error {
+    (make_error)("Timeout".to_string(), format!("Generation {} did not finish within {}", id, (format_duration)(timeout_ms)), (), None, Some("poll".to_string()), Some(((0.0f64.max(timeout_ms)).ceil() as i64)), Some(false))
 }
 
 /* ProgressEvent observation: queue/step fields of the running
    status are not carried, the rest are copied when present.  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Observation {
     pub id: String,
     pub progress: Option<f64>,
@@ -226,29 +227,29 @@ pub struct Observation {
     pub preview_urls: Option<Vec<String>>,
 }
 
-pub fn observation<Tg0>(id: Tg0, running: Running) {
+pub fn observation(id: String, running: Running) -> Observation {
     Observation { id, progress: running.progress, window: running.window, total_windows: running.total_windows, rendered_seconds: running.rendered_seconds, eta_seconds: running.eta_seconds, phase: running.phase, refine_step: running.refine_step, refine_total: running.refine_total, preview_urls: running.preview_urls }
 }
 
-pub fn observation_json<Tg0>(observation: Tg0) {
+pub fn observation_json(observation: Observation) -> crate::json::Json {
     {
-        fn number<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
+        fn number(name: &str, __arg: Option<f64>) -> Vec<(String, crate::json::Json)> {
             match __arg {
-                Some(value) => vec![(name, crate::json::Json::Number(format!("{}", value)))],
+                Some(value) => vec![(name.to_string(), crate::json::Json::Number(format!("{}", value)))],
                 None => Vec::new(),
             }
         }
-        crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String("generation-progress")), ("id", crate::json::Json::String(observation.id))].clone(); v.extend({ let mut v = (number)("progress", observation.progress).clone(); v.extend({ let mut v = (number)("window", observation.window).clone(); v.extend({ let mut v = (number)("totalWindows", observation.total_windows).clone(); v.extend({ let mut v = (number)("renderedSeconds", observation.rendered_seconds).clone(); v.extend({ let mut v = (number)("etaSeconds", observation.eta_seconds).clone(); v.extend({ let mut v = match observation.phase {
-            Some(phase) => vec![("phase", crate::json::Json::String(phase))],
+        crate::json::Json::Object({ let mut v = vec![("type".to_string(), crate::json::Json::String("generation-progress".to_string())), ("id".to_string(), crate::json::Json::String(observation.id))].clone(); v.extend({ let mut v = (number)("progress", observation.progress).clone(); v.extend({ let mut v = (number)("window", observation.window).clone(); v.extend({ let mut v = (number)("totalWindows", observation.total_windows).clone(); v.extend({ let mut v = (number)("renderedSeconds", observation.rendered_seconds).clone(); v.extend({ let mut v = (number)("etaSeconds", observation.eta_seconds).clone(); v.extend({ let mut v = match observation.phase {
+            Some(phase) => vec![("phase".to_string(), crate::json::Json::String(phase))],
             None => Vec::new(),
         }.clone(); v.extend({ let mut v = (number)("refineStep", observation.refine_step).clone(); v.extend({ let mut v = (number)("refineTotal", observation.refine_total).clone(); v.extend(match observation.preview_urls {
-            Some(urls) => vec![("previewUrls", crate::json::Json::Array(urls.iter().cloned().map(|url| crate::json::Json::String(url)).collect::<Vec<_>>()))],
+            Some(urls) => vec![("previewUrls".to_string(), crate::json::Json::Array(urls.iter().cloned().map(|url| crate::json::Json::String(url)).collect::<Vec<_>>()))],
             None => Vec::new(),
         }); v }); v }); v }); v }); v }); v }); v }); v }); v })
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum WaitResult<A> {
     Done(A),
     Failed_with(Error),
@@ -260,124 +261,101 @@ pub const cancel_timeout_ms: f64 = 5000.0;
 /* Shared virtual-clock driver for wait/resultEvents. [emit] sees
    each running poll (resultEvents); [take] closes the stream after
    that many emitted observations.  */
-pub fn drive<Tg0, Tg1, Tg2, Tg3, Tg4>(emit: Tg0, started: Tg1, poll: Tg2, interrupt_at_ms: Tg3, take: Tg4) {
-    let poll = poll.unwrap_or(default_polling);
-    {
-        let mut now = Box::new(0.0);
-        {
-            let deadline = poll.timeout_ms;
-            {
-                let mut terminal = Box::new((is_terminal)(started.status));
-                {
-                    let mut emitted = Box::new(0);
-                    {
-                        fn best_effort_cancel(_unit: ()) {
-                            match started.route.cancel {
-                                None => (),
-                                Some(cancel) => match (cancel)(()) {
-                                    Ready(_) => (),
-                                    Hang => { *now = ((*now) + cancel_timeout_ms); },
-                                },
-                            }
-                        }
-                        {
-                            /* Sleep until [until]; an interruption inside the sleep (or a
-     hanging operation it bounds) wins over reaching it. Returns
-     [Some outcome] when the wait ends during the sleep.  */
-                            fn sleep_until<Tg0>(until: Tg0) {
-                                match interrupt_at_ms {
-                                    Some(at) if ((at > (*now)) && (at <= until)) => {
-                                        { *now = at; };
-                                        {
-                                            if (!(*terminal)) {
-                                                (best_effort_cancel)(());
-                                            };
-                                            Some(Interrupted)
-                                        }
-                                    },
-                                    _ => {
-                                        { *now = until; };
-                                        None
-                                    },
-                                }
-                            }
-                            {
-                                fn fetch_result(_unit: ()) {
-                                    match (started.route.result)(()) {
-                                        /* The result fetch is bounded by the deadline and by an
+fn drive_cancel<A>(started: &Started<A>, now: &mut f64) {
+    match started.route.cancel {
+        None => (),
+        Some(cancel) => match (cancel)(()) {
+            Outcome::Ready(_) => (),
+            Outcome::Hang => { *now = ((*now) + cancel_timeout_ms); },
+        },
+    }
+}
+
+fn drive_sleep_until<A>(started: &Started<A>, now: &mut f64, terminal: bool, interrupt_at_ms: Option<f64>, until: f64) -> Option<WaitResult<A>> {
+    match interrupt_at_ms {
+        Some(at) if ((at > (*now)) && (at <= until)) => {
+            *now = at;
+            if (!terminal) {
+                drive_cancel(started, now);
+            }
+            Some(WaitResult::Interrupted)
+        },
+        _ => {
+            *now = until;
+            None
+        },
+    }
+}
+
+fn drive_fetch_result<A>(started: &Started<A>, now: &mut f64, terminal: bool, interrupt_at_ms: Option<f64>, deadline: f64, timeout_ms: f64) -> WaitResult<A> {
+    /* The result fetch is bounded by the deadline and by an
        interruption; after a terminal status interruption does not
-       cancel.  */
-                                        Ready(Ok(value)) => Done(value),
-                                        Ready(Err(error)) => Failed_with(error),
-                                        Hang => match (sleep_until)(deadline) {
-                                            Some(outcome) => outcome,
-                                            None => Failed_with((timeout_error)(started.id, poll.timeout_ms)),
-                                        },
-                                    }
-                                }
-                                if (*terminal) {
-                                    (fetch_result)(())
-                                } else {
-                                    {
-                                        fn loop_<Tg0>(first: Tg0) {
-                                            if (!first) {
-                                                match (sleep_until)(std::cmp::min(((*now) + poll.interval_ms), deadline)) {
-                                                    /* Spaced schedule, delay capped at the deadline so a long
-           interval fails at the deadline, not after it.  */
-                                                    Some(outcome) => outcome,
-                                                    None => if ((*now) >= deadline) {
-                                                        Failed_with((timeout_error)(started.id, poll.timeout_ms))
-                                                    } else {
-                                                        (poll_now)(())
-                                                    },
-                                                }
-                                            } else {
-                                                (poll_now)(())
-                                            }
-                                        }
-                                        fn poll_now(_unit: ()) {
-                                            if ((*now) >= deadline) {
-                                                Failed_with((timeout_error)(started.id, poll.timeout_ms))
-                                            } else {
-                                                match (started.route.status)(()) {
-                                                    Hang => match (sleep_until)(deadline) {
-                                                        Some(outcome) => outcome,
-                                                        None => Failed_with((timeout_error)(started.id, poll.timeout_ms)),
-                                                    },
-                                                    Ready(status) => if (is_terminal)(status) {
-                                                        {
-                                                            { *terminal = true; };
-                                                            (fetch_result)(())
-                                                        }
-                                                    } else {
-                                                        {
-                                                            match status {
-                                                                Running(running) => (emit)((observation)(started.id, running)),
-                                                                _ => (),
-                                                            };
-                                                            {
-                                                                { *emitted += 1; };
-                                                                match take {
-                                                                    Some(limit) if ((*emitted) >= limit) => {
-                                                                        (best_effort_cancel)(());
-                                                                        Interrupted
-                                                                    },
-                                                                    // Closed early while running: cancel upstream.
-                                                                    _ => (loop_)(false),
-                                                                }
-                                                            }
-                                                        }
-                                                    },
-                                                }
-                                            }
-                                        }
-                                        (loop_)(true)
-                                    }
-                                }
-                            }
+       cancel. */
+    let result = started.route.result;
+    match (result)(()) {
+        Outcome::Ready(Ok(value)) => WaitResult::Done(value),
+        Outcome::Ready(Err(error)) => WaitResult::Failed_with(error),
+        Outcome::Hang => match drive_sleep_until(started, now, terminal, interrupt_at_ms, deadline) {
+            Some(outcome) => outcome,
+            None => WaitResult::Failed_with((timeout_error)(started.id.clone(), timeout_ms)),
+        },
+    }
+}
+
+pub fn drive<A: Drop, F: FnMut(Observation) + Drop>(mut emit: F, started: Started<A>, poll: Option<Polling>, interrupt_at_ms: Option<f64>, take: Option<i64>) -> WaitResult<A> {
+    let poll = poll.unwrap_or(default_polling());
+    let deadline = poll.timeout_ms;
+    let mut now = 0.0;
+    let mut terminal = (is_terminal)(started.status.clone());
+    let mut emitted = 0;
+    if (terminal) {
+        drive_fetch_result(&started, &mut now, terminal, interrupt_at_ms, deadline, poll.timeout_ms)
+    } else {
+        let mut first = true;
+        loop {
+            if (!first) {
+                /* Spaced schedule, delay capped at the deadline so a long
+                   interval fails at the deadline, not after it. */
+                let until = (now + poll.interval_ms).min(deadline);
+                match drive_sleep_until(&started, &mut now, terminal, interrupt_at_ms, until) {
+                    Some(outcome) => return outcome,
+                    None => {
+                        if (now >= deadline) {
+                            return WaitResult::Failed_with((timeout_error)(started.id.clone(), poll.timeout_ms));
+                        }
+                    },
+                }
+            }
+            first = false;
+            if (now >= deadline) {
+                return WaitResult::Failed_with((timeout_error)(started.id.clone(), poll.timeout_ms));
+            }
+            let status_fn = started.route.status;
+            match (status_fn)(()) {
+                Outcome::Hang => match drive_sleep_until(&started, &mut now, terminal, interrupt_at_ms, deadline) {
+                    Some(outcome) => return outcome,
+                    None => return WaitResult::Failed_with((timeout_error)(started.id.clone(), poll.timeout_ms)),
+                },
+                Outcome::Ready(status) => {
+                    if (is_terminal)(status.clone()) {
+                        terminal = true;
+                        return drive_fetch_result(&started, &mut now, terminal, interrupt_at_ms, deadline, poll.timeout_ms);
+                    } else {
+                        match status {
+                            Status::Running(running) => (emit)((observation)(started.id.clone(), running)),
+                            _ => (),
+                        };
+                        emitted += 1;
+                        match take {
+                            Some(limit) if (emitted >= limit) => {
+                                // Closed early while running: cancel upstream.
+                                drive_cancel(&started, &mut now);
+                                return WaitResult::Interrupted;
+                            },
+                            _ => (),
                         }
                     }
-                }
+                },
             }
         }
     }
@@ -386,19 +364,19 @@ pub fn drive<Tg0, Tg1, Tg2, Tg3, Tg4>(emit: Tg0, started: Tg1, poll: Tg2, interr
 /* wait: poll until terminal, then fetch the result through the
    route (non-completed terminal states surface their failure body
    that way).  */
-pub fn wait<Tg0, Tg1, Tg2>(started: Tg0, poll: Tg1, interrupt_at_ms: Tg2) {
-    (drive)(poll, interrupt_at_ms, |_| (), started)
+pub fn wait<A: Drop>(started: Started<A>, poll: Option<Polling>, interrupt_at_ms: Option<f64>) -> WaitResult<A> {
+    (drive)(|_| (), started, poll, interrupt_at_ms, None)
 }
 
 /* resultEvents: one progress observation per running poll, then
    the expanded result. [take] models a consumer closing early.  */
-pub fn result_events<Tg0, Tg1, Tg2, Tg3, Tg4>(started: Tg0, expand: Tg1, poll: Tg2, interrupt_at_ms: Tg3, take: Tg4) {
+pub fn result_events<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(started: Started<A>, expand: F, poll: Option<Polling>, interrupt_at_ms: Option<f64>, take: Option<i64>) -> (Vec<Observation>, WaitResult<B>) {
     {
         let mut observations = Box::new(Vec::new());
-        match (drive)(poll, interrupt_at_ms, take, |observation| { *observations = { let mut v = vec![observation]; v.extend((*observations)); v }; }, started) {
-            Done(value) => ({ let mut v = (*observations).clone(); v.reverse(); v }, Done((expand)(value))),
-            Failed_with(error) => ({ let mut v = (*observations).clone(); v.reverse(); v }, Failed_with(error)),
-            Interrupted => ({ let mut v = (*observations).clone(); v.reverse(); v }, Interrupted),
+        match (drive)(|observation| { *observations = { let mut v = vec![observation]; v.extend((*observations).clone()); v }; }, started, poll, interrupt_at_ms, take) {
+            WaitResult::Done(value) => ({ let mut v = (*observations).clone(); v.reverse(); v }, WaitResult::Done((expand)(value))),
+            WaitResult::Failed_with(error) => ({ let mut v = (*observations).clone(); v.reverse(); v }, WaitResult::Failed_with(error)),
+            WaitResult::Interrupted => ({ let mut v = (*observations).clone(); v.reverse(); v }, WaitResult::Interrupted),
         }
     }
 }

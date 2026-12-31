@@ -1,5 +1,6 @@
 // Ported from lib/server_auth.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 
 /* Server auth, mirroring packages/server/src/auth.ts: fixed
    "opencode" username, password-derived session tokens and
@@ -22,24 +23,24 @@ pub struct Config {
     pub username: String,
 }
 
-pub fn password_of(config: _) {
+pub fn password_of(config: RtTodo) {
     match config.password {
         None | Some("") => None,
         Some(password) => Some(password),
     }
 }
 
-pub fn required(config: _) {
+pub fn required(config: RtTodo) {
     ((password_of)(config) != None)
 }
 
-pub fn base64url_encode(s: _) {
+pub fn base64url_encode(s: RtTodo) {
     {
         let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
         {
             let mut buf = String::with_capacity((((((s.len() as i64) + 2) / 3) * 4)) as usize);
             {
-                fn go(i: _) {
+                fn go(i: RtTodo) {
                     if (i < (s.len() as i64)) {
                         {
                             let a = (s[(i) as usize] as i64);
@@ -86,7 +87,7 @@ pub fn base64url_encode(s: _) {
     }
 }
 
-pub fn sign(password: _, payload: _, label: _) {
+pub fn sign(password: RtTodo, payload: RtTodo, label: RtTodo) {
     let label = label.unwrap_or(session_key_label);
     {
         let key = crate::provider_bedrock::hmac_sha256(password, label);
@@ -96,7 +97,7 @@ pub fn sign(password: _, payload: _, label: _) {
 
 /* Constant-time equality (audit S5): xor-fold every byte of
    the fixed-length digests; no early exit on first mismatch.  */
-pub fn ct_equal(a: _, b: _) {
+pub fn ct_equal(a: RtTodo, b: RtTodo) {
     {
         let la = (a.len() as i64);
         let lb = (b.len() as i64);
@@ -126,13 +127,13 @@ pub fn ct_equal(a: _, b: _) {
     }
 }
 
-pub fn equal_secret(actual: _, expected: _) {
+pub fn equal_secret(actual: RtTodo, expected: RtTodo) {
     (ct_equal)(crate::provider_bedrock::sha256_raw(actual), crate::provider_bedrock::sha256_raw(expected))
 }
 
 /* verifySignature: "<digits>.<mac>", safe-integer timestamp,
    constant-shape MAC comparison. Returns the timestamp.  */
-pub fn verify_signature(token: _, mac: _) {
+pub fn verify_signature(token: RtTodo, mac: RtTodo) {
     match token.split(b'.' as char).map(|x| x.to_string()).collect::<Vec<_>>() {
         [stamp, actual] if ((stamp != "") && stamp.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) => match (int_of_string_opt)(stamp) {
             Some(timestamp) if (timestamp >= 0) => {
@@ -149,7 +150,7 @@ pub fn verify_signature(token: _, mac: _) {
     }
 }
 
-pub fn issue_session(config: _, now_ms: _) {
+pub fn issue_session(config: RtTodo, now_ms: RtTodo) {
     match (password_of)(config) {
         None => None,
         Some(password) => {
@@ -159,14 +160,14 @@ pub fn issue_session(config: _, now_ms: _) {
     }
 }
 
-pub fn verify_session(token: _, config: _) {
+pub fn verify_session(token: RtTodo, config: RtTodo) {
     match (password_of)(config) {
         None => false,
         Some(password) => ((verify_signature)(token, |stamp| (sign)(password, stamp)) != None),
     }
 }
 
-pub fn issue_file_ticket(config: _, path: _, now_ms: _) {
+pub fn issue_file_ticket(config: RtTodo, path: RtTodo, now_ms: RtTodo) {
     match (password_of)(config) {
         None => None,
         Some(password) => {
@@ -179,7 +180,7 @@ pub fn issue_file_ticket(config: _, path: _, now_ms: _) {
     }
 }
 
-pub fn verify_file_ticket(ticket: _, path: _, config: _, now_ms: _) {
+pub fn verify_file_ticket(ticket: RtTodo, path: RtTodo, config: RtTodo, now_ms: RtTodo) {
     match (password_of)(config) {
         None => false,
         Some(password) => match (verify_signature)(ticket, |stamp| (sign)(file_ticket_key_label, password, format!("{}{}", stamp, format!("{}{}", "\n", path)))) {
@@ -190,7 +191,7 @@ pub fn verify_file_ticket(ticket: _, path: _, config: _, now_ms: _) {
 }
 
 // Session tokens are accepted anywhere the password is.
-pub fn authorized(username: _, password: _, config: _) {
+pub fn authorized(username: RtTodo, password: RtTodo, config: RtTodo) {
     match (password_of)(config) {
         None => false,
         Some(expected) => {

@@ -39,14 +39,14 @@ match message { /* RT-TODO: match arms/close */
    caller when present). */
 }}}
 pub fn restored_prompt_text<T0>(message: T0) {
-match message { /* RT-TODO: match arms/close */ crate::message::User(m) => Some(m).text | _ => None
+pub crate: :message::User(m) => Some(m).text | _ => None,
 
 /* prompt/history.tsx appendPrompt: restored text is appended
    after anything already typed, separated by a blank line;
    empty draft takes the restored text as-is, and an empty
    restored text still leaves the separator behind a draft
    (text = prompt.text ? prompt.text + "\n\n" : ""). */
-}}
+}
 pub fn append_prompt<T0, T1>(draft: T0, restored: T1) {
 if draft == "" { restored } else { draft + "\n\n" + restored
 
@@ -108,7 +108,7 @@ if starts_with s prefix {
    mode-only changes are listed too with an empty-ish patch;
    here the file falls back to the diff --git / rename / Binary
    header when no ---/+++ pair exists. Counts follow the hunk
-   bodies: an added line whose content starts with "++ " is
+   bodies: An Added Line Whose Content Starts With "++ " Is
    "+++ ..." in the patch and still counts (the remaining hunk
    counts tell it from the +++ header). A bare patch without
    diff --git headers becomes one file named by its +++ line. */
@@ -154,7 +154,7 @@ let lines = string_split_on_char '\n' text;
       let buf = buffer_create len;
       let /* RT-TODO: local rec fn */ go i =
         if i >= len { None
-        } } else { if value.[i] = '"' { Some (buffer_contents buf, i + 1)
+        } else { if value.[i] = '"' { Some (buffer_contents buf, i + 1)
         } else { if value[i] = '\\' {
           if i + 1 >= len { None
           } else { {
@@ -321,7 +321,7 @@ pub enum DiffPreview {
     Diff_preview_loading,
     Diff_preview_failed,
     Diff_preview_undecodable,
-    Diff_preview_ready(i64 , i64
+    Diff_preview_ready(i64 , i64),
 
 /* viewer.rs previewed: the card shows the working-tree image
    unless the source is committed or the file is deleted. */
@@ -473,7 +473,7 @@ pub fn build_file_tree<T0, T1, T2>(files: T0, diff_file: T1, list: T2) {
      before a BMP name at E000+, unlike UTF-8 byte order.
      Units decode once per node, not per comparison. */
   let utf16_units = |name|
-    crate::tui_util::codepoints name
+    crate::tui_util::codepoints Name
     list_concat_map (|(cp, _)|            if cp >= 0x10000 {
              let v = cp - 0x10000;
              [ 0xD800 + (v lsr 10), 0xDC00 + (v & 0x3FF) ]
@@ -857,3 +857,4 @@ pub fn diff_help_row<T0, T1, T2, T3, T4>(all: T0, false_arg1: T1, literal: T2, i
     help_literal = literal;
     help_label = label;
 }}
+}

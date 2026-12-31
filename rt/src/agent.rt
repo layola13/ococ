@@ -393,7 +393,7 @@ let headers =
 }}}}
 pub fn apply_documents<T0, T1, T2>(home: T0, registry: T1, documents: T2) /* RT-TODO: labelled/optional params */ {
 let global_permissions =
-    crate::permission::expand_permissions home
+    crate::permission::expand_permissions Home
       (list_concat_map
          (|(config : crate::config::Config)|            list_map permission_of_config
              (option_value config.permissions Vec::new()))
@@ -745,7 +745,7 @@ let read = |path|
             let is_dir =
               /* RT-TODO: try/exception => Result match */ { (unix_stat path).unix_st_kind = unix_S_DIR { /* RT-TODO: match arms/close */ _ => false;
             if is_dir { walk path acc
-            } } else { if filename_check_suffix entry ".md" { path  /* RT-TODO: cons */ +  acc
+            } else { if filename_check_suffix entry ".md" { path  /* RT-TODO: cons */ +  acc
             } else { acc }
         acc entries
     };
@@ -763,7 +763,7 @@ let read = |path|
     > list_filter_map (|filepath|            option_bind (read filepath) (|content|                match parse_agent_markdown ~directory ~filepath ~primary content { /* RT-TODO: match arms/close */
                Some (name, agent) =>                    Some
                      {
-                       crate::config::empty with
+                       crate::config::empty With
                        crate::config::agents = Some [ (name, agent) ];
                      }
                None => None));
@@ -780,3 +780,4 @@ let read = |path|
 }}}}}}
 }}
 }}}}
+}

@@ -8,7 +8,12 @@
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
 // RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
-pub fn p37_fragment() {
+use super::*;
+use super::Action::*;
+use super::PanelKind::*;
+use super::DialogKind::*;
+use super::ConnectView::*;
+pub fn p37_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
 match () {
 {
 {
@@ -72,7 +77,7 @@ is onBack and its footer actions are clickable */
                   state.image_index,
                   direction,
                   ),
-                  ..state.clone()
+                  ..state
                   },
                   Image_preview,
                   ),
@@ -82,13 +87,13 @@ is onBack and its footer actions are clickable */
                   }
                   }
                   Release if pkind == Error_details && esc_label => {
-                  if state.mcp_detail != None {
+                  if state.mcp_detail.is_some() {
                   (mcp_detail_back(state), Continue)
-                  } else if state.plugin_detail != None {
+                  } else if state.plugin_detail.is_some() {
                   (
                   open_plugins_dialog(
                   /*selected=*/ state.plugin_selected,
-                  State { plugin_detail: None, ..state.clone() },
+                  State { plugin_detail: None, ..state },
                   ),
                   Continue,
                   )
@@ -109,13 +114,14 @@ is onBack and its footer actions are clickable */
                   Some((_, "i" | key @ "c")) => {
                   step_term_event(
                   /*now=*/ now,
+                       false,
                   state,
-                  Key(ASCII(key.as_bytes()[(0) as usize]), Vec::new()),
+                  super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(key.as_bytes()[(0) as usize]), Vec::new())),
                   )
                   }
                   Some(_) => (state, Continue),
                   None => {
-                  if {
+                  if 
                   x < box_x
                   || x >= box_x + bw
                   || y < box_y
@@ -124,14 +130,14 @@ is onBack and its footer actions are clickable */
                   + 3
                   + (panel.lines).len() as i64
                   + if {
-                  panel.footer_actions == Vec::new()
+                  panel.footer_actions.is_empty()
                   } {
                   1
                   } else {
                   3
                   }
                   && !(state.dialog_dismiss_blocked)
-                  } {
+                   {
                   (close_dialog(state), Continue)
                   } else {
                   (state, Continue)
@@ -139,7 +145,7 @@ is onBack and its footer actions are clickable */
                   }
                   }
                   }
-                  Release if {
+                  Release if 
                   esc_label
                   || x < box_x
                   || x >= box_x + bw
@@ -148,13 +154,13 @@ is onBack and its footer actions are clickable */
                   >= box_y
                   + 3
                   + (panel.lines).len() as i64
-                  + if panel.footer_actions == Vec::new() {
+                  + if panel.footer_actions.is_empty() {
                   1
                   } else {
                   3
                   }
                   && !(state.dialog_dismiss_blocked)
-                  } => {
+                   => {
                   (close_dialog(state), Continue)
                   }
                   _ => (state, Continue),
@@ -162,11 +168,11 @@ is onBack and its footer actions are clickable */
                   }
                   (None, Some((dialog_kind, dialog))) => {
                   let mouse_kind = match kind {
-                  Drag => Some(crate::tui_dialog::Mouse_move),
-                  Press(Left) => Some(crate::tui_dialog::Mouse_down),
-                  Release => Some(crate::tui_dialog::Mouse_up),
-                  Press(Scroll(Down)) => None,
-                  Press(Scroll(Up)) => None,
+                  super::TermMouseKind::Drag => Some(crate::tui_dialog::Mouse_move),
+                  super::TermMouseKind::Press(super::PressKind::Left) => Some(crate::tui_dialog::Mouse_down),
+                  super::TermMouseKind::Release => Some(crate::tui_dialog::Mouse_up),
+                  super::TermMouseKind::Press(super::PressKind::Scroll(Down)) => None,
+                  super::TermMouseKind::Press(super::PressKind::Scroll(Up)) => None,
                   Press(_) => None,
                   };
 /* footer hover highlight follows the pointer */
@@ -177,9 +183,9 @@ is onBack and its footer actions are clickable */
                   /*x=*/ x,
                   /*y=*/ y,
                   );
-                  let state = State { footer_hover, ..state.clone() };
+                  let state = State { footer_hover, ..state };
                   match (kind, mouse_kind) {
-                  (Press(Scroll(direction)), _) => {
+                  (super::TermMouseKind::Press(super::PressKind::Scroll(direction)), _) => {
 /* dialog-select.tsx scrollbox wheel: view scrolls,
     selection stays */
                   let (state, delta) = scroll_step(state, direction);
@@ -190,7 +196,7 @@ is onBack and its footer actions are clickable */
                   delta,
                   );
                   (
-                  State { dialog: Some((dialog_kind, dialog)), ..state.clone() },
+                  State { dialog: Some((dialog_kind, dialog)), ..state },
                   Continue,
                   )
                   }
@@ -217,7 +223,7 @@ is onBack and its footer actions are clickable */
                   dialog_on_move(
                   State {
                   dialog: Some((dialog_kind, dialog)),
-                  ..state.clone()
+                  ..state
                   },
                   dialog_kind,
                   dialog,
@@ -225,35 +231,35 @@ is onBack and its footer actions are clickable */
                   } else {
                   State {
                   dialog: Some((dialog_kind, dialog)),
-                  ..state.clone()
+                  ..state
                   }
                   };
                   let state = if !(on_move) {
                   state
                   } else {
                   match dialog_kind {
-                  Sessions if state.session_to_delete != None => {
+                  Sessions if state.session_to_delete.is_some() => {
                   rebuild_sessions_dialog(
                   State {
                   session_to_delete: None,
-                  ..state.clone()
+                  ..state
                   },
                   )
                   }
-                  Workspaces if state.workspace_to_delete != None => {
+                  Workspaces if state.workspace_to_delete.is_some() => {
                   reopen_dialog(
                   State {
                   workspace_to_delete: None,
-                  ..state.clone()
+                  ..state
                   },
                   Workspaces,
                   )
                   }
-                  Stash if state.stash_to_delete != None => {
+                  Stash if state.stash_to_delete.is_some() => {
                   reopen_dialog(
                   State {
                   stash_to_delete: None,
-                  ..state.clone()
+                  ..state
                   },
                   Stash,
                   )
@@ -263,16 +269,16 @@ is onBack and its footer actions are clickable */
                   };
                   (state, Continue)
                   }
-                  crate::tui_dialog::Mouse_close if {
+                  crate::tui_dialog::Mouse_close if 
                   state.dialog_dismiss_blocked
                   && !(crate::tui_dialog::close_at(/*width=*/ w, /*height=*/ h, dialog, /*x=*/ x, /*y=*/ y))
-                  } => {
+                   => {
 /* dialog.tsx dismiss flag: press inside / with
         a live selection, outside release keeps it */
                   (
                   State {
                   dialog: Some((dialog_kind, dialog)),
-                  ..state.clone()
+                  ..state
                   },
                   Continue,
                   )
@@ -293,7 +299,7 @@ is onBack and its footer actions are clickable */
                   open_dialog(
                   State {
                   themes_return_settings: false,
-                  ..state.clone()
+                  ..state
                   },
                   Settings,
                   ),
@@ -310,7 +316,7 @@ is onBack and its footer actions are clickable */
                   select_dialog(
                   State {
                   dialog: Some((dialog_kind, dialog)),
-                  ..state.clone()
+                  ..state
                   },
                   dialog_kind,
                   value,
@@ -322,7 +328,7 @@ is onBack and its footer actions are clickable */
                   (
                   State {
                   dialog: Some((dialog_kind, dialog)),
-                  ..state.clone()
+                  ..state
                   },
                   Continue,
                   )
@@ -330,7 +336,7 @@ is onBack and its footer actions are clickable */
                   crate::tui_dialog::Mouse_footer(index) => {
                   let state = State {
                   dialog: Some((dialog_kind, dialog)),
-                  ..state.clone()
+                  ..state
                   };
                   match
                   if index < 0 {
@@ -361,7 +367,7 @@ is onBack and its footer actions are clickable */
                   let base = match
                   (parts).iter().rev().cloned().collect::<Vec<_>>()
                   {
-                  [last, _ @ ..] => last,
+                  [last, ..] => last,
                   [] => "".to_string(),
                   };
                   let key_event = |k| Some(Key(k, mods));
@@ -401,6 +407,7 @@ is onBack and its footer actions are clickable */
                   Some(event) => {
                   step_term_event(
                   /*now=*/ now,
+                       false,
                   state,
                   event,
                   )
@@ -417,7 +424,7 @@ is onBack and its footer actions are clickable */
                   }
                   (None, None) => {
                   match kind {
-                  Press(Scroll(direction)) => {
+                  super::TermMouseKind::Press(super::PressKind::Scroll(direction)) => {
                   let layout = layout_of(/*width=*/ w, state);
                   let strip = if layout.tabs_horizontal { 1 } else { 0 };
                   let sidebar_geom = sidebar_geometry(/*width=*/ w, state, layout);
@@ -464,7 +471,7 @@ is onBack and its footer actions are clickable */
                   let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
                   let metrics = std::cell::RefCell::new((0, 0, 0, 0));
                   let box_ = crate::tui_live::permission_lines(
-                  /*color=*/ false,
+                  /*color=*/ Some(false),
                   /*waiting=*/ permission_waiting(state),
                   /*diff_view=*/ diff_view_setting(state),
                   /*diff_wrap=*/ diff_wrap_of_setting(state),
@@ -491,7 +498,7 @@ is onBack and its footer actions are clickable */
                   state.live,
                   delta,
                   ),
-                  ..state.clone()
+                  ..state
                   },
                   Continue,
                   )
@@ -515,7 +522,7 @@ is onBack and its footer actions are clickable */
                   ..state.sidebar.clone()
                   },
                   ),
-                  ..state.clone()
+                  ..state
                   },
                   Continue,
                   )
@@ -573,18 +580,18 @@ is onBack and its footer actions are clickable */
       dialog/panel frames render something else
       on the right, and a row there starting
       "Swarm ▼" must not open the panel */
-                  let plugin_sidebar_command = if {
+                  let plugin_sidebar_command = if 
                   sidebar_hit != crate::tui_sidebar::Hit_none
-                  || state.dialog != None
-                  || state.panel != None
-                  || state.connect_view != None
-                  || state.split != None
+                  || state.dialog.is_some()
+                  || state.panel.is_some()
+                  || state.connect_view.is_some()
+                  || state.split.is_some()
                   || state.fork_pending
                   || state.media_viewer
                   || (state.terminal_active && !(is_home(state)))
-                  || (state.screens.plugin_panel != None && !(is_home(state)))
+                  || (state.screens.plugin_panel.is_some() && !(is_home(state)))
                   || diff_docked_at(/*width=*/ w, state)
-                  } {
+                   {
                   None
                   } else {
                   let layout = layout_of(/*width=*/ w, state);
@@ -594,9 +601,9 @@ is onBack and its footer actions are clickable */
                   match sidebar_geometry(/*width=*/ w, state, layout) {
                   None => None,
                   Some((sidebar_x, sidebar_w)) => {
-                  if {
+                  if 
                   x < sidebar_x || x >= sidebar_x + sidebar_w
-                  } {
+                   {
                   None
 /* section identity is the header at
               the start of the claim, as in
@@ -606,7 +613,7 @@ is onBack and its footer actions are clickable */
               claim the click for that panel */
                   } else {
                   let claimed = |name| {
-                  crate::list::exists(
+                  super::list_exists(
                   |(_, path, text)| {
                   path
                   == "sidebar.content".to_string()
@@ -620,9 +627,9 @@ is onBack and its footer actions are clickable */
                   None => text,
                   },
                   );
-                  let head = if {
+                  let head = if 
                   (head).starts_with(&("\u{f0}\u{9f}\u{90}\u{9d} ".to_string()))
-                  } {
+                   {
                   (head)[((5) as usize)..(((5) + (((head).len() as i64 - 5))) as usize)].to_string() /* RT-TODO: OCaml byte slice */
                   } else {
                   head
@@ -632,13 +639,13 @@ is onBack and its footer actions are clickable */
                   state.screens.plugin_slot_texts,
                   )
                   };
-                  if {
+                  if 
                   !((claimed("Swarm".to_string()) || claimed("Relay".to_string())))
-                  } {
+                   {
                   None
                   } else {
                   let lines = render_lines(
-                  /*color=*/ false,
+                  /*color=*/ Some(false),
                   /*width=*/ w,
                   /*height=*/ h,
                   state,
@@ -662,22 +669,22 @@ is onBack and its footer actions are clickable */
                      as "Swarm ▼/▶ ..." / "Relay ▼ ..." */
                   let trimmed = // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
                   let drop = |i| {
-                  if {
+                  if 
                   i < (segment).len() as i64
                   && segment.as_bytes()[(i) as usize]
                   == b' '
                   || segment.as_bytes()[(i) as usize]
                   == b'\t'
-                  } {
+                   {
                   drop((i + 1))
                   } else {
                   (segment)[((i) as usize)..(((i) + (((segment).len() as i64 - i))) as usize)].to_string() /* RT-TODO: OCaml byte slice */
                   }
                   };
                   drop(0);
-                  let trimmed = if {
+                  let trimmed = if 
                   (trimmed).starts_with(&("\u{f0}\u{9f}\u{90}\u{9d} ".to_string()))
-                  } {
+                   {
                   (trimmed)[((5) as usize)..(((5) + (((trimmed).len() as i64 - 5))) as usize)].to_string() /* RT-TODO: OCaml byte slice */
                   } else {
                   trimmed
@@ -685,21 +692,21 @@ is onBack and its footer actions are clickable */
                   let header = |name| {
                   (vec!["▼".to_string(), "▶".to_string()]).iter().any(|__x| ((|mark| (trimmed).starts_with(&((format!("{}{}", name, format!("{}{}", " ".to_string(), mark)))))))(__x.clone()))
                   };
-                  if {
+                  if 
                   header("Swarm".to_string())
                   && claimed(
                   "Swarm".to_string(),
                   )
-                  } {
+                   {
                   Some(
                   "plugin.command:swarm".to_string(),
                   )
-                  } else if {
+                  } else if 
                   header("Relay".to_string())
                   && claimed(
                   "Relay".to_string(),
                   )
-                  } {
+                   {
                   Some(
                   "plugin.command:cxu-replay".to_string(),
                   )
@@ -714,33 +721,33 @@ is onBack and its footer actions are clickable */
                   }
                   }
                   };
-                  let session_preview_command = if {
+                  let session_preview_command = if 
                   is_home(state)
-                  || state.dialog != None
-                  || state.panel != None
+                  || state.dialog.is_some()
+                  || state.panel.is_some()
                   || !((state.screens.plugin_slot_texts).iter().any(|__x| ((|(_, path, text)| path == "session.preview".to_string() && (text).trim().to_string() != "".to_string()))(__x.clone())))
-                  } {
+                   {
                   None
                   } else {
                   let lines = render_lines(
-                  /*color=*/ false,
+                  /*color=*/ Some(false),
                   /*width=*/ w,
                   /*height=*/ h,
                   state,
                   );
                   match (lines).get((y) as usize).cloned() {
                   Some(line) if {
-                  crate::string::starts_with(
+                  super::str_starts_with(
                   /*prefix=*/ "\u{f0}\u{9f}\u{90}\u{9d} Swarm".to_string(),
                   let t = crate::tui_util::strip_ansi(line);
                   // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
                   let drop = |i| {
-                  if {
+                  if 
                   i < (t).len() as i64
                   && t.as_bytes()[(i) as usize] == b' '
                   || t.as_bytes()[(i) as usize]
                   == b'\t'
-                  } {
+                   {
                   drop((i + 1))
                   } else {
                   (t)[((i) as usize)..(((i) + (((t).len() as i64 - i))) as usize)].to_string() /* RT-TODO: OCaml byte slice */
@@ -772,21 +779,21 @@ is onBack and its footer actions are clickable */
                   crate::tui_sidebar::Hit_mcp_header if (state.sidebar.mcp).len() as i64 > 2 => {
                   let sidebar = crate::tui_sidebar::toggle_mcp(state.sidebar);
                   (
-                  State { sidebar, ..state.clone() },
+                  State { sidebar, ..state },
                   Sidebar_mcp_open_changed(sidebar.mcp_open),
                   )
                   }
                   crate::tui_sidebar::Hit_todo_header if (state.sidebar.todos).len() as i64 > 2 => {
                   let sidebar = crate::tui_sidebar::toggle_todo(state.sidebar);
                   (
-                  State { sidebar, ..state.clone() },
+                  State { sidebar, ..state },
                   Sidebar_todo_open_changed(sidebar.todo_open),
                   )
                   }
                   crate::tui_sidebar::Hit_usage_fold => {
                   let sidebar = crate::tui_sidebar::toggle_usage(state.sidebar);
                   (
-                  State { sidebar, ..state.clone() },
+                  State { sidebar, ..state },
                   Sidebar_usage_open_changed(sidebar.usage_open),
                   )
                   }
@@ -795,7 +802,7 @@ is onBack and its footer actions are clickable */
                   state.sidebar,
                   );
                   (
-                  State { sidebar, ..state.clone() },
+                  State { sidebar, ..state },
                   Sidebar_compaction_open_changed(
                   sidebar.compaction_open,
                   ),
@@ -810,7 +817,7 @@ is onBack and its footer actions are clickable */
                   },
                   copy_icon_copied: Some((entry.comp_id, now + 2.0)),
                   text_selection: None,
-                  ..state.clone()
+                  ..state
                   },
                   Copy_selection(
                   crate::tui_sidebar::compaction_copy_text(
@@ -831,7 +838,7 @@ is onBack and its footer actions are clickable */
                   }
                   crate::tui_sidebar::Hit_host_header => {
                   let sidebar = crate::tui_sidebar::toggle_host(state.sidebar);
-                  (State { sidebar, ..state.clone() }, Continue)
+                  (State { sidebar, ..state }, Continue)
                   }
                   crate::tui_sidebar::Hit_mcp_row(name) => {
 /* DialogMcp initialServer=name, details on
@@ -846,7 +853,7 @@ is onBack and its footer actions are clickable */
                   let go = |i| {
                   |__arg| match __arg {
                   [] => dialog.selected,
-                  [item, _ @ ..] if item.value == name => {
+                  [item, ..] if item.value == name => {
                   i
                   }
                   [_, rest @ ..] => {
@@ -871,7 +878,7 @@ is onBack and its footer actions are clickable */
                   },
                   ),
                   ),
-                  ..state.clone()
+                  ..state
                   }
                   }
                   None => state,
@@ -916,7 +923,7 @@ is onBack and its footer actions are clickable */
                   let strip = if layout.tabs_horizontal { 1 } else { 0 };
                   let body_height = std::cmp::max(1, (h - strip));
                   let lines = crate::tui_sidebar::render_sidebar(
-                  /*color=*/ false,
+                  /*color=*/ Some(false),
                   /*terminal_height=*/ h,
                   /*width=*/ sidebar_w,
                   /*height=*/ body_height,

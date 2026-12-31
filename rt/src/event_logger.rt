@@ -24,7 +24,7 @@ if is_logged event.type_ {
     Some
       (crate::json::Array
          [
-           crate::json::String "event",
+           crate::json::String "Event",
            crate::json::Object
              [
                ( "event",

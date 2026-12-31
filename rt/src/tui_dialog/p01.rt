@@ -27,7 +27,7 @@ pub struct Item {
          (automations columns); None = plain description */
   pub no_truncate: bool,
     /* RT-TODO: field / * ui/select.rs option.truncate = None: title not cut to 61 */
-  pub search_description: String option,
+  pub search_description: Option<String>,
     pub footer: Option<String>,
     pub search_footer: Option<String>,
     pub category: Option<String>,
@@ -43,11 +43,11 @@ pub struct Item {
     /* RT-TODO: field / * footerColor = feedback error (usage limits) */
   pub footer_selected_only: bool,
     /* RT-TODO: field / * usage model rows: footer on selected only */
-  pub details: String list,
+  pub details: Vec<String>,
     /* RT-TODO: field / * muted lines under the row */
-  pub detail: String option,
+  pub detail: Option<String>,
     /* RT-TODO: field / * reserved detail area below the list */
-  pub gutter: String option,
+  pub gutter: Option<String>,
     /* RT-TODO: field / * marker cell glyph (connect check) */
   pub footer_warning: bool,
     /* RT-TODO: field / * footerColor = feedback warning */
@@ -59,50 +59,50 @@ pub struct Item {
     /* RT-TODO: field / * footer span TextAttributes.BOLD (mcp connected) */
   pub footer_overhang: i64,
     /* RT-TODO: field / * footerOverhang: cells into right padding */
-  pub row_bg: Tui_theme.color option,
+  pub row_bg: Option<crate::tui_theme::Color>,
     /* RT-TODO: field / * activeBackground override */
-  pub row_fg: Tui_theme.color option,
+  pub row_fg: Option<crate::tui_theme::Color>,
     /* RT-TODO: field / * activeColor override */
-  pub search_category: String option,
+  pub search_category: Option<String>,
     /* RT-TODO: field / * dialog-model search key: provider/Free */
   pub free: bool,
     /* RT-TODO: field / * model-options isFreeModel, search re-sort */
   pub favorite_priority: bool,
     /* RT-TODO: field / * dialog-model favoritesAtOpen snapshot: search priority
          does not change when ctrl+f toggles a favorite in place */
-  pub recent_rank: Option<I64>,
+  pub recent_rank: Option<i64>,
     /* RT-TODO: field / * dialogs/model.rs Row.recent: search tier tie-break */
-  pub order_rank: Option<I64>,
+  pub order_rank: Option<i64>,
     /* RT-TODO: field / * dialogs/model.rs catalog position: final search tie-break */
-  pub model_variants: String list,
+  pub model_variants: Vec<String>,
     /* RT-TODO: field / * dialogs/model.rs Row.variants: variant ids a search word
          can name (`astra high`) */
-  pub picked_variant: String option,
+  pub picked_variant: Option<String>,
     /* RT-TODO: field / * dialogs/model.rs Catalog.picked: the variant this search
          result's Enter sets with the model */
-  pub model_hidden: String option,
+  pub model_hidden: Option<String>,
     /* RT-TODO: field / * dialogs/model.rs collapsed: an older version hidden under
          its group's `+N more` row until the group expands;
          the value is the group category */
-  pub model_more: String option,
+  pub model_more: Option<String>,
     /* RT-TODO: field / * dialogs/model.rs collapsed: the muted `+N more` row of
          this group category; Enter expands the group */
   pub model_pinned: bool,
     /* RT-TODO: field / * dialogs/model.rs section(): a Favorites/Recent copy, as
          opposed to the catalog row -- a provider literally named
          "Favorites" or "Recent" still searches */
-  pub model_identity: (String * String) option,
+  pub model_identity: Option<(String, String)>,
     /* RT-TODO: field / * dialogs/model.rs Row.value is a Model struct: the search
          keys and tier read provider_id/model_id as fields, so a
          provider id holding "/" does not split into the model id
          the way the joined row value would */
   pub title_muted: bool,
     /* RT-TODO: field / * ui/select.rs title spans in text.muted (the `+N more` row) */
-  pub title_width: Option<I64>,
+  pub title_width: Option<i64>,
     /* RT-TODO: field / * ui/select.rs SelectOption.title_width: shown_title cut */
   pub truncate_left: bool,
     /* RT-TODO: field / * ui/select.rs Truncate::Left (worktree paths keep the tail) */
-  pub title_spans: (String * Tui_theme.color option) list,
+  pub title_spans: Vec<(String, Option<crate::tui_theme::Color>)>,
     /* RT-TODO: field / * ui/select.rs SelectOption.title_spans: when present they
          replace the shown title wholesale -- no title_width cut
          (the row clips overflow instead), their own breaks count
@@ -183,97 +183,97 @@ pub struct State {
     pub selected: i64,
     pub current: Option<String>,
     pub current_identity: Option<(String , String)>,
-    // RT-TODO: record field /* dialogs/model.rs Row.value is a Model struct, not the
+    /* RT-TODO: record field dialogs/model.rs Row.value is a Model struct, not the
          joined "provider/model" string: when the current model
          is known as a pair, focus, the current marker and the
          filter-clear reselection compare the pair, so "a/b"+"c"
          and "a"+"b/c" (one joined value) stay distinct rows.
          [current] still carries the joined spelling for the
-         generic string paths */   flat : bool
+         */ pub flat: bool,
     pub filter_threshold: f64,
     pub size: Size,
     pub footer_actions: Vec<(String , String)>,
-    // RT-TODO: record field /* title, key label */   footer_secondary : i64
-    // RT-TODO: record field /* leading actions on the left (selection none) */   navigated : bool
-    // RT-TODO: record field /* false until move/filter: initial current centered */   move_fired : bool
-    // RT-TODO: record field /* ui/select.rs move_index ran on the last step:
+    pub footer_secondary: i64,
+    pub navigated: bool,
+    pub move_fired: bool,
+    /* RT-TODO: record field ui/select.rs move_index ran on the last step:
                         on_move fires even when the row does !change
                         (single-row wrap, home at the top, filter to
-                        the same first row), so delete confirms disarm */   scroll_offset : i64
-    // RT-TODO: record field /* scrollbox view offset, in entry rows */   scroll_reveal : bool
-    // RT-TODO: record field /* home/end and options refreshes reveal the
+                        */ pub scroll_offset: i64,
+    pub scroll_reveal: bool,
+    /* RT-TODO: record field home/end and options refreshes reveal the
                            selection minimally; wheel/hover scroll
-                           the view alone */   scroll_center : bool
-    // RT-TODO: record field /* dialog-select.tsx move/moveSection and the
+                           */ pub scroll_center: bool,
+    /* RT-TODO: record field dialog-select.tsx move/moveSection and the
                            filter effect scrollToSelection(center=true):
                            the selected row stays mid-list (clamped);
-                           sync_scroll consumes it into scroll_offset */   selection_memory :     (String , Option<String> , Option<(String , String)>) option
-    // RT-TODO: record field /* ui/select.rs State.selection: the last row move_index
+                           */ pub selection_memory: Option<(String, Option<String>, Option<(String, String)>)>,
+    /* RT-TODO: record field ui/select.rs State.selection: the last row move_index
          landed on, by value and category (and, for model rows,
          by the provider/model pair, since the joined value can
          name two models). A filter with no match
          leaves it standing (the selected index stands too), so
          clearing the filter keeps that row by value under
          preserveSelection / a focus target instead of clamping
-         the index of a list that showed nothing */   description : Option<String>
-    // RT-TODO: record field /* muted line under the title */   search_in_title : bool
+         */ pub description: Option<String>,
+    pub search_in_title: bool,
     pub render_filter: bool,
     pub mask_filter: bool,
-    // RT-TODO: record field /* secret prompt: fixed-length stars */   multiline_filter : bool
-    // RT-TODO: record field /* prompt textbox: one entry per line */   filter_cursor : i64
-    // RT-TODO: record field /* prompt edit cursor, byte offset */   body_scroll : i64
-    // RT-TODO: record field /* alert/confirm body scroll, lines */   locked : bool
-    // RT-TODO: record field /* ui/select.rs locked: no move/submit/filter/action */   empty_view : Option<String>
-    // RT-TODO: record field /* replaces "No items available" */   no_match_view : Option<String>
-    // RT-TODO: record field /* replaces "No results found" */   empty_error : bool
-    // RT-TODO: record field /* empty view in feedback-error color */   skip_filter : bool
-    // RT-TODO: record field /* DialogSelect skipFilter: caller searches */   focus_current : bool
-    // RT-TODO: record field /* DialogSelect focusCurrent (default true):
-                           clearing the filter reselects current */   focus_target : Option<String>
-    // RT-TODO: record field /* ui/select.rs focusTarget:
+    pub multiline_filter: bool,
+    pub filter_cursor: i64,
+    pub body_scroll: i64,
+    pub locked: bool,
+    pub empty_view: Option<String>,
+    pub no_match_view: Option<String>,
+    pub empty_error: bool,
+    pub skip_filter: bool,
+    pub focus_current: bool,
+    /* RT-TODO: record field DialogSelect focusCurrent (default true):
+                           */ pub focus_target: Option<String>,
+    /* RT-TODO: record field ui/select.rs focusTarget:
                            selected on open and when the filter
-                           clears, without the current marker */   preserve_selection : bool
-    // RT-TODO: record field /* ui/select.rs preserveSelection:
+                           */ pub preserve_selection: bool,
+    /* RT-TODO: record field ui/select.rs preserveSelection:
                            an options refresh / filter clear keeps
-                           the selected row by value */   section_navigation : bool
-    // RT-TODO: record field /* DialogSelect sectionNavigation:
-                                alt+up/down jump between categories */   buttons : Vec<String>
-    // RT-TODO: record field /* DialogButtons row, active = selected */   footer_text : Option<String>
-    // RT-TODO: record field /* muted footer line */   hide_list : bool
-    // RT-TODO: record field /* alert/confirm/prompt body, no select list */   centered : bool
-    // RT-TODO: record field /* ui/dialog.tsx centered: justifyContent center */   clipped_description_detail : bool
-    // RT-TODO: record field /* DialogSelect
-    clippedDescriptionDetail: a selected row whose description
-    clips on the row shows it in the detail area */   fit : bool
-    // RT-TODO: record field /* ui/dialog.tsx fit: raise top gap, then tight */   new_designs : bool
-    // RT-TODO: record field /* config useNewDesigns: on unless turned off */   model_expanded : Vec<String>
-    // RT-TODO: record field /* dialogs/model.rs Catalog.expanded: model groups whose
-         older versions show; kept while the dialog is open */   free_models : bool
-    // RT-TODO: record field /* dialogs/free_models.rs: the no-connection picker, whose
+                           */ pub section_navigation: bool,
+    /* RT-TODO: record field DialogSelect sectionNavigation:
+                                */ pub buttons: Vec<String>,
+    pub footer_text: Option<String>,
+    pub hide_list: bool,
+    pub centered: bool,
+    pub clipped_description_detail: bool,
+    /* RT-TODO: record field DialogSelect
+    clippedDescriptionDetail: A Selected Row Whose Description
+    */ pub fit: bool,
+    pub new_designs: bool,
+    pub model_expanded: Vec<String>,
+    /* RT-TODO: record field dialogs/model.rs Catalog.expanded: model groups whose
+         */ pub free_models: bool,
+    /* RT-TODO: record field dialogs/free_models.rs: the no-connection picker, whose
          search reads titles only; !the title text, which the
-         i18n catalog translates */   model_favorites_at_open : Option<Vec<(String , String)>>
-    // RT-TODO: record field /* dialogs/model.rs favorites_at_open (cx.keep) and
+         */ pub model_favorites_at_open: Option<Vec<(String , String)>>,
+    /* RT-TODO: record field dialogs/model.rs favorites_at_open (cx.keep) and
          dialogs/free_models.rs favorites: favoriting does not
          reorder the list until the dialog is reopened, so a
          refresh rebuild keeps the Favorites section, the Recent
          exclusion, the search priority and the free-model order
          of the open-time snapshot; the marker and footer title
          still read the current favorites. None on non-model
-         dialogs; Some([]) is a real empty snapshot */   model_recent_at_open : Option<Vec<(String , String)>>
-    // RT-TODO: record field /* dialogs/free_models.rs recent: the free picker's recent
+         */ pub model_recent_at_open: Option<Vec<(String , String)>>,
+    /* RT-TODO: record field dialogs/free_models.rs recent: the free picker's recent
          order is also captured at open (the connected catalog
-         re-reads recents on every rebuild) */   empty_spinner : bool
-    // RT-TODO: record field /* dialogs/model.rs empty view while discovering: a spinner
+         */ pub empty_spinner: bool,
+    /* RT-TODO: record field dialogs/model.rs empty view while discovering: a spinner
          glyph and gap before the empty text (motion/spinner.rs),
-         never on the no-match text */   connect_active_accounts : Vec<String>
-    // RT-TODO: record field /* dialogs/integration build_manage built.1: the
+         */ pub connect_active_accounts: Vec<String>,
+    /* RT-TODO: record field dialogs/integration build_manage built.1: the
          active_accounts list (first credential id per member,
          duplicates kept) as it stood when the manage-accounts
          dialog was built. A catalog change refreshes in place
          while it stands and reopens when it changes; the rows'
          current markers cannot stand in for it, since a
          duplicate row carrying an active id is marked too.
-         Empty on other dialogs. */   theme : crate::tui_theme::TuiTheme
+         */ pub theme: crate::tui_theme::TuiTheme,
     pub color_enabled: bool,
 }/* dialog-select.tsx: flat is the grouped order (categories in
    first-seen order, items keep order within a category); the
@@ -385,11 +385,11 @@ let selected =
    searchText, threshold filterThreshold; needle lowercased). --- */
 }}}}}}}
 pub fn fuzzy_score<T0, T1>(needle: T0, haystack: T1) {
-crate::fuzzy::single_score needle haystack
+crate::fuzzy::single_score Needle Haystack
 }
 pub fn visible_scored<T0, T1, T2>(needle: T0, threshold: T1, items: T2) {
 let arr = array_of_list items;
-  crate::fuzzy::go threshold
+  crate::fuzzy::go Threshold
     (|(item : item)|       [ Some(item).title, item.category, Some(item).search_text ])
     (|scores _combined _index|       match scores { /* RT-TODO: match arms/close */
       [ title, category, search ] => (title * 2.0) + category + search,
@@ -404,7 +404,7 @@ pub fn is_setting_option<T0>(item: T0) {
 string_length item.value > 8 && string_sub item.value 0 8 = "setting:"
 
 /* dialogs/model.rs tier/unversioned read Rust
-   char::is_alphanumeric: Unicode letters and numbers, so a
+   char::is_alphanumeric: Unicode Letters And Numbers, So A
    multibyte punctuation mark (an em dash, a middle dot) is a
    separator, not a word character. The ranges below cover the
    punctuation/symbol blocks; letters and digits outside them
@@ -414,7 +414,7 @@ string_length item.value > 8 && string_sub item.value 0 8 = "setting:"
    and the format/space characters outside them do not (a
    no-break space, a byte-order mark, variation selectors).
    The letter/number ranges inside the excluded blocks count
-   too: letterlike symbols (double-struck and script letters,
+   too: Letterlike Symbols (Double-Struck And Script Letters,
    alef, information source), negative circled and dingbat
    numbers, the vertical tilde, iteration and Hangzhou marks
    in the CJK symbols block, and the digit-full-stop forms;
@@ -605,7 +605,7 @@ let enabled = list_filter (|item| !item.disabled) state.options;
           Some(provider_id),
         ];
       let go = |search, score_fn|
-        crate::fuzzy::go 0.0 keys score_fn
+        crate::fuzzy::go 0.0 Keys ScoreFn
           (string_lowercase_ascii search) rows;
       let matches, picked =
         if free_dialog {
@@ -760,7 +760,7 @@ let enabled = list_filter (|item| !item.disabled) state.options;
               else {
                 let squash = |text|
                   let buffer = buffer_create (string_length text);
-                  crate::fuzzy::lowercase_string text  /* RT-TODO: pipe */  crate::fuzzy::codepoints
+                  pub crate: :fuzzy::codepoints,
                   list_iter (|cp|                          if is_unicode_alphanumeric cp {
                            crate::fuzzy::encode_cp buffer cp);
                   buffer_contents buffer;
@@ -819,7 +819,7 @@ let enabled = list_filter (|item| !item.disabled) state.options;
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 }
 pub fn visible_options_cache<T0, T1, T2, T3, T4, T5, T6, T7>(item: T0, list: T1, string_arg2: T2, bool: T3, kind: T4, float: T5, option_arg6: T6, ref_arg7: T7) {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn visible_options<T0>(state: T0) {
 if list_length state.options <= 500 {

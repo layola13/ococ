@@ -4,41 +4,73 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-pub fn remove_accents<T0>(s: T0) {
-
-if s.bytes().all((|c| {  ((c as i64) < 0x80) })) { s } else { { { let mut buf = String::with_capacity(((s.len() as i64)) as usize);
-                { { for __x in (super::codepoints(s)).iter().cloned() { ((|cp| {  { fn find<T0,
-                                T1>(lo: T0, hi: T1) {  if (lo > hi) { None } else { { let mid = (((lo + hi)) / 2);
-                                { let (key, value) = crate::fuzzy_accents::fold[mid as usize]; if (cp == key) { Some(value) } else { if (cp < key) { find(lo,
-                                ((mid - 1))) } else { find(((mid + 1)), hi) } } } } } } /*RT-TODO: recursive local fn captures*/ match find(0,
-                                (((crate::fuzzy_accents::fold.len() as i64) - 1))) { Some(folded) => { { buf.push_str(&folded);
-                                } }, None => { super::encode_cp(buf, cp) } } } }))(__x); } }; buf.clone() } } } }
+pub fn remove_accents(s: String) -> String {
+    if s.bytes().all(|c| ((c as i64) < 0x80)) {
+        s
+    } else {
+        let table = crate::fuzzy_accents::fold();
+        let mut buf = String::with_capacity(s.len());
+        for cp in super::codepoints(s).iter().cloned() {
+            let mut lo = 0;
+            let mut hi = (table.len() as i64) - 1;
+            let mut folded: Option<String> = None;
+            while lo <= hi {
+                let mid = (lo + hi) / 2;
+                let (key, value) = table[mid as usize].clone();
+                if (cp == key) {
+                    folded = Some(value);
+                    break;
+                } else if (cp < key) {
+                    hi = mid - 1;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+            match folded {
+                Some(folded) => { buf.push_str(&folded); },
+                None => { super::encode_cp(&mut buf, cp); },
+            }
+        }
+        buf
+    }
 }
 
-pub fn utf16_units<T0>(cps: T0) {
-
-{ let mut units = Vec::new(); { { for __x in cps.iter().cloned() { ((|cp| {  if (cp < 0x10000) { { units = { let mut __v = vec![cp];
-                                __v.extend(units.clone()); __v }; } } else { { { let v = (cp - 0x10000);
-                                { units = { let mut __v = vec![((0xDC00 | ((v & 0x3FF))))]; __v.extend({ let mut __v = vec![((0xD800 | ((v >> 10))))];
-                                __v.extend(units.clone()); __v }); __v }; } } } } }))(__x); } };
-            ({ let mut __v = units.clone().clone(); __v.reverse(); __v }) } }
+pub fn utf16_units(cps: Vec<i64>) -> Vec<i64> {
+    let mut units = Vec::new();
+    for cp in cps.iter().cloned() {
+        if (cp < 0x10000) {
+            units.push(cp);
+        } else {
+            let v = (cp - 0x10000);
+            units.push(0xD800 | (v >> 10));
+            units.push(0xDC00 | (v & 0x3FF));
+        }
+    }
+    units
 }
 
-pub fn lower_units(text: String) {
+pub fn lower_units(text: String) -> Vec<i64> {
 
 utf16_units(super::lowercase_cps(super::codepoints(remove_accents(/* ui/fuzzy.rs lower_info: remove_accents(text).to_lowercase(),
      a whole-string lowercase, final sigma included */ text))))
 }
 
-pub fn lower_info(text: String) {
-
-{ let lower = lower_units(text); { let mut bitflags = 0; { let mut space = false; { { for __x in lower.iter().cloned() { ((|code| {  if (code == 32) { { space = true;
-                                } } else { { { let bit = if ((code >= 97) && (code <= 122)) { (code - 97) } else { if ((code >= 48) && (code <= 57)) { 26 } else { if (code <= 127) { 30 } else { 31 } } };
-                                { bitflags = (bitflags.clone() | ((1 << bit))); } } } } }))(__x);
-                            } }; (lower, bitflags.clone(), space.clone()) } } } }
+pub fn lower_info(text: String) -> (Vec<i64>, i64, bool) {
+    let lower = lower_units(text);
+    let mut bitflags: i64 = 0;
+    let mut space = false;
+    for code in lower.iter().cloned() {
+        if (code == 32) {
+            space = true;
+        } else {
+            let bit = if ((code >= 97) && (code <= 122)) { (code - 97) } else { if ((code >= 48) && (code <= 57)) { 26 } else { if (code <= 127) { 30 } else { 31 } } };
+            bitflags = (bitflags | (1i64 << bit));
+        }
+    }
+    (lower, bitflags, space)
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Search {
 pub lower: Vec<i64>,
 pub bitflags: i64,
@@ -46,94 +78,157 @@ pub contains_space: bool,
 pub spaces: Vec<Search>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Prepared {
 pub lower: Vec<i64>,
 pub bitflags: i64,
 pub next: Vec<i64>,
 }
 
-pub fn trim_js<T0>(s: T0) {
-
-{ let cps = super::codepoints(s); { let drop = |__arg| match __arg { [cp, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ if super::is_js_whitespace(cp) => { drop(rest) },
-                rest => { rest } }; { let kept = |__x| { let mut __v = __x.clone(); __v.reverse();
-                    __v }(drop(|__x| { let mut __v = __x.clone(); __v.reverse(); __v }(drop(cps))));
-                { let mut buf = String::with_capacity(((s.len() as i64)) as usize); { { for __x in kept.iter().cloned() { ((super::encode_cp(buf)))(__x);
-                                } }; buf.clone() } } } } }
+pub fn trim_js(s: String) -> String {
+    let cps = super::codepoints(s.clone());
+    let mut start = 0;
+    while start < (cps.len() as i64) && super::is_js_whitespace(cps[start as usize]) {
+        start += 1;
+    }
+    let mut end = cps.len() as i64;
+    while end > start && super::is_js_whitespace(cps[(end - 1) as usize]) {
+        end -= 1;
+    }
+    let mut buf = String::with_capacity(s.len());
+    for cp in cps[start as usize..end as usize].iter().cloned() {
+        super::encode_cp(&mut buf, cp);
+    }
+    buf
 }
 
 /* JS s.replace(/\s+/g, " "): every run of JS whitespace becomes
    one space, leading/trailing runs included. */
-pub fn collapse_js_whitespace<T0>(s: T0) {
-
-{ let mut buf = String::with_capacity(((s.len() as i64)) as usize); { let mut in_run = false; { { for __x in (super::codepoints(s)).iter().cloned() { ((|cp| {  if super::is_js_whitespace(cp) { { { if (!in_run.clone()) { { buf.push(b' ' as char);
-                                }; }; { in_run = true; } } } } else { { { super::encode_cp(buf,
-                                cp); { in_run = false; } } } } }))(__x); } }; buf.clone() } } }
+pub fn collapse_js_whitespace(s: String) -> String {
+    let mut buf = String::with_capacity(s.len());
+    let mut in_run = false;
+    for cp in super::codepoints(s).iter().cloned() {
+        if super::is_js_whitespace(cp) {
+            if (!in_run) {
+                buf.push(b' ' as char);
+            }
+            in_run = true;
+        } else {
+            super::encode_cp(&mut buf, cp);
+            in_run = false;
+        }
+    }
+    buf
 }
 
 /* Rust char::is_whitespace (the Unicode White_Space property):
    JS whitespace except U+FEFF, plus U+0085. The cli-rs dialogs
    trim and split with it (str::trim / split_whitespace). */
-pub fn is_rust_whitespace<T0>(cp: T0) {
+pub fn is_rust_whitespace(cp: i64) -> bool {
 
 (((((((((((((cp >= 0x09) && (cp <= 0x0D))) || (cp == 0x20)) || (cp == 0x85)) || (cp == 0xA0)) || (cp == 0x1680)) || (((cp >= 0x2000) && (cp <= 0x200A)))) || (cp == 0x2028)) || (cp == 0x2029)) || (cp == 0x202F)) || (cp == 0x205F)) || (cp == 0x3000))
 }
 
-pub fn trim_rust<T0>(s: T0) {
-
-{ let cps = super::codepoints(s); { let drop = |__arg| match __arg { [cp, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ if is_rust_whitespace(cp) => { drop(rest) },
-                rest => { rest } }; { let kept = |__x| { let mut __v = __x.clone(); __v.reverse();
-                    __v }(drop(|__x| { let mut __v = __x.clone(); __v.reverse(); __v }(drop(cps))));
-                { let mut buf = String::with_capacity(((s.len() as i64)) as usize); { { for __x in kept.iter().cloned() { ((super::encode_cp(buf)))(__x);
-                                } }; buf.clone() } } } } }
+pub fn trim_rust(s: String) -> String {
+    let cps = super::codepoints(s.clone());
+    let mut start = 0;
+    while start < (cps.len() as i64) && is_rust_whitespace(cps[start as usize]) {
+        start += 1;
+    }
+    let mut end = cps.len() as i64;
+    while end > start && is_rust_whitespace(cps[(end - 1) as usize]) {
+        end -= 1;
+    }
+    let mut buf = String::with_capacity(s.len());
+    for cp in cps[start as usize..end as usize].iter().cloned() {
+        super::encode_cp(&mut buf, cp);
+    }
+    buf
 }
 
-pub fn split_rust_whitespace<T0>(s: T0) {
-
-{ let mut buf = String::with_capacity(16 as usize); { let mut words = Vec::new(); { let flush = || {  if ((buf.len() as i64) > 0) { { { { words = { let mut __v = vec![buf.clone()];
-                                __v.extend(words.clone()); __v }; }; { buf.clear(); } } }; } }; { { for __x in (super::codepoints(s)).iter().cloned() { ((|cp| {  if is_rust_whitespace(cp) { flush() } else { super::encode_cp(buf,
-                                cp) } }))(__x); } }; flush(); { let mut __v = words.clone().clone();
-                        __v.reverse(); __v } } } } }
+pub fn split_rust_whitespace(s: String) -> Vec<String> {
+    let mut buf = String::with_capacity(16);
+    let mut words = Vec::new();
+    for cp in super::codepoints(s).iter().cloned() {
+        if is_rust_whitespace(cp) {
+            if ((buf.len() as i64) > 0) {
+                words.push(buf.clone());
+                buf.clear();
+            }
+        } else {
+            super::encode_cp(&mut buf, cp);
+        }
+    }
+    if ((buf.len() as i64) > 0) {
+        words.push(buf.clone());
+    }
+    words
 }
 
-pub fn split_js_whitespace<T0>(s: T0) {
-
-{ let mut buf = String::with_capacity(16 as usize); { let mut words = Vec::new(); { let flush = || {  if ((buf.len() as i64) > 0) { { { { words = { let mut __v = vec![buf.clone()];
-                                __v.extend(words.clone()); __v }; }; { buf.clear(); } } }; } }; { { for __x in (super::codepoints(s)).iter().cloned() { ((|cp| {  if super::is_js_whitespace(cp) { flush() } else { super::encode_cp(buf,
-                                cp) } }))(__x); } }; flush(); { let mut __v = words.clone().clone();
-                        __v.reverse(); __v } } } } }
+pub fn split_js_whitespace(s: String) -> Vec<String> {
+    let mut buf = String::with_capacity(16);
+    let mut words = Vec::new();
+    for cp in super::codepoints(s).iter().cloned() {
+        if super::is_js_whitespace(cp) {
+            if ((buf.len() as i64) > 0) {
+                words.push(buf.clone());
+                buf.clear();
+            }
+        } else {
+            super::encode_cp(&mut buf, cp);
+        }
+    }
+    if ((buf.len() as i64) > 0) {
+        words.push(buf.clone());
+    }
+    words
 }
 
 pub fn prepare_search(text: String) -> Search {
 
-{ let text = trim_js(text); { let (lower, bitflags, contains_space) = lower_info(text);
-            { let spaces = if (!contains_space) { Vec::new() } else { { { let mut seen = Vec::new();
-                            split_js_whitespace(text).iter().cloned().filter_map((|word| {  if ((word == "") || seen.clone().contains(&word)) { None } else { { { { seen = { let mut __v = vec![word];
-                                __v.extend(seen.clone()); __v }; }; Some(Search { lower: lower_units(word),
+{ let text = trim_js(text); { let (lower, bitflags, contains_space) = lower_info(text.clone());
+            { let spaces = if (!contains_space) { Vec::new() } else { { { let mut seen: Vec<String> = Vec::new();
+                            split_js_whitespace(text.clone()).iter().cloned().filter_map((|word| {  if ((word == "") || seen.clone().contains(&word)) { None } else { { { { seen = { let mut __v = vec![word.clone()];
+                                __v.extend(seen.clone()); __v }; }; Some(Search { lower: lower_units(word.clone()),
                                 bitflags: 0, contains_space: false, spaces: Vec::new() }) } } } })).collect::<Vec<_>>() } } };
                 Search { lower, bitflags, contains_space, spaces } } } }
 }
 
-pub fn next_beginnings<T0>(target: T0) {
-
-{ let codes = utf16_units(super::codepoints(remove_accents(target))); { let mut beginnings = Vec::new();
-            { let mut was_upper = false; { let mut was_alnum = false; { { for (__i, __x) in codes.iter().cloned().enumerate() { ((|i: i64,
-                                code| {  { let upper = ((code >= 65) && (code <= 90)); { let alnum = ((upper || (((code >= 97) && (code <= 122)))) || (((code >= 48) && (code <= 57))));
-                                { if ((((upper && (!was_upper.clone()))) || ((!was_alnum.clone()))) || (!alnum)) { { beginnings = { let mut __v = vec![i];
-                                __v.extend(beginnings.clone()); __v }; }; }; { was_upper = upper;
-                                }; { was_alnum = alnum; } } } } }))(__i as i64, __x); } }; { let beginnings = ({ let mut __v = beginnings.clone().clone();
-                                __v.reverse(); __v }); { let len = (codes.len() as i64); { let next = vec![0;
-                                len as usize]; { let mut last_i = 0; { let last = || {  if (last_i.clone() < (beginnings.len() as i64)) { Some(beginnings[last_i.clone() as usize]) } else { None } };
-                                { let mut current = /* fuzzysort: last starts at beginnings[0], last_i at 0, and the
-     first slot already advances past it. */ (last());
-                                { for i in (0)..=((len - 1)) { match current.clone() { Some(l) if (l > i) => { { next[i as usize] = l;
-                                } }, _ => { { { last_i += 1; }; { current = last(); }; { next[i as usize] = current.clone().unwrap_or(len);
-                                } } } }; }; next } } } } } } } } } } } }
+pub fn next_beginnings(target: String) -> Vec<i64> {
+    let codes = utf16_units(super::codepoints(remove_accents(target)));
+    let mut beginnings: Vec<i64> = Vec::new();
+    let mut was_upper = false;
+    let mut was_alnum = false;
+    for (i, code) in codes.iter().cloned().enumerate() {
+        let i = i as i64;
+        let upper = ((code >= 65) && (code <= 90));
+        let alnum = ((upper || (((code >= 97) && (code <= 122)))) || (((code >= 48) && (code <= 57))));
+        if ((((upper && (!was_upper))) || ((!was_alnum))) || (!alnum)) {
+            beginnings.push(i);
+        }
+        was_upper = upper;
+        was_alnum = alnum;
+    }
+    let len = (codes.len() as i64);
+    let mut next = vec![0; len as usize];
+    let mut last_i = 0;
+    let mut current: Option<i64> = if (last_i < (beginnings.len() as i64)) { Some(beginnings[last_i as usize]) } else { None };
+    for i in 0..len {
+        match current {
+            Some(l) if (l > i) => { next[i as usize] = l; },
+            _ => {
+                last_i += 1;
+                current = if (last_i < (beginnings.len() as i64)) { Some(beginnings[last_i as usize]) } else { None };
+                next[i as usize] = current.unwrap_or(len);
+            },
+        }
+    }
+    next
 }
 
-pub fn prepare<T0>(target: T0) {
-
-{ let (lower, bitflags, _) = lower_info(target); Prepared { lower, bitflags, next: next_beginnings(target) } }
+pub fn prepare(target: String) -> Prepared {
+    let (lower, bitflags, _) = lower_info(target.clone());
+    Prepared { lower, bitflags, next: next_beginnings(target) }
 }
 
 /* Prepared-target cache for [go]: a dialog filter re-scores
@@ -152,29 +247,70 @@ static CELL: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Stri
 CELL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::with_capacity(1024 as usize)))
 }
 
-pub fn prepare_cached<T0>(target: T0) {
-
-match prepare_cache().lock().unwrap().get(&target).cloned() { Some(prepared) => { prepared },
-        None => { { if ((prepare_cache().lock().unwrap().len() as i64) >= 32768) { { prepare_cache().lock().unwrap().clear();
-                        }; }; { let prepared = prepare(target); { { prepare_cache().lock().unwrap().insert(target,
-                                prepared); }; prepared } } } } }
+pub fn prepare_cached(target: String) -> Prepared {
+    match prepare_cache().lock().get(&target).cloned() {
+        Some(prepared) => prepared,
+        None => {
+            if ((prepare_cache().lock().len() as i64) >= 32768) {
+                prepare_cache().lock().clear();
+            }
+            let prepared = prepare(target.clone());
+            prepare_cache().lock().insert(target, prepared.clone());
+            prepared
+        },
+    }
 }
 
-pub fn find_sub<T0, T1>(haystack: T0, needle: String, from: T1) {
-
-{ let h = (haystack.len() as i64); let n = (needle.len() as i64); if (n == 0) { Some((std::cmp::min(from,
-                        h))) } else { { { fn go(i: i64) {  if (i > (h - n)) { None } else { { { fn eq(j: i64) {  ((j == n) || (((haystack[(i + j) as usize] == needle[j as usize]) && eq(((j + 1)))))) } /*RT-TODO: recursive local fn captures*/ if eq(0) { Some(i) } else { go(((i + 1))) } } } } } /*RT-TODO: recursive local fn captures*/ go(from) } } } }
+pub fn find_sub(haystack: Vec<i64>, needle: Vec<i64>, from: i64) -> Option<i64> {
+    let h = (haystack.len() as i64);
+    let n = (needle.len() as i64);
+    if (n == 0) {
+        Some(std::cmp::min(from, h))
+    } else {
+        let mut i = from;
+        loop {
+            if (i > (h - n)) {
+                return None;
+            }
+            let mut eq = true;
+            for j in 0..n {
+                if (haystack[(i + j) as usize] != needle[j as usize]) {
+                    eq = false;
+                    break;
+                }
+            }
+            if eq {
+                return Some(i);
+            }
+            i += 1;
+        }
+    }
 }
 
 /* algorithm: score of one search against one target, plus the match
    indexes it scored. */
-pub fn single<T0, T1>(search: Search, codes: T0, next: T1) {
+pub fn single(search: Vec<i64>, codes: Vec<i64>, next: Vec<i64>) -> Option<(f64, Vec<i64>)> {
 
-{ let search_len = (search.len() as i64); { let target_len = (codes.len() as i64); if ((search_len == 0) || (target_len == 0)) { None } else { { { let simple = vec![0;
-                            search_len as usize]; { fn scan<T0, T1>(search_i: T0, target_i: T1) {  if (target_i >= target_len) { false } else { if (search[search_i as usize] == codes[target_i as usize]) { { { { simple[search_i as usize] = target_i;
-                                }; if ((search_i + 1) == search_len) { true } else { scan(((search_i + 1)),
-                                ((target_i + 1))) } } } } else { scan(search_i, ((target_i + 1))) } } } /*RT-TODO: recursive local fn captures*/ if (!(scan(0,
-                                0))) { None } else { { { let strict = vec![0; search_len as usize];
+{ let search_len = (search.len() as i64); { let target_len = (codes.len() as i64); if ((search_len == 0) || (target_len == 0)) { None } else { { { let mut simple = vec![0;
+                            search_len as usize]; { let scan = |simple: &mut Vec<i64>| {
+                                let mut search_i = 0;
+                                let mut target_i = 0;
+                                loop {
+                                    if (target_i >= target_len) {
+                                        return false;
+                                    }
+                                    if (search[search_i as usize] == codes[target_i as usize]) {
+                                        simple[search_i as usize] = target_i;
+                                        if ((search_i + 1) == search_len) {
+                                            return true;
+                                        }
+                                        search_i += 1;
+                                        target_i += 1;
+                                    } else {
+                                        target_i += 1;
+                                    }
+                                }
+                            }; if (!(scan(&mut simple))) { None } else { { { let mut strict = vec![0; search_len as usize];
                                 { let mut success = false; { let mut search_i = 0; { let mut target_i = (if (simple[0 as usize] == 0) { 0 } else { next[(simple[0 as usize] - 1) as usize] });
                                 { let mut backtracks = 0; { if (target_i.clone() != target_len) { { { let mut stop = false;
                                 while (!stop.clone()) { if (target_i.clone() >= target_len) { { if (search_i.clone() == 0) { { stop = true;
@@ -183,13 +319,24 @@ pub fn single<T0, T1>(search: Search, codes: T0, next: T1) {
                                 } } } } } } } } } else { if (search[search_i.clone() as usize] == codes[target_i.clone() as usize]) { { { { strict[search_i.clone() as usize] = target_i.clone();
                                 }; { search_i += 1; }; if (search_i.clone() == search_len) { { { { success = true;
                                 }; { stop = true; } } } } else { { target_i += 1; } } } } } else { { target_i = next[target_i.clone() as usize];
-                                } } }; } } }; }; { let mut substring = (if (search_len <= 1) { None } else { find_sub(codes,
-                                search, simple[0 as usize]) }); { let mut substring_beginning = (match substring.clone() { Some(i) => { ((i == 0) || (next[(i - 1) as usize] == i)) },
+                                } } }; } } }; }; { let mut substring = (if (search_len <= 1) { None } else { find_sub(codes.clone(),
+                                search.clone(), simple[0 as usize]) }); { let mut substring_beginning = (match substring.clone() { Some(i) => { ((i == 0) || (next[(i - 1) as usize] == i)) },
                                 None => { false } }); { (match substring.clone() { Some(found) if (!substring_beginning.clone()) => { { let mut i = 0;
-                                { let mut searching = true; while (searching.clone() && (i.clone() < (next.len() as i64))) { if ((i.clone() > found) && ({ fn eq<T0>(s: T0) {  ((s == search_len) || (((((i.clone() + s) < target_len) && (codes[(i.clone() + s) as usize] == search[s as usize])) && eq(((s + 1)))))) } /*RT-TODO: recursive local fn captures*/ eq(0) })) { { { { substring = Some(i.clone());
+                                { let mut searching = true; while (searching.clone() && (i.clone() < (next.len() as i64))) { if ((i.clone() > found) && ({ let eq = |search: &Vec<i64>, codes: &Vec<i64>, i: i64| {
+                                    let mut s_idx = 0;
+                                    loop {
+                                        if (s_idx == search_len) {
+                                            return true;
+                                        }
+                                        if (!(((i + s_idx) < target_len) && (codes[(i + s_idx) as usize] == search[s_idx as usize]))) {
+                                            return false;
+                                        }
+                                        s_idx += 1;
+                                    }
+                                }; eq(&search, &codes, i.clone()) })) { { { { substring = Some(i.clone());
                                 }; { substring_beginning = true; }; { searching = false; } } } } else { { i = next[i.clone() as usize];
                                 } }; } } } }, _ => { () } }); { let is_substring = substring.clone().is_some();
-                                { let score_of = |matches| {  { let mut score = 0.0; { let mut groups = 0.0;
+                                { let score_of = |matches: Vec<i64>| {  { let mut score = 0.0; { let mut groups = 0.0;
                                 { for i in (1)..=((search_len - 1)) { if ((matches[i as usize] - matches[(i - 1) as usize]) != 1) { { { { score = (score.clone() - (matches[i as usize] as f64));
                                 }; { groups = (groups.clone() + 1.0); } } }; }; }; { let unmatched = ((((matches[(search_len - 1) as usize] - matches[0 as usize]) - ((search_len - 1)))) as f64);
                                 { { score = (score.clone() - ((((12.0 + unmatched)) * groups.clone())));
@@ -204,88 +351,161 @@ pub fn single<T0, T1>(search: Search, codes: T0, next: T1) {
                                 }; }; (score.clone() - longer) } } } } } } } } } }; { let best = match (success.clone(),
                                 substring.clone()) { (false, Some(start)) => { (0..search_len).map(|__i| ((|i: i64| {  (start + i) }))(__i)).collect::<Vec<_>>() },
                                 (false, None) => { simple }, (true, Some(start)) if substring_beginning.clone() => { (0..search_len).map(|__i| ((|i: i64| {  (start + i) }))(__i)).collect::<Vec<_>>() },
-                                (true, _) => { strict } }; Some((score_of(best), best)) } } } } } } } } } } } } } } } } } } } }
+                                (true, _) => { strict } }; Some((score_of(best.clone()), best)) } } } } } } } } } } } } } } } } } } } }
 }
 
 /* algorithmSpaces; only the score is kept. */
-pub fn spaces<T0, T1>(search: Search, target: Prepared, partial_match: T0, partial: T1) {
-
-{ let count = (search.spaces.len() as i64); { let mut moved = None; { let mut score = 0.0; { let mut first_seen = 0;
-                    { let mut any = false; { let mut failed = false; { { for (__i, __x) in search.spaces.iter().cloned().enumerate() { ((|i: i64,
-                                word: Search| {  if (!failed.clone()) { { { { partial[i as usize] = super::neg();
-                                }; { let next = match moved.clone() { Some(m) => { m }, None => { target.next } };
-                                match single(word.lower, target.lower, next) { None => { if (!partial_match) { { failed = true;
-                                }; } }, Some((result, indexes)) => { { { any = true; }; if ((i != (count - 1)) && ({ fn consecutive(j: i64) {  ((j >= (indexes.len() as i64)) || ((((indexes[j as usize] - indexes[(j - 1) as usize]) == 1) && consecutive(((j + 1)))))) } /*RT-TODO: recursive local fn captures*/ consecutive(1) })) { { { let beginning = (indexes[((indexes.len() as i64) - 1) as usize] + 1);
-                                { let m = match moved.clone() { Some(m) => { m }, None => { { let m = target.next.clone();
-                                { { moved = Some(m); }; m } } } }; { let replace = m[(beginning - 1) as usize];
-                                { let mut at = ((beginning - 1)); while ((at.clone() >= 0) && (m[at.clone() as usize] == replace)) { { { m[at.clone() as usize] = beginning;
-                                }; { at -= 1; } }; } } } } } }; }; { score = (score.clone() + ((result / (count as f64))));
-                                }; { partial[i as usize] = (result / (count as f64)); }; if (indexes[0 as usize] < first_seen.clone()) { { score = (score.clone() - (((((first_seen.clone() - indexes[0 as usize])) as f64) * 2.0)));
-                                }; }; { first_seen = indexes[0 as usize]; } } } } } } }; } }))(__i as i64,
-                                __x); } }; if failed.clone() { None } else { if (partial_match && (!any.clone())) { None } else { match single(search.lower,
-                                target.lower, target.next) { Some((whole, _)) if (whole > score.clone()) => { { if partial_match { { for (__i,
-                                __x) in partial.iter().cloned().enumerate() { ((|i: i64, _| {  { partial[i as usize] = (whole / (count as f64));
-                                } }))(__i as i64, __x); } }; }; Some(whole) } }, _ => { Some(score.clone()) } } } } } } } } } } }
+pub fn spaces(search: Search, target: Prepared, partial_match: bool, partial: &mut Vec<f64>) -> Option<f64> {
+    let count = (search.spaces.len() as i64);
+    let mut moved: Option<Vec<i64>> = None;
+    let mut score = 0.0;
+    let mut first_seen = 0;
+    let mut any = false;
+    let mut failed = false;
+    for (i, word) in search.spaces.iter().cloned().enumerate() {
+        let i = i as i64;
+        if (!failed) {
+            partial[i as usize] = super::neg();
+            let next = match moved.clone() { Some(m) => m, None => target.next.clone() };
+            match single(word.lower.clone(), target.lower.clone(), next) {
+                None => {
+                    if (!partial_match) {
+                        failed = true;
+                    }
+                },
+                Some((result, indexes)) => {
+                    any = true;
+                    let consecutive = (1..(indexes.len() as i64)).all(|j| (indexes[j as usize] - indexes[(j - 1) as usize]) == 1);
+                    if ((i != (count - 1)) && consecutive) {
+                        let beginning = (indexes[((indexes.len() as i64) - 1) as usize] + 1);
+                        let mut m = match moved.clone() { Some(m) => m, None => target.next.clone() };
+                        let replace = m[(beginning - 1) as usize];
+                        let mut at = (beginning - 1);
+                        while ((at >= 0) && (m[at as usize] == replace)) {
+                            m[at as usize] = beginning;
+                            at -= 1;
+                        }
+                        moved = Some(m);
+                    }
+                    score = (score + (result / (count as f64)));
+                    partial[i as usize] = (result / (count as f64));
+                    if (indexes[0 as usize] < first_seen) {
+                        score = (score - (((first_seen - indexes[0 as usize]) as f64) * 2.0));
+                    }
+                    first_seen = indexes[0 as usize];
+                },
+            }
+        }
+    }
+    if failed {
+        None
+    } else if (partial_match && (!any)) {
+        None
+    } else {
+        match single(search.lower.clone(), target.lower.clone(), target.next.clone()) {
+            Some((whole, _)) if (whole > score) => {
+                if partial_match {
+                    for i in 0..(partial.len() as i64) {
+                        partial[i as usize] = (whole / (count as f64));
+                    }
+                }
+                Some(whole)
+            },
+            _ => Some(score),
+        }
+    }
 }
 
-pub fn algorithm<T0, T1, T2, T3>(search: Search, target: T0, allow_spaces: T1, partial_match: T2,
-    partial: T3) {
-
-if (((!allow_spaces)) && search.contains_space) { spaces(search, target, partial_match,
-            partial) } else { match single(search.lower, target.lower, target.next) { Some((score,
-                    _)) => { Some(score) }, None => { None } } }
+pub fn algorithm(search: Search, target: Prepared, allow_spaces: bool, partial_match: bool, partial: &mut Vec<f64>) -> Option<f64> {
+    if (((!allow_spaces)) && search.contains_space) {
+        spaces(search, target, partial_match, partial)
+    } else {
+        match single(search.lower.clone(), target.lower.clone(), target.next.clone()) {
+            Some((score, _)) => Some(score),
+            None => None,
+        }
+    }
 }
 
-pub fn normalize<T0>(score: T0) {
+pub fn normalize(score: f64) -> f64 {
 
 if (score == super::neg()) { 0.0 } else { if (score > 1.0) { score } else { (((((((((-score) + 1.0))).powf(0.04307)) - 1.0)) * (-2.0))).exp() } }
 }
 
-pub fn denormalize<T0>(score: T0) {
+pub fn denormalize(score: f64) -> f64 {
 
-if (score == 0.0) { super::neg() } else { if (score > 1.0) { score } else { (1.0 - ((((((log(score) / (-2.0))) + 1.0))).powf(((1.0 / 0.04307))))) } }
+if (score == 0.0) { super::neg() } else { if (score > 1.0) { score } else { (1.0 - ((((((score.ln() / (-2.0))) + 1.0))).powf(((1.0 / 0.04307))))) } }
 }
 
 /* fastpriorityqueue as fuzzysort hacks it: a min-heap on the score,
    polled in this exact order, ties included. */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Heap {
 pub items: Vec<(f64, i64)>,
 pub len: i64,
 }
 
-pub fn heap_create() {
+pub fn heap_create() -> Heap {
 
 Heap { items: vec![(0.0, 0); 16 as usize], len: 0 }
 }
 
-pub fn heap_sift(heap: Heap) {
-
-{ let o = heap.len; { let mut a = 0; { let v = heap.items[0 as usize]; { let mut c = 1; { while (c.clone() < o) { { let s = (c.clone() + 1);
-                                { { a = c.clone(); }; if ((s < o) && ((heap.items[s as usize]).0 < (heap.items[c.clone() as usize]).0)) { { a = s;
-                                }; }; { heap.items[(((a.clone() - 1)) >> 1) as usize] = heap.items[a.clone() as usize];
-                                }; { c = (1 + ((a.clone() << 1))); } } }; }; { fn up() {  if (a.clone() > 0) { { { let f = (((a.clone() - 1)) >> 1);
-                                if ((v).0 < (heap.items[f as usize]).0) { { { { heap.items[a.clone() as usize] = heap.items[f as usize];
-                                }; { a = f; }; up() } }; } } }; } } /*RT-TODO: recursive local fn captures*/ { up();
-                                { heap.items[a.clone() as usize] = v; } } } } } } } }
+pub fn heap_sift(heap: &mut Heap) {
+    let o = heap.len;
+    let mut a = 0;
+    let v = heap.items[0 as usize];
+    let mut c = 1;
+    while (c < o) {
+        let s_idx = (c + 1);
+        a = c;
+        if ((s_idx < o) && ((heap.items[s_idx as usize]).0 < (heap.items[c as usize]).0)) {
+            a = s_idx;
+        }
+        heap.items[(((a - 1)) >> 1) as usize] = heap.items[a as usize];
+        c = (1 + ((a << 1)));
+    }
+    while (a > 0) {
+        let f = (((a - 1)) >> 1);
+        if ((v).0 < (heap.items[f as usize]).0) {
+            heap.items[a as usize] = heap.items[f as usize];
+            a = f;
+        } else {
+            break;
+        }
+    }
+    heap.items[a as usize] = v;
 }
 
-pub fn heap_add<T0>(heap: Heap, item: T0) {
-
-{ if ((heap.items.len() as i64) <= heap.len) { { { let grown = vec![(0.0, 0); (std::cmp::max(16,
-                                ((2 * (heap.items.len() as i64))))) as usize]; { { grown[(0 as usize)..((0 + heap.len) as usize)].copy_from_slice(&heap.items[(0 as usize)..((0 + heap.len) as usize)]);
-                            }; { heap.items = grown; } } } }; }; { let mut a = heap.len; { { heap.len = (heap.len + 1);
-                    }; { fn up() {  if (a.clone() > 0) { { { let parent = (((a.clone() - 1)) >> 1);
-                                if ((item).0 < (heap.items[parent as usize]).0) { { { { heap.items[a.clone() as usize] = heap.items[parent as usize];
-                                }; { a = parent; }; up() } }; } } }; } } /*RT-TODO: recursive local fn captures*/ { up();
-                        { heap.items[a.clone() as usize] = item; } } } } } }
+pub fn heap_add(heap: &mut Heap, item: (f64, i64)) {
+    if ((heap.items.len() as i64) <= heap.len) {
+        let mut grown = vec![(0.0, 0); (std::cmp::max(16, ((2 * (heap.items.len() as i64))))) as usize];
+        grown[(0 as usize)..((0 + heap.len) as usize)].copy_from_slice(&heap.items[(0 as usize)..((0 + heap.len) as usize)]);
+        heap.items = grown;
+    }
+    let mut a = heap.len;
+    heap.len = (heap.len + 1);
+    while (a > 0) {
+        let parent = (((a - 1)) >> 1);
+        if ((item).0 < (heap.items[parent as usize]).0) {
+            heap.items[a as usize] = heap.items[parent as usize];
+            a = parent;
+        } else {
+            break;
+        }
+    }
+    heap.items[a as usize] = item;
 }
 
-pub fn heap_poll(heap: Heap) {
-
-if (heap.len == 0) { None } else { { { let top = heap.items[0 as usize]; { { heap.len = (heap.len - 1);
-                        }; { heap.items[0 as usize] = heap.items[heap.len as usize]; }; heap_sift(heap);
-                    Some(top) } } } }
+pub fn heap_poll(heap: &mut Heap) -> Option<(f64, i64)> {
+    if (heap.len == 0) {
+        None
+    } else {
+        let top = heap.items[0 as usize];
+        heap.len = (heap.len - 1);
+        heap.items[0 as usize] = heap.items[heap.len as usize];
+        heap_sift(heap);
+        Some(top)
+    }
 }
 
 /* fuzzysort.go: [keys] gives each target's searchable strings
@@ -293,48 +513,116 @@ if (heap.len == 0) { None } else { { { let top = heap.items[0 as usize]; { { hea
    per-key normalized scores, fuzzysort's own normalized score for
    the target (best key, with a bonus for matching several), and
    the target index. Returns matching indexes, best first. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn go<T0, T1, T2, T3>(threshold: Option<T0>,
-    limit: Option<i64>, keys: T1, score_fn: T2, search: Search, targets: T3) {
-let threshold = threshold.unwrap_or(0.0); let limit = limit.unwrap_or(max_int);
-if (search == "") { Vec::new() } else { { { let search = prepare_search(search); { let threshold = denormalize(threshold);
-                    { let heap = heap_create(); { let partial = vec![super::neg(); ((search.spaces.len() as i64)) as usize];
-                            { let best = vec![super::neg(); ((search.spaces.len() as i64)) as usize];
-                                { { for (__i, __x) in targets.iter().cloned().enumerate() { ((|index: i64,
-                                target| {  { let prepared = keys(target).iter().cloned().map((|__arg| match __arg { Some(key) if (key != "") => { Some((prepare_cached(key))) },
-                                _ => { None } })).collect::<Vec<_>>(); { let bitflags = prepared.iter().cloned().fold(0,
-                                |__acc, __x| ((|flags| {  |__arg| match __arg { Some(p) => { (flags | p.bitflags) },
-                                None => { flags } } }))(__acc, __x)); if ((search.bitflags & bitflags) == search.bitflags) { { { { for __i in (0 as usize)..((0 + ((best.len() as i64))) as usize) { best[__i] = super::neg();
-                                } }; { let results = vec![super::neg(); ((prepared.len() as i64)) as usize];
-                                { { for (__i, __x) in prepared.iter().cloned().enumerate() { ((|key: String,
-                                target| {  match target { None => { () }, Some(target) => { (match algorithm(search,
-                                target, false, search.contains_space, partial) { None => { () },
-                                Some(result) => { { { results[key as usize] = result; }; if search.contains_space { for i in (0)..=(((best.len() as i64) - 1)) { { if ((partial[i as usize] > (-1000.0)) && (best[i as usize] > super::neg())) { { { let tmp = (((best[i as usize] + partial[i as usize])) / 4.0);
-                                if (tmp > best[i as usize]) { { best[i as usize] = tmp; }; } } };
-                                }; if (partial[i as usize] > best[i as usize]) { { best[i as usize] = partial[i as usize];
-                                }; } }; }; } } } }) } } }))(__i as i64, __x); } }; { let matched = if search.contains_space { (!(best.iter().cloned().any((|s| {  (s == super::neg()) })))) } else { (!(results.iter().cloned().all((|s| {  (s == super::neg()) })))) };
-                                if matched { { { let combined = if search.contains_space { best.iter().cloned().fold(0.0,
-                                |__acc, __x| (|__a, __b| (__a + __b))(__acc, __x)) } else { results.iter().cloned().fold(super::neg(),
-                                |__acc, __x| ((|combined, result| {  { let bonus = if ((result > (-1000.0)) && (combined > super::neg())) { std::cmp::max(((((combined + result)) / 4.0)),
-                                combined) } else { combined }; std::cmp::max(bonus, result) } }))(__acc,
-                                __x)) }; { let normalized = results.iter().cloned().map(normalize).collect::<Vec<_>>();
-                                { let total = score_fn((normalized.clone()), (normalize(combined)),
-                                index); if ((total != 0.0) && (!(total.is_nan()))) { { { let total = denormalize(total);
-                                if (total >= threshold) { { if (heap.len < limit) { heap_add(heap,
-                                (total, index)) } else { if ((limit > 0) && (total > (heap.items[0 as usize]).0)) { { { { heap.items[0 as usize] = (total,
-                                index); }; heap_sift(heap) } }; } } }; } } }; } } } } };
-                                } } } } } }; } } } }))(__i as i64, __x); } }; { let out = vec![0;
-                                heap.len as usize]; { for slot in ((0)..=(((out.len() as i64) - 1))).rev() { match heap_poll(heap) { Some((_,
-                                index)) => { { out[slot as usize] = index; } }, None => { () } };
-                                }; out.clone() } } } } } } } } } }
+pub fn go<T: Clone + Drop, F: Fn(T) -> Vec<Option<String>> + Drop, G: Fn(Vec<f64>, f64, i64) -> f64 + Drop>(threshold: Option<f64>, limit: Option<i64>, keys: F, score_fn: G, search: String, targets: Vec<T>) -> Vec<i64> {
+    let threshold = threshold.unwrap_or(0.0);
+    let limit = limit.unwrap_or(i64::MAX);
+    if (search == "") {
+        Vec::new()
+    } else {
+        let search = prepare_search(search);
+        let threshold = denormalize(threshold);
+        let mut heap = heap_create();
+        let mut partial = vec![super::neg(); ((search.spaces.len() as i64)) as usize];
+        let mut best = vec![super::neg(); ((search.spaces.len() as i64)) as usize];
+        for (index, target) in targets.iter().cloned().enumerate() {
+            let index = index as i64;
+            let prepared: Vec<Option<Prepared>> = keys(target).iter().cloned().map(|__arg| match __arg {
+                Some(key) if (key != "") => Some(prepare_cached(key)),
+                _ => None,
+            }).collect::<Vec<_>>();
+            let bitflags = prepared.iter().cloned().fold(0, |flags, __x| match __x {
+                Some(p) => (flags | p.bitflags),
+                None => flags,
+            });
+            if ((search.bitflags & bitflags) == search.bitflags) {
+                for i in 0..(best.len() as i64) {
+                    best[i as usize] = super::neg();
+                }
+                let mut results = vec![super::neg(); ((prepared.len() as i64)) as usize];
+                for (key, target) in prepared.iter().cloned().enumerate() {
+                    let key = key as i64;
+                    match target {
+                        None => (),
+                        Some(target) => {
+                            match algorithm(search.clone(), target, false, search.contains_space, &mut partial) {
+                                None => (),
+                                Some(result) => {
+                                    results[key as usize] = result;
+                                    if search.contains_space {
+                                        for i in 0..(best.len() as i64) {
+                                            if ((partial[i as usize] > (-1000.0)) && (best[i as usize] > super::neg())) {
+                                                let tmp = ((best[i as usize] + partial[i as usize]) / 4.0);
+                                                if (tmp > best[i as usize]) {
+                                                    best[i as usize] = tmp;
+                                                }
+                                            }
+                                            if (partial[i as usize] > best[i as usize]) {
+                                                best[i as usize] = partial[i as usize];
+                                            }
+                                        }
+                                    }
+                                },
+                            }
+                        },
+                    }
+                }
+                let matched = if search.contains_space {
+                    (!(best.iter().cloned().any(|s| (s == super::neg()))))
+                } else {
+                    (!(results.iter().cloned().all(|s| (s == super::neg()))))
+                };
+                if matched {
+                    let combined = if search.contains_space {
+                        best.iter().cloned().fold(0.0, |__a, __b| (__a + __b))
+                    } else {
+                        results.iter().cloned().fold(super::neg(), |combined, result| {
+                            let bonus = if ((result > (-1000.0)) && (combined > super::neg())) {
+                                (((combined + result) / 4.0)).max(combined)
+                            } else {
+                                combined
+                            };
+                            bonus.max(result)
+                        })
+                    };
+                    let normalized = results.iter().cloned().map(normalize).collect::<Vec<_>>();
+                    let total = score_fn(normalized, normalize(combined), index);
+                    if ((total != 0.0) && (!(total.is_nan()))) {
+                        let total = denormalize(total);
+                        if (total >= threshold) {
+                            if (heap.len < limit) {
+                                heap_add(&mut heap, (total, index));
+                            } else if ((limit > 0) && (total > (heap.items[0 as usize]).0)) {
+                                heap.items[0 as usize] = (total, index);
+                                heap_sift(&mut heap);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut out = vec![0; heap.len as usize];
+        for slot in (0..(out.len() as i64)).rev() {
+            match heap_poll(&mut heap) {
+                Some((_, index)) => { out[slot as usize] = index; },
+                None => (),
+            }
+        }
+        out
+    }
 }
 
 /* fuzzysort.single: normalized score of one search in one target. */
-pub fn single_score<T0>(search: Search, target: T0) {
-
-if ((search == "") || (target == "")) { None } else { { { let search = prepare_search(search);
-                { let partial = vec![super::neg(); ((search.spaces.len() as i64)) as usize]; match algorithm(search,
-                        (prepare(target)), false, false, partial) { Some(score) => { Some((normalize(score))) },
-                        None => { None } } } } } }
+pub fn single_score(search: String, target: String) -> Option<f64> {
+    if ((search == "") || (target == "")) {
+        None
+    } else {
+        let search = prepare_search(search);
+        let mut partial = vec![super::neg(); ((search.spaces.len() as i64)) as usize];
+        match algorithm(search, prepare(target), false, false, &mut partial) {
+            Some(score) => Some(normalize(score)),
+            None => None,
+        }
+    }
 }
 
 /* a.localeCompare(b) for the root locale, as Bun's ICU orders
@@ -345,24 +633,50 @@ if ((search == "") || (target == "")) { None } else { { { let search = prepare_s
    packages/cli-rs/crates/api-types/src/js.rs locale_compare. */
 pub const locale_symbols: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
 
-pub fn locale_primary<T0>(cp: T0) {
-
-{ fn find(i: i64) {  if (i >= (locale_symbols.len() as i64)) { None } else { if ((locale_symbols.as_bytes()[i as usize] as i64) == cp) { Some(i) } else { find(((i + 1))) } } } /*RT-TODO: recursive local fn captures*/ match find(0) { Some(index) => { (0,
-                    index) }, None => { if ((cp >= 0x30) && (cp <= 0x39)) { (1, cp) } else { if ((cp >= 0x41) && (cp <= 0x5A)) { (2,
-                            (cp + 32)) } else { if ((cp >= 0x61) && (cp <= 0x7A)) { (2, cp) } else { (3,
-                                cp) } } } } } }
+pub fn locale_primary(cp: i64) -> (i64, i64) {
+    let mut found: Option<i64> = None;
+    for i in 0..(locale_symbols.len() as i64) {
+        if ((locale_symbols.as_bytes()[i as usize] as i64) == cp) {
+            found = Some(i);
+            break;
+        }
+    }
+    match found {
+        Some(index) => (0, index),
+        None => {
+            if ((cp >= 0x30) && (cp <= 0x39)) {
+                (1, cp)
+            } else if ((cp >= 0x41) && (cp <= 0x5A)) {
+                (2, (cp + 32))
+            } else if ((cp >= 0x61) && (cp <= 0x7A)) {
+                (2, cp)
+            } else {
+                (3, cp)
+            }
+        },
+    }
 }
 
-pub fn is_uppercase_cp<T0>(cp: T0) {
+pub fn is_uppercase_cp(cp: i64) -> bool {
 
 ((((((cp >= 0x41) && (cp <= 0x5A))) || ((((cp >= 0xC0) && (cp <= 0xDE)) && (cp != 0xD7)))) || ((((cp >= 0x391) && (cp <= 0x3AB)) && (cp != 0x3A2)))) || (((cp >= 0x410) && (cp <= 0x42F))))
 }
 
-pub fn compare_lists<T0, T1, T2>(compare: T0, a: T1, b: T2) {
-
-match (a, b) { ([], []) => { 0 }, ([], _) => { (-1) }, (_, []) => { 1 }, ([x, xs @ ..] /*RT-TODO: cons pattern rest is slice*/,
-            [y, ys @ ..] /*RT-TODO: cons pattern rest is slice*/) => { { let c = compare(x, y); if (c != 0) { c } else { compare_lists(compare,
-                        xs, ys) } } } }
+pub fn compare_lists<T: Clone + Drop, F: Fn(T, T) -> i64 + Drop>(compare: F, a: Vec<T>, b: Vec<T>) -> i64 {
+    let mut i = 0;
+    loop {
+        if (i >= (a.len() as i64)) {
+            return if (i >= (b.len() as i64)) { 0 } else { -1 };
+        }
+        if (i >= (b.len() as i64)) {
+            return 1;
+        }
+        let c = compare(a[i as usize].clone(), b[i as usize].clone());
+        if (c != 0) {
+            return c;
+        }
+        i += 1;
+    }
 }
 
 /* Precomputed locale_compare key: sorting a 10k+ file diff list
@@ -370,41 +684,47 @@ match (a, b) { ([], []) => { 0 }, ([], _) => { (-1) }, (_, []) => { 1 }, ([x, xs
    Same ordering, decoded once per row. */
 pub type LocaleKey = (String, String, String);
 
-pub fn locale_key<T0>(s: T0) {
-
-{ let cps = super::codepoints(s); { let mut primary = String::with_capacity((((cps.len() as i64) * 4)) as usize);
-            { let mut case = String::with_capacity(((cps.len() as i64)) as usize); { { for __x in cps.iter().cloned() { ((|cp| {  { let (cls,
-                                value) = locale_primary(cp); { { primary.push(((cls as u8)) as char);
-                                }; { primary.push(((((((value >> 16)) & 0xFF)) as u8)) as char);
-                                }; { primary.push(((((((value >> 8)) & 0xFF)) as u8)) as char); };
-                                { primary.push(((((value & 0xFF)) as u8)) as char); }; { case.push((if is_uppercase_cp(cp) { b'\x01' } else { b'\x00' }) as char);
-                                } } } }))(__x); } }; (primary.clone(), case.clone(), s) } } } }
+pub fn locale_key(s: String) -> LocaleKey {
+    let cps = super::codepoints(s.clone());
+    let mut primary = String::with_capacity(((cps.len() as i64) * 4) as usize);
+    let mut case = String::with_capacity((cps.len() as i64) as usize);
+    for cp in cps.iter().cloned() {
+        let (cls, value) = locale_primary(cp);
+        primary.push((cls as u8) as char);
+        primary.push((((value >> 16) & 0xFF) as u8) as char);
+        primary.push((((value >> 8) & 0xFF) as u8) as char);
+        primary.push(((value & 0xFF) as u8) as char);
+        case.push((if is_uppercase_cp(cp) { b'\x01' } else { b'\x00' }) as char);
+    }
+    (primary, case, s)
 }
 
-pub fn compare_locale_key<T0, T1>((a_primary, a_case, a): T0, (b_primary, b_case, b): T1) {
+pub fn compare_locale_key((a_primary, a_case, a): LocaleKey, (b_primary, b_case, b): LocaleKey) -> i64 {
 
 { let primary = super::cmp_i64(&a_primary, &b_primary); if (primary != 0) { primary } else { { { let case = super::cmp_i64(&a_case,
                         &b_case); if (case != 0) { case } else { super::cmp_i64(&a, &b) } } } } }
 }
 
-pub fn locale_compare<T0, T1>(a: T0, b: T1) {
+pub fn locale_compare(a: String, b: String) -> i64 {
 
 compare_locale_key((locale_key(a)), (locale_key(b)))
 }
 
 /* Rust str::to_lowercase, via lowercase_cp, with the
    context-sensitive final sigma */
-pub fn lowercase_string<T0>(s: T0) {
-
-{ let mut buf = String::with_capacity(((s.len() as i64)) as usize); { { for __x in super::lowercase_cps(super::codepoints(s)).iter().cloned() { ((super::encode_cp(buf)))(__x);
-                    } }; buf.clone() } }
+pub fn lowercase_string(s: String) -> String {
+    let mut buf = String::with_capacity(s.len());
+    for cp in super::lowercase_cps(super::codepoints(s)).iter().cloned() {
+        super::encode_cp(&mut buf, cp);
+    }
+    buf
 }
 
 /* dialogs/theme_list.rs + dialogs/settings.rs values(): theme
    names sort_by_key(|name| name.to_lowercase()) -- a stable
    sort on the lowercased name, so "a-b" precedes "a_b" and
    equal-fold names keep registry order (not localeCompare). */
-pub fn sort_lowercase<T0>(names: T0) {
+pub fn sort_lowercase(names: Vec<String>) -> Vec<String> {
 
 { let mut __v = names.clone(); __v.sort_by(|__a, __b| ((|a, b| {  super::cmp_i64(&(lowercase_string(a)),
                             &(lowercase_string(b))) }))(__a.clone(), __b.clone()).cmp(&0));
@@ -413,9 +733,12 @@ pub fn sort_lowercase<T0>(names: T0) {
 
 /* localeCompare with sensitivity "base": only base letters count,
    case and accents ignored. */
-pub fn locale_compare_base<T0, T1>(a: T0, b: T1) {
-
-{ let fold = |s| {  super::codepoints(remove_accents(s)).iter().cloned().flat_map(super::lowercase_cp).collect::<Vec<_>>().iter().cloned().map(locale_primary).collect::<Vec<_>>() };
-        compare_lists((|(a1, a2), (b1, b2)| {  { let c = compare(a1, b1); if (c != 0) { c } else { compare(a2,
-                                b2) } } }), (fold(a)), (fold(b))) }
+pub fn locale_compare_base(a: String, b: String) -> i64 {
+    let fold = |s: String| {
+        super::codepoints(remove_accents(s)).iter().cloned().flat_map(super::lowercase_cp).collect::<Vec<_>>().iter().cloned().map(locale_primary).collect::<Vec<_>>()
+    };
+    compare_lists(|(a1, a2): (i64, i64), (b1, b2): (i64, i64)| {
+        let c = super::cmp_i64(&a1, &b1);
+        if (c != 0) { c } else { super::cmp_i64(&a2, &b2) }
+    }, fold(a), fold(b))
 }

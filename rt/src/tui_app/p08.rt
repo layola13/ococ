@@ -231,7 +231,7 @@ pub fn anchor_after_auto_fold<T1, T2, T3>(before: T1, after: T2, before_messages
 
 // --- tab scroll anchors (session-tabs.tsx + routes/session
 // saveScrollAnchor/restoreScrollPosition) ---
-pub fn running_compaction_ids_of<R>(session: crate::session::Session) -> R {
+pub fn running_compaction_ids_of<R>(session: crate::session::T) -> R {
     (|__a0| list_filter_map((|__arg| match __arg {
         crate::message::Compaction { base, status: crate::message::Compaction_running(_), .. } => Some(base.id),
         _ => None,
@@ -509,7 +509,7 @@ pub fn close_find_if_prompt_replaced(state: State) -> State {
 // close; plain text and cursor keys edit the query. Anything
 // else (palette, scroll, leader, tab bindings) falls through
 // to the ordinary layers.
-pub fn step_find_key(state: State, event: crate::notty_unescape::Event) -> Option<String> {
+pub fn step_find_key(state: State, event: crate::tui_app::notty::unescape::Event) -> Option<String> {
     if !(((((((((state.find_open && (state.dialog == None)) && (state.panel == None)) && (state.connect_view == None)) && !(state.terminal_active)) && !((awaiting_visible_permission(state)))) && (visible_form(state) == None)) && (location_unavailable(state) == None)))) {
         None
     } else {
@@ -597,7 +597,7 @@ pub struct TabMenuAction {
     pub menu_run: bool,
 }
 
-pub fn tab_menu_actions(state: State) -> Vec {
+pub fn tab_menu_actions(state: State) -> Vec<TabMenuAction> {
     match state.tab_menu {
         None => Vec::new(),
         Some((_, _, Some(_), _, _)) => {

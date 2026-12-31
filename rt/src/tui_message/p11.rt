@@ -47,7 +47,7 @@ pub fn block_tool_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T
      onClick, so their callers leave [hovered] false */
   let bg =
     if hovered {
-      crate::tui_theme::decrease theme theme.crate::tui_theme::background_raised_base 1
+      crate::tui_theme::decrease Theme Theme.crate::tui_theme::background_raised_base 1
     } else { theme.crate::tui_theme::background_raised_base;
   let inner = max 1 (width - 1 - 4);
   let line = |visible, rendered|
@@ -377,7 +377,7 @@ match _arg { /* RT-TODO: function arms/close */
            (crate::json::js_entries fields))
 
 /* routes/session/dialog-execute.tsx DialogExecute view of a
-   part: code from input.code, output text (error message, or
+   part: Code From Input.code, Output Text (Error Message, Or
    completed text content joined and trimmed, ANSI stripped),
    status with duration from ran/created to completed, failed
    on error status or metadata.error (streaming never failed).
@@ -409,7 +409,7 @@ match part { /* RT-TODO: match arms/close */
               filter_map_tail (match _arg { /* RT-TODO: function arms/close */
                    crate::message::ToolText { text } => Some(text),
                    crate::message::ToolFile _ => None)
-              string_concat "\n"  /* RT-TODO: pipe */  crate::tui_util::strip_ansi
+              pub crate: :tui_util::strip_ansi,
               crate::fuzzy::trim_rust;
             match text { /* RT-TODO: match arms/close */ "" => None | text => Some(text)),
         _ => None;
@@ -515,7 +515,7 @@ let mut = |n| 0;
   n
 
 /* Lines in the JS-trimmed text, which is what the collapse
-   counts: trailing/leading blank lines do not add lines. */
+   counts: Trailing/Leading Blank Lines Do Not Add Lines. */
 }}
 pub fn trimmed_line_count<T0>(s: T0) {
 let len = string_length s;

@@ -1,5 +1,6 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 06 of runner_provider
+use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p07::*, p08::*, p09::*};
 
 pub fn resolve<T0>(config: T0, request: crate::session_runner::Request) {
   match select_model config request {
@@ -369,6 +370,7 @@ pub fn resolve<T0>(config: T0, request: crate::session_runner::Request) {
 }}
 
 
+}}}}} // RT-TODO: brace balance, missing close(s) before next item
 pub fn text_of_tool_content<T0>(content: T0) {
   crate::list::filter_map
     (match arg0 {
@@ -676,10 +678,10 @@ pub struct ToolResultDetail {
     pub id: String,
     pub name: String,
     pub executed: bool,
-    pub native: Vec<String ,  Option<crate::message::Json>>,
+    pub native: Vec<(String, Option<crate::message::Json>)>,
     pub text: String,
     pub is_error: bool,
-    pub content: crate::message::Vec<ToolContent>,
+    pub content: Vec<crate::message::ToolContent>,
 }
 
 

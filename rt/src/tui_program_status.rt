@@ -32,7 +32,7 @@ pub struct Pending {
 pub struct Record {
     pub state: String,
     /* RT-TODO: field / * idle | working | blocked | done | error | clear */
-  pub id: String option,
+  pub id: Option<String>,
     pub kind: Option<String>,
     pub app: Option<String>,
     pub title: Option<String>,
@@ -337,8 +337,8 @@ pub struct SessionStatus {
     pub busy: bool,
     pub unread: bool,
     pub outcome: Option<String>,
-    // RT-TODO: record field /* succeeded | failed | interrupted */   has_jobs : bool
-    // RT-TODO: record field /* a running job can wake the session again */
+    pub has_jobs: bool,
+    /* RT-TODO: record field a running job can wake the session again */
 }/* The sessions() callback: blocked outranks working; an unread
    result reports only with the terminal-results experiment, never
    for the viewed session while this terminal is focused (reading it

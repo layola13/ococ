@@ -1,32 +1,11 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-// RT-TODO: stitch continuation of oversized fn in previous part
-// (rattle has no include!; fragment text preserved below, not yet compiled)
-//                                                                             let quoted = (raw.contains(b'\'' as char) || raw.contains(b'"' as char));
-//                                                                             { st.heredocs = { let mut v = st.heredocs.clone(); v.extend(vec![(delimiter, quoted)]); v }; }
-//                                                                         }
-//                                                                     }
-//                                                                 }
-//                                                             };
-//                                                         }
-//                                                     }
-//                                                 }
-//                                             }
-//                                         }
-//                                     }
-//                                 },
-//                             }
-//                         }
-//                     }
-//                 }
-//             }
-//         }
-//     }
-// }
+use super::{p01::*,p02::*,p04::*,p05::*,p06::*,p07::*,p08::*};
+// read_redirect continuation stitched into p02.rt (round2)
 // /* Compound constructs and lists. [stop] words terminate the list
 //    (then/else/fi/do/done/esac/}).  */
-pub fn scan_list(st: _, depth: _, stop: _) {
+pub fn scan_list(st: super::RtTodo, depth: super::RtTodo, stop: super::RtTodo) {
     {
         fn go(_unit: ()) {
             {
@@ -79,7 +58,7 @@ pub fn scan_list(st: _, depth: _, stop: _) {
         (go)(())
     }
 }
-pub fn at_stop_word(st: _, stop: _) {
+pub fn at_stop_word(st: super::RtTodo, stop: super::RtTodo) {
     {
         let save = st.pos;
         match (peek)(st) {
@@ -106,7 +85,7 @@ pub fn at_stop_word(st: _, stop: _) {
         }
     }
 }
-pub fn expect_word(st: _, word: _) {
+pub fn expect_word(st: super::RtTodo, word: super::RtTodo) {
     {
         (skip_separators)(st);
         {
@@ -119,7 +98,7 @@ pub fn expect_word(st: _, word: _) {
         }
     }
 }
-pub fn scan_statement(st: _, depth: _, stop: _) {
+pub fn scan_statement(st: super::RtTodo, depth: super::RtTodo, stop: super::RtTodo) {
     {
         (skip_blanks)(st);
         if (((peek)(st) == Some(b'!')) && match (peek_at)(st, 1) {
@@ -206,7 +185,7 @@ pub fn scan_statement(st: _, depth: _, stop: _) {
        itself is not a command  */
                         let start = st.pos;
                         {
-                            fn find(i: _) {
+                            fn find(i: super::RtTodo) {
                                 if ((i + 1) >= st.n) {
                                     (opaque)("compound-command")
                                 } else {
@@ -610,7 +589,7 @@ pub fn scan_statement(st: _, depth: _, stop: _) {
         }
     }
 }
-pub fn extract_process_substitutions(st: _, text: _) {
+pub fn extract_process_substitutions(st: super::RtTodo, text: super::RtTodo) {
     {
         let n = (text.len() as i64);
         {
@@ -640,7 +619,7 @@ pub fn extract_process_substitutions(st: _, text: _) {
         }
     }
 }
-pub fn scan_trailing_redirects(st: _, depth: _) {
+pub fn scan_trailing_redirects(st: super::RtTodo, depth: super::RtTodo) {
     {
         let mut nested = Box::new(Vec::new());
         {
@@ -684,7 +663,7 @@ pub fn scan_trailing_redirects(st: _, depth: _) {
 }
 /* Header words (for/case): consume until do/in/{ at top level,
    extracting substitutions.  */
-pub fn scan_header(st: _, depth: _, case_header: _) {
+pub fn scan_header(st: super::RtTodo, depth: super::RtTodo, case_header: super::RtTodo) {
     let case_header = case_header.unwrap_or(false);
     {
         fn go(_unit: ()) {
@@ -771,12 +750,12 @@ pub fn scan_header(st: _, depth: _, case_header: _) {
 }
 /* Dynamic execution the scanner refuses to analyze (scan.ts
    finishBashCommand): alias definitions, compgen -C/-F, set -k.  */
-pub fn check_dynamic(_st: _, words: _) {
+pub fn check_dynamic(_st: super::RtTodo, words: super::RtTodo) {
     {
-        fn builtin(__arg: _) {
+        fn builtin(__arg: super::RtTodo) {
             match __arg {
                 /* RT-TODO: cons pattern head/tail */ ["builtin" | "command" | "time" | "coproc" | "!", ..] /* tail: rest */ => {
-                fn skip_flags(__arg: _) {
+                fn skip_flags(__arg: super::RtTodo) {
                     match __arg {
                         /* RT-TODO: cons pattern head/tail */ [w, ..] /* tail: rest */ if (((w.len() as i64) > 0) && (w[(0) as usize] == b'-')) => (skip_flags)(rest),
                         l => l,
@@ -802,7 +781,7 @@ pub fn check_dynamic(_st: _, words: _) {
     }
 }
 
-pub fn scan(input: _) {
+pub fn scan(input: super::RtTodo) {
     (scan_string)(0, input)
 }
 
@@ -818,6 +797,7 @@ pub enum PsClause {
     Ps_paren,
     Ps_do,
 }
+pub use PsClause::*;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PsHash {
@@ -826,6 +806,7 @@ pub enum PsHash {
     Ps_hash_clause,
     Ps_hash_switch,
 }
+pub use PsHash::*;
 
 /* RT-TODO: exception Ps_opaque of String; raises panic with message */
 
@@ -833,35 +814,35 @@ pub enum PsHash {
 
 /* RT-TODO: exception Ps_break; raises panic with message */
 
-pub fn ps_opaque(reason: _) {
+pub fn ps_opaque(reason: super::RtTodo) {
     panic!("{}", reason) /* raise Ps_opaque */
 }
 
-pub fn ps_is_space(c: _) {
+pub fn ps_is_space(c: super::RtTodo) {
     ((((((c == b' ') || (c == b'\t')) || (c == b'\n')) || (c == b'\r')) || (c == '\u{b}')) || (c == '\u{c}'))
 }
 
-pub fn ps_is_letter(c: _) {
+pub fn ps_is_letter(c: super::RtTodo) {
     ((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || ((c as i64) >= 0x80))
 }
 
-pub fn ps_is_digit(c: _) {
+pub fn ps_is_digit(c: super::RtTodo) {
     ((c >= b'0') && (c <= b'9'))
 }
 
-pub fn ps_is_word(c: _) {
+pub fn ps_is_word(c: super::RtTodo) {
     (((ps_is_letter)(c) || (ps_is_digit)(c)) || (c == b'_'))
 }
 
-pub fn ps_is_name(c: _) {
+pub fn ps_is_name(c: super::RtTodo) {
     (ps_is_word)(c)
 }
 
-pub fn ps_is_name_q(c: _) {
+pub fn ps_is_name_q(c: super::RtTodo) {
     ((ps_is_name)(c) || (c == b'?'))
 }
 
-pub fn ps_at(input: _, i: _) {
+pub fn ps_at(input: super::RtTodo, i: super::RtTodo) {
     if ((i >= 0) && (i < (input.len() as i64))) {
         Some(input[(i) as usize])
     } else {
@@ -869,7 +850,7 @@ pub fn ps_at(input: _, i: _) {
     }
 }
 
-pub fn ps_sub(input: _, start: _, len: _) {
+pub fn ps_sub(input: super::RtTodo, start: super::RtTodo, len: super::RtTodo) {
     {
         let n = (input.len() as i64);
         {
@@ -882,18 +863,18 @@ pub fn ps_sub(input: _, start: _, len: _) {
     }
 }
 
-pub fn ps_starts(input: _, i: _, s: _) {
+pub fn ps_starts(input: super::RtTodo, i: super::RtTodo, s: super::RtTodo) {
     {
         let m = (s.len() as i64);
         (((i + m) <= (input.len() as i64)) && (input[(i) as usize..((i) + (m)) as usize].to_string() == s))
     }
 }
 
-pub fn ps_starts_ci(input: _, i: _, s: _) {
+pub fn ps_starts_ci(input: super::RtTodo, i: super::RtTodo, s: super::RtTodo) {
     (ps_starts)(input.to_ascii_lowercase(), i, s.to_ascii_lowercase())
 }
 
-pub fn ps_trim_end(s: _) {
+pub fn ps_trim_end(s: super::RtTodo) {
     {
         let mut j = Box::new((s.len() as i64));
         {
@@ -905,11 +886,11 @@ pub fn ps_trim_end(s: _) {
     }
 }
 
-pub fn ps_trim(s: _) {
+pub fn ps_trim(s: super::RtTodo) {
     (ps_trim_end)((trim)(s))
 }
 
-pub fn ps_ends_with(s: _, suffix: _) {
+pub fn ps_ends_with(s: super::RtTodo, suffix: super::RtTodo) {
     {
         let n = (s.len() as i64);
         let m = (suffix.len() as i64);

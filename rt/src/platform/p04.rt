@@ -253,7 +253,8 @@ pub fn host_executable() {
 
 pub fn executable() {
  crate::lazy::force(host_executable)
-}}
+}
+// } // RT-TODO stitch: git module end
 
 
 pub mod open {
@@ -289,7 +290,8 @@ pub fn argv<T0>(target: T0) {
     if /*RT-TODO guard*/ crate::sys::file_exists((prefix  /*RT-TODO concat*/ +  "/bin/termux-open-url")) ->
       Some vec![ "termux-open-url", target ]
   _ => argv_for os crate::sys::file_exists(target),
-}}}
+}}
+// } // RT-TODO stitch: open module end
 
 
 pub mod clipboard {
@@ -335,4 +337,5 @@ pub fn argv_of_command<T0>(command: T0) {
   match crate::string::split_on_char(' ', command) {
   [ single ] => vec![ single ],
   _ => vec![ "/bin/sh", "-c", command ],
-}}}
+}}
+// } // RT-TODO stitch: clipboard module end

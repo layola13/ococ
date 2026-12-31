@@ -1,5 +1,6 @@
 // Ported from lib/tui_sidebar.ml (ococ 0.1.249)
 // part 02 of tui_sidebar
+use super::{p01::*, p03::*, p04::*, p05::*};
 
 pub fn host_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
   if s.host_rows == Vec::new() { Vec::new()
@@ -281,7 +282,7 @@ pub enum SidebarHit {
     Hit_usage_title,
     Hit_usage_model(String),
     Hit_compaction_fold,
-    Hit_compaction_copy(compaction_entry),
+    Hit_compaction_copy(CompactionEntry),
     Hit_compaction_jump(String),
     Hit_mcp_row(String),
     Hit_none,

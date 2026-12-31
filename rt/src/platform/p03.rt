@@ -38,7 +38,7 @@ pub mod terminal {
 // (pipe/file) captures nothing and apply/restore are
 // no-ops, so line prompts keep working there instead of
 // crashing on a missing tcgetattr.
-}
+// } // RT-TODO stitch: terminal items below stay inside mod terminal
 
 
 pub enum WindowsMode {
@@ -268,6 +268,7 @@ pub fn strip_line_cr<T0>(line: T0) {
   } else { line
 
 }}
+} // RT-TODO stitch: close mod terminal
 
 
 pub mod shell {
@@ -275,7 +276,7 @@ pub mod shell {
 // Windows branches (gitbash, COMSPEC, app execution aliases) keep
 // their shape behind [platform]; the Linux target resolves through
 // executable checks and PATH like the original unix path.
-}
+// } // RT-TODO stitch: shell items below stay inside mod shell
 
 
 pub enum Platform {
@@ -604,9 +605,9 @@ pub fn list_<T0, T1>(options_gitbash: T0, bin: T1) {
 
 
 }
-pub struct Platform {
+pub struct Service { // RT-TODO: shell service record (type t), was Platform
     pub shell: Option<String>,
-    pub transforms: Box<dyn Fn(Option<Vec<String> ref_) -> ()>>,
+    pub transforms: Vec<Box<dyn Fn(std::sync::Arc<std::sync::Mutex<Option<String>>>)>>, // RT-TODO: (string option ref -> unit) list
     pub bin: Option<String>,
     pub options_gitbash: Option<String>,
     pub on_updated: Box<dyn Fn(()) -> ()>,
@@ -642,7 +643,8 @@ pub fn resolve_service<T0, T1>(t: T0, priority: T1) {
 pub fn list_service<T0>(t: T0) {
  list_ /*RT-TODO opt-label*/ options_gitbash: t.options_gitbash /*RT-TODO opt-label*/ bin: t.bin ()
 
-}}
+}
+} // RT-TODO stitch: close mod shell
 
 
 pub mod deps {

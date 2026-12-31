@@ -1,7 +1,7 @@
 // Ported from lib/mini.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn step(state: _, key: _) {
+pub fn step(state: super::RtTodo, key: super::RtTodo) {
     match key {
         Eof => (state, Exit),
         Paste(text) => if (text == "") {
@@ -37,7 +37,7 @@ pub fn step(state: _, key: _) {
             {
                 let before = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
                 {
-                    fn skip_spaces(i: _) {
+                    fn skip_spaces(i: super::RtTodo) {
                         if ((i > 0) && (before[((i - 1)) as usize].clone() == " ")) {
                             (skip_spaces)((i - 1))
                         } else {
@@ -45,7 +45,7 @@ pub fn step(state: _, key: _) {
                         }
                     }
                     {
-                        fn skip_word(i: _) {
+                        fn skip_word(i: super::RtTodo) {
                             if ((i > 0) && (before[((i - 1)) as usize].clone() != " ")) {
                                 (skip_word)((i - 1))
                             } else {
@@ -62,7 +62,7 @@ pub fn step(state: _, key: _) {
             {
                 let len = (chars.len() as i64);
                 {
-                    fn skip_spaces(i: _) {
+                    fn skip_spaces(i: super::RtTodo) {
                         if ((i < len) && (chars[(i) as usize].clone() == " ")) {
                             (skip_spaces)((i + 1))
                         } else {
@@ -70,7 +70,7 @@ pub fn step(state: _, key: _) {
                         }
                     }
                     {
-                        fn skip_word(i: _) {
+                        fn skip_word(i: super::RtTodo) {
                             if ((i < len) && (chars[(i) as usize].clone() != " ")) {
                                 (skip_word)((i + 1))
                             } else {
@@ -242,14 +242,14 @@ pub fn terminal_size() {
    never guess). Reply shape: ESC ] 10 ; rgb:RRRR/GGGG/BBBB
    terminated by BEL or ST; components are 1-4 hex digits
    scaled to 8 bits.  */
-pub fn parse_osc_color_reply(text: _) {
+pub fn parse_osc_color_reply(text: super::RtTodo) {
     {
-        fn find_sub(needle: _) {
+        fn find_sub(needle: super::RtTodo) {
             {
                 let n = (needle.len() as i64);
                 let h = (text.len() as i64);
                 {
-                    fn go(i: _) {
+                    fn go(i: super::RtTodo) {
                         if ((i + n) > h) {
                             None
                         } else {
@@ -265,7 +265,7 @@ pub fn parse_osc_color_reply(text: _) {
             }
         }
         {
-            fn component(hex: _) {
+            fn component(hex: super::RtTodo) {
                 match (int_of_string_opt)(format!("{}{}", "0x", hex)) {
                     None => None,
                     Some(value) => {
@@ -282,14 +282,14 @@ pub fn parse_osc_color_reply(text: _) {
                 }
             }
             {
-                fn slot(code: _) {
+                fn slot(code: super::RtTodo) {
                     match (find_sub)(format!("]{};rgb:", code)) {
                         None => None,
                         Some(at) => {
                             let rest = text[((at + 8)) as usize..(((at + 8)) + ((((text.len() as i64) - at) - 8))) as usize].to_string();
                             {
                                 let stop = {
-                                    fn go(i: _) {
+                                    fn go(i: super::RtTodo) {
                                         if (i >= (rest.len() as i64)) {
                                             i
                                         } else {
@@ -322,7 +322,7 @@ pub fn parse_osc_color_reply(text: _) {
    within [timeout] seconds yields [(None, None)]. Any stray
    bytes read are consumed here; late replies are swallowed by
    the input decoder's OSC handling.  */
-pub fn probe_terminal_colors(fd: _, timeout: _) {
+pub fn probe_terminal_colors(fd: super::RtTodo, timeout: super::RtTodo) {
     let timeout = timeout.unwrap_or(0.15);
     if (!stub_unix_isatty(fd)) {
         (None, None)
@@ -389,7 +389,7 @@ pub fn probe_terminal_colors(fd: _, timeout: _) {
 /* Tokens occupying the context window after the most recent
    completed step (last assistant usage, not the session
    cumulative total): input + cache + output of that step.  */
-pub fn last_context_used(messages: _) {
+pub fn last_context_used(messages: super::RtTodo) {
     messages.iter().cloned().fold(0, |acc, x| (|acc, message| match message {
         crate::message::Message::Assistant(/* RT-TODO: record pattern type */ { tokens: Some(t), _ }) => ((((t.input + t.cache_read) + t.cache_write) + t.output) as i64),
         _ => acc,
@@ -414,7 +414,7 @@ pub fn create_decoder(_unit: ()) {
     Decoder { pending: "" }
 }
 
-pub fn ctrl_key_of_letter(__arg: _) {
+pub fn ctrl_key_of_letter(__arg: super::RtTodo) {
     match __arg {
         b'a' => Ctrl_a,
         b'c' => Ctrl_c,
@@ -433,7 +433,7 @@ pub fn ctrl_key_of_letter(__arg: _) {
     }
 }
 
-pub fn key_of_control(code: _) {
+pub fn key_of_control(code: super::RtTodo) {
     match code {
         1 => Ctrl_a,
         3 => Ctrl_c,
@@ -458,7 +458,7 @@ pub fn key_of_control(code: _) {
     }
 }
 
-pub fn csi_key(params: _, final_: _) {
+pub fn csi_key(params: super::RtTodo, final_: super::RtTodo) {
     {
         let nums = params.split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|part| if (part == "") {
             1
@@ -605,7 +605,7 @@ pub fn csi_key(params: _, final_: _) {
 }
 
 // Parse one key from the head of [s]. [None] = need more bytes.
-pub fn parse_key(s: _) {
+pub fn parse_key(s: super::RtTodo) {
     {
         let n = (s.len() as i64);
         if (n == 0) {
@@ -623,7 +623,7 @@ pub fn parse_key(s: _) {
                                     // bracketed paste: whole segment, no per-line submit
                                     let close = "\u{1b}[201~";
                                     {
-                                        fn find(i: _) {
+                                        fn find(i: super::RtTodo) {
                                             if ((i + 6) > n) {
                                                 None
                                             } else {
@@ -644,7 +644,7 @@ pub fn parse_key(s: _) {
                                 if ((n >= 3) && (s[(2) as usize] == b'<')) {
                                     {
                                         // SGR mouse: ESC[<button;x;yM/m; wheel = 64/65
-                                        fn scan(i: _) {
+                                        fn scan(i: super::RtTodo) {
                                             if (i >= n) {
                                                 None
                                             } else {
@@ -673,7 +673,7 @@ pub fn parse_key(s: _) {
                                     }
                                 } else {
                                     {
-                                        fn scan(i: _) {
+                                        fn scan(i: super::RtTodo) {
                                             if (i >= n) {
                                                 None
                                             } else {
@@ -700,7 +700,7 @@ pub fn parse_key(s: _) {
                                 {
                                     /* OSC reply (e.g. late OSC 10/11 palette answer): swallow
            through BEL or ST so it never reaches the composer  */
-                                    fn find(i: _) {
+                                    fn find(i: super::RtTodo) {
                                         if (i >= n) {
                                             None
                                         } else {
@@ -779,7 +779,7 @@ pub fn parse_key(s: _) {
                                     if (n < need) {
                                         {
                                             // incomplete only if the tail could still complete it
-                                            fn cont(i: _) {
+                                            fn cont(i: super::RtTodo) {
                                                 ((i >= n) || ((((s[(i) as usize] as i64) & 0xC0) == 0x80) && (cont)((i + 1))))
                                             }
                                             if (cont)(1) {
@@ -801,11 +801,11 @@ pub fn parse_key(s: _) {
     }
 }
 
-pub fn feed_decoder(decoder: _, chunk: _) {
+pub fn feed_decoder(decoder: super::RtTodo, chunk: super::RtTodo) {
     {
         { decoder.pending = format!("{}{}", decoder.pending, chunk); };
         {
-            fn go(acc: _) {
+            fn go(acc: super::RtTodo) {
                 match (parse_key)(decoder.pending) {
                     None => { let mut v = acc.clone(); v.reverse(); v },
                     Some(key, consumed) => {
@@ -819,7 +819,7 @@ pub fn feed_decoder(decoder: _, chunk: _) {
     }
 }
 
-pub fn flush_decoder(decoder: _) {
+pub fn flush_decoder(decoder: super::RtTodo) {
     {
         let pending = decoder.pending;
         {
@@ -842,7 +842,7 @@ pub fn flush_decoder(decoder: _) {
 }
 
 // unterminated paste at EOF/timeout: insert what arrived
-pub fn decode_keys(chunk: _) {
+pub fn decode_keys(chunk: super::RtTodo) {
     {
         let decoder = (create_decoder)(());
         {

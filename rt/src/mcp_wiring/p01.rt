@@ -197,14 +197,14 @@ pub struct ServerState {
     pub pool_key: Option<String>,
     pub instructions: Option<String>,
     pub skills: Vec<crate::mcp::Skill>,
-    // RT-TODO: record field /* Last listed tools/instructions/skills, kept across a drop or
-     restart and seeded from the saved listing (resilience.ts). */   mutable retained : Option<crate::mcp_resilience::Retained>
-    // RT-TODO: record field /* Scheduled reconnect backoff (index.ts failed/revive): set on a
+    /* RT-TODO: record field Last listed tools/instructions/skills, kept across a drop or
+     */ pub retained: Option<crate::mcp_resilience::Retained>,
+    /* RT-TODO: record field Scheduled reconnect backoff (index.ts failed/revive): set on a
      failed start, cleared on connect; a request revives the server
-     only once retry_at has passed. */   mutable retry : Option<crate::mcp_resilience::Retry>
-    // RT-TODO: record field /* entry.connected: a remote server that once connected treats a
-     later 404/410 as a restart, !as gone. */   mutable ever_connected : bool
-    // RT-TODO: record field /* Serializes lifecycle operations per server (index.ts locks). */   lock : mutex_t
+     */ pub retry: Option<crate::mcp_resilience::Retry>,
+    /* RT-TODO: record field entry.connected: a remote server that once connected treats a
+     */ pub ever_connected: bool,
+    pub lock: mutex_t,
 }/* Where a server's credentials live (index.ts credentialsOf): its
    identity's integration for an identity server, else its own. */
 pub fn credentials_integration<T0>(server: T0) {
@@ -217,18 +217,18 @@ pub struct McpWiring {
     pub version: String,
     pub global_timeout: Option<crate::mcp::Timeout>,
     pub credentials: crate::credential::Store,
-    // RT-TODO: record field /* Sends one OAuth refresh form request; injected so tests mock
+    /* RT-TODO: record field Sends one OAuth refresh form request; injected so tests mock
      the token endpoint. Default is anonymous failure: no refresh
      transport is wired by default, a 401 then ends in needs_auth
-     exactly like a server with no refresh token. */   refresh_send :     crate::oauth_refresh::token_request -> Result<i64 , String, String,String>
-    // RT-TODO: record field /* forms.ask seam: elicitation is only advertised when a form
+     */ pub refresh_send: Box<dyn Fn(crate::oauth_refresh::TokenRequest) -> Result<i64, String>>,
+    /* RT-TODO: record field forms.ask seam: elicitation is only advertised when a form
      handler is injected (index.ts always has the Form service).
      With a form state instead, the default ask registers the form
-     there, where the TUI/server form routes list and settle it. */   elicitation_ask : Option<(crate::mcp::form_request -> crate::mcp::form_state)>
-    pub elicitation_reply: Box<dyn Fn(Box<dyn Fn((String)) -> ()) option>>,
+     */ pub elicitation_ask: Option<Box<dyn Fn(crate::mcp::FormRequest) -> crate::mcp::FormState>>,
+    pub elicitation_reply: Option<Box<dyn Fn(String) -> ()>>,
     pub form_state: Option<crate::session_deep::State>,
-    // RT-TODO: record field /* Saved tool listings live in the kv table when a database is
-     wired (resilience.ts); workspace_id keys them per workspace. */   kv_db : Option<crate::sqlite_store::SqliteStore>
+    /* RT-TODO: record field Saved tool listings live in the kv table when a database is
+     */ pub kv_db: Option<crate::sqlite_store::SqliteStore>,
     pub workspace_id: Option<String>,
     pub form_counter: i64,
     pub url_elicitations: std::collections::HashMap<String, String>,
@@ -303,7 +303,7 @@ let opt = |name| match _arg { /* RT-TODO: function arms/close */
 }}}}}}
 pub fn form_ask_of_state<T0, T1, T2, T3>(state: T0, request: T1, cp: T2, form_request: T3) {
 match
-    crate::session_deep::form_create state request.id
+    crate::session_deep::form_create State Request.id
       request.session_id request.title
       (Some(request).metadata)
       (list_map form_field_json request.fields)
@@ -396,7 +396,7 @@ option_iter run_maintenance kv_db;
   /* Credential watcher (index.ts): a switched account brings its
      servers back online without a restart. Forked, since the
      switch may be published from inside a connect/auth flow. */
-  crate::credential::subscribe_switched credentials
+  crate::credential::subscribe_switched Credentials
     (|integration_id _credential_id|       if registry.started {
         let _ =
           (thread_create
@@ -432,7 +432,7 @@ list_map
     registry.servers
 }
 pub fn render_list<T0>(registry: T0) {
-crate::mcp::render_list (statuses registry)
+crate::mcp::render_list (Statuses Registry)
 
 /* Server instructions from the handshake, per connected server. */
 }
@@ -524,7 +524,7 @@ match (server.config, registry.identity_service) { /* RT-TODO: match arms/close 
                         url Vec::new()
                   crate::mcp::Local _ => Vec::new();
                 match
-                  crate::oauth_refresh::refresh_via_endpoint url client_id headers
+                  crate::oauth_refresh::refresh_via_endpoint Url ClientId Headers
                     registry.refresh_send (now_ms ()) value
                 with
                 Ok(refreshed) =>                     let _ =
@@ -540,7 +540,7 @@ match (server.config, registry.identity_service) { /* RT-TODO: match arms/close 
           (|()|             match latest_credential registry integration_id { /* RT-TODO: match arms/close */
             Some { crate::credential::value, _ } => (
                 match
-                  crate::mcp_remote::token_decision (now_ms ())
+                  crate::mcp_remote::token_decision (NowMs ())
                     spent (Some(value))
                 with
                 crate::mcp_remote::Present token => token,
@@ -618,7 +618,7 @@ match server.retained { /* RT-TODO: match arms/close */
 }}
 pub fn saved_keys<T0, T1, T2>(registry: T0, server: T1, credential_id: T2) {
 let key = |cwd|
-    crate::mcp_resilience::saved_key registry.workspace_id
+    crate::mcp_resilience::saved_key Registry.workspace_id
       credential_id cwd server.config;
   match server.config { /* RT-TODO: match arms/close */
   crate::mcp::Remote _ => [ key None ],
@@ -722,7 +722,7 @@ let remote =
 }}}}}}
 }
 pub fn elicitation_present_hook<T0, T1, T2, T3, T4, T5, T6>(ession_deep: T0, state: T1, cp: T2, form_request: T3, form_state: T4, option_arg5: T5, ref_arg6: T6) {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn elicitation_ask_of<T0>(registry: T0) {
 match registry.elicitation_ask { /* RT-TODO: match arms/close */
@@ -754,8 +754,8 @@ option_map
         crate::mcp::ask =
           (|request|             (match
                ( request.crate::mcp::id,
-                 crate::json::find "elicitationID" request.metadata,
-                 crate::json::find "server" request.metadata )
+                 crate::json::find "elicitationID" Request.metadata,
+                 crate::json::find "Server" Request.metadata )
              with
             Some(form_id), Some (crate::json::String elicitation_id),
               Some (crate::json::String server) =>                 hashtbl_replace registry.url_elicitations
@@ -764,7 +764,7 @@ option_map
             let state = ask request;
             (match
                ( crate::json::find "elicitationID" request.metadata,
-                 crate::json::find "server" request.metadata )
+                 crate::json::find "Server" Request.metadata )
              with
             Some (crate::json::String elicitation_id), Some (crate::json::String server) =>                 hashtbl_remove registry.url_elicitations
                   (server + "\x00" + elicitation_id)

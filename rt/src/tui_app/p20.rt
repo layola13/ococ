@@ -86,7 +86,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
         super::fold_reply_target(state, text)
     };
     match if secret_like { Some(("secret".to_string(), "".to_string())) } else { super::parse_slash_head(text) } {
-        Some((name, _)) if name == "secret" => super::submit_prompt_inner(files, state, text),
+        Some((name, _)) if name == "secret" => super::submit_prompt_inner(files, vec![], true, false, state, text),
         Some(("reply", _)) => super::dispatch_command(state, "messages.reply".to_string()),
         Some(("reply-clear", _)) => super::dispatch_command(state, "messages.reply.clear".to_string()),
         Some((name, raw_args)) => {
@@ -96,10 +96,9 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                     match command.id.as_str() {
                         "session.rename" if super::is_home(state) =>
                             (
-                                super::show_toast(
-                                    state,
+                                super::show_toast(None, state,
                                     crate::tui_screens::toast_make(
-                                    crate::tui_screens::Toast_warning,
+                                    crate::tui_screens::ToastVariant::Toast_warning,
                                     "Open a session first".to_string(),
                                 ),
                                 ),
@@ -115,10 +114,9 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                         "session.cd" =>
                             if args == "" {
                                 (
-                                    super::show_toast(
-                                        state,
+                                    super::show_toast(None, state,
                                         crate::tui_screens::toast_make(
-                                        crate::tui_screens::Toast_error,
+                                        crate::tui_screens::ToastVariant::Toast_error,
                                         "Directory is required".to_string(),
                                     ),
                                     ),
@@ -146,10 +144,9 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                 (state, super::Action::Continue)
                             } else if super::is_home(state) {
                                 (
-                                    super::show_toast(
-                                        state,
+                                    super::show_toast(None, state,
                                         crate::tui_screens::toast_make(
-                                        crate::tui_screens::Toast_warning,
+                                        crate::tui_screens::ToastVariant::Toast_warning,
                                         "Open a session first".to_string(),
                                     ),
                                     ),
@@ -170,10 +167,9 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                     Some(path) => super::open_file_preview(state, path),
                                     None =>
                                         (
-                                            super::show_toast(
-                                                state,
+                                            super::show_toast(None, state,
                                                 crate::tui_screens::toast_make(
-                                                crate::tui_screens::Toast_error,
+                                                crate::tui_screens::ToastVariant::Toast_error,
                                                 format!("{}{}", "File not found: ", args),
                                             ),
                                             ),
@@ -209,31 +205,29 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                             ),
                         None if crate::tui_input::known_plugin_slash(name) =>
                             (
-                                super::show_toast(
-                                    state,
+                                super::show_toast(None, state,
                                     crate::tui_screens::toast_make(
                                     8000,
-                                    crate::tui_screens::Toast_warning,
+                                    crate::tui_screens::ToastVariant::Toast_warning,
                                     crate::tui_input::plugin_slash_install_hint(name),
                                 ),
                                 ),
                                 super::Action::Continue,
                             ),
                         None =>
-                            match (super::server_command_hook.lock().unwrap().clone())(
+                            match (*super::server_command_hook().lock())(
                                 crate::session::id(super::tui(state).session),
                                 name,
                                 raw_args,
                             ) {
-                                Some(Ok(Some(expanded))) => super::submit_prompt_inner(files, false, state, expanded),
+                                Some(Ok(Some(expanded))) => super::submit_prompt_inner(files, vec![], false, false, state, expanded),
                                 Some(Ok(None)) => (state, super::Action::Continue),
                                 Some(Err(message)) =>
                                     (
-                                        super::show_toast(
-                                            state,
+                                        super::show_toast(None, state,
                                             crate::tui_screens::toast_make(
                                             crate::i18n::tr("Failed to run command".to_string()),
-                                            crate::tui_screens::Toast_error,
+                                            crate::tui_screens::ToastVariant::Toast_error,
                                             message,
                                         ),
                                         ),
@@ -241,7 +235,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                     ),
                                 None if name == "goal" =>
                                     if super::session_drain_active(state) {
-                                        match super::goal_command_hook.lock().unwrap().clone() {
+                                        match (*super::goal_command_hook().lock()).clone() {
                                             Some(hook) =>
                                                 match hook(
                                                     crate::session::id(super::tui(state).session),
@@ -253,18 +247,17 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                                     Ok(_) => (state, super::Action::Continue),
                                                     Err(message) =>
                                                         (
-                                                            super::show_toast(
-                                                                state,
+                                                            super::show_toast(None, state,
                                                                 crate::tui_screens::toast_make(
                                                                 crate::i18n::tr("Failed to run command".to_string()),
-                                                                crate::tui_screens::Toast_error,
+                                                                crate::tui_screens::ToastVariant::Toast_error,
                                                                 message,
                                                             ),
                                                             ),
                                                             super::Action::Continue,
                                                         ),
                                                 },
-                                            None => super::submit_prompt_inner(files, false, state, text),
+                                            None => super::submit_prompt_inner(files, vec![], false, false, state, text),
                                         }
                                     } else {
                                         super::stash_goal_submit(
@@ -273,14 +266,14 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                                             mentions,
                                             super::Delivery::Steer,
                                         );
-                                        super::submit_prompt_inner(files, false, state, text)
+                                        super::submit_prompt_inner(files, vec![], false, false, state, text)
                                     },
-                                None => super::submit_prompt_inner(files, state, text),
+                                None => super::submit_prompt_inner(files, vec![], true, false, state, text),
                             },
                     },
             }
         }
-        None => super::submit_prompt_inner(files, state, text),
+        None => super::submit_prompt_inner(files, vec![], true, false, state, text),
     }
 }
 
@@ -289,13 +282,13 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
 //   ?mentions = vec![]
 pub fn submit_prompt(files: Vec<crate::tui_input::FileChip>, mentions: Vec<crate::tui_input::Mention>, state: super::State, text: String) -> (super::State, super::Action) {
     let trimmed = crate::tui_input::trim_unicode(text);
-    match (super::plugin_prompt_prefix_hook.lock().unwrap().clone())(trimmed) {
+    match (*super::plugin_prompt_prefix_hook().lock())(trimmed) {
         Some(command_id) => (state, super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id, "\n", trimmed))),
         None => super::submit_prompt_rest(files, mentions, state, text),
     }
 }
 
-pub fn on_turn_event(state: super::State, event: crate::notty::unescape::Event) -> super::State {
+pub fn on_turn_event(state: super::State, event: crate::tui_app::notty::unescape::Event) -> super::State {
     super::State { live: crate::tui_live::on_turn_event(state.live, event), ..state }
 }
 
@@ -318,12 +311,12 @@ pub fn host_rows_of_metrics(m: crate::host_metrics::HostMetrics) -> Vec<super::R
     // cxu progressColor: >=85 bad, >=65 warn, else ok;
     //     unavailable muted (never invented green)
     let level_of_percent = |__rt_arg| match __rt_arg {
-        None => crate::tui_sidebar::Host_muted,
-        Some(value) if value >= 85.0 => crate::tui_sidebar::Host_bad,
-        Some(value) if value >= 65.0 => crate::tui_sidebar::Host_warn,
-        Some(_) => crate::tui_sidebar::Host_ok,
+        None => crate::tui_sidebar::HostLevel::Host_muted,
+        Some(value) if value >= 85.0 => crate::tui_sidebar::HostLevel::Host_bad,
+        Some(value) if value >= 65.0 => crate::tui_sidebar::HostLevel::Host_warn,
+        Some(_) => crate::tui_sidebar::HostLevel::Host_ok,
     };
-    let pct = |__rt_arg| match __rt_arg { Some(value) => format!("{:.0f}%", value), None => "—".to_string() };
+    let pct = |__rt_arg| match __rt_arg { Some(value) => format!("{:.0}%", value), None => "—".to_string() };
     let bytes = |__rt_arg| match __rt_arg {
         Some(value) => {
             let units = vec!["B".to_string(), "KB".to_string(), "MB".to_string(), "GB".to_string(), "TB".to_string()];
@@ -331,44 +324,44 @@ pub fn host_rows_of_metrics(m: crate::host_metrics::HostMetrics) -> Vec<super::R
             let go = |value, i| if value >= 1024.0 && i < 4 {
                     go(value / 1024.0, i + 1)
                 } else {
-                    format!("{:.1f} {}", value, units[i as usize].clone())
+                    format!("{:.1} {}", value, units[i as usize].clone())
                 };
             go(value, 0)
         }
         None => "—".to_string(),
     };
-    let (fps, _frame_ms) = super::debug_fps_stats.lock().unwrap().clone();
+    let (fps, _frame_ms) = (*super::debug_fps_stats().lock()).clone();
     // cxu fpsColor: >=50 ok, >=30 warn, else bad
     let fps_level = if fps >= 50.0 {
-        crate::tui_sidebar::Host_ok
-    } else if fps >= 30.0 { crate::tui_sidebar::Host_warn } else { crate::tui_sidebar::Host_bad };
+        crate::tui_sidebar::HostLevel::Host_ok
+    } else if fps >= 30.0 { crate::tui_sidebar::HostLevel::Host_warn } else { crate::tui_sidebar::HostLevel::Host_bad };
     let load_level = match (m.load_avg, m.cores) {
         (Some((a, _, _)), Some(cores)) if cores > 0 => level_of_percent(Some(a / (cores as f64) * 100.0)),
-        _ => crate::tui_sidebar::Host_muted,
+        _ => crate::tui_sidebar::HostLevel::Host_muted,
     };
     vec![
         vec![
-            ("CPU ".to_string(), crate::tui_sidebar::Host_base),
+            ("CPU ".to_string(), crate::tui_sidebar::HostLevel::Host_base),
             (pct(m.cpu_percent), level_of_percent(m.cpu_percent)),
-            (" · RAM ".to_string(), crate::tui_sidebar::Host_base),
+            (" · RAM ".to_string(), crate::tui_sidebar::HostLevel::Host_base),
             (pct(m.mem_percent), level_of_percent(m.mem_percent)),
         ],
         vec![
-            ("APP ".to_string(), crate::tui_sidebar::Host_muted),
+            ("APP ".to_string(), crate::tui_sidebar::HostLevel::Host_muted),
             (pct(m.app_cpu_percent), level_of_percent(m.app_cpu_percent)),
-            (format!("{}{}{}", " · ", bytes(m.app_rss), " · "), crate::tui_sidebar::Host_muted),
-            (format!("{:.0f} FPS", fps), fps_level),
+            (format!("{}{}{}", " · ", bytes(m.app_rss), " · "), crate::tui_sidebar::HostLevel::Host_muted),
+            (format!("{:.0} FPS", fps), fps_level),
         ],
         vec![
-            ("Disk ".to_string(), crate::tui_sidebar::Host_muted),
+            ("Disk ".to_string(), crate::tui_sidebar::HostLevel::Host_muted),
             (pct(m.disk_percent), level_of_percent(m.disk_percent)),
-            (format!("{}{}{}", " · ", bytes(m.disk_free), " free"), crate::tui_sidebar::Host_muted),
+            (format!("{}{}{}", " · ", bytes(m.disk_free), " free"), crate::tui_sidebar::HostLevel::Host_muted),
         ],
         vec![
-            ("Load ".to_string(), crate::tui_sidebar::Host_muted),
+            ("Load ".to_string(), crate::tui_sidebar::HostLevel::Host_muted),
             (
                 match m.load_avg {
-                    Some((a, b, c)) => format!("{:.2f} / {:.2f} / {:.2f}", a, b, c),
+                    Some((a, b, c)) => format!("{:.2} / {:.2} / {:.2}", a, b, c),
                     None => "—".to_string(),
                 },
                 load_level,
@@ -381,10 +374,10 @@ pub static host_refresh_at: std::sync::LazyLock<super::RtRef<f64>> =
     std::sync::LazyLock::new(|| super::rt_ref(0.0));
 
 pub fn refresh_host_rows(now: f64, state: super::State) -> super::State {
-    if now - super::host_refresh_at.lock().unwrap().clone() < 1.0 {
+    if now - (*super::host_refresh_at.lock()).clone() < 1.0 {
         state
     } else {
-        *super::host_refresh_at.lock().unwrap() = now;
+        *super::host_refresh_at.lock() = now;
         let rows = super::host_rows_of_metrics(crate::host_metrics::sample(now, ()));
         if rows == state.sidebar.host_rows {
             state
@@ -463,24 +456,24 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                     .into_iter().fold(state, |st, id| super::set_group_expanded_value(st, crate::tui_message::compaction_key(id), true));
         let before_messages = crate::tui_live::visible_history(super::tui(state)).0.clone()
                         .into_iter().map(|message| match message {
-                crate::message::Compaction { base, reason, status: crate::message::Compaction_completed { summary, .. } } if completed_folded.contains(&base.id) =>
+                crate::message::Compaction { base, reason, status: crate::message::CompactionStatus::Compaction_completed { summary, .. } } if completed_folded.contains(&base.id) =>
                     crate::message::Compaction(
                         crate::tui_screens::DiffBase {
                         base: base,
                         reason: reason,
-                        status: crate::message::Compaction_running(crate::message::CompactionPart { summary: summary }),
+                        status: crate::message::CompactionStatus::Compaction_running(crate::message::CompactionPart { summary: summary }),
                     },
                     ),
                 _ => message,
             })
                             .collect::<Vec<_>>();
-        super::anchor_after_auto_fold(before, state, before_messages, ())
+        super::anchor_after_auto_fold(before, state, Some(before_messages))
     }
 };
     // split pane periodic refresh (stream events force it from
     //     merge_live; the tick covers tool-running silence, settle,
     //     another terminal's turns, and the Working animation)
-    let state = super::split_refresh(now, state);
+    let state = super::split_refresh(now, None, state);
     let state = match (state.panel, state.shell_job) {
         // DialogShellOutput 1s poll (dialog-shell-output.tsx): while
         //       the panel is open, append pages at the cursor; a vanished
@@ -496,7 +489,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                 None => {
                     let previous = state.screens.shell_view.clone().unwrap_or(crate::tui_screens::TuiScreens {
                         shell_command: "".to_string(),
-                        shell_status: crate::tui_screens::Shell_exited(None),
+                        shell_status: crate::tui_screens::ShellStatus::Shell_exited(None),
                         shell_output: None,
                         shell_omitted: false,
                         shell_error: None,
@@ -579,7 +572,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     //       1200ms (viewer.tsx OSD_MS). Identity when idle.
     // dt capped: playback wakes at animation cadence, and a
     //       resume after a long pause must not jump the position
-    let dt = if state.media_tick_at <= 0.0 { 0.0 } else { (0.0).max((0.25).min(now - state.media_tick_at)) };
+    let dt = if state.media_tick_at <= 0.0 { 0.0 } else if now - state.media_tick_at > 0.25 { 0.25 } else if now - state.media_tick_at < 0.0 { 0.0 } else { now - state.media_tick_at };
     let advance = |playing, position, duration, loop_| if !playing || dt == 0.0 {
             (playing, position)
         } else {
@@ -628,7 +621,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
             let app = state.live.app;
             super::State {
                 live: crate::tui_live::State {
-                    app: crate::tui_live::App { leader: crate::tui_dialog::Idle, ..app },
+                    app: crate::tui_live::App { leader: crate::tui_dialog::LeaderState::Idle, ..app },
                     ..state.live
                 },
                 ..state
@@ -743,18 +736,18 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
             if !execute {
                 let loading = crate::tui_dialog::TuiDialog {
                     filter: dialog.filter,
-                    ..super::diff_base_dialog(state, super::LoadState::Loading, vec![])
+                    ..super::diff_base_dialog(state, "Loading".to_string(), vec![])
                 };
                 super::State {
                     dialog: Some((super::DialogKind::Diff_base, loading)),
-                    diff_base_status: super::LoadState::Loading,
+                    diff_base_status: "Loading",
                     diff_base_due: Some((now + 0.01, query, true)),
                     ..state
                 }
             } else {
                 let (status, names) = match state.screens.diff_branch_search(query) {
-                    Ok(names) => (super::LoadState::Idle, names),
-                    Err(_) => (super::LoadState::Error, vec![]),
+                    Ok(names) => ("Idle".to_string(), names),
+                    Err(_) => ("Error".to_string(), vec![]),
                 };
                 let dialog = crate::tui_dialog::TuiDialog {
                     filter: dialog.filter,
@@ -771,7 +764,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
                 };
                 super::State {
                     dialog: Some((super::DialogKind::Diff_base, dialog)),
-                    diff_base_status: status,
+                    diff_base_status: match status.as_str() { "Loading" => "Loading", "Error" => "Error", _ => "Idle" },
                     diff_base_due: None,
                     ..state
                 }

@@ -9,11 +9,11 @@ pub fn load_context_cont1() -> RtAny {
                                     ("baseURL", crate::json::String (root + "/v1"));
                                     ("provider", crate::json::String "litellm");
                                   ]);
-                         };
+                                  ]; // RT-TODO stitch fragment
                        models =
                          crate::subscription_models::litellm::apply ~configured
                            snapshot.models discovered;
-                     },
+                     ; // RT-TODO stitch fragment
                      [] ))
       ;
       let discover_google_plan catalog =
@@ -855,4 +855,5 @@ pub fn load_context_cont1() -> RtAny {
             fst ( crate_::models_catalog::apply_config prepared (live_config ()))
           ;
           crate::gc_policy::trace "refresh.apply.configured";
-}
+// RT-TODO stitch: }
+} // RT-TODO stitch close

@@ -156,12 +156,12 @@ pub fn with_lock(cache: SharedCache, run: String) {
 }
 
 // RT-TODO: return type of poll to pin in compile phase.
-pub fn poll(handle: Handle) {
+pub fn poll<A, E>(handle: Handle<A, E>) {
     handle.result
 }
 
 // RT-TODO: return type of join to pin in compile phase.
-pub fn join(cache: SharedCache, handle: Handle) {
+pub fn join<A, E>(cache: SharedCache, handle: Handle<A, E>) {
     with_lock(cache, (|_unit| { {
     while (handle.result == None) { rt_stub_condition_wait!(handle.cond, cache.mutex); };
     handle.result.clone().unwrap()

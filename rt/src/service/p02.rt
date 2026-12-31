@@ -92,7 +92,7 @@ pub fn incumbent(file: RtAny, version: RtAny, url: RtAny, _unit: ()) -> RtAny {
 pub enum Decision {
     Reuse,
     Wait,
-    Replace(RtAny) // RT-TODO poly variant Handoff,
+    Replace(RtAny), // RT-TODO poly variant Handoff
     // RT-TODO variant: `Clear ]
     Fail(String),
 }

@@ -1,5 +1,6 @@
 // Ported from lib/tool_loop.ml (ococ 0.1.249)
 // part 03 of tool_loop
+use super::{p01::*, p02::*, p04::*};
 
 pub fn execute_env_secret<T0, T1, T2>(context: T0, call: T1, input: T2) {
   match decoder_of call.name input {
@@ -576,7 +577,7 @@ pub fn execute_call_inner<T0, T1>(context: T0, call: T1) {
 }
 
 
-}}}}}}}}}
+}}}}}}}
 pub fn scrub_settled<T0, T1>(context: T0, settled: T1) {
   match context.redactor {
   None => settled,
@@ -841,6 +842,7 @@ pub fn malformed_settled<T0>(arg0: T0 /*RT-TODO pattern (id, name, raw)*/) {
 
 
 }
+}} // RT-TODO: brace balance, missing close(s) before next item
 pub fn calls_of_turn(turn: crate::turn::Result) {
   crate::list::filter_map
     (match arg0 {
@@ -921,6 +923,7 @@ pub fn incomplete_settled<T0>(turn: T0) {
 
 
 }
+}}} // RT-TODO: brace balance, missing close(s) before next item
 pub fn json_of_message_json<T0>(arg0: T0) { match arg0 {
   crate::message::null => crate::json::null,
   crate::message::bool(value) => crate::json::bool(value),

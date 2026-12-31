@@ -6,16 +6,16 @@ use std::sync::{Arc, Mutex};
 
 // Shared translation helpers (OCaml stdlib semantics used by this module).
 pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
-pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn vec_concat<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
 pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
-pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+pub fn list_assoc_opt<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
     list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
-pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
+pub fn list_remove_assoc<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
     V)> {
     list.iter().filter(|(k, _)| k != key).cloned().collect()
 }
-pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+pub fn list_fold_left2<A: Clone + Drop, B: Clone + Drop, C: Drop, F: Fn(C, A, B) -> C + Drop>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
     xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
 }
 pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
@@ -80,20 +80,17 @@ pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, 
    does not), not ASCII-only String.trim: permission reject
    message (footers/permission.rs reply), panel query
    (footers/panel.rs match/count/grouped). */
-pub fn trim<T0>(__x: T0) { (crate::form_present::rust_trim)(__x) } /*RT-TODO: alias wrapper arity/type*/
+pub fn trim(__x: String) -> String { (crate::form_present::rust_trim)(__x) }
 
-pub fn lower(__x: String) -> String { (|__x| __x.to_ascii_lowercase())(__x) }
+pub fn lower(__x: String) -> String { (|__x: String| __x.to_ascii_lowercase())(__x) }
 
-pub fn take_last<T0>(limit: i64, list: T0) {
-
-{ let len = (list.len() as i64); if (len <= limit) { list } else { list.iter().cloned().enumerate().filter(|(__i,
-                    __x)| ((|i: i64, _| {  (i >= (len - limit)) }))(*__i as i64, __x.clone())).map(|(_,
-                    __x)| __x).collect::<Vec<_>>() } }
+pub fn take_last<T: Clone + Drop>(limit: i64, list: Vec<T>) -> Vec<T> {
+let len = (list.len() as i64); if (len <= limit) { list } else { list.iter().cloned().skip((len - limit) as usize).collect::<Vec<_>>() }
 }
 
 /* ---------- session target (continue / session / fork) ---------- */
 /* Subset of SessionInfo the mini target resolution reads. */
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SessionInfo {
 pub id: String,
 pub title: Option<String>,
@@ -105,7 +102,7 @@ pub model: Option<crate::model_ref::ModelRef>,
 pub time_updated: i64,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Target {
 /* [Some id] resumes (or forks) that session; [None] creates a new
      session, reusing [create_id] when the user named one that does
@@ -123,31 +120,30 @@ pub title: Option<String>,
 /* session-target.ts selectSession + resolveSessionTarget, with the
    mini prepare step (mini.ts prepareTarget): requested agent wins,
    model is requested ?? selected session model. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn resolve_target<T0, T1, T2, T3, T4>(sessions: T0,
-    directory: String, continue_: Option<T1>, session_id: Option<T2>, fork: Option<bool>, model: Option<T3>,
-    agent: Option<T4>) {
+pub fn resolve_target(sessions: Vec<SessionInfo>,
+    directory: String, continue_: Option<bool>, session_id: Option<String>, fork: Option<bool>, model: Option<crate::model_ref::ModelRef>,
+    agent: Option<String>) -> Result<Target, String> {
 let continue_ = continue_.unwrap_or(false); let fork = fork.unwrap_or(false);
-{ let find = |id| {  sessions.iter().cloned().find(|__x| ((|s: SessionInfo| {  (s.id == id) }))(__x.clone())) };
-        { let of_selected = |selected: SessionInfo| {  Target { session_id: Some(selected.id),
-                    create_id: None, fork_from: (if fork { Some(selected.id) } else { None }), resume: true,
-                    directory: selected.directory, model: (match model { Some(_) => { model }, None => { selected.model } }),
-                    agent: (match agent { Some(_) => { agent }, None => { selected.agent } }), title: selected.title } };
-            { let create = |create_id: Option<_>| {  Target { session_id: None, create_id,
-                        fork_from: None, resume: false, directory, model, agent, title: None } };
-                match session_id { Some(id) => { (match find(id) { Some(selected) => { Ok((of_selected(selected))) },
+{ let find = |id: String| {  sessions.iter().cloned().find(|__x| ((|s: SessionInfo| {  (s.id == id) }))(__x.clone())) };
+        { let of_selected = |selected: SessionInfo| {  Target { session_id: Some(selected.id.clone()),
+                    create_id: None, fork_from: (if fork { Some(selected.id.clone()) } else { None }), resume: true,
+                    directory: selected.directory.clone(), model: (match model.clone() { Some(_) => { model.clone() }, None => { selected.model.clone() } }),
+                    agent: (match agent.clone() { Some(_) => { agent.clone() }, None => { selected.agent.clone() } }), title: selected.title.clone() } };
+            { let create = |create_id: Option<String>| {  Target { session_id: None, create_id,
+                        fork_from: None, resume: false, directory: directory.clone(), model: model.clone(), agent: agent.clone(), title: None } };
+                match session_id { Some(id) => { (match find(id.clone()) { Some(selected) => { Ok((of_selected(selected))) },
                                 None => { if /* Explicit id not found: fork is an input error
              ("Session not found", mini.ts MiniInputError), otherwise
-             a fresh session is created under that id. */ fork { Error("Session not found") } else { Ok((create(/*create_id=*/id))) } } }) },
-                    None => { if (!continue_) { Ok((create())) } else { { let candidates = /* latestSession: root, unarchived, same directory, newest
-           first (list order desc, page limit 50 server-side). */ sessions.iter().cloned().filter(|__x| ((|s: SessionInfo| {  (((s.parent_id == None) && (!s.archived)) && (s.directory == directory)) }))(__x.clone())).collect::<Vec<_>>();
+             a fresh session is created under that id. */ fork { Err("Session not found".to_string()) } else { Ok((create(Some(id)))) } } }) },
+                    None => { if (!continue_) { Ok((create(None))) } else { { let candidates = /* latestSession: root, unarchived, same directory, newest
+           first (list order desc, page limit 50 server-side). */ sessions.iter().cloned().filter(|__x| ((|s: SessionInfo| {  (((s.parent_id == None) && (!s.archived)) && (s.directory == directory.clone())) }))(__x.clone())).collect::<Vec<_>>();
                                 { let sorted = { let mut __v = candidates.clone(); __v.sort_by(|__a,
-                                __b| ((|a, b| {  cmp_i64(&b.time_updated, &a.time_updated) }))(__a.clone(),
-                                __b.clone()).cmp(&0)); __v }; match sorted { [selected, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { Ok((of_selected(selected))) },
-                                [] => { Ok((create())) } } } } } } } } } }
+                                __b| ((|a: SessionInfo, b: SessionInfo| { cmp_i64(&b.time_updated, &a.time_updated) }))(__a.clone(),
+                                __b.clone()).cmp(&0)); __v }; if sorted.is_empty() { Ok((create(None))) } else { Ok((of_selected(sorted[0].clone()))) } } } } } } } } }
 }
 
 /* ---------- replay / resume data ---------- */
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ReplayData {
 pub first: bool,
 pub entries: Vec<crate::mini::Entry>,
@@ -159,27 +155,27 @@ pub variant: Option<String>,
 /* session.shared.ts resolveCurrentSession + sessionHistory (limit
    200) and the mini replay rule: newest replay-limit messages into
    scrollback, prompt history ring always built from user messages. */
-pub fn replay_data<T0, T1>(options: T0, session: T1) {
+pub fn replay_data(options: crate::mini::Options, session: crate::session::T) -> ReplayData {
 
-{ let model = match session.model { Some(ref_) => { Some((crate::model_ref::make(/*provider_id=*/ref_.providerID,
+{ let model = match session.model.clone() { Some(ref_) => { Some((crate::model_ref::make(/*provider_id=*/ref_.providerID,
                             /*model_id=*/ref_.id, /*variant=*/ref_.variant))) }, None => { None } };
-        ReplayData { first: (crate::session::count(session) == 0), entries: crate::mini::replay_entries(options,
-                session), history: crate::mini::prompt_history_of_session(session), model, variant: (match model { Some(ref_) => { ref_.variant },
+        ReplayData { first: (crate::session::count(session.clone()) == 0), entries: crate::mini::replay_entries(options,
+                session.clone()), history: crate::mini::prompt_history_of_session(session), model: model.clone(), variant: (match model { Some(ref_) => { ref_.variant },
                     None => { None } }) } }
 }
 
 /* ---------- queued prompts (runtime.queue.ts) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Delivery {
 Queue,
 Steer,
 }
 
-pub fn delivery_to_string<T0>(__arg: T0) {
+pub fn delivery_to_string(__arg: Delivery) -> &'static str {
 match __arg { Delivery::Queue => { "queue" }, Delivery::Steer => { "steer" } }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Prompt {
 pub text: String,
 pub shell: bool,
@@ -198,16 +194,16 @@ pub message_id: Option<String>,
 pub admitted_at: Option<i64>,
 }
 
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn prompt<T0, T1, T2, T3, T4, T5, T6>(shell: Option<bool>,
-    has_file: Option<T0>, files: Option<T1>, mentions: Option<T2>, delivery: Option<T3>, skill_command: Option<T4>,
-    message_id: Option<T5>, admitted_at: Option<T6>, text: String) {
+pub fn prompt(shell: Option<bool>,
+    has_file: Option<bool>, files: Option<Vec<crate::tui_input::FileChip>>, mentions: Option<Vec<crate::tui_input::Mention>>, delivery: Option<Delivery>, skill_command: Option<bool>,
+    message_id: Option<String>, admitted_at: Option<i64>, text: String) -> Prompt {
 let shell = shell.unwrap_or(false); let files = files.unwrap_or(Vec::new()); let mentions = mentions.unwrap_or(Vec::new());
     let skill_command = skill_command.unwrap_or(false);
 Prompt { text, shell, has_file: has_file.unwrap_or((((files != Vec::new()) || (mentions != Vec::new())))),
         files, mentions, delivery, skill_command, message_id, admitted_at }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct QueueState {
 pub active: Option<Prompt>,
 pub queued: Vec<Prompt>,
@@ -215,11 +211,11 @@ pub queued: Vec<Prompt>,
 pub closed: bool,
 }
 
-pub fn empty_queue() {
+pub fn empty_queue() -> QueueState {
 QueueState { active: None, queued: Vec::new(), closed: false }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum SubmitDecision {
 Ignore,
 Close,
@@ -228,9 +224,9 @@ Enqueue,
 }
 
 /* local FIFO */
-pub fn is_local_command(text: String) {
+pub fn is_local_command(text: String) -> bool {
 
-(/* closed, or empty without a file part */ /* exit command */ /* durable server queue while a turn runs */ crate::mini::is_new_command(text) || crate::mini::is_compact_command(text))
+(/* closed, or empty without a file part */ /* exit command */ /* durable server queue while a turn runs */ crate::mini::is_new_command(text.clone()) || crate::mini::is_compact_command(text))
 }
 
 /* runtime.queue.ts submit(): Enter admits with delivery=steer by
@@ -238,56 +234,55 @@ pub fn is_local_command(text: String) {
    ordinary active turn are admitted to the durable queue, unless
    they are shell/new/compact/skill or a local command is already
    queued ahead of them. */
-pub fn submit_decision<T0>(state: T0, prompt: Prompt) {
+pub fn submit_decision(state: QueueState, prompt: Prompt) -> SubmitDecision {
 
-if (state.closed || (((crate::fuzzy::trim_rust(prompt.text) == "") && ((prompt.shell || (!prompt.has_file)))))) { SubmitDecision::Ignore } else { if (((!prompt.shell)) && crate::mini::is_exit_command(prompt.text)) { SubmitDecision::Close } else { match state.active { Some(active) if ((((((!active.shell)) && (!prompt.shell)) && (!prompt.skill_command)) && (!(is_local_command(prompt.text)))) && (!(state.queued.iter().cloned().any((|item| {  (((!item.shell)) && is_local_command(item.text)) }))))) => { SubmitDecision::Admit((prompt.delivery.unwrap_or(Delivery::Steer))) },
+if (state.closed || (((crate::fuzzy::trim_rust(prompt.text.clone()) == "") && ((prompt.shell || (!prompt.has_file)))))) { SubmitDecision::Ignore } else { if (((!prompt.shell)) && crate::mini::is_exit_command(prompt.text.clone())) { SubmitDecision::Close } else { match state.active.clone() { Some(active) if ((((((!active.shell)) && (!prompt.shell)) && (!prompt.skill_command)) && (!(is_local_command(prompt.text.clone())))) && (!(state.queued.iter().cloned().any((|item| {  (((!item.shell)) && is_local_command(item.text.clone())) }))))) => { SubmitDecision::Admit((prompt.delivery.unwrap_or(Delivery::Steer))) },
                 _ => { SubmitDecision::Enqueue } } } }
 }
 
-pub fn submit<T0>(state: T0, prompt: Prompt) {
+pub fn submit(state: QueueState, prompt: Prompt) -> (QueueState, SubmitDecision) {
 
-match submit_decision(state, prompt) { SubmitDecision::Enqueue => { (QueueState { queued: vec_concat(state.queued,
+match submit_decision(state.clone(), prompt.clone()) { SubmitDecision::Enqueue => { (QueueState { queued: vec_concat(state.queued.clone(),
                         vec![prompt]), ..state.clone() }, SubmitDecision::Enqueue) }, decision => { (state,
                 decision) } }
 }
 
 /* Shell/new/compact/exit/settings cannot be queued behind a running
    turn (footer status wording from docs/MINI.md). */
-pub fn can_queue(prompt: Prompt) {
+pub fn can_queue(prompt: Prompt) -> bool {
 
-(((((!prompt.shell)) && (!(is_local_command(prompt.text)))) && (!(crate::mini::is_exit_command(prompt.text)))) && (!(crate::mini::is_settings_command(prompt.text))))
+(((((!prompt.shell)) && (!(is_local_command(prompt.text.clone())))) && (!(crate::mini::is_exit_command(prompt.text.clone())))) && (!(crate::mini::is_settings_command(prompt.text))))
 }
 
 pub const cannot_queue_status: &str = "this prompt cannot be queued";
 
 /* drain(): status emitted while a queued prompt starts. */
-pub fn drain_status(prompt: Prompt) {
+pub fn drain_status(prompt: Prompt) -> &'static str {
 
-if (((!prompt.shell)) && crate::mini::is_new_command(prompt.text)) { "starting new session" } else { if (((!prompt.shell)) && crate::mini::is_compact_command(prompt.text)) { "compacting session" } else { "sending prompt" } }
+if (((!prompt.shell)) && crate::mini::is_new_command(prompt.text.clone())) { "starting new session" } else { if (((!prompt.shell)) && crate::mini::is_compact_command(prompt.text.clone())) { "compacting session" } else { "sending prompt" } }
 }
 
-pub fn drain_next<T0>(state: T0) {
-
-if state.closed { (state, None) } else { match state.queued { [] => { (state, None) }, [next, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { (QueueState { queued: rest,
-                        active: Some(next), ..state.clone() }, Some((next, drain_status(next)))) } } }
+pub fn drain_next(state: QueueState) -> (QueueState, Option<(Prompt, &'static str)>) {
+if state.closed || state.queued.is_empty() { (state, None) } else { let next = state.queued[0].clone(); let rest = state.queued[1..].to_vec(); let status = drain_status(next.clone()); (QueueState { queued: rest,
+                        active: Some(next.clone()), ..state.clone() }, Some((next, status))) }
 }
 
-pub fn finish_active<T0>(state: T0) {
+pub fn finish_active(state: QueueState) -> QueueState {
 
 QueueState { active: None, ..state.clone() }
 }
 
 /* close(): queue dropped; only a shell turn is aborted, an ordinary
    turn is detached (session.interrupt is not sent on exit). */
-pub fn close_queue<T0>(state: T0) {
+pub fn close_queue(state: QueueState) -> (QueueState, bool) {
 
-{ let abort_shell = match state.active { Some(active) => { active.shell }, None => { false } }; (QueueState { queued: Vec::new(),
+{ let abort_shell = match state.active.clone() { Some(active) => { active.shell }, None => { false } }; (QueueState { queued: Vec::new(),
                 closed: true, ..state.clone() }, abort_shell) }
 }
 
 /* Durable queued prompts shown in the footer (footer.view.tsx):
    "N pending", steer/queue/cancel actions by message id. */
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct QueuedPrompt {
 pub message_id: String,
 pub text: String,
@@ -297,37 +292,37 @@ pub files: Vec<crate::tui_input::FileChip>,
 pub mentions: Vec<crate::tui_input::Mention>,
 }
 
-pub fn pending_label<T0>(queued: T0) {
+pub fn pending_label(queued: Vec<QueuedPrompt>) -> Option<String> {
 
-match queued { [] => { None }, _ => { Some((format!("{} pending", ((queued.len() as i64))))) } }
+if queued.is_empty() { None } else { Some((format!("{} pending", ((queued.len() as i64))))) }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum QueuedAction {
 Steer_prompt,
 Queue_prompt,
 Cancel_prompt,
 }
 
-pub fn queued_action<T0, T1>(queued: T0, action: T1, message_id: String) {
+pub fn queued_action(queued: Vec<QueuedPrompt>, action: QueuedAction, message_id: String) -> Vec<QueuedPrompt> {
 
-match action { QueuedAction::Cancel_prompt => { queued.iter().cloned().filter(|__x| ((|item| {  (item.message_id != message_id) }))(__x.clone())).collect::<Vec<_>>() },
+match action { QueuedAction::Cancel_prompt => { queued.iter().cloned().filter(|item: &QueuedPrompt| item.message_id != message_id.clone()).collect::<Vec<_>>() },
         QueuedAction::Steer_prompt | QueuedAction::Queue_prompt => { { let delivery = if (action == QueuedAction::Steer_prompt) { Delivery::Steer } else { Delivery::Queue };
-                queued.iter().cloned().map((|item| {  if (item.message_id == message_id) { QueuedPrompt { delivery,
-                                ..item.clone() } } else { item } })).collect::<Vec<_>>() } } }
+                queued.iter().cloned().map(|item: QueuedPrompt| { if (item.message_id == message_id.clone()) { QueuedPrompt { delivery: delivery.clone(),
+                                ..item.clone() } } else { item } }).collect::<Vec<_>>() } } }
 }
 
 pub const undo_queued_shell_status: &str = "leave shell mode before undoing a queued prompt";
 
 /* ---------- permission footer (permission.shared.ts) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum PermissionStage {
 Permission,
 Always,
 Reject_stage,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum PermissionOption {
 Once,
 Always_option,
@@ -337,7 +332,7 @@ Cancel,
 View_option,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PermissionState {
 pub request_id: String,
 pub session_id: String,
@@ -348,54 +343,49 @@ pub submitting: bool,
 pub can_always: bool,
 }
 
-pub fn permission_create(request: crate::permission::Request) {
+pub fn permission_create(request: crate::permission::Request) -> PermissionState {
 
 PermissionState { request_id: request.id, session_id: request.session_id, stage: PermissionStage::Permission,
-        selected: PermissionOption::Once, message: "", submitting: false, can_always: (match request.save { Some([_,
-                        _ @ ..] /*RT-TODO: cons pattern rest is slice*/) => { true }, _ => { false } }) }
+        selected: PermissionOption::Once, message: "".to_string(), submitting: false, can_always: (match request.save.clone() { Some(v) if !v.is_empty() => { true }, _ => { false } }) }
 }
 
-pub fn permission_options<T0>(__arg: T0) {
+pub fn permission_options(__arg: PermissionStage) -> Vec<PermissionOption> {
 match __arg { PermissionStage::Permission => { vec![PermissionOption::Once, PermissionOption::Always_option,
                 PermissionOption::Reject_option] }, PermissionStage::Always => { vec![PermissionOption::Confirm,
                 PermissionOption::Cancel] }, PermissionStage::Reject_stage => { Vec::new() } }
 }
 
 /* footer.permission.tsx: Always only when save is non-empty. */
-pub fn permission_options_of_state<T0>(state: T0) {
+pub fn permission_options_of_state(state: PermissionState) -> Vec<PermissionOption> {
 
-match state.stage { PermissionStage::Permission => { { let mut __v = vec![PermissionOption::Once];
+match state.stage.clone() { PermissionStage::Permission => { { let mut __v = vec![PermissionOption::Once];
                 __v.extend((vec_concat((if state.can_always { vec![PermissionOption::Always_option] } else { Vec::new() }),
                             vec![PermissionOption::Reject_option]))); __v } }, PermissionStage::Always => { vec![PermissionOption::Confirm,
                 PermissionOption::Cancel] }, PermissionStage::Reject_stage => { Vec::new() } }
 }
 
 /* util/permission.ts permissionOptionLabel */
-pub fn permission_label<T0>(__arg: T0) {
+pub fn permission_label(__arg: PermissionOption) -> &'static str {
 match __arg { PermissionOption::Once => { "Allow once" }, PermissionOption::Always_option => { "Always allow" },
         PermissionOption::Reject_option => { "Reject" }, PermissionOption::Confirm => { "Confirm" },
         PermissionOption::Cancel => { "Cancel" }, PermissionOption::View_option => { "View" } }
 }
 
 /* util/permission.ts permissionAlwaysLines */
-pub fn permission_always_lines<T0, T1>(action: T0, save: T1) {
+pub fn permission_always_lines(action: String, save: Vec<String>) -> Vec<String> {
 
-match save { ["*"] => { vec![format!("This will always allow {} for this project.", action)] }, _ => { { let mut __v = vec!["This will always allow the following patterns for this project."];
+if save.len() == 1 && save[0] == "*" { vec![format!("This will always allow {} for this project.", action)] } else { { let mut __v = vec!["This will always allow the following patterns for this project.".to_string()];
                 __v.extend(save.iter().cloned().map((|item| {  str_concat(&"- ", &item) })).collect::<Vec<_>>());
-                __v } } }
+                __v } }
 }
 
-pub fn permission_shift<T0, T1>(state: T0, dir: T1) {
-
-{ let options = permission_options_of_state(state); match options { [] => { state }, _ => { { fn index<T0>(i: i64,
-                        __arg: T0) {  match __arg { [] => { 0 }, [option, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (option == state.selected) => { i },
-                            [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { index(((i + 1)),
-                                rest) } } } /*RT-TODO: recursive local fn captures*/ { let len = (options.len() as i64);
-                        { let next = options[(((((index(0, options) + dir) + len)) % len)) as usize].clone();
-                            super::MenuState { selected: next, ..state.clone() } } } } } } }
+pub fn permission_shift(state: PermissionState, dir: i64) -> PermissionState {
+let options = permission_options_of_state(state.clone()); if options.is_empty() { state } else { let mut index = 0i64; for (i, option) in options.iter().enumerate() { if *option == state.selected { index = i as i64; break; } } let len = (options.len() as i64);
+                        let next = options[(((((index + dir) + len)) % len)) as usize].clone();
+                            PermissionState { selected: next, ..state.clone() } }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PermissionReply {
 pub session_id: String,
 pub request_id: String,
@@ -403,49 +393,49 @@ pub decision: crate::permission::Reply,
 pub message: Option<String>,
 }
 
-pub fn make_reply<T0>(state: PermissionState, decision: T0, message: String) {
+pub fn make_reply(state: PermissionState, decision: crate::permission::Reply, message: Option<String>) -> PermissionReply {
 
 PermissionReply { session_id: state.session_id, request_id: state.request_id, decision,
-        message: (match message { Some(text) if (trim(text) != "") => { Some((trim(text))) },
+        message: (match message { Some(text) if (trim(text.clone()) != "") => { Some((trim(text))) },
                 _ => { None } }) }
 }
 
 /* permissionRun: always/reject first move to their confirm stages. */
-pub fn permission_run<T0, T1>(state: T0, option: T1) {
+pub fn permission_run(state: PermissionState, option: PermissionOption) -> (PermissionState, Option<PermissionReply>) {
 
-if state.submitting { (state, None) } else { match state.stage { PermissionStage::Permission => { (match option { PermissionOption::Always_option => { (PermissionState { stage: PermissionStage::Always,
+if state.submitting { (state, None) } else { match state.stage.clone() { PermissionStage::Permission => { (match option.clone() { PermissionOption::Always_option => { (PermissionState { stage: PermissionStage::Always,
                                 selected: PermissionOption::Confirm, ..state.clone() },
                                 None) }, PermissionOption::Reject_option => { (PermissionState { stage: PermissionStage::Reject_stage,
                                 selected: PermissionOption::Reject_option, ..state.clone() },
                                 None) }, PermissionOption::View_option => { (state, None) },
-                        _ => { (state, Some((make_reply(state, crate::permission::Once,
+                        _ => { (state.clone(), Some((make_reply(state.clone(), crate::permission::Reply::Once,
                                 None)))) } }) }, PermissionStage::Always => { (match option { PermissionOption::Cancel => { (PermissionState { stage: PermissionStage::Permission,
                                 selected: PermissionOption::Always_option, ..state.clone() },
-                                None) }, _ => { (state, Some((make_reply(state, crate::permission::Always,
+                                None) }, _ => { (state.clone(), Some((make_reply(state.clone(), crate::permission::Reply::Always,
                                 None)))) } }) }, PermissionStage::Reject_stage => { (state,
                     None) } } }
 }
 
-pub fn permission_reject<T0>(state: T0) {
+pub fn permission_reject(state: PermissionState) -> Option<PermissionReply> {
 
-if state.submitting { None } else { Some((make_reply(state, crate::permission::Reject, (Some(state.message))))) }
+if state.submitting { None } else { Some((make_reply(state.clone(), crate::permission::Reply::Reject, (Some(state.message.clone()))))) }
 }
 
-pub fn permission_cancel<T0>(state: T0) {
+pub fn permission_cancel(state: PermissionState) -> PermissionState {
 
 PermissionState { stage: PermissionStage::Permission, selected: PermissionOption::Reject_option,
         ..state.clone() }
 }
 
-pub fn permission_escape<T0>(state: T0) {
+pub fn permission_escape(state: PermissionState) -> PermissionState {
 
-match state.stage { PermissionStage::Always => { PermissionState { stage: PermissionStage::Permission,
+match state.stage.clone() { PermissionStage::Always => { PermissionState { stage: PermissionStage::Permission,
                 selected: PermissionOption::Always_option, ..state.clone() } }, _ => { PermissionState { stage: PermissionStage::Reject_stage,
                 selected: PermissionOption::Reject_option, ..state.clone() } } }
 }
 
 /* ---------- form footer (form.shared.ts + util/form.ts) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum FormValue {
 Str(String),
 Num(f64),
@@ -453,7 +443,7 @@ Bool(bool),
 Str_list(Vec<String>),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum FormFieldType {
 F_string,
 F_number,
@@ -464,14 +454,14 @@ F_external,
 F_unknown(String),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FormOption {
 pub value: String,
 pub label: String,
 pub description: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FormField {
 pub key: String,
 pub title: Option<String>,
@@ -494,68 +484,63 @@ pub url: Option<String>,
 pub conditional: bool,
 }
 
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn form_field<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(title: Option<T0>,
-    required: Option<bool>, default: Option<T1>, options: Option<T2>, custom: Option<T3>, placeholder: Option<T4>,
-    min_length: Option<T5>, max_length: Option<T6>, pattern: Option<T7>, format: Option<T8>, minimum: Option<T9>,
-    maximum: Option<T10>, min_items: Option<T11>, max_items: Option<T12>, url: Option<T13>, conditional: Option<T14>,
-    key: String, field_type: T15) {
+pub fn form_field(title: Option<String>,
+    required: Option<bool>, default: Option<FormValue>, options: Option<Vec<FormOption>>, custom: Option<bool>, placeholder: Option<String>,
+    min_length: Option<i64>, max_length: Option<i64>, pattern: Option<String>, format: Option<String>, minimum: Option<f64>,
+    maximum: Option<f64>, min_items: Option<i64>, max_items: Option<i64>, url: Option<String>, conditional: Option<bool>,
+    key: String, field_type: FormFieldType) -> FormField {
 let required = required.unwrap_or(false); let custom = custom.unwrap_or(false); let conditional = conditional.unwrap_or(false);
     
 FormField { key, title, field_type, required, default, options, custom, placeholder, min_length,
         max_length, pattern, format, minimum, maximum, min_items, max_items, url, conditional }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Form {
 pub id: String,
 pub session_id: String,
 pub fields: Vec<FormField>,
 }
 
-pub fn form_label<T0>(field: T0) {
+pub fn form_label(field: FormField) -> String {
 
-match field.title { Some(title) => { title }, None => { (match (field.field_type, field.url) { (FormFieldType::F_external,
-                        Some(url)) => { url }, _ => { field.key } }) } }
+match field.title.clone() { Some(title) => { title }, None => { (match (field.field_type.clone(), field.url.clone()) { (FormFieldType::F_external,
+                        Some(url)) => { url }, _ => { field.key.clone() } }) } }
 }
 
-pub fn form_textual<T0>(__arg: T0) {
-match __arg { None => { false }, Some(field) => { (match field.field_type { FormFieldType::F_number | FormFieldType::F_integer => { true },
-                    FormFieldType::F_string => { (field.options == None) }, _ => { false } }) } }
+pub fn form_textual(__arg: Option<FormField>) -> bool {
+match __arg { None => { false }, Some(field) => { (match field.field_type.clone() { FormFieldType::F_number | FormFieldType::F_integer => { true },
+                    FormFieldType::F_string => { field.options.is_none() }, _ => { false } }) } }
 }
 
-pub fn form_custom<T0>(__arg: T0) {
-match __arg { None => { false }, Some(field) => { (match field.field_type { FormFieldType::F_string if (field.options != None) => { field.custom },
+pub fn form_custom(__arg: Option<FormField>) -> bool {
+match __arg { None => { false }, Some(field) => { (match field.field_type.clone() { FormFieldType::F_string if field.options.is_some() => { field.custom },
                     FormFieldType::F_multiselect => { field.custom }, _ => { false } }) } }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FormRow {
 pub value: FormValue,
 pub label: String,
 pub description: Option<String>,
 }
 
-pub fn form_rows<T0>(__arg: T0) {
-match __arg { None => { Vec::new() }, Some(field) => { (match field.field_type { FormFieldType::F_boolean => { vec![FormOption { value: FormValue::Bool(true),
-                                label: "Yes", description: None }, FormOption { value: FormValue::Bool(false),
-                                label: "No", description: None }] }, FormFieldType::F_string | FormFieldType::F_multiselect => { (match field.options { None => { Vec::new() },
-                                Some(options) => { options.iter().cloned().map((|option: FormOption| {  FormOption { value: FormValue::Str(option.value),
+pub fn form_rows(__arg: Option<FormField>) -> Vec<FormRow> {
+match __arg { None => { Vec::new() }, Some(field) => { (match field.field_type.clone() { FormFieldType::F_boolean => { vec![FormRow { value: FormValue::Bool(true),
+                                label: "Yes".to_string(), description: None }, FormRow { value: FormValue::Bool(false),
+                                label: "No".to_string(), description: None }] }, FormFieldType::F_string | FormFieldType::F_multiselect => { (match field.options.clone() { None => { Vec::new() },
+                                Some(options) => { options.iter().cloned().map((|option: FormOption| {  FormRow { value: FormValue::Str(option.value),
                                 label: option.label, description: option.description } })).collect::<Vec<_>>() } }) },
                     _ => { Vec::new() } }) } }
 }
 
-pub fn form_selected<T0, T1>(field: T0, value: T1) {
-
+pub fn form_selected(field: Option<FormField>, value: Option<FormValue>) -> i64 {
 match (field, value) { (None, _) | (_, None) | (_, Some(FormValue::Str_list(_))) => { 0 },
-        (Some(field), Some(value)) => { { let rows = form_rows((Some(field))); { fn find<T0>(i: i64,
-                        __arg: T0) {  match __arg { [] => { None }, [row, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (row.value == value) => { Some(i) },
-                            [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { find(((i + 1)),
-                                rest) } } } /*RT-TODO: recursive local fn captures*/ (match find(0,
-                            rows) { Some(index) => { index }, None => { (match value { FormValue::Str(_) if form_custom((Some(field))) => { (rows.len() as i64) },
-                                _ => { 0 } }) } }) } } } }
+        (Some(field), Some(value)) => { let rows = form_rows(Some(field.clone())); let mut found: Option<i64> = None; for (i, row) in rows.iter().enumerate() { if row.value == value { found = Some(i as i64); break; } } match found { Some(index) => { index }, None => { (match value { FormValue::Str(_) if form_custom(Some(field)) => { (rows.len() as i64) },
+                                _ => { 0 } }) } } } }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FormState {
 pub form_id: String,
 pub field: i64,
@@ -568,9 +553,9 @@ pub submitting: bool,
 pub error: String,
 }
 
-pub fn assoc_set<T0, T1>(key: String, value: T0, list: T1) {
+pub fn assoc_set<V: Clone + Drop>(key: String, value: V, list: Vec<(String, V)>) -> Vec<(String, V)> {
 
-{ let mut __v = vec![(key, value)]; __v.extend(list.iter().cloned().filter(|__x| ((|(k, _)| {  (k != key) }))(__x.clone())).collect::<Vec<_>>());
+{ let mut __v = vec![(key.clone(), value)]; __v.extend(list.iter().cloned().filter(|(k, _)| k != &key).collect::<Vec<_>>());
         __v }
 }
 
@@ -578,57 +563,51 @@ pub fn assoc_set<T0, T1>(key: String, value: T0, list: T1) {
    repeated field key keeps its first position and takes the
    last value, and integer-like keys order numerically before
    string keys. */
-pub fn form_from_entries<T0>(entries: T0) {
+pub fn form_from_entries<V: Clone + Drop>(entries: Vec<(String, V)>) -> Vec<(String, V)> {
 
-crate::model_preference::js_order((entries.iter().cloned().fold(Vec::new(), |__acc, __x| ((|acc,
-                        (key, value)| {  if acc.iter().any(|(__k, _)| __k == &key) { acc.iter().cloned().map((|(other,
-                                existing)| {  if (other == key) { (other, value) } else { (other,
-                                existing) } })).collect::<Vec<_>>() } else { vec_concat(acc,
-                                vec![(key, value)]) } }))(__acc, __x))))
+crate::model_preference::js_order(entries.iter().cloned().fold(Vec::new(), |acc: Vec<(String, V)>, (key, value)| { if acc.iter().any(|(k, _)| k == &key) { acc.iter().cloned().map(|(other, existing)| { if other == key { (other, value.clone()) } else { (other, existing) } }).collect::<Vec<_>>() } else { vec_concat(acc, vec![(key, value)]) } }))
 }
 
-pub fn form_create(form: Form) {
+pub fn form_create(form: Form) -> FormState {
 
 { let answers = form_from_entries((form.fields.iter().cloned().filter_map((|field| {  if ((/* ui/form.rs initial_values: external and unknown
-              fields carry no initial answer */ field.field_type == FormFieldType::F_external) || (match field.field_type { FormFieldType::F_unknown(_) => { true },
-                                _ => { false } })) { None } else { match field.default { Some(value) => { Some((field.key,
-                                value)) }, None => { None } } } })).collect::<Vec<_>>())); { let custom_text = form_from_entries((form.fields.iter().cloned().filter_map((|field| {  match (field.field_type,
-                                field.options, field.custom, field.default) { (FormFieldType::F_string,
+              fields carry no initial answer */ field.field_type.clone() == FormFieldType::F_external) || (match field.field_type.clone() { FormFieldType::F_unknown(_) => { true },
+                                _ => { false } })) { None } else { match field.default.clone() { Some(value) => { Some((field.key.clone(),
+                                value)) }, None => { None } } } })).collect::<Vec<_>>())); { let custom_text = form_from_entries((form.fields.iter().cloned().filter_map((|field| {  match (field.field_type.clone(),
+                                field.options.clone(), field.custom, field.default.clone()) { (FormFieldType::F_string,
                                 Some(options), true, Some(FormValue::Str(value))) if (!(options.iter().cloned().any((|o: FormOption| {  (o.value == value) })))) => { Some((field.key,
-                                value)) }, _ => { None } } })).collect::<Vec<_>>())); { let first = match form.fields { [field,
-                        _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { Some(field) }, [] => { None } };
-                FormState { form_id: form.id, field: 0, answers, custom_text, selected: form_selected(first,
-                        (match first { Some(field) => { list_assoc_opt(&field.key, &answers) },
+                                value)) }, _ => { None } } })).collect::<Vec<_>>())); { let first = form.fields.get(0).cloned();
+                FormState { form_id: form.id.clone(), field: 0, answers: answers.clone(), custom_text, selected: form_selected(first.clone(),
+                        (match first.clone() { Some(field) => { list_assoc_opt(&field.key, &answers) },
                                 None => { None } })), editing: form_textual(first), external_ready: Vec::new(),
-                    submitting: false, error: "" } } } }
+                    submitting: false, error: "".to_string() } } } }
 }
 
-pub fn form_sync<T0>(state: T0, form: Form) {
+pub fn form_sync(state: FormState, form: Form) -> FormState {
 
 if (state.form_id == form.id) { state } else { form_create(form) }
 }
 
 /* formUnsupported: exact mini wording. */
-pub fn form_unsupported(form: Form) {
+pub fn form_unsupported(form: Form) -> Option<String> {
 
-if (form.fields == Vec::new()) { Some("This form has no supported fields.") } else { form.fields.iter().cloned().find_map((|field| {  match /* mini footers/form.rs unsupported: per field, unknown
-           type first, then when, then a string pattern */ field.field_type { FormFieldType::F_unknown("") => { Some("This form uses an unknown field.") },
+if form.fields.is_empty() { Some("This form has no supported fields.".to_string()) } else { form.fields.iter().cloned().find_map((|field| {  match /* mini footers/form.rs unsupported: per field, unknown
+           type first, then when, then a string pattern */ field.field_type.clone() { FormFieldType::F_unknown(name) if name.is_empty() => { Some("This form uses an unknown field.".to_string()) },
                         FormFieldType::F_unknown(name) => { Some((format!("Field type {} is not supported in Mini yet.",
-                                name))) }, _ => { if field.conditional { Some("Conditional forms are not supported in Mini yet.") } else { if ((field.field_type == FormFieldType::F_string) && (field.pattern != None)) { Some("Pattern-constrained forms are not supported in Mini yet.") } else { None } } } } })) }
+                                name))) }, _ => { if field.conditional { Some("Conditional forms are not supported in Mini yet.".to_string()) } else { if ((field.field_type.clone() == FormFieldType::F_string) && field.pattern.is_some()) { Some("Pattern-constrained forms are not supported in Mini yet.".to_string()) } else { None } } } } })) }
 }
 
-pub fn form_current<T0>(form: Form, state: T0) {
+pub fn form_current(form: Form, state: FormState) -> Option<FormField> {
 
 if (state.field < 0) { None } else { form.fields.get(state.field as usize).cloned() }
 }
 
-pub fn form_confirm<T0>(form: Form, state: T0) {
+pub fn form_confirm(form: Form, state: FormState) -> bool {
 
 (state.field >= (form.fields.len() as i64))
 }
 
-pub fn form_single(form: Form) {
-
-match form.fields { [field] => { (match field.field_type { FormFieldType::F_boolean | FormFieldType::F_number | FormFieldType::F_integer | FormFieldType::F_external | FormFieldType::F_string => { true },
-                    _ => { false } }) }, _ => { false } }
+pub fn form_single(form: Form) -> bool {
+if form.fields.len() == 1 { match form.fields[0].field_type.clone() { FormFieldType::F_boolean | FormFieldType::F_number | FormFieldType::F_integer | FormFieldType::F_external | FormFieldType::F_string => { true },
+                    _ => { false } } } else { false }
 }

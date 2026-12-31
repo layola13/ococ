@@ -698,6 +698,7 @@ pub fn missing_message_of_for<T0, T1, T2, T3>(os_type: T0, searched: T1, path_di
 }
 
 
+}}} // RT-TODO: close unclosed brace(s) before next item
 pub fn missing_message_of<T0, T1, T2>(searched: T0, path_dirs: T1, nonexecutable: T2) {
   missing_message_of_for , crate::platform::os_type_string(searched, path_dirs)
     nonexecutable

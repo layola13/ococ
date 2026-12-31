@@ -1,5 +1,6 @@
 // Ported from lib/error_summary.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 
 /* ErrorSummary, mirroring core/src/util/error-summary.ts (read as
    plain text). Stacks are omitted; each entry keeps the
@@ -23,14 +24,14 @@ pub struct Entry {
     pub errno: Option<f64>,
 }
 
-pub fn make(_unit: (), name: _, tag: _, message: _, code: _, errno: _, cause: _, is_error: _) {
+pub fn make(_unit: (), name: RtTodo, tag: RtTodo, message: RtTodo, code: RtTodo, errno: RtTodo, cause: RtTodo, is_error: RtTodo) {
     let is_error = is_error.unwrap_or(true);
     Error { name, tag, message, code, errno, cause, is_error }
 }
 
-pub fn from(error: _) {
+pub fn from(error: RtTodo) {
     {
-        fn loop_(seen: _, acc: _, count: _, __arg: _) {
+        fn loop_(seen: RtTodo, acc: RtTodo, count: RtTodo, __arg: RtTodo) {
             match __arg {
                 None => { let mut v = acc.clone(); v.reverse(); v },
                 Some(error) => if ((count >= 8) || seen.contains(&error) /* memq physical eq */) {
@@ -59,7 +60,7 @@ pub fn from(error: _) {
     }
 }
 
-pub fn entry_json(entry: _) {
+pub fn entry_json(entry: RtTodo) {
     {
         let fields = vec![("type", crate::message::Message::String(entry.type_))];
         {
@@ -85,6 +86,6 @@ pub fn entry_json(entry: _) {
     }
 }
 
-pub fn to_json(error: _) {
+pub fn to_json(error: RtTodo) {
     crate::message::Message::Array((from)(error).iter().cloned().map(entry_json).collect::<Vec<_>>())
 }

@@ -152,19 +152,19 @@ pub fn editor_pending_selection<R>(state: State) -> R {
 // clearSelection transport side effects (the Zed poll key reset
 // and the reconnect preserve flag live in editor_transport.ml);
 // the wiring installs these once the transport starts.
-pub fn editor_preserve_hook() -> &'static std::sync::Mutex<Box<dyn Fn(()) -> ()>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(()) -> ()>>> = std::sync::OnceLock::new();
+pub fn editor_preserve_hook() -> &'static std::sync::Mutex<Box<dyn Fn(()) -> () + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(()) -> () + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|| ()))))
 }
 
-pub fn editor_clear_hook() -> &'static std::sync::Mutex<Box<dyn Fn(()) -> ()>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(()) -> ()>>> = std::sync::OnceLock::new();
+pub fn editor_clear_hook() -> &'static std::sync::Mutex<Box<dyn Fn(()) -> () + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(()) -> () + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|| ()))))
 }
 
 pub fn set_editor_hooks<T1, T2>(preserve: T1, clear: T2) {
-    *editor_preserve_hook().lock().unwrap() = preserve;
-    *editor_clear_hook().lock().unwrap() = clear
+    *editor_preserve_hook().lock() = preserve;
+    *editor_clear_hook().lock() = clear
 }
 
 // context/editor.ts setSelection, the transport's entry point

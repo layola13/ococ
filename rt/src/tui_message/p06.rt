@@ -59,7 +59,7 @@ match list_item_full line { /* RT-TODO: match arms/close */
   None => None
 
 /* --- GFM table (tableOptions style:"grid", cellPaddingX:1,
-   borderColor: theme.border.base) --- */
+   borderColor: Theme.border.base) --- */
 }}
 pub enum TableAlign {
     Align_left,
@@ -339,15 +339,15 @@ pub struct CacheNode<A> {
     pub cn_key: String,
     pub cn_value: String,
     pub cn_size: i64,
-    pub cn_prev: _ Option<CacheNode>,
-    pub cn_next: _ Option<CacheNode>,
+    pub cn_prev: Option<CacheNode>,
+    pub cn_next: Option<CacheNode>,
     pub cn_ref: bool,
 }
 pub struct BoundedCache<A> {
-    pub bc_table: std::collections::HashMap<String, _ cache_node>,
-    pub bc_head: _ Option<CacheNode>,
+    pub bc_table: std::collections::HashMap<String, CacheNode>,
+    pub bc_head: Option<CacheNode>,
     /* RT-TODO: field / * most recent */
-  pub bc_tail: 'a cache_node option,
+  pub bc_tail: Option<CacheNode>,
     /* RT-TODO: field / * eviction end */
   pub bc_entry_cap: i64,
     pub bc_byte_cap: i64,
@@ -403,7 +403,7 @@ pub fn cache_put<T0, T1, T2>(cache: T0, key: T1, value: T2) {
 let size = cache.bc_size_of value + string_length key + 64;
   /* A single huge entry (2MB assistant text renders to many MB
      of ANSI lines) must not flush the whole cache and then pin
-     itself: skip caching past a quarter of the byte cap. It
+     itself: Skip Caching Past A Quarter Of The Byte Cap. It
      re-renders on demand; everything else stays cached. */
   if size > cache.bc_byte_cap / 4 { {
     match hashtbl_find_opt cache.bc_table key { /* RT-TODO: match arms/close */

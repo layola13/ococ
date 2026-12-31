@@ -1,5 +1,6 @@
 // Ported from lib/tool_schema_projection.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 
 /* Port of packages/ai/src/protocols/utils/tool-schema.ts and
    gemini-json-schema.ts, plus the empty-input / Standard Schema
@@ -16,21 +17,21 @@ pub fn values() {
     vec!["const", "default", "enum", "examples", "dependentRequired"]
 }
 
-pub fn is_record(__arg: _) {
+pub fn is_record(__arg: RtTodo) {
     match __arg {
         crate::json::Json::Object(_) => true,
         _ => false,
     }
 }
 
-pub fn fields(__arg: _) {
+pub fn fields(__arg: RtTodo) {
     match __arg {
         crate::json::Json::Object(f) => f,
         _ => Vec::new(),
     }
 }
 
-pub fn map_values(record: _, f: _) {
+pub fn map_values(record: RtTodo, f: RtTodo) {
     crate::json::Json::Object((fields)(record).iter().cloned().map(|__p0| {
         let (k, v) = __p0;
         (k, (f)(v, k))
@@ -38,7 +39,7 @@ pub fn map_values(record: _, f: _) {
 }
 
 // --- Gemini (gemini-json-schema.ts) ---
-pub fn gemini_node(schema: _) {
+pub fn gemini_node(schema: RtTodo) {
     match schema {
         crate::json::Json::Array(items) => crate::json::Json::Array(items.iter().cloned().map(gemini_node).collect::<Vec<_>>()),
         crate::json::Json::Object(_) => {
@@ -47,7 +48,7 @@ pub fn gemini_node(schema: _) {
                 _ => None,
             };
             {
-                fn step(__p0: _) {
+                fn step(__p0: RtTodo) {
                     let (key, value) = __p0;
                     if values.contains(&key) {
                         vec![(key, value)]
@@ -125,7 +126,7 @@ pub fn gemini_node(schema: _) {
 
 /* Recursive $ref only through an optional property or potentially
    empty array items; other self-references become unconstrained.  */
-pub fn cut_loops(schema: _, target: _, safe: _) {
+pub fn cut_loops(schema: RtTodo, target: RtTodo, safe: RtTodo) {
     match schema {
         crate::json::Json::Array(items) => crate::json::Json::Array(items.iter().cloned().map(|i| (cut_loops)(i, target, safe)).collect::<Vec<_>>()),
         crate::json::Json::Object(_) => if ((crate::json::find("$ref", schema) == Some(crate::json::Json::String(target))) && (!safe)) {
@@ -165,7 +166,7 @@ pub fn cut_loops(schema: _, target: _, safe: _) {
     }
 }
 
-pub fn gemini(schema: _) {
+pub fn gemini(schema: RtTodo) {
     match (gemini_node)(schema) {
         normalized @ crate::json::Json::Object(_) => {
             let defs_cut = (map_values)(normalized, |value, key| if (((key == "$defs") || (key == "definitions")) && (is_record)(value)) {
@@ -183,7 +184,7 @@ pub fn gemini(schema: _) {
 }
 
 // --- Moonshot (tool-schema.ts) ---
-pub fn tuple_items(items: _) {
+pub fn tuple_items(items: RtTodo) {
     {
         let projected = items.iter().cloned().map(moonshot_node).collect::<Vec<_>>();
         match projected {
@@ -193,7 +194,7 @@ pub fn tuple_items(items: _) {
         }
     }
 }
-pub fn enum_type(values: _) {
+pub fn enum_type(values: RtTodo) {
     {
         let type_of = |__arg| match __arg {
             crate::json::Json::Null => "null",
@@ -220,7 +221,7 @@ pub fn enum_type(values: _) {
         }
     }
 }
-pub fn moonshot_node(schema: _) {
+pub fn moonshot_node(schema: RtTodo) {
     match schema {
         crate::json::Json::Array(items) => crate::json::Json::Array(items.iter().cloned().map(moonshot_node).collect::<Vec<_>>()),
         crate::json::Json::Object(_) => match crate::json::find("$ref", schema) {
@@ -231,7 +232,7 @@ pub fn moonshot_node(schema: _) {
                     _ => None,
                 };
                 {
-                    fn step(__p0: _) {
+                    fn step(__p0: RtTodo) {
                         let (key, value) = __p0;
                         if values.contains(&key) {
                             vec![(key, value)]
@@ -289,7 +290,7 @@ pub fn moonshot_node(schema: _) {
     }
 }
 
-pub fn moonshot(schema: _) {
+pub fn moonshot(schema: RtTodo) {
     match (moonshot_node)(schema) {
         projected @ crate::json::Json::Object(_) => projected,
         _ => crate::json::Json::Object(Vec::new()),
@@ -297,7 +298,7 @@ pub fn moonshot(schema: _) {
 }
 
 // --- object root + selection ---
-pub fn object_root(schema: _) {
+pub fn object_root(schema: RtTodo) {
     {
         let fs = (fields)(schema);
         {
@@ -350,7 +351,7 @@ pub enum Sanitizer {
     No_sanitizer,
 }
 
-pub fn sanitizer_of_name(__arg: _) {
+pub fn sanitizer_of_name(__arg: RtTodo) {
     match __arg {
         "gemini" => Some(Gemini),
         "moonshot" => Some(Moonshot),
@@ -359,7 +360,7 @@ pub fn sanitizer_of_name(__arg: _) {
     }
 }
 
-pub fn contains_ci(haystack: _, needle: _) {
+pub fn contains_ci(haystack: RtTodo, needle: RtTodo) {
     {
         let h = haystack.to_ascii_lowercase();
         {
@@ -368,7 +369,7 @@ pub fn contains_ci(haystack: _, needle: _) {
                 let lh = (h.len() as i64);
                 let ln = (n.len() as i64);
                 {
-                    fn go(i: _) {
+                    fn go(i: RtTodo) {
                         if ((i + ln) > lh) {
                             false
                         } else {
@@ -391,7 +392,7 @@ pub fn contains_ci(haystack: _, needle: _) {
    is [None] for a custom Api.make API, which converts schemas itself
    and therefore selects [none] -- callers pass [Some "none"] then;
    [None] here means the protocol declares no default.  */
-pub fn model_compatibility(model_id: _, schema: _, sanitizer: _, protocol_sanitizer: _) {
+pub fn model_compatibility(model_id: RtTodo, schema: RtTodo, sanitizer: RtTodo, protocol_sanitizer: RtTodo) {
     {
         let root = (object_root)(schema);
         {
@@ -426,7 +427,7 @@ pub enum Entry {
     Namespace { name: String, tools: Vec<Entry> },
 }
 
-pub fn tools(model_id: _, entries: _, sanitizer: _, protocol_sanitizer: _) {
+pub fn tools(model_id: RtTodo, entries: RtTodo, sanitizer: RtTodo, protocol_sanitizer: RtTodo) {
     entries.iter().cloned().map(|__arg| match __arg {
         Tool(t) => Tool({ input_schema: (model_compatibility)(sanitizer, protocol_sanitizer, model_id, t.input_schema), ..t.clone() }),
         Namespace(ns) => Namespace({ tools: (tools)(sanitizer, protocol_sanitizer, model_id, ns.tools), ..ns.clone() }),
@@ -441,7 +442,7 @@ pub fn annotation_keywords() {
 /* Effect emits { not: { type: "null" } } only for an encoded struct
    with no properties; annotations are kept, any other keyword (such
    as a check's minProperties) leaves the schema as emitted.  */
-pub fn empty_input_json_schema(schema: _) {
+pub fn empty_input_json_schema(schema: RtTodo) {
     {
         let fs = (fields)(schema);
         {
@@ -478,44 +479,44 @@ pub struct Issue {
 }
 
 // SchemaError rendering: message, then at ["a", "b"] when pathed.
-pub fn issue_to_string(issue: _) {
+pub fn issue_to_string(issue: RtTodo) {
     match issue.path {
         [] => issue.message,
         path => format!("{}\n  at [{}]", issue.message, path.iter().cloned().map(format!("%S")).collect::<Vec<_>>().join(&", ")),
     }
 }
 
-pub fn issues_to_string(issues: _) {
+pub fn issues_to_string(issues: RtTodo) {
     issues.iter().cloned().map(issue_to_string).collect::<Vec<_>>().join(&"\n")
 }
 
 /* validate(): issues fail like an Effect Schema decode; a throwing /
    rejecting validator fails with its message.  */
-pub fn validate_standard(validate: _, value: _) {
+pub fn validate_standard(validate: RtTodo, value: RtTodo) {
     match (validate)(value) {
         Ok(v) => Ok(v),
         Error(issues) => Error((issues_to_string)(issues)),
     }
 }
 
-pub fn invalid_tool_input(message: _) {
+pub fn invalid_tool_input(message: RtTodo) {
     format!("{}{}", "Invalid tool input: ", message)
 }
 
-pub fn output_schema_mismatch(name: _, message: _) {
+pub fn output_schema_mismatch(name: RtTodo, message: RtTodo) {
     format!("Tool {} returned a value that doesn't match its output schema: {}", name, message)
 }
 
-pub fn standard_json_schema_error(name: _, vendor: _, direction: _) {
+pub fn standard_json_schema_error(name: RtTodo, vendor: RtTodo, direction: RtTodo) {
     format!("Tool `{}`'s {} {} schema can't produce JSON Schema. Use a schema that implements Standard JSON Schema (https://standardschema.dev/json-schema), such as a Valibot schema wrapped with `toStandardJsonSchema` from @valibot/to-json-schema.", name, vendor, direction)
 }
 
-pub fn standard_convert_error(name: _, vendor: _, direction: _, message: _) {
+pub fn standard_convert_error(name: RtTodo, vendor: RtTodo, direction: RtTodo, message: RtTodo) {
     format!("Tool `{}`'s {} {} schema can't be converted to JSON Schema: {}", name, vendor, direction, message)
 }
 
 // standardJsonSchema strips the top-level $schema key.
-pub fn strip_schema_key(schema: _) {
+pub fn strip_schema_key(schema: RtTodo) {
     crate::json::Json::Object((fields)(schema).iter().cloned().filter(|x| (|__p0| {
         let (k, _) = __p0;
         (k != "$schema")

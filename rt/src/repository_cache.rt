@@ -7,6 +7,48 @@
 // ensures for one checkout serialize on a per-path lock, so one
 // clones/refreshes and the rest observe cached.
 
+
+// RT-STUB: rattle std::process has no Command/Stdio (exit/id/ExitCode
+// only); subprocess spawn is not yet implemented (C shim planned,
+// rt/C-SHIM.md). Loud panic, never fake success. Shapes mirror the
+// Rust API the port was written to.
+#[derive(Drop)]
+pub struct RtStubStdio;
+impl RtStubStdio {
+    pub fn piped() -> RtStubStdio { RtStubStdio }
+    pub fn null() -> RtStubStdio { RtStubStdio }
+    pub fn inherit() -> RtStubStdio { RtStubStdio }
+}
+#[derive(Drop)]
+pub struct RtStubStatus;
+impl RtStubStatus {
+    pub fn success(&self) -> bool { false }
+    pub fn code(&self) -> Option<i32> { None }
+}
+pub struct RtStubOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub status: RtStubStatus,
+}
+#[derive(Drop)]
+pub struct RtStubCommand;
+impl RtStubCommand {
+    pub fn new<S: AsRef<std::ffi::OsStr>>(_program: S) -> RtStubCommand {
+        panic!("RT-STUB: std::process::Command not in rattle std; subprocess spawn not yet implemented")
+    }
+    pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, _arg: S) -> &mut RtStubCommand { self }
+    pub fn args<I, S>(&mut self, _args: I) -> &mut RtStubCommand
+    where I: IntoIterator<Item = S> + Drop, S: AsRef<std::ffi::OsStr> + Drop { self }
+    pub fn env<K: AsRef<std::ffi::OsStr> + Drop, V: AsRef<std::ffi::OsStr> + Drop>(&mut self, _key: K, _value: V) -> &mut RtStubCommand { self }
+    pub fn env_clear(&mut self) -> &mut RtStubCommand { self }
+    pub fn stdin(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn stdout(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn stderr(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn output(&mut self) -> std::io::Result<RtStubOutput> {
+        panic!("RT-STUB: subprocess output not yet implemented")
+    }
+}
+
 use crate::json::Json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -60,7 +102,7 @@ fn locks() -> &'static Mutex<HashMap<String, Arc<Mutex<()>>>> {
 pub fn lock_for(path: &str) -> Arc<Mutex<()>> {
     locks()
         .lock()
-        .unwrap()
+        
         .entry(path.to_string())
         .or_insert_with(|| Arc::new(Mutex::new(())))
         .clone()
@@ -80,13 +122,13 @@ pub fn run_capture(argv: &[String]) -> (i64, String, String) {
             .map(|(key, value)| format!("{}={}", key, value))
             .collect(),
     );
-    let mut command = std::process::Command::new(&argv[0]);
+    let mut command = RtStubCommand::new(&argv[0]);
     command
         .args(&argv[1..])
         .env_clear()
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
+        .stdin(RtStubStdio::null())
+        .stdout(RtStubStdio::piped())
+        .stderr(RtStubStdio::piped());
     for entry in &env {
         if let Some((key, value)) = entry.split_once('=') {
             command.env(key, value);
@@ -98,14 +140,14 @@ pub fn run_capture(argv: &[String]) -> (i64, String, String) {
                 Some(code) => code as i64,
                 None => {
                     // Unix.WSIGNALED / WSTOPPED signal -> 128 + signal
-                    use std::os::unix::process::ExitStatusExt;
-                    128 + output.status.signal().unwrap_or(0) as i64
+                    // RT-TODO: rattle std has no ExitStatusExt/signal(); signal number unavailable, 128 + 0
+                    128
                 }
             };
             (
                 code,
-                String::from_utf8_lossy(&output.stdout).into_owned(),
-                String::from_utf8_lossy(&output.stderr).into_owned(),
+                String::from_utf8_lossy(&output.stdout[..]).into_owned(),
+                String::from_utf8_lossy(&output.stderr[..]).into_owned(),
             )
         }
         Err(_) => (127, String::new(), String::new()),
@@ -235,13 +277,15 @@ pub fn ensure(
         // Invalid_branch (_, message).
         // RT-TODO: exact Err shape of crate::repository::
         // validate_branch (exception pair) from that port.
-        if let Err((_, message)) = crate::repository::validate_branch(branch) {
+        if let Err(crate::repository::RepositoryError::InvalidBranch(_, message)) =
+            crate::repository::validate_branch(branch)
+        {
             return Err(Error::InvalidBranch(message));
         }
     }
     let local_path = crate::repository::cache_path(repos, reference, branch);
     let lock = lock_for(&local_path);
-    let _guard = lock.lock().unwrap();
+    let _guard = lock.lock();
     let key = format!("repository-cache:{}", local_path);
     let attempted_at = || match kv_get(&key) {
         Some(json) => match crate::json::find("attemptedAt", json) {

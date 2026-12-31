@@ -39,25 +39,26 @@ pub fn is_windows() -> RtAny {
 }
 
 // RT-TODO: nested module/functor
-module Random = struct
-  /* BCryptGenRandom on Windows, /dev/urandom on POSIX
-     (sq_stubs.c). */
-  external bytes : int -> bytes = "caml_sq_random_bytes"
-
-  let string n = crate::bytes::to_string (bytes n)
+pub mod random {
+  pub fn bytes(n: super::RtAny) -> super::RtAny {
+    panic!("RT-STUB caml_sq_random_bytes")
+  }
+  pub fn string(n: super::RtAny) -> super::RtAny {
+    crate::bytes::to_string (bytes n)
+  }
 }
 
 
 // RT-TODO: nested module/functor
-module Ca = struct
-  /* Windows ROOT store via crypt32 as PEM; None elsewhere
-     (sq_stubs.c). */
-  external system_store_pem : unit -> string option
-    = "caml_sq_system_ca_pem"
-
-  let env_vars = [ "SQREQUEST_CA_FILE"; "SSL_CERT_FILE" ]
-
-  let bundle_candidates_for = function
+pub mod ca {
+  pub fn system_store_pem(_unit: ()) -> super::RtAny {
+    panic!("RT-STUB caml_sq_system_ca_pem")
+  }
+  pub fn env_vars() -> super::RtAny {
+    [ "SQREQUEST_CA_FILE"; "SSL_CERT_FILE" ]
+  }
+  pub fn bundle_candidates_for(arg0: super::RtAny) -> super::RtAny {
+    match arg0 with
     | Windows -> []
     | Darwin -> [ "/etc/ssl/cert.pem" ]
     | Linux | Cygwin | Other_unix ->
@@ -66,8 +67,8 @@ module Ca = struct
           "/etc/pki/tls/certs/ca-bundle.crt";
           "/etc/ssl/cert.pem";
         ]
+  }
 }
-
 
 /* OCaml win32unix passes a struct timeval to setsockopt, but
    Windows SO_RCVTIMEO/SO_SNDTIMEO expect a DWORD millisecond

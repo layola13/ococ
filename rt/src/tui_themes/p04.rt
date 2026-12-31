@@ -9,7 +9,7 @@ pub struct Config {
 }
 
 // mode lock dark/light wins; else renderer/terminal mode; else dark
-pub fn select_mode(config: _, terminal: _) {
+pub fn select_mode(config: super::RtTodo, terminal: super::RtTodo) {
     match config.mode {
         Some("dark") => crate::tui_theme::Dark,
         Some("light") => crate::tui_theme::Light,
@@ -17,17 +17,17 @@ pub fn select_mode(config: _, terminal: _) {
     }
 }
 
-pub fn select_name(config: _) {
+pub fn select_name(config: super::RtTodo) {
     match config.name {
         Some(name) if (name != "") => name,
         _ => "opencode",
     }
 }
 
-pub fn resolve_configured(registry: _, config: _, terminal: _, new_designs: _) {
+pub fn resolve_configured(registry: super::RtTodo, config: super::RtTodo, terminal: super::RtTodo, new_designs: super::RtTodo) {
     let new_designs = new_designs.unwrap_or(true);
     (resolve)(new_designs, registry, (select_name)(config), (select_mode)(config, terminal))
 }
 
 // RT-STUB: Unix.lstat
-pub fn stub_unix_lstat(_a0: _) -> _ { panic!("RT-STUB: Unix.lstat") }
+pub fn stub_unix_lstat(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.lstat") }

@@ -54,8 +54,8 @@ pub struct T {
     pub time_idle: Option<i64>,
     pub time_viewed: Option<i64>,
     pub time_archived: Option<i64>,
-    pub messages_rev: Vec<crate::message::Message>,
-    pub history_cache: Option<(Vec<crate::message::Message> , Vec<crate::message::Message>)>,
+    pub messages_rev: Vec<crate::message::T>,
+    pub history_cache: Option<(Vec<crate::message::T> , Vec<crate::message::T>)>,
 
 /* core/src/agent.ts: defaultID = "build" */
 }
@@ -70,13 +70,9 @@ pub fn global_project_id() {
 
 
 }
-pub fn create(parentID: Option<RtAny>, fork: Option<RtAny>, projectID: Option<RtAny>) {
-    global_project_id) ?agent ?model
-    cost: RtAny tokens: RtAny ?outcome ?title
-    location: RtAny; workspaceID = None }) ?subpath
-    ?metadata ?permissions ?revert ?time_created ?time_updated ?time_busy
-    ?time_idle ?time_viewed ?time_archived id =
-  pub const NOW: RtAny = crate::message::now_ms ();
+pub fn create(parentID: Option<RtAny>, fork: Option<RtAny>, projectID: Option<RtAny>, agent: Option<RtAny>, model: Option<RtAny>, cost: Option<RtAny>, tokens: Option<RtAny>, outcome: Option<RtAny>, title: Option<RtAny>, location: Option<RtAny>, subpath: Option<RtAny>, metadata: Option<RtAny>, permissions: Option<RtAny>, revert: Option<RtAny>, time_created: Option<RtAny>, time_updated: Option<RtAny>, time_busy: Option<RtAny>, time_idle: Option<RtAny>, time_viewed: Option<RtAny>, time_archived: Option<RtAny>, id: RtAny) {
+    // RT-TODO: signature spill: ?(projectID = global_project_id) ?agent ?model ?(cost) ?(tokens) ?outcome ?title ?(location = { directory; workspaceID = None }) ?subpath ?metadata ?permissions ?revert ?time_created ?time_updated ?time_busy ?time_idle ?time_viewed ?time_archived id =
+  let mut now = crate::message::now_ms ();
   {
     id;
     parentID;
@@ -103,6 +99,7 @@ pub fn create(parentID: Option<RtAny>, fork: Option<RtAny>, projectID: Option<Rt
     history_cache = None;
   }
 
+}
 pub fn create_new(parentID: Option<RtAny>, fork: Option<RtAny>, projectID: Option<RtAny>, agent: Option<RtAny>, model: Option<RtAny>, cost: Option<RtAny>, tokens: Option<RtAny>, outcome: Option<RtAny>, title: Option<RtAny>, location: Option<RtAny>, subpath: Option<RtAny>, metadata: Option<RtAny>, permissions: Option<RtAny>, revert: Option<RtAny>) {
   create ?parentID ?fork ?projectID ?agent ?model ?cost ?tokens ?outcome
     ?title ?location ?subpath ?metadata ?permissions ?revert

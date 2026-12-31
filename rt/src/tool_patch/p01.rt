@@ -124,7 +124,7 @@ pub enum Hunk {
         path: String, move_path: Option<String>, chunks: Vec<Chunk>
     },}
 
-pub fn hunk_path(mut __arg: _) {
+pub fn hunk_path<Arg0>(mut __arg: Arg0){
     match __arg {
         Hunk::Add {
             path, ..
@@ -200,10 +200,10 @@ pub fn strip_heredoc(mut input: String) {
                                 }
                                 {
                                 }
-                                ", /* find "\n" ^ word ^ \s*$ */ "\n".to_string(), word); { fn find(mut pos: _) { if ((pos + (tail.len() as i64)) > n) { None } else { if (input[(pos) as usize..((pos) + (((tail.len() as i64)))) as usize].to_string() == tail) { { let mut rest = input[(((pos + (tail.len() as i64)))) as usize..((((pos + (tail.len() as i64)))) + ((((n - pos) - (tail.len() as i64))))) as usize].to_string(); if rest.bytes().all(is_space) { Some(pos) } else { find(((pos + 1))) } } } else { find(((pos + 1))) } } } /* RT-TODO: recursive local fn captures */; match find(body_start) { Some(pos) => { input[(body_start) as usize..((body_start) + (((pos - body_start)))) as usize].to_string() }, None => { input }, } } } } } }) } } } } } } } } } } } } }
+                                ", /* find "\n" ^ word ^ \s*$ */ "\n".to_string(), word); { fn find(mut pos: i64) { if ((pos + (tail.len() as i64)) > n) { None } else { if (input[(pos) as usize..((pos) + (((tail.len() as i64)))) as usize].to_string() == tail) { { let mut rest = input[(((pos + (tail.len() as i64)))) as usize..((((pos + (tail.len() as i64)))) + ((((n - pos) - (tail.len() as i64))))) as usize].to_string(); if rest.bytes().all(is_space) { Some(pos) } else { find(((pos + 1))) } } } else { find(((pos + 1))) } } } /* RT-TODO: recursive local fn captures */; match find(body_start) { Some(pos) => { input[(body_start) as usize..((body_start) + (((pos - body_start)))) as usize].to_string() }, None => { input }, } } } } } }) } } } } } } } } } } } } }
 }
 
-pub fn parse_add(mut lines: Vec<_>, mut start: i64, mut end_: i64, mut path: String) {
+pub fn parse_add<Arg0>(mut lines: Vec<Arg0>, mut start: i64, mut end_: i64, mut path: String){
     {
         let mut content = String::with_capacity((256) as usize);
         {
@@ -239,7 +239,7 @@ pub struct ChunkMut {
     pub m_eof: bool,
 }
 
-pub fn parse_update(mut lines: Vec<_>, mut start: i64, mut end_: i64, mut path: String, mut hunk_index: i64) {
+pub fn parse_update<Arg0>(mut lines: Vec<Arg0>, mut start: i64, mut end_: i64, mut path: String, mut hunk_index: i64){
     {
         let mut chunks = std::cell::RefCell::new(vec![]);
         {
@@ -448,7 +448,7 @@ pub fn parse(mut patch_text: String) {
                         }
                         else {
                             {
-                                fn go(mut index: i64, mut acc: Vec<_>) {
+                                fn go<Arg0>(mut index: i64, mut acc: Vec<Arg0>){
                                     if (index >= end_) {
                                         Ok(( {
                                             let mut __v = acc;
@@ -572,7 +572,7 @@ pub fn normalize_line(mut s: String) {
     .collect::<Vec<_>>(), crate::tool_edit::codepoints((trim(s)))))
 }
 
-pub fn seek(mut lines: Vec<_>, mut pattern: _, mut start: i64, mut eof: bool) {
+pub fn seek<Arg0, Arg1>(mut lines: Vec<Arg0>, mut pattern: Arg1, mut start: i64, mut eof: bool){
     {
         let mut lines = lines;
         let mut pattern = pattern;
@@ -629,7 +629,7 @@ pub fn seek(mut lines: Vec<_>, mut pattern: _, mut start: i64, mut eof: bool) {
                                 tier(tiers)
                             }}}}}}}}
 
-pub fn drop_last(mut list: _) {
+pub fn drop_last<Arg0>(mut list: Arg0){
     match {
         let mut __v = list;
         __v.reverse();
@@ -644,7 +644,7 @@ pub fn drop_last(mut list: _) {
                 __v
             }},}}
 
-pub fn last_opt(mut list: _) {
+pub fn last_opt<Arg0>(mut list: Arg0){
     match {
         let mut __v = list;
         __v.reverse();
@@ -656,9 +656,9 @@ pub fn last_opt(mut list: _) {
             Some(x)
         },}}
 
-pub fn compute_replacements(mut lines: Vec<_>, mut path: String, mut chunks: Vec<_>) {
+pub fn compute_replacements<Arg0, Arg1>(mut lines: Vec<Arg0>, mut path: String, mut chunks: Vec<Arg1>){
     {
-        fn go(mut line_index: _, mut replacements: _, mut __arg: _) {
+        fn go<Arg0, Arg1, Arg2>(mut line_index: Arg0, mut replacements: Arg1, mut __arg: Arg2){
             match __arg {
                 [] => {
                     Ok(( {
@@ -719,7 +719,7 @@ pub fn compute_replacements(mut lines: Vec<_>, mut path: String, mut chunks: Vec
                                                 go(((found + (old_lines.len() as i64))), (concat_vec(replacements, vec![(found, (old_lines.len() as i64), new_lines)])), rest)
                                             }}}}},}})},}}
         /* RT-TODO: recursive local fn captures */;
-        fn fst3(__arg: _) {
+        fn fst3<Arg0>(__arg: Arg0){
             let (a, _, _) = __arg;
             a
         }
@@ -727,7 +727,7 @@ pub fn compute_replacements(mut lines: Vec<_>, mut path: String, mut chunks: Vec
         go(0, vec![], chunks)
     }}
 
-pub fn derive(mut path: String, mut chunks: Vec<_>, mut original: _) {
+pub fn derive<Arg0, Arg1>(mut path: String, mut chunks: Vec<Arg0>, mut original: Arg1){
     {
         let mut (source_bom, source_text) = split_bom(original);
         {

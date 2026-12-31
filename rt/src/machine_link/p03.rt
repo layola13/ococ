@@ -425,7 +425,7 @@ pub fn known(registry: Registry, name: String) -> bool {
     (entry_of(registry, name) != None)
 }
 
-pub fn status_json(registry: Registry, entry: Entry) -> crate::json::Json {
+pub fn status_json(registry: Registry, entry: crate::responses_ws::Entry) -> crate::json::Json {
     match entry.connection {
     Some(connection) if connection.alive => { crate::json::Json::Object((list_append(vec![("type".to_string(), crate::json::Json::String("online".to_string())), ("os".to_string(), crate::json::Json::String(connection.hello.os)), ("arch".to_string(), crate::json::Json::String(connection.hello.arch))], list_append((match connection.hello.version {
     Some(version) => { vec![("version".to_string(), crate::json::Json::String(version))] },
@@ -620,7 +620,7 @@ pub fn uuid(_unit: ()) {
 
 // RT-TODO: return type of driver_create to pin in compile phase.
 
-pub fn driver_create(registry: Registry, machine: Machine) {
+pub fn driver_create(registry: Registry, machine: crate::machine_link::Machine) {
     {
     let _guard = registry.mutex.lock().unwrap();
     let mut driver = match registry.drivers.get(&machine).cloned() {

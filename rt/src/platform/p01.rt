@@ -218,7 +218,7 @@ pub mod android {
     }
 
     // process.platform spelling.
-    } // RT-TODO: value binding, call-site shape
+    // } // RT-TODO stitch: value binding, call-site shape
 }
 
 
@@ -955,7 +955,7 @@ pub mod process {
 // [Unix.select] with a zero timeout per slice.  Regular files
 // and character devices (NUL) are always readable, as POSIX
 // select reports them.
-}
+// } // RT-TODO stitch: process items below stay inside mod process
 
 
 pub fn is_windows() {
@@ -966,4 +966,4 @@ pub fn is_windows() {
 pub fn devnull_path() {
  devnull_path
 } // RT-TODO: value binding, call-site shape
-
+} // RT-TODO stitch: close mod process (continues in p02)

@@ -1,5 +1,6 @@
 // Ported from lib/tui_effects.ml (ococ 0.1.249)
 // part 02 of tui_effects
+use super::{p01::*};
 
 pub fn utf16le_bom<T0>(text: T0) {
   let buffer = crate::buffer::create((2 + (2 * crate::string::length(text)))) ;
@@ -67,49 +68,51 @@ pub fn command_exists<T0>(command: T0) {
 // [emit]/[run]/[env]/[exists] are injectable for tests.
 }
 
-let copy_to_clipboard
-    ?(emit =
-      |text|
-        // Raw fd write loop_, like Tui_notty.write_frame: the
-// OCaml stdout channel buffers and chunks large payloads,
-// so a concurrent frame write could interleave inside
-// the OSC 52 sequence and corrupt it.
-        if crate::unix::isatty(crate)::unix::stdout {
-          /*RT-TODO try*/
-            let bytes = crate::bytes::of_string(text) ;
-            let /*RT-TODO rec*/ go offset =
-              if offset < crate::bytes::length(bytes) {
-                let written =
-                  crate::unix::write(crate)::unix::stdout bytes offset
-                    (crate::bytes::length(bytes) - offset)
-                ;
-                if written > 0 { go (offset + written)
-            ;
-            go 0
-          /*RT-TODO with*/ crate::unix::unix_error(_) -> ())
-    ?(env = crate::sys::getenv_opt) ?(exists = command_exists)
-    ?(run = |command, text|
-      // Not open_process_out: its parent write end is not
-// close-on-exec, so a concurrent long-lived spawn would
-// inherit it and the clipboard tool (xclip reads to EOF)
-// would never see stdin close.
-      let stdin_read, stdin_write = crate::unix::pipe , true () ;
-      // Tool chatter (xclip "Can't open display") must not paint
-// over the TUI frame.
-      let devnull =
-        crate::unix::openfile(crate)::platform::process::devnull_path [ crate::unix::o__w_r_o_n_l_y ] 0o600
-      ;
-      let argv = crate::platform::clipboard::argv_of_command(command) ;
-      let pid =
-        crate::platform::process::create_process(argv).(0) argv stdin_read devnull devnull
-      ;
-      crate::unix::close(stdin_read);
-      crate::unix::close(devnull);
-      let channel = crate::unix::out_channel_of_descr(stdin_write) ;
-      output_string channel text;
-      close_out channel;
-      snd (crate::unix::waitpid Vec::new() pid) = crate::unix::w_e_x_i_t_e_d(0))
-    text: 
+// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
+// let copy_to_clipboard
+//     ?(emit =
+//       |text|
+//         // Raw fd write loop_, like Tui_notty.write_frame: the
+// // OCaml stdout channel buffers and chunks large payloads,
+// // so a concurrent frame write could interleave inside
+// // the OSC 52 sequence and corrupt it.
+//         if crate::unix::isatty(crate)::unix::stdout {
+//           /*RT-TODO try*/
+//             let bytes = crate::bytes::of_string(text) ;
+//             let /*RT-TODO rec*/ go offset =
+//               if offset < crate::bytes::length(bytes) {
+//                 let written =
+//                   crate::unix::write(crate)::unix::stdout bytes offset
+//                     (crate::bytes::length(bytes) - offset)
+//                 ;
+//                 if written > 0 { go (offset + written)
+//             ;
+//             go 0
+//           /*RT-TODO with*/ crate::unix::unix_error(_) -> ())
+//     ?(env = crate::sys::getenv_opt) ?(exists = command_exists)
+//     ?(run = |command, text|
+//       // Not open_process_out: its parent write end is not
+// // close-on-exec, so a concurrent long-lived spawn would
+// // inherit it and the clipboard tool (xclip reads to EOF)
+// // would never see stdin close.
+//       let stdin_read, stdin_write = crate::unix::pipe , true () ;
+//       // Tool chatter (xclip "Can't open display") must not paint
+// // over the TUI frame.
+//       let devnull =
+//         crate::unix::openfile(crate)::platform::process::devnull_path [ crate::unix::o__w_r_o_n_l_y ] 0o600
+//       ;
+//       let argv = crate::platform::clipboard::argv_of_command(command) ;
+//       let pid =
+//         crate::platform::process::create_process(argv).(0) argv stdin_read devnull devnull
+//       ;
+//       crate::unix::close(stdin_read);
+//       crate::unix::close(devnull);
+//       let channel = crate::unix::out_channel_of_descr(stdin_write) ;
+//       output_string channel text;
+//       close_out channel;
+//       snd (crate::unix::waitpid Vec::new() pid) = crate::unix::w_e_x_i_t_e_d(0))
+//     text: 
+pub fn copy_to_clipboard<T0, T1, T2, T3, T4>(emit: T0, env: T1, exists: T2, run: T3, text: T4) {
   // Original strips NUL before any destination.
   let text = crate::string::concat("", (crate::string::split_on_char '\000' text)) ;
   emit (osc52_sequences env text);
@@ -166,7 +169,7 @@ let copy_to_clipboard
 // util/open openUrl: platform opener, best effort
 
 
-}}}}}}}}}}}
+}}}}}}}}}
 pub fn open_url<T0>(url: T0) {
   match crate::platform::open::argv(url) {
   None => false,
@@ -206,7 +209,7 @@ pub fn rename_submit<T0>(value: T0) {
 pub enum UsageState {
     Usage_loading,
     Usage_signed_out,
-    Usage_limits { workspace: Option<String>, resets: Option<String>, go: Vec<String ,  String ,  String>, rows: Vec<String , Option<String>> },
+    Usage_limits { workspace: Option<String>, resets: Option<String>, go: Vec<(String, String, String)>, rows: Vec<(String, Option<String>)> },
 }
 
 

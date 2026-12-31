@@ -205,15 +205,17 @@
 
 /* Session-location middleware routes decode the payload only after
    the session resolves; the rest decode first. */
-let pv_middleware_operation = function
+*/
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn pv_middleware_operation() {
+ function
   | "session.prompt" | "session.command" | "experimental.session.skill"
   | "session.shell" | "session.revert.stage" | "session.generate"
   | "session.form.create" | "session.form.reply"
   "session.permission.create" | "session.permission.reply" => true
   _ => false
-
-let handler ctx (request : crate::http_server::Request) (route : crate::protocol::Route)
-    params =
+}
+pub fn handler(ctx: RtAny, request: crate::http_server::Request, route: crate::protocol::Route, params: RtAny) {
   if bad_path_segment request then
     Some { crate::http_server::Status = 404; headers = []; body = "" }
   else
@@ -620,7 +622,7 @@ let handler ctx (request : crate::http_server::Request) (route : crate::protocol
       else None
     in
     /* Params decode follows schema field order
-       (protocol/src/groups/*.ts): sessionID is first on every
+       (protocol/src/groups/ *.ts): sessionID is first on every
        checked pair except push.device.session.set/remove,
        whose params are { deviceID, sessionID }, so a bad
        deviceID there reports ["deviceID"] ahead of a bad
@@ -791,11 +793,4 @@ let handler ctx (request : crate::http_server::Request) (route : crate::protocol
   | None -> Server_gap.default_handler request route params
   | Some (Ok response) -> Some response
   | Some (Error response) -> Some response
-
-
-}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}
-*/
-*/
+}}}}}}}}}}}}}}

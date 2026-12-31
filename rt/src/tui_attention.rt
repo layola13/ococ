@@ -322,9 +322,9 @@ pub fn focus_skip(when_: RtAny, focus: RtAny) {
 pub struct Request {
     pub title: Option<String>,
     pub message: String,
-    pub notification: Option<(bool , when_)>,
+    pub notification: Option<(bool , When)>,
     /* (enabled, when); None = absent */
-    pub sound: Option<(bool , when_ , Option<String> , Option<f64>)>,
+    pub sound: Option<(bool , When , Option<String> , Option<f64>)>,
     /* (enabled, when, name, volume); None = absent */
 
 }
@@ -377,10 +377,10 @@ pub fn sound_candidates(config: Config, name: RtAny) {
 
 
 }}}
-pub fn notify(disposed: Option<RtAny>) {
-    false) config focus trigger play request =
+pub fn notify(disposed: Option<RtAny>, config: RtAny, focus: RtAny, trigger: RtAny, play: RtAny, request: RtAny) {
+    // RT-TODO: signature spill: ?(disposed = false) ~config ~focus ~trigger ~play request =
   /*RT-TODO: try*/
-    if /*config.notifications) && *config.sound {
+    if (not config.notifications) && not config.sound {
       skipped Attention_disabled
     } else { if disposed { skipped Renderer_destroyed
     } else {
@@ -425,7 +425,7 @@ pub fn notify(disposed: Option<RtAny>) {
           match (volume, sound_skip) {
           Some(volume), None => ( /*RT-TODO: try*/ play sound_name volume { // RT-TODO: with _ -> false)
           _ => false
-        if /*notification) && *sound {
+        if (not notification) && not sound {
           match (notification_requested, notification_skip, sound_skip) {
           true, Some(reason), _ => skipped reason
           _, _, Some(reason) => skipped reason
@@ -441,8 +441,9 @@ pub fn notify(disposed: Option<RtAny>) {
    elsewhere. Title/message are already normalized (no controls,
    so no sequence injection). */
 }
-pub fn notification_sequence(env: Option<RtAny> {
-    sys::getenv_opt) message title () =
+}}}}}}}}}}}}}}}
+pub fn notification_sequence(env: Option<RtAny>, message: RtAny, title: RtAny) {
+    // RT-TODO: signature spill: ?(env = sys::getenv_opt) ~message ~title () =
   let mut program = option::value (env "TERM_PROGRAM") /*~*/default: "";
   let mut term = option::value (env "TERM") /*~*/default: "";
   let contains = |haystack, needle| {  };
@@ -457,6 +458,7 @@ pub fn notification_sequence(env: Option<RtAny> {
   } else { "\027]9;" + title + ": " + message + "\007"
 
 }
+}}
 pub fn trigger_notification(message: RtAny, title: RtAny) {
   if !(unix::isatty unix::stdout) { false
   } else { {
@@ -466,6 +468,7 @@ pub fn trigger_notification(message: RtAny, title: RtAny) {
 
 /* --- audio executor (audio.ts: load once, cache, play) --- */
 
+}}
 pub fn base64_decode(text: RtAny) {
   let mut value = match __arg { // RT-TODO: function
     b'A' .. b'Z' as c => u8::code c - u8::code b'A'
@@ -480,11 +483,11 @@ pub fn base64_decode(text: RtAny) {
     (|c|
       let mut v = value c;
       if v >= 0 { {
-        acc = /*acc << 6) | v;
+        acc = (*acc << 6) | v;
         bits = *bits + 6;
         if *bits >= 8 { {
           bits = *bits - 8;
-          buffer::add_char buf (u8::chr (/*acc >> *bits) & 0xff))
+          buffer::add_char buf (u8::chr ((*acc >> *bits) & 0xff))
 }
       })
     text;
@@ -493,6 +496,7 @@ pub fn base64_decode(text: RtAny) {
 /* sounds cache: candidate -> materialized file path option.
    A configured override is used in place; a builtin is decoded
    to a temp file once (audio.ts caches the loaded sound). */
+}}}}
 pub fn sound_files(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, string option)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
     hashtbl::create 8
 
@@ -528,6 +532,7 @@ pub fn materialize(candidate: RtAny) {
    preference order. Each argv is spawned detached; a missing
    player falls through to the next (playSound candidate loop). */
 }
+}}}}}}
 pub fn player_argv(volume: RtAny, path: RtAny) {
   let mut percent = int_of_float (f64::round (volume * 100.));
   [
@@ -563,6 +568,7 @@ pub fn command_exists(name: RtAny) {
 
 /* playSound(): first candidate that loads and starts wins. */
 }
+}
 pub fn play_sound(config: RtAny, name: RtAny, volume: RtAny) {
   let mut try_candidates = match __arg { // RT-TODO: function
     [] => false
@@ -591,10 +597,11 @@ pub fn play_sound(config: RtAny, name: RtAny, volume: RtAny) {
                     { // RT-TODO: with _ -> try_players rest
             if try_players (player_argv volume path) { true
             } else { try_candidates rest)
-  /*RT-TODO: try*/ /*RT-TODO: try* / _candidates (sound_candidates config name) { // RT-TODO: with _ -> false
+  /*RT-TODO: try*/ /*RT-TODO: try*/ try_candidates (sound_candidates config name) { // RT-TODO: with _ -> false
 
 /* audio.ts dispose(): drop the loaded-sound cache. */
 }
+}}}}}}}}
 pub fn dispose_audio() {
     hashtbl::clear sound_files
 
@@ -603,21 +610,19 @@ pub fn dispose_audio() {
 }
 pub struct SessionInfo { pub title: Option<String>, pub parent_id: Option<String>  }
     
-}
+
 pub enum Event {
-    Form_created({ pub id: String, pub session_id: String, title : String }),
+    Form_created { id: String, session_id: String, title: String },
     Form_replied(String),
     Form_cancelled(String),
-    Permission_asked({ pub id: String, pub session_id: String  }),
+    Permission_asked { id: String, session_id: String },
     Permission_replied(String),
     Execution_started(String),
     Execution_succeeded(String),
     Execution_interrupted(String),
-    Execution_failed({),
-    pub session_id: String,
-    pub error_type: String,
-    pub message: String,
+    Execution_failed { session_id: String, error_type: String, message: String },
 }
+
 
 pub struct NotificationsState {
     pub errored: Vec<String>,
@@ -633,7 +638,7 @@ pub fn notifications_empty() {
    session-failed toast (title, message, session_id). */
 }
 pub struct Emission {
-    pub requests: Vec<request>,
+    pub requests: Vec<Request>,
     pub toast: Option<(String , String , String)>,
 }
 
@@ -656,13 +661,14 @@ pub fn plugin_request(session: RtAny, message: RtAny, sound: RtAny, title: RtAny
        Some(_) as title => title
        None => option::bind session (fun info -> info.title));
     message;
-    notification = Some (/*is_subagent), When_blurred);
+    notification = Some ((not is_subagent), When_blurred);
     sound = Some (true, Always, Some (sound_name_to_string sound), None);
   }
 
 /* One notifications.ts event. [session_of] is
    context.data.session.get; [has_running_child] is the
    direct-children check on execution.succeeded. */
+}
 }
 pub fn notifications_step(state: RtAny, session_of: RtAny, has_running_child: RtAny, event: RtAny) {
   let add = |list, id| { Vec<if>::mem Vec<id> { list } else { id /*RT-TODO: cons ::*/ , list in };
@@ -732,7 +738,7 @@ pub fn notifications_step(state: RtAny, session_of: RtAny, has_running_child: Rt
         match session {
         Some(info) => info.parent_id != None
         None => false
-      if /*is_subagent) && has_running_child session_id {
+      if (not is_subagent) && has_running_child session_id {
         (state, no_emission)
       } else { ended state session_id
   Execution_interrupted session_id => ended state session_id
@@ -772,3 +778,4 @@ pub fn notifications_step(state: RtAny, session_of: RtAny, has_running_child: Rt
 }
 }
 }
+}}}}}}}}}}}}}}}}}}}}

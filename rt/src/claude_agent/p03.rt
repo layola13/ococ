@@ -3,150 +3,179 @@
 // RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-
 /* Claude Code lists a model by its /model picker label ("Opus
    5.5"); every other provider says "Claude Opus 5.5", so a label
    that starts with a family gets the brand. */
-pub fn model_name(label: String) {
-
-{ let families = vec!["Opus", "Sonnet", "Haiku", "Fable", "Mythos"]; if families.iter().cloned().any((|family| {  ((((label.len() as i64) > (family.len() as i64)) && (label[(0 as usize)..((0 + ((family.len() as i64))) as usize)].to_string() == family)) && (!({ let c = label.as_bytes()[(family.len() as i64) as usize];
-                                ((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) }))) })) { super::str_concat(&"Claude ",
-                &label) } else { label } }
-}
-
+pub fn model_name(label: String) -> String {
+    for family in ["Opus", "Sonnet", "Haiku", "Fable", "Mythos"] {
+        if label.len() > family.len() && label.starts_with(family) && !label.as_bytes()[family.len()].is_ascii_alphabetic() {
+            return format!("Claude {}", label); } }
+    label }
 /* provider.ts toModel: family and (when billable) cost are
    borrowed from the listed catalog entry; a subscription still
    borrows family metadata but never prices. */
-pub fn listed_model(source: Vec<crate::models_catalog::ModelInfo>, model: String) {
-
-{ let id = model.resolved_model.unwrap_or(model.id); { let id = if id.ends_with(&"[1m]") { id[(0 as usize)..((0 + (((id.len() as i64) - 4))) as usize)].to_string() } else { id };
-            { let find = |candidate| {  source.iter().cloned().find(|__x| ((|item: crate::models_catalog::ModelInfo| {  (item.id == candidate) }))(__x.clone())) };
-                match find(id) { listed @ Some(_) => { listed }, None => { ({ let unprefixed = if id.starts_with(&"anthropic.") { id[(10 as usize)..((10 + (((id.len() as i64) - 10))) as usize)].to_string() } else { id };
-                                match find(unprefixed) { listed @ Some(_) => { listed }, None => { find((super::str_concat(&id,
-                                &"@default"))) } } }) } } } } }
-}
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn model_info_of_catalog<T0, T1>(listed: Option<T0>,
-    billable: Option<T1>, model: String) {
-let billable = billable.unwrap_or(false);
-{ let base = crate::models_catalog::empty_model(super::provider_id, model.id); /*RT-TODO: record type*/ crate::models_catalog::Record { name: model_name(model.name),
-            family: (match listed { Some(item) if (item.family != None) => { item.family }, _ => { super::family_of((model.resolved_model.unwrap_or(model.id))) } }),
-            package: Some((super::str_concat(&"aisdk:", &super::package))), capabilities: /*RT-TODO: record type*/ Record { tools: true,
-                input: vec!["text", "image", "pdf"], output: vec!["text"], ..base.capabilities.clone() },
-            variants: model.efforts.iter().cloned().map((|effort| {  /*RT-TODO: record type*/ crate::models_catalog::Record { id: effort,
-                            settings: Some((crate::json::Json::Object(vec![("effort", crate::json::Json::String(effort))]))),
-                            headers: None, body: None } })).collect::<Vec<_>>(), cost: (if billable { match listed { Some(item) => { item.cost },
-                        None => { Vec::new() } } } else { Vec::new() }), status: (if model.hidden { "deprecated" } else { base.status }),
-            limit_context: /* The SDK reports context windows before a prompt, but not
-       output limits. 0 means unknown in OpenCode. */ model.context_window.unwrap_or(1_000_000),
-            limit_output: 0, ..base.clone() } }
-}
-
+pub fn listed_model(source: Vec<crate::models_catalog::ModelInfo>,
+    model: super::CatalogModel) -> Option<crate::models_catalog::ModelInfo> {
+    let id = model.resolved_model.clone().unwrap_or_else(|| model.id.clone());
+    let id = id.strip_suffix("[1m]").map(|x| x.to_string()).unwrap_or(id);
+    let find = |candidate: &str| source.iter().find(|item| item.id == candidate).cloned();
+    if let Some(listed) = find(&id) { return Some(listed); }
+    let unprefixed = id.strip_prefix("anthropic.").map(|x| x.to_string()) .unwrap_or_else(|| id.clone());
+    if let Some(listed) = find(&unprefixed) { return Some(listed); }
+    find(&format!("{}@default", id)) }
+/*RT-TODO: optional/default args: callers pass Option*/
+pub fn model_info_of_catalog(listed: Option<crate::models_catalog::ModelInfo>,
+    billable: Option<bool>, model: super::CatalogModel) -> crate::models_catalog::ModelInfo {
+    use crate::models_catalog::{Capabilities, Variant};
+    let billable = billable.unwrap_or(false);
+    let base = crate::models_catalog::empty_model(super::provider_id, model.id.clone());
+    crate::models_catalog::ModelInfo {
+        name: model_name(model.name.clone()),
+        family: match &listed {
+            Some(item) if item.family.is_some() => item.family.clone(),
+            _ => super::family_of(model.resolved_model.clone() .unwrap_or_else(|| model.id.clone())), },
+        package: Some(format!("aisdk:{}", super::package)),
+        capabilities: Capabilities {
+            tools: true,
+            input: vec!["text".to_string(), "image".to_string(), "pdf".to_string()],
+            output: vec!["text".to_string()],
+            ..base.capabilities.clone() },
+        variants: model.efforts.iter().cloned().map(|effort| Variant {
+            settings: Some(crate::json::Json::Object(vec![
+                ("effort".to_string(), crate::json::Json::String(effort.clone()))])),
+            id: effort,
+            headers: None,
+            body: None,
+        }).collect(),
+        cost: if billable {
+            match listed { Some(item) => item.cost, None => Vec::new() }
+        } else { Vec::new() },
+        status: if model.hidden { "deprecated".to_string() } else { base.status.clone() },
+        /* The SDK reports context windows before a prompt, but not
+           output limits. 0 means unknown in OpenCode. */
+        limit_context: model.context_window.unwrap_or(1_000_000),
+        limit_output: 0,
+        ..base } }
 /* The catalog snapshot: provider registered even with no saved
    models (activation auto, package aisdk:@opencode/claude-agent),
    configured settings/headers/body carried over when the config
    already names the provider. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn snapshot_of_catalog<T0, T1, T2, T3>(existing: Option<T0>,
-    price_source: Option<T1>, source_models: Option<T2>, models: T3) {
-let source_models = source_models.unwrap_or(Vec::new());
-{ let provider = match existing { Some(snapshot) => { /*RT-TODO: record type*/ crate::models_catalog::Record { name: "Claude Agent",
-                    package: super::str_concat(&"aisdk:", &super::package), ..snapshot.provider.clone() } },
-            None => { /*RT-TODO: record type*/ crate::models_catalog::Record { name: "Claude Agent",
-                    activation: crate::models_catalog::Auto, package: super::str_concat(&"aisdk:",
-                        &super::package), ..(crate::models_catalog::empty_provider(super::provider_id)).clone() } } };
-        /*RT-TODO: record type*/ crate::models_catalog::Record { provider, models: models.iter().cloned().map((|model: String| {  model_info_of_catalog(/*listed=*/(listed_model(source_models,
-                                model)), /*billable=*/((price_source != None)), model) })).collect::<Vec<_>>(),
-            environment: Vec::new() } }
-}
-
+/*RT-TODO: optional/default args: callers pass Option*/
+pub fn snapshot_of_catalog(existing: Option<crate::models_catalog::Snapshot>,
+    price_source: Option<String>,
+    source_models: Option<Vec<crate::models_catalog::ModelInfo>>,
+    models: Vec<super::CatalogModel>) -> crate::models_catalog::Snapshot {
+    use crate::models_catalog::{Activation, ProviderInfo, Snapshot};
+    let source_models = source_models.unwrap_or_default();
+    let provider = match existing {
+        Some(snapshot) => ProviderInfo {
+            name: "Claude Agent".to_string(),
+            package: format!("aisdk:{}", super::package),
+            ..snapshot.provider },
+        None => ProviderInfo {
+            name: "Claude Agent".to_string(),
+            activation: Activation::Auto,
+            package: format!("aisdk:{}", super::package),
+            ..crate::models_catalog::empty_provider(super::provider_id) }, };
+    Snapshot {
+        provider,
+        models: models.into_iter().map(|model| {
+            let listed = listed_model(source_models.clone(), model.clone());
+            model_info_of_catalog(listed, Some(price_source.is_some()), model)
+        }).collect(),
+        environment: Vec::new(), } }
 /* Inject/refresh the claude-agent snapshot in a catalog. The
    price/family source is the persisted priceSource provider, or
    anthropic for family metadata when not billable. The
    claude-context-caps transform runs over the whole catalog
    here, the one seam every catalog rebuild passes through. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn inject_catalog<T0, T1, T2>(price_source: Option<T0>,
-    catalog: T1, models: T2) {
-
-{ let existing = catalog.iter().cloned().find(|__x| ((|snapshot: crate::models_catalog::Snapshot| {  (snapshot.provider.id == super::provider_id) }))(__x.clone()));
-        { let source_id = price_source.unwrap_or("anthropic"); { let source_models = match catalog.iter().cloned().find(|__x| ((|snapshot: crate::models_catalog::Snapshot| {  (snapshot.provider.id == source_id) }))(__x.clone())) { Some(snapshot) => { snapshot.models },
-                    None => { Vec::new() } }; { let snapshot = snapshot_of_catalog(/*existing=*/existing,
-                        /*price_source=*/price_source, /*source_models=*/source_models, models);
-                    crate::models_catalog::claude_context_caps((match existing { None => { super::vec_concat(catalog,
-                                vec![snapshot]) }, Some(_) => { catalog.iter().cloned().map((|item: crate::models_catalog::Snapshot| {  if (item.provider.id == super::provider_id) { snapshot } else { item } })).collect::<Vec<_>>() } })) } } } }
-}
-
+/*RT-TODO: optional/default args: callers pass Option*/
+pub fn inject_catalog(price_source: Option<String>,
+    catalog: crate::models_catalog::Catalog,
+    models: Vec<super::CatalogModel>) -> crate::models_catalog::Catalog {
+    let existing = catalog.iter()
+        .find(|snapshot| snapshot.provider.id == super::provider_id).cloned();
+    let source_id = price_source.clone().unwrap_or_else(|| "anthropic".to_string());
+    let source_models = match catalog.iter()
+        .find(|snapshot| snapshot.provider.id == source_id) {
+        Some(snapshot) => snapshot.models.clone(),
+        None => Vec::new(), };
+    let snapshot = snapshot_of_catalog(existing.clone(), price_source,
+        Some(source_models), models);
+    let catalog = match existing {
+        None => {
+            let mut catalog = catalog;
+            catalog.push(snapshot);
+            catalog }
+        Some(_) => catalog.into_iter().map(|item| {
+            if item.provider.id == super::provider_id { snapshot.clone() } else { item }
+        }).collect(), };
+    crate::models_catalog::claude_context_caps(catalog) }
 /* ---------- system prompt (language-model/system-prompt.ts) ---------- */
-pub fn runtime_info() {
+pub fn runtime_info() -> String {
 "<runtime_info>You are running in OpenCode through the Claude Code \
-   harness. Mention this only when asked.</runtime_info>"
-}
-
+   harness. Mention this only when asked.</runtime_info>".to_string() }
 /* instructions.ts: the first system part is OpenCode's own
    prompt, which Claude Code's preset replaces; Claude Code
    writes its own date and environment, so OpenCode's would
    repeat them. */
-pub fn instructions_of_system_parts<T0>(parts: T0) {
-
-{ let rest = match parts { [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { rest }, [] => { Vec::new() } };
-        rest.iter().cloned().flat_map((|part: super::Part| {  { fn split(text: String) {  /* instruction texts are joined with blank lines */ match { let needle = "\n\n";
-                                { let n = (text.len() as i64); let m = (needle.len() as i64); { fn find(i: i64) {  if ((i + m) > n) { None } else { if (text[(i as usize)..((i + m) as usize)].to_string() == needle) { Some(i) } else { find(((i + 1))) } } } /*RT-TODO: recursive local fn captures*/ find(0) } } } { None => { vec![text] },
-                                Some(i) => { { let mut __v = vec![text[(0 as usize)..((0 + i) as usize)].to_string()];
-                                __v.extend(split((text[(((i + 2)) as usize)..((((i + 2)) + ((((text.len() as i64) - i) - 2))) as usize)].to_string())));
-                                __v } } } } /*RT-TODO: recursive local fn captures*/ split(part) } })).collect::<Vec<_>>().iter().cloned().filter(|__x| ((|text: String| {  { let starts = |prefix: String| {  (((text.len() as i64) >= (prefix.len() as i64)) && (text[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix)) };
-                            (((((text != "") && (!(starts("Today's date:")))) && (!(starts("Today's date is now:")))) && (!(starts("Here is some useful information about the environment")))) && (!(starts("The environment you are running in is now:")))) } }))(__x.clone())).collect::<Vec<_>>().join(&"\n\n") }
-}
-
-pub fn primary_system<T0>(role: String, instructions: T0) {
-
-{ let blocks = vec![runtime_info()]; { let blocks = match role { Some(role) if (role != "") => { super::vec_concat(blocks,
-                        vec![super::str_concat(&"# Agent role (from OpenCode)\n", &role)]) }, _ => { blocks } };
-            { let blocks = if (instructions != "") { super::vec_concat(blocks, vec![instructions]) } else { blocks };
-                crate::claude_agent_proc::Preset_append((blocks.join(&"\n\n"))) } } }
-}
-
+pub fn instructions_of_system_parts(parts: Vec<String>) -> String {
+    let rest: Vec<String> = if parts.is_empty() { Vec::new() } else { parts[1..].to_vec() };
+    let mut texts: Vec<String> = Vec::new();
+    for part in rest {
+        /* instruction texts are joined with blank lines */
+        for text in part.split("\n\n") {
+            let text = text.to_string();
+            if !text.is_empty() && !text.starts_with("Today's date:") && !text.starts_with("Today's date is now:")
+                && !text.starts_with("Here is some useful information about the environment") && !text.starts_with("The environment you are running in is now:") {
+                texts.push(text); } } }
+    texts.join("\n\n") }
+pub fn primary_system(role: Option<String>, instructions: String)
+    -> crate::claude_agent_proc::System {
+    let mut blocks = vec![runtime_info()];
+    if let Some(role) = role {
+        if !role.is_empty() {
+            blocks.push(format!("# Agent role (from OpenCode)\n{}", role)); } }
+    if !instructions.is_empty() { blocks.push(instructions); }
+    crate::claude_agent_proc::System::Preset_append(blocks.join("\n\n")) }
 /* Titles and other utility calls: opencode's system prompt
    replaces Claude Code's, no tools offered. */
-pub fn utility_system<T0>(parts: T0) {
-
-{ let text = (parts.iter().cloned().filter(|__x| ((|p| {  (p != "") }))(__x.clone())).collect::<Vec<_>>()).join(&"\n\n");
-        crate::claude_agent_proc::Replace(vec![(if (text == "") { "You are a text generation helper. Return only the requested output." } else { text })]) }
-}
-
+pub fn utility_system(parts: Vec<String>) -> crate::claude_agent_proc::System {
+    let text = parts.into_iter().filter(|p| !p.is_empty()) .collect::<Vec<_>>().join("\n\n");
+    crate::claude_agent_proc::System::Replace(vec![
+        if text.is_empty() {
+            "You are a text generation helper. Return only the requested output.".to_string()
+        } else { text }]) }
 /* language-model/request-kind.ts headers. */
 pub const kind_header: &str = "x-opencode-claude-agent-kind";
-
 pub const session_header: &str = "x-opencode-session-id";
-
 pub const fork_header: &str = "x-opencode-claude-agent-fork-source";
-
-pub fn efforts() {
-vec!["low", "medium", "high", "xhigh", "max"]
-}
-
-pub fn parse_effort<T0>(__arg: T0) {
-match __arg { None => { None }, Some(effort) => { if efforts().contains(&effort) { Some(effort) } else { super::fail("Claude Agent effort must be low, medium, high, xhigh or max") } } }
-}
-
+pub fn efforts() -> Vec<String> {
+    vec!["low".to_string(), "medium".to_string(), "high".to_string(),
+         "xhigh".to_string(), "max".to_string()] }
+pub fn parse_effort(effort: Option<String>) -> Result<Option<String>, String> {
+    match effort {
+        None => Ok(None),
+        Some(effort) => {
+            if efforts().contains(&effort) { Ok(Some(effort)) }
+            else {
+                super::fail(
+                    "Claude Agent effort must be low, medium, high, xhigh or max".to_string()) } } } }
 /* ---------- session registry (claude/sessions.ts) ---------- */
 /*RT-TODO: global idle_ms as OnceLock<Mutex<_>>*/
 pub fn idle_ms() -> &'static std::sync::Mutex<i64> {
 static CELL: std::sync::OnceLock<std::sync::Mutex<i64>> = std::sync::OnceLock::new();
-CELL.get_or_init(|| std::sync::Mutex::new(((5 * 60_000))))
-}
-
+CELL.get_or_init(|| std::sync::Mutex::new(((5 * 60_000)))) }
 pub const handover_ms: i64 = 10_000;
-
 /* claude/accounts.ts watch: converted events are held until a
    visible frame (a stream_event, or a non-error assistant
    message) shows output; a limit refusal before that can retry
    unseen on the next account. */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Watch {
 pub held: std::sync::Arc<std::sync::Mutex<Vec<crate::turn::Event>>>,
-pub shown: std::sync::Arc<std::sync::Mutex<bool>>,
-}
-
-#[derive(Clone)]
+pub shown: std::sync::Arc<std::sync::Mutex<bool>>, }
+#[derive(Clone, Drop)]
 pub struct Request {
 pub session_id: Option<String>,
 /* Native fork lineage for a primary call, or the session
@@ -162,17 +191,15 @@ pub connection: Vec<(String, String)>,
 pub system: crate::claude_agent_proc::System,
 pub prompt: Vec<super::PromptMessage>,
 pub tools: Vec<crate::claude_agent_proc::ToolDef>,
-pub emit: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync>,
+pub emit: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Unconditional + Drop>,
 pub directory: String,
-pub getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync>,
+pub getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Unconditional + Drop>,
 pub storage: super::Storage,
-pub watch: Option<Watch>,
-}
-
-#[derive(Clone)]
+pub watch: Option<Watch>, }
+#[derive(Clone, Drop)]
 pub struct Live {
 pub proc: crate::claude_agent_proc::Proc,
-pub pending: super::Pending,
+pub pending: std::sync::Arc<std::sync::Mutex<super::Pending>>,
 pub model: String,
 pub effort: Option<String>,
 pub launch: String,
@@ -181,402 +208,673 @@ pub waiting: Option<Vec<String>>,
 pub turn_running: bool,
 pub persisted: bool,
 pub probe: Option<super::ProbeResult>,
-}
-
-#[derive(Clone)]
+pub inbox: Vec<crate::json::Json>, }
+#[derive(Clone, Drop)]
 pub struct Entry {
 pub process: Option<Live>,
 pub record: Option<super::Record>,
 pub config_dir: Option<String>,
 pub last_used: f64,
-pub active: bool,
-}
-
+pub active: bool, }
 /*RT-TODO: global entries as OnceLock<Mutex<_>>*/
 pub fn entries() -> &'static std::sync::Mutex<std::collections::HashMap<String, Entry>> {
 static CELL: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Entry>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::with_capacity(16 as usize)))
-}
-
+CELL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::with_capacity(16 as usize))) }
 /*RT-TODO: global entries_mutex as OnceLock<Mutex<_>>*/
 pub fn entries_mutex() -> &'static std::sync::Mutex<()> {
 static CELL: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-CELL.get_or_init(|| std::sync::Mutex::new(()))
-}
-
+CELL.get_or_init(|| std::sync::Mutex::new(())) }
 /*RT-TODO: global sweeper_started as OnceLock<Mutex<_>>*/
 pub fn sweeper_started() -> &'static std::sync::Mutex<bool> {
 static CELL: std::sync::OnceLock<std::sync::Mutex<bool>> = std::sync::OnceLock::new();
-CELL.get_or_init(|| std::sync::Mutex::new(false))
-}
-
-pub fn launch_fingerprint(request: Request) {
-
-crate::json::to_string((crate::json::Json::Array(vec![(match request.max_output_tokens { Some(tokens) => { crate::json::Json::Number((tokens.to_string())) },
-                            None => { crate::json::Json::Null } }), crate::json::Json::Object((request.connection.iter().cloned().map((|(name,
-                                value)| {  (name, crate::json::Json::String(value)) })).collect::<Vec<_>>())),
-                    (match request.system { crate::claude_agent_proc::Preset_append(append) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("preset")), ("preset", crate::json::Json::String("claude_code")),
-                                ("append", crate::json::Json::String(append))]) }, crate::claude_agent_proc::Replace(blocks) => { crate::json::Json::Array((blocks.iter().cloned().map((|block| {  crate::json::Json::String(block) })).collect::<Vec<_>>())) } }),
-                    crate::json::Json::Array((request.tools.iter().cloned().map((|tool: crate::claude_agent_proc::ToolDef| {  crate::json::Json::Object(vec![("name",
-                                crate::json::Json::String(tool.name)), ("description", crate::json::Json::String(tool.description)),
-                                ("inputSchema", tool.input_schema)]) })).collect::<Vec<_>>()))])))
-}
-
-pub fn stop_entry(entry: Entry) {
-
-match entry.process { None => { () }, Some(live) => { { { entry.process = None; }; (match (|| -> Result<_,
-                        String> { Ok(crate::claude_agent_proc::close(live.proc)) })() { Ok(__v) => __v,
-                        Err(__e) => match __e { _ => { () } } } /*RT-TODO: try/exception*/); super::pending_clear(live.proc,
-                    live.pending) } } }
-}
-
+CELL.get_or_init(|| std::sync::Mutex::new(false)) }
+pub fn launch_fingerprint(request: &Request) -> String {
+    use crate::json::Json;
+    crate::json::to_string(Json::Array(vec![
+        match request.max_output_tokens {
+            Some(tokens) => Json::Number(tokens.to_string()),
+            None => Json::Null, },
+        Json::Object(request.connection.iter().cloned() .map(|(name, value)| (name, Json::String(value))).collect()),
+        match &request.system {
+            crate::claude_agent_proc::System::Preset_append(append) => Json::Object(vec![
+                ("type".to_string(), Json::String("preset".to_string())),
+                ("preset".to_string(), Json::String("claude_code".to_string())),
+                ("append".to_string(), Json::String(append.clone()))]),
+            crate::claude_agent_proc::System::Replace(blocks) => Json::Array(
+                blocks.iter().cloned().map(Json::String).collect()), },
+        Json::Array(request.tools.iter().cloned().map(|tool| Json::Object(vec![
+            ("name".to_string(), Json::String(tool.name)),
+            ("description".to_string(), Json::String(tool.description)),
+            ("inputSchema".to_string(), tool.input_schema)])).collect()),
+    ])) }
+pub fn stop_entry(entry: &mut Entry) {
+    if let Some(live) = entry.process.take() {
+        crate::claude_agent_proc::close(&live.proc);
+        super::pending_clear(&live.proc, &mut live.pending.lock()); } }
 /* Idle retire: a finished process stops after IDLE_MS; its
    saved Claude session stays, so the next request resumes it. A
    turn waiting for tool results is still busy -- idle() arms
    the timer once OpenCode stops running the session. */
 pub fn sweep_once() {
-
-{ let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0);
-        { { let _mutex_guard = entries_mutex().lock().unwrap(); /*RT-TODO: Mutex.lock guard scope (unlock site)*/ };
-            { let snapshot = entries().lock().unwrap().iter().fold(Vec::new(), |__acc, (__k,
-                        __val)| ((|id, entry: Entry, acc| {  { let mut __v = vec![(id, entry)];
-                                __v.extend(acc); __v } }))(__k.clone(), __val.clone(), __acc)); { { /*RT-TODO: Mutex.unlock (guard dropped at scope end)*/ };
-                    { for __x in snapshot.iter().cloned() { ((|(_, entry)| {  match entry.process { Some(live) if ((((!entry.active)) && (live.waiting == None)) && ((now - entry.last_used) > ((idle_ms().lock().unwrap().clone() as f64) / 1000.0))) => { stop_entry(entry) },
-                                _ => { () } } }))(__x); } } } } } }
-}
-
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) .map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let _guard = entries_mutex().lock();
+    let idle_seconds = *idle_ms().lock() as f64 / 1000.0;
+    for entry in entries().lock().values_mut() {
+        let stop = match &entry.process {
+            Some(live) => !entry.active && live.waiting.is_none() && (now - entry.last_used) > idle_seconds,
+            None => false, };
+        if stop { stop_entry(entry); } } }
 pub fn ensure_sweeper() {
-
-if (!sweeper_started().lock().unwrap().clone()) { { { { sweeper_started().lock().unwrap().clone() = true;
-                    }; { let _ = (std::thread::spawn(move || ((|| {  while true { { std::thread::sleep(std::time::Duration::from_secs_f64(5.0));
-                                match (|| -> Result<_, String> { Ok(sweep_once()) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { _ => { () } } } /*RT-TODO: try/exception*/ };
-                                } }))())); } } }; }
-}
-
-pub fn entry_for(session_id: String) {
-
-{ { let _mutex_guard = entries_mutex().lock().unwrap(); /*RT-TODO: Mutex.lock guard scope (unlock site)*/ };
-        { let entry = match entries().lock().unwrap().get(&session_id).cloned() { Some(entry) => { entry },
-                None => { { let entry = Entry { process: None, record: None, config_dir: None,
-                            last_used: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0),
-                            active: false }; { { entries().lock().unwrap().insert(session_id,
-                                entry); }; entry } } } }; { { /*RT-TODO: Mutex.unlock (guard dropped at scope end)*/ };
-                entry } } }
-}
-
+    let mut started = sweeper_started().lock();
+    if !*started {
+        *started = true;
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs_f64(5.0));
+            sweep_once();
+        }); } }
+pub fn entry_for(session_id: String) -> Entry {
+    let _guard = entries_mutex().lock();
+    let mut map = entries().lock();
+    match map.get(&session_id) {
+        Some(entry) => entry.clone(),
+        None => {
+            let entry = Entry {
+                process: None,
+                record: None,
+                config_dir: None,
+                last_used: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH) .map(|d| d.as_secs_f64()).unwrap_or(0.0),
+                active: false, };
+            map.insert(session_id, entry.clone());
+            entry } } }
+pub fn store_entry(session_id: &str, entry: Entry) {
+    let _guard = entries_mutex().lock();
+    entries().lock().insert(session_id.to_string(), entry); }
 /* Reverse control_requests: hooks answer at once, MCP
    tools/call parks until opencode resolves the tool result. */
-pub fn reverse_handler<T0, T1>(live: Live, tools: T0, frame: T1) {
-
-{ let request = (crate::json::find("request", frame)).unwrap_or((crate::json::Json::Object(Vec::new())));
-        match crate::claude_agent_proc::string_field("subtype", request) { Some("hook_callback") => { ({ let input = (crate::json::find("input",
-                                request)).unwrap_or((crate::json::Json::Object(Vec::new()))); { let tool_use_id = (crate::claude_agent_proc::string_field("tool_use_id",
-                                input)).unwrap_or(""); match crate::claude_agent_proc::string_field("hook_event_name",
-                                input) { Some("PreToolUse") => { { let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name((crate::provider_plugins::claude_agent::tool_aliases(tools)),
-                                ((crate::claude_agent_proc::string_field("tool_name", input)).unwrap_or("")));
-                                { super::pending_before(live.pending, tool_use_id, name); crate::claude_agent_proc::Reply((crate::json::Json::Object(Vec::new()))) } } },
-                                Some("PostToolUse") => { (match super::pending_after(live.pending,
-                                tool_use_id) { Some(replacement) => { crate::claude_agent_proc::Reply((crate::json::Json::Object(vec![("hookSpecificOutput",
-                                crate::json::Json::Object(vec![("hookEventName", crate::json::Json::String("PostToolUse")),
-                                ("updatedMCPToolOutput", crate::json::Json::Array(replacement))]))]))) },
-                                None => { crate::claude_agent_proc::Reply((crate::json::Json::Object(Vec::new()))) } }) },
-                                _ => { crate::claude_agent_proc::Reply((crate::json::Json::Object(Vec::new()))) } } } }) },
-            Some("mcp_message") => { ({ let message = (crate::json::find("message", request)).unwrap_or((crate::json::Json::Object(Vec::new())));
-                        { let rpc_id = (crate::json::find("id", message)).unwrap_or(crate::json::Json::Null);
-                            { let reply = |result| {  crate::claude_agent_proc::Reply((crate::json::Json::Object(vec![("mcp_response",
-                                crate::json::Json::Object(vec![("result", result), ("jsonrpc", crate::json::Json::String("2.0")),
-                                ("id", rpc_id)]))]))) }; match crate::claude_agent_proc::string_field("method",
-                                message) { Some("initialize") => { reply((crate::json::Json::Object(vec![("protocolVersion",
-                                crate::json::Json::String("2025-11-25")), ("capabilities", crate::json::Json::Object(vec![("tools",
-                                crate::json::Json::Object(Vec::new()))])), ("serverInfo", crate::json::Json::Object(vec![("name",
-                                crate::json::Json::String("opencode")), ("version", crate::json::Json::String("1.0.0"))]))]))) },
-                                Some("tools/list") => { reply((crate::json::Json::Object(vec![("tools",
-                                crate::claude_agent_proc::tool_definitions((tools.iter().cloned().map((|name: String| {  /*RT-TODO: record type*/ crate::proc::Record { name,
-                                description: "", input_schema: crate::json::Json::Object(Vec::new()) } })).collect::<Vec<_>>())))]))) },
-                                Some("tools/call") => { ({ let params = (crate::json::find("params",
-                                message)).unwrap_or((crate::json::Json::Object(Vec::new()))); { let name = super::str_concat(&crate::provider_plugins::claude_agent::tool_prefix,
-                                &(crate::claude_agent_proc::string_field("name", params)).unwrap_or(""));
-                                if (crate::provider_plugins::claude_agent::original_tool_name(name,
-                                tools) == None) { crate::claude_agent_proc::Error_reply((format!("Claude Code called an unregistered OpenCode tool: {}",
-                                name))) } else { { let tool_use_id = match crate::json::find("_meta",
-                                params) { Some(meta) => { crate::claude_agent_proc::string_field("claudecode/toolUseId",
-                                meta) }, None => { None } }; match super::pending_call(live.pending,
-                                /*request_id=*/((crate::claude_agent_proc::string_field("request_id",
-                                frame)).unwrap_or("")), /*rpc_id=*/rpc_id, /*name=*/name, /*tool_use_id=*/tool_use_id) { Some(response) => { crate::claude_agent_proc::Reply(response) },
-                                None => { crate::claude_agent_proc::Defer } } } } } }) }, _ => { crate::claude_agent_proc::Reply((crate::json::Json::Object(Vec::new()))) } } } } }) },
-            _ => { crate::claude_agent_proc::Reply((crate::json::Json::Object(Vec::new()))) } } }
-}
-
+pub fn reverse_handler(pending: std::sync::Arc<std::sync::Mutex<super::Pending>>,
+    tools: Vec<String>)
+    -> impl Fn(crate::json::Json) -> super::Reply + Drop {
+    use super::Reply;
+    use crate::json::Json;
+    move |frame: Json| {
+        let request = crate::json::find("request", frame.clone()) .unwrap_or(Json::Object(Vec::new()));
+        match super::string_field("subtype", request.clone()).as_deref() {
+            Some("hook_callback") => {
+                let input = crate::json::find("input", request) .unwrap_or(Json::Object(Vec::new()));
+                let tool_use_id = super::string_field(
+                    "tool_use_id", input.clone()).unwrap_or_default();
+                match super::string_field("hook_event_name", input.clone()) .as_deref() {
+                    Some("PreToolUse") => {
+                        let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(
+                            crate::provider_plugins::claude_agent::tool_aliases(tools.clone()),
+                            super::string_field("tool_name", input) .unwrap_or_default());
+                        let _ = super::pending_before(
+                            &mut pending.lock(), tool_use_id, name);
+                        Reply::Reply(Json::Object(Vec::new())) }
+                    Some("PostToolUse") => {
+                        match super::pending_after(&mut pending.lock(), tool_use_id) {
+                            Some(replacement) => Reply::Reply(Json::Object(vec![
+                                ("hookSpecificOutput".to_string(), Json::Object(vec![
+                                    ("hookEventName".to_string(),
+                                        Json::String("PostToolUse".to_string())),
+                                    ("updatedMCPToolOutput".to_string(),
+                                        Json::Array(replacement))]))])),
+                            None => Reply::Reply(Json::Object(Vec::new())), } }
+                    _ => Reply::Reply(Json::Object(Vec::new())), } }
+            Some("mcp_message") => {
+                let message = crate::json::find("message", request) .unwrap_or(Json::Object(Vec::new()));
+                let rpc_id = crate::json::find("id", message.clone()).unwrap_or(Json::Null);
+                let reply = |result: Json| Reply::Reply(Json::Object(vec![
+                    ("mcp_response".to_string(), Json::Object(vec![
+                        ("result".to_string(), result),
+                        ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+                        ("id".to_string(), rpc_id.clone())]))]));
+                match super::string_field("method", message.clone()).as_deref() {
+                    Some("initialize") => reply(Json::Object(vec![
+                        ("protocolVersion".to_string(), Json::String("2025-11-25".to_string())),
+                        ("capabilities".to_string(), Json::Object(vec![
+                            ("tools".to_string(), Json::Object(Vec::new()))])),
+                        ("serverInfo".to_string(), Json::Object(vec![
+                            ("name".to_string(), Json::String("opencode".to_string())),
+                            ("version".to_string(), Json::String("1.0.0".to_string()))]))])),
+                    Some("tools/list") => reply(Json::Object(vec![
+                        ("tools".to_string(), crate::claude_agent_proc::tool_definitions(
+                            tools.iter().cloned().map(|name| crate::claude_agent_proc::ToolDef {
+                                name,
+                                description: String::new(),
+                                input_schema: Json::Object(Vec::new()),
+                            }).collect()))])),
+                    Some("tools/call") => {
+                        let params = crate::json::find("params", message) .unwrap_or(Json::Object(Vec::new()));
+                        let name = format!("{}{}",
+                            crate::provider_plugins::claude_agent::tool_prefix(),
+                            super::string_field("name", params.clone()) .unwrap_or_default());
+                        if crate::provider_plugins::claude_agent::original_tool_name(
+                            name.clone(), tools.clone()).is_none() {
+                            Reply::Error_reply(format!(
+                                "Claude Code called an unregistered OpenCode tool: {}", name)) } else {
+                            let tool_use_id = match crate::json::find("_meta", params) {
+                                Some(meta) => super::string_field(
+                                    "claudecode/toolUseId", meta),
+                                None => None, };
+                            let request_id = super::string_field(
+                                "request_id", frame).unwrap_or_default();
+                            match super::pending_call(&mut pending.lock(), request_id,
+                                rpc_id, name, tool_use_id) {
+                                Ok(Some(response)) => Reply::Reply(response),
+                                Ok(None) => Reply::Defer,
+                                Err(message) => Reply::Error_reply(message), } } }
+                    _ => Reply::Reply(Json::Object(Vec::new())), } }
+            _ => Reply::Reply(Json::Object(Vec::new())), } } }
 /* Open (or reuse) the session's process: spawn, initialize,
    version gate, login check, model/effort controls -- all before
    sending input or releasing parked tool results. */
-pub fn open_process(entry: Entry, request: Request) {
-
-{ let starting = (entry.process == None); { let live = match entry.process { Some(live) => { live },
-                None => { { let executable = match crate::claude_agent_proc::which_claude(request.getenv) { Some(executable) => { executable },
-                            None => { super::fail("Install Claude Code and run `claude auth login` first") } };
-                        { let resume = entry.record.map((|record: super::Record| {  record.claude_session_id }));
-                            { let session_id = match resume { Some(id) => { id }, None => { crate::claude_agent_proc::uuid() } };
-                                { let proc = crate::claude_agent_proc::spawn(/*getenv=*/request.getenv,
-                                /*executable=*/executable, /*directory=*/request.directory, /*connection=*/request.connection,
-                                /*max_output_tokens=*/request.max_output_tokens, /*args=*/(crate::claude_agent_proc::argv(/*model=*/(Some(request.model)),
-                                /*effort=*/request.effort, /*include_partial=*/true, /*session_id=*/(Some(session_id)),
-                                /*resume=*/resume, /*persist=*/((request.session_id != None)))));
-                                { let live = Live { proc, pending: super::make_pending(),
-                                model: request.model, effort: request.effort, launch: launch_fingerprint(request),
-                                claude_session_id: session_id, waiting: None, turn_running: false,
-                                persisted: false, probe: None }; { { entry.process = Some(live);
-                                }; live } } } } } } } }; { let tool_names = request.tools.iter().cloned().map((|tool: crate::claude_agent_proc::ToolDef| {  tool.name })).collect::<Vec<_>>();
-                { let on_reverse = reverse_handler(live, tool_names); { if starting { { { let init = match (|| -> Result<_,
-                                String> { Ok(crate::claude_agent_proc::control(live.proc, /*on_reverse=*/on_reverse,
-                                /*timeout_ms=*/(Some(60_000)), (crate::claude_agent_proc::initialize_request(/*system=*/request.system,
-                                /*tools=*/request.tools)))) })() { Ok(__v) => __v, Err(__e) => match __e { crate::claude_agent_proc::Ended("timeout") => { { stop_entry(entry);
-                                super::fail("claude did not start within 60 seconds") } }, crate::claude_agent_proc::Ended(message) => { { stop_entry(entry);
-                                super::fail(message) } }, _ => return Err(__e) } } /*RT-TODO: try/exception*/;
-                                { let probe = super::probe_of_init(init); { (match super::version_error(probe.version) { Some(message) => { { stop_entry(entry);
-                                super::fail(message) } }, None => { () } }); { live.probe = Some(probe);
-                                } } } } }; }; { let switching = (live.model != request.model); { if switching { { { (match (|| -> Result<_,
-                                String> { Ok(crate::claude_agent_proc::set_model(live.proc, /*on_reverse=*/on_reverse,
-                                request.model)) })() { Ok(__v) => __v, Err(__e) => match __e { crate::claude_agent_proc::Ended(message) => { super::fail(message) },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/); { live.model = request.model;
-                                } } }; }; if (starting || switching) { { { let probe = live.probe.expect("Option.get");
-                                if (!/* Fail before sending the prompt, because Claude Code's own
-       error does not say which folder needs a login. */ (super::is_logged_in(probe.account))) { { { let config_dir = super::list_assoc_opt(&"CLAUDE_CONFIG_DIR",
-                                &request.connection); { stop_entry(entry); super::fail((super::login_message(config_dir))) } } };
-                                } } }; }; if (live.effort != request.effort) { { { (match (|| -> Result<_,
-                                String> { Ok(crate::claude_agent_proc::set_effort(live.proc, /*on_reverse=*/on_reverse,
-                                request.effort)) })() { Ok(__v) => __v, Err(__e) => match __e { crate::claude_agent_proc::Ended(message) => { super::fail(message) },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/); { live.effort = request.effort;
-                                } } }; }; live } } } } } } }
-}
-
+pub fn open_process(entry: &mut Entry, request: &Request) -> Result<(), String> {
+    use crate::claude_agent_proc as proc;
+    let getenv = |name: &str| (request.getenv)(name.to_string());
+    let starting = entry.process.is_none();
+    if starting {
+        let executable = match proc::which_claude(&getenv) {
+            Some(executable) => executable,
+            None => return super::fail(
+                "Install Claude Code and run `claude auth login` first".to_string()), };
+        let resume = entry.record.as_ref().map(|record| record.claude_session_id.clone());
+        let session_id = resume.clone().unwrap_or_else(proc::uuid);
+        let process = proc::spawn(&getenv, executable, request.directory.clone(),
+            request.connection.clone(), request.max_output_tokens,
+            proc::argv(Some(request.model.clone()), request.effort.clone(), true,
+                Some(session_id.clone()), resume, request.session_id.is_some()));
+        entry.process = Some(Live {
+            proc: process,
+            pending: Arc::new(Mutex::new(super::make_pending())),
+            model: request.model.clone(),
+            effort: request.effort.clone(),
+            launch: launch_fingerprint(request),
+            claude_session_id: session_id,
+            waiting: None,
+            turn_running: false,
+            persisted: false,
+            probe: None,
+            inbox: Vec::new(),
+        }); }
+    let tool_names: Vec<String> = request.tools.iter().map(|tool| tool.name.clone()).collect();
+    open_process_ready(entry, request, tool_names, starting) }
+pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<String>,
+    starting: bool) -> Result<(), String> {
+    use crate::claude_agent_proc as proc;
+    let on_reverse = reverse_handler(
+        entry.process.as_ref().expect("process opened").pending.clone(), tool_names);
+    if starting {
+        let init = {
+            let live = entry.process.as_ref().expect("process opened");
+            proc::control(&live.proc, &on_reverse, Some(60_000),
+                proc::initialize_request(true, request.system.clone(), request.tools.clone())) };
+        let init = match init {
+            Ok(init) => init,
+            Err(e) if e == "timeout" => {
+                stop_entry(entry);
+                return super::fail("claude did not start within 60 seconds".to_string()); }
+            Err(message) => {
+                stop_entry(entry);
+                return super::fail(message); } };
+        let probe = super::probe_of_init(init);
+        if let Some(message) = super::version_error(probe.version.clone()) {
+            stop_entry(entry);
+            return super::fail(message); }
+        entry.process.as_mut().expect("process opened").probe = Some(probe); }
+    let switching = entry.process.as_ref().expect("process opened").model != request.model;
+    if switching {
+        let result = {
+            let live = entry.process.as_ref().expect("process opened");
+            proc::set_model(&live.proc, &on_reverse, None, request.model.clone()) };
+        if let Err(message) = result { return super::fail(message); }
+        entry.process.as_mut().expect("process opened").model = request.model.clone(); }
+    if starting || switching {
+        let probe = entry.process.as_ref().expect("process opened")
+            .probe.clone().expect("probe after initialize");
+        /* Fail before sending the prompt, because Claude Code's own
+           error does not say which folder needs a login. */
+        if !super::is_logged_in(probe.account) {
+            let config_dir = super::list_assoc_opt(
+                &"CLAUDE_CONFIG_DIR".to_string(), &request.connection);
+            stop_entry(entry);
+            return super::fail(super::login_message(config_dir)); } }
+    let effort_differs = entry.process.as_ref().expect("process opened").effort
+        != request.effort;
+    if effort_differs {
+        let result = {
+            let live = entry.process.as_ref().expect("process opened");
+            proc::set_effort(&live.proc, &on_reverse,
+                request.effort.clone().unwrap_or_default()) };
+        if let Err(message) = result { return super::fail(message); }
+        entry.process.as_mut().expect("process opened").effort = request.effort.clone(); }
+    Ok(()) }
 /* Interrupt and drain: interrupt resolves before the result and
    transcript flush, so wait for the drain before another turn
    starts; only then clear pending tool handlers. */
-pub fn interrupt_and_drain<T0>(live: Live, tools: T0) {
-
-{ if (live.turn_running && (!(crate::claude_agent_proc::ended(live.proc)))) { { { let on_reverse = reverse_handler(live,
-                        tools); { (match (|| -> Result<_, String> { Ok(crate::claude_agent_proc::interrupt(live.proc,
-                                /*on_reverse=*/on_reverse)) })() { Ok(__v) => __v, Err(__e) => match __e { _ => { () } } } /*RT-TODO: try/exception*/);
-                        { fn drain() {  match crate::claude_agent_proc::next_frame(live.proc, /*on_reverse=*/on_reverse,
-                                /*timeout_ms=*/(Some(30_000))) { Ok(frame) => { if (crate::claude_agent_proc::frame_type(frame) == Some("result")) { { live.turn_running = false;
-                                } } else { drain() } }, Err(_) => { { live.turn_running = false;
-                                } } } } /*RT-TODO: recursive local fn captures*/ drain() } } } };
-            }; super::pending_clear(live.proc, live.pending); { live.waiting = None; } }
-}
-
-#[derive(Clone)]
+pub fn interrupt_and_drain(live: &mut Live, tools: Vec<String>) {
+    use crate::claude_agent_proc as proc;
+    if live.turn_running && !proc::ended(&live.proc) {
+        let on_reverse = reverse_handler(live.pending.clone(), tools);
+        let _ = proc::interrupt(&live.proc, &on_reverse);
+        loop {
+            match proc::next_frame(&live.proc, &on_reverse, Some(30_000)) {
+                Ok(frame) => {
+                    if proc::frame_type(frame).as_deref() == Some("result") {
+                        live.turn_running = false;
+                        break; } }
+                Err(_) => {
+                    live.turn_running = false;
+                    break; } } } }
+    super::pending_clear(&live.proc, &mut live.pending.lock());
+    live.waiting = None; }
+#[derive(Clone, PartialEq, Drop)]
 pub enum TurnOutcome {
 Parked,
-Finished,
-}
-
+Finished, }
 /* Read one opencode step: until message_stop with tool calls
    (park; the Claude turn stays open) or the terminal result. */
-pub fn read_step<T0, T1, T2, T3>(entry: Entry, live: Live, request: Request,
-    convert: T0, reply: T1, tool_messages: T2, waiting: T3) {
-
-{ let tool_names = request.tools.iter().cloned().map((|tool: crate::claude_agent_proc::ToolDef| {  tool.name })).collect::<Vec<_>>();
-        { let on_reverse = reverse_handler(live, tool_names); { let mut called_tools = false;
-                { let mut message_id = None; { let mut seen = Vec::new(); { fn loop_() {  { let frame = match (|| -> Result<_,
-                                String> { Ok(crate::claude_agent_proc::next_frame(live.proc, /*on_reverse=*/on_reverse,
-                                /*timeout_ms=*/None)) })() { Ok(__v) => __v, Err(__e) => match __e { crate::claude_agent_proc::Ended(message) => { super::fail((if (message == "Claude Code session has stopped") { "Claude Code stopped before finishing its reply" } else { message })) },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; { (match crate::claude_agent_proc::frame_type(frame) { Some("system") if ((crate::claude_agent_proc::string_field("subtype",
-                                frame) == Some("init")) && (request.tools != Vec::new())) => { { let connected = match crate::json::find("mcp_servers",
-                                frame) { Some(crate::json::Json::Array(servers)) => { servers.iter().cloned().any((|server| {  ((crate::claude_agent_proc::string_field("name",
-                                server) == Some("opencode")) && (crate::claude_agent_proc::string_field("status",
-                                server) == Some("connected"))) })) }, _ => { false } }; if (!connected) { super::fail("The OpenCode tool server did not connect to Claude Code");
-                                } } }, Some("assistant") if ((crate::json::find("parent_tool_use_id",
-                                frame) == Some(crate::json::Json::Null)) && (crate::claude_agent_proc::string_field("error",
-                                frame) == None)) => { { { live.persisted = true; }; { let uuid = (crate::claude_agent_proc::string_field("uuid",
-                                frame)).unwrap_or(""); if (!(seen.clone().contains(&uuid))) { { { { seen = { let mut __v = vec![uuid];
-                                __v.extend(seen.clone()); __v }; }; { message_id = Some(uuid); };
-                                { let content = match crate::json::find("message", frame) { Some(message) => { (match crate::json::find("content",
-                                message) { Some(crate::json::Json::Array(blocks)) => { blocks },
-                                _ => { Vec::new() } }) }, None => { Vec::new() } }; { for __x in content.iter().cloned() { ((|block| {  match crate::claude_agent_proc::string_field("type",
-                                block) { Some("text") => { { reply = super::vec_concat(reply.clone(),
-                                vec![Text(((crate::claude_agent_proc::string_field("text", block)).unwrap_or("")))]);
-                                } }, Some("tool_use") => { { let raw_name = (crate::claude_agent_proc::string_field("name",
-                                block)).unwrap_or(""); { let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(convert.aliases,
-                                raw_name); { let id = (crate::claude_agent_proc::string_field("id",
-                                block)).unwrap_or(""); (match crate::provider_plugins::claude_agent::original_tool_name(name,
-                                tool_names) { Some(original) => { { { called_tools = true; }; super::pending_expect(live.pending,
-                                id, name); { waiting = super::vec_concat(waiting.clone(), vec![id]);
-                                }; { reply = super::vec_concat(reply.clone(), vec![Tool_call(super::Part { id,
-                                name: original, input: (crate::json::find("input", block)).unwrap_or((crate::json::Json::Object(Vec::new()))) })]);
-                                } } }, None => { if (((name.len() as i64) >= (crate::provider_plugins::claude_agent::tool_prefix.len() as i64)) && (name[(0 as usize)..((0 + ((crate::provider_plugins::claude_agent::tool_prefix.len() as i64))) as usize)].to_string() == crate::provider_plugins::claude_agent::tool_prefix)) { { { super::pending_expect(/* A tool removed after this process started
-                             is still on its tool server; answer here
-                             so the turn goes on. */ live.pending,
-                                id, name); super::pending_resolve(live.proc, live.pending, id,
-                                super::ToolResult { mcp: crate::json::Json::Object(vec![("content",
-                                crate::json::Json::Array(vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String("This tool is no longer \
-                                                   available."))])])),
-                                ("isError", crate::json::Json::Bool(true))]), replacement: None }) } };
-                                } } }) } } } }, _ => { () } } }))(__x); } } } } }; } } } }, Some("user") => { (match (crate::claude_agent_proc::string_field("uuid",
-                                frame), crate::json::find("message", frame)) { (Some(uuid), Some(message)) => { (match crate::json::find("content",
-                                message) { Some(crate::json::Json::Array(blocks)) => { { for __x in blocks.iter().cloned() { ((|block| {  if (crate::claude_agent_proc::string_field("type",
-                                block) == Some("tool_result")) { match crate::claude_agent_proc::string_field("tool_use_id",
-                                block) { Some(id) => { { tool_messages = { let mut __v = vec![(id,
-                                uuid)]; __v.extend(super::list_remove_assoc(&id, &tool_messages.clone()));
-                                __v }; } }, None => { () } }; } }))(__x); } } }, _ => { () } }) },
-                                _ => { () } }) }, Some("result") => { { live.persisted = true; } },
-                                _ => { () } }); if (crate::claude_agent_proc::frame_type(frame) == Some("result")) { { live.turn_running = false;
-                                }; }; { let events = super::convert_frame(convert, frame); { (match request.watch { Some(watch) if (!((watch.shown)).clone()) => { { let visible = ((crate::claude_agent_proc::frame_type(frame) == Some("stream_event")) || (((crate::claude_agent_proc::frame_type(frame) == Some("assistant")) && (crate::claude_agent_proc::string_field("error",
-                                frame) == None)))); if visible { { { { watch.shown = true; }; { for __x in ((watch.held)).clone().iter().cloned() { (request.emit)(__x);
-                                } }; { watch.held = Vec::new(); }; { for __x in events.iter().cloned() { (request.emit)(__x);
-                                } } } } } else { { watch.held = super::vec_concat(((watch.held)).clone(),
-                                events); } } } }, _ => { { for __x in events.iter().cloned() { (request.emit)(__x);
-                                } } } }); { let reply_ended = (((crate::claude_agent_proc::frame_type(frame) == Some("stream_event")) && (crate::json::find("parent_tool_use_id",
-                                frame) == Some(crate::json::Json::Null))) && match crate::json::find("event",
-                                frame) { Some(event) => { (crate::claude_agent_proc::string_field("type",
-                                event) == Some("message_stop")) }, None => { false } }); if (called_tools.clone() && reply_ended) { TurnOutcome::Parked } else { if (crate::claude_agent_proc::frame_type(frame) == Some("result")) { { { { live.turn_running = false;
-                                }; TurnOutcome::Finished } } } else { loop_() } } } } } } } } /*RT-TODO: recursive local fn captures*/ { { let _ = entry;
-                                }; { let outcome = loop_(); (outcome, message_id.clone()) } } } } } } } }
-}
-
+pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::ConvertState,
+    reply: &mut Vec<super::Part>, tool_messages: &mut Vec<(String, String)>,
+    waiting: &mut Vec<String>) -> Result<(TurnOutcome, Option<String>), super::FailureRecord> {
+    use crate::claude_agent_proc as proc;
+    use crate::json::Json;
+    let tool_names: Vec<String> = request.tools.iter().map(|tool| tool.name.clone()).collect();
+    let on_reverse = reverse_handler(live.pending.clone(), tool_names.clone());
+    let mut called_tools = false;
+    let mut message_id: Option<String> = None;
+    let mut seen: Vec<String> = Vec::new();
+    loop {
+        let frame = if live.inbox.is_empty() {
+            match proc::next_frame(&live.proc, &on_reverse, None) {
+                Ok(frame) => frame,
+                Err(message) => {
+                    return Err(super::failure_of(
+                        if message == "Claude Code session has stopped" {
+                            "Claude Code stopped before finishing its reply".to_string()
+                        } else { message })); } } } else {
+            live.inbox.remove(0) };
+        let kind = proc::frame_type(frame.clone());
+        let parent_is_null = crate::json::find("parent_tool_use_id", frame.clone())
+            == Some(Json::Null);
+        match kind.as_deref() {
+            Some("system") if proc::string_field("subtype", frame.clone()).as_deref()
+                == Some("init") && !request.tools.is_empty() => {
+                let connected = match crate::json::find("mcp_servers", frame.clone()) {
+                    Some(Json::Array(servers)) => servers.iter().any(|server| {
+                        proc::string_field("name", server.clone()).as_deref() == Some("opencode") && proc::string_field("status", server.clone()).as_deref()
+                                == Some("connected")
+                    }),
+                    _ => false, };
+                if !connected {
+                    return Err(super::failure_of(
+                        "The OpenCode tool server did not connect to Claude Code".to_string())); } }
+            Some("assistant") if parent_is_null && proc::string_field("error", frame.clone()).is_none() => {
+                live.persisted = true;
+                let uuid = proc::string_field("uuid", frame.clone()).unwrap_or_default();
+                if !seen.contains(&uuid) {
+                    seen.insert(0, uuid.clone());
+                    message_id = Some(uuid);
+                    let content = match crate::json::find("message", frame.clone()) {
+                        Some(message) => match crate::json::find("content", message) {
+                            Some(Json::Array(blocks)) => blocks,
+                            _ => Vec::new(), },
+                        None => Vec::new(), };
+                    for block in content {
+                        match proc::string_field("type", block.clone()).as_deref() {
+                            Some("text") => reply.push(super::Part::Text(
+                                proc::string_field("text", block).unwrap_or_default())),
+                            Some("tool_use") => {
+                                let raw_name = proc::string_field("name", block.clone()) .unwrap_or_default();
+                                let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(
+                                    convert.aliases.clone(), raw_name);
+                                let id = proc::string_field("id", block.clone()) .unwrap_or_default();
+                                match crate::provider_plugins::claude_agent::original_tool_name(
+                                    name.clone(), tool_names.clone()) {
+                                    Some(original) => {
+                                        called_tools = true;
+                                        super::pending_expect(&mut live.pending.lock(),
+                                            id.clone(), name).map_err(super::failure_of)?;
+                                        waiting.push(id.clone());
+                                        reply.push(super::Part::Tool_call {
+                                            id,
+                                            name: original,
+                                            input: crate::json::find("input", block) .unwrap_or(Json::Object(Vec::new())),
+                                        }); }
+                                    None => {
+                                        if name.starts_with(
+                                            &crate::provider_plugins::claude_agent::tool_prefix()) {
+                                            /* A tool removed after this process started
+                                               is still on its tool server; answer here
+                                               so the turn goes on. */
+                                            super::pending_expect(&mut live.pending.lock(),
+                                                id.clone(), name).map_err(super::failure_of)?;
+                                            super::pending_resolve(&live.proc,
+                                                &mut live.pending.lock(), id,
+                                                super::ToolResult {
+                                                    mcp: Json::Object(vec![
+                                                        ("content".to_string(), Json::Array(vec![
+                                                            Json::Object(vec![
+                                                                ("type".to_string(),
+                                                                    Json::String("text".to_string())),
+                                                                ("text".to_string(),
+                                                                    Json::String("This tool is no longer available.".to_string()))])])),
+                                                        ("isError".to_string(), Json::Bool(true))]),
+                                                    replacement: None,
+                                                }).map_err(super::failure_of)?; } } } }
+                            _ => {} } } } }
+            Some("user") => {
+                if let (Some(uuid), Some(message)) = (
+                    proc::string_field("uuid", frame.clone()),
+                    crate::json::find("message", frame.clone())) {
+                    if let Some(Json::Array(blocks)) = crate::json::find("content", message) {
+                        for block in blocks {
+                            if proc::string_field("type", block.clone()).as_deref()
+                                == Some("tool_result") {
+                                if let Some(id) = proc::string_field("tool_use_id", block) {
+                                    tool_messages.retain(|(k, _)| k != &id);
+                                    tool_messages.insert(0, (id, uuid.clone())); } } } } } }
+            Some("result") => { live.persisted = true; }
+            _ => {} }
+        if kind.as_deref() == Some("result") { live.turn_running = false; }
+        let events = super::convert_frame(convert, frame.clone())?;
+        let watch_pending = match &request.watch {
+            Some(watch) => !*watch.shown.lock(),
+            None => false, };
+        if watch_pending {
+            let watch = request.watch.as_ref().expect("watch present");
+            let visible = kind.as_deref() == Some("stream_event") || (kind.as_deref() == Some("assistant")
+                    && proc::string_field("error", frame.clone()).is_none());
+            if visible {
+                *watch.shown.lock() = true;
+                let held: Vec<crate::turn::Event> = watch.held.lock().drain(..).collect();
+                for event in held { (request.emit)(event); }
+                for event in events { (request.emit)(event); } } else {
+                watch.held.lock().extend(events); } } else {
+            for event in events { (request.emit)(event); } }
+        let reply_ended = kind.as_deref() == Some("stream_event") && parent_is_null && match crate::json::find("event", frame.clone()) {
+                Some(event) => proc::string_field("type", event).as_deref()
+                    == Some("message_stop"),
+                None => false, };
+        if called_tools && reply_ended {
+            return Ok((TurnOutcome::Parked, message_id)); }
+        if kind.as_deref() == Some("result") {
+            live.turn_running = false;
+            return Ok((TurnOutcome::Finished, message_id)); } } }
 /* Pump inbound frames until [id]'s MCP tools/call has arrived
    (it can land after the message_stop that parked the step);
    other frames queue for the step reader. */
-pub fn pump_until_deferred<T0, T1>(live: Live, tools: T0, id: T1) {
-
-{ let on_reverse = reverse_handler(live, tools); { fn loop_() {  if live.pending.deferred.iter().cloned().any((|(call_id,
-                            _, _)| {  (call_id == id) })) { () } else { { let frame = crate::claude_agent_proc::read_frame(live.proc,
-                            /*timeout_ms=*/(Some(60_000))); if (crate::claude_agent_proc::frame_type(frame) == Some("control_request")) { { { crate::claude_agent_proc::handle_reverse(live.proc,
-                                /*on_reverse=*/on_reverse, frame); loop_() } } } else { { { { live.proc.inbox = super::vec_concat(live.proc.inbox,
-                                vec![frame]); }; if (crate::claude_agent_proc::frame_type(frame) == Some("result")) { { live.turn_running = false;
-                                } } else { loop_() } } } } } } } /*RT-TODO: recursive local fn captures*/ loop_() } }
-}
-
-pub fn run_turn<T0, T1>(entry: Entry, request: Request, start: T0, continuation: T1) {
-
-{ let content = if ((request.session_id != None) || (entry.record != None)) { super::catch_up_content(request.prompt,
-                (match continuation { Some((end_, _)) => { end_ }, None => { start } })) } else { super::content_blocks(request.prompt) };
-        { let live = open_process(entry, request); { let tool_names = request.tools.iter().cloned().map((|tool: crate::claude_agent_proc::ToolDef| {  tool.name })).collect::<Vec<_>>();
-                { let adds_user = ((continuation == None) || (content != Vec::new())); { let user_id = if adds_user { Some((crate::claude_agent_proc::uuid())) } else { None };
-                        { let mut reply = Vec::new(); { let mut tool_messages = Vec::new(); { let mut waiting = Vec::new();
-                                { let convert = super::make_convert(tool_names); { let mut completed = false;
-                                { let mut started = false; { let mut parked = false; { let mut outcome_message_id = None;
-                                { let save_record = |interrupted: bool| {  match request.session_id { Some(session_id) if (live.persisted && started.clone()) => { { let history = if (completed.clone() || interrupted) { Some((super::build_checkpoints(/*prompt=*/request.prompt,
-                                /*previous=*/entry.record, /*user_id=*/user_id, /*reply=*/(if completed.clone() { reply.clone() } else { Vec::new() }),
-                                /*message_id=*/(if completed.clone() { outcome_message_id.clone() } else { None }),
-                                /*tool_messages=*/tool_messages.clone()))) } else { None }; { let record = super::Record { claude_session_id: live.claude_session_id,
-                                history: history.unwrap_or(Vec::new()), interrupted: (interrupted && (!completed.clone())) };
-                                { { entry.record = Some(record); }; super::record_set(request.storage,
-                                session_id, (super::list_assoc_opt(&"CLAUDE_CONFIG_DIR", &request.connection)),
-                                record) } } } }, _ => { () } } }; { (match (|| -> Result<_, String> { Ok({ (match continuation { None => { { if live.turn_running { super::fail("Claude Code is still finishing the previous turn");
-                                }; { live.turn_running = true; }; crate::claude_agent_proc::send_user(live.proc,
-                                /*uuid=*/(user_id.expect("Option.get")), (crate::json::Json::Array(content))) } },
-                                Some((_, results)) => { { (match user_id { Some(user_id) => { crate::claude_agent_proc::send_user(live.proc,
-                                /*priority=*/"next", /*uuid=*/user_id, (crate::json::Json::Array(content))) },
-                                None => { () } }); { for __x in results.iter().cloned() { ((|(id,
-                                result)| {  { pump_until_deferred(live, tool_names, id);
-                                super::pending_resolve(live.proc, live.pending, id, result) } }))(__x);
-                                } } } } }); { started = true; }; { let (outcome, message_id) = read_step(entry,
-                                live, request, convert, /*reply=*/reply, /*tool_messages=*/tool_messages,
-                                /*waiting=*/waiting); { { outcome_message_id = message_id; }; { parked = (outcome == TurnOutcome::Parked);
-                                }; { completed = true; }; { live.waiting = (if parked.clone() { Some(waiting.clone()) } else { None });
-                                } } } }) })() { Ok(__v) => __v, Err(__e) => match __e { exn => { { if (!(/* A tool boundary ends only the OpenCode step; anything else
-        interrupts and drains the Claude turn. */ parked).clone()) { interrupt_and_drain(live,
-                                tool_names); }; save_record(true); return Err(exn.to_string() /*RT-TODO: raise to Err(String)*/) } },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/); save_record(false) } } } } } } } } } } } } } } }
-}
-
+pub fn pump_until_deferred(live: &mut Live, tools: Vec<String>, id: String)
+    -> Result<(), String> {
+    use crate::claude_agent_proc as proc;
+    let on_reverse = reverse_handler(live.pending.clone(), tools);
+    loop {
+        if live.pending.lock().deferred.iter().any(|(call_id, _, _)| call_id == &id) {
+            return Ok(()); }
+        let frame = proc::read_frame(&live.proc, Some(60_000))?;
+        if proc::frame_type(frame.clone()).as_deref() == Some("control_request") {
+            proc::handle_reverse(&live.proc, &on_reverse, frame); } else {
+            let is_result = proc::frame_type(frame.clone()).as_deref() == Some("result");
+            live.inbox.push(frame);
+            if is_result {
+                live.turn_running = false;
+                return Ok(()); } } } }
+pub fn run_turn(entry: &mut Entry, request: &Request, start: i64,
+    continuation: Option<(i64, Vec<(String, super::ToolResult)>)>) -> Result<(), super::FailureRecord> {
+    use crate::claude_agent_proc as proc;
+    use crate::json::Json;
+    let content = if request.session_id.is_some() || entry.record.is_some() {
+        let from = match &continuation { Some((end_, _)) => *end_, None => start };
+        super::catch_up_content(request.prompt.clone(), from) } else {
+        super::content_blocks(request.prompt.clone()) };
+    open_process(entry, request).map_err(super::failure_of)?;
+    let tool_names: Vec<String> = request.tools.iter().map(|tool| tool.name.clone()).collect();
+    let adds_user = continuation.is_none() || !content.is_empty();
+    let user_id = if adds_user { Some(proc::uuid()) } else { None };
+    let mut reply: Vec<super::Part> = Vec::new();
+    let mut tool_messages: Vec<(String, String)> = Vec::new();
+    let mut waiting: Vec<String> = Vec::new();
+    let mut convert = super::make_convert(tool_names.clone());
+    let mut completed = false;
+    let mut started = false;
+    let mut parked = false;
+    let mut outcome_message_id: Option<String> = None;
+    let result = run_turn_inner(entry, request, content, &continuation, &user_id,
+        &tool_names, &mut convert, &mut reply, &mut tool_messages, &mut waiting,
+        &mut started, &mut parked, &mut outcome_message_id);
+    match result {
+        Ok(()) => {
+            completed = true;
+            save_record(entry, request, &user_id, &reply, &tool_messages,
+                &outcome_message_id, completed, started, false);
+            Ok(()) }
+        Err(message) => {
+            /* A tool boundary ends only the OpenCode step; anything else
+               interrupts and drains the Claude turn. */
+            if !parked {
+                if let Some(live) = entry.process.as_mut() {
+                    interrupt_and_drain(live, tool_names); } }
+            save_record(entry, request, &user_id, &reply, &tool_messages,
+                &outcome_message_id, completed, started, true);
+            Err(message) } } }
+pub fn run_turn_inner(entry: &mut Entry, request: &Request, content: Vec<crate::json::Json>,
+    continuation: &Option<(i64, Vec<(String, super::ToolResult)>)>,
+    user_id: &Option<String>, tool_names: &Vec<String>,
+    convert: &mut super::ConvertState, reply: &mut Vec<super::Part>,
+    tool_messages: &mut Vec<(String, String)>, waiting: &mut Vec<String>,
+    started: &mut bool, parked: &mut bool,
+    outcome_message_id: &mut Option<String>) -> Result<(), super::FailureRecord> {
+    use crate::claude_agent_proc as proc;
+    use crate::json::Json;
+    let live = entry.process.as_mut().expect("process opened");
+    match continuation {
+        None => {
+            if live.turn_running {
+                return Err(super::failure_of(
+                    "Claude Code is still finishing the previous turn".to_string())); }
+            live.turn_running = true;
+            proc::send_user(&live.proc, None,
+                user_id.clone().expect("user id for a fresh turn"), content); }
+        Some((_, results)) => {
+            if let Some(user_id) = user_id {
+                proc::send_user(&live.proc, Some("next".to_string()),
+                    user_id.clone(), content); }
+            for (id, result) in results {
+                pump_until_deferred(live, tool_names.clone(), id.clone()).map_err(super::failure_of)?;
+                super::pending_resolve(&live.proc, &mut live.pending.lock(),
+                    id.clone(), result.clone()).map_err(super::failure_of)?; } } }
+    *started = true;
+    let (outcome, message_id) = read_step(live, request, convert, reply,
+        tool_messages, waiting)?;
+    *outcome_message_id = message_id;
+    *parked = outcome == TurnOutcome::Parked;
+    live.waiting = if *parked { Some(waiting.clone()) } else { None };
+    Ok(()) }
+pub fn save_record(entry: &mut Entry, request: &Request, user_id: &Option<String>,
+    reply: &Vec<super::Part>, tool_messages: &Vec<(String, String)>,
+    outcome_message_id: &Option<String>, completed: bool, started: bool,
+    interrupted: bool) {
+    let session_id = match &request.session_id {
+        Some(session_id) => session_id.clone(),
+        None => return, };
+    let (persisted, claude_session_id) = match &entry.process {
+        Some(live) => (live.persisted, live.claude_session_id.clone()),
+        None => (false, String::new()), };
+    if !persisted || !started { return; }
+    let history = if completed || interrupted {
+        super::build_checkpoints(request.prompt.clone(), entry.record.clone(),
+            user_id.clone(),
+            if completed { reply.clone() } else { Vec::new() },
+            if completed { outcome_message_id.clone() } else { None },
+            tool_messages.clone())
+    } else { Vec::new() };
+    let record = super::Record {
+        claude_session_id,
+        history,
+        interrupted: interrupted && !completed, };
+    entry.record = Some(record.clone());
+    super::record_set(request.storage.clone(), session_id,
+        super::list_assoc_opt(&"CLAUDE_CONFIG_DIR".to_string(), &request.connection),
+        record); }
 /* sessions.ts branch: fork the source transcript at the deepest
    safe checkpoint and remap the checkpoint history onto the
    copy. No safe boundary (or no transcript to fork) is start 0:
    the caller replays the history into a fresh session. */
-pub fn branch<T0>(entry: Entry, request: Request, source: T0) {
-
-match super::boundary(request.prompt, source) { None => { 0 }, Some((message_id, start, history)) => { (match source { None => { 0 },
-                    Some(source) => { (match super::fork_transcript(/*getenv=*/request.getenv,
-                                /*config_dir=*/(super::list_assoc_opt(&"CLAUDE_CONFIG_DIR", &request.connection)),
-                                source.claude_session_id, message_id) { None => { 0 }, Some((claude_session_id,
-                                mapping)) => { { { entry.record = Some(super::Record { claude_session_id,
-                                history: history.iter().cloned().map((|checkpoint: super::Checkpoint| {  super::Checkpoint { claude_message_id: checkpoint.claude_message_id.and_then((|id| {  super::list_assoc_opt(&id,
-                                &mapping) })), ..checkpoint.clone() } })).collect::<Vec<_>>(), interrupted: false });
-                                }; start } } }) } }) } }
-}
-
+pub fn branch(entry: &mut Entry, request: &Request, source: Option<super::Record>)
+    -> Result<i64, String> {
+    let (message_id, start, history) = match super::boundary(request.prompt.clone(),
+        source.clone()) {
+        None => return Ok(0),
+        Some(found) => found, };
+    let source = match source { None => return Ok(0), Some(source) => source };
+    let getenv = |name: &str| (request.getenv)(name.to_string());
+    match super::fork_transcript(&getenv,
+        super::list_assoc_opt(&"CLAUDE_CONFIG_DIR".to_string(), &request.connection),
+        source.claude_session_id, message_id)? {
+        None => Ok(0),
+        Some((claude_session_id, mapping)) => {
+            entry.record = Some(super::Record {
+                claude_session_id,
+                history: history.into_iter().map(|checkpoint| super::Checkpoint {
+                    claude_message_id: checkpoint.claude_message_id
+                        .and_then(|id| super::list_assoc_opt(&id, &mapping)),
+                    ..checkpoint
+                }).collect(),
+                interrupted: false,
+            });
+            Ok(start) } } }
 /* sessions.ts snapshot: a side call (compaction/generate) or a
    new fork copies its source session's settled prefix. The
    source record is read from its live entry when the folder
    matches, else from storage. */
-pub fn snapshot(entry: Entry, request: Request) {
-
-match request.source_id { None => { 0 }, Some(source_id) => { { let config_dir = super::list_assoc_opt(&"CLAUDE_CONFIG_DIR",
-                    &request.connection); { let source = match entries().lock().unwrap().get(&source_id).cloned() { Some(source_entry) if ((source_entry.config_dir == config_dir) && (source_entry.record != None)) => { source_entry.record },
-                        _ => { super::record_get(request.storage, source_id, config_dir) } }; branch(entry,
-                        request, source) } } } }
-}
-
+pub fn snapshot(entry: &mut Entry, request: &Request) -> Result<i64, String> {
+    let source_id = match &request.source_id {
+        None => return Ok(0),
+        Some(source_id) => source_id.clone(), };
+    let config_dir = super::list_assoc_opt(
+        &"CLAUDE_CONFIG_DIR".to_string(), &request.connection);
+    let source = match entries().lock().get(&source_id) {
+        Some(source_entry) if source_entry.config_dir == config_dir && source_entry.record.is_some() => source_entry.record.clone(),
+        _ => super::record_get(request.storage.clone(), source_id, config_dir), };
+    branch(entry, request, source) }
 /* sessions.ts prepare: retire an exited or launch-incompatible
    process (a launch change waits for a parked turn to end),
    decide fresh/changed/catch-up/continue, and collect parked
    tool results. A changed history branches from its deepest
    safe checkpoint; a fresh chat with a fork source snapshots
    the parent; a side call snapshots its source session. */
-pub fn prepare(entry: Entry, request: Request) {
-
-{ (match entry.process { Some(live) => { { let parked = (((live.waiting != None) && live.turn_running) && (request.tools != Vec::new()));
-                        { let needs_restart = (crate::claude_agent_proc::ended(live.proc) || (((live.launch != launch_fingerprint(request)) && (!parked))));
-                            if needs_restart { stop_entry(entry); } } } }, None => { () } });
-        match request.session_id { None => { (snapshot(entry, request), None) }, Some(session_id) => { { let config_dir = super::list_assoc_opt(&"CLAUDE_CONFIG_DIR",
-                        &request.connection); { if (entry.config_dir != config_dir) { { entry.record = None;
-                                }; }; { entry.config_dir = config_dir; }; if (entry.record == None) { { entry.record = super::record_get(request.storage,
-                                session_id, config_dir); }; }; { let (decision, start) = super::decide(request.prompt,
-                                entry.record); { let start = match decision { super::Decision::Fresh | super::Decision::Changed => { { stop_entry(entry);
-                                { let previous = entry.record; { { entry.record = None; }; if (decision == super::Decision::Changed) { branch(entry,
-                                request, previous) } else { if (previous == None) { snapshot(entry,
-                                request) } else { start } } } } } }, super::Decision::Catch_up | super::Decision::Continue => { (match (entry.process,
-                                entry.record) { (Some(_), _) | (_, None) => { start }, (None, Some(record)) => { if super::session_exists(request.getenv,
-                                record.claude_session_id, config_dir) { start } else { { { { entry.record = None;
-                                }; 0 } } } } }) } }; (match entry.process { Some(live) if (live.turn_running && (live.waiting != None)) => { { let waiting = live.waiting.expect("Option.get");
-                                { let (collected, end_, aborted) = super::collect_tool_results(request.prompt,
-                                start); { let mut results = Vec::new(); { let mut missing = false;
-                                { { for __x in waiting.iter().cloned() { ((|id| {  match super::list_assoc_opt(&id,
-                                &collected) { Some(result) => { { results = super::vec_concat(results.clone(),
-                                vec![(id, result)]); } }, None => { { missing = true; } } } }))(__x);
-                                } }; if missing.clone() { { { stop_entry(entry); { entry.record = None;
-                                }; (0, None) } } } else { if aborted { { { let tool_names = /* A stopped OpenCode turn needs a fresh Claude turn;
-                addUser would only steer the old one. After a
-                launch change it also needs a new process. */ request.tools.iter().cloned().map((|tool: crate::claude_agent_proc::ToolDef| {  tool.name })).collect::<Vec<_>>();
-                                { if (live.launch == launch_fingerprint(request)) { interrupt_and_drain(live,
-                                tool_names) } else { stop_entry(entry) }; (start, None) } } } } else { (start,
-                                Some((end_, results.clone()))) } } } } } } } }, _ => { (start, None) } }) } } } } } } }
-}
-
-pub fn release(entry: Entry, request: Request) {
-
-{ { entry.active = false; }; { entry.last_used = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0);
-            }; match request.session_id { None => { { let claude_session_id = /* A side call's branch is temporary: stop its process and
-         delete the forked transcript, in the folder it ran in. */ match entry.record { Some(record) => { Some(record.claude_session_id) },
-                        None => { entry.process.map((|live: Live| {  live.claude_session_id })) } };
-                    { stop_entry(entry); { if let Some(__x) = claude_session_id { ((|id| {  super::remove_transcript(request.getenv,
-                                id, (super::list_assoc_opt(&"CLAUDE_CONFIG_DIR", &request.connection))) }))(__x);
-                                } } } } }, Some(_) => { () } } }
-}
-
+pub fn prepare(entry: &mut Entry, request: &Request)
+    -> Result<(i64, Option<(i64, Vec<(String, super::ToolResult)>)>), String> {
+    if let Some(live) = &entry.process {
+        let parked = live.waiting.is_some() && live.turn_running && !request.tools.is_empty();
+        let needs_restart = crate::claude_agent_proc::ended(&live.proc) || (live.launch != launch_fingerprint(request) && !parked);
+        if needs_restart { stop_entry(entry); } }
+    let session_id = match &request.session_id {
+        None => return Ok((snapshot(entry, request)?, None)),
+        Some(session_id) => session_id.clone(), };
+    let config_dir = super::list_assoc_opt(
+        &"CLAUDE_CONFIG_DIR".to_string(), &request.connection);
+    if entry.config_dir != config_dir { entry.record = None; }
+    entry.config_dir = config_dir.clone();
+    if entry.record.is_none() {
+        entry.record = super::record_get(request.storage.clone(), session_id,
+            config_dir.clone()); }
+    let (decision, start) = super::decide(request.prompt.clone(), entry.record.clone());
+    let start = match decision {
+        super::Decision::Fresh | super::Decision::Changed => {
+            stop_entry(entry);
+            let previous = entry.record.take();
+            if decision == super::Decision::Changed {
+                branch(entry, request, previous)?
+            } else if previous.is_none() {
+                snapshot(entry, request)?
+            } else { start } }
+        super::Decision::Catch_up | super::Decision::Continue => {
+            match (&entry.process, &entry.record) {
+                (Some(_), _) | (_, None) => start,
+                (None, Some(record)) => {
+                    let getenv = |name: &str| (request.getenv)(name.to_string());
+                    if super::session_exists(&getenv, record.claude_session_id.clone(),
+                        config_dir.clone()) {
+                        start } else {
+                        entry.record = None;
+                        0 } } } } };
+    let waiting = match &entry.process {
+        Some(live) if live.turn_running && live.waiting.is_some() =>
+            live.waiting.clone().expect("waiting ids"),
+        _ => return Ok((start, None)), };
+    let (collected, end_, aborted) = super::collect_tool_results(
+        request.prompt.clone(), start);
+    let mut results: Vec<(String, super::ToolResult)> = Vec::new();
+    let mut missing = false;
+    for id in &waiting {
+        match super::list_assoc_opt(id, &collected) {
+            Some(result) => results.push((id.clone(), result)),
+            None => missing = true, } }
+    if missing {
+        stop_entry(entry);
+        entry.record = None;
+        return Ok((0, None)); }
+    if aborted {
+        /* A stopped OpenCode turn needs a fresh Claude turn;
+           addUser would only steer the old one. After a
+           launch change it also needs a new process. */
+        let tool_names: Vec<String> = request.tools.iter() .map(|tool| tool.name.clone()).collect();
+        let same_launch = match &entry.process {
+            Some(live) => live.launch == launch_fingerprint(request),
+            None => false, };
+        if same_launch {
+            if let Some(live) = entry.process.as_mut() {
+                interrupt_and_drain(live, tool_names); } } else {
+            stop_entry(entry); }
+        return Ok((start, None)); }
+    Ok((start, Some((end_, results)))) }
+pub fn release(entry: &mut Entry, request: &Request) {
+    entry.active = false;
+    entry.last_used = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) .map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    if request.session_id.is_none() {
+        /* A side call's branch is temporary: stop its process and
+           delete the forked transcript, in the folder it ran in. */
+        let claude_session_id = match &entry.record {
+            Some(record) => Some(record.claude_session_id.clone()),
+            None => entry.process.as_ref().map(|live| live.claude_session_id.clone()), };
+        stop_entry(entry);
+        if let Some(id) = claude_session_id {
+            let getenv = |name: &str| (request.getenv)(name.to_string());
+            super::remove_transcript(&getenv, id,
+                super::list_assoc_opt(&"CLAUDE_CONFIG_DIR".to_string(), &request.connection)); } } }
 /* One attempt against the session's Claude process, in the
    account folder the connection names. */
-pub fn run_once(request: Request) {
-
-{ /* A turn waiting for tool results is still busy; the idle
-         timer arms when OpenCode stops running the session. */ ensure_sweeper(); { let connection = crate::claude_agent_proc::without_default_folder(request.getenv,
-                request.connection); { let request = Request { connection, ..request.clone() };
-                { let (entry, temporary) = match request.session_id { Some(session_id) => { (entry_for(session_id),
-                                false) }, None => { (Entry { process: None, record: None,
-                                config_dir: None, last_used: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0),
-                                active: false }, true) } }; { { entry.active = true; }; { entry.last_used = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0);
-                            }; { let __protect_result = ((|| {  { let (start, continuation) = prepare(entry,
-                                request); run_turn(entry, request, /*start=*/start, /*continuation=*/continuation) } }))();
-                            ((|| {  { release(entry, request); { let _ = temporary; } } }))();
-                            __protect_result } /*RT-TODO: Fun.protect finally on early return*/ } } } } }
-}
-
+pub fn run_once(request: Request) -> Result<(), super::FailureRecord> {
+    /* A turn waiting for tool results is still busy; the idle
+       timer arms when OpenCode stops running the session. */
+    ensure_sweeper();
+    let getenv = |name: &str| (request.getenv)(name.to_string());
+    let connection = crate::claude_agent_proc::without_default_folder(
+        &getenv, request.connection.clone());
+    let request = Request { connection, ..request };
+    let (mut entry, temporary) = match &request.session_id {
+        Some(session_id) => (entry_for(session_id.clone()), false),
+        None => (Entry {
+            process: None,
+            record: None,
+            config_dir: None,
+            last_used: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) .map(|d| d.as_secs_f64()).unwrap_or(0.0),
+            active: false,
+        }, true), };
+    entry.active = true;
+    entry.last_used = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) .map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let result = (|| -> Result<(), super::FailureRecord> {
+        let (start, continuation) = prepare(&mut entry, &request)
+            .map_err(super::failure_of)?;
+        run_turn(&mut entry, &request, start, continuation)
+    })();
+    release(&mut entry, &request);
+    if let Some(session_id) = &request.session_id {
+        store_entry(session_id, entry); }
+    let _ = temporary;
+    result }
 /* claude/accounts.ts: a chat runs on its own account folder,
    a side call or new fork on its parent chat's, a new chat on
    the folder that last worked. Only a limit refusal before any
@@ -584,93 +882,105 @@ pub fn run_once(request: Request) {
    never moves its chat. An API key or token logs in the same
    way whatever the folder, so those requests never rotate. */
 pub const accounts_last_key: &str = "last-account";
-
-pub fn accounts_key(session_id: String) {
-
-super::str_concat(&"accounts/", &session_id)
-}
-
-pub fn run(request: Request) {
-
-if ((((request.config_dirs.len() as i64) < 2) || request.connection.iter().any(|(__k, _)| __k == &"ANTHROPIC_API_KEY")) || request.connection.iter().any(|(__k,
-                _)| __k == &"ANTHROPIC_AUTH_TOKEN")) { run_once(request) } else { { let read = |key: String| {  match request.storage.get(key) { Some(crate::json::Json::String(dir)) => { Some(dir) },
-                    _ => { None } } }; { let own = request.session_id.and_then((|session_id: String| {  read((accounts_key(session_id))) }));
-                { let last = read(accounts_last_key); { let parent = match (own, request.source_id) { (None,
-                                Some(source_id)) => { read((accounts_key(source_id))) },
-                            _ => { None } }; { let from = match own { Some(_) => { own }, None => { (match parent { Some(_) => { parent },
-                                None => { last } }) } }; { let start = match from { Some(dir) => { { fn find<T0>(index: i64,
-                                __arg: T0) {  match __arg { [] => { 0 }, [held, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (held == dir) => { index },
-                                [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { find(((index + 1)),
-                                rest) } } } /*RT-TODO: recursive local fn captures*/ find(0, request.config_dirs) } },
-                                None => { 0 } }; { let dirs = super::vec_concat(request.config_dirs.iter().cloned().enumerate().filter(|(__i,
-                                __x)| ((|index: i64, _| {  (index >= start) }))(*__i as i64, __x.clone())).map(|(_,
-                                __x)| __x).collect::<Vec<_>>(), request.config_dirs.iter().cloned().enumerate().filter(|(__i,
-                                __x)| ((|index: i64, _| {  (index < start) }))(*__i as i64, __x.clone())).map(|(_,
-                                __x)| __x).collect::<Vec<_>>()); { let attempt = |__arg| match __arg { [] => { () },
-                                [dir, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { { let watch = Watch { held: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-                                shown: std::sync::Arc::new(std::sync::Mutex::new(false)) }; { let connection = { let mut __v = vec![("CLAUDE_CONFIG_DIR",
-                                dir)]; __v.extend(super::list_remove_assoc(&"CLAUDE_CONFIG_DIR",
-                                &request.connection)); __v }; { let outcome = match (|| -> Result<_,
-                                String> { Ok({ run_once(Request { connection, watch: Some(watch),
-                                ..request.clone() }); "Ok" /*RT-TODO: polymorphic variant*/ }) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { Failure(failure) => { if (((!/* Only a limit is worth another account. A retry
-                 after output was shown would repeat that output. */ failure.limited) || ((watch.shown)).clone()) || (rest == Vec::new())) { { { { for __x in ((watch.held)).clone().iter().cloned() { (request.emit)(__x);
-                                } }; return Err(failure.message.clone() /*RT-TODO: Failure exception to Err(String); limited/retry fields lost*/) } } } else { "Rotate" /*RT-TODO: polymorphic variant*/ } },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; (match outcome { "Rotate" => { attempt(rest) },
-                                "Ok" => { { (/* A side call never moves its chat, because the
-                  side call's model may have hit a limit of its
-                  own. */ match request.session_id { Some(session_id) if (own != Some(dir)) => { request.storage.set((accounts_key(session_id)),
-                                (crate::json::Json::String(dir))) }, _ => { () } }); if (last != Some(dir)) { request.storage.set(accounts_last_key,
-                                (crate::json::Json::String(dir))); }; { for __x in ((watch.held)).clone().iter().cloned() { (request.emit)(__x);
-                                } } } } }) } } } } }; attempt(dirs) } } } } } } } } }
-}
-
+pub fn accounts_key(session_id: String) -> String {
+    format!("accounts/{}", session_id) }
+pub fn run(request: Request) -> Result<(), super::FailureRecord> {
+    if request.config_dirs.len() < 2 || request.connection.iter().any(|(k, _)| k == "ANTHROPIC_API_KEY")
+        || request.connection.iter().any(|(k, _)| k == "ANTHROPIC_AUTH_TOKEN") {
+        return run_once(request); }
+    let read = |key: String| -> Option<String> {
+        match (request.storage.get)(key) {
+            Some(crate::json::Json::String(dir)) => Some(dir),
+            _ => None, } };
+    let own = request.session_id.clone().and_then(|session_id| read(accounts_key(session_id)));
+    let last = read(accounts_last_key.to_string());
+    let parent = match (&own, &request.source_id) {
+        (None, Some(source_id)) => read(accounts_key(source_id.clone())),
+        _ => None, };
+    let from = own.clone().or(parent).or_else(|| last.clone());
+    let start = match &from {
+        Some(dir) => request.config_dirs.iter().position(|held| held == dir).unwrap_or(0),
+        None => 0, };
+    let mut dirs: Vec<String> = request.config_dirs[start..].to_vec();
+    dirs.extend(request.config_dirs[..start].iter().cloned());
+    let mut index = 0usize;
+    loop {
+        let dir = dirs[index].clone();
+        let rest = dirs.len() - index - 1;
+        let watch = Watch {
+            held: Arc::new(Mutex::new(Vec::new())),
+            shown: Arc::new(Mutex::new(false)), };
+        let mut connection = vec![("CLAUDE_CONFIG_DIR".to_string(), dir.clone())];
+        connection.extend(super::list_remove_assoc(
+            &"CLAUDE_CONFIG_DIR".to_string(), &request.connection));
+        let attempt = Request {
+            connection,
+            watch: Some(watch.clone()),
+            ..request.clone() };
+        match run_once(attempt) {
+            Ok(()) => {
+                /* A side call never moves its chat, because the
+                   side call's model may have hit a limit of its
+                   own. */
+                if let Some(session_id) = &request.session_id {
+                    if own.as_deref() != Some(dir.as_str()) {
+                        (request.storage.set)(accounts_key(session_id.clone()),
+                            crate::json::Json::String(dir.clone())); } }
+                if last.as_deref() != Some(dir.as_str()) {
+                    (request.storage.set)(accounts_last_key.to_string(),
+                        crate::json::Json::String(dir.clone())); }
+                for event in watch.held.lock().drain(..) { (request.emit)(event); }
+                return Ok(()); }
+            Err(failure) => {
+                /* Only a limit is worth another account. A retry
+                   after output was shown would repeat that output. */
+                if !failure.limited || *watch.shown.lock() || rest == 0 {
+                    for event in watch.held.lock().drain(..) { (request.emit)(event); }
+                    return Err(failure); }
+                index += 1; } } } }
 /* OpenCode stopped running the session: arm the idle timer for
    a process parked on tool results that will not come. */
 pub fn idle(session_id: String) {
-
-match entries().lock().unwrap().get(&session_id).cloned() { Some(entry) if ((match entry.process { Some(live) => { (live.waiting != None) },
-                    None => { false } }) && (!entry.active)) => { { entry.last_used = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0);
-                } }, _ => { () } }
-}
-
+    let mut map = entries().lock();
+    if let Some(entry) = map.get_mut(&session_id) {
+        let waiting = match &entry.process {
+            Some(live) => live.waiting.is_some(),
+            None => false, };
+        if waiting && !entry.active {
+            entry.last_used = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH) .map(|d| d.as_secs_f64()).unwrap_or(0.0); } } }
 /* Stop the session's process now; the saved Claude session
    stays for resume. */
 pub fn retire(session_id: String) {
-
-match entries().lock().unwrap().get(&session_id).cloned() { Some(entry) if (!entry.active) => { stop_entry(entry) },
-        _ => { () } }
-}
-
+    let mut map = entries().lock();
+    if let Some(entry) = map.get_mut(&session_id) {
+        if !entry.active { stop_entry(entry); } } }
 /* The session was deleted: stop its process, drop its records,
    and delete its transcripts. */
-pub fn remove<T0>(getenv: T0, storage: super::Storage, session_id: String) {
-
-{ (match entries().lock().unwrap().get(&session_id).cloned() { Some(entry) => { { { entries().lock().unwrap().remove(&session_id);
-                            }; stop_entry(entry); (match entry.record { Some(record) => { super::remove_transcript(getenv,
-                                record.claude_session_id, entry.config_dir) }, None => { () } }) } },
-                None => { () } }); { for __x in (storage.scan((super::str_concat(&super::record_key(session_id,
-                                None), &":")))).iter().cloned() { ((|key: String| {  match super::record_get(storage,
-                                session_id, ({ let prefix = super::str_concat(&super::record_key(session_id,
-                                None), &":"); if (((key.len() as i64) > (prefix.len() as i64)) && (key[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix)) { Some((key[(((prefix.len() as i64)) as usize)..((((prefix.len() as i64)) + (((key.len() as i64) - (prefix.len() as i64)))) as usize)].to_string())) } else { None } })) { Some(record) => { super::remove_transcript(getenv,
-                                record.claude_session_id, ({ let prefix = super::str_concat(&super::record_key(session_id,
-                                None), &":"); if (((key.len() as i64) > (prefix.len() as i64)) && (key[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix)) { Some((key[(((prefix.len() as i64)) as usize)..((((prefix.len() as i64)) + (((key.len() as i64) - (prefix.len() as i64)))) as usize)].to_string())) } else { None } })) },
-                                None => { () } } }))(__x); } }; (match super::record_get(storage,
-                session_id, None) { Some(record) => { super::remove_transcript(getenv, record.claude_session_id,
-                        None) }, None => { () } }); super::record_remove(storage, session_id);
-        storage.remove((accounts_key(session_id))) }
-}
-
+pub fn remove(getenv: &dyn Fn(&str) -> Option<String>, storage: super::Storage,
+    session_id: String) {
+    if let Some(mut entry) = entries().lock().remove(&session_id) {
+        stop_entry(&mut entry);
+        if let Some(record) = entry.record {
+            super::remove_transcript(getenv, record.claude_session_id, entry.config_dir); } }
+    let prefix = format!("{}:", super::record_key(session_id.clone(), None));
+    for key in (storage.scan)(prefix.clone()) {
+        let config_dir = key.strip_prefix(&prefix).map(|x| x.to_string());
+        if let Some(record) = super::record_get(
+            storage.clone(), session_id.clone(), config_dir.clone()) {
+            super::remove_transcript(getenv, record.claude_session_id, config_dir); } }
+    if let Some(record) = super::record_get(storage.clone(), session_id.clone(), None) {
+        super::remove_transcript(getenv, record.claude_session_id, None); }
+    super::record_remove(storage.clone(), session_id.clone());
+    (storage.remove)(accounts_key(session_id)); }
 pub fn close_all() {
-
-{ { for (__k, __val) in entries().lock().unwrap().iter() { ((|_, entry: Entry| {  stop_entry(entry) }))(__k.clone(),
-                    __val.clone()); } }; { entries().lock().unwrap().clear(); } }
-}
-
+    let mut map = entries().lock();
+    for entry in map.values_mut() { stop_entry(entry); }
+    map.clear(); }
 /* Interrupt a running/parked session from outside the step
    (user cancel): interrupt, drain, then clear pending. */
 pub fn interrupt_session(session_id: String) {
-
-match entries().lock().unwrap().get(&session_id).cloned() { Some(entry) => { (match entry.process { Some(live) => { interrupt_and_drain(live,
-                            Vec::new()) }, None => { () } }) }, None => { () } }
-}
+    let mut map = entries().lock();
+    if let Some(entry) = map.get_mut(&session_id) {
+        if let Some(live) = entry.process.as_mut() {
+            interrupt_and_drain(live, Vec::new()); } } }

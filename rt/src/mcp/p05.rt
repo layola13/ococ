@@ -1,6 +1,10 @@
 // Ported from lib/mcp.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 
+
+// Anonymous-record variant payload from lib/mcp.ml content Media.
+pub struct MediaContent { pub data: String, pub mime_type: String, pub uri: Option<String> }
+
 pub fn server_title<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
   match client.server_info {
     Some((crate::json::Object(fields))) => trimmed((string_field(fields, "title"))), _ => None
@@ -38,7 +42,7 @@ apps /* RT-TODO: param pattern apps = false */: T9, directory: T10, name: T11, g
              to initialize in place, a process that exits on the
              probe is respawned for it (client.ts). */
   if (local.disabled == Some(true)) {
-    Error(RtRecord {
+    Error(ConnectError {
       message: "disabled", refusal: None
     })
   } else {
@@ -90,7 +94,7 @@ apps /* RT-TODO: param pattern apps = false */: T9, directory: T10, name: T11, g
                     match initialize(/*~timeout_ms*/ timeout_ms, client) {
                       Ok(()) => Ok(client), Error(error) => {
                         kill(client);
-                        Error(RtRecord {
+                        Error(ConnectError {
                           message: error.message, refusal:(if (error.code != None) {
                             Some(Refusal_answered)
                           } else {
@@ -109,16 +113,16 @@ apps /* RT-TODO: param pattern apps = false */: T9, directory: T10, name: T11, g
                     };
                     match protocol {
                       Legacy => (match spawn_prepared(()) {
-                        Error(message) => Error(RtRecord {
+                        Error(message) => Error(ConnectError {
                           message, refusal: None
                         }), Ok(client) => legacy(client, startup)
                       }), V2026_07_28 => (match spawn_prepared(()) {
-                        Error(message) => Error(RtRecord {
+                        Error(message) => Error(ConnectError {
                           message, refusal: None
                         }), Ok(client) => (match discover(/*~timeout_ms*/ startup, client) {
                           Ok(()) => modern(client), Error(error) => {
                             kill(client);
-                            Error(RtRecord {
+                            Error(ConnectError {
                               message: error.message, refusal:(if (error.code != None) {
                                 Some(Refusal_answered)
                               } else {
@@ -128,7 +132,7 @@ apps /* RT-TODO: param pattern apps = false */: T9, directory: T10, name: T11, g
                           }
                         })
                       }), Auto => (match spawn_prepared(()) {
-                        Error(message) => Error(RtRecord {
+                        Error(message) => Error(ConnectError {
                           message, refusal: None
                         }), Ok(client) => ({
                           let probe = min(probe_timeout_ms, startup);
@@ -138,7 +142,7 @@ apps /* RT-TODO: param pattern apps = false */: T9, directory: T10, name: T11, g
                                 {
                                   kill(client);
                                   match spawn_prepared(()) {
-                                    Error(message) => Error(RtRecord {
+                                    Error(message) => Error(ConnectError {
                                       message, refusal: None
                                     }), Ok(client) => legacy(client, startup)
                                   }
@@ -319,7 +323,7 @@ pub fn decode_tool<T0, T1, T2, R>(server: T0, codemode: T1, value: T2) -> R /* R
                         Some((value @ crate::json::Object(_))) => Some(value), _ => None
                       }
                     };
-                    Some(RtRecord {
+                    Some(Tool {
                       server, name, title: optional_string("title"), description: optional_string("description"),
                       input_schema: crate::json::Object(((((vec![("type", crate::json::String("object"))] + properties) + required) + rest))),
                       output_schema: optional_object("outputSchema"), annotations: optional_object("annotations"),
@@ -414,7 +418,7 @@ send: T8) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature typ
           crate::platform::process::set_nonblock(stderr_read);
           unix_close(stderr_write);
           {
-            let client = RtRecord {
+            let client = Client {
               name, directory, version, roots: true, pid: 0, stdin: ours, stdout: ours, stderr: stderr_read,
               stderr_tail: "", next_id: 0, progress_counter: 0, protocol_version: None, modern: false, instructions: None,
               server_info: None, capabilities: None, client_capabilities: client_capabilities(/*~events*/ false,
@@ -520,7 +524,7 @@ send: T8) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature typ
                               ended(());
                               Error(message)
                             }, Ok(()) => (match tools_list(/*~timeout_ms*/ timeout_ms, client) {
-                              Ok(_tools) => Ok(RtRecord {
+                              Ok(_tools) => Ok(SocketAttach {
                                 client, deliver, ended
                               }), Error(message) => {
                                 ended(());
@@ -551,7 +555,7 @@ pub fn decode_content<T0, R>(blocks: T0) -> R /* RT-TODO: signature types */ {
           Some((crate::json::String(text))) => Some((Text(text))), _ => None
         }), Some((crate::json::String(("image"|"audio")))) => (match (list_assoc_opt("data", fields), list_assoc_opt("mimeType",
         fields)) {
-          (Some((crate::json::String(data))), Some((crate::json::String(mime_type)))) => Some((Media(RtRecord {
+          (Some((crate::json::String(data))), Some((crate::json::String(mime_type)))) => Some((Media(MediaContent {
             data, mime_type, uri: None
           }))), _ => None
         }), Some((crate::json::String("resource_link"))) => (match list_assoc_opt("uri", fields) {
@@ -560,7 +564,7 @@ pub fn decode_content<T0, R>(blocks: T0) -> R /* RT-TODO: signature types */ {
           Some((crate::json::Object(resource))) => (match list_assoc_opt("text", resource) {
             Some((crate::json::String(text))) => Some((Text(text))), _ => (match (list_assoc_opt("blob", resource),
             list_assoc_opt("mimeType", resource), list_assoc_opt("uri", resource)) {
-              (Some((crate::json::String(data))), Some((crate::json::String(mime_type))), uri) => Some((Media(RtRecord {
+              (Some((crate::json::String(data))), Some((crate::json::String(mime_type))), uri) => Some((Media(MediaContent {
                 data, mime_type, uri:(match uri {
                   Some((crate::json::String(uri))) => Some(uri), _ => None
                 })
@@ -603,7 +607,7 @@ arguments: T5) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signatur
               let blocks = match list_assoc_opt("content", fields) {
                 Some((crate::json::Array(items))) => items, _ => vec![]
               };
-              Ok(RtRecord {
+              Ok(CallResult {
                 is_error:(match list_assoc_opt("isError", fields) {
                   Some((crate::json::Bool(flag))) => flag, _ => false
                 }), content: decode_content(blocks), blocks, structured: list_assoc_opt("structuredContent",
@@ -611,7 +615,7 @@ arguments: T5) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signatur
                   Some((value @ crate::json::Object(_))) => Some(value), _ => None
                 })
               })
-            }, Ok(_) => Ok(RtRecord {
+            }, Ok(_) => Ok(CallResult {
               is_error: false, content: vec![], blocks: vec![], structured: None, meta: None
             })
           }
@@ -661,12 +665,12 @@ input: T5) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature ty
 pub fn decode_prompt<T0, T1, R>(server: T0, value: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
   match value {
     crate::json::Object(fields) => (match string_field(fields, "name") {
-      Some(name) if (name != "") => Some(RtRecord {
+      Some(name) if (name != "") => Some(Prompt {
         server, name, title: string_field(fields, "title"), description: string_field(fields, "description"),
         arguments:(match list_assoc_opt("arguments", fields) {
           Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
             crate::json::Object(argument) => (match string_field(argument, "name") {
-              Some(name) => Some(RtRecord {
+              Some(name) => Some(PromptArgument {
                 name, title: string_field(argument, "title"), description: string_field(argument, "description"),
                 required: bool_field(argument, "required")
               }), None => None
@@ -806,7 +810,7 @@ pub fn resource_common_ok<T0, R>(fields: T0) -> R /* RT-TODO: signature types */
 pub fn decode_resource<T0, T1, R>(server: T0, value: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
   match value {
     crate::json::Object(fields) => (match (string_field(fields, "name"), string_field(fields, "uri")) {
-      (Some(name), Some(uri)) if (resource_common_ok(fields) &&opt_number_ok(fields, "size")) => Some(RtRecord {
+      (Some(name), Some(uri)) if (resource_common_ok(fields) &&opt_number_ok(fields, "size")) => Some(Resource {
         server, name, uri, title: string_field(fields, "title"), description: string_field(fields, "description"),
         mime_type: string_field(fields, "mimeType"), raw: value
       }), _ => None
@@ -817,7 +821,7 @@ pub fn decode_resource<T0, T1, R>(server: T0, value: T1) -> R /* RT-TODO: labell
 pub fn decode_resource_template<T0, T1, R>(server: T0, value: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
   match value {
     crate::json::Object(fields) => (match (string_field(fields, "name"), string_field(fields, "uriTemplate")) {
-      (Some(name), Some(uri_template)) if resource_common_ok(fields) => Some(RtRecord {
+      (Some(name), Some(uri_template)) if resource_common_ok(fields) => Some(ResourceTemplate {
         server, name, uri_template, title: string_field(fields, "title"), description: string_field(fields,
         "description"), mime_type: string_field(fields, "mimeType"), raw: value
       }), _ => None
@@ -907,18 +911,18 @@ pub fn prompt_get<T0, T1, T2, T3, T4, R>(elicitation: T0, timeout_ms: T1, client
       (key, crate::json::String(value))
     }), args))))]);
     match request_input(/*?elicitation*/ elicitation, client, /*~timeout_ms*/ timeout_ms, "prompts/get", params) {
-      error @ Error(_) => error, Ok((raw @ crate::json::Object(fields))) => Ok(RtRecord {
+      error @ Error(_) => error, Ok((raw @ crate::json::Object(fields))) => Ok(PromptResult {
         description: string_field(fields, "description"), messages:(match list_assoc_opt("messages", fields) {
           Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
             crate::json::Object(message) => (match (string_field(message, "role"), list_assoc_opt("content",
             message)) {
-              (Some(role), Some(content)) => Some(RtRecord {
+              (Some(role), Some(content)) => Some(PromptMessage {
                 role, content
               }), _ => None
             }), _ => None
           }), items), _ => vec![]
         }), raw
-      }), Ok(raw) => Ok(RtRecord {
+      }), Ok(raw) => Ok(PromptResult {
         description: None, messages: vec![], raw
       })
     }

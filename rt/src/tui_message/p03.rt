@@ -12,7 +12,7 @@ let md = theme.crate::tui_theme::markdown;
               underline strike)
            (string_split_on_char '\n' s))
     } else {
-      crate::tui_theme::style color fg bold italic underline
+      crate::tui_theme::style Color Fg Bold Italic Underline
         strike s;
   /* session-link.ts linkSpans paint: markup.link.url fg
      (md.link) plus UNDERLINE over the span's own attributes;
@@ -387,9 +387,9 @@ let md = theme.crate::tui_theme::markdown;
               let closer = if opener = '(' { ')' } else { opener;
               let /* RT-TODO: local rec fn */ go k =
                 if k >= n { None
-                } } else { if text.[k] = '\\' && k + 1 < n && is_punct text.[k + 1] { go (k + 2)
-                } } else { if opener = '(' && text.[k] = '(' { None
-                } } else { if text.[k] = closer { Some (k + 1)
+                } else { if text.[k] = '\\' && k + 1 < n && is_punct text.[k + 1] { go (k + 2)
+                } else { if opener = '(' && text.[k] = '(' { None
+                } else { if text.[k] = closer { Some (k + 1)
                 } else { go (k + 1);
               go (q + 1)
             } else { None;
@@ -406,26 +406,26 @@ let md = theme.crate::tui_theme::markdown;
           let after_ws = skip_ws q;
           if after_ws < n && text.[after_ws] = ')' {
             finish dest after_ws
-          } } else { if after_ws = q { None
+          } else { if after_ws = q { None
           } else {
             match title_end after_ws { /* RT-TODO: match arms/close */
             Some title_after => finish dest title_after
             None => None;
         let pos = skip_ws start;
         if pos < n && text.[pos] = ')' { finish "" pos
-        } } else { if pos < n && text.[pos] = '<' {
+        } else { if pos < n && text.[pos] = '<' {
           /* angle destination: no unescaped < > inside */
           let /* RT-TODO: local rec fn */ close q =
             if q >= n { None
-            } } else { if text.[q] = '\\' && q + 1 < n && is_punct text.[q + 1] { close (q + 2)
-            } } else { if text.[q] = '<' || text.[q] = '\n' || text.[q] = '\001' { None
-            } } else { if text.[q] = '>' { Some q
+            } else { if text.[q] = '\\' && q + 1 < n && is_punct text.[q + 1] { close (q + 2)
+            } else { if text.[q] = '<' || text.[q] = '\n' || text.[q] = '\001' { None
+            } else { if text.[q] = '>' { Some q
             } else { close (q + 1);
           (match close (pos + 1) { /* RT-TODO: match arms/close */
            Some e =>                finish_with_title (string_sub text (pos + 1) (e - pos - 1))
                  (e + 1)
            None => None)
-        } } else { if
+        } else { if
           pos < n
           && (text.[pos] = '"' || text[pos] = '\'')
           && pos > start
@@ -806,3 +806,12 @@ let md = theme.crate::tui_theme::markdown;
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 }}}}}}}}}}}}}}}}}}}}
 }}}}}}}}}}}
+}
+}
+}
+}
+}
+}
+}
+}
+}

@@ -1,5 +1,6 @@
 // Ported from lib/tool_loop.ml (ococ 0.1.249)
 // part 02 of tool_loop
+use super::{p01::*, p03::*, p04::*};
 
 pub fn execute_read<T0, T1, T2>(context: T0, call: T1, input: T2) {
   match decoder_of call.name input {

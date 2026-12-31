@@ -243,7 +243,7 @@ pub fn load_context_cont2() -> RtAny {
       else apply_server_plugins ();
       ctx
 }
-}
+// RT-TODO stitch: }
 
 /* Run a deferred server-plugin load exactly once; no-op when
    plugins already loaded synchronously. Serialized: a turn that

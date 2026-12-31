@@ -1,5 +1,6 @@
 // Ported from lib/tui_automations.ml (ococ 0.1.249)
 // part 01 of tui_automations
+use super::{p02::*, p03::*};
 
 // Automations dialog + working-directory menu, 1:1 with
 // opencode v2.6.6 cli-rs (read as plain text only):
@@ -182,7 +183,7 @@ pub fn at_opt<T0, T1>(zone: T0, ms: T1) {
 
 
 }}}}
-pub fn short_time(when_: datetime) {
+pub fn short_time(when_: Datetime) {
   let hour12 = ((when_.hour + 11) % 12) + 1 ;
   crate::printf::sprintf("{}:{} {}", hour12, when_.minute)
     (if when_.hour < 12 { "AM" } else { "PM")
@@ -190,7 +191,7 @@ pub fn short_time(when_: datetime) {
 
 
 }
-pub fn month_day(when_: datetime) {
+pub fn month_day(when_: Datetime) {
   crate::printf::sprintf("{} {}", months).(when_.month - 1) when_.day
 }
 
@@ -200,7 +201,7 @@ pub fn date_time<T0>(when_: T0) {
 }
 
 
-pub fn weekday_index(when_: datetime) {
+pub fn weekday_index(when_: Datetime) {
   // 1970-01-01 was a Thursday; index 0 = Sunday.
   let days = days_of_date when_.year when_.month when_.day ;
   ((days + 4) % 7 + 7) % 7

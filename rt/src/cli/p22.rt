@@ -237,15 +237,15 @@ pub fn run_remote_cont1() -> RtAny {
                                             }))
                                | _ ->
                                    rt_thread_delay 0.2;
-                                   poll ())
+                                   poll ()
                            | None ->
                                rt_thread_delay 0.2;
                                poll ()
-                         }
-                       ;
-                       poll ())))
+// RT-TODO stitch: };
+                       // RT-TODO stitch: ;
+pub fn run_remote_poll_again() -> RtAny { poll () } // RT-TODO stitch tail
 }
-}
+// RT-TODO stitch: }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn run_command(args: RtAny) -> RtAny {

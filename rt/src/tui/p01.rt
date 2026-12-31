@@ -1,22 +1,26 @@
 // Ported from lib/tui.ml (ococ 0.1.249).
 // Part p01 of crate::tui; split at declaration boundaries.
-// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
+// Round2 bodies pass: signatures typed, optional args positional Option.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 // Shared translation helpers (OCaml stdlib semantics used by this module).
 pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
-pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn vec_concat<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
 pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
-pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+pub fn list_assoc_opt<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
     list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
-pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
+pub fn list_remove_assoc<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
     V)> {
     list.iter().filter(|(k, _)| k != key).cloned().collect()
 }
-pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
-    xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
+pub fn list_fold_left2<A: Clone + Drop, B: Clone + Drop, C: Drop, F: Fn(C, A, B) -> C + Drop>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+    let mut acc = init;
+    for i in 0..std::cmp::min(xs.len(), ys.len()) {
+        acc = f(acc, xs[i].clone(), ys[i].clone());
+    }
+    acc
 }
 pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
@@ -71,7 +75,7 @@ pub fn string_escaped(s: &str) -> String {
     }
     out
 }
-pub fn hashtbl_hash<T: std::hash::Hash>(x: &T) -> i64 {
+pub fn hashtbl_hash<T: std::hash::Hash + Drop>(x: &T) -> i64 {
     // RT-TODO: OCaml Hashtbl.hash values differ; only equality grouping
     // is observable at the call sites in this module.
     use std::hash::Hasher as _;
@@ -137,13 +141,13 @@ pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, 
 /* TUI shell mirroring opencode's TUI layout. See docs/TUI.md for the
    original-source evidence. Rendering is a pure function of state so it
    can be tested without a terminal; [run] is the raw-terminal loop. */
-#[derive(Clone)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum Mode {
-Normal,
-Shell,
+    Normal,
+    Shell,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct State {
 pub session: crate::session::Session,
 pub input: String,
@@ -210,108 +214,125 @@ pub new_designs: bool,
 /* a function, not a module-level list: the examples must
    re-translate on a live /cxu-lang switch (a frozen list kept
    the startup language's examples after switching back) */
-pub fn normal_placeholders() {
-
-vec![(crate::i18n::tr("Fix a TODO in the codebase")), (crate::i18n::tr("What is the tech stack of this project?")),
-        (crate::i18n::tr("Fix broken tests"))]
+pub fn normal_placeholders() -> Vec<String> {
+    vec![crate::i18n::tr("Fix a TODO in the codebase"), crate::i18n::tr("What is the tech stack of this project?"),
+        crate::i18n::tr("Fix broken tests")]
 }
 
-pub fn shell_placeholders() {
-vec!["ls -la", "git status", "pwd"]
+pub fn shell_placeholders() -> Vec<String> {
+    vec!["ls -la".to_string(), "git status".to_string(), "pwd".to_string()]
 }
 
 /* component/prompt/index.tsx randomIndex: the placeholder is a
    fresh random pick at mount, on session change, and on entering
    shell mode -- never a deterministic +1 rotation, and a re-roll
    may land on the same example again */
-pub fn random_placeholder_index() {
-
-crate::random::int(3)
+pub fn random_placeholder_index() -> i64 {
+    crate::random::int(3)
 }
 
 /* component/prompt/index.tsx placeholderText */
-pub fn placeholder_text(state: State) {
-
-match state.mode { Mode::Normal => { { let examples = (normal_placeholders());
-                format!("{}… \"{}\"", (crate::i18n::tr("Ask anything")), examples[(state.placeholder_index % (examples.len() as i64)) as usize]) } },
-        Mode::Shell => { { let examples = shell_placeholders(); format!("{}… \"{}\"",
-                    (crate::i18n::tr("Run a command")), examples[(state.placeholder_index % (examples.len() as i64)) as usize]) } } }
+pub fn placeholder_text(state: &State) -> String {
+    match state.mode {
+        Mode::Normal => {
+            let examples = normal_placeholders();
+            format!("{}… \"{}\"", crate::i18n::tr("Ask anything"), examples[(state.placeholder_index % (examples.len() as i64)) as usize])
+        },
+        Mode::Shell => {
+            let examples = shell_placeholders();
+            format!("{}… \"{}\"", crate::i18n::tr("Run a command"), examples[(state.placeholder_index % (examples.len() as i64)) as usize])
+        },
+    }
 }
 
 /* placeholderText truncation: width < 44 ? width - 5 :
    min(75, width - 4) - 5, Locale.takeWidth, trimEnd */
-pub fn placeholder_visible<T0>(terminal_width: T0, state: State) {
-
-{ let width = if (terminal_width < 44) { (terminal_width - 5) } else { (std::cmp::min(75, ((terminal_width - 4))) - 5) };
-        { let shown = crate::tui_util::take_width((placeholder_text(state)), (std::cmp::max(1,
-                        width))); crate::tui_input::trim_end_unicode(/* .trimEnd() is JS whitespace, NBSP/U+3000/U+FEFF included */ shown) } }
+pub fn placeholder_visible(terminal_width: i64, state: &State) -> String {
+    let width = if terminal_width < 44 { terminal_width - 5 } else { std::cmp::min(75, terminal_width - 4) - 5 };
+    let shown = crate::tui_util::take_width(placeholder_text(state), std::cmp::max(1, width));
+    crate::tui_input::trim_end_unicode(shown)
 }
 
 /* config/keybind.ts: leader ctrl+x, app.exit ctrl+c/ctrl+d/<leader>q,
    command.palette.show ctrl+p, agent.cycle shift+tab,
    input.submit return, input.newline shift+return/ctrl+j */
-pub fn footer_hints() {
-
-str_concat(&str_concat(&str_concat(&"shift+tab ", &crate::i18n::tr("agents")),
-            &"  ctrl+p "), &crate::i18n::tr("commands"))
+pub fn footer_hints() -> String {
+    format!("shift+tab {}  ctrl+p {}", crate::i18n::tr("agents"), crate::i18n::tr("commands"))
 }
 
-pub fn shell_footer_hints(width: i64) {
-
-if (width < 44) { "esc shell" } else { str_concat(&"esc ", &crate::i18n::tr("exit shell mode")) }
+pub fn shell_footer_hints(width: i64) -> String {
+    if width < 44 { "esc shell".to_string() } else { format!("esc {}", crate::i18n::tr("exit shell mode")) }
 }
 
 /* util/locale.ts titlecase: uppercase each word-boundary letter */
-pub fn titlecase<T0>(s: T0) {
-
-{ let mut buf = String::with_capacity(((s.len() as i64)) as usize); { let mut boundary = true; { { for __c in s.bytes() { ((|c| {  { let word = ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_'));
-                                { { buf.push((if (boundary.clone() && word) { c.to_ascii_uppercase() } else { c }) as char);
-                                }; { boundary = (!word); } } } }))(__c); } }; buf.clone() } } }
+pub fn titlecase(s: &str) -> String {
+    let mut buf = String::with_capacity(s.len());
+    let mut boundary = true;
+    for c in s.bytes() {
+        let word = c.is_ascii_alphanumeric() || c == b'_';
+        buf.push(if boundary && word { c.to_ascii_uppercase() } else { c } as char);
+        boundary = !word;
+    }
+    buf
 }
 
-pub fn agent_label(state: State) {
-
-titlecase(state.agent)
+pub fn agent_label(state: &State) -> String {
+    titlecase(&state.agent)
 }
 
 /* context/local.tsx agent color: agent.color override
    (RGBA.fromHex) wins; else the categorical colors at step 400
    (new designs) or 200, deduplicated by value, by visible-agent
    index (unknown agent -> colors()[0]). */
-pub fn categorical_colors(state: State) {
-
-{ let step = if state.new_designs { 400 } else { 200 }; state.theme.categorical.iter().cloned().fold(Vec::new(),
-            |__acc, __x| ((|acc, scale| {  { let color = crate::tui_theme::hue_get(scale, step);
-                            if acc.contains(&color) { acc } else { vec_concat(acc, vec![color]) } } }))(__acc,
-                __x)) }
+pub fn categorical_colors(state: &State) -> Vec<crate::tui_theme::Color> {
+    let step = if state.new_designs { 400 } else { 200 };
+    let mut acc: Vec<crate::tui_theme::Color> = Vec::new();
+    for scale in state.theme.categorical.iter() {
+        let color = crate::tui_theme::hue_get(scale, step);
+        if !acc.contains(&color) { acc.push(color); }
+    }
+    acc
 }
 
-pub fn agent_color(state: State) {
-
-{ let fallback = || {  match categorical_colors(state) { [] => { state.theme.border_base },
-                colors => { colors[((state.agent_index % (colors.len() as i64))) as usize].clone() } } };
-        match state.agent_color_override { Some(hex) => { (match crate::tui_theme::of_hex(hex) { Ok(color) => { color },
-                        Err(Invalid_argument(_)) => { fallback() } }) }, None => { fallback() } } }
+pub fn agent_color(state: &State) -> crate::tui_theme::Color {
+    let fallback = |state: &State| {
+        let colors = categorical_colors(state);
+        if colors.is_empty() {
+            state.theme.border_base
+        } else {
+            colors[(state.agent_index % (colors.len() as i64)) as usize]
+        }
+    };
+    match &state.agent_color_override {
+        Some(hex) => match crate::tui_theme::of_hex(hex) {
+            Ok(color) => color,
+            Err(_) => fallback(state),
+        },
+        None => fallback(state),
+    }
 }
 
 /* component/prompt/index.tsx highlight, shell mode: the second
    categorical color at step 400 under new designs (the first
    when there is only one), else text.action.primary.selected */
-pub fn shell_color(state: State) {
-
-if (!state.new_designs) { state.theme.text_action_primary.selected } else { match state.theme.categorical { [_,
-                [second, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { crate::tui_theme::hue_get(second,
-                    400) }, [only] => { crate::tui_theme::hue_get(only, 400) }, [] => { state.theme.text_action_primary.selected } } }
+pub fn shell_color(state: &State) -> crate::tui_theme::Color {
+    if !state.new_designs {
+        state.theme.text_action_primary.selected
+    } else if state.theme.categorical.len() >= 2 {
+        crate::tui_theme::hue_get(&state.theme.categorical[1], 400)
+    } else if state.theme.categorical.len() == 1 {
+        crate::tui_theme::hue_get(&state.theme.categorical[0], 400)
+    } else {
+        state.theme.text_action_primary.selected
+    }
 }
 
-pub fn model_label(state: State) {
-
-if (state.model_label != "") { state.model_label } else { state.model }
+pub fn model_label(state: &State) -> String {
+    if !state.model_label.is_empty() { state.model_label.clone() } else { state.model.clone() }
 }
 
-pub fn provider_label(state: State) {
-
-if (state.provider_label != "") { state.provider_label } else { state.provider }
+pub fn provider_label(state: &State) -> String {
+    if !state.provider_label.is_empty() { state.provider_label.clone() } else { state.provider.clone() }
 }
 
 /* component/prompt/metadata.tsx: agent · model provider · variant,
@@ -320,22 +341,35 @@ if (state.provider_label != "") { state.provider_label } else { state.provider }
    "No provider selected" and the provider "Connect a provider"
    (and variant.current() is undefined, so no variant segment);
    with no agent resolved the metadata row is blank. */
-pub fn metadata_line(state: State) {
-
-match state.mode { Mode::Shell => { "Shell" }, Mode::Normal if (state.agent == "") => { "" },
-        Mode::Normal => { { let agent = str_concat(&agent_label(state),
-                    &if state.auto { " auto" } else { "" }); { let base = if (state.model == "") { format!("{} · No provider selected Connect a provider",
-                            agent) } else { if (state.provider == "") { format!("{} · {}", agent,
-                                (model_label(state))) } else { format!("{} · {} {}", agent,
-                                (model_label(state)), (provider_label(state))) } };
-                    { let base = /* metadata.tsx: an empty variant is falsy -- a configured
-         variant of "" (normalizeModelVariant keeps it) shows no
-         separator, in the fit measure or the truncated suffix */ match state.variant { Some(variant) if ((state.model != "") && (variant != "")) => { str_concat(&str_concat(&base,
-                                &" · "), &variant) }, _ => { base } }; match /* metadata.tsx: the limit sits after the variant with a
-         gap plus marginLeft, two spaces in text form; it only
-         renders inside the model box */ state.limit_label { Some((text,
-                                _)) if ((state.model != "") && (text != "")) => { str_concat(&str_concat(&base,
-                                &"  "), &text) }, _ => { base } } } } } } }
+pub fn metadata_line(state: &State) -> String {
+    match state.mode {
+        Mode::Shell => "Shell".to_string(),
+        Mode::Normal if state.agent.is_empty() => "".to_string(),
+        Mode::Normal => {
+            let agent = format!("{}{}", agent_label(state), if state.auto { " auto" } else { "" });
+            let base = if state.model.is_empty() {
+                format!("{} · No provider selected Connect a provider", agent)
+            } else if state.provider.is_empty() {
+                format!("{} · {}", agent, model_label(state))
+            } else {
+                format!("{} · {} {}", agent, model_label(state), provider_label(state))
+            };
+            /* metadata.tsx: an empty variant is falsy -- a configured
+               variant of "" (normalizeModelVariant keeps it) shows no
+               separator, in the fit measure or the truncated suffix */
+            let base = match &state.variant {
+                Some(variant) if !state.model.is_empty() && !variant.is_empty() => format!("{} · {}", base, variant),
+                _ => base,
+            };
+            /* metadata.tsx: the limit sits after the variant with a
+               gap plus marginLeft, two spaces in text form; it only
+               renders inside the model box */
+            match &state.limit_label {
+                Some((text, _)) if !state.model.is_empty() && !text.is_empty() => format!("{}  {}", base, text),
+                _ => base,
+            }
+        },
+    }
 }
 
 /* component/prompt/metadata.tsx promptMetadataLayout: under
@@ -345,145 +379,201 @@ match state.mode { Mode::Shell => { "Shell" }, Mode::Normal if (state.agent == "
    variant, then the usage-limit label (two spaces: row gap plus
    its marginLeft), kept in every candidate and in the truncated
    suffix. */
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct MetadataLayout {
-pub m_agent: String,
-pub m_auto: bool,
-pub m_model: String,
-pub m_provider: String,
-pub m_variant: Option<String>,
-pub m_limit: Option<(String, bool)>,
+    pub m_agent: String,
+    pub m_auto: bool,
+    pub m_model: String,
+    pub m_provider: String,
+    pub m_variant: Option<String>,
+    pub m_limit: Option<(String, bool)>,
 }
 
-pub fn metadata_layout_text<T0>(layout: T0) {
-
-{ let parts = vec_concat(vec_concat(vec_concat(vec_concat(vec_concat((if (layout.m_agent != "") { vec![layout.m_agent] } else { Vec::new() }),
-                            (if layout.m_auto { vec!["auto"] } else { Vec::new() })), (if (layout.m_model != "") { vec_concat((if (layout.m_agent != "") { vec!["\u{00b7}"] } else { Vec::new() }),
-                                vec![layout.m_model]) } else { Vec::new() })), (if ((layout.m_model != "") && (layout.m_provider != "")) { vec![layout.m_provider] } else { Vec::new() })),
-                (match layout.m_variant { Some(variant) if ((layout.m_model != "") && (variant != "")) => { vec!["\u{00b7}",
-                                variant] }, _ => { Vec::new() } })), (match layout.m_limit { Some((text,
-                            _)) if ((layout.m_model != "") && (text != "")) => { vec![str_concat(&" ",
-                                &text)] }, _ => { Vec::new() } })); parts.join(&" ") }
+pub fn metadata_layout_text(layout: &MetadataLayout) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !layout.m_agent.is_empty() { parts.push(layout.m_agent.clone()); }
+    if layout.m_auto { parts.push("auto".to_string()); }
+    if !layout.m_model.is_empty() {
+        if !layout.m_agent.is_empty() { parts.push("\u{00b7}".to_string()); }
+        parts.push(layout.m_model.clone());
+    }
+    if !layout.m_model.is_empty() && !layout.m_provider.is_empty() { parts.push(layout.m_provider.clone()); }
+    if let Some(variant) = &layout.m_variant {
+        if !layout.m_model.is_empty() && !variant.is_empty() {
+            parts.push("\u{00b7}".to_string());
+            parts.push(variant.clone());
+        }
+    }
+    if let Some((text, _)) = &layout.m_limit {
+        if !layout.m_model.is_empty() && !text.is_empty() { parts.push(format!(" {}", text)); }
+    }
+    parts.join(" ")
 }
 
 /* metadata.tsx text(): the fit measure counts provider/variant
    even with no model (the render gates them on the model box,
    the layout measure does not) */
-pub fn metadata_measure_text<T0>(layout: T0) {
-
-{ let parts = vec_concat(vec_concat(vec_concat(vec_concat(vec_concat((if (layout.m_agent != "") { vec![layout.m_agent] } else { Vec::new() }),
-                            (if layout.m_auto { vec!["auto"] } else { Vec::new() })), (if (layout.m_model != "") { vec_concat((if (layout.m_agent != "") { vec!["\u{00b7}"] } else { Vec::new() }),
-                                vec![layout.m_model]) } else { Vec::new() })), (if (layout.m_provider != "") { vec![layout.m_provider] } else { Vec::new() })),
-                (match layout.m_variant { Some(variant) if (variant != "") => { vec!["\u{00b7}",
-                                variant] }, _ => { Vec::new() } })), (match layout.m_limit { Some((text,
-                            _)) if (text != "") => { vec![str_concat(&" ", &text)] }, _ => { Vec::new() } }));
-        parts.join(&" ") }
+pub fn metadata_measure_text(layout: &MetadataLayout) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !layout.m_agent.is_empty() { parts.push(layout.m_agent.clone()); }
+    if layout.m_auto { parts.push("auto".to_string()); }
+    if !layout.m_model.is_empty() {
+        if !layout.m_agent.is_empty() { parts.push("\u{00b7}".to_string()); }
+        parts.push(layout.m_model.clone());
+    }
+    if !layout.m_provider.is_empty() { parts.push(layout.m_provider.clone()); }
+    if let Some(variant) = &layout.m_variant {
+        if !variant.is_empty() {
+            parts.push("\u{00b7}".to_string());
+            parts.push(variant.clone());
+        }
+    }
+    if let Some((text, _)) = &layout.m_limit {
+        if !text.is_empty() { parts.push(format!(" {}", text)); }
+    }
+    parts.join(" ")
 }
 
-pub fn metadata_layout<T0>(width: i64, terminal_width: T0, state: State) {
-
-match state.mode { Mode::Shell => { MetadataLayout { m_agent: "Shell", m_auto: false,
-                m_model: "", m_provider: "", m_variant: None, m_limit: None } }, Mode::Normal if (state.agent == "") => { MetadataLayout { m_agent: /* metadata.tsx Show gate: (shell || agent) && (agent ||
-         model) -- with no agent resolved yet the whole row is
-         blank (height 1), model/provider/variant included; a
-         narrow terminal only drops the agent label, not the row */ "",
-                m_auto: false, m_model: "", m_provider: "", m_variant: None, m_limit: None } }, Mode::Normal => { { let agent = if (terminal_width < 44) { "" } else { agent_label(state) };
-                { let provider = /* context/local.tsx parsed(): no selection reads
-         "No provider selected" / "Connect a provider", with no
-         variant (variant.current() is undefined) and no limit;
-         under terminal width 44 the provider still drops */ if (terminal_width < 44) { "" } else { if (state.model == "") { "Connect a provider" } else { if (state.provider == "") { "" } else { provider_label(state) } } };
-                    { let model = if (state.model == "") { "No provider selected" } else { model_label(state) };
-                        { let base = MetadataLayout { m_agent: agent, m_auto: state.auto,
-                                m_model: model, m_provider: provider, m_variant: (if ((state.model == "") || (state.variant == Some(""))) { None } else { state.variant }),
-                                m_limit: (match state.limit_label { Some(("", _)) => { None }, limit => { if (state.model == "") { None } else { limit } } }) };
-                            { let candidates = vec![base, MetadataLayout { m_auto: false,
-                                ..base.clone() }, MetadataLayout { m_auto: false, m_provider: "",
-                                ..base.clone() }]; match candidates.iter().cloned().find(|__x| ((|layout| {  (crate::tui_util::string_width((metadata_measure_text(layout))) <= width) }))(__x.clone())) { Some(layout) => { layout },
-                                None => { { let prefix = if (agent != "") { str_concat(&agent,
-                                &" \u{00b7} ") } else { "" }; { let suffix = str_concat(&(match base.m_variant { Some(variant) => { str_concat(&" \u{00b7} ",
-                                &variant) }, None => { "" } }), &match base.m_limit { Some((text,
-                                _)) => { str_concat(&"  ", &text) }, None => { "" } });
-                                { let truncated = crate::tui_util::truncate_width(model, (std::cmp::max(9,
-                                (((width - crate::tui_util::string_width(prefix)) - crate::tui_util::string_width(suffix))))));
-                                { let truncated = /* .replace(/\s+\u2026$/, "\u2026"): \s is JS whitespace,
-             NBSP/U+3000/U+FEFF included */ { let ellipsis = "\u{2026}";
-                                if truncated.ends_with(&ellipsis) { { let body = truncated[(0 as usize)..((0 + (((truncated.len() as i64) - (ellipsis.len() as i64)))) as usize)].to_string();
-                                str_concat(&crate::tui_input::trim_end_unicode(body), &ellipsis) } } else { truncated } };
-                                MetadataLayout { m_auto: false, m_provider: "", m_model: truncated,
-                                ..base.clone() } } } } } } } } } } } } } }
+pub fn metadata_layout(width: i64, terminal_width: i64, state: &State) -> MetadataLayout {
+    match state.mode {
+        Mode::Shell => MetadataLayout { m_agent: "Shell".to_string(), m_auto: false, m_model: "".to_string(), m_provider: "".to_string(), m_variant: None, m_limit: None },
+        Mode::Normal if state.agent.is_empty() => {
+            /* metadata.tsx Show gate: (shell || agent) && (agent ||
+               model) -- with no agent resolved yet the whole row is
+               blank (height 1), model/provider/variant included; a
+               narrow terminal only drops the agent label, not the row */
+            MetadataLayout { m_agent: "".to_string(), m_auto: false, m_model: "".to_string(), m_provider: "".to_string(), m_variant: None, m_limit: None }
+        },
+        Mode::Normal => {
+            let agent = if terminal_width < 44 { "".to_string() } else { agent_label(state) };
+            /* context/local.tsx parsed(): no selection reads
+               "No provider selected" / "Connect a provider", with no
+               variant (variant.current() is undefined) and no limit;
+               under terminal width 44 the provider still drops */
+            let provider = if terminal_width < 44 {
+                "".to_string()
+            } else if state.model.is_empty() {
+                "Connect a provider".to_string()
+            } else if state.provider.is_empty() {
+                "".to_string()
+            } else {
+                provider_label(state)
+            };
+            let model = if state.model.is_empty() { "No provider selected".to_string() } else { model_label(state) };
+            let base = MetadataLayout {
+                m_agent: agent.clone(),
+                m_auto: state.auto,
+                m_model: model.clone(),
+                m_provider: provider,
+                m_variant: if state.model.is_empty() || state.variant.as_deref() == Some("") { None } else { state.variant.clone() },
+                m_limit: match &state.limit_label {
+                    Some((text, _)) if text.is_empty() => None,
+                    limit => if state.model.is_empty() { None } else { limit.clone() },
+                },
+            };
+            let candidates = vec![
+                base.clone(),
+                MetadataLayout { m_auto: false, ..base.clone() },
+                MetadataLayout { m_auto: false, m_provider: "".to_string(), ..base.clone() },
+            ];
+            match candidates.into_iter().find(|layout| crate::tui_util::string_width(&metadata_measure_text(layout)) <= width) {
+                Some(layout) => layout,
+                None => {
+                    let prefix = if !agent.is_empty() { format!("{} \u{00b7} ", agent) } else { "".to_string() };
+                    let suffix = format!("{}{}",
+                        match &base.m_variant { Some(variant) => format!(" \u{00b7} {}", variant), None => "".to_string() },
+                        match &base.m_limit { Some((text, _)) => format!("  {}", text), None => "".to_string() });
+                    let truncated = crate::tui_util::truncate_width(model, std::cmp::max(9,
+                        width - crate::tui_util::string_width(&prefix) - crate::tui_util::string_width(&suffix)));
+                    /* .replace(/\s+\u2026$/, "\u2026"): \s is JS whitespace,
+                       NBSP/U+3000/U+FEFF included */
+                    let ellipsis = "\u{2026}";
+                    let truncated = if truncated.ends_with(ellipsis) {
+                        let body = truncated[..truncated.len() - ellipsis.len()].to_string();
+                        format!("{}{}", crate::tui_input::trim_end_unicode(body), ellipsis)
+                    } else { truncated };
+                    MetadataLayout { m_auto: false, m_provider: "".to_string(), m_model: truncated, ..base }
+                }
+            }
+        },
+    }
 }
 
-pub fn metadata_visible<T0>(width: i64, terminal_width: T0, state: State) {
-
-metadata_layout_text((metadata_layout(/*width=*/width, /*terminal_width=*/terminal_width,
-                state)))
+pub fn metadata_visible(width: i64, terminal_width: i64, state: &State) -> String {
+    metadata_layout_text(&metadata_layout(width, terminal_width, state))
 }
 
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn create<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21>(agent: Option<String>,
-    model: Option<String>, provider: Option<T0>, model_label: Option<String>, provider_label: Option<String>,
-    variant: Option<T1>, directory: Option<String>, theme: Option<T2>, color_enabled: Option<T3>,
-    thinking_show: Option<T4>, session_grouping_auto: Option<T5>, session_verbosity: Option<T6>,
-    session_markdown_source: Option<T7>, compaction_fold: Option<T8>, tps_show: Option<T9>, debug_turn_tokens: Option<T10>,
-    animations: Option<T11>, agent_color_override: Option<T12>, agent_index: Option<T13>, agent_colors: Option<T14>,
-    auto: Option<T15>, context_limit: Option<T16>, context_limits: Option<T17>, cache_support_models: Option<T18>,
-    limit_label: Option<T19>, new_designs: Option<T20>, session: T21) {
-let agent = agent.unwrap_or("build"); let model = model.unwrap_or(""); let provider = provider.unwrap_or("");
-    let model_label = model_label.unwrap_or(""); let provider_label = provider_label.unwrap_or("");
-    let directory = directory.unwrap_or(""); let theme = theme.unwrap_or(crate::tui_theme::default);
-    let color_enabled = color_enabled.unwrap_or(true); let thinking_show = thinking_show.unwrap_or(false);
-    let session_grouping_auto = session_grouping_auto.unwrap_or(true); let session_verbosity = session_verbosity.unwrap_or("low");
-    let session_markdown_source = session_markdown_source.unwrap_or(false); let compaction_fold = compaction_fold.unwrap_or(false);
-    let tps_show = tps_show.unwrap_or(true); let debug_turn_tokens = debug_turn_tokens.unwrap_or("off");
-    let animations = animations.unwrap_or(true); let agent_colors = agent_colors.unwrap_or(Vec::new());
-    let auto = auto.unwrap_or(false); let context_limits = context_limits.unwrap_or(Vec::new());
-    let cache_support_models = cache_support_models.unwrap_or(Vec::new()); let new_designs = new_designs.unwrap_or(true);
-    
-State { session, input: "", mode: Mode::Normal, agent, model, provider, model_label,
-        provider_label, variant, directory, placeholder_index: /* prompt/index.tsx: placeholder starts at a random index */ ({ crate::random::self_init();
-                random_placeholder_index() }), theme, color_enabled, thinking_show, session_grouping_auto,
-        session_verbosity, session_markdown_source, compaction_fold, tps_show, debug_turn_tokens,
-        animations, agent_color_override, agent_index: agent_index.unwrap_or((match agent { "plan" => { 1 },
-                    _ => { 0 } })), agent_colors, auto, context_limit, context_limits, cache_support_models,
-        limit_label, new_designs }
+pub fn create(agent: Option<String>, model: Option<String>, provider: Option<String>, model_label: Option<String>, provider_label: Option<String>, variant: Option<String>, directory: Option<String>, theme: Option<crate::tui_theme::TuiTheme>, color_enabled: Option<bool>, thinking_show: Option<bool>, session_grouping_auto: Option<bool>, session_verbosity: Option<String>, session_markdown_source: Option<bool>, compaction_fold: Option<bool>, tps_show: Option<bool>, debug_turn_tokens: Option<String>, animations: Option<bool>, agent_color_override: Option<String>, agent_index: Option<i64>, agent_colors: Option<Vec<(String, Option<String>)>>, auto: Option<bool>, context_limit: Option<i64>, context_limits: Option<Vec<(String, i64)>>, cache_support_models: Option<Vec<(String, bool)>>, limit_label: Option<(String, bool)>, new_designs: Option<bool>, session: crate::session::Session) -> State {
+    let agent = agent.unwrap_or_else(|| "build".to_string());
+    let agent_index = agent_index.unwrap_or(if agent == "plan" { 1 } else { 0 });
+    State {
+        session,
+        input: "".to_string(),
+        mode: Mode::Normal,
+        agent,
+        model: model.unwrap_or_default(),
+        provider: provider.unwrap_or_default(),
+        model_label: model_label.unwrap_or_default(),
+        provider_label: provider_label.unwrap_or_default(),
+        variant,
+        directory: directory.unwrap_or_default(),
+        /* prompt/index.tsx: placeholder starts at a random index */
+        placeholder_index: { crate::random::self_init(); random_placeholder_index() },
+        theme: theme.unwrap_or_else(|| crate::tui_theme::default()),
+        color_enabled: color_enabled.unwrap_or(true),
+        thinking_show: thinking_show.unwrap_or(false),
+        session_grouping_auto: session_grouping_auto.unwrap_or(true),
+        session_verbosity: session_verbosity.unwrap_or_else(|| "low".to_string()),
+        session_markdown_source: session_markdown_source.unwrap_or(false),
+        compaction_fold: compaction_fold.unwrap_or(false),
+        tps_show: tps_show.unwrap_or(true),
+        debug_turn_tokens: debug_turn_tokens.unwrap_or_else(|| "off".to_string()),
+        animations: animations.unwrap_or(true),
+        agent_color_override,
+        agent_index,
+        agent_colors: agent_colors.unwrap_or_default(),
+        auto: auto.unwrap_or(false),
+        context_limit,
+        context_limits: context_limits.unwrap_or_default(),
+        cache_support_models: cache_support_models.unwrap_or_default(),
+        limit_label,
+        new_designs: new_designs.unwrap_or(true),
+    }
 }
 
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn styled<T0>(color: Option<T0>, state: State) {
-
-crate::tui_theme::style(/*enabled=*/(color.unwrap_or(state.color_enabled)))
+pub fn styled(color: Option<bool>, state: &State, fg: Option<crate::tui_theme::Color>, bg: Option<crate::tui_theme::Color>, bold: Option<bool>, dim: Option<bool>, italic: Option<bool>, text: &str) -> String {
+    crate::tui_theme::style(Some(color.unwrap_or(state.color_enabled)), fg, bg, bold, dim, italic, None, None, text.to_string())
 }
 
 /* --- pure rendering --- */
 /* Terminal cell width (util/string-width: Bun.stringWidth /
    string-width): wide and emoji-presentation graphemes count 2,
    combining and control count 0. */
-pub fn text_width<T0>(__x: T0) { (crate::tui_util::string_width)(__x) } /*RT-TODO: alias wrapper arity/type*/
+pub fn text_width(s: &str) -> i64 { crate::tui_util::string_width(s) }
 
-pub fn truncate<T0>(width: i64, s: T0) {
-
-if (text_width(s) <= width) { s } else { crate::tui_util::take_width(s, width) }
+pub fn truncate(width: i64, s: &str) -> String {
+    if text_width(s) <= width { s.to_string() } else { crate::tui_util::take_width(s.to_string(), width) }
 }
 
-pub fn pad<T0>(width: i64, s: T0) {
-
-{ let s = truncate(width, s); str_concat(&s, &std::iter::repeat(b' ' as char).take((std::cmp::max(0,
-                        ((width - text_width(s))))) as usize).collect::<String>()) }
+pub fn pad(width: i64, s: &str) -> String {
+    let s = truncate(width, s);
+    format!("{}{}", s, " ".repeat(std::cmp::max(0, width - text_width(&s)) as usize))
 }
 
-pub fn center<T0>(width: i64, s: T0) {
-
-{ let left = std::cmp::max(0, ((((width - text_width(s))) / 2))); pad(width, (str_concat(&std::iter::repeat(b' ' as char).take(left as usize).collect::<String>(),
-                    &s))) }
+pub fn center(width: i64, s: &str) -> String {
+    let left = std::cmp::max(0, (width - text_width(s)) / 2);
+    pad(width, &format!("{}{}", " ".repeat(left as usize), s))
 }
 
 /* logo.ts left/right, rendered as in component/logo.tsx: left half
    text.muted, right half text.base bold, shadow tint(background.base,
    fg, 0.25) for the _ ^ ~ glyphs. */
-pub fn logo_left() {
-vec!["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"]
+pub fn logo_left() -> Vec<&'static str> {
+    vec!["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"]
 }
 
-pub fn logo_right() {
-vec!["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"]
+pub fn logo_right() -> Vec<&'static str> {
+    vec!["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"]
 }
 
 /* openfast logo (user 2026-12-26, /cxu-logo on): home first
@@ -496,102 +586,117 @@ vec!["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀�
    it with an mtime+250ms cache so toggling repaints live and
    the first frame never waits on a plugin. OPENCODE_LOGO env
    overrides for tests. */
-pub fn logo_right_fast() {
-vec!["                   ", "\u{2588}\u{2580}\u{2580}\u{2580} \u{2588}\u{2580}\u{2580}\u{2588} \u{2588}\u{2580}\u{2580}\u{2580} \u{2580}\u{2588}\u{2588}\u{2580}",
-        "\u{2588}\u{2580}\u{2580}  \u{2588}\u{2580}\u{2580}\u{2588} \u{2580}\u{2580}\u{2580}\u{2588} \u{2588}\u{2588} ",
+pub fn logo_right_fast() -> Vec<&'static str> {
+    vec!["                   ", "\u{2588}\u{2580}\u{2580}\u{2580} \u{2588}\u{2580}\u{2580}\u{2588} \u{2588}\u{2580}\u{2580}\u{2580} \u{2580}\u{2588}\u{2588}\u{2580}",
+        "\u{2588}\u{2580}\u{2580}  \u{2588}\u{2580}\u{2588}\u{2588} \u{2580}\u{2580}\u{2580}\u{2588} \u{2588}\u{2588}\u{2588} ",
         "\u{2580}    \u{2580}  \u{2580} \u{2580}\u{2580}\u{2580}\u{2580} \u{2580}\u{2580} "]
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum LogoVariant {
-Logo_opencode,
-Logo_openfast,
-Logo_custom(String),
+    Logo_opencode,
+    Logo_openfast,
+    Logo_custom(String),
 }
 
-/*RT-TODO: global logo_variant_override as OnceLock<Mutex<_>>*/
 pub fn logo_variant_override() -> &'static std::sync::Mutex<Option<LogoVariant>> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<Option<LogoVariant>>> = std::sync::OnceLock::new();
-    
-CELL.get_or_init(|| std::sync::Mutex::new(None))
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<LogoVariant>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-pub fn set_logo_variant<T0>(value: T0) {
-
-{ logo_variant_override().lock().unwrap().clone() = value.map((|on| {  if on { LogoVariant::Logo_openfast } else { LogoVariant::Logo_opencode } }));
-        }
+pub fn set_logo_variant(value: Option<bool>) {
+    *logo_variant_override().lock() = value.map(|on| if on { LogoVariant::Logo_openfast } else { LogoVariant::Logo_opencode });
 }
 
-pub fn set_logo_custom(text: String) {
-
-{ logo_variant_override().lock().unwrap().clone() = text.map((|t| {  LogoVariant::Logo_custom(t) }));
-        }
+pub fn set_logo_custom(text: Option<String>) {
+    *logo_variant_override().lock() = text.map(|t| LogoVariant::Logo_custom(t));
 }
 
-/*RT-TODO: global logo_cache as OnceLock<Mutex<_>>*/
-pub fn logo_cache() -> &'static std::sync::Mutex<_> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<_>> = std::sync::OnceLock::new();
-CELL.get_or_init(|| std::sync::Mutex::new((0.0, 0.0, LogoVariant::Logo_opencode)))
+pub fn logo_cache() -> &'static std::sync::Mutex<(f64, f64, LogoVariant)> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<(f64, f64, LogoVariant)>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new((0.0, 0.0, LogoVariant::Logo_opencode)))
 }
 
 /* DIY logo text: 1-10 chars (codexultra fits) A-Z 0-9 - _ . ! (uppercased).
    Rendered below in the original logo.ts geometry: 4-cell
    glyphs, 1-cell gap, 3 rows, left half text.muted, right
    half text.base bold, _ ^ ~ shadow glyphs. */
-pub fn logo_custom_valid(text: String) {
-
-{ let n = (text.len() as i64); (((n >= 1) && (n <= 10)) && text.bytes().all((|c| {  ((((((((c >= b'A') && (c <= b'Z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'-')) || (c == b'_')) || (c == b'.')) || (c == b'!')) }))) }
+pub fn logo_custom_valid(text: &str) -> bool {
+    let n = text.len();
+    n >= 1 && n <= 10 && text.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'-' || c == b'_' || c == b'.' || c == b'!')
 }
 
-pub fn logo_variant() {
-
-match logo_variant_override().lock().unwrap().clone() { Some(value) => { value }, None => { (match std::env::var(&"OPENCODE_LOGO").ok() { Some("openfast") => { LogoVariant::Logo_openfast },
-                    Some(env) if (((env.len() as i64) > 7) && (env[(0 as usize)..((0 + 7) as usize)].to_string() == "custom:")) => { { let text = (env[(7 as usize)..((7 + (((env.len() as i64) - 7))) as usize)].to_string()).to_ascii_uppercase();
-                            if logo_custom_valid(text) { LogoVariant::Logo_custom(text) } else { LogoVariant::Logo_opencode } } },
-                    Some(_) => { LogoVariant::Logo_opencode }, None => { { let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0);
-                            { let (checked, mtime, value) = logo_cache().lock().unwrap().clone();
-                                if ((now - checked) < 0.25) { value } else { { let path = format!("{}/{}",
-                                (crate::platform::paths::current()).config, "cli.json"); { let file_mtime = match (|| -> Result<_,
-                                String> { Ok((std::fs::metadata(&path).map_err(|__e| __e.to_string())?).st_mtime) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) => { 0.0 },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; if (file_mtime == mtime) { { { { logo_cache().lock().unwrap().clone() = (now,
-                                mtime, value); }; value } } } else { { let value = match (|| -> Result<_,
-                                String> { Ok({ let ic = std::io::BufReader::new(std::fs::File::open(&path).expect("open_in_bin"));
-                                { let text = { let __protect_result = ((|| {  really_input_string(&mut ic,
-                                ((ic.get_ref().metadata().map(|__m| __m.len() as i64).unwrap_or(0)))) }))();
-                                ((|| {  { drop(ic); } }))(); __protect_result } /*RT-TODO: Fun.protect finally on early return*/;
-                                match crate::json::parse(text) { Ok(json) => { (match crate::json::find("logo",
-                                json) { Some(crate::json::Json::String("openfast")) => { LogoVariant::Logo_openfast },
-                                Some(crate::json::Json::String("custom")) => { (match crate::json::find("logo_text",
-                                json) { Some(crate::json::Json::String(t)) => { { let t = t.to_ascii_uppercase();
-                                if logo_custom_valid(t) { LogoVariant::Logo_custom(t) } else { LogoVariant::Logo_opencode } } },
-                                _ => { LogoVariant::Logo_opencode } }) }, _ => { LogoVariant::Logo_opencode } }) },
-                                Error(_) => { LogoVariant::Logo_opencode } } } }) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { _ => { LogoVariant::Logo_opencode } } } /*RT-TODO: try/exception*/;
-                                { { logo_cache().lock().unwrap().clone() = (now, file_mtime,
-                                value); }; value } } } } } } } } } }) } }
+pub fn logo_variant() -> LogoVariant {
+    if let Some(value) = logo_variant_override().lock().clone() {
+        return value;
+    }
+    match std::env::var("OPENCODE_LOGO").ok() {
+        Some(env) if env == "openfast" => LogoVariant::Logo_openfast,
+        Some(env) if env.len() > 7 && env.starts_with("custom:") => {
+            let text = env[7..].to_ascii_uppercase();
+            if logo_custom_valid(&text) { LogoVariant::Logo_custom(text) } else { LogoVariant::Logo_opencode }
+        },
+        Some(_) => LogoVariant::Logo_opencode,
+        None => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            let (checked, mtime, value) = logo_cache().lock().clone();
+            if now - checked < 0.25 {
+                value
+            } else {
+                let path = format!("{}/{}", crate::platform::paths::current().config, "cli.json");
+                let file_mtime = {
+                    use std::os::unix::fs::MetadataExt as _;
+                    std::fs::metadata(&path).map(|m| m.mtime() as f64).unwrap_or(0.0)
+                };
+                if file_mtime == mtime {
+                    *logo_cache().lock() = (now, mtime, value.clone());
+                    value
+                } else {
+                    let value = match std::fs::read_to_string(&path) {
+                        Ok(text) => match crate::json::parse(text) {
+                            Ok(json) => match crate::json::find("logo", json.clone()) {
+                                Some(crate::json::Json::String(s)) if s == "openfast" => LogoVariant::Logo_openfast,
+                                Some(crate::json::Json::String(s)) if s == "custom" => match crate::json::find("logo_text", json) {
+                                    Some(crate::json::Json::String(t)) => {
+                                        let t = t.to_ascii_uppercase();
+                                        if logo_custom_valid(&t) { LogoVariant::Logo_custom(t) } else { LogoVariant::Logo_opencode }
+                                    },
+                                    _ => LogoVariant::Logo_opencode,
+                                },
+                                _ => LogoVariant::Logo_opencode,
+                            },
+                            Err(_) => LogoVariant::Logo_opencode,
+                        },
+                        Err(_) => LogoVariant::Logo_opencode,
+                    };
+                    *logo_cache().lock() = (now, file_mtime, value.clone());
+                    value
+                }
+            }
+        },
+    }
 }
 
-pub fn logo_openfast() {
-
-(logo_variant() == LogoVariant::Logo_openfast)
+pub fn logo_openfast() -> bool {
+    logo_variant() == LogoVariant::Logo_openfast
 }
 
-pub fn logo_custom_text() {
-
-match logo_variant() { LogoVariant::Logo_custom(t) => { Some(t) }, _ => { None } }
+pub fn logo_custom_text() -> Option<String> {
+    match logo_variant() {
+        LogoVariant::Logo_custom(t) => Some(t),
+        _ => None,
+    }
 }
 
-pub fn logo_right_current() {
-
-if logo_openfast() { logo_right_fast() } else { logo_right() }
+pub fn logo_right_current() -> Vec<&'static str> {
+    if logo_openfast() { logo_right_fast() } else { logo_right() }
 }
 
 /* DIY glyphs in the original wordmark style (see logo_left /
    logo_right / logo_right_fast): 4 cells wide, 3 rows, hollow
    interiors as _, mid bars as ^^^, shadow feet as ~. */
-pub fn logo_glyph<T0>(__arg: T0) {
-match __arg { b'A' => { vec!["█▀▀█", "█▀▀█", "▀  ▀"] }, b'B' => { vec!["█▀▀▄", "█▀▀▄", "▀▀▀▀"] },
+pub fn logo_glyph(c: u8) -> Vec<&'static str> {
+match c { b'A' => { vec!["█▀▀█", "█▀▀█", "▀  ▀"] }, b'B' => { vec!["█▀▀▄", "█▀▀▄", "▀▀▀▀"] },
         b'C' => { vec!["█▀▀▀", "█___", "▀▀▀▀"] }, b'D' => { vec!["█▀▀█", "█__█", "▀▀▀▀"] }, b'E' => { vec!["█▀▀█",
                 "█^^^", "▀▀▀▀"] }, b'F' => { vec!["█▀▀▀", "█▀▀ ", "▀   "] }, b'G' => { vec!["█▀▀▀",
                 "█_▄█", "▀▀▀▀"] }, b'H' => { vec!["█__█", "█▀▀█", "▀  ▀"] }, b'I' => { vec!["▀██▀",
@@ -614,48 +719,59 @@ match __arg { b'A' => { vec!["█▀▀█", "█▀▀█", "▀  ▀"] }, b'B'
                 "    ", "    "] } }
 }
 
-pub fn logo_word_rows(text: String) {
-
-{ let glyphs = (0..((text.len() as i64))).map(|__i| ((|i: i64| {  logo_glyph(text.as_bytes()[i as usize]) }))(__i)).collect::<Vec<_>>();
-        (0..3).map(|__i| ((|row| {  (glyphs.iter().cloned().map((|g| {  g[row as usize].clone() })).collect::<Vec<_>>()).join(&" ") }))(__i)).collect::<Vec<_>>() }
+pub fn logo_word_rows(text: &str) -> Vec<String> {
+    let glyphs: Vec<Vec<&str>> = text.bytes().map(logo_glyph).collect();
+    (0..3).map(|row| glyphs.iter().map(|g| g[row]).collect::<Vec<_>>().join(" ")).collect()
 }
 
-pub fn logo_custom_halves(text: String) {
-
-{ let n = (text.len() as i64); { let split = (((n + 1)) / 2); (text[(0 as usize)..((0 + split) as usize)].to_string(),
-                text[(split as usize)..((split + ((n - split))) as usize)].to_string()) } }
+pub fn logo_custom_halves(text: &str) -> (String, String) {
+    let n = text.len();
+    let split = (n + 1) / 2;
+    (text[..split].to_string(), text[split..].to_string())
 }
 
-pub fn logo_word_width(text: String) {
-
-if (text == "") { 0 } else { (((text.len() as i64) * 5) - 1) }
+pub fn logo_word_width(text: &str) -> i64 {
+    if text.is_empty() { 0 } else { (text.len() as i64) * 5 - 1 }
 }
 
 /* /cxu-tips (user 2026-12-26): cli.json "tips": true enables
    composer ghost-text prompt prediction. Same mtime cache as
    logo; OPENCODE_TIPS=1/0 overrides for tests. */
-/*RT-TODO: global tips_cache as OnceLock<Mutex<_>>*/
-pub fn tips_cache() -> &'static std::sync::Mutex<_> {
-static CELL: std::sync::OnceLock<std::sync::Mutex<_>> = std::sync::OnceLock::new();
-CELL.get_or_init(|| std::sync::Mutex::new((0.0, 0.0, false)))
+pub fn tips_cache() -> &'static std::sync::Mutex<(f64, f64, bool)> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<(f64, f64, bool)>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new((0.0, 0.0, false)))
 }
 
-pub fn tips_enabled() {
-
-match std::env::var(&"OPENCODE_TIPS").ok() { Some("1") => { true }, Some(_) => { false }, None => { { let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0);
-                { let (checked, mtime, value) = tips_cache().lock().unwrap().clone(); if ((now - checked) < 0.25) { value } else { { let path = format!("{}/{}",
-                                (crate::platform::paths::current()).config, "cli.json"); { let file_mtime = match (|| -> Result<_,
-                                String> { Ok((std::fs::metadata(&path).map_err(|__e| __e.to_string())?).st_mtime) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) => { 0.0 },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; if (file_mtime == mtime) { { { { tips_cache().lock().unwrap().clone() = (now,
-                                mtime, value); }; value } } } else { { let value = match (|| -> Result<_,
-                                String> { Ok({ let ic = std::io::BufReader::new(std::fs::File::open(&path).expect("open_in_bin"));
-                                { let text = { let __protect_result = ((|| {  really_input_string(&mut ic,
-                                ((ic.get_ref().metadata().map(|__m| __m.len() as i64).unwrap_or(0)))) }))();
-                                ((|| {  { drop(ic); } }))(); __protect_result } /*RT-TODO: Fun.protect finally on early return*/;
-                                match crate::json::parse(text) { Ok(json) => { (crate::json::find("tips",
-                                json) == Some((crate::json::Json::Bool(true)))) }, Error(_) => { false } } } }) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { _ => { false } } } /*RT-TODO: try/exception*/;
-                                { { tips_cache().lock().unwrap().clone() = (now, file_mtime,
-                                value); }; value } } } } } } } } } }
+pub fn tips_enabled() -> bool {
+    match std::env::var("OPENCODE_TIPS").ok() {
+        Some(env) if env == "1" => true,
+        Some(_) => false,
+        None => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            let (checked, mtime, value) = *tips_cache().lock();
+            if now - checked < 0.25 {
+                value
+            } else {
+                let path = format!("{}/{}", crate::platform::paths::current().config, "cli.json");
+                let file_mtime = {
+                    use std::os::unix::fs::MetadataExt as _;
+                    std::fs::metadata(&path).map(|m| m.mtime() as f64).unwrap_or(0.0)
+                };
+                if file_mtime == mtime {
+                    *tips_cache().lock() = (now, mtime, value);
+                    value
+                } else {
+                    let value = match std::fs::read_to_string(&path) {
+                        Ok(text) => match crate::json::parse(text) {
+                            Ok(json) => crate::json::find("tips", json) == Some(crate::json::Json::Bool(true)),
+                            Err(_) => false,
+                        },
+                        Err(_) => false,
+                    };
+                    *tips_cache().lock() = (now, file_mtime, value);
+                    value
+                }
+            }
+        },
+    }
 }

@@ -1,5 +1,6 @@
 // Ported from lib/provider_compact.ml (ococ 0.1.249)
-// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+// Optional/labelled args are positional Option<..>/&str in OCaml
+// label order; JSON values are crate::message::Json.
 
 /* ai.compact execution, aligned with opencode
    packages/ai/src/route/client.ts (compact dispatch,
@@ -16,84 +17,90 @@
    compaction_trigger input item appended; exactly one
    checkpoint is collected and no generation output escapes
    (CompactionCheckpointResponse).  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub enum Api {
-    Openai_responses,
-    Xai_responses,
-    Azure_responses,
-    Unsupported_api { provider: String, route: String },
+    OpenaiResponses,
+    XaiResponses,
+    AzureResponses,
+    UnsupportedApi { provider: String, route: String },
 }
 
-pub fn capabilities<Tg0>(__arg: Tg0) {
-    match __arg {
-        Openai_responses => crate::ai_core::compaction::responses_api,
-        Xai_responses => crate::ai_core::compaction::xai_responses_api,
-        Azure_responses => /* RT-TODO: record literal type */ { endpoint: true, trigger: false },
-        Unsupported_api(_) => crate::ai_core::compaction::no_compact_api,
+pub fn capabilities(api: &Api) -> crate::ai_core::compaction::ApiCompact {
+    match api {
+        Api::OpenaiResponses => crate::ai_core::compaction::responses_api(),
+        Api::XaiResponses => crate::ai_core::compaction::xai_responses_api(),
+        Api::AzureResponses => crate::ai_core::compaction::ApiCompact { endpoint: true, trigger: false },
+        Api::UnsupportedApi { .. } => crate::ai_core::compaction::no_compact_api(),
     }
 }
 
-pub fn provider_of<Tg0>(__arg: Tg0) {
-    match __arg {
-        Openai_responses => "openai",
-        Xai_responses => "xai",
-        Azure_responses => "azure",
-        Unsupported_api { provider, .. } => provider,
+pub fn provider_of(api: &Api) -> String {
+    match api {
+        Api::OpenaiResponses => "openai".to_string(),
+        Api::XaiResponses => "xai".to_string(),
+        Api::AzureResponses => "azure".to_string(),
+        Api::UnsupportedApi { provider, .. } => provider.clone(),
     }
 }
 
-pub fn route_of<Tg0>(__arg: Tg0) {
-    match __arg {
-        Openai_responses | Xai_responses | Azure_responses => "responses",
-        Unsupported_api { route, .. } => route,
+pub fn route_of(api: &Api) -> String {
+    match api {
+        Api::OpenaiResponses | Api::XaiResponses | Api::AzureResponses => "responses".to_string(),
+        Api::UnsupportedApi { route, .. } => route.clone(),
     }
 }
 
-pub fn can_compact<Tg0, Tg1>(api: Tg0, mechanism: Tg1) {
-    crate::ai_core::compaction::can_compact(mechanism, (capabilities)(api))
+pub fn can_compact(mechanism: &str, api: &Api) -> bool {
+    crate::ai_core::compaction::can_compact(Some(mechanism), capabilities(api))
 }
 
 pub type Error = crate::provider_openai::Error;
 
-pub fn invalid_request<Tg0>(message: Tg0) -> Error {
-    /* RT-TODO: record literal type */ { message, problem: "invalid-request", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
+pub fn invalid_request(message: &str) -> Error {
+    Error { message: message.to_string(), problem: "invalid-request".to_string(), status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
 }
 
-pub fn invalid_output<Tg0, Tg1>(message: Tg0, status: Tg1) -> Error {
-    /* RT-TODO: record literal type */ { message, problem: "invalid-output", status, code: None, retry_after_ms: None, body: None, http: None, cause: None }
+pub fn invalid_output(status: Option<i64>, message: &str) -> Error {
+    Error { message: message.to_string(), problem: "invalid-output".to_string(), status, code: None, retry_after_ms: None, body: None, http: None, cause: None }
 }
 
-pub fn unsupported_error<Tg0, Tg1>(api: Tg0, mechanism: Tg1) {
-    match crate::ai_core::compaction::unsupported_compaction((provider_of)(api), (route_of)(api), mechanism, ()) {
-        Err(message) => (invalid_request)(message),
-        Ok(unsupported) => /* RT-TODO: record literal type */ { message: unsupported.message, problem: "unsupported", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None },
+pub fn unsupported_error(api: &Api, mechanism: Option<&str>) -> Error {
+    match crate::ai_core::compaction::unsupported_compaction(&provider_of(api), &route_of(api), mechanism) {
+        Err(message) => invalid_request(&message),
+        Ok(unsupported) => Error { message: unsupported.message, problem: "unsupported".to_string(), status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None },
     }
 }
 
 // ---------- replacement window ----------
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub enum ReplacementMessage {
-    Assistant_compaction(crate::ai_core::compaction::Part),
-    Assistant_reasoning { text: String, item_id: Option<String>, encrypted_content: Option<String> },
-    User_parts(Vec<crate::ai_core::content_part::ContentPart>),
-    Assistant_text(String),
+    AssistantCompaction(crate::ai_core::compaction::Part),
+    AssistantReasoning { text: String, item_id: Option<String>, encrypted_content: Option<String> },
+    UserParts(Vec<crate::ai_core::content_part::ContentPart>),
+    AssistantText(String),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct EndpointResponse {
     pub replacement: Vec<ReplacementMessage>,
     pub usage: Option<crate::turn::Usage>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct TriggerResponse {
     pub checkpoint: crate::ai_core::compaction::Part,
     pub response_id: String,
     pub usage: Option<crate::turn::Usage>,
 }
 
+#[derive(Clone)]
+pub enum Outcome {
+    Endpoint(EndpointResponse),
+    Trigger(TriggerResponse),
+}
+
 // ---------- transport injection (tests script hops) ----------
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct Config {
     pub base_url: String,
     pub headers: Vec<(String, String)>,
@@ -105,40 +112,38 @@ pub struct Config {
     pub send_payloads: Option<fn(crate::provider_transport::Request) -> Result<Vec<String>, crate::provider_transport::Error>>,
 }
 
-pub fn default_config<Tg0>(base_url: Tg0) {
-    Config { base_url, headers: Vec::new(), auth: crate::provider_transport::No_auth, timeouts: crate::provider_transport::default_timeouts, curl_path: "curl", encoding: None, send_collect: None, send_payloads: None }
+pub fn default_config(base_url: &str) -> Config {
+    Config { base_url: base_url.to_string(), headers: Vec::new(), auth: crate::provider_transport::Auth::NoAuth, timeouts: crate::provider_transport::default_timeouts(), curl_path: "curl".to_string(), encoding: None, send_collect: None, send_payloads: None }
 }
 
 pub fn transport_error(e: crate::provider_transport::Error) -> Error {
-    /* RT-TODO: record literal type */ { message: e.message, problem: e.problem, status: e.status, code: e.code, retry_after_ms: e.retry_after_ms, body: e.body, http: e.http, cause: e.cause }
+    Error { message: e.message, problem: e.problem, status: e.status, code: e.code, retry_after_ms: e.retry_after_ms, body: e.body, http: e.http, cause: e.cause }
 }
 
-pub fn make_transport<Tg0, Tg1, Tg2>(config: Tg0, url: Tg1, body: Tg2) {
-    crate::provider_transport::make_request(url, crate::provider_openai::json_to_string(body), config.headers, config.auth, config.timeouts, config.curl_path, config.encoding, ())
+pub fn make_transport(config: &Config, url: &str, body: crate::message::Json) -> crate::provider_transport::Request {
+    crate::provider_transport::make_request(url, &crate::provider_openai::json_to_string(body), config.headers.clone(), config.auth.clone(), config.timeouts, &config.curl_path, "POST", "application/json", config.encoding.clone(), true)
 }
 
-pub fn trim_trailing_slashes<Tg0>(value: Tg0) {
-    {
-        fn go<Tg0>(length: Tg0) {
-            if ((length > 0) && (value[((length - 1)) as usize] == b'/')) {
-                (go)((length - 1))
-            } else {
-                length
-            }
+pub fn trim_trailing_slashes(value: &str) -> String {
+    fn go(value: &str, length: i64) -> i64 {
+        if length > 0 && value.as_bytes()[(length - 1) as usize] == b'/' {
+            go(value, length - 1)
+        } else {
+            length
         }
-        value[(0) as usize..((0) + ((go)((value.len() as i64)))) as usize].to_string()
     }
+    value[..go(value, value.len() as i64) as usize].to_string()
 }
 
-pub fn ends_with<Tg0, Tg1>(suffix: Tg0, value: Tg1) {
-    (((value.len() as i64) >= (suffix.len() as i64)) && (value[(((value.len() as i64) - (suffix.len() as i64))) as usize..((((value.len() as i64) - (suffix.len() as i64))) + ((suffix.len() as i64))) as usize].to_string() == suffix))
+pub fn ends_with(suffix: &str, value: &str) -> bool {
+    value.len() >= suffix.len() && &value[value.len() - suffix.len()..] == suffix
 }
 
 // Endpoint.render(api.path) then pathname + "/compact".
-pub fn compact_url<Tg0>(base_url: Tg0) {
+pub fn compact_url(base_url: &str) -> String {
     {
-        let base = (trim_trailing_slashes)(base_url.trim().to_string());
-        if (ends_with)("/responses", base) {
+        let base = trim_trailing_slashes(base_url.trim());
+        if ends_with("/responses", &base) {
             format!("{}{}", base, "/compact")
         } else {
             format!("{}{}", base, "/responses/compact")
@@ -146,10 +151,10 @@ pub fn compact_url<Tg0>(base_url: Tg0) {
     }
 }
 
-pub fn responses_url<Tg0>(base_url: Tg0) {
+pub fn responses_url(base_url: &str) -> String {
     {
-        let base = (trim_trailing_slashes)(base_url.trim().to_string());
-        if (ends_with)("/responses", base) {
+        let base = trim_trailing_slashes(base_url.trim());
+        if ends_with("/responses", &base) {
             base
         } else {
             format!("{}{}", base, "/responses")
@@ -160,18 +165,18 @@ pub fn responses_url<Tg0>(base_url: Tg0) {
 // ---------- endpoint ----------
 /* /compact has a smaller wire contract than /responses; keep only
    the request controls it accepts (responses-compaction.ts Body).  */
-pub fn endpoint_fields() {
+pub fn endpoint_fields() -> Vec<&'static str> {
     vec!["model", "input", "instructions", "previous_response_id", "service_tier", "reasoning", "text", "include", "parallel_tool_calls", "tools", "prompt_cache_key", "prompt_cache_retention", "prompt_cache_options"]
 }
 
 /* Shared generation/compaction requests often carry stream or
    store in http.body, which /compact rejects.  */
-pub fn compact_overlay<Tg0>(__arg: Tg0) {
-    match __arg {
+pub fn compact_overlay(overlay: Option<&crate::message::Json>) -> Vec<(String, crate::message::Json)> {
+    match overlay {
         None => Vec::new(),
-        Some(crate::message::Message::Object(fields)) => fields.iter().cloned().filter(|x| (|__p0| {
+        Some(crate::message::Json::Object(fields)) => fields.iter().cloned().filter(|x| (|__p0: (String, crate::message::Json)| {
             let (key, _) = __p0;
-            ((key != "stream") && (key != "store"))
+            ((key.as_str() != "stream") && (key.as_str() != "store"))
         })(x.clone())).collect::<Vec<_>>(),
         Some(_) => Vec::new(),
     }
@@ -182,14 +187,14 @@ pub fn compact_overlay<Tg0>(__arg: Tg0) {
    clock tool and drops effort; while it is off, timing items are
    filtered from the input. Applied after the overlay merge so an
    overlay cannot reintroduce effort or timing items.  */
-pub fn apply_persistent_compact<Tg0>(request: crate::provider_responses::Request, fields: Tg0) {
+pub fn apply_persistent_compact(request: &crate::provider_responses::Request, fields: Vec<(String, crate::message::Json)>) -> Vec<(String, crate::message::Json)> {
     {
-        fn map_input<Tg0, Tg1>(f: Tg0, fields: Tg1) {
+        fn map_input(f: &dyn Fn(Vec<crate::message::Json>) -> Vec<crate::message::Json>, fields: Vec<(String, crate::message::Json)>) -> Vec<(String, crate::message::Json)> {
             fields.iter().cloned().map(|__p0| {
                 let (key, value) = __p0;
                 if (key == "input") {
                     match value {
-                        crate::message::Message::Array(items) => (key, crate::message::Message::Array((f)(items))),
+                        crate::message::Json::Array(items) => (key, crate::message::Json::Array((f)(items))),
                         _ => (key, value),
                     }
                 } else {
@@ -198,33 +203,34 @@ pub fn apply_persistent_compact<Tg0>(request: crate::provider_responses::Request
             }).collect::<Vec<_>>()
         }
         match request.persistent_deadline {
-            None => (map_input)(|__xs| __xs.iter().cloned().filter(|x| (|item| (!crate::provider_responses::is_persistent_timing_item(item)))(x.clone())).collect::<Vec<_>>(), fields),
+            None => map_input(&|__xs: Vec<crate::message::Json>| __xs.iter().cloned().filter(|x| !crate::provider_responses::is_persistent_timing_item(x.clone())).collect::<Vec<_>>(), fields),
             Some(deadline) => {
+                let deadline = deadline.clone();
                 let reasoning = match fields.iter().find(|(k, _)| *k == "reasoning").map(|(_, v)| v.clone()) {
-                    Some(crate::message::Message::Object(entries)) => entries.iter().cloned().filter(|x| (|__p0| {
+                    Some(crate::message::Json::Object(entries)) => entries.iter().cloned().filter(|x| (|__p0| {
                         let (key, _) = __p0;
-                        ((key != "effort") && (key != "experimental"))
+                        ((key.as_str() != "effort") && (key.as_str() != "experimental"))
                     })(x.clone())).collect::<Vec<_>>(),
                     _ => Vec::new(),
                 };
                 {
-                    let reasoning = { let mut v = reasoning.clone(); v.extend(vec![("experimental", crate::message::Message::Object(vec![("persistent", crate::message::Message::Object(vec![("deadline", crate::message::Message::String(deadline))]))]))]); v };
+                    let reasoning = { let mut v = reasoning.clone(); v.extend(vec![("experimental".to_string(), crate::message::Json::Object(vec![("persistent".to_string(), crate::message::Json::Object(vec![("deadline".to_string(), crate::message::Json::String(deadline.clone()))]))]))]); v };
                     {
-                        let fields = { let mut v = vec![("reasoning", crate::message::Message::Object(reasoning))]; v.extend(fields.iter().cloned().filter(|(k, _)| *k != "reasoning").collect::<Vec<_>>()); v };
+                        let fields = { let mut v = vec![("reasoning".to_string(), crate::message::Json::Object(reasoning))]; v.extend(fields.iter().cloned().filter(|(k, _)| *k != "reasoning").collect::<Vec<_>>()); v };
                         {
                             let tools = match fields.iter().find(|(k, _)| *k == "tools").map(|(_, v)| v.clone()) {
-                                Some(crate::message::Message::Array(tools)) => tools,
+                                Some(crate::message::Json::Array(tools)) => tools,
                                 _ => Vec::new(),
                             };
                             {
-                                let has_clock = tools.iter().cloned().any(|tool| (crate::provider_responses::string_field("type", tool) == Some("clock")));
+                                let has_clock = tools.iter().cloned().any(|tool| (string_field("type", &tool).as_deref() == Some("clock")));
                                 {
                                     let tools = if has_clock {
                                         tools
                                     } else {
-                                        { let mut v = tools.clone(); v.extend(vec![crate::message::Message::Object(vec![("type", crate::message::Message::String("clock"))])]); v }
+                                        { let mut v = tools.clone(); v.extend(vec![crate::message::Json::Object(vec![("type".to_string(), crate::message::Json::String("clock".to_string()))])]); v }
                                     };
-                                    { let mut v = vec![("tools", crate::message::Message::Array(tools))]; v.extend(fields.iter().cloned().filter(|(k, _)| *k != "tools").collect::<Vec<_>>()); v }
+                                    { let mut v = vec![("tools".to_string(), crate::message::Json::Array(tools))]; v.extend(fields.iter().cloned().filter(|(k, _)| *k != "tools").collect::<Vec<_>>()); v }
                                 }
                             }
                         }
@@ -235,216 +241,219 @@ pub fn apply_persistent_compact<Tg0>(request: crate::provider_responses::Request
     }
 }
 
-pub fn endpoint_body<Tg0>(request: crate::provider_responses::Request, overlay: Tg0) {
+pub fn endpoint_body(overlay: Option<&crate::message::Json>, request: &crate::provider_responses::Request) -> crate::message::Json {
     {
         let fields = match crate::provider_responses::body(request) {
-            crate::message::Message::Object(fields) => fields,
+            crate::message::Json::Object(fields) => fields,
             _ => Vec::new(),
         };
         {
             let kept = fields.iter().cloned().filter(|x| (|__p0| {
                 let (key, _) = __p0;
-                endpoint_fields.contains(&key)
+                endpoint_fields().contains(&key.as_str())
             })(x.clone())).collect::<Vec<_>>();
             {
-                let merged = (compact_overlay)(overlay).iter().cloned().fold(kept, |acc, x| (|acc, __p1| {
+                let merged = compact_overlay(overlay).iter().cloned().fold(kept, |acc, x| (|acc: Vec<(String, crate::message::Json)>, __p1: (String, crate::message::Json)| {
                     let (key, value) = __p1;
-                    if endpoint_fields.contains(&key) {
+                    if endpoint_fields().contains(&key.as_str()) {
                         { let mut v = vec![(key, value)]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != key).collect::<Vec<_>>()); v }
                     } else {
                         acc
                     }
                 })(acc, x));
-                crate::message::Message::Object((apply_persistent_compact)(request, { let mut v = merged.clone(); v.reverse(); v }))
+                crate::message::Json::Object(apply_persistent_compact(request, { let mut v = merged.clone(); v.reverse(); v }))
             }
         }
     }
 }
 
-pub fn field<Tg0, Tg1>(name: Tg0, __arg: Tg1) {
-    match __arg {
-        crate::message::Message::Object(fields) => fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()),
+pub fn field(name: &str, json: &crate::message::Json) -> Option<crate::message::Json> {
+    match json {
+        crate::message::Json::Object(fields) => fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()),
         _ => None,
     }
 }
 
-pub fn string_field<Tg0, Tg1>(name: Tg0, json: Tg1) {
-    match (field)(name, json) {
-        Some(crate::message::Message::String(s)) => Some(s),
+pub fn string_field(name: &str, json: &crate::message::Json) -> Option<String> {
+    match field(name, json) {
+        Some(crate::message::Json::String(s)) => Some(s),
         _ => None,
     }
 }
 
 /* replayMedia: a data URL's own type wins; http(s) stays a URL;
    anything else is base64 under the fallback type.  */
-pub fn replay_media<Tg0, Tg1>(value: Tg0, fallback_type: Tg1) {
+pub fn replay_media(value: &str, fallback_type: &str) -> crate::ai_core::media::Asset {
     match crate::ai_core::media::parse_data_url(value) {
         Some(asset) => asset,
         None => {
             let lower = value.to_ascii_lowercase();
             if ((((lower.len() as i64) >= 7) && (lower[(0) as usize..((0) + (7)) as usize].to_string() == "http://")) || (((lower.len() as i64) >= 8) && (lower[(0) as usize..((0) + (8)) as usize].to_string() == "https://"))) {
-                crate::ai_core::media::url(fallback_type, value)
+                crate::ai_core::media::url(Some(fallback_type.to_string()), None, value.to_string())
             } else {
-                crate::ai_core::media::base64(value, fallback_type)
+                crate::ai_core::media::base64(value.to_string(), fallback_type.to_string())
             }
         },
     }
 }
 
-pub fn replacement_part<Tg0, Tg1>(role: Tg0, part: Tg1) {
-    match (string_field)("type", part) {
-        Some("input_text" | "output_text") => match (string_field)("text", part) {
-            Some(text) => Ok(crate::ai_core::content_part::Text(text)),
-            None => Err("Invalid compaction response"),
+pub fn replacement_part(role: &str, part: &crate::message::Json) -> Result<crate::ai_core::content_part::ContentPart, String> {
+    match string_field("type", part).as_deref() {
+        Some("input_text" | "output_text") => match string_field("text", part) {
+            Some(text) => Ok(crate::ai_core::content_part::ContentPart::Text(text)),
+            None => Err("Invalid compaction response".to_string()),
         },
-        Some("input_image") if (role == "user") => match (string_field)("image_url", part) {
-            Some(url) => Ok(crate::ai_core::content_part::Media { asset: (replay_media)(url, "image/*"), filename: None, native: None }),
-            None => Err("Invalid compaction response"),
+        Some("input_image") if (role == "user") => match string_field("image_url", part) {
+            Some(url) => Ok(crate::ai_core::content_part::ContentPart::Media { asset: replay_media(&url, "image/*"), filename: None, native: None }),
+            None => Err("Invalid compaction response".to_string()),
         },
         Some("input_file") if (role == "user") => {
-            let value = match (string_field)("file_url", part) {
+            let value = match string_field("file_url", part) {
                 url @ Some(_) => url,
-                None => (string_field)("file_data", part),
+                None => string_field("file_data", part),
             };
             match value {
-                Some(value) => Ok(crate::ai_core::content_part::Media { asset: (replay_media)(value, "application/octet-stream"), filename: (string_field)("filename", part), native: None }),
-                None => Err("Invalid compaction response"),
+                Some(value) => Ok(crate::ai_core::content_part::ContentPart::Media { asset: replay_media(&value, "application/octet-stream"), filename: string_field("filename", part), native: None }),
+                None => Err("Invalid compaction response".to_string()),
             }
         },
-        _ => Err("Invalid compaction response"),
+        _ => Err("Invalid compaction response".to_string()),
     }
 }
 
-pub fn replacement_of_item<Tg0, Tg1>(provider: Tg0, item: Tg1) {
-    match (string_field)("type", item) {
-        Some("compaction") => match (string_field)("encrypted_content", item) {
-            Some(encrypted) => Ok(Some(Assistant_compaction(crate::ai_core::compaction::make(provider, (string_field)("id", item), crate::turn::Encrypted(encrypted))))),
-            None => Err("Invalid compaction response"),
+pub fn replacement_of_item(provider: &str, item: &crate::message::Json) -> Result<Option<ReplacementMessage>, String> {
+    match string_field("type", item).as_deref() {
+        Some("compaction") => match string_field("encrypted_content", item) {
+            Some(encrypted) => Ok(Some(ReplacementMessage::AssistantCompaction(crate::ai_core::compaction::make(provider.to_string(), string_field("id", item), crate::turn::CompactionRepresentation::Encrypted(encrypted))))),
+            None => Err("Invalid compaction response".to_string()),
         },
         Some("reasoning") => {
-            let summary = match (field)("summary", item) {
-                Some(crate::message::Message::Array(parts)) => parts.iter().cloned().filter_map((string_field)("text")).collect::<Vec<_>>(),
+            let summary = match field("summary", item) {
+                Some(crate::message::Json::Array(parts)) => parts.iter().filter_map(|part| string_field("text", part)).collect::<Vec<_>>(),
                 _ => Vec::new(),
             };
             {
                 let summary = if (summary == Vec::new()) {
-                    vec![""]
+                    vec!["".to_string()]
                 } else {
                     summary
                 };
-                Ok(Some(Assistant_reasoning { text: summary.join(&""), item_id: (string_field)("id", item), encrypted_content: (string_field)("encrypted_content", item) }))
+                Ok(Some(ReplacementMessage::AssistantReasoning { text: summary.join(""), item_id: string_field("id", item), encrypted_content: string_field("encrypted_content", item) }))
             }
         },
-        Some("message") => match (string_field)("role", item) {
+        Some("message") => match string_field("role", item).as_deref() {
             Some("developer") => Ok(None),
-            Some(role @ "user" | "assistant") => match (field)("content", item) {
-                Some(crate::message::Message::Array(content @ [_, _ @ ..])) => {
-                    fn go<Tg0, Tg1>(acc: Tg0, __arg: Tg1) {
-                        match __arg {
+            Some(role) if role == "user" || role == "assistant" => match field("content", item) {
+                Some(crate::message::Json::Array(content)) if !content.is_empty() => {
+                    fn go(role: &str, acc: Vec<crate::ai_core::content_part::ContentPart>, arg: &[crate::message::Json]) -> Result<Vec<crate::ai_core::content_part::ContentPart>, String> {
+                        match arg {
                             [] => Ok({ let mut v = acc.clone(); v.reverse(); v }),
-                            [part, rest @ ..] => match (replacement_part)(role, part) {
-                                Ok(part) => (go)({ let mut v = vec![part]; v.extend(acc); v }, rest),
-                                error @ Err(_) => error,
+                            [part, rest @ ..] => match replacement_part(role, part) {
+                                Ok(part) => go(role, { let mut v = vec![part]; v.extend(acc); v }, rest),
+                                Err(error) => Err(error),
                             },
                         }
                     }
-                    match (go)(Vec::new(), content) {
-                        error @ Err(_) => error,
+                    match go(role, Vec::new(), &content) {
+                        Err(error) => Err(error),
                         Ok(parts) => if (role == "user") {
-                            Ok(Some(User_parts(parts)))
+                            Ok(Some(ReplacementMessage::UserParts(parts)))
                         } else {
-                            Ok(Some(Assistant_text(parts.iter().cloned().filter_map(|__arg| match __arg {
-                                crate::ai_core::content_part::Text(text) => Some(text),
+                            Ok(Some(ReplacementMessage::AssistantText(parts.iter().cloned().filter_map(|__arg| match __arg {
+                                crate::ai_core::content_part::ContentPart::Text(text) => Some(text),
                                 _ => None,
-                            }).collect::<Vec<_>>().join(&""))))
+                            }).collect::<Vec<_>>().join(""))))
                         },
                     }
                 },
-                _ => Err("Invalid compaction response"),
+                _ => Err("Invalid compaction response".to_string()),
             },
-            _ => Err("Invalid compaction response"),
+            _ => Err("Invalid compaction response".to_string()),
         },
-        _ => Err("Invalid compaction response"),
+        _ => Err("Invalid compaction response".to_string()),
     }
 }
 
-pub fn parse_endpoint_response<Tg0, Tg1, Tg2>(provider: Tg0, text: Tg1, status: Tg2) {
+pub fn parse_endpoint_response(provider: &str, status: Option<i64>, text: &str) -> Result<EndpointResponse, Error> {
     match crate::stream::json::parse_opt(text) {
-        None => Err((invalid_output)(status, "Invalid compaction response")),
-        Some(json) => match ((string_field)("object", json), (field)("output", json)) {
-            (Some("response.compaction"), Some(crate::message::Message::Array(output))) => {
-                fn go<Tg0, Tg1, Tg2>(acc: Tg0, has_checkpoint: Tg1, __arg: Tg2) {
-                    match __arg {
+        None => Err(invalid_output(status, "Invalid compaction response")),
+        Some(json) => match (string_field("object", &json).as_deref(), field("output", &json)) {
+            (Some("response.compaction"), Some(crate::message::Json::Array(output))) => {
+                fn go(provider: &str, status: Option<i64>, json: &crate::message::Json, acc: Vec<ReplacementMessage>, has_checkpoint: bool, arg: &[crate::message::Json]) -> Result<EndpointResponse, Error> {
+                    match arg {
                         [] => if (!has_checkpoint) {
-                            Err((invalid_output)(status, "Compaction response did not contain a checkpoint"))
+                            Err(invalid_output(status, "Compaction response did not contain a checkpoint"))
                         } else {
-                            Ok(EndpointResponse { replacement: { let mut v = acc.clone(); v.reverse(); v }, usage: crate::provider_responses::map_usage((field)("usage", json)) })
+                            Ok(EndpointResponse { replacement: { let mut v = acc.clone(); v.reverse(); v }, usage: crate::provider_responses::map_usage(field("usage", json)) })
                         },
-                        [item, rest @ ..] => match (replacement_of_item)(provider, item) {
-                            Err(message) => Err((invalid_output)(status, message)),
-                            Ok(None) => (go)(acc, has_checkpoint, rest),
-                            Ok(Some(message @ Assistant_compaction(_))) => (go)({ let mut v = vec![message]; v.extend(acc); v }, true, rest),
-                            Ok(Some(message)) => (go)({ let mut v = vec![message]; v.extend(acc); v }, has_checkpoint, rest),
+                        [item, rest @ ..] => match replacement_of_item(provider, item) {
+                            Err(message) => Err(invalid_output(status, &message)),
+                            Ok(None) => go(provider, status, json, acc, has_checkpoint, rest),
+                            Ok(Some(message @ ReplacementMessage::AssistantCompaction(_))) => go(provider, status, json, { let mut v = acc; v.insert(0, message); v }, true, rest),
+                            Ok(Some(message)) => go(provider, status, json, { let mut v = acc; v.insert(0, message); v }, has_checkpoint, rest),
                         },
                     }
                 }
-                (go)(Vec::new(), false, output)
+                go(provider, status, &json, Vec::new(), false, &output)
             },
-            _ => Err((invalid_output)(status, "Invalid compaction response")),
+            _ => Err(invalid_output(status, "Invalid compaction response")),
         },
     }
 }
 
-pub fn compact_endpoint<Tg0, Tg1, Tg2, Tg3>(config: Tg0, api: Tg1, request: Tg2, overlay: Tg3) {
-    if (!(capabilities)(api).endpoint) {
-        Err((unsupported_error)(api, Some("endpoint")))
+pub fn compact_endpoint(config: &Config, api: &Api, overlay: Option<&crate::message::Json>, request: &crate::provider_responses::Request) -> Result<EndpointResponse, Error> {
+    if !capabilities(api).endpoint {
+        Err(unsupported_error(api, Some("endpoint")))
     } else {
-        {
-            let transport = (make_transport)(config, (compact_url)(config.base_url), (endpoint_body)(overlay, request));
-            {
-                let send = config.send_collect.unwrap_or(crate::provider_transport::send_collect);
-                match (send)(transport) {
-                    Err(e) => Err((transport_error)(e)),
-                    Ok(info, text) => (parse_endpoint_response)((provider_of)(api), info.status, text),
-                }
+        let transport = make_transport(config, &compact_url(&config.base_url), endpoint_body(overlay, request));
+        let send = config.send_collect.unwrap_or(|request| {
+            match crate::provider_transport::send_collect(&request) {
+                Ok(result) => result,
+                Err(crate::provider_transport::StreamException::ProviderError(error)) => Err(crate::provider_transport::Error { message: error.message.clone(), problem: error.problem.clone(), status: error.status, code: error.code.clone(), retry_after_ms: error.retry_after_ms, body: error.body.clone(), http: error.http.clone(), cause: error.cause.clone(), ..Default::default() }),
+                Err(crate::provider_transport::StreamException::FramingError(message)) => Err(crate::provider_transport::Error { message, problem: "invalid-output".to_string(), ..Default::default() }),
+                Err(_) => Err(crate::provider_transport::Error { message: "Compaction request failed".to_string(), problem: "invalid-output".to_string(), ..Default::default() }),
             }
+        });
+        match send(transport) {
+            Err(e) => Err(transport_error(e)),
+            Ok((info, text)) => parse_endpoint_response(&provider_of(api), Some(info.status), &text),
         }
     }
 }
 
 // ---------- trigger ----------
 // checkpointBody: complete canonical history, streamed.
-pub fn trigger_body<Tg0>(request: crate::provider_responses::Request, overlay: Tg0) {
+pub fn trigger_body(overlay: Option<&crate::message::Json>, request: &crate::provider_responses::Request) -> Result<crate::message::Json, Error> {
     {
         let overlay_fields = match overlay {
-            Some(crate::message::Message::Object(fields)) => fields,
+            Some(crate::message::Json::Object(fields)) => fields.clone(),
             _ => Vec::new(),
         };
         if ((overlay_fields.iter().any(|(k, _)| *k == "input") || overlay_fields.iter().any(|(k, _)| *k == "previous_response_id")) || overlay_fields.iter().any(|(k, _)| *k == "conversation")) {
-            Err((invalid_request)("Trigger compaction requires complete canonical history, not an input or continuation override"))
+            Err(invalid_request("Trigger compaction requires complete canonical history, not an input or continuation override"))
         } else {
             if match overlay_fields.iter().find(|(k, _)| *k == "stream").map(|(_, v)| v.clone()) {
-                Some(crate::message::Message::Bool(true)) | None => false,
+                Some(crate::message::Json::Bool(true)) | None => false,
                 Some(_) => true,
             } {
-                Err((invalid_request)("Trigger compaction requires a streamed response"))
+                Err(invalid_request("Trigger compaction requires a streamed response"))
             } else {
                 match crate::provider_responses::body(request) {
-                    crate::message::Message::Object(fields) => {
+                    crate::message::Json::Object(fields) => {
                         let input = match fields.iter().find(|(k, _)| *k == "input").map(|(_, v)| v.clone()) {
-                            Some(crate::message::Message::Array(items)) => items,
+                            Some(crate::message::Json::Array(items)) => items,
                             _ => Vec::new(),
                         };
                         {
                             let fields = fields.iter().cloned().map(|__p0| {
                                 let (key, value) = __p0;
                                 if (key == "input") {
-                                    (key, crate::message::Message::Array({ let mut v = input.clone(); v.extend(vec![crate::message::Message::Object(vec![("type", crate::message::Message::String("compaction_trigger"))])]); v }))
+                                    (key, crate::message::Json::Array({ let mut v = input.clone(); v.extend(vec![crate::message::Json::Object(vec![("type".to_string(), crate::message::Json::String("compaction_trigger".to_string()))])]); v }))
                                 } else {
                                     (key, value)
                                 }
                             }).collect::<Vec<_>>();
-                            Ok(crate::message::Message::Object(fields))
+                            Ok(crate::message::Json::Object(fields))
                         }
                     },
                     body => Ok(body),
@@ -454,7 +463,7 @@ pub fn trigger_body<Tg0>(request: crate::provider_responses::Request, overlay: T
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct TriggerState {
     pub response_id: Option<String>,
     pub checkpoints: Vec<(String, String)>,
@@ -463,21 +472,21 @@ pub struct TriggerState {
 }
 
 // id -> encrypted
-pub fn event_error<Tg0>(message: Tg0) -> Error {
-    /* RT-TODO: record literal type */ { message, problem: "invalid-output", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
+pub fn event_error(message: &str) -> Error {
+    Error { message: message.to_string(), problem: "invalid-output".to_string(), status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
 }
 
-pub fn on_output_item<Tg0, Tg1, Tg2, Tg3>(provider: Tg0, state: Tg1, output_index: Tg2, item: Tg3) {
+pub fn on_output_item(provider: &str, state: TriggerState, output_index: Option<i64>, item: &crate::message::Json) -> Result<TriggerState, Error> {
     {
-        let item_id = (string_field)("id", item).unwrap_or("");
+        let item_id = string_field("id", item).unwrap_or_default();
         {
             let output_items = match output_index {
-                Some(index) if (state.output_items.iter().find(|(k, _)| *k == index).map(|(_, v)| v.clone()) != Some(item_id)) => { let mut v = vec![(index, item_id)]; v.extend(state.output_items.iter().cloned().filter(|(k, _)| *k != index).collect::<Vec<_>>()); v },
+                Some(index) if (state.output_items.iter().find(|(k, _)| *k == index).map(|(_, v)| v.clone()) != Some(item_id.clone())) => { let mut v = vec![(index, item_id.clone())]; v.extend(state.output_items.iter().cloned().filter(|(k, _)| *k != index).collect::<Vec<_>>()); v },
                 _ => state.output_items,
             };
             {
-                let state = { output_items, ..state.clone() };
-                if ((string_field)("type", item) != Some("compaction")) {
+                let state = TriggerState { output_items, ..state.clone() };
+                if string_field("type", item).as_deref() != Some("compaction") {
                     Ok(state)
                 } else {
                     if match output_index {
@@ -487,16 +496,16 @@ pub fn on_output_item<Tg0, Tg1, Tg2, Tg3>(provider: Tg0, state: Tg1, output_inde
                         }),
                         None => false,
                     } {
-                        Err((event_error)("Compaction checkpoint appeared in multiple output slots"))
+                        Err(event_error("Compaction checkpoint appeared in multiple output slots"))
                     } else {
-                        match (string_field)("encrypted_content", item) {
-                            None | Some("") => Err((event_error)("Compaction output is missing its encrypted content")),
+                        match string_field("encrypted_content", item).as_deref() {
+                            None | Some("") => Err(event_error("Compaction output is missing its encrypted content")),
                             Some(encrypted) => match state.checkpoints.iter().find(|(k, _)| *k == item_id).map(|(_, v)| v.clone()) {
-                                Some(previous) if (previous != encrypted) => Err((event_error)("Compaction output changed after completion")),
+                                Some(previous) if previous.as_str() != encrypted => Err(event_error("Compaction output changed after completion")),
                                 Some(_) => Ok(state),
                                 None => {
                                     let _ = provider;
-                                    Ok({ checkpoints: { let mut v = vec![(item_id, encrypted)]; v.extend(state.checkpoints); v }, ..state.clone() })
+                                    Ok(TriggerState { checkpoints: { let mut v = vec![(item_id.clone(), encrypted.to_string())]; v.extend(state.checkpoints.clone()); v }, ..state.clone() })
                                 },
                             },
                         }
@@ -507,64 +516,64 @@ pub fn on_output_item<Tg0, Tg1, Tg2, Tg3>(provider: Tg0, state: Tg1, output_inde
     }
 }
 
-pub fn trigger_step<Tg0, Tg1, Tg2>(provider: Tg0, state: Tg1, payload: Tg2) {
+pub fn trigger_step(provider: &str, state: TriggerState, payload: &str) -> Result<TriggerState, Error> {
     match crate::stream::json::parse_opt(payload) {
         None => Ok(state),
         Some(json) => {
-            let response = (field)("response", json);
+            let response = field("response", &json);
             {
-                let response_id = response.and_then((string_field)("id"));
-                match (state.response_id, response_id) {
-                    (Some(previous), Some(current)) if (previous != current) => Err((event_error)("Compaction response ID changed during execution")),
-                    _ => match (string_field)("type", json) {
-                        Some("response.created") => Ok({ response_id, ..state.clone() }),
+                let response_id = response.as_ref().and_then(|response| string_field("id", response));
+                match (state.response_id.clone(), response_id.clone()) {
+                    (Some(previous), Some(current)) if (previous != current) => Err(event_error("Compaction response ID changed during execution")),
+                    _ => match string_field("type", &json).as_deref() {
+                        Some("response.created") => Ok(TriggerState { response_id: response_id.clone(), ..state.clone() }),
                         Some("error" | "response.failed") => {
-                            let message = match (field)("error", json) {
-                                Some(error) => (string_field)("message", error).unwrap_or("Compaction request failed"),
-                                None => match response.and_then((field)("error")) {
-                                    Some(error) => (string_field)("message", error).unwrap_or("Compaction request failed"),
-                                    None => "Compaction request failed",
+                            let message = match field("error", &json) {
+                                Some(error) => string_field("message", &error).unwrap_or_else(|| "Compaction request failed".to_string()),
+                                None => match response.as_ref().and_then(|response| field("error", response)) {
+                                    Some(error) => string_field("message", &error).unwrap_or_else(|| "Compaction request failed".to_string()),
+                                    None => "Compaction request failed".to_string(),
                                 },
                             };
-                            Err((event_error)(message))
+                            Err(event_error(&message))
                         },
-                        Some("response.incomplete") => Err((event_error)("Compaction response was incomplete")),
+                        Some("response.incomplete") => Err(event_error("Compaction response was incomplete")),
                         Some("response.output_item.added") => Ok(state),
-                        Some("response.output_item.done") => match (field)("item", json) {
-                            Some(item) => (on_output_item)(provider, state, match (field)("output_index", json) {
-                                Some(crate::message::Message::Int(index)) => Some(index),
+                        Some("response.output_item.done") => match field("item", &json) {
+                            Some(item) => on_output_item(provider, state, match field("output_index", &json) {
+                                Some(crate::message::Json::Int(index)) => Some(index),
                                 _ => None,
-                            }, item),
+                            }, &item),
                             None => Ok(state),
                         },
-                        Some("response.completed") => match response_id {
-                            None => Err((event_error)("Compaction response is missing its response ID")),
-                            Some(id) if (id.trim().to_string() == "") => Err((event_error)("Compaction response is missing its response ID")),
+                        Some("response.completed") => match response_id.clone() {
+                            None => Err(event_error("Compaction response is missing its response ID")),
+                            Some(id) if (id.trim().to_string() == "") => Err(event_error("Compaction response is missing its response ID")),
                             Some(id) => {
-                                let status = response.and_then((string_field)("status"));
-                                if ((status != None) && (status != Some("completed"))) {
-                                    Err((event_error)("Compaction response did not complete successfully"))
+                                let status = response.as_ref().and_then(|response| string_field("status", response));
+                                if status.is_some() && status.as_deref() != Some("completed") {
+                                    Err(event_error("Compaction response did not complete successfully"))
                                 } else {
                                     {
-                                        let output = match response.and_then((field)("output")) {
-                                            Some(crate::message::Message::Array(items)) => items,
+                                        let output = match response.as_ref().and_then(|response| field("output", response)) {
+                                            Some(crate::message::Json::Array(items)) => items,
                                             _ => Vec::new(),
                                         };
                                         {
-                                            fn fold<Tg0, Tg1, Tg2>(state: Tg0, index: Tg1, __arg: Tg2) {
-                                                match __arg {
+                                            fn fold(provider: &str, state: TriggerState, index: i64, arg: &[crate::message::Json]) -> Result<TriggerState, Error> {
+                                                match arg {
                                                     [] => Ok(state),
-                                                    [item, rest @ ..] => match (on_output_item)(provider, state, Some(index), item) {
-                                                        Ok(state) => (fold)(state, (index + 1), rest),
-                                                        error @ Err(_) => error,
+                                                    [item, rest @ ..] => match on_output_item(provider, state, Some(index), item) {
+                                                        Ok(state) => fold(provider, state, index + 1, rest),
+                                                        Err(error) => Err(error),
                                                     },
                                                 }
                                             }
-                                            match (fold)(state, 0, output) {
-                                                error @ Err(_) => error,
-                                                Ok(state) => match state.checkpoints {
-                                                    [(checkpoint_id, encrypted)] => Ok({ result: Some(TriggerResponse { checkpoint: crate::ai_core::compaction::make(provider, checkpoint_id, crate::turn::Encrypted(encrypted)), response_id: id, usage: crate::provider_responses::map_usage(response.and_then((field)("usage"))) }), ..state.clone() }),
-                                                    _ => Err((event_error)("Compaction response must contain exactly one checkpoint")),
+                                            match fold(provider, state, 0, &output) {
+                                                Err(error) => Err(error),
+                                                Ok(state) => match state.checkpoints.clone().as_slice() {
+                                                    [(checkpoint_id, encrypted)] => Ok(TriggerState { result: Some(TriggerResponse { checkpoint: crate::ai_core::compaction::make(provider.to_string(), Some(checkpoint_id.clone()), crate::turn::CompactionRepresentation::Encrypted(encrypted.clone())), response_id: id.clone(), usage: crate::provider_responses::map_usage(response.as_ref().and_then(|response| field("usage", response))) }), ..state.clone() }),
+                                                    _ => Err(event_error("Compaction response must contain exactly one checkpoint")),
                                                 },
                                             }
                                         }
@@ -580,47 +589,47 @@ pub fn trigger_step<Tg0, Tg1, Tg2>(provider: Tg0, state: Tg1, payload: Tg2) {
     }
 }
 
-pub fn parse_trigger_payloads<Tg0, Tg1>(provider: Tg0, payloads: Tg1) {
+pub fn parse_trigger_payloads(provider: &str, payloads: Vec<String>) -> Result<TriggerResponse, Error> {
     {
         let initial = TriggerState { response_id: None, checkpoints: Vec::new(), output_items: Vec::new(), result: None };
         {
-            fn go<Tg0, Tg1>(state: Tg0, __arg: Tg1) {
-                match __arg {
+            fn go(provider: &str, state: TriggerState, arg: &[String]) -> Result<TriggerResponse, Error> {
+                match arg {
                     [] => match state.result {
                         Some(result) => Ok(result),
-                        None => Err((event_error)("Compaction response ended without a checkpoint")),
+                        None => Err(event_error("Compaction response ended without a checkpoint")),
                     },
-                    [payload, rest @ ..] => match (trigger_step)(provider, state, payload) {
-                        Ok(state) => (go)(state, rest),
-                        error @ Err(_) => error,
+                    [payload, rest @ ..] => match trigger_step(provider, state, payload) {
+                        Ok(state) => go(provider, state, rest),
+                        Err(error) => Err(error),
                     },
                 }
             }
-            (go)(initial, payloads)
+            go(provider, initial, &payloads)
         }
     }
 }
 
-pub fn compact_trigger<Tg0, Tg1, Tg2, Tg3>(config: Tg0, api: Tg1, request: Tg2, overlay: Tg3) {
-    if (!(capabilities)(api).trigger) {
-        Err((unsupported_error)(api, Some("trigger")))
+pub fn compact_trigger(config: &Config, api: &Api, overlay: Option<&crate::message::Json>, request: &crate::provider_responses::Request) -> Result<TriggerResponse, Error> {
+    if !capabilities(api).trigger {
+        Err(unsupported_error(api, Some("trigger")))
     } else {
-        match (trigger_body)(overlay, request) {
-            error @ Err(_) => error,
+        match trigger_body(overlay, request) {
+            Err(error) => Err(error),
             Ok(body) => {
-                let transport = (make_transport)(config, (responses_url)(config.base_url), body);
-                {
-                    let payloads = match config.send_payloads {
-                        Some(send) => (send)(transport),
-                        None => match crate::provider_transport::collect_sse(transport) {
-                            Ok(_info, payloads) => Ok(payloads),
-                            Err(e) => Err(e),
-                        },
-                    };
-                    match payloads {
-                        Err(e) => Err((transport_error)(e)),
-                        Ok(payloads) => (parse_trigger_payloads)((provider_of)(api), payloads),
-                    }
+                let transport = make_transport(config, &responses_url(&config.base_url), body);
+                let payloads = match config.send_payloads {
+                    Some(send) => send(transport),
+                    None => match crate::provider_transport::collect_sse(None, None, None, &transport) {
+                        Ok(Ok((_info, payloads))) => Ok(payloads),
+                        Ok(Err(e)) => Err(e),
+                        Err(crate::provider_transport::StreamException::ProviderError(error)) => Err(crate::provider_transport::Error { message: error.message.clone(), problem: error.problem.clone(), status: error.status, code: error.code.clone(), retry_after_ms: error.retry_after_ms, body: error.body.clone(), http: error.http.clone(), cause: error.cause.clone(), ..Default::default() }),
+                        Err(_) => Err(crate::provider_transport::Error { message: "Compaction request failed".to_string(), problem: "invalid-output".to_string(), ..Default::default() }),
+                    },
+                };
+                match payloads {
+                    Err(e) => Err(transport_error(e)),
+                    Ok(payloads) => parse_trigger_payloads(&provider_of(api), payloads),
                 }
             },
         }
@@ -629,64 +638,64 @@ pub fn compact_trigger<Tg0, Tg1, Tg2, Tg3>(config: Tg0, api: Tg1, request: Tg2, 
 
 /* route/client.ts compact dispatch: trigger only when asked and
    supported, endpoint by default, otherwise unsupported.  */
-pub fn compact<Tg0, Tg1, Tg2, Tg3, Tg4>(config: Tg0, api: Tg1, request: Tg2, mechanism: Tg3, overlay: Tg4) {
+pub fn compact(config: &Config, api: &Api, mechanism: Option<&str>, overlay: Option<&crate::message::Json>, request: &crate::provider_responses::Request) -> Result<Outcome, Error> {
     match mechanism {
-        Some("trigger") if (capabilities)(api).trigger => (compact_trigger)(config, api, overlay, request).map(|response| (Trigger)(response)),
-        Some("trigger") => Err((unsupported_error)(api, mechanism)),
-        None | Some("endpoint") if (capabilities)(api).endpoint => (compact_endpoint)(config, api, overlay, request).map(|response| (Endpoint)(response)),
-        _ => Err((unsupported_error)(api, mechanism)),
+        Some("trigger") if capabilities(api).trigger => compact_trigger(config, api, overlay, request).map(Outcome::Trigger),
+        Some("trigger") => Err(unsupported_error(api, mechanism)),
+        None | Some("endpoint") if capabilities(api).endpoint => compact_endpoint(config, api, overlay, request).map(Outcome::Endpoint),
+        _ => Err(unsupported_error(api, mechanism)),
     }
 }
 
 // ---------- native window JSON (compaction.ts toResult) ----------
 /* The replacement window persists as canonical ai Messages JSON
    (native.messages), replayed by to-llm-message decode.  */
-pub fn media_part_json<Tg0>(asset: crate::ai_core::media::Asset, filename: Tg0) {
+pub fn media_part_json(asset: &crate::ai_core::media::Asset, filename: Option<&str>) -> crate::message::Json {
     {
-        let source = match asset.source {
-            crate::ai_core::media::Bytes { data, media_type } => crate::message::Message::Object(vec![("type", crate::message::Message::String("bytes")), ("data", crate::message::Message::String(crate::ai_core::media::base64_encode(data))), ("mediaType", crate::message::Message::String(media_type))]),
-            crate::ai_core::media::Base64 { data, media_type } => crate::message::Message::Object(vec![("type", crate::message::Message::String("base64")), ("data", crate::message::Message::String(data)), ("mediaType", crate::message::Message::String(media_type))]),
-            crate::ai_core::media::Url { url, media_type, expires_at } => crate::message::Message::Object({ let mut v = { let mut v = vec![("type", crate::message::Message::String("url")), ("url", crate::message::Message::String(url))].clone(); v.extend(match media_type {
-                Some(media_type) => vec![("mediaType", crate::message::Message::String(media_type))],
+        let source = match &asset.source {
+            crate::ai_core::media::Source::Bytes { data, media_type } => crate::message::Json::Object(vec![("type".to_string(), crate::message::Json::String("bytes".to_string())), ("data".to_string(), crate::message::Json::String(crate::ai_core::media::base64_encode(data))), ("mediaType".to_string(), crate::message::Json::String(media_type.clone()))]),
+            crate::ai_core::media::Source::Base64 { data, media_type } => crate::message::Json::Object(vec![("type".to_string(), crate::message::Json::String("base64".to_string())), ("data".to_string(), crate::message::Json::String(data.clone())), ("mediaType".to_string(), crate::message::Json::String(media_type.clone()))]),
+            crate::ai_core::media::Source::Url { url, media_type, expires_at } => crate::message::Json::Object({ let mut v = { let mut v = vec![("type".to_string(), crate::message::Json::String("url".to_string())), ("url".to_string(), crate::message::Json::String(url.clone()))].clone(); v.extend(match media_type {
+                Some(media_type) => vec![("mediaType".to_string(), crate::message::Json::String(media_type.clone()))],
                 None => Vec::new(),
             }); v }.clone(); v.extend(match expires_at {
-                Some(expires_at) => vec![("expiresAt", crate::message::Message::Float(expires_at))],
+                Some(expires_at) => vec![("expiresAt".to_string(), crate::message::Json::Float(*expires_at))],
                 None => Vec::new(),
             }); v }),
-            crate::ai_core::media::Ref { provider, id, media_type } => crate::message::Message::Object({ let mut v = vec![("type", crate::message::Message::String("ref")), ("provider", crate::message::Message::String(provider)), ("id", crate::message::Message::String(id))].clone(); v.extend(match media_type {
-                Some(media_type) => vec![("mediaType", crate::message::Message::String(media_type))],
+            crate::ai_core::media::Source::Ref { provider, id, media_type } => crate::message::Json::Object({ let mut v = vec![("type".to_string(), crate::message::Json::String("ref".to_string())), ("provider".to_string(), crate::message::Json::String(provider.clone())), ("id".to_string(), crate::message::Json::String(id.clone()))].clone(); v.extend(match media_type {
+                Some(media_type) => vec![("mediaType".to_string(), crate::message::Json::String(media_type.clone()))],
                 None => Vec::new(),
             }); v }),
         };
-        crate::message::Message::Object({ let mut v = vec![("type", crate::message::Message::String("media")), ("media", crate::message::Message::Object(vec![("source", source)]))].clone(); v.extend(match filename {
-            Some(filename) => vec![("filename", crate::message::Message::String(filename))],
+        crate::message::Json::Object({ let mut v = vec![("type".to_string(), crate::message::Json::String("media".to_string())), ("media".to_string(), crate::message::Json::Object(vec![("source".to_string(), source)]))].clone(); v.extend(match filename {
+            Some(filename) => vec![("filename".to_string(), crate::message::Json::String(filename.to_string()))],
             None => Vec::new(),
         }); v })
     }
 }
 
-pub fn content_part_json<Tg0>(__arg: Tg0) {
-    match __arg {
-        crate::ai_core::content_part::Text(text) => crate::message::Message::Object(vec![("type", crate::message::Message::String("text")), ("text", crate::message::Message::String(text))]),
-        crate::ai_core::content_part::Media { asset, filename, .. } => (media_part_json)(asset, filename),
+pub fn content_part_json(part: &crate::ai_core::content_part::ContentPart) -> crate::message::Json {
+    match part {
+        crate::ai_core::content_part::ContentPart::Text(text) => crate::message::Json::Object(vec![("type".to_string(), crate::message::Json::String("text".to_string())), ("text".to_string(), crate::message::Json::String(text.clone()))]),
+        crate::ai_core::content_part::ContentPart::Media { asset, filename, .. } => media_part_json(asset, filename.as_deref()),
     }
 }
 
-pub fn checkpoint_json(part: crate::ai_core::compaction::Part) {
-    crate::message::Message::Object(vec![("role", crate::message::Message::String("assistant")), ("content", crate::message::Message::Array(vec![crate::ai_core::compaction::part_to_json(part)]))])
+pub fn checkpoint_json(part: &crate::ai_core::compaction::Part) -> crate::message::Json {
+    crate::message::Json::Object(vec![("role".to_string(), crate::message::Json::String("assistant".to_string())), ("content".to_string(), crate::message::Json::Array(vec![crate::ai_core::compaction::part_to_json(part)]))])
 }
 
-pub fn replacement_window_json<Tg0>(replacement: Tg0) {
-    replacement.iter().cloned().map(|__arg| match __arg {
-        Assistant_compaction(part) => (checkpoint_json)(part),
-        Assistant_reasoning { text, item_id, encrypted_content } => crate::message::Message::Object(vec![("role", crate::message::Message::String("assistant")), ("content", crate::message::Message::Array(vec![crate::message::Message::Object({ let mut v = { let mut v = vec![("type", crate::message::Message::String("reasoning")), ("text", crate::message::Message::String(text))].clone(); v.extend(match item_id {
-            Some(id) => vec![("id", crate::message::Message::String(id))],
+pub fn replacement_window_json(replacement: &[ReplacementMessage]) -> Vec<crate::message::Json> {
+    replacement.iter().map(|__arg| match __arg {
+        ReplacementMessage::AssistantCompaction(part) => checkpoint_json(part),
+        ReplacementMessage::AssistantReasoning { text, item_id, encrypted_content } => crate::message::Json::Object(vec![("role".to_string(), crate::message::Json::String("assistant".to_string())), ("content".to_string(), crate::message::Json::Array(vec![crate::message::Json::Object({ let mut v = { let mut v = vec![("type".to_string(), crate::message::Json::String("reasoning".to_string())), ("text".to_string(), crate::message::Json::String(text.clone()))].clone(); v.extend(match item_id {
+            Some(id) => vec![("id".to_string(), crate::message::Json::String(id.clone()))],
             None => Vec::new(),
         }); v }.clone(); v.extend(match encrypted_content {
-            Some(encrypted) => vec![("encrypted", crate::message::Message::String(encrypted))],
+            Some(encrypted) => vec![("encrypted".to_string(), crate::message::Json::String(encrypted.clone()))],
             None => Vec::new(),
         }); v })]))]),
-        User_parts(parts) => crate::message::Message::Object(vec![("role", crate::message::Message::String("user")), ("content", crate::message::Message::Array(parts.iter().cloned().map(content_part_json).collect::<Vec<_>>()))]),
-        Assistant_text(text) => crate::message::Message::Object(vec![("role", crate::message::Message::String("assistant")), ("content", crate::message::Message::Array(vec![crate::message::Message::Object(vec![("type", crate::message::Message::String("text")), ("text", crate::message::Message::String(text))])]))]),
+        ReplacementMessage::UserParts(parts) => crate::message::Json::Object(vec![("role".to_string(), crate::message::Json::String("user".to_string())), ("content".to_string(), crate::message::Json::Array(parts.iter().map(content_part_json).collect::<Vec<_>>()))]),
+        ReplacementMessage::AssistantText(text) => crate::message::Json::Object(vec![("role".to_string(), crate::message::Json::String("assistant".to_string())), ("content".to_string(), crate::message::Json::Array(vec![crate::message::Json::Object(vec![("type".to_string(), crate::message::Json::String("text".to_string())), ("text".to_string(), crate::message::Json::String(text.clone()))])]))]),
     }).collect::<Vec<_>>()
 }

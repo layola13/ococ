@@ -736,7 +736,7 @@ pub fn admit_compaction(state: RtAny, store: RtAny, session_id: RtAny, id: Optio
        Some(_) => Compaction_conflict input_id
        None => 
            let mut message_owner = 
-             /*generated)
+             (!generated)
              && crate::session_store::find_message_owner store input_id != None
            if message_owner { Compaction_conflict input_id
            } else {
@@ -757,10 +757,9 @@ pub fn admit_compaction(state: RtAny, store: RtAny, session_id: RtAny, id: Optio
 }
 
 }}}
-}}}
-}}}
-}}}
-}}}
-}}}
-}}}
-}}}
+}
+
+
+
+
+

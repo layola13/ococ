@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 // Shared translation helpers (OCaml stdlib semantics used by this module).
 pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
-pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn vec_concat<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
 pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
 pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
     list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
@@ -15,8 +15,14 @@ pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K,
     V)> {
     list.iter().filter(|(k, _)| k != key).cloned().collect()
 }
-pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
-    xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
+pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C + Drop>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+    let mut acc = init;
+    let mut i = 0;
+    while i < xs.len() && i < ys.len() {
+        acc = f(acc, xs[i].clone(), ys[i].clone());
+        i += 1;
+    }
+    acc
 }
 pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
@@ -139,128 +145,257 @@ pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, 
    patch.ts, file-diff.ts, packages/core/src/file-write.ts,
    file-mutation.ts and file-access.ts in the original tree.
    See docs/TOOL-EDIT.md for the alignment record and remaining gaps. */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Status {
-Added,
-Deleted,
-Modified,
+    Added,
+    Deleted,
+    Modified,
 }
 
-pub fn status_to_string<T0>(__arg: T0) {
-match __arg { Status::Added => { "added" }, Status::Deleted => { "deleted" }, Status::Modified => { "modified" } }
+pub fn status_to_string(status: &Status) -> &'static str {
+    match status {
+        Status::Added => "added",
+        Status::Deleted => "deleted",
+        Status::Modified => "modified",
+    }
 }
 
 /* FileDiff.Info */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct FileDiff {
-pub file: String,
-pub patch: String,
-pub additions: i64,
-pub deletions: i64,
-pub status: Status,
+    pub file: String,
+    pub patch: String,
+    pub additions: i64,
+    pub deletions: i64,
+    pub status: Status,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct PermissionRequest {
-pub action: String,
-pub resources: Vec<String>,
-pub save: Vec<String>,
-/* metadata.files preview shown with the edit approval, when known */
-pub files: Option<Vec<FileDiff>>,
-/* Extra permission metadata (patch's external {filepath,
-     parentDir}); [None] lets the caller build its default. */
-pub metadata: Option<Vec<(String, String)>>,
+    pub action: String,
+    pub resources: Vec<String>,
+    pub save: Vec<String>,
+    /* metadata.files preview shown with the edit approval, when known */
+    pub files: Option<Vec<FileDiff>>,
+    /* Extra permission metadata (patch's external {filepath,
+         parentDir}); [None] lets the caller build its default. */
+    pub metadata: Option<Vec<(String, String)>>,
 }
 
 /* ---------- small string helpers ---------- */
-pub fn starts_with<T0>(s: T0, prefix: String) {
-
-(((s.len() as i64) >= (prefix.len() as i64)) && (s[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix))
+pub fn starts_with(s: &str, prefix: &str) -> bool {
+    s.len() >= prefix.len() && &s[..prefix.len()] == prefix
 }
 
-pub fn replace_all<T0, T1, T2>(s: T0, from: T1, to_: T2) {
-
-if (from == "") { s } else { { let mut buf = String::with_capacity(((s.len() as i64)) as usize);
-            { let n = (s.len() as i64); let m = (from.len() as i64); { fn go(i: i64) {  if (i >= n) { () } else { if (((i + m) <= n) && (s[(i as usize)..((i + m) as usize)].to_string() == from)) { ({ { buf.push_str(&to_);
-                                }; go(((i + m))) }) } else { ({ { buf.push(s.as_bytes()[i as usize] as char);
-                                }; go(((i + 1))) }) } } } /*RT-TODO: recursive local fn captures*/ { go(0);
-                        buf.clone() } } } } }
+pub fn replace_all(s: &str, from: &str, to_: &str) -> String {
+    if from.is_empty() {
+        return s.to_string();
+    }
+    let n = s.len() as i64;
+    let m = from.len() as i64;
+    fn go(s: &str, from: &str, to_: &str, n: i64, m: i64, buf: &mut String, i: i64) {
+        if i >= n {
+            return;
+        }
+        if i + m <= n && &s[i as usize..(i + m) as usize] == from {
+            buf.push_str(to_);
+            go(s, from, to_, n, m, buf, i + m);
+        } else {
+            buf.push(s.as_bytes()[i as usize] as char);
+            go(s, from, to_, n, m, buf, i + 1);
+        }
+    }
+    let mut buf = String::with_capacity(s.len());
+    go(s, from, to_, n, m, &mut buf, 0);
+    buf
 }
 
-pub fn count_occurrences<T0>(s: T0, needle: String) {
-
-if (needle == "") { 0 } else { { let n = (s.len() as i64); let m = (needle.len() as i64); { fn go<T0>(i: i64,
-                    acc: T0) {  if ((i + m) > n) { acc } else { if (s[(i as usize)..((i + m) as usize)].to_string() == needle) { go(((i + m)),
-                                ((acc + 1))) } else { go(((i + 1)), acc) } } } /*RT-TODO: recursive local fn captures*/ go(0,
-                    0) } } }
+pub fn count_occurrences(s: &str, needle: &str) -> i64 {
+    if needle.is_empty() {
+        return 0;
+    }
+    let n = s.len() as i64;
+    let m = needle.len() as i64;
+    fn go(s: &str, needle: &str, n: i64, m: i64, i: i64, acc: i64) -> i64 {
+        if i + m > n {
+            acc
+        } else if &s[i as usize..(i + m) as usize] == needle {
+            go(s, needle, n, m, i + m, acc + 1)
+        } else {
+            go(s, needle, n, m, i + 1, acc)
+        }
+    }
+    go(s, needle, n, m, 0, 0)
 }
 
-pub fn trim_end<T0>(s: T0) {
-
-{ fn go(i: i64) {  /* JS trimEnd: ASCII whitespace plus NBSP / U+3000 / U+FEFF. */ if ((i > 0) && (((((((s.as_bytes()[(i - 1) as usize] == b' ') || (s.as_bytes()[(i - 1) as usize] == b'\t')) || (s.as_bytes()[(i - 1) as usize] == b'\r')) || (s.as_bytes()[(i - 1) as usize] == b'\n')) || (s.as_bytes()[(i - 1) as usize] == b'\x0b')) || (s.as_bytes()[(i - 1) as usize] == b'\x0c')))) { go(((i - 1))) } else { if ((i >= 2) && (s[(((i - 2)) as usize)..((((i - 2)) + 2) as usize)].to_string() == "\xc2\xa0")) { go(((i - 2))) } else { if ((i >= 3) && (((s[(((i - 3)) as usize)..((((i - 3)) + 3) as usize)].to_string() == "\xe3\x80\x80") || (s[(((i - 3)) as usize)..((((i - 3)) + 3) as usize)].to_string() == "\xef\xbb\xbf")))) { go(((i - 3))) } else { i } } } } /*RT-TODO: recursive local fn captures*/ s[(0 as usize)..((0 + (go(((s.len() as i64))))) as usize)].to_string() }
+pub fn trim_end(s: &str) -> String {
+    fn go(s: &str, i: i64) -> i64 {
+        /* JS trimEnd: ASCII whitespace plus NBSP / U+3000 / U+FEFF. */
+        if i > 0
+            && matches!(
+                s.as_bytes()[(i - 1) as usize],
+                b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c
+            )
+        {
+            go(s, i - 1)
+        } else if i >= 2 && &s[(i - 2) as usize..i as usize] == "\u{a0}" {
+            go(s, i - 2)
+        } else if i >= 3
+            && (&s[(i - 3) as usize..i as usize] == "\u{3000}"
+                || &s[(i - 3) as usize..i as usize] == "\u{feff}")
+        {
+            go(s, i - 3)
+        } else {
+            i
+        }
+    }
+    s[..go(s, s.len() as i64) as usize].to_string()
 }
 
-pub fn trim<T0>(s: T0) {
-
-s.trim().to_string()
+pub fn trim(s: &str) -> String {
+    s.trim().to_string()
 }
 
 /* UTF-8 validation, mirroring readEditableText's isUtf8 refusal. */
-pub fn is_valid_utf8<T0>(s: T0) {
-
-{ let n = (s.len() as i64); { let cont = |i: i64| {  ((i < n) && (((s.as_bytes()[i as usize] as i64) & 0xC0) == 0x80)) };
-            { fn go(i: i64) {  if (i >= n) { true } else { { let c = (s.as_bytes()[i as usize] as i64);
-                            if (c < 0x80) { go(((i + 1))) } else { if ((c >= 0xC2) && (c <= 0xDF)) { (cont(((i + 1))) && go(((i + 2)))) } else { if (c == 0xE0) { ((((((i + 2) < n) && ((s.as_bytes()[(i + 1) as usize] as i64) >= 0xA0)) && ((s.as_bytes()[(i + 1) as usize] as i64) <= 0xBF)) && cont(((i + 2)))) && go(((i + 3)))) } else { if ((c >= 0xE1) && (c <= 0xEC)) { ((cont(((i + 1))) && cont(((i + 2)))) && go(((i + 3)))) } else { if (c == 0xED) { ((((((i + 2) < n) && ((s.as_bytes()[(i + 1) as usize] as i64) >= 0x80)) && ((s.as_bytes()[(i + 1) as usize] as i64) <= 0x9F)) && cont(((i + 2)))) && go(((i + 3)))) } else { if ((c >= 0xEE) && (c <= 0xEF)) { ((cont(((i + 1))) && cont(((i + 2)))) && go(((i + 3)))) } else { if (c == 0xF0) { (((((((i + 3) < n) && ((s.as_bytes()[(i + 1) as usize] as i64) >= 0x90)) && ((s.as_bytes()[(i + 1) as usize] as i64) <= 0xBF)) && cont(((i + 2)))) && cont(((i + 3)))) && go(((i + 4)))) } else { if ((c >= 0xF1) && (c <= 0xF3)) { (((cont(((i + 1))) && cont(((i + 2)))) && cont(((i + 3)))) && go(((i + 4)))) } else { if (c == 0xF4) { (((((((i + 3) < n) && ((s.as_bytes()[(i + 1) as usize] as i64) >= 0x80)) && ((s.as_bytes()[(i + 1) as usize] as i64) <= 0x8F)) && cont(((i + 2)))) && cont(((i + 3)))) && go(((i + 4)))) } else { false } } } } } } } } } } } } /*RT-TODO: recursive local fn captures*/ go(0) } } }
+pub fn is_valid_utf8(s: &str) -> bool {
+    let n = s.len() as i64;
+    let cont = |i: i64| i < n && (s.as_bytes()[i as usize] as i64 & 0xC0) == 0x80;
+    fn go(s: &str, n: i64, cont: &dyn Fn(i64) -> bool, i: i64) -> bool {
+        if i >= n {
+            return true;
+        }
+        let c = s.as_bytes()[i as usize] as i64;
+        let byte = |j: i64| s.as_bytes()[j as usize] as i64;
+        if c < 0x80 {
+            go(s, n, cont, i + 1)
+        } else if (0xC2..=0xDF).contains(&c) {
+            cont(i + 1) && go(s, n, cont, i + 2)
+        } else if c == 0xE0 {
+            i + 2 < n && (0xA0..=0xBF).contains(&byte(i + 1)) && cont(i + 2) && go(s, n, cont, i + 3)
+        } else if (0xE1..=0xEC).contains(&c) {
+            cont(i + 1) && cont(i + 2) && go(s, n, cont, i + 3)
+        } else if c == 0xED {
+            i + 2 < n && (0x80..=0x9F).contains(&byte(i + 1)) && cont(i + 2) && go(s, n, cont, i + 3)
+        } else if (0xEE..=0xEF).contains(&c) {
+            cont(i + 1) && cont(i + 2) && go(s, n, cont, i + 3)
+        } else if c == 0xF0 {
+            i + 3 < n
+                && (0x90..=0xBF).contains(&byte(i + 1))
+                && cont(i + 2)
+                && cont(i + 3)
+                && go(s, n, cont, i + 4)
+        } else if (0xF1..=0xF3).contains(&c) {
+            cont(i + 1) && cont(i + 2) && cont(i + 3) && go(s, n, cont, i + 4)
+        } else if c == 0xF4 {
+            i + 3 < n
+                && (0x80..=0x8F).contains(&byte(i + 1))
+                && cont(i + 2)
+                && cont(i + 3)
+                && go(s, n, cont, i + 4)
+        } else {
+            false
+        }
+    }
+    go(s, n, &cont, 0)
 }
 
 /* Decode UTF-8 code points with byte offsets; invalid bytes decode as
    their own byte value so offsets stay usable. */
-pub fn codepoints<T0>(s: T0) {
-
-{ let n = (s.len() as i64); { fn go<T0>(i: i64, acc: T0) {  if (i >= n) { { let mut __v = acc.clone();
-                        __v.reverse(); __v } } else { { let c = (s.as_bytes()[i as usize] as i64);
-                        { let (len, cp) = if (c < 0x80) { (1, c) } else { if (((c >= 0xC2) && (c <= 0xDF)) && ((i + 1) < n)) { (2,
-                                (((((c & 0x1F)) << 6)) | (((s.as_bytes()[(i + 1) as usize] as i64) & 0x3F)))) } else { if (((c >= 0xE0) && (c <= 0xEF)) && ((i + 2) < n)) { (3,
-                                ((((((c & 0x0F)) << 12)) | (((((s.as_bytes()[(i + 1) as usize] as i64) & 0x3F)) << 6))) | (((s.as_bytes()[(i + 2) as usize] as i64) & 0x3F)))) } else { if (((c >= 0xF0) && (c <= 0xF4)) && ((i + 3) < n)) { (4,
-                                (((((((c & 0x07)) << 18)) | (((((s.as_bytes()[(i + 1) as usize] as i64) & 0x3F)) << 12))) | (((((s.as_bytes()[(i + 2) as usize] as i64) & 0x3F)) << 6))) | (((s.as_bytes()[(i + 3) as usize] as i64) & 0x3F)))) } else { (1,
-                                c) } } } }; go(((i + len)), ({ let mut __v = vec![(cp, i, len)];
-                                __v.extend(acc); __v })) } } } } /*RT-TODO: recursive local fn captures*/ go(0,
-                Vec::new()) } }
+pub fn codepoints(s: &str) -> Vec<(i64, i64, i64)> {
+    let n = s.len() as i64;
+    fn go(s: &str, n: i64, i: i64, mut acc: Vec<(i64, i64, i64)>) -> Vec<(i64, i64, i64)> {
+        if i >= n {
+            acc.reverse();
+            return acc;
+        }
+        let c = s.as_bytes()[i as usize] as i64;
+        let byte = |j: i64| s.as_bytes()[j as usize] as i64;
+        let (len, cp) = if c < 0x80 {
+            (1, c)
+        } else if (0xC2..=0xDF).contains(&c) && i + 1 < n {
+            (2, ((c & 0x1F) << 6) | (byte(i + 1) & 0x3F))
+        } else if (0xE0..=0xEF).contains(&c) && i + 2 < n {
+            (
+                3,
+                ((c & 0x0F) << 12) | ((byte(i + 1) & 0x3F) << 6) | (byte(i + 2) & 0x3F),
+            )
+        } else if (0xF0..=0xF4).contains(&c) && i + 3 < n {
+            (
+                4,
+                ((c & 0x07) << 18)
+                    | ((byte(i + 1) & 0x3F) << 12)
+                    | ((byte(i + 2) & 0x3F) << 6)
+                    | (byte(i + 3) & 0x3F),
+            )
+        } else {
+            (1, c)
+        };
+        acc.insert(0, (cp, i, len));
+        go(s, n, i + len, acc)
+    }
+    go(s, n, 0, Vec::new())
 }
 
 /* ---------- BOM (util/bom.ts) ---------- */
-pub const bom_bytes: &str = "\xEF\xBB\xBF";
+pub const bom_bytes: &str = "\u{feff}";
 
-pub fn split_bom(text: String) {
-
-{ fn strip<T0>(s: T0) {  if starts_with(s, bom_bytes) { strip((s[(3 as usize)..((3 + (((s.len() as i64) - 3))) as usize)].to_string())) } else { s } } /*RT-TODO: recursive local fn captures*/ { let stripped = strip(text);
-            ((stripped != text), stripped) } }
+pub fn split_bom(text: &str) -> (bool, String) {
+    fn strip(s: &str) -> String {
+        if starts_with(s, bom_bytes) {
+            strip(&s[3..])
+        } else {
+            s.to_string()
+        }
+    }
+    let stripped = strip(text);
+    (stripped != text, stripped)
 }
 
-pub fn join_bom<T0>(text: String, bom: T0) {
-
-{ let (_, stripped) = split_bom(text); if bom { str_concat(&bom_bytes,
-                &stripped) } else { stripped } }
+pub fn join_bom(text: &str, bom: bool) -> String {
+    let (_, stripped) = split_bom(text);
+    if bom {
+        str_concat(bom_bytes, &stripped)
+    } else {
+        stripped
+    }
 }
 
 /* ---------- file diff (file-diff.ts over the diff package) ---------- */
 /* Lines as the diff package sees them: each token keeps its newline,
    except a final line without one. */
-pub fn diff_lines(text: String) {
-
-if (text == "") { Vec::new() } else { { let n = (text.len() as i64); { fn go<T0, T1>(start: T0, acc: T1) {  if (start >= n) { { let mut __v = acc.clone();
-                            __v.reverse(); __v } } else { match text[(start as usize)..].find(b'\n' as char).map(|__i| start + __i as i64) { Some(i) => { go(((i + 1)),
-                                ({ let mut __v = vec![text[(start as usize)..((start + (((i + 1) - start))) as usize)].to_string()];
-                                __v.extend(acc); __v })) }, None => { { let mut __v = ({ let mut __v = vec![text[(start as usize)..((start + ((n - start))) as usize)].to_string()];
-                                __v.extend(acc); __v }).clone(); __v.reverse(); __v } } } } } /*RT-TODO: recursive local fn captures*/ go(0,
-                    Vec::new()) } } }
+pub fn diff_lines(text: &str) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let n = text.len() as i64;
+    fn go(text: &str, n: i64, start: i64, mut acc: Vec<String>) -> Vec<String> {
+        if start >= n {
+            acc.reverse();
+            return acc;
+        }
+        match text[start as usize..]
+            .find('\n')
+            .map(|i| start + i as i64)
+        {
+            Some(i) => {
+                acc.insert(0, text[start as usize..(i + 1) as usize].to_string());
+                go(text, n, i + 1, acc)
+            }
+            None => {
+                acc.insert(0, text[start as usize..n as usize].to_string());
+                acc.reverse();
+                acc
+            }
+        }
+    }
+    go(text, n, 0, Vec::new())
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum DiffOp {
-Keep(String),
-Add(String),
-Remove(String),
+    Keep(String),
+    Add(String),
+    Remove(String),
 }
 
 /* Bounded-memory line diff.  The old full LCS matrix was O(n*m)
@@ -271,194 +406,470 @@ Remove(String),
    is a valid unified diff with exact addition/deletion counts.
    Deletions come before additions at each change, like the diff
    package. */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum IndexOp {
-Keep_i(i64),
-Add_i(i64),
-Remove_i(i64),
+    Keep_i(i64),
+    Add_i(i64),
+    Remove_i(i64),
 }
 
 pub const diff_product_threshold: i64 = 16_000_000;
 
-pub fn diff_index_ops<T0, T1, T2>(na: T0, nb: T1, eq: T2) {
-
-{ let mut prefix = 0; { while (((prefix.clone() < na) && (prefix.clone() < nb)) && eq(prefix.clone(),
-                    prefix.clone())) { { prefix += 1; }; }; { let mut suffix = 0; { while (((suffix.clone() < (na - prefix.clone())) && (suffix.clone() < (nb - prefix.clone()))) && eq((((na - 1) - suffix.clone())),
-                            (((nb - 1) - suffix.clone())))) { { suffix += 1; }; }; { let mut ops = Vec::new();
-                        { let push = |op| {  { ops = { let mut __v = vec![op]; __v.extend(ops.clone());
-                                __v }; } }; { for i in (0)..=((prefix.clone() - 1)) { push((IndexOp::Keep_i(i)));
-                                }; { let alo = prefix.clone(); let ahi = (na - suffix.clone()); { let blo = prefix.clone();
-                                let bhi = (nb - suffix.clone()); { let push_adds = |from, upto| {  for j in (from)..=((upto - 1)) { push((IndexOp::Add_i(j)));
-                                } }; { let push_removes = |from, upto| {  for i in (from)..=((upto - 1)) { push((IndexOp::Remove_i(i)));
-                                } }; { if ((((ahi - alo) > 0) && ((bhi - blo) > 0)) && ((((ahi - alo)) * ((bhi - blo))) > diff_product_threshold)) { { { push_removes(alo,
-                                ahi); push_adds(blo, bhi) } } } else { { { let lcs_row = |alo, ahi,
-                                blo, bhi, reverse| {  /* LCS lengths of a[alo..ahi) against every prefix (or, when
-       [reverse], every suffix) of b[blo..bhi), in O(nb) space. */ { let width = (bhi - blo);
-                                { let row = vec![0; ((width + 1)) as usize]; { for i in (alo)..=((ahi - 1)) { { let ai = if reverse { ((ahi - 1) - ((i - alo))) } else { i };
-                                { let mut prev = 0; for j in (1)..=(width) { { let bj = if reverse { (bhi - j) } else { ((blo + j) - 1) };
-                                { let tmp = row[j as usize]; { { row[j as usize] = (if eq(ai, bj) { (prev.clone() + 1) } else { std::cmp::max(row[j as usize],
-                                row[(j - 1) as usize]) }); }; { prev = tmp; } } } }; } } }; }; row } } } };
-                                { fn solve<T0, T1, T2, T3>(alo: T0, ahi: T1, blo: T2, bhi: T3) {  if (alo >= ahi) { push_adds(blo,
-                                bhi) } else { if (blo >= bhi) { push_removes(alo, ahi) } else { if ((ahi - alo) == 1) { { { fn find(j: i64) {  if (j >= bhi) { None } else { if eq(alo,
-                                j) { Some(j) } else { find(((j + 1))) } } } /*RT-TODO: recursive local fn captures*/ match find(blo) { None => { { push((IndexOp::Remove_i(alo)));
-                                push_adds(blo, bhi) } }, Some(j) => { { push_adds(blo, j); push((IndexOp::Keep_i(alo)));
-                                push_adds(((j + 1)), bhi) } } } } } } else { { { let mid = (((alo + ahi)) / 2);
-                                { let left = lcs_row(alo, mid, blo, bhi, /*reverse=*/false); { let right = lcs_row(mid,
-                                ahi, blo, bhi, /*reverse=*/true); { let width = (bhi - blo); { let mut best = 0;
-                                { let mut best_score = ((-1)); { for k in (0)..=(width) { { let score = (left[k as usize] + right[(width - k) as usize]);
-                                if (score > best_score.clone()) { { { { best_score = score; }; { best = k;
-                                } } }; } }; }; solve(alo, mid, blo, ((blo + best.clone()))); solve(mid,
-                                ahi, ((blo + best.clone())), bhi) } } } } } } } } } } } } /*RT-TODO: recursive local fn captures*/ solve(alo,
-                                ahi, blo, bhi) } } } }; for i in (0)..=((suffix.clone() - 1)) { push((IndexOp::Keep_i(((ahi + i)))));
-                                }; { let mut __v = ops.clone().clone(); __v.reverse(); __v } } } } } } } } } } } } }
+pub fn diff_index_ops(na: i64, nb: i64, eq: &dyn Fn(i64, i64) -> bool) -> Vec<IndexOp> {
+    fn push_adds(ops: &mut Vec<IndexOp>, from: i64, upto: i64) {
+        for j in from..upto {
+            ops.insert(0, IndexOp::Add_i(j));
+        }
+    }
+    fn push_removes(ops: &mut Vec<IndexOp>, from: i64, upto: i64) {
+        for i in from..upto {
+            ops.insert(0, IndexOp::Remove_i(i));
+        }
+    }
+    /* LCS lengths of a[alo..ahi) against every prefix (or, when
+       [reverse], every suffix) of b[blo..bhi), in O(nb) space. */
+    fn lcs_row(
+        eq: &dyn Fn(i64, i64) -> bool,
+        alo: i64,
+        ahi: i64,
+        blo: i64,
+        bhi: i64,
+        reverse: bool,
+    ) -> Vec<i64> {
+        let width = bhi - blo;
+        let mut row = vec![0i64; (width + 1) as usize];
+        for i in alo..ahi {
+            let ai = if reverse { ahi - 1 - (i - alo) } else { i };
+            let mut prev = 0;
+            for j in 1..=width {
+                let bj = if reverse { bhi - j } else { blo + j - 1 };
+                let tmp = row[j as usize];
+                row[j as usize] = if eq(ai, bj) {
+                    prev + 1
+                } else {
+                    std::cmp::max(row[j as usize], row[(j - 1) as usize])
+                };
+                prev = tmp;
+            }
+        }
+        row
+    }
+    fn find(eq: &dyn Fn(i64, i64) -> bool, alo: i64, j: i64, bhi: i64) -> Option<i64> {
+        if j >= bhi {
+            None
+        } else if eq(alo, j) {
+            Some(j)
+        } else {
+            find(eq, alo, j + 1, bhi)
+        }
+    }
+    fn solve(
+        eq: &dyn Fn(i64, i64) -> bool,
+        ops: &mut Vec<IndexOp>,
+        alo: i64,
+        ahi: i64,
+        blo: i64,
+        bhi: i64,
+    ) {
+        if alo >= ahi {
+            push_adds(ops, blo, bhi);
+        } else if blo >= bhi {
+            push_removes(ops, alo, ahi);
+        } else if ahi - alo == 1 {
+            match find(eq, alo, blo, bhi) {
+                None => {
+                    ops.insert(0, IndexOp::Remove_i(alo));
+                    push_adds(ops, blo, bhi);
+                }
+                Some(j) => {
+                    push_adds(ops, blo, j);
+                    ops.insert(0, IndexOp::Keep_i(alo));
+                    push_adds(ops, j + 1, bhi);
+                }
+            }
+        } else {
+            let mid = (alo + ahi) / 2;
+            let left = lcs_row(eq, alo, mid, blo, bhi, false);
+            let right = lcs_row(eq, mid, ahi, blo, bhi, true);
+            let width = bhi - blo;
+            let mut best = 0;
+            let mut best_score = -1;
+            for k in 0..=width {
+                let score = left[k as usize] + right[(width - k) as usize];
+                if score > best_score {
+                    best_score = score;
+                    best = k;
+                }
+            }
+            solve(eq, ops, alo, mid, blo, blo + best);
+            solve(eq, ops, mid, ahi, blo + best, bhi);
+        }
+    }
+    let mut prefix = 0;
+    while prefix < na && prefix < nb && eq(prefix, prefix) {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < na - prefix && suffix < nb - prefix && eq(na - 1 - suffix, nb - 1 - suffix) {
+        suffix += 1;
+    }
+    let mut ops: Vec<IndexOp> = Vec::new();
+    for i in 0..prefix {
+        ops.insert(0, IndexOp::Keep_i(i));
+    }
+    let alo = prefix;
+    let ahi = na - suffix;
+    let blo = prefix;
+    let bhi = nb - suffix;
+    if ahi - alo > 0 && bhi - blo > 0 && (ahi - alo) * (bhi - blo) > diff_product_threshold {
+        push_removes(&mut ops, alo, ahi);
+        push_adds(&mut ops, blo, bhi);
+    } else {
+        solve(eq, &mut ops, alo, ahi, blo, bhi);
+    }
+    for i in 0..suffix {
+        ops.insert(0, IndexOp::Keep_i(ahi + i));
+    }
+    ops.reverse();
+    ops
 }
 
-pub fn diff_ops<T0, T1>(before: T0, after: T1) {
-
-{ let a = before; let b = after; { let hash_a = a.iter().cloned().map(|__x| hashtbl_hash(&__x)).collect::<Vec<_>>();
-            let hash_b = b.iter().cloned().map(|__x| hashtbl_hash(&__x)).collect::<Vec<_>>();
-            { let eq = |i: i64, j: i64| {  ((hash_a[i as usize] == hash_b[j as usize]) && (a[i as usize] == b[j as usize])) };
-                |__x| { let mut __v = __x.clone(); __v.reverse(); __v }({ let mut __v = diff_index_ops(/*na=*/((a.len() as i64)),
-                            /*nb=*/((b.len() as i64)), /*eq=*/eq).iter().cloned().map((|__arg| match __arg { IndexOp::Keep_i(i) => { DiffOp::Keep(a[i as usize]) },
-                                IndexOp::Remove_i(i) => { DiffOp::Remove(a[i as usize]) },
-                                IndexOp::Add_i(j) => { DiffOp::Add(b[j as usize]) } })).collect::<Vec<_>>();
-                        __v.reverse(); __v }) } } }
+pub fn diff_ops(before: &[String], after: &[String]) -> Vec<DiffOp> {
+    let hash_a: Vec<i64> = before.iter().map(|x| hashtbl_hash(x)).collect();
+    let hash_b: Vec<i64> = after.iter().map(|x| hashtbl_hash(x)).collect();
+    let eq = |i: i64, j: i64| {
+        hash_a[i as usize] == hash_b[j as usize] && before[i as usize] == after[j as usize]
+    };
+    diff_index_ops(before.len() as i64, after.len() as i64, &eq)
+        .iter()
+        .map(|op| match op {
+            IndexOp::Keep_i(i) => DiffOp::Keep(before[*i as usize].clone()),
+            IndexOp::Remove_i(i) => DiffOp::Remove(before[*i as usize].clone()),
+            IndexOp::Add_i(j) => DiffOp::Add(after[*j as usize].clone()),
+        })
+        .collect()
 }
 
 /* Lines of a text as slices (no per-line copy), each with an FNV-1a
    hash so equality usually decides without touching the bytes. */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct LineSlice {
-pub off: i64,
-pub len: i64,
-pub hash: i64,
+    pub off: i64,
+    pub len: i64,
+    pub hash: i64,
 }
 
-pub fn slice_lines(text: String) {
-
-{ let n = (text.len() as i64); { let hash_slice = |off, len| {  { let mut hash = 0x811c9dc5; { for i in (off)..=(((off + len) - 1)) { { hash = ((((hash.clone() ^ (text.as_bytes()[i as usize] as i64))) * 0x01000193) & 0x3fffffff);
-                                }; }; hash.clone() } } }; { fn go<T0, T1>(start: T0, acc: T1) {  if (start >= n) { { let mut __v = acc.clone();
-                            __v.reverse(); __v } } else { match text[(start as usize)..].find(b'\n' as char).map(|__i| start + __i as i64) { Some(i) => { go(((i + 1)),
-                                ({ let mut __v = vec![LineSlice { off: start, len: ((i + 1) - start),
-                                hash: hash_slice(start, (((i + 1) - start))) }]; __v.extend(acc);
-                                __v })) }, None => { { let mut __v = ({ let mut __v = vec![LineSlice { off: start,
-                                len: (n - start), hash: hash_slice(start, ((n - start))) }]; __v.extend(acc);
-                                __v }).clone(); __v.reverse(); __v } } } } } /*RT-TODO: recursive local fn captures*/ (go(0,
-                        Vec::new())) } } }
+pub fn slice_lines(text: &str) -> Vec<LineSlice> {
+    fn hash_slice(text: &str, off: i64, len: i64) -> i64 {
+        let mut hash: i64 = 0x811c9dc5;
+        for i in off..off + len {
+            hash = ((hash ^ text.as_bytes()[i as usize] as i64) * 0x01000193) & 0x3fffffff;
+        }
+        hash
+    }
+    let n = text.len() as i64;
+    fn go(text: &str, n: i64, start: i64, mut acc: Vec<LineSlice>) -> Vec<LineSlice> {
+        if start >= n {
+            acc.reverse();
+            return acc;
+        }
+        match text[start as usize..]
+            .find('\n')
+            .map(|i| start + i as i64)
+        {
+            Some(i) => {
+                acc.insert(
+                    0,
+                    LineSlice {
+                        off: start,
+                        len: i + 1 - start,
+                        hash: hash_slice(text, start, i + 1 - start),
+                    },
+                );
+                go(text, n, i + 1, acc)
+            }
+            None => {
+                acc.insert(
+                    0,
+                    LineSlice {
+                        off: start,
+                        len: n - start,
+                        hash: hash_slice(text, start, n - start),
+                    },
+                );
+                acc.reverse();
+                acc
+            }
+        }
+    }
+    go(text, n, 0, Vec::new())
 }
 
-pub fn slice_equal<T0, T1>(before: T0, after: T1, a: LineSlice, b: LineSlice) {
-
-(((a.len == b.len) && (a.hash == b.hash)) && { fn go(i: i64) {  ((i >= a.len) || (((before.as_bytes()[(a.off + i) as usize] == after.as_bytes()[(b.off + i) as usize]) && go(((i + 1)))))) } /*RT-TODO: recursive local fn captures*/ go(0) })
+pub fn slice_equal(before: &str, after: &str, a: &LineSlice, b: &LineSlice) -> bool {
+    fn go(before: &str, after: &str, a: &LineSlice, b: &LineSlice, i: i64) -> bool {
+        i >= a.len
+            || (before.as_bytes()[(a.off + i) as usize] == after.as_bytes()[(b.off + i) as usize]
+                && go(before, after, a, b, i + 1))
+    }
+    a.len == b.len && a.hash == b.hash && go(before, after, a, b, 0)
 }
 
-pub fn patch_header<T0>(file: T0) {
-
-format!("Index: {}\n{}\n--- {}\n+++ {}\n", file, (std::iter::repeat(b'=' as char).take(67 as usize).collect::<String>()),
-        file, file)
+pub fn patch_header(file: &str) -> String {
+    format!(
+        "Index: {}\n{}\n--- {}\n+++ {}\n",
+        file,
+        std::iter::repeat('=').take(67).collect::<String>(),
+        file,
+        file
+    )
 }
 
-pub fn range_text<T0>(start: T0, count: i64) {
-
-if (count == 1) { start.to_string() } else { format!("{},{}", start, count) }
+pub fn range_text(start: i64, count: i64) -> String {
+    if count == 1 {
+        start.to_string()
+    } else {
+        format!("{},{}", start, count)
+    }
 }
 
 /* structuredPatch + formatPatch with the diff package's default
    4 lines of context. */
-pub fn structured_patch<T0, T1, T2>(file: T0, before: T1, after: T2) {
-
-{ let a = slice_lines(before); let b = slice_lines(after); { let eq = |i: i64,
-            j: i64| {  slice_equal(before, after, a[i as usize], b[j as usize]) }; { let ops = |__x| __x(diff_index_ops(/*na=*/((a.len() as i64)),
-                        /*nb=*/((b.len() as i64)), /*eq=*/eq)); { let context = 4; { let total = (ops.len() as i64);
-                        { let old_no = /* Old/new 1-based line numbers per op, in flat arrays. */ vec![0;
-                                total as usize]; let new_no = vec![0; total as usize]; { let mut additions = 0;
-                                let mut deletions = 0; { let mut old_line = 1; let mut new_line = 1;
-                                { for i in (0)..=((total - 1)) { { { old_no[i as usize] = old_line.clone();
-                                }; { new_no[i as usize] = new_line.clone(); }; match ops[i as usize] { IndexOp::Keep_i(_) => { { { old_line += 1;
-                                }; { new_line += 1; } } }, IndexOp::Remove_i(_) => { { { deletions += 1;
-                                }; { old_line += 1; } } }, IndexOp::Add_i(_) => { { { additions += 1;
-                                }; { new_line += 1; } } } } }; }; { let changes = { let mut acc = Vec::new();
-                                { for i in ((0)..=((total - 1))).rev() { match ops[i as usize] { IndexOp::Keep_i(_) => { () },
-                                _ => { { acc = { let mut __v = vec![i]; __v.extend(acc.clone());
-                                __v }; } } }; }; acc.clone() } }; match changes { [] => { (patch_header(file),
-                                0, 0) }, [first, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { { let groups = |__x| { let mut __v = __x.clone();
-                                __v.reverse(); __v }(rest.iter().cloned().fold(vec![(first, first)],
-                                |__acc, __x| ((|acc, index: i64| {  match acc { [(start, last), tail @ ..] /*RT-TODO: cons pattern rest is slice*/ if ((index - last) <= (((2 * context)) + 1)) => { { let mut __v = vec![(start,
-                                index)]; __v.extend(tail); __v } }, _ => { { let mut __v = vec![(index,
-                                index)]; __v.extend(acc); __v } } } }))(__acc, __x))); { let mut buf = String::with_capacity(4096 as usize);
-                                { { buf.push_str(&(patch_header(file))); }; { for __x in groups.iter().cloned() { ((|(first_change,
-                                last_change)| {  { let from = std::cmp::max(0, ((first_change - context)));
-                                { let upto = std::cmp::min(((total - 1)), ((last_change + context)));
-                                { let mut old_count = 0; let mut new_count = 0; { for i in (from)..=(upto) { match ops[i as usize] { IndexOp::Add_i(_) => { { new_count += 1;
-                                } }, IndexOp::Remove_i(_) => { { old_count += 1; } }, IndexOp::Keep_i(_) => { { { old_count += 1;
-                                }; { new_count += 1; } } } }; }; { let old_start = if (old_count.clone() == 0) { (old_no[from as usize] - 1) } else { old_no[from as usize] };
-                                { let new_start = if (new_count.clone() == 0) { (new_no[from as usize] - 1) } else { new_no[from as usize] };
-                                { { buf.push_str(&(format!("@@ -{} +{} @@
-", (range_text(old_start,
-                                old_count.clone())), (range_text(new_start, new_count.clone())))));
-                                }; for i in (from)..=(upto) { { let (sign, src, slice) = match ops[i as usize] { IndexOp::Keep_i(index) => { (" ",
-                                before, a[index as usize]) }, IndexOp::Remove_i(index) => { ("-",
-                                before, a[index as usize]) }, IndexOp::Add_i(index) => { ("+",
-                                after, b[index as usize]) } }; { { buf.push_str(&sign); }; { buf.push_str(&src[(slice.off as usize)..((slice.off + slice.len) as usize)]);
-                                }; if ((slice.len == 0) || (src.as_bytes()[((slice.off + slice.len) - 1) as usize] != b'\n')) { { buf.push_str(&"\n\\ No newline at end of file\n");
-                                }; } } }; } } } } } } } } }))(__x); } }; (buf.clone(), additions.clone(),
-                                deletions.clone()) } } } } } } } } } } } } } } }
+pub fn structured_patch(file: &str, before: &str, after: &str) -> (String, i64, i64) {
+    let a = slice_lines(before);
+    let b = slice_lines(after);
+    let eq = |i: i64, j: i64| slice_equal(before, after, &a[i as usize], &b[j as usize]);
+    let ops = diff_index_ops(a.len() as i64, b.len() as i64, &eq);
+    let context = 4;
+    let total = ops.len() as i64;
+    /* Old/new 1-based line numbers per op, in flat arrays. */
+    let mut old_no = vec![0i64; total as usize];
+    let mut new_no = vec![0i64; total as usize];
+    let mut additions = 0;
+    let mut deletions = 0;
+    let mut old_line = 1;
+    let mut new_line = 1;
+    for i in 0..total {
+        old_no[i as usize] = old_line;
+        new_no[i as usize] = new_line;
+        match ops[i as usize] {
+            IndexOp::Keep_i(_) => {
+                old_line += 1;
+                new_line += 1;
+            }
+            IndexOp::Remove_i(_) => {
+                deletions += 1;
+                old_line += 1;
+            }
+            IndexOp::Add_i(_) => {
+                additions += 1;
+                new_line += 1;
+            }
+        }
+    }
+    let mut changes: Vec<i64> = Vec::new();
+    for i in (0..total).rev() {
+        match ops[i as usize] {
+            IndexOp::Keep_i(_) => {}
+            _ => changes.insert(0, i),
+        }
+    }
+    match changes.as_slice() {
+        [] => (patch_header(file), 0, 0),
+        [first, rest @ ..] => {
+            let first = *first;
+            let mut groups: Vec<(i64, i64)> = rest.iter().fold(vec![(first, first)], |acc, index| {
+                let index = *index;
+                match acc.as_slice() {
+                    [(start, last), tail @ ..] if index - last <= 2 * context + 1 => {
+                        let mut v = vec![(*start, index)];
+                        v.extend(tail.iter().cloned());
+                        v
+                    }
+                    _ => {
+                        let mut v = vec![(index, index)];
+                        v.extend(acc);
+                        v
+                    }
+                }
+            });
+            groups.reverse();
+            let mut buf = String::with_capacity(4096);
+            buf.push_str(&patch_header(file));
+            for (first_change, last_change) in groups {
+                let from = std::cmp::max(0, first_change - context);
+                let upto = std::cmp::min(total - 1, last_change + context);
+                let mut old_count = 0;
+                let mut new_count = 0;
+                for i in from..=upto {
+                    match ops[i as usize] {
+                        IndexOp::Add_i(_) => new_count += 1,
+                        IndexOp::Remove_i(_) => old_count += 1,
+                        IndexOp::Keep_i(_) => {
+                            old_count += 1;
+                            new_count += 1;
+                        }
+                    }
+                }
+                let old_start = if old_count == 0 {
+                    old_no[from as usize] - 1
+                } else {
+                    old_no[from as usize]
+                };
+                let new_start = if new_count == 0 {
+                    new_no[from as usize] - 1
+                } else {
+                    new_no[from as usize]
+                };
+                buf.push_str(&format!(
+                    "@@ -{} +{} @@\n",
+                    range_text(old_start, old_count),
+                    range_text(new_start, new_count)
+                ));
+                for i in from..=upto {
+                    let (sign, src, slice) = match ops[i as usize] {
+                        IndexOp::Keep_i(index) => (" ", before, &a[index as usize]),
+                        IndexOp::Remove_i(index) => ("-", before, &a[index as usize]),
+                        IndexOp::Add_i(index) => ("+", after, &b[index as usize]),
+                    };
+                    buf.push_str(sign);
+                    buf.push_str(&src[slice.off as usize..(slice.off + slice.len) as usize]);
+                    if slice.len == 0
+                        || src.as_bytes()[(slice.off + slice.len - 1) as usize] != b'\n'
+                    {
+                        buf.push_str("\n\\ No newline at end of file\n");
+                    }
+                }
+            }
+            (buf, additions, deletions)
+        }
+    }
 }
 
-pub fn whole_diff<T0, T1, T2>(file: T0, before: T1, after: T2, status: Status) {
-
-{ let header = patch_header(file); { let added = (before == ""); { let text = if added { after } else { before };
-                if (text == "") { FileDiff { file, patch: header, additions: 0, deletions: 0,
-                        status } } else { { let sign = if added { b'+' } else { b'-' }; { let ended = (text.as_bytes()[((text.len() as i64) - 1) as usize] == b'\n');
-                            { let body_len = if ended { ((text.len() as i64) - 1) } else { (text.len() as i64) };
-                                { let count = { let mut count = 1; { for i in (0)..=((body_len - 1)) { if (text.as_bytes()[i as usize] == b'\n') { { count += 1;
-                                }; }; }; count.clone() } }; { let range = if added { format!("@@ -0,0 +1,{} @@",
-                                count) } else { format!("@@ -1,{} +0,0 @@", count) }; { let mut buf = String::with_capacity((((body_len + count) + 128)) as usize);
-                                { { buf.push_str(&header); }; { buf.push_str(&range); }; { buf.push(b'\n' as char);
-                                }; { buf.push(sign as char); }; { let mut segment = 0; { for i in (0)..=((body_len - 1)) { if (text.as_bytes()[i as usize] == b'\n') { { { { buf.push_str(&text[(segment.clone() as usize)..((segment.clone() + (((i + 1) - segment.clone()))) as usize)]);
-                                }; { buf.push(sign as char); }; { segment = (i + 1); } } }; }; };
-                                { buf.push_str(&text[(segment.clone() as usize)..((segment.clone() + ((body_len - segment.clone()))) as usize)]);
-                                }; { buf.push(b'\n' as char); }; if (!ended) { { buf.push_str(&"\\ No newline at end of file\n");
-                                }; }; FileDiff { file, patch: buf.clone(), additions: (if added { count } else { 0 }),
-                                deletions: (if added { 0 } else { count }), status } } } } } } } } } } } } } }
+pub fn whole_diff(file: &str, before: &str, after: &str, status: Status) -> FileDiff {
+    let header = patch_header(file);
+    let added = before.is_empty();
+    let text = if added { after } else { before };
+    if text.is_empty() {
+        return FileDiff {
+            file: file.to_string(),
+            patch: header,
+            additions: 0,
+            deletions: 0,
+            status,
+        };
+    }
+    let sign = if added { b'+' } else { b'-' };
+    let ended = text.as_bytes()[text.len() - 1] == b'\n';
+    let body_len = if ended {
+        text.len() as i64 - 1
+    } else {
+        text.len() as i64
+    };
+    let mut count = 1;
+    for i in 0..body_len {
+        if text.as_bytes()[i as usize] == b'\n' {
+            count += 1;
+        }
+    }
+    let range = if added {
+        format!("@@ -0,0 +1,{} @@", count)
+    } else {
+        format!("@@ -1,{} +0,0 @@", count)
+    };
+    let mut buf = String::with_capacity((body_len + count + 128) as usize);
+    buf.push_str(&header);
+    buf.push_str(&range);
+    buf.push('\n');
+    buf.push(sign as char);
+    let mut segment = 0;
+    for i in 0..body_len {
+        if text.as_bytes()[i as usize] == b'\n' {
+            buf.push_str(&text[segment as usize..(i + 1) as usize]);
+            buf.push(sign as char);
+            segment = i + 1;
+        }
+    }
+    buf.push_str(&text[segment as usize..body_len as usize]);
+    buf.push('\n');
+    if !ended {
+        buf.push_str("\\ No newline at end of file\n");
+    }
+    FileDiff {
+        file: file.to_string(),
+        patch: buf,
+        additions: if added { count } else { 0 },
+        deletions: if added { 0 } else { count },
+        status,
+    }
 }
 
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn file_diff<T0, T1, T2>(status: Option<Status>,
-    file: T0, before: T1, after: T2) {
-let status = status.unwrap_or(Status::Modified);
-if ((before == "") || (after == "")) { whole_diff(file, before, after, status) } else { { let (patch,
-                additions, deletions) = structured_patch(file, before, after); FileDiff { file,
-                patch, additions, deletions, status } } }
+pub fn file_diff(status: Option<Status>, file: &str, before: &str, after: &str) -> FileDiff {
+    let status = status.unwrap_or(Status::Modified);
+    if before.is_empty() || after.is_empty() {
+        whole_diff(file, before, after, status)
+    } else {
+        let (patch, additions, deletions) = structured_patch(file, before, after);
+        FileDiff {
+            file: file.to_string(),
+            patch,
+            additions,
+            deletions,
+            status,
+        }
+    }
 }
 
 /* ---------- target resolution and permission ---------- */
-#[derive(Clone)]
 pub struct Target {
-pub absolute: String,
-pub resource: String,
-pub external_: bool,
-pub external_directory: Option<crate::file_access::ExternalDirectory>,
+    pub absolute: String,
+    pub resource: String,
+    pub external_: bool,
+    pub external_directory: Option<crate::file_access::ExternalDirectory>,
 }
 
 /* FileAccess.resolve with kind "file": internal is the cwd or
    the worktree, the resource stays relative to the cwd, and an
    external boundary is the file's parent directory with save
    widened to the project root. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn resolve_target<T0, T1, T2>(cwd: T0,
-    project_directory: Option<T1>, home: Option<T2>, path: String) {
-
-{ let target = crate::tool_read::resolve_target(/*cwd=*/cwd, /*project_directory=*/project_directory,
-            /*home=*/home, /*kind=*/crate::file_access::File, path); Target { absolute: target.absolute,
-            resource: target.resource, external_: (target.external_directory != None), external_directory: target.external_directory } }
+pub fn resolve_target(
+    cwd: &str,
+    project_directory: Option<&str>,
+    home: Option<&str>,
+    path: &str,
+) -> Target {
+    let target = crate::tool_read::resolve_target(
+        cwd,
+        project_directory,
+        home,
+        Some(crate::file_access::Kind::File),
+        path,
+    );
+    Target {
+        absolute: target.absolute,
+        resource: target.resource,
+        external_: target.external_directory.is_some(),
+        external_directory: target.external_directory,
+    }
 }
 
 /* FileWrite.target approves external_directory first; FileWrite.authorize
    then asserts action "edit" with save ["*"] and the diff preview in
    metadata.files. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn external_request<T0>(metadata: Option<T0>,
-    target: Target) {
-
-match target.external_directory { None => { None }, Some(external_) => { Some(PermissionRequest { action: "external_directory",
-                    resources: vec![external_.resource], save: vec![external_.save.unwrap_or(external_.resource)],
-                    files: None, metadata }) } }
+pub fn external_request(
+    metadata: Option<Vec<(String, String)>>,
+    target: &Target,
+) -> Option<PermissionRequest> {
+    match &target.external_directory {
+        None => None,
+        Some(external_) => Some(PermissionRequest {
+            action: "external_directory".to_string(),
+            resources: vec![external_.resource.clone()],
+            save: vec![external_
+                .save
+                .clone()
+                .unwrap_or_else(|| external_.resource.clone())],
+            files: None,
+            metadata,
+        }),
+    }
 }

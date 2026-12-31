@@ -670,12 +670,12 @@ pub fn root_tui_cont2() -> RtAny {
       close_context ctx;
       code
 }
-}
+// RT-TODO stitch: }
 
 /* --- auth / models --- */
 
 /* --- auth login/logout/export/import/switch execution ---
-   Handlers mirror packages/cli/src/commands/handlers/auth/* .ts:
+   Handlers mirror packages/cli/src/commands/handlers/auth/ * .ts:
    login/logout/switch run the Auth_login flow with clack-shaped
    output (intro/log/spinner/outro, log.error + outro "Failed" and
    exit 1 on error, handlePromptErrors); export/import print plain

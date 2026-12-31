@@ -19,12 +19,12 @@ pub fn pad_line(width: i64, line: String) -> String {
 // Append [pad_line width line] to [buf] without the intermediate
 //   padded-string copies: frame assembly pads three columns per
 //   row, and the copies were a top frame allocator.
-pub fn pad_line_to(buf: super::RtUnknown, width: i64, line: super::RtUnknown) {
-    let line = crate::tui::truncate(width, line);
-    crate::buffer::add_string(buf, line);
-    let missing = width - crate::tui::text_width(line);
+pub fn pad_line_to(buf: &mut String, width: i64, line: String) {
+    let line = crate::tui::truncate(width, line.clone());
+    let missing = width - crate::tui::text_width(line.clone());
+    buf.push_str(&line);
     if missing > 0 {
-        crate::buffer::add_string(buf, std::iter::repeat(b' ' as char).take(missing as usize).collect::<String>())
+        buf.push_str(&std::iter::repeat(b' ' as char).take(missing as usize).collect::<String>())
     }
 }
 
@@ -41,11 +41,11 @@ pub static diff_tree_rows_cache: std::sync::LazyLock<super::RtRef<Option<(Vec<cr
 pub fn diff_visible_files(state: super::State) -> Vec<i64> {
     let files = state.screens.diff_files;
     // patchFileIndexes ignores tree collapse
-    let ordered = match super::diff_visible_cache.lock().unwrap().clone() {
+    let ordered = match (*super::diff_visible_cache.lock()).clone() {
         Some((cached_files, ordered)) if cached_files == files => ordered,
         _ => {
             let ordered = crate::tui_feature::patch_file_indexes(files);
-            *super::diff_visible_cache.lock().unwrap() = Some((files, ordered));
+            *super::diff_visible_cache.lock() = Some((files, ordered));
             ordered
         }
     };
@@ -90,11 +90,11 @@ pub fn diff_body(width: i64, state: super::State) -> super::RtUnknown {
     let visible = super::diff_visible_files(state);
     let reviewed = state.diff_reviewed;
     let tui = super::tui(state);
-    match super::diff_body_cache.lock().unwrap().clone() {
+    match (*super::diff_body_cache.lock()).clone() {
         Some((cached_files, cached_visible, cached_reviewed, cached_width, cached_view, cached_color, cached_theme, body)) if cached_files == files && cached_visible == visible && cached_reviewed == reviewed && cached_width == width
             && cached_view == format!("{}{}{}{}{}{}{}{}{}", state.diff_view, "/", super::diff_wrap_setting(state), "/", state.screens.diff_source, "/", super::height(state).to_string(), "/", state.diff_previews.clone()
         .into_iter().map(|(name, preview)| format!("{}{}{}", name, ":", match preview {
-                crate::tui_feature::Diff_preview_ready((w, h)) => format!("{}x{}", w, h),
+                crate::tui_feature::DiffPreview::Diff_preview_ready((w, h)) => format!("{}x{}", w, h),
                 Diff_preview_loading => "loading".to_string(),
                 Diff_preview_failed => "failed".to_string(),
                 Diff_preview_undecodable => "undecodable".to_string(),
@@ -115,20 +115,20 @@ pub fn diff_body(width: i64, state: super::State) -> super::RtUnknown {
             let file_anchors = super::rt_ref(Vec::new());
             let hunk_anchors = super::rt_ref(Vec::new());
             let push = |line| {
-                *lines.lock().unwrap() = super::rt_cons(line, lines.lock().unwrap().clone());
-                *(line_count).lock().unwrap() += 1
+                *lines.lock() = super::rt_cons(line, (*lines.lock()).clone());
+                *(line_count).lock() += 1
             };
             // array lookup: List.nth_opt per visible file was O(n^2)
             //         on a 10k+ file diff
-            let files_by_index = crate::array::of_list(files);
-            for __rt_item in visible.clone() { (|file_index| match if file_index >= 0 && file_index < crate::array::length(files_by_index) {
+            let files_by_index = files;
+            for __rt_item in visible.clone() { (|file_index| match if file_index >= 0 && file_index < (files_by_index.len() as i64) {
                     Some(files_by_index[file_index as usize].clone())
                 } else {
                     None
                 } {
                     None => (),
                     Some(file) => {
-                        *file_anchors.lock().unwrap() = super::rt_cons((file_index, line_count.lock().unwrap().clone()), file_anchors.lock().unwrap().clone());
+                        *file_anchors.lock() = super::rt_cons((file_index, (*line_count.lock()).clone()), (*file_anchors.lock()).clone());
                         let is_reviewed = reviewed.contains(&file.file);
                         push(
                             crate::tui_feature::diff_heading_line(
@@ -139,11 +139,11 @@ pub fn diff_body(width: i64, state: super::State) -> super::RtUnknown {
                         ),
                         );
                         let view = if file.status != "modified" {
-                            crate::tui_message::Unified
+                            crate::tui_message::DiffView::Unified
                         } else if state.diff_view == "split" && pane >= 100 {
-                            crate::tui_message::Split
+                            crate::tui_message::DiffView::Split
                         } else {
-                            crate::tui_message::Unified
+                            crate::tui_message::DiffView::Unified
                         };
                         // reviewed files collapse to the header card;
                         //                 committed-image / patch-less files show the
@@ -188,20 +188,20 @@ pub fn diff_body(width: i64, state: super::State) -> super::RtUnknown {
                         for (__rt_a, __rt_b) in rendered.clone()
                         .into_iter().zip(plain.clone()) { (|styled, plain_line| if (plain_line.len() as i64) >= 4
                                 && plain_line[0 as usize..(0 + 4) as usize].to_string() == " @@ " {
-                                *hunk_anchors.lock().unwrap() = super::rt_cons((file_index, hunk_index.lock().unwrap().clone(), line_count.lock().unwrap().clone()), hunk_anchors.lock().unwrap().clone());
-                                *(hunk_index).lock().unwrap() += 1;
+                                *hunk_anchors.lock() = super::rt_cons((file_index, (*hunk_index.lock()).clone(), (*line_count.lock()).clone()), (*hunk_anchors.lock()).clone());
+                                *(hunk_index).lock() += 1;
                                 push(styled)
                             })(__rt_a, __rt_b); }
                         push("".to_string())
                     }
                 })(__rt_item); }
             let body = (
-                lines.lock().unwrap().clone().clone()
+                (*lines.lock()).clone().clone()
                             .into_iter().rev().collect::<Vec<_>>(),
-                file_anchors.lock().unwrap().clone().clone()
+                (*file_anchors.lock()).clone().clone()
                                 .into_iter().rev()
                                     .collect::<Vec<_>>(),
-                hunk_anchors.lock().unwrap().clone().clone()
+                (*hunk_anchors.lock()).clone().clone()
                                         .into_iter().rev()
                                             .collect::<Vec<_>>(),
             );
@@ -213,7 +213,7 @@ pub fn diff_body(width: i64, state: super::State) -> super::RtUnknown {
             let (body_lines, _, _) = body;
             let body_bytes = body_lines.clone()
                                                 .into_iter().fold(0, |acc, line| acc + (line.len() as i64) + 32);
-            *super::diff_body_cache.lock().unwrap() = if body_bytes <= 32 * 1024 * 1024 {
+            *super::diff_body_cache.lock() = if body_bytes <= 32 * 1024 * 1024 {
                 Some(
                     (
                     files,
@@ -222,10 +222,10 @@ pub fn diff_body(width: i64, state: super::State) -> super::RtUnknown {
                     width,
                     format!("{}{}{}{}{}{}{}{}{}", state.diff_view, "/", super::diff_wrap_setting(state), "/", state.screens.diff_source, "/", super::height(state).to_string(), "/", state.diff_previews.clone()
                                                     .into_iter().map(|(name, preview)| format!("{}{}{}", name, ":", match preview {
-                            crate::tui_feature::Diff_preview_ready((w, h)) => format!("{}x{}", w, h),
-                            Diff_preview_loading => "loading".to_string(),
-                            Diff_preview_failed => "failed".to_string(),
-                            Diff_preview_undecodable => "undecodable".to_string(),
+                            crate::tui_feature::DiffPreview::Diff_preview_ready((w, h)) => format!("{}x{}", w, h),
+                            crate::tui_feature::DiffPreview::Diff_preview_loading => "loading".to_string(),
+                            crate::tui_feature::DiffPreview::Diff_preview_failed => "failed".to_string(),
+                            crate::tui_feature::DiffPreview::Diff_preview_undecodable => "undecodable".to_string(),
                         })).collect::<Vec<_>>().join(",")),
                     tui.color_enabled,
                     tui.theme,
@@ -253,7 +253,7 @@ pub fn reveal_diff_tree(state: super::State) -> super::State {
             let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
                     [] => None,
-                    [row, _ @ ..] if row.row_file_index == Some(file_index) => Some(i),
+                    [row, ..] if row.row_file_index == Some(file_index) => Some(i),
                     [_, rest @ ..] => find(i + 1, rest),
                 };
             match find(0, rows) {
@@ -347,7 +347,7 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
                     diff_selected: Some(next),
                     diff_exhausted: exhausted,
                     diff_hunk: None,
-                    diff_expanded: { let mut __rt_v = super::rt_append(state.diff_expanded, crate::tui_feature::file_parent_directories(tree, next)); __rt_v.sort_by(|__a, __b| match (|__rt_a0, __rt_a1| compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v.dedup_by(|__a, __b| (|__rt_a0, __rt_a1| compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) == 0); __rt_v },
+                    diff_expanded: { let mut __rt_v = super::rt_append(state.diff_expanded, crate::tui_feature::file_parent_directories(tree, next)); __rt_v.sort_by(|__a, __b| match (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v.dedup_by(|__a, __b| (|__rt_a0, __rt_a1| super::rt_compare(__rt_a0, __rt_a1))(__a.clone(), __b.clone()) == 0); __rt_v },
                     diff_scroll: if state.diff_single {
                         0
                     } else {
@@ -380,7 +380,7 @@ pub fn diff_help_lines(width: i64, height: i64, state: super::State) -> super::R
                     row.help_ids.clone()
                 .into_iter().filter_map(|id| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match crate::tui_keybind::keys_for(state.screens.keybinds, id).as_slice() {
-                            [key, _ @ ..] => Some(key),
+                            [key, ..] => Some(key),
                             [] => None,
                         })
                     .collect::<Vec<_>>()
@@ -438,7 +438,7 @@ pub fn diff_panel_lines(width: i64, height: i64, state: super::State) -> super::
         //       help affordance only renders while diff.help is bound
         let help_key = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()).as_slice() {
-            [key, _ @ ..] => Some(key),
+            [key, ..] => Some(key),
             [] => None,
         };
         // source header: label + detail left, reviewed/total right;
@@ -469,7 +469,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
         } else {
             let first = |id| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match crate::tui_keybind::keys_for(state.screens.keybinds, id).as_slice() {
-                    [key, _ @ ..] => key,
+                    [key, ..] => key,
                     [] => "".to_string(),
                 };
             let left = if docked {
@@ -530,19 +530,19 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, id).as_slice() {
                 let tree_rows = if !show_tree {
                     vec![]
                 } else {
-                    match super::diff_tree_rows_cache.lock().unwrap().clone() {
+                    match (*super::diff_tree_rows_cache.lock()).clone() {
                         Some((cached_files, cached_expanded, rows)) if cached_files == files && cached_expanded == state.diff_expanded => rows,
                         _ => {
                             let tree = crate::tui_feature::build_file_tree(files);
                             let rows = crate::tui_feature::flatten_file_tree(state.diff_expanded, tree);
-                            *super::diff_tree_rows_cache.lock().unwrap() = Some((files, state.diff_expanded, rows));
+                            *super::diff_tree_rows_cache.lock() = Some((files, state.diff_expanded, rows));
                             rows
                         }
                     }
                 };
                 let tree_help_key = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()).as_slice() {
-                    [key, _ @ ..] => key,
+                    [key, ..] => key,
                     [] => "".to_string(),
                 };
                 let tree_visible = crate::tui_feature::diff_tree_visible_rows(height, tree_help_key != "");
@@ -552,14 +552,14 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
                     let content_width = (0).max(tree_width - 4 - 1 - 1);
                     let indent =
                         (0..(0).max((row.row_depth).min((content_width - 3) / 2))).map(|_| "│ ").collect::<Vec<_>>().join("");
-                    let marker = match row.row_kind {
-                        super::Poly::Directory => if state.diff_expanded.contains(&row.row_id) { "▾ ".to_string() } else { "▸ ".to_string() },
-                        super::Poly::File => "≡ ".to_string(),
+                    let marker = match row.row_kind.as_str() {
+                        "Directory" => if state.diff_expanded.contains(&row.row_id) { "▾ ".to_string() } else { "▸ ".to_string() },
+                        _ => "≡ ".to_string(),
                     };
                     let name_width = content_width - crate::tui::text_width(indent) - crate::tui::text_width(marker);
-                    let name = match row.row_kind {
-                        super::Poly::Directory => crate::tui_feature::truncate_directory_chain(row.row_name, name_width),
-                        super::Poly::File => crate::tui_feature::truncate_file_path(row.row_name, name_width),
+                    let name = match row.row_kind.as_str() {
+                        "Directory" => crate::tui_feature::truncate_directory_chain(row.row_name, name_width),
+                        _ => crate::tui_feature::truncate_file_path(row.row_name, name_width),
                     };
                     let reviewed = match row.row_file_index {
                         Some(index) =>
@@ -612,16 +612,16 @@ pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> supe
         .map(|_| super::pad_line(width, "".to_string()))
             .collect::<Vec<_>>()))(
                 (vec![
-                format!("{} plugin error", match entry.runtime {
-                    crate::tui_feature::Runtime::Tui => "TUI".to_string(),
-                    crate::tui_feature::Runtime::Server => "Server".to_string(),
+                format!("{} plugin error", match entry.runtime.as_str() {
+                    "Tui" => "TUI".to_string(),
+                    "Server" => "Server".to_string(),
                 }),
                 "".to_string(),
                 format!("{}{}", "Plugin: ", crate::tui_feature::plugin_label(entry)),
                 "Status: failed".to_string(),
-                format!("{}{}", "Runtime: ", match entry.runtime {
-                    crate::tui_feature::Runtime::Tui => "tui".to_string(),
-                    crate::tui_feature::Runtime::Server => "server".to_string(),
+                format!("{}{}", "Runtime: ", match entry.runtime.as_str() {
+                    "Tui" => "tui".to_string(),
+                    "Server" => "server".to_string(),
                 }),
                 format!("{}{}", "Source: ", entry.target),
                 "".to_string(),
@@ -639,33 +639,33 @@ pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> supe
             let category = super::rt_ref(None);
             for (__rt_i, __rt_item) in entries.clone()
                         .into_iter().enumerate() { (|i, entry: crate::tui_feature::PluginEntry| {
-                let cat = match entry.runtime {
-                    crate::tui_feature::Runtime::Tui => "TUI".to_string(),
-                    crate::tui_feature::Runtime::Server => "Server".to_string(),
+                let cat = match entry.runtime.as_str() {
+                    "Tui" => "TUI".to_string(),
+                    "Server" => "Server".to_string(),
                 };
-                if category.lock().unwrap().clone() != Some(cat) {
-                    *category.lock().unwrap() = Some(cat);
-                    *rows.lock().unwrap() = super::rt_cons(cat, rows.lock().unwrap().clone());
+                if (*category.lock()).clone() != Some(cat) {
+                    *category.lock() = Some(cat);
+                    *rows.lock() = super::rt_cons(cat, (*rows.lock()).clone());
                     let footer = if entry.updating {
                         "updating".to_string()
                     } else {
                         crate::tui_feature::plugin_footer(entry).unwrap_or("".to_string())
                     };
                     let gutter = if entry.status == "failed" { "x ".to_string() } else { "  ".to_string() };
-                    *rows.lock().unwrap() = super::rt_cons(format!("{}{}{}{}", if i == selected { "┃ ".to_string() } else { "  ".to_string() }, gutter, crate::tui_feature::plugin_label(entry), if footer == "" { "".to_string() } else { format!("{}{}", "  ", footer) }), rows.lock().unwrap().clone())
+                    *rows.lock() = super::rt_cons(format!("{}{}{}{}", if i == selected { "┃ ".to_string() } else { "  ".to_string() }, gutter, crate::tui_feature::plugin_label(entry), if footer == "" { "".to_string() } else { format!("{}{}", "  ", footer) }), (*rows.lock()).clone())
                 }
             })(__rt_i as i64, __rt_item); }
-            let body = rows.lock().unwrap().clone().clone()
+            let body = (*rows.lock()).clone().clone()
                             .into_iter().rev().collect::<Vec<_>>();
             let focused = entries.get(selected as usize).cloned();
             let hints = format!("{}{}{}{}", match focused {
-                Some(entry) if entry.error != None && entry.runtime != crate::tui_feature::Runtime::Tui => "enter view error  ".to_string(),
+                Some(entry) if entry.error != None && entry.runtime != "Tui" => "enter view error  ".to_string(),
                 _ => "".to_string(),
             }, format!("ctrl+a {} internal", if state.plugin_show_internal { "hide".to_string() } else { "show".to_string() }), match focused {
                 Some(entry) if crate::tui_feature::plugin_updatable(entry) => "  ctrl+u update".to_string(),
                 _ => "".to_string(),
             }, if super::plugin_entries(state)
-                                .into_iter().any(|e: crate::tui_feature::PluginEntry| e.runtime == crate::tui_feature::Runtime::Server && e.package_target != None) {
+                                .into_iter().any(|e: crate::tui_feature::PluginEntry| e.runtime == "Server" && e.package_target != None) {
                 format!("{}{}", "  ctrl+r ", if state.plugin_checking { "checking for updates".to_string() } else { "check for updates".to_string() })
             } else {
                 "".to_string()

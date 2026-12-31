@@ -1,7 +1,7 @@
 // Ported from lib/tui_notty.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn write_frame(text: _) {
+pub fn write_frame(text: super::RtTodo) {
     if (text == "") {
         true
     } else {
@@ -38,11 +38,11 @@ pub fn write_frame(text: _) {
 }
 
 // --- notty events -> Tui / Tui_dialog keys ---
-pub fn has_mod(mods: _, m: _) {
+pub fn has_mod(mods: super::RtTodo, m: super::RtTodo) {
     mods.contains(&m)
 }
 
-pub fn utf8_of_uchar(u: _) {
+pub fn utf8_of_uchar(u: super::RtTodo) {
     {
         let mut buf = String::with_capacity((4) as usize);
         {
@@ -95,7 +95,7 @@ pub fn disable_cr_translation(_unit: ()) {
    never arrive and hover states (tab highlight + close glyph,
    footer/toast hover) are dead. opentui tracks any-event (1003);
    enable it ourselves and decode the move reports below.  */
-pub fn write_stdout_early(text: _) {
+pub fn write_stdout_early(text: super::RtTodo) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let bytes = text.as_bytes().to_vec();
         { let _ = stub_unix_write(crate::unix::stdout, bytes, 0, (bytes.len() as i64)); }
@@ -126,10 +126,10 @@ pub fn restore_sequence() {
 }
 
 // RT-STUB: external term_restore_install = ocaml_term_restore_install
-pub fn term_restore_install(_arg: _) -> fn(String) -> () { panic!("RT-STUB: external term_restore_install") }
+pub fn term_restore_install(_arg: super::RtTodo) -> fn(String) -> () { panic!("RT-STUB: external term_restore_install") }
 
 // RT-STUB: external term_restore_set_active = ocaml_term_restore_set_active
-pub fn term_restore_set_active(_arg: _) -> fn(bool) -> () { panic!("RT-STUB: external term_restore_set_active") }
+pub fn term_restore_set_active(_arg: super::RtTodo) -> fn(bool) -> () { panic!("RT-STUB: external term_restore_set_active") }
 
 /* RT-TODO: global ref term_active; Mutex cell */ pub static term_active: std::sync::Mutex<_> = std::sync::Mutex::new(false);
 
@@ -168,7 +168,7 @@ pub fn install_term_restore(_unit: ()) {
    off, mouse capture on -- while keeping the first saved
    original for restore.  POSIX no-op.  */
 // RT-STUB: external console_setup = caml_notty_console_setup
-pub fn console_setup(_arg: _) -> fn(crate::unix::FileDescr, bool) -> i64 { panic!("RT-STUB: external console_setup") }
+pub fn console_setup(_arg: super::RtTodo) -> fn(crate::unix::FileDescr, bool) -> i64 { panic!("RT-STUB: external console_setup") }
 
 /* RT-TODO: global ref last_mode_reassert; Mutex cell */ pub static last_mode_reassert: std::sync::Mutex<_> = std::sync::Mutex::new(0.0);
 
@@ -239,7 +239,7 @@ pub fn reassert_console_raw_mode(_unit: ()) {
     }
 }
 
-pub fn create_term(_unit: (), mouse: _) {
+pub fn create_term(_unit: (), mouse: super::RtTodo) {
     let mouse = mouse.unwrap_or(true);
     {
         (install_term_restore)(());
@@ -277,7 +277,7 @@ pub fn create_term(_unit: (), mouse: _) {
     }
 }
 
-pub fn release_term(term: _) {
+pub fn release_term(term: super::RtTodo) {
     {
         { *term_active = false; };
         {
@@ -322,7 +322,7 @@ pub fn release_term(term: _) {
 
 /* After an external editor suspend (release_term), re-apply the
    CR setting before refreshing, or Enter breaks again.  */
-pub fn resume_term(term: _) {
+pub fn resume_term(term: super::RtTodo) {
     {
         (reset_terminal_focus)(());
         {
@@ -354,28 +354,28 @@ pub fn resume_term(term: _) {
    Modified return (shift/ctrl/alt+return, input.newline) is
    mapped to `Enter by the kitty decoder below, like ctrl+j
    (LF).  */
-pub fn is_return(__arg: _) {
+pub fn is_return(__arg: super::RtTodo) {
     match __arg {
         Key(ASCII(b'M' | b'm'), mods) => (mods == vec![Ctrl]),
         _ => false,
     }
 }
 
-pub fn is_newline(__arg: _) {
+pub fn is_newline(__arg: super::RtTodo) {
     match __arg {
         Key(Enter, _) => true,
         _ => false,
     }
 }
 
-pub fn is_ctrl(letter: _, __arg: _) {
+pub fn is_ctrl(letter: super::RtTodo, __arg: super::RtTodo) {
     match __arg {
         Key(ASCII(c), mods) => ((has_mod)(mods, Ctrl) && ((c).to_ascii_lowercase() == letter)),
         _ => false,
     }
 }
 
-pub fn is_shift_tab(__arg: _) {
+pub fn is_shift_tab(__arg: super::RtTodo) {
     match __arg {
         Key(Tab, mods) => (has_mod)(mods, Shift),
         _ => false,
@@ -385,7 +385,7 @@ pub fn is_shift_tab(__arg: _) {
 /* Plain text of a key event, if it is text input: ASCII/Uchar with
    no ctrl/meta (shift alone is fine, the character already carries
    its case).  */
-pub fn text_of_event(__arg: _) {
+pub fn text_of_event(__arg: super::RtTodo) {
     match __arg {
         Key(ASCII(c), mods) if ((!(has_mod)(mods, Ctrl)) && (!(has_mod)(mods, Meta))) => Some(std::iter::repeat(c as char).take((1) as usize).collect::<String>()),
         Key(Uchar(u), mods) if ((!(has_mod)(mods, Ctrl)) && (!(has_mod)(mods, Meta))) => Some((utf8_of_uchar)(u)),
@@ -541,7 +541,7 @@ pub type TermEvent = /* RT-TODO: polymorphic variant [Notty.Unescape.event, Resi
 /* SGR button-35 motion: no button held. Distinct from
        notty Drag (button held) so hover can never start a
        text selection / tab drag / scrollbar drag.  */
-pub fn create_app(tui: _, width: _, height: _) {
+pub fn create_app(tui: super::RtTodo, width: super::RtTodo, height: super::RtTodo) {
     let width = width.unwrap_or(80);
     let height = height.unwrap_or(24);
     {
@@ -550,21 +550,21 @@ pub fn create_app(tui: _, width: _, height: _) {
     }
 }
 
-pub fn image_of_app(app: _) {
+pub fn image_of_app(app: super::RtTodo) {
     match app.dialog {
         Some(dialog) => (image_of_dialog)(app.width, app.height, dialog),
         None => (image_of_state)(app.width, app.height, app.tui),
     }
 }
 
-pub fn command_action(__arg: _) {
+pub fn command_action(__arg: super::RtTodo) {
     match __arg {
         "app.exit" => Exit,
         command => Command(command),
     }
 }
 
-pub fn step_app(app: _, event: TermEvent) {
+pub fn step_app(app: super::RtTodo, event: TermEvent) {
     match event {
         Resize(width, height) => ({ width: std::cmp::max(1, width), height: std::cmp::max(1, height), ..app.clone() }, Continue),
         End => (app, Exit),
@@ -651,7 +651,7 @@ pub fn step_app(app: _, event: TermEvent) {
 /* Cursor cell (0-based) in the prompt input, mirroring Tui.run:
    prompt input row is height-3 (1-based), column after the border
    and padding plus the input width. Hidden while a dialog is open.  */
-pub fn cursor_of_app(app: _) {
+pub fn cursor_of_app(app: super::RtTodo) {
     match app.dialog {
         Some(_) => None,
         None => {
@@ -673,7 +673,7 @@ pub fn cursor_of_app(app: _) {
 }
 
 // --- Term run loop ---
-pub fn run(session: _, agent: _, model: _, provider: _, variant: _, directory: _, theme: _, color_enabled: _, on_command: _, on_submit: _) {
+pub fn run(session: super::RtTodo, agent: super::RtTodo, model: super::RtTodo, provider: super::RtTodo, variant: super::RtTodo, directory: super::RtTodo, theme: super::RtTodo, color_enabled: super::RtTodo, on_command: super::RtTodo, on_submit: super::RtTodo) {
     let on_command = on_command.unwrap_or(|_| true);
     let on_submit = on_submit.unwrap_or(|_| ());
     {
@@ -786,7 +786,7 @@ pub fn run(session: _, agent: _, model: _, provider: _, variant: _, directory: _
    shift=1 alt=2 ctrl=4 super=8 hyper=16 meta=32 (wire value
    is 1 + bitmask). Release events (type 3) are dropped, as
    opentui key handlers only act on press/repeat.  */
-pub fn kitty_mods(wire: _) {
+pub fn kitty_mods(wire: super::RtTodo) {
     {
         let bits = std::cmp::max(0, (wire - 1));
         { let mut v = if ((bits & 1) != 0) {
@@ -809,11 +809,11 @@ pub fn kitty_mods(wire: _) {
     }
 }
 
-pub fn kitty_key_event(codepoint: _, mods: _) -> Option<crate::notty::unescape::Event> {
+pub fn kitty_key_event(codepoint: super::RtTodo, mods: super::RtTodo) -> Option<crate::notty::unescape::Event> {
     {
         let mods = (kitty_mods)(mods);
         {
-            fn has(m: _) {
+            fn has(m: super::RtTodo) {
                 mods.contains(&m)
             }
             match codepoint {

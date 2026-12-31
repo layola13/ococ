@@ -4,7 +4,7 @@ use super::*;
 pub type RtAny = String;
 
 /* Service / serve lifecycle, 1:1 semantic replica of opencode.
-   Mirrors packages/cli/src/commands/handlers/{serve,service/*}.ts,
+   Mirrors packages/cli/src/commands/handlers/{serve,service/ *}.ts,
    packages/cli/src/server-process.ts, services/{service-config,
    service-registration,standalone,server-connection,service-urls}.ts,
    packages/client/src/{service,service-probe,service-timing,

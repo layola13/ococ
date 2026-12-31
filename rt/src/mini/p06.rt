@@ -5,7 +5,7 @@
    key or a resize, surfaced as Other so loops repaint); a
    timeout returns None so the caller can tick/drain events.
    EOF surfaces as Eof once the queue drains, never a busy loop.  */
-pub fn read_key_timeout(fd: _, timeout: _) {
+pub fn read_key_timeout(fd: super::RtTodo, timeout: super::RtTodo) {
     {
         let start_size = (terminal_size)(());
         {
@@ -88,14 +88,14 @@ pub fn read_key_timeout(fd: _, timeout: _) {
     }
 }
 
-pub fn read_key(fd: _) {
+pub fn read_key(fd: super::RtTodo) {
     match (read_key_timeout)(fd, None) {
         Some(key) => key,
         None => Other,
     }
 }
 
-pub fn fail(message: _) {
+pub fn fail(message: super::RtTodo) {
     {
         eprint!("\u{1b}[91m\u{1b}[1mError: \u{1b}[0m{}\n", message);
         1
@@ -122,7 +122,7 @@ pub fn read_all_stdin(_unit: ()) {
 /* Split-footer loop skeleton: scrollback is printed once and only
    appended to; the footer region is repainted in place. No alternate
    screen, so terminal scrollback keeps the transcript.  */
-pub fn run(session: _, options: _) {
+pub fn run(session: super::RtTodo, options: super::RtTodo) {
     let options = options.unwrap_or(default_options);
     match (validate_options)(options) {
         Error(message) => (fail)(message),
@@ -221,7 +221,7 @@ pub fn run(session: _, options: _) {
                                                                 }
                                                             }
                                                             {
-                                                                fn append_scrollback(lines: _) {
+                                                                fn append_scrollback(lines: super::RtTodo) {
                                                                     {
                                                                         (to_frame_top)(());
                                                                         {
@@ -368,12 +368,12 @@ pub fn run(session: _, options: _) {
 }
 
 // RT-STUB: Unix.close
-pub fn stub_unix_close(_a0: _) -> _ { panic!("RT-STUB: Unix.close") }
+pub fn stub_unix_close(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.close") }
 // RT-STUB: Unix.isatty
-pub fn stub_unix_isatty(_a0: _) -> _ { panic!("RT-STUB: Unix.isatty") }
+pub fn stub_unix_isatty(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.isatty") }
 // RT-STUB: Unix.openfile
-pub fn stub_unix_openfile(_a0: _, _a1: _, _a2: _) -> _ { panic!("RT-STUB: Unix.openfile") }
+pub fn stub_unix_openfile(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.openfile") }
 // RT-STUB: Unix.read
-pub fn stub_unix_read(_a0: _, _a1: _, _a2: _, _a3: _) -> _ { panic!("RT-STUB: Unix.read") }
+pub fn stub_unix_read(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo, _a3: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.read") }
 // RT-STUB: Unix.write
-pub fn stub_unix_write(_a0: _, _a1: _, _a2: _, _a3: _) -> _ { panic!("RT-STUB: Unix.write") }
+pub fn stub_unix_write(_a0: super::RtTodo, _a1: super::RtTodo, _a2: super::RtTodo, _a3: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.write") }

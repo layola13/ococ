@@ -24,7 +24,7 @@ pub type Tool = crate::provider_openai::tool;
 pub type ToolCall = crate::provider_openai::tool_call;
 pub type Message = crate::provider_openai::message;
 pub type ToolChoice = crate::provider_openai::tool_choice;
-pub type Error = crate::provider_openai::error
+pub type Error = crate::provider_openai::error;
 
 /* OpenResponsesOptions: every field optional, malformed options are
    dropped one at a time by the caller-side decoder; here they arrive
@@ -43,7 +43,7 @@ pub struct Options {
     pub truncation: Option<String>,
     pub allowed_tools: Option<(String , Vec<String>)>,
     /* RT-TODO: field / * mode, tool names */
-  pub max_tool_calls: Option<I64>,
+  pub max_tool_calls: Option<i64>,
     pub parallel_tool_calls: Option<bool>,
 }
 pub fn default_options() {
@@ -78,32 +78,32 @@ pub struct Request {
     pub prompt_cache_key: Option<String>,
     /* RT-TODO: field / * OpenAI extension: reasoning.mode/context and
      context_management compaction entries. */
-  pub reasoning_mode: String option,
+  pub reasoning_mode: Option<String>,
     pub reasoning_context: Option<String>,
     /* RT-TODO: field / * experimental.persistentReasoning deadline: replaces effort,
      adds hosted clock tool (openai-responses.ts fromRequest). */
-  pub persistent_deadline: String option,
-    pub context_management: i64 Vec<Option>,
+  pub persistent_deadline: Option<String>,
+    pub context_management: Vec<Option<i64>>,
     /* RT-TODO: field / * Hosted tool declarations ({type: web_search|image_generation|...})
      ride top-level tools beside function tools. */
-  pub hosted_tools: Message.json list,
+  pub hosted_tools: Vec<crate::message::Json>,
     /* RT-TODO: field / * Provider-executed hosted items replayed verbatim in input. */
-  pub hosted_items: Message.json list,
+  pub hosted_items: Vec<crate::message::Json>,
     /* RT-TODO: field / * Adapter nativeTool key (open-responses ProviderAdapter):
      Some "openai"/"alibaba"/"meta" reads native.<key> as the
      hosted declaration; None is the generic Open Responses
      adapter, which rejects provider-native tools. */
-  pub native_tool_key: String option,
+  pub native_tool_key: Option<String>,
     /* RT-TODO: field / * capabilities.tools.freeform formats the model accepts
      (openai-freeform.ts tools(request)); empty: freeform tools
      go out as JSON tools. */
-  pub freeform_formats: String list,
+  pub freeform_formats: Vec<String>,
     /* RT-TODO: field / * capabilities.tools.updates kinds + whether this route is
      the OpenAI-extension Responses encoding (openai/azure/
      opencode/cloudflare) that declares tools in place via a
      leading additional_tools item. Generic open-responses
      routes fold. */
-  pub tool_updates: String list,
+  pub tool_updates: Vec<String>,
     pub tool_update_extension: bool,
     pub options: Options,
 }
@@ -565,7 +565,7 @@ match _arg { /* RT-TODO: function arms/close */
                       ("type", str "message"),
                       ("role", str "user"),
                       ( "content",
-                        crate::message::Array [ lower_content_part provider part ] ),
+                        crate::message::Array [ LowerContentPart Provider Part ] ),
                     ],
                 ])
               rest;
@@ -578,7 +578,7 @@ match _arg { /* RT-TODO: function arms/close */
               ("type", str "message"),
               ("role", str "user"),
               ( "content",
-                crate::message::Array (list_map (lower_content_part provider) parts) ),
+                crate::message::Array (ListMap (LowerContentPart Provider) Parts) ),
             ],
         ]
   crate::provider_openai::Assistant_hosted items =>       /* Verbatim replay at the history position the runner placed
@@ -620,7 +620,7 @@ match _arg { /* RT-TODO: function arms/close */
                  _ => "function_call_output") ),
             ("call_id", str id),
             ( "output",
-              crate::message::Array (list_map (lower_content_part provider) content) ),
+              crate::message::Array (ListMap (LowerContentPart Provider) Content) ),
           ],
       ]
 

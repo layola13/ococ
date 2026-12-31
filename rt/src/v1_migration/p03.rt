@@ -46,7 +46,7 @@ match next_path options { /* RT-TODO: match arms/close */
                         options.on_warning
                           (printf_sprintf
                              "Reassigned previous V2 session with missing \
-                              project: %s %s"
+                              project: %S %S"
                              session_id project_id);
                       let /* RT-TODO: let* bind */ messages =
                         query source
@@ -115,7 +115,7 @@ match next_path options { /* RT-TODO: match arms/close */
                            let values =
                              list_map
                                (|column|                                  if column = "project_id" {
-                                   crate::sqlite_store::sql_text effective_project
+                                   crate::sqlite_store::sql_text EffectiveProject
                                  } else { sql_opt (get column) }
                                columns;
                            let /* RT-TODO: let* bind */ () =
@@ -301,7 +301,7 @@ let /* RT-TODO: let* bind */ state = read_state db;
                 options.on_warning
                   (printf_sprintf
                      "Stopped resolving V1 session directories after a \
-                      timeout: %s"
+                      timeout: %S"
                      directory)
               };
               directories = (directory, resolved)  /* RT-TODO: cons */ +  directories

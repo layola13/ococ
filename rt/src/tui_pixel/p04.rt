@@ -15,7 +15,7 @@ use super::*;
 // feedback error. Primary follow/end, copy command/c, copy
 // output/o (success-colored ✓ copied, no key, once copied).
 
-pub fn shell_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+pub fn shell_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
 mut offset: Option<i64>, mut copied: bool, mut view: i64) {
     let new_designs = new_designs.unwrap_or_else(|| true);
     let offset = offset.unwrap_or_else(|| 0);
@@ -92,8 +92,8 @@ mut offset: Option<i64>, mut copied: bool, mut view: i64) {
 // DialogErrorDetails keeps the host dialog size: medium from
 // DialogMcp, large from plugins.tsx
 
-pub fn error_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut size: Option<i64>, mut theme: crate::tui_theme::Tui_theme, mut width: i64,
-mut height: i64, mut offset: Option<i64>, mut copied: bool, mut details: _) {
+pub fn error_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut size: Option<i64>, mut theme: crate::tui_theme::T, mut width: i64,
+mut height: i64, mut offset: Option<i64>, mut copied: bool, mut details: Arg0){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let size = size.unwrap_or_else(|| crate::tui_dialog::Medium);
     let offset = offset.unwrap_or_else(|| 0);
@@ -162,7 +162,7 @@ mut height: i64, mut offset: Option<i64>, mut copied: bool, mut details: _) {
 
 pub const go_logo_lines: &[&str] = &["     ", "█▀▀▀ █▀▀█", "█_^█ █__█", "▀▀▀▀ ▀▀▀▀"];
 
-pub fn go_mix(mut a: crate::tui_theme::Color, mut b: crate::tui_theme::Color, mut t: _) {
+pub fn go_mix<Arg0>(mut a: crate::tui_theme::Color, mut b: crate::tui_theme::Color, mut t: Arg0){
     {
         let mut t = std::cmp::max(0., (std::cmp::min(1., t)));
         {
@@ -178,7 +178,7 @@ pub fn go_ease(mut phase: i64) {
             (s2 * ((3. - ((2. * s2)))))
         }}}
 
-pub fn go_art_pulse(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut time: i64, mut x: i64, mut y: i64) {
+pub fn go_art_pulse(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut time: i64, mut x: i64, mut y: i64) {
     {
         let mut background = theme.background_base;
         {
@@ -230,7 +230,7 @@ pub fn go_art_pulse(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut 
                                                 go_mix(background, primary, ((std::cmp::min(1., ((((((*level.borrow()) / 3.) + breath)) * falloff))) * 0.7)))
                                             }}}}}}}}}}}}
 
-pub fn go_logo_tint(mut theme: crate::tui_theme::Tui_theme, mut time: i64, mut lx: i64, mut ly: i64, mut half: i64) {
+pub fn go_logo_tint(mut theme: crate::tui_theme::T, mut time: i64, mut lx: i64, mut ly: i64, mut half: i64) {
     {
         let mut background = theme.background_base;
         {
@@ -275,7 +275,7 @@ pub fn go_logo_tint(mut theme: crate::tui_theme::Tui_theme, mut time: i64, mut l
                                     (go_mix((go_mix(logo_base, primary, glow)), (crate::tui_theme::rgb(255, 255, 255)), peak), peak, logo_base)
                                 }}}}}}}}}
 
-pub fn go_art_cell(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut time: i64, mut logo_x: i64, mut logo_y: i64, mut x: i64,
+pub fn go_art_cell(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut time: i64, mut logo_x: i64, mut logo_y: i64, mut x: i64,
 mut y: i64) {
     {
         let mut pulse = go_art_pulse(theme, width, height, time, x, y);
@@ -338,7 +338,7 @@ mut y: i64) {
                                         cell((go_mix(top, bottom, 0.5)), pulse, other)
                                     }}},}}}}}}}
 
-pub fn go_art_row(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut time: i64, mut logo_x: i64, mut logo_y: i64, mut text: Option<String>,
+pub fn go_art_row(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut time: i64, mut logo_x: i64, mut logo_y: i64, mut text: Option<String>,
 mut fg: Option<crate::tui_theme::Color>, mut y: i64) {
     {
         let mut text = sanitize_line((text.unwrap_or("".to_string())));
@@ -363,8 +363,8 @@ mut fg: Option<crate::tui_theme::Color>, mut y: i64) {
                         .collect::<Vec<_>>()))
                     }}}}}}
 
-pub fn go_upsell_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut selected: Option<String>,
-mut reset: Option<_>, mut elapsed_ms: Option<_>, mut animate: Option<_>) {
+pub fn go_upsell_image<Arg0, Arg1, Arg2>(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut selected: Option<String>,
+mut reset: Option<Arg0>, mut elapsed_ms: Option<Arg1>, mut animate: Option<Arg2>){
     let selected = selected.unwrap_or_else(|| "subscribe".to_string());
     let elapsed_ms = elapsed_ms.unwrap_or_else(|| 2300.);
     let animate = animate.unwrap_or_else(|| true);
@@ -504,7 +504,7 @@ mut reset: Option<_>, mut elapsed_ms: Option<_>, mut animate: Option<_>) {
 // legacy secondary open o / copy c (no actions before the
 // attempt exists).
 
-pub fn go_upsell_connect_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64,
+pub fn go_upsell_connect_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
 mut height: i64, mut attempt: Option<i64>, mut title: Option<String>) {
     let new_designs = new_designs.unwrap_or_else(|| true);
     let title = title.unwrap_or_else(|| "Connect an integration".to_string());
@@ -558,8 +558,8 @@ mut height: i64, mut attempt: Option<i64>, mut title: Option<String>) {
 // legacy right-aligned no/yes buttons padding 2, active
 // focused (opens on yes).
 
-pub fn workspace_file_changes_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64,
-mut height: i64, mut title: Option<String>, mut message: Option<String>, mut confirm: Option<_>, mut active: Option<bool>, mut offset: Option<i64>, mut files: _) {
+pub fn workspace_file_changes_image<Arg0, Arg1>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
+mut height: i64, mut title: Option<String>, mut message: Option<String>, mut confirm: Option<Arg0>, mut active: Option<bool>, mut offset: Option<i64>, mut files: Arg1){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let confirm = confirm.unwrap_or_else(|| ("confirm".to_string(), "enter".to_string()));
     let active = active.unwrap_or_else(|| "yes".to_string());
@@ -656,7 +656,7 @@ pub fn btw_inner_width(mut width: i64) {
 // answer is an empty markdown document: no rows, only the
 // padded top/bottom fills remain.
 
-pub fn btw_answer_lines(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut session_label: Option<_>, mut answer: _) {
+pub fn btw_answer_lines<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut session_label: Option<Arg0>, mut answer: Arg1){
     if (answer == "".to_string()) {
         vec![]
     }
@@ -669,7 +669,7 @@ pub fn btw_answer_lines(mut theme: crate::tui_theme::Tui_theme, mut width: i64, 
 // body scroll_image windows (its offset clamps to
 // total - view), so End/wheel reach the last row.
 
-pub fn btw_scroll_total(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut session_label: Option<_>, mut answer: _) {
+pub fn btw_scroll_total<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut session_label: Option<Arg0>, mut answer: Arg1){
     (((btw_answer_lines(theme, width, session_label, answer)).len() as i64) + 2)
 }
 
@@ -689,8 +689,8 @@ pub struct BtwLayout {
     pub btw_clamped_offset: i64,
 }
 
-pub fn btw_layout(mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut offset: i64, mut question: _,
-mut answer: _, mut session_label: Option<_>) {
+pub fn btw_layout<Arg0, Arg1, Arg2>(mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut offset: i64, mut question: Arg0,
+mut answer: Arg1, mut session_label: Option<Arg2>){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut bw = box_width(width, crate::tui_dialog::Large);
@@ -730,8 +730,8 @@ mut answer: _, mut session_label: Option<_>) {
 // Cells on the padding fills, the inset, or outside the
 // scrollbox view resolve nothing.
 
-pub fn btw_link_at(mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut offset: Option<i64>, mut session_label: Option<_>,
-mut question: _, mut answer: _, mut x: i64, mut y: i64) {
+pub fn btw_link_at<Arg0, Arg1, Arg2>(mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut offset: Option<i64>, mut session_label: Option<Arg0>,
+mut question: Arg1, mut answer: Arg2, mut x: i64, mut y: i64){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let offset = offset.unwrap_or_else(|| 0);
     {
@@ -753,8 +753,8 @@ mut question: _, mut answer: _, mut x: i64, mut y: i64) {
                             crate::tui_message::markdown_session_link_at(theme, session_label, layout.btw_inner, row, col, answer)
                         }}}}}}}
 
-pub fn btw_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
-mut offset: Option<i64>, mut session_label: Option<_>, mut copied: bool, mut question: _, mut answer: _) {
+pub fn btw_image<Arg0, Arg1, Arg2>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+mut offset: Option<i64>, mut session_label: Option<Arg0>, mut copied: bool, mut question: Arg1, mut answer: Arg2){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let offset = offset.unwrap_or_else(|| 0);
     {
@@ -795,7 +795,7 @@ mut offset: Option<i64>, mut session_label: Option<_>, mut copied: bool, mut que
 // r / clear x as new-designs primary band or legacy primary
 // DialogFooter.
 
-pub fn goal_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+pub fn goal_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
 mut offset: Option<i64>, mut goal: crate::tui_screens::GoalView) {
     let new_designs = new_designs.unwrap_or_else(|| true);
     let offset = offset.unwrap_or_else(|| 0);

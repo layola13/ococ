@@ -670,7 +670,7 @@ if vt.mouse_mode == 0 { ""
     _ => ""
 
 /* ---------- JS TUI plugin lifecycle (plugin/context.tsx) ----------
-   activate: deactivate first, clear contributions, setup, on
+   activate: Deactivate First, Clear Contributions, Setup, On
    failure clear contributions and record setup failure; success
    marks active. deactivate: inactive first, run cleanups, clear
    contributions, status inactive. Serialized by caller queue. */

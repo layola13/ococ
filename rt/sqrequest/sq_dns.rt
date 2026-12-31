@@ -1,5 +1,6 @@
 // Ported from sqrequest/sq_dns.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 
 /* DNS resolution with an Android/Termux fallback.
 
@@ -62,7 +63,7 @@ pub fn nameservers(_unit: ()) {
     }
 }
 
-pub fn encode_name(host: _) {
+pub fn encode_name(host: RtTodo) {
     {
         let mut buf = String::with_capacity((64) as usize);
         {
@@ -80,11 +81,11 @@ pub fn encode_name(host: _) {
     }
 }
 
-pub fn query_packet(id: _, host: _, qtype: _) {
+pub fn query_packet(id: RtTodo, host: RtTodo, qtype: RtTodo) {
     {
         let mut buf = String::with_capacity((64) as usize);
         {
-            fn u16(n: _) {
+            fn u16(n: RtTodo) {
                 {
                     { buf.push((((n >> 8) & 0xff) as u8) as char); };
                     { buf.push(((n & 0xff) as u8) as char); }
@@ -126,11 +127,11 @@ pub fn query_packet(id: _, host: _, qtype: _) {
 // IN
 /* Skip a possibly-compressed DNS name at [pos]; return the
    offset just past it in the original stream.  */
-pub fn skip_name(msg: _, pos: _) {
+pub fn skip_name(msg: RtTodo, pos: RtTodo) {
     {
         let len = (msg.len() as i64);
         {
-            fn go(pos: _, jumped: _) {
+            fn go(pos: RtTodo, jumped: RtTodo) {
                 if (pos >= len) {
                     None
                 } else {
@@ -165,11 +166,11 @@ pub fn skip_name(msg: _, pos: _) {
     }
 }
 
-pub fn parse_answers(msg: _, qtype: _) {
+pub fn parse_answers(msg: RtTodo, qtype: RtTodo) {
     {
         let len = (msg.len() as i64);
         {
-            fn u16(pos: _) {
+            fn u16(pos: RtTodo) {
                 if ((pos + 1) >= len) {
                     None
                 } else {
@@ -178,7 +179,7 @@ pub fn parse_answers(msg: _, qtype: _) {
             }
             match ((u16)(4), (u16)(6)) {
                 (Some(qd), Some(an)) => {
-                    fn skip_questions(pos: _, n: _) {
+                    fn skip_questions(pos: RtTodo, n: RtTodo) {
                         if (n == 0) {
                             Some(pos)
                         } else {
@@ -191,7 +192,7 @@ pub fn parse_answers(msg: _, qtype: _) {
                     match (skip_questions)(12, qd) {
                         None => Vec::new(),
                         Some(start) => {
-                            fn loop_(pos: _, n: _, acc: _) {
+                            fn loop_(pos: RtTodo, n: RtTodo, acc: RtTodo) {
                                 if (n == 0) {
                                     { let mut v = acc.clone(); v.reverse(); v }
                                 } else {
@@ -238,7 +239,7 @@ pub fn parse_answers(msg: _, qtype: _) {
     }
 }
 
-pub fn udp_query(server: _, host: _, qtype: _) {
+pub fn udp_query(server: RtTodo, host: RtTodo, qtype: RtTodo) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let id = /* RT-TODO: stdlib Random.int */ crate::ocaml_std::random::int(65536);
         {
@@ -283,12 +284,12 @@ pub fn udp_query(server: _, host: _, qtype: _) {
     }
 }
 
-pub fn fallback_addrs(host: _, port: _) {
+pub fn fallback_addrs(host: RtTodo, port: RtTodo) {
     {
         let servers = (nameservers)(());
         {
             let ips = vec![1, 28].iter().cloned().flat_map(|qtype| {
-                fn try_servers(__arg: _) {
+                fn try_servers(__arg: RtTodo) {
                     match __arg {
                         [] => Vec::new(),
                         /* RT-TODO: cons pattern head/tail */ [server, ..] /* tail: rest */ => match (udp_query)(server, host, qtype) {
@@ -320,7 +321,7 @@ pub fn fallback_addrs(host: _, port: _) {
 }
 
 // Same shape as the getaddrinfo calls it replaces.
-pub fn literal_addrs(host: _, port: _) {
+pub fn literal_addrs(host: RtTodo, port: RtTodo) {
     {
         let ip = if (host == "localhost") {
             Some("127.0.0.1")
@@ -346,7 +347,7 @@ pub fn literal_addrs(host: _, port: _) {
     }
 }
 
-pub fn getaddrinfo(host: _, port: _) {
+pub fn getaddrinfo(host: RtTodo, port: RtTodo) {
     match (literal_addrs)(host, port) {
         /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: addrs @ _ */ => addrs,
         [] => if (std::env::var("OCC_DNS_FALLBACK").ok() == Some("1")) {
@@ -362,16 +363,16 @@ pub fn getaddrinfo(host: _, port: _) {
 }
 
 // RT-STUB: Unix.close
-pub fn stub_unix_close(_a0: _) -> _ { panic!("RT-STUB: Unix.close") }
+pub fn stub_unix_close(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.close") }
 // RT-STUB: Unix.getaddrinfo
-pub fn stub_unix_getaddrinfo(_a0: _, _a1: _, _a2: _) -> _ { panic!("RT-STUB: Unix.getaddrinfo") }
+pub fn stub_unix_getaddrinfo(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.getaddrinfo") }
 // RT-STUB: Unix.inet_addr_of_string
-pub fn stub_unix_inet_addr_of_string(_a0: _) -> _ { panic!("RT-STUB: Unix.inet_addr_of_string") }
+pub fn stub_unix_inet_addr_of_string(_a0: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.inet_addr_of_string") }
 // RT-STUB: Unix.recvfrom
-pub fn stub_unix_recvfrom(_a0: _, _a1: _, _a2: _, _a3: _, _a4: _) -> _ { panic!("RT-STUB: Unix.recvfrom") }
+pub fn stub_unix_recvfrom(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo, _a3: RtTodo, _a4: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.recvfrom") }
 // RT-STUB: Unix.sendto
-pub fn stub_unix_sendto(_a0: _, _a1: _, _a2: _, _a3: _, _a4: _, _a5: _) -> _ { panic!("RT-STUB: Unix.sendto") }
+pub fn stub_unix_sendto(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo, _a3: RtTodo, _a4: RtTodo, _a5: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.sendto") }
 // RT-STUB: Unix.setsockopt_float
-pub fn stub_unix_setsockopt_float(_a0: _, _a1: _, _a2: _) -> _ { panic!("RT-STUB: Unix.setsockopt_float") }
+pub fn stub_unix_setsockopt_float(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.setsockopt_float") }
 // RT-STUB: Unix.socket
-pub fn stub_unix_socket(_a0: _, _a1: _, _a2: _) -> _ { panic!("RT-STUB: Unix.socket") }
+pub fn stub_unix_socket(_a0: RtTodo, _a1: RtTodo, _a2: RtTodo) -> RtTodo { panic!("RT-STUB: Unix.socket") }

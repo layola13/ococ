@@ -55,7 +55,7 @@ pub fn mentions(mut text: String) {
                             ((((is_word(c) || (c == b'/')) || (c == b':')) || (c == b'@')) || (c == b'-'))
                         })));
                         {
-                            fn scan(mut i: i64, mut acc: Vec<_>) {
+                            fn scan<Arg0>(mut i: i64, mut acc: Vec<Arg0>){
                                 if (i >= n) {
                                     {
                                         let mut __v = acc;
@@ -287,7 +287,7 @@ pub fn strip_code_fence(mut text: String) {
                                 text[(lo) as usize..((lo) + (((hi - lo)))) as usize].to_string()
                             }}}}}}}}
 
-pub fn link_segments(mut conceal: bool, mut table_cell: bool, mut is_link: bool, mut is_code: bool, mut label_of: _, mut text: String) {
+pub fn link_segments<Arg0>(mut conceal: bool, mut table_cell: bool, mut is_link: bool, mut is_code: bool, mut label_of: Arg0, mut text: String){
     if (table_cell || is_link) {
         vec![Plain(text)]
     }
@@ -300,7 +300,7 @@ pub fn link_segments(mut conceal: bool, mut table_cell: bool, mut is_link: bool,
                 [] => { vec![Plain(text)] },
                 found => {
                     {
-                        fn go(mut pos: _, mut __arg: _) {
+                        fn go<Arg0, Arg1>(mut pos: Arg0, mut __arg: Arg1){
                             match __arg {
                                 [] => {
                                     if (pos < (text.len() as i64)) {

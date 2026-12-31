@@ -122,10 +122,8 @@ pub fn log_poll(conn: RtAny) {
 
 
 }
-pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
-    crate::server_sse::HeartbeatInterval)
-    ?should_stop ctx producer fd =
-  pub fn stopped() { match should_stop { Some(f) -> f () | None -> false }
+pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>, should_stop: Option<RtAny>, ctx: RtAny, producer: RtAny, fd: RtAny) { // RT-TODO: labelled/optional params, heartbeat default crate::server_sse::HeartbeatInterval
+  let stopped = || match should_stop { Some(f) => f(), None => false };
   let mut connections = ref [];
   let mut sockets = ref [];
   let mut log_connections = ref [];
@@ -371,7 +369,7 @@ pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
                                  && f64::is_finite value && value >= 0.
                              None => false)
                        if
-                         /*after_valid)
+                         (!after_valid)
                          || crate::session_store::get ctx.crate::server_handlers::store
                               session_id
                             = None
@@ -381,7 +379,7 @@ pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
                          let _events = |__arg0, watermark| {  };
                            crate::server_handlers::session_log_replay session_id
                              after
-                         pub unix: :set_nonblock client,
+                         unix::set_nonblock client,
                          let mut conn = 
                            {
                              fd = client;
@@ -438,7 +436,7 @@ pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
                        owned = true;
                        let mut sub = 
                          crate::server_sse::subscribe producer.bus ?types ()
-                       pub unix: :set_nonblock client,
+                       unix::set_nonblock client,
                        let mut conn = 
                          {
                            fd = client;
@@ -451,7 +449,7 @@ pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
                            out = "";
                            out_offset = 0;
                            next_heartbeat =
-                             pub unix: :gettimeofday () + heartbeat,
+                             unix::gettimeofday () + heartbeat,
                            done_ = false;
                          }
                        queue_out conn
@@ -487,7 +485,7 @@ pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
                        crate::http_server::handle ?password
                          /*~*/handler: (handler ctx producer) request
                      } else { {
-                       pub mutex: :lock handler_mutex,
+                       mutex::lock handler_mutex,
                        fun_mod::protect
                          /*~*/finally: (|| mutex::unlock handler_mutex)
                          (||
@@ -509,11 +507,11 @@ pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
           { // RT-TODO: with _ -> ())
      End_of_file => ()
      _ => ());
-    pub crate: :http_server::stash_leftover client "",
+    crate::http_server::stash_leftover client "",
     if !*owned { /*RT-TODO: try*/ unix::close client { // RT-TODO: with _ -> ()
   while !(stopped ()) {
     let current_connections = |__arg0, __arg1, current_logs| {  };
-      with_list (|| /*connections, *sockets, *log_connections))
+      with_list (|| (*connections, *sockets, *log_connections))
     let mut fds = 
       fd /*RT-TODO: cons ::*/ , list::map (fun (conn : connection) -> conn.fd) current_connections
       /*RT-TODO: list append @*/ + list::map crate::pty_socket::fd current_sockets
@@ -529,8 +527,8 @@ pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
     list::iter
       (|conn|
         Vec<if>::mem (crate::pty_socket::fd conn) readable {
-          pub crate: :pty_socket::readable conn,
-        pub crate: :pty_socket::tick conn,
+          crate::pty_socket::readable conn,
+        crate::pty_socket::tick conn,
         if crate::pty_socket::is_closed conn && !(crate::pty_socket::wants_write conn)
         { drop_socket conn)
       current_sockets;
@@ -565,21 +563,12 @@ pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
         { drop conn)
       current_connections
   };
-  pub list: :iter drop_socket *sockets,
-  pub list: :iter drop_log *log_connections,
+  list::iter drop_socket *sockets,
+  list::iter drop_log *log_connections,
   list::iter drop *connections
 
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 pub fn serve(password: Option<RtAny>, heartbeat: Option<RtAny>, should_stop: Option<RtAny>, ctx: RtAny, producer: RtAny, host: Option<RtAny>, port: RtAny) {
   let mut fd = crate::http_server::listen ?host port ();
   serve_fd ?password ?heartbeat ?should_stop ctx producer fd
-
 }
-
-}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}

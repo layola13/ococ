@@ -4,7 +4,7 @@ use super::*;
 pub type RtAny = String;
 
 /* Core provider plugins, mirroring
-   packages/core/src/plugin/provider/* .ts (read as plain text only).
+   packages/core/src/plugin/provider/ * .ts (read as plain text only).
    Each plugin registers integration auth methods (env/key/oauth/
    external), derives provider settings/headers, and some discover
    models from a remote/local endpoint. This module ports the pure
@@ -211,13 +211,23 @@ pub fn user_agent(channel: RtAny, version: RtAny, name: RtAny) -> RtAny {
 
 // RT-TODO: nested module/functor
 pub mod copilot { // RT-TODO module
-  let client_id = "Ov23li8tweQw6odWQebz"
-  let api_version = "2026-08-01"
-  let user_api_version = "2025-04-01"
-  let polling_safety_margin_ms = 3000
-  let utility_title_models = [ "gpt-4o-mini" ]
+  pub fn client_id() -> RtAny {
+    "Ov23li8tweQw6odWQebz"
+  }
+  pub fn api_version() -> RtAny {
+    "2026-08-01"
+  }
+  pub fn user_api_version() -> RtAny {
+    "2025-04-01"
+  }
+  pub fn polling_safety_margin_ms() -> RtAny {
+    3000
+  }
+  pub fn utility_title_models() -> RtAny {
+    [ "gpt-4o-mini" ]
 
-  let normalize_domain input =
+  }
+  pub fn normalize_domain(input: RtAny) -> RtAny {
     /* github-copilot.ts normalizeDomain: no trim, strip scheme,
        remove exactly one trailing slash. */
     let s =
@@ -230,29 +240,37 @@ pub mod copilot { // RT-TODO module
     if ends_with suffix: "/" s then rt_string_sub s 0 (rt_string_length s - 1)
     else s
 
-  let device_url domain = "https://" + domain + "/login/device/code"
-  let token_url domain = "https://" + domain + "/login/oauth/access_token"
+  }
+  pub fn device_url(domain: RtAny) -> RtAny {
+    "https://" + domain + "/login/device/code"
+  }
+  pub fn token_url(domain: RtAny) -> RtAny {
+    "https://" + domain + "/login/oauth/access_token"
 
-  let user_url enterprise =
+  }
+  pub fn user_url(enterprise: RtAny) -> RtAny {
     (match enterprise with
      | Some domain -> "https://api." + normalize_domain domain
      | None -> "https://api.github.com")
     + "/copilot_internal/user"
 
-  let base_url enterprise =
+  }
+  pub fn base_url(enterprise: RtAny) -> RtAny {
     match enterprise with
     | Some domain -> "https://copilot-api." + normalize_domain domain
     | None -> "https://api.githubcopilot.com"
 
   /* Account-specific endpoint from credential metadata wins. */
-  let base_url_of_metadata ~api_endpoint ~enterprise_url =
+  }
+  pub fn base_url_of_metadata(api_endpoint: RtAny, enterprise_url: RtAny) -> RtAny {
     match api_endpoint with
     | Some endpoint when trim endpoint != "" ->
         strip_trailing_slashes (trim endpoint)
     | _ -> base_url enterprise_url
 
   /* Only an explicit entitlement denial blocks login. */
-  let entitlement_error ~chat_enabled ~can_signup_for_limited =
+  }
+  pub fn entitlement_error(chat_enabled: RtAny, can_signup_for_limited: RtAny) -> RtAny {
     if chat_enabled then None
     else if can_signup_for_limited then
       Some
@@ -265,7 +283,8 @@ pub mod copilot { // RT-TODO module
          an active Copilot subscription or a seat assigned by an \
          organization."
 
-  let interaction_type ~kind ~is_child =
+  }
+  pub fn interaction_type(kind: RtAny, is_child: RtAny) -> RtAny {
     match kind with
     | "compaction" -> "conversation-compaction"
     | "title" -> "conversation-background"
@@ -273,7 +292,8 @@ pub mod copilot { // RT-TODO module
     | _ -> "conversation-agent"
 
   /* applyHeaders: the chat request header set. */
-  let request_headers ~token ~user_agent ~agent ~vision ~existing_initiator =
+  }
+  pub fn request_headers(token: RtAny, user_agent: RtAny, agent: RtAny, vision: RtAny, existing_initiator: RtAny) -> RtAny {
     let headers =
       [
         ("Authorization", "Bearer " + token);
@@ -288,6 +308,7 @@ pub mod copilot { // RT-TODO module
       else headers @ [ ("x-initiator", "user") ]
     in
     if vision then headers @ [ ("Copilot-Vision-Request", "true") ] else headers
+  }
 }
 
 
@@ -295,15 +316,25 @@ pub mod copilot { // RT-TODO module
 
 // RT-TODO: nested module/functor
 pub mod azure { // RT-TODO module
-  let cognitive_scope = "https://cognitiveservices.azure.com/.default"
-  let foundry_scope = "https://ai.azure.com/.default"
-  let management_scope = "https://management.azure.com/.default"
-  let management_url = "https://management.azure.com"
+  pub fn cognitive_scope() -> RtAny {
+    "https://cognitiveservices.azure.com/.default"
+  }
+  pub fn foundry_scope() -> RtAny {
+    "https://ai.azure.com/.default"
+  }
+  pub fn management_scope() -> RtAny {
+    "https://management.azure.com/.default"
+  }
+  pub fn management_url() -> RtAny {
+    "https://management.azure.com"
 
-  let resource_url name = "https://" + name + ".openai.azure.com/openai"
+  }
+  pub fn resource_url(name: RtAny) -> RtAny {
+    "https://" + name + ".openai.azure.com/openai"
 
   /* /^[a-zA-Z0-9][a-zA-Z0-9-]*$/ */
-  let valid_resource_name name =
+  }
+  pub fn valid_resource_name(name: RtAny) -> RtAny {
     let alnum c =
       (c >= RtAny' && c <= RtAny') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
     in
@@ -311,8 +342,10 @@ pub mod azure { // RT-TODO module
     && alnum name[0]
     && rt_string_for_all (fun c -> alnum c || c = '-') name
 
-  let token_command scope =
+  }
+  pub fn token_command(scope: RtAny) -> RtAny {
     [ "account"; "get-access-token"; "--scope"; scope; "--output"; "json" ]
+  }
 }
 
 
@@ -320,29 +353,34 @@ pub mod azure { // RT-TODO module
 
 // RT-TODO: nested module/functor
 pub mod cloudflare { // RT-TODO module
-  let account_field =
+  pub fn account_field() -> RtAny {
     field "accountId" "Enter your Cloudflare Account ID"
       "e.g. 1234567890abcdef1234567890abcdef"
 
-  let gateway_field =
+  }
+  pub fn gateway_field() -> RtAny {
     field "gatewayId" "Enter your Cloudflare AI Gateway ID" "e.g. my-gateway"
 
-  let workers_endpoint account_id =
+  }
+  pub fn workers_endpoint(account_id: RtAny) -> RtAny {
     "https://api.cloudflare.com/client/v4/accounts/" + account_id + "/ai/v1"
 
   /* Workers AI: form only when neither a configured baseURL nor an
      account id (settings or env) is known. */
-  let workers_form ~configured_base_url ~account_id =
+  }
+  pub fn workers_form(configured_base_url: RtAny, account_id: RtAny) -> RtAny {
     if configured_base_url != None || account_id != None then []
     else [ account_field ]
 
   /* AI Gateway: fields for whichever of account/gateway is unknown,
      none when a baseURL is configured. */
-  let gateway_form ~configured_base_url ~account_id ~gateway_id =
+  }
+  pub fn gateway_form(configured_base_url: RtAny, account_id: RtAny, gateway_id: RtAny) -> RtAny {
     if configured_base_url != None then []
     else
       (if account_id = None then [ account_field ] else [])
       @ if gateway_id = None then [ gateway_field ] else []
+  }
 }
 
 
@@ -350,21 +388,30 @@ pub mod cloudflare { // RT-TODO module
 
 // RT-TODO: nested module/functor
 pub mod openrouter { // RT-TODO module
-  let package = "@opencode/ai/providers/openrouter"
-  let default_base_url = "https://openrouter.ai/api/v1"
+  pub fn package() -> RtAny {
+    "@opencode/ai/providers/openrouter"
+  }
+  pub fn default_base_url() -> RtAny {
+    "https://openrouter.ai/api/v1"
 
-  let referer_headers =
+  }
+  pub fn referer_headers() -> RtAny {
     [ ("HTTP-Referer", "https://opencode.ai/"); ("X-Title", "opencode") ]
 
-  let resolve_base_url = function
+  }
+  pub fn resolve_base_url() -> RtAny {
+    function
     | None -> Some default_base_url
     | Some input when trim input = "" -> Some default_base_url
     | Some input -> gateway_url input ""
 
-  let user_models_url base_url = base_url + "/models/user?output_modalities=all"
+  }
+  pub fn user_models_url(base_url: RtAny) -> RtAny {
+    base_url + "/models/user?output_modalities=all"
 
   /* Tolerant decode: one malformed entry cannot discard Vec<the>. */
-  let decode_user_models (json : crate::json::t) =
+  }
+  pub fn decode_user_models(json: RtAny, crate: RtAny) -> RtAny {
     match crate::json::find "data" json with
     | Some (crate::json::Array items) ->
         rt_list_filter_map
@@ -376,8 +423,10 @@ pub mod openrouter { // RT-TODO module
     | _ -> []
 
   /* Model transform: drop catalog models the account cannot use. */
-  let filter_allowed ~allowed model_ids =
+  }
+  pub fn filter_allowed(allowed: RtAny, model_ids: RtAny) -> RtAny {
     rt_list_filter (fun id -> rt_list_mem id allowed) model_ids
+  }
 }
 
 
@@ -385,14 +434,25 @@ pub mod openrouter { // RT-TODO module
 
 // RT-TODO: nested module/functor
 pub mod xai { // RT-TODO module
-  let client_id = "b1a00492-073a-47ea-816f-4c329264a828"
-  let issuer = "https://auth.x.ai/oauth2"
-  let device_grant = "urn:ietf:params:oauth:grant-type:device_code"
-  let scope = "openid profile email offline_access grok-cli:access api:access"
-  let polling_safety_margin_ms = 3000
+  pub fn client_id() -> RtAny {
+    "b1a00492-073a-47ea-816f-4c329264a828"
+  }
+  pub fn issuer() -> RtAny {
+    "https://auth.x.ai/oauth2"
+  }
+  pub fn device_grant() -> RtAny {
+    "urn:ietf:params:oauth:grant-type:device_code"
+  }
+  pub fn scope() -> RtAny {
+    "openid profile email offline_access grok-cli:access api:access"
+  }
+  pub fn polling_safety_margin_ms() -> RtAny {
+    3000
 
-  let positive_seconds value fallback =
+  }
+  pub fn positive_seconds(value: RtAny, fallback: RtAny) -> RtAny {
     if value > 0 then value else fallback
+  }
 }
 
 
@@ -400,15 +460,33 @@ pub mod xai { // RT-TODO module
 
 // RT-TODO: nested module/functor
 pub mod chatgpt { // RT-TODO module
-  let registration_client_id = "dynamic_agent_client"
-  let agent_name = "OpenCode"
-  let issuer = "https://auth.openai.com"
-  let token_url = issuer + "/api/accounts/oauth/token"
-  let revoke_url = issuer + "/api/accounts/oauth/revoke"
-  let resource = "https://api.openai.com/v1"
-  let token_sharing_scope = "chatgpt.tokens.use.direct"
-  let host_id_storage_key = "chatgpt-agent-host-id"
-  let expired_storage_key = "chatgpt-expired-clients"
+  pub fn registration_client_id() -> RtAny {
+    "dynamic_agent_client"
+  }
+  pub fn agent_name() -> RtAny {
+    "OpenCode"
+  }
+  pub fn issuer() -> RtAny {
+    "https://auth.openai.com"
+  }
+  pub fn token_url() -> RtAny {
+    issuer + "/api/accounts/oauth/token"
+  }
+  pub fn revoke_url() -> RtAny {
+    issuer + "/api/accounts/oauth/revoke"
+  }
+  pub fn resource() -> RtAny {
+    "https://api.openai.com/v1"
+  }
+  pub fn token_sharing_scope() -> RtAny {
+    "chatgpt.tokens.use.direct"
+  }
+  pub fn host_id_storage_key() -> RtAny {
+    "chatgpt-agent-host-id"
+  }
+  pub fn expired_storage_key() -> RtAny {
+    "chatgpt-expired-clients"
+  }
 }
 
 
@@ -416,23 +494,36 @@ pub mod chatgpt { // RT-TODO module
 
 // RT-TODO: nested module/functor
 pub mod gitlab { // RT-TODO module
-  let bundled_client_id =
+  pub fn bundled_client_id() -> RtAny {
     "fd180700a8f9c5d5557aca231632dd0611a1135a3bb510a741d5a988a3394fa7"
 
-  let legacy_client_id =
+  }
+  pub fn legacy_client_id() -> RtAny {
     "1d89f9fdb23ee96d4e603201f6861dab6e143c5c3c00469a018a2d94bdc03d4e"
 
-  let gitlab_com_host = "gitlab.com"
-  let oauth_scope = "api"
-  let redirect_uri = "http://127.0.0.1:8080/callback"
-  let discovery_timeout_s = 10
+  }
+  pub fn gitlab_com_host() -> RtAny {
+    "gitlab.com"
+  }
+  pub fn oauth_scope() -> RtAny {
+    "api"
+  }
+  pub fn redirect_uri() -> RtAny {
+    "http://127.0.0.1:8080/callback"
+  }
+  pub fn discovery_timeout_s() -> RtAny {
+    10
 
-  let instance_url ~env = rt_option_value env default: "https://gitlab.com"
+  }
+  pub fn instance_url(env: RtAny) -> RtAny {
+    rt_option_value env default: "https://gitlab.com"
 
-  let client_id ~env_override =
+  }
+  pub fn client_id(env_override: RtAny) -> RtAny {
     match env_override with
     | Some value when trim value != "" -> trim value
     | _ -> bundled_client_id
+  }
 }
 
 
@@ -440,18 +531,27 @@ pub mod gitlab { // RT-TODO module
 
 // RT-TODO: nested module/functor
 pub mod snowflake { // RT-TODO module
-  let client_id = "LOCAL_APPLICATION"
+  pub fn client_id() -> RtAny {
+    "LOCAL_APPLICATION"
 
-  let normalize_account = function
+  }
+  pub fn normalize_account() -> RtAny {
+    function
     | Some account when trim account != "" -> Some (trim account)
     | _ -> None
 
-  let issuer account = "https://" + account + ".snowflakecomputing.com"
+  }
+  pub fn issuer(account: RtAny) -> RtAny {
+    "https://" + account + ".snowflakecomputing.com"
 
-  let base_url account = issuer account + "/api/v2/cortex/v1"
+  }
+  pub fn base_url(account: RtAny) -> RtAny {
+    issuer account + "/api/v2/cortex/v1"
 
-  let env_token ~token ~pat =
+  }
+  pub fn env_token(token: RtAny, pat: RtAny) -> RtAny {
     match token with Some _ -> token | None -> pat
+  }
 }
 
 
@@ -459,13 +559,23 @@ pub mod snowflake { // RT-TODO module
 
 // RT-TODO: nested module/functor
 pub mod poe { // RT-TODO module
-  let client_id = "client_728290227fc048cc9262091a1ea197ea"
-  let issuer = "https://poe.com"
-  let token_url = "https://api.poe.com/token"
-  let scope = "apikey:create"
-  let max_expiry = 8_640_000_000_000_000
+  pub fn client_id() -> RtAny {
+    "client_728290227fc048cc9262091a1ea197ea"
+  }
+  pub fn issuer() -> RtAny {
+    "https://poe.com"
+  }
+  pub fn token_url() -> RtAny {
+    "https://api.poe.com/token"
+  }
+  pub fn scope() -> RtAny {
+    "apikey:create"
+  }
+  pub fn max_expiry() -> RtAny {
+    8_640_000_000_000_000
 
-  let authorize_url ~redirect_uri ~challenge ~state =
+  }
+  pub fn authorize_url(redirect_uri: RtAny, challenge: RtAny, state: RtAny) -> RtAny {
     issuer + "/oauth/authorize?response_type=code&client_id=" + client_id
     + "&redirect_uri=" + redirect_uri + "&scope=" + scope
     + "&code_challenge=" + challenge
@@ -473,7 +583,8 @@ pub mod poe { // RT-TODO module
 
   /* callbackError: state first, issuer only when present, error
      detail never echoes the state. */
-  let callback_error ~state ~param =
+  }
+  pub fn callback_error(state: RtAny, param: RtAny) -> RtAny {
     if param "state" != Some state then Some "Invalid OAuth state"
     else
       match param "iss" with
@@ -494,19 +605,25 @@ pub mod poe { // RT-TODO module
               | Some code when trim code != "" -> None
               | _ -> Some "Missing authorization code"))
 
-  let cancelled ~state ~param =
+  }
+  pub fn cancelled(state: RtAny, param: RtAny) -> RtAny {
     param "state" = Some state
     && (match param "iss" with None -> true | Some iss -> iss = issuer)
     && param "error" = Some "access_denied"
 
-  let expires ~now_ms = function
+  }
+  pub fn expires(now_ms: RtAny) -> RtAny {
+    function
     | None -> Ok max_expiry
     | Some seconds ->
         let expires = now_ms + (seconds * 1000) in
         if expires > max_expiry then Error "Invalid Poe API key expiry"
         else Ok expires
 
-  let refresh_error = "Poe API key expired. Log in with Poe again."
+  }
+  pub fn refresh_error() -> RtAny {
+    "Poe API key expired. Log in with Poe again."
+  }
 }
 
 
@@ -516,7 +633,7 @@ pub mod poe { // RT-TODO module
 pub mod databricks { // RT-TODO module
   /* The template adds its own scheme; tooling documents the host
      with one, so strip scheme and trailing slashes. */
-  let normalize_host host =
+  pub fn normalize_host(host: RtAny) -> RtAny {
     let host = trim host in
     let host =
       if starts_with prefix: "https://" host then
@@ -527,7 +644,8 @@ pub mod databricks { // RT-TODO module
     in
     strip_trailing_slashes host
 
-  let substitute_host ~base_url ~host =
+  }
+  pub fn substitute_host(base_url: RtAny, host: RtAny) -> RtAny {
     if not (contains_ci "${DATABRICKS_HOST}" base_url) then base_url
     else
       let host = normalize_host host in
@@ -551,18 +669,22 @@ pub mod databricks { // RT-TODO module
       rt_buffer_contents buf
 
   /* Claude models cache only through explicit cache_control. */
-  let cache_format model_id =
+  }
+  pub fn cache_format(model_id: RtAny) -> RtAny {
     if contains_ci "claude" model_id then Some "anthropic" else None
+  }
 }
 
 
 // RT-TODO: nested module/functor
 pub mod sap { // RT-TODO module
-  let env_names =
+  pub fn env_names() -> RtAny {
     [ "AICORE_SERVICE_KEY"; "AICORE_DEPLOYMENT_ID"; "AICORE_RESOURCE_GROUP" ]
 
-  let factory_error package =
+  }
+  pub fn factory_error(package: RtAny) -> RtAny {
     "Package " + package + " provider factory export is not callable"
+  }
 }
 
 
@@ -580,13 +702,21 @@ pub struct LocalModel {
 
 // RT-TODO: nested module/functor
 pub mod local { // RT-TODO module
-  let request_timeout_s = 15
-  let discovery_interval_s = 30
-  let package = "@opencode/ai/providers/openai-compatible"
-  let decision_package = "@opencode/ai/providers/openai-compatible/decisions"
+  pub fn request_timeout_s() -> RtAny {
+    15
+  }
+  pub fn discovery_interval_s() -> RtAny {
+    30
+  }
+  pub fn package() -> RtAny {
+    "@opencode/ai/providers/openai-compatible"
+  }
+  pub fn decision_package() -> RtAny {
+    "@opencode/ai/providers/openai-compatible/decisions"
 
   /* Configured baseURL root: strip the client suffix (default /v1). */
-  let root_of ~suffixes base_url =
+  }
+  pub fn root_of(suffixes: RtAny, base_url: RtAny) -> RtAny {
     let root = strip_trailing_slashes (trim base_url) in
     rt_list_fold_left
       (fun root suffix ->
@@ -594,6 +724,7 @@ pub mod local { // RT-TODO module
           rt_string_sub root 0 (rt_string_length root - rt_string_length suffix)
         else root)
       root suffixes
+  }
 }
 
 
@@ -621,12 +752,16 @@ pub fn sort_models(models: RtAny) -> RtAny {
 
 // RT-TODO: nested module/functor
 pub mod ollama { // RT-TODO module
-  let origin = "http://127.0.0.1:11434"
-  let strip_suffixes = [ "/v1"; "/api" ]
+  pub fn origin() -> RtAny {
+    "http://127.0.0.1:11434"
+  }
+  pub fn strip_suffixes() -> RtAny {
+    [ "/v1"; "/api" ]
 
   /* /api/tags summaries; completion capability (from /api/show)
      decides inclusion, tools/vision/context come from show. */
-  let decode ~tags ~show =
+  }
+  pub fn decode(tags: RtAny, show: RtAny) -> RtAny {
     match crate::json::find "models" tags with
     | Some (crate::json::Array items) ->
         items
@@ -680,15 +815,20 @@ pub mod ollama { // RT-TODO module
                          decision = false;
                        })
     | _ -> []
+  }
 }
 
 
 // RT-TODO: nested module/functor
 pub mod lmstudio { // RT-TODO module
-  let origin = "http://127.0.0.1:1234"
-  let strip_suffixes = [ "/api/v1"; "/v1" ]
+  pub fn origin() -> RtAny {
+    "http://127.0.0.1:1234"
+  }
+  pub fn strip_suffixes() -> RtAny {
+    [ "/api/v1"; "/v1" ]
 
-  let decode (json : crate::json::t) =
+  }
+  pub fn decode(json: RtAny, crate: RtAny) -> RtAny {
     match crate::json::find "models" json with
     | Some (crate::json::Array items) ->
         items
@@ -739,14 +879,17 @@ pub mod lmstudio { // RT-TODO module
                | _ -> None)
         |> sort_models
     | _ -> []
+  }
 }
 
 
 // RT-TODO: nested module/functor
 pub mod vllm { // RT-TODO module
-  let origin = "http://127.0.0.1:8000"
+  pub fn origin() -> RtAny {
+    "http://127.0.0.1:8000"
 
-  let decode (json : crate::json::t) =
+  }
+  pub fn decode(json: RtAny, crate: RtAny) -> RtAny {
     match crate::json::find "data" json with
     | Some (crate::json::Array items) ->
         items
@@ -766,109 +909,7 @@ pub mod vllm { // RT-TODO module
                | _ -> None)
         |> sort_models
     | _ -> []
-}
-
-
-/* ---------- gateways: litellm/portkey/kong/bifrost/modal ---------- */
-
-// RT-TODO: nested module/functor
-pub mod gateway_plugin { // RT-TODO module
-  type spec = {
-    provider_id : String;
-    key_env : Vec<String>;
-    base_url_env : Vec<String>;
-    key_header : Option<String>;
-    default_root : Option<String>;
-    non_chat_markers : Vec<String>;
-    max_pages : Option<i64>;
   }
-
-  let litellm =
-    {
-      provider_id = "litellm";
-      key_env = [ "LITELLM_API_KEY"; "LITELLM_PROXY_API_KEY" ];
-      base_url_env = [ "LITELLM_BASE_URL"; "LITELLM_PROXY_URL" ];
-      key_header = None;
-      default_root = None;
-      non_chat_markers = [];
-      max_pages = None;
-    }
-
-  let portkey =
-    {
-      provider_id = "portkey";
-      key_env = [ "PORTKEY_API_KEY" ];
-      base_url_env = [ "PORTKEY_BASE_URL" ];
-      key_header = Some "x-portkey-api-key";
-      default_root = Some "https://api.portkey.ai";
-      non_chat_markers =
-        [ "embed"; "rerank"; "moderation"; "whisper"; "transcribe"; "tts";
-          "dall-e"; "image-gen" ];
-      max_pages = Some 50;
-    }
-
-  let kong =
-    {
-      provider_id = "kong";
-      key_env = [ "KONG_API_KEY" ];
-      base_url_env = [ "KONG_BASE_URL" ];
-      key_header = Some "apikey";
-      default_root = None;
-      non_chat_markers = [];
-      max_pages = None;
-    }
-
-  let bifrost =
-    {
-      provider_id = "bifrost";
-      key_env = [ "BIFROST_API_KEY" ];
-      base_url_env = [ "BIFROST_BASE_URL" ];
-      key_header = Some "x-bf-vk";
-      default_root = None;
-      non_chat_markers =
-        [ "embed"; "rerank"; "moderation"; "whisper"; "transcri"; "tts";
-          "dall-e"; "image"; "audio"; "realtime"; "speech"; "container" ];
-      max_pages = Some 20;
-    }
-
-  let is_chat_model spec id =
-    not (rt_list_exists (fun marker -> contains_ci marker id) spec.non_chat_markers)
-
-  /* LiteLLM chat modes kept from deployment discovery. */
-  let litellm_chat_mode mode = mode = "chat" || mode = "responses"
-
-  /* discovery.ts Vec<gateway> cache key: one SharedCache entry
-     per provider connection, so a credential, key, header,
-     format, Vec<or>-URL change refetches at once while an
-     unchanged gateway refreshes on the cache interval. Secrets
-     enter only as fingerprints. */
-  let discovery_cache_key ~provider_id ~credential_id ~api_key ~headers
-      ~format ~list_url =
-    let headers_text =
-      headers
-      |> rt_list_map (fun (name, value) -> name + "=" + value)
-      |> rt_string_concat "\n"
-    in
-    rt_string_concat ":"
-      [
-        "gateway-discovery";
-        provider_id;
-        credential_id;
-        crate::shared_cache::fingerprint (rt_option_value api_key default: "");
-        crate::shared_cache::fingerprint headers_text;
-        format;
-        list_url;
-      ]
 }
 
-
-// RT-TODO: nested module/functor
-pub mod modal { // RT-TODO module
-  let env_name = "MODAL_PROXY_TOKEN"
-
-  let models_cache_key ~connection_key ~fingerprint ~base_url =
-    "modal:"
-    + rt_option_value connection_key default: "env:MODAL_PROXY_TOKEN"
-    + ":" + fingerprint + ":" + strip_trailing_slashes base_url
-}
 

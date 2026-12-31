@@ -31,11 +31,11 @@ pub struct Oklch {
     pub h: f64,
 }
 
-pub fn clamp(v: _, lo: _, hi: _) {
+pub fn clamp(v: super::RtTodo, lo: super::RtTodo, hi: super::RtTodo) {
     std::cmp::max(lo, std::cmp::min(hi, v))
 }
 
-pub fn srgb_to_linear(v: _) {
+pub fn srgb_to_linear(v: super::RtTodo) {
     if (v <= 0.04045) {
         (v / 12.92)
     } else {
@@ -43,7 +43,7 @@ pub fn srgb_to_linear(v: _) {
     }
 }
 
-pub fn linear_to_srgb(v: _) {
+pub fn linear_to_srgb(v: super::RtTodo) {
     if (v <= 0.0031308) {
         (v * 12.92)
     } else {
@@ -51,7 +51,7 @@ pub fn linear_to_srgb(v: _) {
     }
 }
 
-pub fn cbrt(v: _) {
+pub fn cbrt(v: super::RtTodo) {
     (v).powf((1.0 / 3.0))
 }
 
@@ -81,7 +81,7 @@ pub fn rgb_to_oklch(color: crate::tui_theme::Color) {
     }
 }
 
-pub fn oklch_to_rgb_float(v: _) {
+pub fn oklch_to_rgb_float(v: super::RtTodo) {
     {
         let a = (v.c * (cos)(((v.h * std::f64::consts::PI) / 180.0)));
         let b = (v.c * (sin)(((v.h * std::f64::consts::PI) / 180.0)));
@@ -99,11 +99,11 @@ pub fn oklch_to_rgb_float(v: _) {
     }
 }
 
-pub fn fit_oklch(v: _) {
+pub fn fit_oklch(v: super::RtTodo) {
     {
         let base = Oklch { l: (clamp)(v.l, 0.0, 1.0), c: std::cmp::max(0.0, v.c), h: (((v.h % 360.0) + 360.0) % 360.0) };
         {
-            fn inside(__p0: _) {
+            fn inside(__p0: super::RtTodo) {
                 let (r, g, b) = __p0;
                 ((((((r >= 0.0) && (r <= 1.0)) && (g >= 0.0)) && (g <= 1.0)) && (b >= 0.0)) && (b <= 1.0))
             }
@@ -111,7 +111,7 @@ pub fn fit_oklch(v: _) {
                 base
             } else {
                 {
-                    fn try_index(i: _) {
+                    fn try_index(i: super::RtTodo) {
                         if (i >= 24) {
                             { c: 0.0, ..base.clone() }
                         } else {
@@ -132,12 +132,12 @@ pub fn fit_oklch(v: _) {
     }
 }
 
-pub fn oklch_to_color(v: _, a: _) {
+pub fn oklch_to_color(v: super::RtTodo, a: super::RtTodo) {
     let a = a.unwrap_or(255);
     {
         let (r, g, b) = (oklch_to_rgb_float)((fit_oklch)(v));
         {
-            fn byte(x: _) {
+            fn byte(x: super::RtTodo) {
                 ((((clamp)(x, 0.0, 1.0) * 255.0)).round() as i64)
             }
             /* RT-TODO: record literal type */ { r: (byte)(r), g: (byte)(g), b: (byte)(b), a }
@@ -146,7 +146,7 @@ pub fn oklch_to_color(v: _, a: _) {
 }
 
 // --- ansi colors (theme/color.ts ansiToRgba) ---
-pub fn ansi_to_rgba(code: _) {
+pub fn ansi_to_rgba(code: super::RtTodo) {
     if (code < 16) {
         crate::tui_theme::of_hex(vec!["#000000", "#800000", "#008000", "#808000", "#000080", "#800080", "#008080", "#c0c0c0", "#808080", "#ff0000", "#00ff00", "#ffff00", "#0000ff", "#ff00ff", "#00ffff", "#ffffff"][(std::cmp::max(0, code)) as usize].clone())
     } else {
@@ -154,7 +154,7 @@ pub fn ansi_to_rgba(code: _) {
             {
                 let index = (code - 16);
                 {
-                    fn value(part: _) {
+                    fn value(part: super::RtTodo) {
                         if (part == 0) {
                             0
                         } else {
@@ -185,7 +185,7 @@ pub struct V1Resolved {
     pub has_selected_list_item_text: bool,
 }
 
-pub fn v1_get(resolved: _, key: _) {
+pub fn v1_get(resolved: super::RtTodo, key: super::RtTodo) {
     resolved.colors.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"))
 }
 
@@ -199,7 +199,7 @@ pub fn resolve_v1_colors(document: crate::json::Json, mode: Mode) -> Result<V1Re
             Some(crate::json::Json::Object(theme)) => {
                 let mode_name = crate::tui_theme::mode_to_string(mode);
                 {
-                    fn resolve(value: _, chain: _) {
+                    fn resolve(value: super::RtTodo, chain: super::RtTodo) {
                         match value {
                             crate::json::Json::String("transparent" | "none") => Ok(crate::tui_theme::transparent),
                             crate::json::Json::String(s) if (((s.len() as i64) > 0) && (s[(0) as usize] == b'#')) => /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(Ok(crate::tui_theme::of_hex(s))) })() {
@@ -234,7 +234,7 @@ pub fn resolve_v1_colors(document: crate::json::Json, mode: Mode) -> Result<V1Re
                         }
                     }
                     {
-                        fn collect(acc: _, __arg: _) {
+                        fn collect(acc: super::RtTodo, __arg: super::RtTodo) {
                             match __arg {
                                 [] => Ok({ let mut v = acc.clone(); v.reverse(); v }),
                                 /* RT-TODO: cons pattern head/tail */ [(key, _), ..] /* tail: rest */ if (((key == "selectedListItemText") || (key == "backgroundMenu")) || (key == "thinkingOpacity")) => (collect)(acc, rest),
@@ -284,7 +284,7 @@ pub fn luminance(color: crate::tui_theme::Color) {
     ((((0.299 * (color.r as f64)) / 255.0) + ((0.587 * (color.g as f64)) / 255.0)) + ((0.114 * (color.b as f64)) / 255.0))
 }
 
-pub fn detect_mode(resolved: _) {
+pub fn detect_mode(resolved: super::RtTodo) {
     if ((luminance)((v1_get)(resolved, "text")) > (luminance)((v1_get)(resolved, "background"))) {
         crate::tui_theme::Dark
     } else {
@@ -292,7 +292,7 @@ pub fn detect_mode(resolved: _) {
     }
 }
 
-pub fn selected_foreground(resolved: _, background: _) {
+pub fn selected_foreground(resolved: super::RtTodo, background: super::RtTodo) {
     if resolved.has_selected_list_item_text {
         (v1_get)(resolved, "selectedListItemText")
     } else {
@@ -312,7 +312,7 @@ pub fn steps() {
     vec![100, 200, 300, 400, 500, 600, 700, 800, 900]
 }
 
-pub fn hue_scale(color: _, mode: _) {
+pub fn hue_scale(color: super::RtTodo, mode: super::RtTodo) {
     {
         let value = (rgb_to_oklch)(color);
         {
@@ -332,7 +332,7 @@ pub fn hue_scale(color: _, mode: _) {
     }
 }
 
-pub fn interpolate(first: _, second: _, amount: _) {
+pub fn interpolate(first: super::RtTodo, second: super::RtTodo, amount: super::RtTodo) {
     {
         let start = (rgb_to_oklch)(first);
         let finish = (rgb_to_oklch)(second);
@@ -348,7 +348,7 @@ pub fn interpolate(first: _, second: _, amount: _) {
 
 /* neutralAnchors reversed: 200 text, 400 textMuted, 600 element/menu,
    700 panel, 800 background; other steps interpolate/extrapolate.  */
-pub fn neutral_scale(resolved: _) {
+pub fn neutral_scale(resolved: super::RtTodo) {
     {
         let anchors = vec![(200, (v1_get)(resolved, "text")), (400, (v1_get)(resolved, "textMuted")), (600, (v1_get)(resolved, "backgroundElement")), (700, (v1_get)(resolved, "backgroundPanel")), (800, (v1_get)(resolved, "background"))];
         steps.iter().cloned().map(|step| match anchors.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()) {
@@ -387,7 +387,7 @@ pub fn categorical_tokens() {
     vec!["secondary", "accent", "success", "warning", "primary", "error", "info"]
 }
 
-pub fn hue_reference_angles(mode: _) {
+pub fn hue_reference_angles(mode: super::RtTodo) {
     {
         let references = match mode {
             crate::tui_theme::Light => vec![("red", "#fca5a5"), ("orange", "#fdba74"), ("yellow", "#fde047"), ("green", "#86efac"), ("cyan", "#67e8f9"), ("blue", "#93c5fd"), ("purple", "#d8b4fe")],
@@ -405,12 +405,12 @@ pub fn hue_reference_angles(mode: _) {
    are scanned accent, success, warning, primary, error, info,
    secondary; per hue the closest color wins, then accent and
    primary unconditionally take ownership of their inferred hues.  */
-pub fn infer_hues(resolved: _) {
+pub fn infer_hues(resolved: super::RtTodo) {
     {
         let angles_light = (hue_reference_angles)(crate::tui_theme::Light);
         let angles_dark = (hue_reference_angles)(crate::tui_theme::Dark);
         {
-            fn infer(color: _) {
+            fn infer(color: super::RtTodo) {
                 {
                     let value = (rgb_to_oklch)(color);
                     if ((color.a == 0) || (value.c < 0.03)) {
@@ -423,7 +423,7 @@ pub fn infer_hues(resolved: _) {
                                 angles_dark
                             };
                             {
-                                fn distance(angle: _) {
+                                fn distance(angle: super::RtTodo) {
                                     {
                                         let diff = (abs_float)((value.h - angle));
                                         std::cmp::min(diff, (360.0 - diff))
@@ -486,7 +486,7 @@ pub fn infer_hues(resolved: _) {
     }
 }
 
-pub fn dialog_background(resolved: _) {
+pub fn dialog_background(resolved: super::RtTodo) {
     {
         let panel = (v1_get)(resolved, "backgroundPanel");
         if (panel.a == 255) {
@@ -510,7 +510,7 @@ pub fn dialog_background(resolved: _) {
     }
 }
 
-pub fn migrate_v1(name: _, resolved: _, mode: _) -> crate::tui_theme::TuiTheme {
+pub fn migrate_v1(name: super::RtTodo, resolved: super::RtTodo, mode: super::RtTodo) -> crate::tui_theme::TuiTheme {
     {
         let get = (v1_get)(resolved);
         {
@@ -518,14 +518,14 @@ pub fn migrate_v1(name: _, resolved: _, mode: _) -> crate::tui_theme::TuiTheme {
             {
                 let (by_token, by_hue) = (infer_hues)(resolved);
                 {
-                    fn hue_scale_of(hue_name: _) {
+                    fn hue_scale_of(hue_name: super::RtTodo) {
                         match by_hue.iter().find(|(k, _)| *k == hue_name).map(|(_, v)| v.clone()) {
                             Some(color) => (hue_scale)(color, mode),
                             None => neutral,
                         }
                     }
                     {
-                        fn token_scale(token: _) {
+                        fn token_scale(token: super::RtTodo) {
                             match by_token.iter().find(|(k, _)| *k == token).map(|(_, v)| v.clone()) {
                                 Some(hue) => (hue_scale_of)(hue),
                                 None => neutral,
@@ -558,7 +558,7 @@ pub fn migrate_v1(name: _, resolved: _, mode: _) -> crate::tui_theme::TuiTheme {
                                     let selected = (selected_foreground)(resolved, (get)("primary"));
                                     let destructive = (selected_foreground)(resolved, (get)("error"));
                                     {
-                                        fn feedback(color: _) {
+                                        fn feedback(color: super::RtTodo) {
                                             /* RT-TODO: record literal type */ { base: color, muted: color }
                                         }
                                         /* RT-TODO: record literal type */ { name, mode, hue: /* RT-TODO: record literal type */ { gray: neutral, blue: (hue_scale_of)("blue"), orange: (hue_scale_of)("orange"), purple: (hue_scale_of)("purple"), red: (hue_scale_of)("red"), green: (hue_scale_of)("green"), accent: (token_scale)("accent"), interactive: (token_scale)("primary"), neutral }, categorical, text_base, text_muted, text_faint: text_muted, text_selection: selected, text_action_primary: crate::tui_theme::stateful(selected, primary, text_muted, text_base), text_action_secondary: crate::tui_theme::stateful(text_base, text_muted), text_action_destructive: crate::tui_theme::stateful(text_muted, destructive), text_formfield: crate::tui_theme::stateful(primary, primary, primary, primary, text_muted, text_base), text_feedback_error: (feedback)((get)("error")), text_feedback_warning: (feedback)((get)("warning")), text_feedback_success: (feedback)((get)("success")), text_feedback_info: (feedback)((get)("info")), background_base, background_selection: primary, background_raised_base: raised_base, background_raised_high: raised_high, background_raised_max: raised_max, background_action_primary: crate::tui_theme::stateful(raised_base, primary, crate::tui_theme::transparent, crate::tui_theme::transparent), background_action_secondary: crate::tui_theme::stateful(crate::tui_theme::transparent), background_action_destructive: crate::tui_theme::stateful((get)("error")), background_formfield: crate::tui_theme::stateful(background_base), background_feedback_error: background_base, background_feedback_warning: background_base, background_feedback_success: background_base, background_feedback_info: background_base, border_base: (get)("border"), scrollbar_base: (get)("borderActive"), diff: /* RT-TODO: record literal type */ { text_added: (get)("diffAdded"), text_removed: (get)("diffRemoved"), text_context: (get)("diffContext"), text_hunk_header: (get)("diffHunkHeader"), background_added: (get)("diffAddedBg"), background_removed: (get)("diffRemovedBg"), background_context: (get)("diffContextBg"), highlight_added: (get)("diffHighlightAdded"), highlight_removed: (get)("diffHighlightRemoved"), line_number_text: (get)("diffLineNumber"), line_number_background_added: (get)("diffAddedLineNumberBg"), line_number_background_removed: (get)("diffRemovedLineNumberBg") }, find_text_current: selected, find_background_match: raised_max, find_background_current: primary, syntax: /* RT-TODO: record literal type */ { comment: (get)("syntaxComment"), keyword: (get)("syntaxKeyword"), function_: (get)("syntaxFunction"), variable: (get)("syntaxVariable"), string_: (get)("syntaxString"), number: (get)("syntaxNumber"), type_: (get)("syntaxType"), operator: (get)("syntaxOperator"), punctuation: (get)("syntaxPunctuation") }, markdown: /* RT-TODO: record literal type */ { text: (get)("markdownText"), heading: (get)("markdownHeading"), link: (get)("markdownLink"), link_text: (get)("markdownLinkText"), code: (get)("markdownCode"), block_quote: (get)("markdownBlockQuote"), emphasis: (get)("markdownEmph"), strong: (get)("markdownStrong"), horizontal_rule: (get)("markdownHorizontalRule"), list_item: (get)("markdownListItem"), list_enumeration: (get)("markdownListEnumeration"), image: (get)("markdownImage"), image_text: (get)("markdownImageText"), code_block: (get)("markdownCodeBlock") }, dialog_background_base: (dialog_background)(resolved), dialog_background_raised_high: raised_high, dialog_action_hovered: raised_high, dialog_footer_text_muted: text_muted }
@@ -607,14 +607,14 @@ pub struct NewProfile {
     pub readable_hue: Vec<(i64, f64)>,
 }
 
-pub fn new_profile(__arg: _) {
+pub fn new_profile(__arg: super::RtTodo) {
     match __arg {
         crate::tui_theme::Dark => NewProfile { surface: vec![(900, 0.0), (800, 0.039), (700, 0.057), (600, 0.11), (500, 0.175), (400, 0.253)], text_steps: vec![(200, 0.719), (300, 0.538)], hue_lightness: vec![(100, (-0.035)), (200, (-0.023)), (300, (-0.003)), (600, 0.095), (700, 0.071), (800, 0.024), (900, 0.012)], hue_chroma: vec![(100, 0.1), (200, 0.24), (300, 0.22), (500, 0.64), (600, 0.2), (700, 0.14), (800, 0.09), (900, 0.07)], hue_mid: 0.55, readable: vec![(800, 0.95), (700, 0.92), (600, 0.81), (500, 0.66), (900, 0.99)], readable_hue: vec![(600, 0.7), (700, 0.82), (800, 0.92), (900, 0.99)] },
         crate::tui_theme::Light => NewProfile { surface: vec![(900, 0.0), (800, (-0.015)), (700, (-0.039)), (600, (-0.102)), (500, (-0.145)), (400, (-0.227))], text_steps: vec![(200, 0.688), (300, 0.484)], hue_lightness: vec![(100, 0.083), (200, 0.13), (300, 0.116), (600, 0.021), (700, (-0.002)), (800, (-0.004)), (900, (-0.008))], hue_chroma: vec![(100, 0.19), (200, 0.12), (300, 0.16), (500, 0.38), (600, 0.17), (700, 0.1), (800, 0.05), (900, 0.02)], hue_mid: 0.65, readable: vec![(800, 0.96), (700, 0.89), (600, 0.74), (500, 0.64), (900, 0.97)], readable_hue: vec![(600, 0.78), (700, 0.88), (800, 0.93), (900, 0.97)] },
     }
 }
 
-pub fn mix_oklch(start: _, finish: _, amount: _) {
+pub fn mix_oklch(start: super::RtTodo, finish: super::RtTodo, amount: super::RtTodo) {
     {
         let start_hue = if (start.c > 0.002) {
             start.h
@@ -642,7 +642,7 @@ pub struct NewNeutral {
     pub readable: fn(Oklch, f64) -> Oklch,
 }
 
-pub fn neutral_scale_new(resolved: _, mode: _) {
+pub fn neutral_scale_new(resolved: super::RtTodo, mode: super::RtTodo) {
     {
         let get = (v1_get)(resolved);
         {
@@ -677,7 +677,7 @@ pub fn neutral_scale_new(resolved: _, mode: _) {
                                 {
                                     let page_lightness = page.l;
                                     {
-                                        fn tint(colors: _) {
+                                        fn tint(colors: super::RtTodo) {
                                             match colors.iter().cloned().find(|x| (opaque)(x.clone())) {
                                                 Some(color) => (rgb_to_oklch)(color),
                                                 None => page,
@@ -694,7 +694,7 @@ pub fn neutral_scale_new(resolved: _, mode: _) {
                                                 let mut planned = Box::new(Vec::new());
                                                 let mut scale = Box::new(Vec::new());
                                                 {
-                                                    fn set(table: _, step: _, value: _) {
+                                                    fn set(table: super::RtTodo, step: super::RtTodo, value: super::RtTodo) {
                                                         { *table = { let mut v = vec![(step, value)]; v.extend((*table).iter().cloned().filter(|(k, _)| *k != step).collect::<Vec<_>>()); v }; }
                                                     }
                                                     {
@@ -704,11 +704,11 @@ pub fn neutral_scale_new(resolved: _, mode: _) {
                                                             {
                                                                 let page_contrast = (contrast)((get)("text"), (oklch_to_color)(page_color));
                                                                 {
-                                                                    fn readable(color: _, share: _) {
+                                                                    fn readable(color: super::RtTodo, share: super::RtTodo) {
                                                                         {
                                                                             let target = std::cmp::max((page_contrast * share), std::cmp::min(4.5, (page_contrast * 0.95)));
                                                                             {
-                                                                                fn passes(amount: _) {
+                                                                                fn passes(amount: super::RtTodo) {
                                                                                     ((contrast)((get)("text"), (oklch_to_color)((mix_oklch)(color, page_color, amount))) >= target)
                                                                                 }
                                                                                 if (passes)(0.0) {
@@ -827,13 +827,13 @@ pub fn neutral_scale_new(resolved: _, mode: _) {
     }
 }
 
-pub fn hue_scale_new(color: _, mode: _, neutral: _) {
+pub fn hue_scale_new(color: super::RtTodo, mode: super::RtTodo, neutral: super::RtTodo) {
     {
         let profile = (new_profile)(mode);
         {
             let anchor = (rgb_to_oklch)(color);
             {
-                fn lightness(step: _) {
+                fn lightness(step: super::RtTodo) {
                     (neutral.lightness.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")) + profile.hue_lightness.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")))
                 }
                 steps.iter().cloned().map(|step| if (step == 400) {

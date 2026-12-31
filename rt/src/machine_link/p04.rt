@@ -198,7 +198,7 @@ pub fn cipher_state_json(key: String, nonce: String) -> crate::json::Json {
     crate::json::Json::Object(vec![("key".to_string(), crate::json::Json::String((base64url_encode(key)))), ("nonce".to_string(), crate::json::Json::String((nonce.to_string())))])
 }
 
-pub fn resumable_json(state: State) -> crate::json::Json {
+pub fn resumable_json(state: crate::session_execution::State) -> crate::json::Json {
     crate::json::Json::Object((list_append(vec![("machine".to_string(), crate::json::Json::String(state.res_machine)), ("hello".to_string(), state.res_hello.raw)], list_append((match state.res_key {
     Some(key) => { vec![("key".to_string(), crate::json::Json::String(key))] },
     None => { Vec::new() }
@@ -260,7 +260,7 @@ pub fn parse_resumable(json: crate::json::Json) {
 // A link's state in a socket's attachment, with its version, so an
 // attachment from another version is not resumed.
 
-pub fn attachment_json(state: State) -> crate::json::Json {
+pub fn attachment_json(state: crate::session_execution::State) -> crate::json::Json {
     match resumable_json(state) {
     crate::json::Json::Object(fields) => { crate::json::Json::Object((cons(("v".to_string(), crate::json::Json::Number("1".to_string())), fields) /* RT-TODO cons helper */)) },
     json => { json }
@@ -317,7 +317,7 @@ pub fn release_socket(state_id: String /* ~state_id */, socket_id: String /* ~so
 // across in either direction.
 // RT-TODO: return type of open_connection to pin in compile phase.
 
-pub fn open_connection(registry: Registry, carrier: Carrier, machine: Machine /* ~machine */, key: String /* ~key */, hello: String /* ~hello */, mut ciphers: Ciphers /* ~ciphers */, mux_state: Option<String> /* ?mux_state */, send_settings: String /* ?(send_settings = true) */, persist: Option<String> /* ?persist */, budgets: String /* ?(budgets = ) */) {
+pub fn open_connection(registry: Registry, carrier: Carrier, machine: crate::machine_link::Machine /* ~machine */, key: String /* ~key */, hello: String /* ~hello */, mut ciphers: Ciphers /* ~ciphers */, mux_state: Option<String> /* ?mux_state */, send_settings: String /* ?(send_settings = true) */, persist: Option<String> /* ?persist */, budgets: String /* ?(budgets = ) */) {
     let is_mux = (hello.protocol == 4);
     let mut sending = Box::new(false);
     let mut receiving = Box::new(false);
@@ -450,7 +450,7 @@ pub fn serve(persist: Option<String> /* ?persist */, hello_refused: Option<Strin
 // the one the link was served with.
 // RT-TODO: return type of resume to pin in compile phase.
 
-pub fn resume(persist: Option<String> /* ?persist */, budgets: Option<String> /* ?budgets */, interval: i64 /* ?(interval = rekey_interval) */, registry: Registry, carrier: Carrier, state: State) {
+pub fn resume(persist: Option<String> /* ?persist */, budgets: Option<String> /* ?budgets */, interval: i64 /* ?(interval = rekey_interval) */, registry: Registry, carrier: Carrier, state: crate::session_execution::State) {
     match noise::restore_transport(state.res_transport) {
     Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ },
     Ok(transport) => { if ((state.res_hello.protocol == 4) && (state.mux_state == None)) { panic!("{:?}", Refused) /* RT-TODO raise */ };

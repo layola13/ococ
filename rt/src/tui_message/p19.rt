@@ -49,7 +49,7 @@ let chunks =
   list_rev rows
 
 /* (message id, start row, chunk height) in history-body
-   coordinates: the app layer anchors scroll position across
+   coordinates: The App Layer Anchors Scroll Position Across
    disclosure toggles / verbosity changes / auto-folds with
    these (routes/session setGroupExpanded + the fold effect keep
    the header, or the reader's place, on its viewport row). */
@@ -174,7 +174,7 @@ if row < 0 || col < 0 { None
               let _, step = decode_cp line i,
               let step = max 1 step,
               let w =
-                crate::tui::text_width (string_sub line i step),
+                crate::tui::text_width (StringSub Line I Step),
               if r == row && col >= cell && col < cell + max 1 w { found: open_target,
               cell = cell + w,
               i = i + step

@@ -1,5 +1,6 @@
 // Ported from lib/tui_keybind.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 
 /* config/keybind.ts Definitions transcribed 1:1 (name, default,
    description). prompt.paste default is the object form
@@ -19,7 +20,7 @@ pub fn definitions() {
 
 /* which-key names ship in Definitions (config schema/help)
        with no panel handler in the original tui either  */
-pub fn find(name: _) {
+pub fn find(name: RtTodo) {
     definitions.iter().cloned().find(|x| (|d| (d.name == name))(x.clone()))
 }
 
@@ -31,7 +32,7 @@ pub fn find(name: _) {
    both); a KeyStroke object {name,ctrl,shift,meta,super,hyper}
    composes modifier prefixes; a binding object wraps either
    under its key field.  */
-pub fn split_keys(key: _) {
+pub fn split_keys(key: RtTodo) {
     if (key == "none") {
         Vec::new()
     } else {
@@ -43,10 +44,10 @@ pub fn split_keys(key: _) {
    (unknown name, wrong shape) fails the whole resolve; the caller
    logs "invalid keybinds config: ..." and falls back to the pure
    defaults (Keybinds::defaults, even without terminal suspend).  */
-pub fn keystroke_key(item: _) {
+pub fn keystroke_key(item: RtTodo) {
     match crate::json::find("name", item) {
         Some(crate::json::Json::String(name)) => {
-            fn flag(field: _) {
+            fn flag(field: RtTodo) {
                 match crate::json::find(field, item) {
                     None => Ok(false),
                     Some(crate::json::Json::Bool(on)) => Ok(on),
@@ -82,7 +83,7 @@ pub fn keystroke_key(item: _) {
     }
 }
 
-pub fn keys_of_item(__arg: _) {
+pub fn keys_of_item(__arg: RtTodo) {
     match __arg {
         crate::json::Json::String(key) => Ok((split_keys)(key)),
         /* Effect's union tries the key stroke first: an object with a
@@ -92,7 +93,7 @@ pub fn keys_of_item(__arg: _) {
             _ => false,
         } => (keystroke_key)(item).map(|key| vec![key]),
         item @ crate::json::Json::Object(_) => {
-            fn flag(field: _) {
+            fn flag(field: RtTodo) {
                 match crate::json::find(field, item) {
                     None => Ok(()),
                     Some(crate::json::Json::Bool(_)) => Ok(()),
@@ -119,7 +120,7 @@ pub fn keys_of_item(__arg: _) {
     }
 }
 
-pub fn keys_of_value(__arg: _) {
+pub fn keys_of_value(__arg: RtTodo) {
     match __arg {
         crate::json::Json::Bool(false) => Ok(Vec::new()),
         crate::json::Json::String("none") => Ok(Vec::new()),
@@ -133,7 +134,7 @@ pub fn keys_of_value(__arg: _) {
     }
 }
 
-pub fn split_default(default: _) {
+pub fn split_default(default: RtTodo) {
     if (default == "none") {
         Vec::new()
     } else {
@@ -148,7 +149,7 @@ pub fn split_default(default: _) {
    gains ctrl+z in front (deduplicated); a user input.undo
    override is left alone. An unknown name or an undecodable
    value fails the whole resolve (ui/keymap/config.rs).  */
-pub fn resolve_result(config: _, terminal_suspend: _) {
+pub fn resolve_result(config: RtTodo, terminal_suspend: RtTodo) {
     let terminal_suspend = terminal_suspend.unwrap_or(true);
     {
         let overrides = match crate::json::find("keybinds", config) {
@@ -203,14 +204,14 @@ pub fn defaults() {
     }
 }
 
-pub fn resolve(config: _, terminal_suspend: _) {
+pub fn resolve(config: RtTodo, terminal_suspend: RtTodo) {
     match (resolve_result)(terminal_suspend, config) {
         Ok(bindings) => bindings,
         Error(_) => defaults,
     }
 }
 
-pub fn leader_of(config: _) {
+pub fn leader_of(config: RtTodo) {
     match (resolve)(config).iter().find(|(k, _)| *k == "leader").map(|(_, v)| v.clone()) {
         Some(/* RT-TODO: cons pattern head/tail */ [key, ..] /* tail: _ */) => key,
         _ => "",
@@ -218,11 +219,11 @@ pub fn leader_of(config: _) {
 }
 
 // Expand <leader> in a binding key with the effective leader.
-pub fn expand_leader(leader: _, key: _) {
+pub fn expand_leader(leader: RtTodo, key: RtTodo) {
     {
         let token = "<leader>";
         {
-            fn go(acc: _, rest: _) {
+            fn go(acc: RtTodo, rest: RtTodo) {
                 {
                     let len = (rest.len() as i64);
                     let tlen = (token.len() as i64);
@@ -249,7 +250,7 @@ pub fn expand_leader(leader: _, key: _) {
    wins, as List.assoc_opt.  */
 /* RT-TODO: global ref keys_for_cache; Mutex cell */ pub static keys_for_cache: std::sync::Mutex<_> = std::sync::Mutex::new(None);
 
-pub fn keys_for(bindings: _, name: _) {
+pub fn keys_for(bindings: RtTodo, name: RtTodo) {
     {
         let table = match (*keys_for_cache) {
             Some(cached, table) if (cached == bindings) => table,
@@ -275,7 +276,7 @@ pub fn keys_for(bindings: _, name: _) {
 
 /* leader false/"none" disables the leader layer entirely
    (context/keymap.tsx: no timed leader registered)  */
-pub fn leader_key(bindings: _) {
+pub fn leader_key(bindings: RtTodo) {
     match (keys_for)(bindings, "leader") {
         /* RT-TODO: cons pattern head/tail */ [key, ..] /* tail: _ */ => key,
         [] => "",
@@ -288,11 +289,11 @@ pub fn leader_key(bindings: _) {
    "?" key (diff.help lists all three spellings). Normalize both
    sides so every spelling of the same physical key compares
    equal; ctrl/alt/super combos already arrive canonical.  */
-pub fn normalize_alias_eq(key: _, start: _, name: _, m: _, i: _) {
+pub fn normalize_alias_eq(key: RtTodo, start: RtTodo, name: RtTodo, m: RtTodo, i: RtTodo) {
     ((i >= m) || (((key[((start + i)) as usize]).to_ascii_lowercase() == name[(i) as usize]) && (normalize_alias_eq)(key, start, name, m, (i + 1))))
 }
 
-pub fn normalize_alias(key: _, n: _, name: _, value: _) {
+pub fn normalize_alias(key: RtTodo, n: RtTodo, name: RtTodo, value: RtTodo) {
     {
         let m = (name.len() as i64);
         if (n < m) {
@@ -315,7 +316,7 @@ pub fn normalize_alias(key: _, n: _, name: _, value: _) {
     }
 }
 
-pub fn normalize_key(key: _) {
+pub fn normalize_key(key: RtTodo) {
     {
         /* keymap.tsx binding expander aliases, also after modifiers:
      enter->return, esc->escape, pgup->pageup, pgdown->pagedown.
@@ -351,14 +352,14 @@ pub fn normalize_key(key: _) {
     }
 }
 
-pub fn key_equal(a: _, b: _) {
+pub fn key_equal(a: RtTodo, b: RtTodo) {
     ((normalize_key)(a) == (normalize_key)(b))
 }
 
 /* A binding key matches a canonical event key ("ctrl+p", "shift+tab",
    "return", "escape", "pageup", a plain character, ...). Leader
    bindings only match in the leader layer, via [leader_command].  */
-pub fn matches(bindings: _, name: _, key: _) {
+pub fn matches(bindings: RtTodo, name: RtTodo, key: RtTodo) {
     (keys_for)(bindings, name).iter().cloned().any(|bound| ((key_equal)(bound, key) && (!"<leader>".starts_with(&bound))))
 }
 
@@ -366,7 +367,7 @@ pub fn matches(bindings: _, name: _, key: _) {
    whose binding is <leader><key> (first definition wins, matching
    registration order; session.tab.select.N precedes quick_switch
    in effect for digits via the tab layer in tui_app).  */
-pub fn leader_commands(bindings: _, key: _) {
+pub fn leader_commands(bindings: RtTodo, key: RtTodo) {
     definitions.iter().cloned().filter_map(|definition| if (keys_for)(bindings, definition.name).iter().cloned().any(|bound| ("<leader>".starts_with(&bound) && (key_equal)(bound[(8) as usize..((8) + (((bound.len() as i64) - 8))) as usize].to_string(), key))) {
         Some(definition.name)
     } else {
@@ -374,13 +375,13 @@ pub fn leader_commands(bindings: _, key: _) {
     }).collect::<Vec<_>>()
 }
 
-pub fn leader_command(bindings: _, key: _) {
+pub fn leader_command(bindings: RtTodo, key: RtTodo) {
     match (leader_commands)(bindings, key) {
         /* RT-TODO: cons pattern head/tail */ [command, ..] /* tail: _ */ => Some(command),
         [] => None,
     }
 }
 
-pub fn is_leader_key(bindings: _, key: _) {
+pub fn is_leader_key(bindings: RtTodo, key: RtTodo) {
     (key_equal)((leader_key)(bindings), key)
 }

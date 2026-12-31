@@ -1,6 +1,11 @@
 // Ported from lib/mcp.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 
+// Anonymous-record variant payloads from lib/mcp.ml event_message.
+pub struct EventActive { pub cursor: Option<String>, pub truncated: bool }
+pub struct EventEvent { pub event_id: String, pub name: String, pub timestamp: String, pub data: crate::json::Json, pub cursor: Option<String> }
+pub struct EventHeartbeat { pub cursor: Option<String> }
+
 pub fn header_token<T0, R>(text: T0) -> R /* RT-TODO: signature types */ {
   ((text != "") &&string_for_all((|c|{
     ((((((c >= 'a') &&(c <= 'z'))) ||(((c >= 'A') &&(c <= 'Z')))) ||(((c >= '0') &&(c <= '9')))) ||string_contains("!#$%&'*+-.^_`|~",
@@ -41,12 +46,12 @@ pub fn header_params<T0, R>(schema: T0) -> R /* RT-TODO: signature types */ {
                       fields) {
                         Some((crate::json::String(("string"|"integer"|"boolean")))) => if hashtbl_mem(seen,
                         (string_lowercase_ascii(header))) {
-                          Some((format!("%s: x-mcp-header %s is declared twice", at, header)))
+                          Some((format!("{}: x-mcp-header {} is declared twice", at, header)))
                         } else {
                           {
                             {
                               hashtbl_replace(seen, (string_lowercase_ascii(header)), ());
-                              *params = rt_cons(RtRecord {
+                              *params = rt_cons(HeaderParam {
                                 path, header
                               }, (*params)) /* RT-TODO: cons */ /* RT-TODO: ref assign */;
                               None
@@ -110,7 +115,7 @@ pub fn param_headers<T0, T1, R>(params: T0, arguments: T1) -> R /* RT-TODO: sign
           Some((crate::json::Number(raw))) => (match float_of_string_opt(raw) {
             Some(number) if (float_is_finite(number) &&(((!(float_is_integer(number))) ||(float_abs(number) <= 9007199254740991.0)))) =>
             Some((if float_is_integer(number) {
-              format!("%.0f", number)
+              format!("{:.0}", number)
             } else {
               raw
             })), _ => None
@@ -258,7 +263,7 @@ pub fn decode_event_type<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
       (Some(name), Some((crate::json::Array(delivery))), Some((input @ crate::json::Object(_))), Some((payload @ crate::json::Object(_))))
       if ((delivery != vec![]) &&list_for_all((|_arg|match _arg {
         crate::json::String(_) => true, _ => false
-      }), delivery)) => Some(RtRecord {
+      }), delivery)) => Some(EventType {
         name, description: string_field(fields, "description"), delivery: list_filter_map((|_arg|match _arg {
           crate::json::String(text) => Some(text), _ => None
         }), delivery), input_schema: input, payload_schema: payload
@@ -270,7 +275,7 @@ pub fn decode_event_type<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
 pub fn known_event_of<T0, R>(event_type: T0) -> R /* RT-TODO: signature types */ {
   match header_params(event_type.input_schema) {
     Error(_) => None, Ok(headers) => (match (matcher(event_type.input_schema), matcher(event_type.payload_schema)) {
-      (Some(arguments_match), Some(data_match)) => Some(RtRecord {
+      (Some(arguments_match), Some(data_match)) => Some(KnownEvent {
         event_type, headers, arguments_match, data_match
       }), _ => None
     })
@@ -331,7 +336,7 @@ pub fn decode_event_notification<T0, T1, R>(method_name: T0, params: T1) -> R /*
           match list_assoc_opt("error", fields) {
             Some((crate::json::Object(error))) => (match (option_bind((list_assoc_opt("code", error)), crate::json::as_int),
             string_field(error, "message")) {
-              (Some(code), Some(message)) => Some(RtRecord {
+              (Some(code), Some(message)) => Some(EventError {
                 code, message, data: list_assoc_opt("data", error)
               }), _ => None
             }), _ => None
@@ -340,17 +345,17 @@ pub fn decode_event_notification<T0, T1, R>(method_name: T0, params: T1) -> R /*
         match method_name {
           "notifications/events/active" => (match (cursor_of(fields), option_bind((list_assoc_opt("heartbeatMs",
           fields)), crate::json::as_int)) {
-            (Some(cursor), Some(heartbeat)) if (heartbeat> 0) => Some((subscription, Message((Event_active(RtRecord {
+            (Some(cursor), Some(heartbeat)) if (heartbeat> 0) => Some((subscription, Message((Event_active(EventActive {
               cursor, truncated: rt_pipe(bool_field(fields, "truncated"), option_value(/*~default*/ false)) /* RT-TODO: pipe */
             }), Some(heartbeat))))), _ => None
           }), "notifications/events/event" => (match (string_field(fields, "eventId"), string_field(fields,
           "name"), string_field(fields, "timestamp"), list_assoc_opt("data", fields), cursor_of(fields)) {
             (Some(event_id), Some(name), Some(timestamp), Some((data @ crate::json::Object(_))), Some(cursor)) if iso8601(timestamp) =>
-            Some((subscription, Message((Event_event(RtRecord {
+            Some((subscription, Message((Event_event(EventEvent {
               event_id, name, timestamp, data, cursor
             }), None)))), _ => None
           }), "notifications/events/heartbeat" => (match cursor_of(fields) {
-            Some(cursor) => Some((subscription, Message((Event_heartbeat(RtRecord {
+            Some(cursor) => Some((subscription, Message((Event_heartbeat(EventHeartbeat {
               cursor
             }), None)))), None => None
           }), "notifications/events/error" => (match error_of(()) {
@@ -383,7 +388,7 @@ pub fn app_view<T0, R>(tool /* RT-TODO: param pattern tool : tool */: T0) -> R /
         let uri = match string_field(ui, "resourceUri") {
           uri @ Some(_) => uri, None => string_field(meta, "ui/resourceUri")
         };
-        RtRecord {
+        AppView {
           resource_uri:(match uri {
             Some(uri) if ((string_length(uri) >= 5) &&(string_sub(uri, 0, 5) == "ui://")) => Some(uri), _ => None
           }), visibility:(match list_assoc_opt("visibility", ui) {
@@ -429,19 +434,19 @@ pub fn decode_skill<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
     list_assoc_opt("resources", fields)) {
       (Some(uri), Some((frontmatter_json @ crate::json::Object(frontmatter))), resources) if ((string_field(frontmatter,
       "name") != None) &&(string_field(frontmatter, "description") != None)) => (match resources {
-        Some((crate::json::String("dynamic"))) => Some(RtRecord {
+        Some((crate::json::String("dynamic"))) => Some(Skill {
           uri, frontmatter: frontmatter_json, resources: Dynamic, raw: value
         }), Some((crate::json::Array(items))) => {
           let files = list_filter_map((|_arg|match _arg {
             crate::json::Object(file) => (match (string_field(file, "uri"), string_field(file, "digest"), option_bind((list_assoc_opt("size",
             file)), crate::json::as_int)) {
-              (Some(uri), Some(digest), Some(size)) => Some(RtRecord {
+              (Some(uri), Some(digest), Some(size)) => Some(SkillFileEntry {
                 uri, digest, size
               }), _ => None
             }), _ => None
           }), items);
           if (list_length(files) == list_length(items)) {
-            Some(RtRecord {
+            Some(Skill {
               uri, frontmatter: frontmatter_json, resources: Files(files), raw: value
             })
           } else {
@@ -482,10 +487,10 @@ pub fn skill_file_uri<T0, T1, R>(skill /* RT-TODO: param pattern skill : skill *
 pub fn verify_skill_file<T0, T1, T2, R>(skill /* RT-TODO: param pattern skill : skill */: T0, uri: T1, content: T2) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
   /* Frontmatter of SKILL.md must match the entry. */ {
     let bytes = match content {
-      RtRecord {
+      SkillFile {
         text: Some(text), ..
       }
-      => text, RtRecord {
+      => text, SkillFile {
         blob: Some(blob), ..
       }
       => (match base64_decode(blob) {
@@ -496,19 +501,19 @@ pub fn verify_skill_file<T0, T1, T2, R>(skill /* RT-TODO: param pattern skill : 
       Dynamic => Ok(content), Files(files) => (match list_find_opt((|file|{
         (file.uri == uri)
       }), files) {
-        None => Error(RtRecord {
-          uri, check: Unlisted, message: format!("MCP skill file %s is not listed in %s", uri, skill.uri)
+        None => Error(SkillMismatch {
+          uri, check: Unlisted, message: format!("MCP skill file {} is not listed in {}", uri, skill.uri)
         }), Some(entry) => if (string_length(bytes) != entry.size) {
-          Error(RtRecord {
-            uri, check: Size, message: format!("MCP skill file %s is %d bytes, listed as %d", uri, (string_length(bytes)),
+          Error(SkillMismatch {
+            uri, check: Size, message: format!("MCP skill file {} is {} bytes, listed as {}", uri, (string_length(bytes)),
             entry.size)
           })
         } else {
           {
             let digest = ("sha256:" + crate::provider_bedrock::sha256_hex(bytes));
             if (digest != entry.digest) {
-              Error(RtRecord {
-                uri, check: Digest, message: format!("MCP skill file %s digest %s does not match listed %s",
+              Error(SkillMismatch {
+                uri, check: Digest, message: format!("MCP skill file {} digest {} does not match listed {}",
                 uri, digest, entry.digest)
               })
             } else {
@@ -538,8 +543,8 @@ pub fn verify_skill_file<T0, T1, T2, R>(skill /* RT-TODO: param pattern skill : 
                     if ((field("name") == listed("name")) &&(field("description") == listed("description"))) {
                       Ok(content)
                     } else {
-                      Error(RtRecord {
-                        uri, check: Frontmatter, message: format!("MCP skill file %s frontmatter does not match its \
+                      Error(SkillMismatch {
+                        uri, check: Frontmatter, message: format!("MCP skill file {} frontmatter does not match its \
                          entry",
                         uri)
                       })
@@ -680,7 +685,7 @@ pub fn fail_all_pending<T0, T1, R>(client: T0, message: T1) -> R /* RT-TODO: sig
         mutex_unlock(client.mutex);
         list_iter((|(_, entry)|{
           {
-            entry.outcome = Some((Error(RtRecord {
+            entry.outcome = Some((Error(RpcError {
               code: None, message
             })));
             (match rt_try({

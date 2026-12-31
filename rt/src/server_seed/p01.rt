@@ -17,10 +17,10 @@
    integration.use prefix conversion). No name, field or wording
    is invented here. */
 pub fn str<T0>(value: T0) {
-crate::json::String value
+crate::json::String Value
 }
 pub fn obj<T0>(fields: T0) {
-crate::json::Object fields
+crate::json::Object Fields
 }
 pub fn opt_field<T0>(name: T0) {
 match _arg { /* RT-TODO: function arms/close */
@@ -128,7 +128,7 @@ let /* RT-TODO: local rec fn */ walk dir relative acc =
         let is_dir =
           /* RT-TODO: try/exception => Result match */ { (unix_stat path).unix_st_kind = unix_S_DIR { /* RT-TODO: match arms/close */ _ => false;
         if is_dir { walk path relative acc
-        } } else { if filename_check_suffix entry ".md" { (relative, path)  /* RT-TODO: cons */ +  acc
+        } else { if filename_check_suffix entry ".md" { (relative, path)  /* RT-TODO: cons */ +  acc
         } else { acc }
       acc entries;
   [ "command"; "commands" ]
@@ -167,7 +167,7 @@ let args = crate::mcp_wiring::parse_arguments input;
         index + 10 <= length
         && string_sub template (index + 1) 9 = "ARGUMENTS"
       then Some (`Arguments, index + 10)
-      } } else { if template.[index + 1] >= '1' && template.[index + 1] <= '9' {
+      } else { if template.[index + 1] >= '1' && template.[index + 1] <= '9' {
         let /* RT-TODO: local rec fn */ digits j =
           if j < length && template.[j] >= '0' && template.[j] <= '9' {
             digits (j + 1)
@@ -227,7 +227,7 @@ let args = crate::mcp_wiring::parse_arguments input;
             ((index, stop, string_sub text (index + 2) (stop - index - 2))
               /* RT-TODO: cons */ +  acc)
       _ => shell_matches (index + 1) acc
-    } } else { if index < string_length text { shell_matches (index + 1) acc
+    } else { if index < string_length text { shell_matches (index + 1) acc
     } else { list_rev acc;
   match shell_matches 0 Vec::new() { /* RT-TODO: match arms/close */
   Vec::new() => Ok text
@@ -327,7 +327,7 @@ match _arg { /* RT-TODO: function arms/close */
 pub fn local_path(directory: _, home: _, value: _) /* RT-TODO: labelled/optional params */ {
 if string_length value >= 2 && string_sub value 0 2 = "~/" {
     filename_concat home (string_sub value 2 (string_length value - 2))
-  } } else { if filename_is_relative value {
+  } else { if filename_is_relative value {
     let joined = filename_concat directory value;
     /* path.resolve normalization for ./ segments */
     let parts = string_split_on_char '/' joined;
@@ -689,8 +689,8 @@ pub fn policy_actions() {
 pub fn normalize_policy(message: _, value: _) /* RT-TODO: labelled/optional params */ {
 match
     ( crate::json::find "action" value,
-      crate::json::find "resource" value,
-      crate::json::find "effect" value )
+      crate::json::find "Resource" Value,
+      crate::json::find "Effect" Value )
   with
   Some (crate::json::String action), Some (crate::json::String resource),
     Some (crate::json::String effect)
@@ -868,5 +868,8 @@ obj
 /* --- seeding --- */
 }
 
-}}}
+}
+}
+}
+}
 }

@@ -122,7 +122,7 @@ pub fn mini_live_terminal_cont1() -> RtAny {
                    | None ->
                        parked_row = max 0 (rt_list_length frame - 1));
                   flush stdout
-                };
+                // RT-TODO stitch: };
                 rt_mutex_unlock paint_mutex
               ;
               /* Mid-turn admission into the session inbox, as the

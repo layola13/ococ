@@ -1,136 +1,370 @@
-// Ported from lib/config_load.ml (ococ 0.1.249) (part p06, include fragment)
-// RT-TODO: continuation of the previous part's oversized declaration,
-// split at a statement boundary to keep every .rt < 1000 lines;
-// included textually, not a module.
+// Ported from lib/config_load.ml (ococ 0.1.249) (part p06)
+// normalize_legacy continuation fragment, stitched into the compiled
+// unit as a macro_rules fragment (rattle has no include!): invoked
+// from p02.rt inside normalize_legacy, expanding to the next
+// statement sequence of that function (original copy-phase text
+// p05.rt:502-p06.rt:476, re-split at statement boundaries). Cross-boundary
+// locals are $ident parameters: plain lets inside a macro do not
+// leak to the caller, $ident definitions do. Names not passed as
+// parameters resolve in the caller (p02) scope, as in the original
+// single function body.
+// RT-TODO: RtTodo placeholder types and nested-fn-capture debt in
+// this fragment remain; see the category counts in p02.rt header.
+#[macro_export]
+macro_rules! config_load_normalize_legacy_p06 {
+    (
+        $diagnose:ident, $fields:ident, $get:ident, $set:ident, $remove:ident, $positive_int:ident,
+        $leaf_filter:ident, $bool_leaf:ident, $string_leaf:ident, $duration_millis:ident,
+        $canonical_duration:ident, $nonneg_int:ident, $string_array:ident, $string_record:ident,
+        $selection_leaf:ident, $enum_leaf:ident, $timeout_leaf:ident, $compaction_leaf:ident,
+        $cache_leaf:ident
+    ) => {
+            {
+                match $get("identities") {
+                Some(Json::Object(_)) | None => (),
+                Some(_) => { $diagnose(Invalid, vec!["identities"], "skipped malformed recognized value"); $remove("identities") }
+            }
+            };
+            {
+                match $get("skills") {
+                Some(Json::Object(_)) | Some(Json::Array(_)) | None => (),
+                Some(_) => { $diagnose(Invalid, vec!["skills"], "skipped malformed recognized value"); $remove("skills") }
+            }
+            };
+            {
+                match $get("mcp") {
+                Some(Json::Object(_)) | None => (),
+                Some(_) => { $diagnose(Invalid, vec!["mcp"], "skipped malformed recognized value"); $remove("mcp") }
+            }
+            };
+            {
+                match $get("compaction") {
+                Some(Json::Object(compaction)) => {
+                    fn $nonneg_int(__rt_arg: super::RtTodo) -> super::RtTodo {
+                        match __rt_arg {
+                            Json::Number(text) => {
+                                {
+                                    match (text).parse::<f64>().ok() {
+                                    Some(value) => (value >= 0.0) && ((value).fract() == 0.0),
+                                    None => false,
+                                }
+                                }
+                            }
+                            _ => false,
+                        }
+                    }
+                    // ^([1-9]\d?(\.\d+)?)%$
+                    fn percent(text: super::RtTodo) -> super::RtTodo {
+                        let len = (text).len() as i64;
+                        ((len >= 2) && (text.as_bytes()[len - 1 as usize] == b'%')) && ({
+                            let body = (text)[(0) as usize..((0) + ((len - 1))) as usize].to_string();
+                            match (body).split((b'.') as char).map(|s| s.to_string()).collect::<Vec<_>>() {
+                                [whole] => {
+                                    (((((whole).len() as i64 == 1) || ((whole).len() as i64 == 2)) &&
+                                        (whole.as_bytes()[0 as usize] >= b'1')) && (whole.as_bytes()[0 as usize] <= b'9')) &&
+                                            super::p01::rt_string_for_all(
+                                        (|c| (c >= b'0') && (c <= b'9')), whole
+                                    )
+                                }
+                                [whole, frac] => {
+                                    (((((((whole).len() as i64 == 1) || ((whole).len() as i64 == 2)) &&
+                                        (whole.as_bytes()[0 as usize] >= b'1')) && (whole.as_bytes()[0 as usize] <= b'9')) &&
+                                            super::p01::rt_string_for_all(
+                                                (|c| (c >= b'0') && (c <= b'9')), whole
+                                            )) && (frac != "")) && super::p01::rt_string_for_all(
+                                        (|c| (c >= b'0') && (c <= b'9')), frac
+                                    )
+                                }
+                                _ => false,
+                            }
+                        })
+                    }
+                    let mut compaction = super::p01::rt_filter_map((|(key, value)| match key {
+                        "auto" | "background" => {
+                            {
+                                match value {
+                                Json::Bool(_) => Some(((key, value))),
+                                _ => { $diagnose(Invalid, vec!["compaction", key], "skipped malformed recognized value"); None }
+                            }
+                            }
+                        }
+                        "keep" => {
+                            {
+                                match value {
+                                Json::Object(keep) => {
+                                    {
+                                        match super::p01::rt_assoc_opt("tokens", keep) {
+                                        Some(tokens) if $nonneg_int(tokens) => Some((("keep", Json::Object(vec![(("tokens", tokens))])))),
+                                        Some(_) => {
+                                            $diagnose(
+                                                Invalid, vec!["compaction", "keep", "tokens"],
+                                                "skipped malformed recognized value"
+                                            );
+                                            None
+                                        }
+                                        None => None,
+                                    }
+                                    }
+                                }
+                                _ => {
+                                    $diagnose(Invalid, vec!["compaction", "keep"], "skipped malformed recognized value"); None
+                                }
+                            }
+                            }
+                        }
+                        "buffer" => {
+                            {
+                                match value {
+                                Json::String(text) if percent(text) => Some(((key, value))),
+                                Json::Number(_) if $nonneg_int(value) => Some(((key, value))),
+                                _ => {
+                                    $diagnose(Invalid, vec!["compaction", "buffer"], "skipped malformed recognized value"); None
+                                }
+                            }
+                            }
+                        }
+                        _ => None,
+                    }), compaction);
+                    if (compaction == Vec::new()) && ($get("compaction") != Some((Json::Object(Vec::new())))) {
+                        $remove("compaction")
+                    } else {
+                        $set("compaction", (Json::Object(compaction)))
+                    }
+                }
+                Some(_) => { $diagnose(Invalid, vec!["compaction"], "skipped malformed recognized value"); $remove("compaction") }
+                None => (),
+            }
+            };
+            // --- nested atomic schemas (schema/config/*.ts): invalid
+            // leaves drop with a diagnostic, valid siblings stay.
+            // media/tool_output PositiveInt leaves, websearch
+            // false|{provider}, worktree {directory non-empty trimmed},
+            // warming bool|{prompt,interval,duration}, references
+            // entries string|Git|Local, enterprise {url}. ---
+            fn $positive_int(__rt_arg: super::RtTodo) -> super::RtTodo {
+                match __rt_arg {
+                    Json::Number(text) => {
+                        {
+                            match (text).parse::<f64>().ok() {
+                            Some(value) => ((value >= 1.0) && ((value).fract() == 0.0)) &&
+                                (abs_float(value) <= 9007199254740991.0),
+                            None => false,
+                        }
+                        }
+                    }
+                    _ => false,
+                }
+            }
+            fn $leaf_filter(path: super::RtTodo, spec: super::RtTodo, mut $fields: super::RtTodo) -> super::RtTodo {
+                super::p01::rt_filter((|(key, value)| match super::p01::rt_assoc_opt(key, spec) {
+                    None => true,
+                    Some(valid) => {
+                        if valid(value) {
+                            true
+                        } else {
+                            {
+                                $diagnose(
+                                    Invalid, (super::p01::rt_append(path, vec![key])), "skipped malformed recognized value"
+                                );
+                                false
+                            }
+                        }
+                    }
+                }), $fields)
+            }
+            fn $bool_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
+                match __rt_arg {
+                    Json::Bool(_) => true,
+                    _ => false,
+                }
+            }
+            fn $string_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
+                match __rt_arg {
+                    Json::String(_) => true,
+                    _ => false,
+                }
+            }
+            // Atomic native fields (normalize.ts nativeAtomic): decode
+            // is all-or-nothing per field, unknown keys stripped, one
+            // diagnostic at the field path.
+            fn $duration_millis(__rt_arg: super::RtTodo) -> super::RtTodo {
+                match __rt_arg {
+                    Json::String(text) => {
+                        {
+                            match (((text).trim().to_string())).split((b' ') as char).map(|s| s.to_string()).collect::<Vec<_>>() {
+                            [number, unit] => {
+                                {
+                                    match (number).parse::<f64>().ok() {
+                                    Some(value) => {
+                                        let factor = match unit {
+                                            "millisecond" | "milliseconds" | "millis" | "ms" => Some(1.0),
+                                            "second" | "seconds" | "s" => Some(1000.0),
+                                            "minute" | "minutes" | "m" => Some(60000.0),
+                                            "hour" | "hours" | "h" => Some(3600000.0),
+                                            "day" | "days" | "d" => Some(86400000.0),
+                                            "week" | "weeks" | "w" => Some(604800000.0),
+                                            _ => None,
+                                        };
+                                        (factor).map((|factor| value * factor))
+                                    }
+                                    None => None,
+                                }
+                                }
+                            }
+                            _ => None,
+                        }
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            fn $canonical_duration(value: super::RtTodo) -> super::RtTodo {
+                match $duration_millis(value) {
+                    Some(millis) if ((millis).fract() == 0.0) => Some((Json::String((format!("{} millis", ((millis) as i64)))))),
+                    Some(_) => Some(value),
+                    None => None,
+                }
+            }
+            {
+                match $get("media") {
+                Some(Json::Object(media)) => {
+                    {
+                        match super::p01::rt_assoc_opt("image", media) {
+                        Some(Json::Object(image)) => {
+                            let valid = super::p01::rt_for_all((|(key, value)| match key {
+                                "auto_resize" => $bool_leaf(value),
+                                "max_width" | "max_height" | "max_base64_bytes" => $positive_int(value),
+                                _ => true,
+                            }), image);
                             if valid {
-                                set(
+                                $set(
                                     "media",
                                     (Json::Object(vec![(("image", Json::Object((super::p01::rt_filter((|(key, _)| super::p01::rt_mem(key, vec!["auto_resize", "max_width", "max_height", "max_base64_bytes"])), image)))))]))
                                 )
                             } else {
                                 {
-                                    diagnose(Invalid, vec!["media"], "skipped malformed recognized value");
-                                    remove("media")
+                                    $diagnose(Invalid, vec!["media"], "skipped malformed recognized value");
+                                    $remove("media")
                                 }
                             }
                         }
-                        Some(_) => { diagnose(Invalid, vec!["media"], "skipped malformed recognized value"); remove("media") }
-                        None => set("media", (Json::Object(Vec::new()))),
+                        Some(_) => { $diagnose(Invalid, vec!["media"], "skipped malformed recognized value"); $remove("media") }
+                        None => $set("media", (Json::Object(Vec::new()))),
                     }
                     }
                 }
-                Some(_) => { diagnose(Invalid, vec!["media"], "skipped malformed recognized value"); remove("media") }
+                Some(_) => { $diagnose(Invalid, vec!["media"], "skipped malformed recognized value"); $remove("media") }
                 None => (),
             }
             };
             {
-                match get("tool_output") {
-                Some(Json::Object(fields)) => {
+                match $get("tool_output") {
+                Some(Json::Object($fields)) => {
                     let valid = super::p01::rt_for_all((|(key, value)| match key {
-                        "max_lines" | "max_bytes" => positive_int(value),
+                        "max_lines" | "max_bytes" => $positive_int(value),
                         _ => true,
-                    }), fields);
+                    }), $fields);
                     if valid {
-                        set(
+                        $set(
                             "tool_output",
-                            (Json::Object((super::p01::rt_filter((|(key, _)| super::p01::rt_mem(key, vec!["max_lines", "max_bytes"])), fields))))
+                            (Json::Object((super::p01::rt_filter((|(key, _)| super::p01::rt_mem(key, vec!["max_lines", "max_bytes"])), $fields))))
                         )
                     } else {
                         {
-                            diagnose(Invalid, vec!["tool_output"], "skipped malformed recognized value");
-                            remove("tool_output")
+                            $diagnose(Invalid, vec!["tool_output"], "skipped malformed recognized value");
+                            $remove("tool_output")
                         }
                     }
                 }
                 Some(_) => {
-                    diagnose(Invalid, vec!["tool_output"], "skipped malformed recognized value"); remove("tool_output")
+                    $diagnose(Invalid, vec!["tool_output"], "skipped malformed recognized value"); $remove("tool_output")
                 }
                 None => (),
             }
             };
             {
-                match get("websearch") {
+                match $get("websearch") {
                 Some(Json::Bool(false)) | None => (),
-                Some(Json::Object(fields)) => {
+                Some(Json::Object($fields)) => {
                     {
-                        match super::p01::rt_assoc_opt("provider", fields) {
-                        Some(provider @ Json::String(_)) => set("websearch", (Json::Object(vec![(("provider", provider))]))),
-                        _ => { diagnose(Invalid, vec!["websearch"], "skipped malformed recognized value"); remove("websearch") }
+                        match super::p01::rt_assoc_opt("provider", $fields) {
+                        Some(provider @ Json::String(_)) => $set("websearch", (Json::Object(vec![(("provider", provider))]))),
+                        _ => { $diagnose(Invalid, vec!["websearch"], "skipped malformed recognized value"); $remove("websearch") }
                     }
                     }
                 }
-                Some(_) => { diagnose(Invalid, vec!["websearch"], "skipped malformed recognized value"); remove("websearch") }
+                Some(_) => { $diagnose(Invalid, vec!["websearch"], "skipped malformed recognized value"); $remove("websearch") }
             }
             };
             {
-                match get("worktree") {
-                Some(Json::Object(fields)) => {
+                match $get("worktree") {
+                Some(Json::Object($fields)) => {
                     {
-                        match super::p01::rt_assoc_opt("directory", fields) {
+                        match super::p01::rt_assoc_opt("directory", $fields) {
                         Some(Json::String(directory)) if (directory).trim().to_string() != "" => {
-                            set(
+                            $set(
                                 "worktree",
                                 (Json::Object(vec![(("directory", Json::String(((directory).trim().to_string()))))]))
                             )
                         }
-                        _ => { diagnose(Invalid, vec!["worktree"], "skipped malformed recognized value"); remove("worktree") }
+                        _ => { $diagnose(Invalid, vec!["worktree"], "skipped malformed recognized value"); $remove("worktree") }
                     }
                     }
                 }
-                Some(_) => { diagnose(Invalid, vec!["worktree"], "skipped malformed recognized value"); remove("worktree") }
+                Some(_) => { $diagnose(Invalid, vec!["worktree"], "skipped malformed recognized value"); $remove("worktree") }
                 None => (),
             }
             };
             {
-                match get("warming") {
+                match $get("warming") {
                 Some(Json::Bool(_)) | None => (),
-                Some(Json::Object(fields)) => {
+                Some(Json::Object($fields)) => {
                     let decoded = super::p01::rt_filter_map((|(key, value)| match key {
-                        "prompt" => if string_leaf(value) { Some(((key, value))) } else { None },
+                        "prompt" => if $string_leaf(value) { Some(((key, value))) } else { None },
                         "interval" => {
                             if value == Json::String("auto") {
                                 Some(((key, value)))
                             } else {
-                                ((canonical_duration(value))).map((|v| ((key, v))))
+                                (($canonical_duration(value))).map((|v| ((key, v))))
                             }
                         }
-                        "duration" => ((canonical_duration(value))).map((|v| ((key, v)))),
+                        "duration" => (($canonical_duration(value))).map((|v| ((key, v)))),
                         _ => Some(((key, value))),
-                    }), fields);
+                    }), $fields);
                     let valid = super::p01::rt_for_all(
                         (|(key, _)| super::p01::rt_mem_assoc(key, decoded) ||
                             !(super::p01::rt_mem(key, vec!["prompt", "interval", "duration"]))),
-                        fields
+                        $fields
                     );
                     if valid {
-                        set(
+                        $set(
                             "warming",
                             (Json::Object((super::p01::rt_filter((|(key, _)| super::p01::rt_mem(key, vec!["prompt", "interval", "duration"])), decoded))))
                         )
                     } else {
                         {
-                            diagnose(Invalid, vec!["warming"], "skipped malformed recognized value");
-                            remove("warming")
+                            $diagnose(Invalid, vec!["warming"], "skipped malformed recognized value");
+                            $remove("warming")
                         }
                     }
                 }
-                Some(_) => { diagnose(Invalid, vec!["warming"], "skipped malformed recognized value"); remove("warming") }
+                Some(_) => { $diagnose(Invalid, vec!["warming"], "skipped malformed recognized value"); $remove("warming") }
             }
             };
             {
-                match get("enterprise") {
-                Some(Json::Object(fields)) => {
+                match $get("enterprise") {
+                Some(Json::Object($fields)) => {
                     {
-                        match super::p01::rt_assoc_opt("url", fields) {
-                        Some(url @ Json::String(_)) => set("enterprise", (Json::Object(vec![(("url", url))]))),
-                        None => set("enterprise", (Json::Object(Vec::new()))),
+                        match super::p01::rt_assoc_opt("url", $fields) {
+                        Some(url @ Json::String(_)) => $set("enterprise", (Json::Object(vec![(("url", url))]))),
+                        None => $set("enterprise", (Json::Object(Vec::new()))),
                         Some(_) => {
-                            diagnose(Invalid, vec!["enterprise"], "skipped malformed recognized value"); remove("enterprise")
+                            $diagnose(Invalid, vec!["enterprise"], "skipped malformed recognized value"); $remove("enterprise")
                         }
                     }
                     }
                 }
-                Some(_) => { diagnose(Invalid, vec!["enterprise"], "skipped malformed recognized value"); remove("enterprise") }
+                Some(_) => { $diagnose(Invalid, vec!["enterprise"], "skipped malformed recognized value"); $remove("enterprise") }
                 None => (),
             }
             };
@@ -140,17 +374,17 @@
             // collection is kept. Verified against v2.5.1 debug config:
             // commands {} / references {} / plugins [] / identities {}
             // all survive when every entry is invalid. ---
-            fn keep_keys(keys: super::RtTodo, mut fields: super::RtTodo) -> super::RtTodo {
-                super::p01::rt_filter((|(key, _)| super::p01::rt_mem(key, keys)), fields)
+            fn keep_keys(keys: super::RtTodo, mut $fields: super::RtTodo) -> super::RtTodo {
+                super::p01::rt_filter((|(key, _)| super::p01::rt_mem(key, keys)), $fields)
             }
-            fn optional_string(mut fields: super::RtTodo, key: super::RtTodo) -> super::RtTodo {
-                match super::p01::rt_assoc_opt(key, fields) {
+            fn optional_string(mut $fields: super::RtTodo, key: super::RtTodo) -> super::RtTodo {
+                match super::p01::rt_assoc_opt(key, $fields) {
                     None | Some(Json::String(_)) => true,
                     Some(_) => false,
                 }
             }
-            fn optional_bool(mut fields: super::RtTodo, key: super::RtTodo) -> super::RtTodo {
-                match super::p01::rt_assoc_opt(key, fields) {
+            fn optional_bool(mut $fields: super::RtTodo, key: super::RtTodo) -> super::RtTodo {
+                match super::p01::rt_assoc_opt(key, $fields) {
                     None | Some(Json::Bool(_)) => true,
                     Some(_) => false,
                 }
@@ -160,19 +394,19 @@
             }
             fn selection_ok(__rt_arg: super::RtTodo) -> super::RtTodo {
                 match __rt_arg {
-                    Json::Object(fields) => {
+                    Json::Object($fields) => {
                         ({
-                            match super::p01::rt_assoc_opt("providerID", fields) {
+                            match super::p01::rt_assoc_opt("providerID", $fields) {
                             Some(Json::String(provider)) => no_chars("/#", provider),
                             _ => false,
                         }
                         } && {
-                            match super::p01::rt_assoc_opt("model", fields) {
+                            match super::p01::rt_assoc_opt("model", $fields) {
                             Some(Json::String(model)) => no_chars("#", model),
                             _ => false,
                         }
                         }) && {
-                            match super::p01::rt_assoc_opt("variant", fields) {
+                            match super::p01::rt_assoc_opt("variant", $fields) {
                             None => true,
                             Some(Json::String(variant)) => no_chars("#", variant),
                             Some(_) => false,
@@ -183,86 +417,86 @@
                 }
             }
             {
-                match get("commands") {
+                match $get("commands") {
                 Some(Json::Object(entries)) => {
                     let mut kept = super::p01::rt_filter_map((|(name, entry)| match entry {
-                        Json::Object(fields) if (((({
-                            match super::p01::rt_assoc_opt("template", fields) {
+                        Json::Object($fields) if (((({
+                            match super::p01::rt_assoc_opt("template", $fields) {
                             Some(Json::String(_)) => true,
                             _ => false,
                         }
-                        } && optional_string(fields, "description")) && optional_string(fields, "agent")) &&
-                            optional_bool(fields, "subagent")) && optional_bool(fields, "subtask")) && {
-                            match super::p01::rt_assoc_opt("model", fields) {
+                        } && optional_string($fields, "description")) && optional_string($fields, "agent")) &&
+                            optional_bool($fields, "subagent")) && optional_bool($fields, "subtask")) && {
+                            match super::p01::rt_assoc_opt("model", $fields) {
                             None => true,
                             Some(model) => selection_ok(model),
                         }
                         } => {
-                            Some(((name, Json::Object((keep_keys(vec!["template", "description", "agent", "model", "subagent", "subtask"], fields))))))
+                            Some(((name, Json::Object((keep_keys(vec!["template", "description", "agent", "model", "subagent", "subtask"], $fields))))))
                         }
-                        _ => { diagnose(Invalid, vec!["commands", name], "skipped malformed recognized value"); None }
+                        _ => { $diagnose(Invalid, vec!["commands", name], "skipped malformed recognized value"); None }
                     }), entries);
-                    set("commands", (Json::Object(kept)))
+                    $set("commands", (Json::Object(kept)))
                 }
                 _ => (),
             }
             };
             {
-                match get("plugins") {
+                match $get("plugins") {
                 Some(Json::Array(items)) => {
                     let mut kept = super::p01::rt_filter_map((|(index, item)| match item {
                         Json::String(_) => Some(item),
-                        Json::Object(fields) if {
-                            match super::p01::rt_assoc_opt("package", fields) {
+                        Json::Object($fields) if {
+                            match super::p01::rt_assoc_opt("package", $fields) {
                             Some(Json::String(_)) => true,
                             _ => false,
                         }
                         } && {
-                            match super::p01::rt_assoc_opt("options", fields) {
+                            match super::p01::rt_assoc_opt("options", $fields) {
                             None | Some(Json::Object(_)) => true,
                             Some(_) => false,
                         }
                         } => {
-                            Some((Json::Object((keep_keys(vec!["package", "options"], fields)))))
+                            Some((Json::Object((keep_keys(vec!["package", "options"], $fields)))))
                         }
                         _ => {
-                            diagnose(Invalid, vec!["plugins", (index).to_string()], "skipped malformed recognized value"); None
+                            $diagnose(Invalid, vec!["plugins", (index).to_string()], "skipped malformed recognized value"); None
                         }
                     }), (super::p01::rt_mapi((|index, item| ((index, item))), items)));
-                    set("plugins", (Json::Array(kept)))
+                    $set("plugins", (Json::Array(kept)))
                 }
-                Some(_) => { diagnose(Invalid, vec!["plugins"], "skipped malformed recognized value"); remove("plugins") }
+                Some(_) => { $diagnose(Invalid, vec!["plugins"], "skipped malformed recognized value"); $remove("plugins") }
                 None => (),
             }
             };
             {
-                match get("identities") {
+                match $get("identities") {
                 Some(Json::Object(entries)) => {
-                    fn required_string(mut fields: super::RtTodo, key: super::RtTodo) -> super::RtTodo {
-                        match super::p01::rt_assoc_opt(key, fields) {
+                    fn required_string(mut $fields: super::RtTodo, key: super::RtTodo) -> super::RtTodo {
+                        match super::p01::rt_assoc_opt(key, $fields) {
                             Some(Json::String(_)) => true,
                             _ => false,
                         }
                     }
                     let mut kept = super::p01::rt_filter_map((|(name, entry)| {
                         let valid = match entry {
-                            Json::Object(fields) => {
+                            Json::Object($fields) => {
                                 {
-                                    match super::p01::rt_assoc_opt("type", fields) {
+                                    match super::p01::rt_assoc_opt("type", $fields) {
                                     Some(Json::String("oidc")) => {
-                                        ((((((required_string(fields, "name") && required_string(fields, "issuer")) &&
+                                        ((((((required_string($fields, "name") && required_string($fields, "issuer")) &&
                                             required_string(
-                                                fields, "client_id"
-                                            )) && optional_string(fields, "client_secret")) &&
+                                                $fields, "client_id"
+                                            )) && optional_string($fields, "client_secret")) &&
                                                 optional_string(
-                                                    fields, "scope"
-                                                )) && optional_string(fields, "redirect_uri")) && {
-                                            match super::p01::rt_assoc_opt("token", fields) {
+                                                    $fields, "scope"
+                                                )) && optional_string($fields, "redirect_uri")) && {
+                                            match super::p01::rt_assoc_opt("token", $fields) {
                                             None | Some(Json::String("access" | "id")) => true,
                                             Some(_) => false,
                                         }
                                         }) && {
-                                            match super::p01::rt_assoc_opt("callback_port", fields) {
+                                            match super::p01::rt_assoc_opt("callback_port", $fields) {
                                             None => true,
                                             Some(Json::Number(text)) => {
                                                 {
@@ -278,8 +512,8 @@
                                         }
                                     }
                                     Some(Json::String("command")) => {
-                                        required_string(fields, "name") && {
-                                            match super::p01::rt_assoc_opt("command", fields) {
+                                        required_string($fields, "name") && {
+                                            match super::p01::rt_assoc_opt("command", $fields) {
                                             Some(Json::Array(items)) => {
                                                 super::p01::rt_for_all({
                                                     |__rt_arg| match __rt_arg {
@@ -300,56 +534,56 @@
                         };
                         if valid {
                             match entry {
-                                Json::Object(fields) => {
-                                    Some(((name, Json::Object((keep_keys(vec!["type", "name", "issuer", "client_id", "client_secret", "scope", "token", "callback_port", "redirect_uri", "command"], fields))))))
+                                Json::Object($fields) => {
+                                    Some(((name, Json::Object((keep_keys(vec!["type", "name", "issuer", "client_id", "client_secret", "scope", "token", "callback_port", "redirect_uri", "command"], $fields))))))
                                 }
                                 _ => None,
                             }
                         } else {
                             {
-                                diagnose(Invalid, vec!["identities", name], "skipped malformed recognized value");
+                                $diagnose(Invalid, vec!["identities", name], "skipped malformed recognized value");
                                 None
                             }
                         }
                     }), entries);
-                    set("identities", (Json::Object(kept)))
+                    $set("identities", (Json::Object(kept)))
                 }
                 _ => (),
             }
             };
             {
-                match get("references") {
+                match $get("references") {
                 // Union order String | Git | Local: an entry with both
                 // repository and path decodes as Git, path stripped.
                 Some(Json::Object(entries)) => {
                     let mut kept = super::p01::rt_filter_map((|(name, entry)| {
                         let decoded = match entry {
                             Json::String(_) => Some(entry),
-                            Json::Object(fields) if (({
-                                match super::p01::rt_assoc_opt("repository", fields) {
+                            Json::Object($fields) if (({
+                                match super::p01::rt_assoc_opt("repository", $fields) {
                                 Some(Json::String(_)) => true,
                                 _ => false,
                             }
-                            } && optional_string(fields, "branch")) && optional_string(fields, "description")) &&
-                                optional_bool(fields, "hidden") => {
-                                Some((Json::Object((keep_keys(vec!["repository", "branch", "description", "hidden"], fields)))))
+                            } && optional_string($fields, "branch")) && optional_string($fields, "description")) &&
+                                optional_bool($fields, "hidden") => {
+                                Some((Json::Object((keep_keys(vec!["repository", "branch", "description", "hidden"], $fields)))))
                             }
-                            Json::Object(fields) if ({
-                                match super::p01::rt_assoc_opt("path", fields) {
+                            Json::Object($fields) if ({
+                                match super::p01::rt_assoc_opt("path", $fields) {
                                 Some(Json::String(_)) => true,
                                 _ => false,
                             }
-                            } && optional_string(fields, "description")) && optional_bool(fields, "hidden") => {
-                                Some((Json::Object((keep_keys(vec!["path", "description", "hidden"], fields)))))
+                            } && optional_string($fields, "description")) && optional_bool($fields, "hidden") => {
+                                Some((Json::Object((keep_keys(vec!["path", "description", "hidden"], $fields)))))
                             }
                             _ => None,
                         };
                         match decoded {
                             Some(value) => Some(((name, value))),
-                            None => { diagnose(Invalid, vec!["references", name], "skipped malformed recognized value"); None }
+                            None => { $diagnose(Invalid, vec!["references", name], "skipped malformed recognized value"); None }
                         }
                     }), entries);
-                    set("references", (Json::Object(kept)))
+                    $set("references", (Json::Object(kept)))
                 }
                 _ => (),
             }
@@ -358,7 +592,7 @@
             // (schema/config/{experimental,agent,provider}.ts).
             // Invalid leaves drop with a diagnostic, siblings stay;
             // unknown keys are kept (StructWithRest / passthrough). ---
-            fn nonneg_int(__rt_arg: super::RtTodo) -> super::RtTodo {
+            fn $nonneg_int(__rt_arg: super::RtTodo) -> super::RtTodo {
                 match __rt_arg {
                     Json::Number(text) => {
                         {
@@ -371,7 +605,7 @@
                     _ => false,
                 }
             }
-            fn string_array(__rt_arg: super::RtTodo) -> super::RtTodo {
+            fn $string_array(__rt_arg: super::RtTodo) -> super::RtTodo {
                 match __rt_arg {
                     Json::Array(items) => {
                         super::p01::rt_for_all({
@@ -384,25 +618,25 @@
                     _ => false,
                 }
             }
-            fn string_record(__rt_arg: super::RtTodo) -> super::RtTodo {
+            fn $string_record(__rt_arg: super::RtTodo) -> super::RtTodo {
                 match __rt_arg {
-                    Json::Object(fields) => super::p01::rt_for_all(
-                        (|(_, v)| match v { Json::String(_) => true, _ => false, }), fields
+                    Json::Object($fields) => super::p01::rt_for_all(
+                        (|(_, v)| match v { Json::String(_) => true, _ => false, }), $fields
                     ),
                     _ => false,
                 }
             }
-            fn selection_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
+            fn $selection_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
                 match __rt_arg {
                     Json::String(text) => (text).contains((b'/') as char),
-                    Json::Object(fields) => {
+                    Json::Object($fields) => {
                         {
-                            match super::p01::rt_assoc_opt("providerID", fields) {
+                            match super::p01::rt_assoc_opt("providerID", $fields) {
                             Some(Json::String(_)) => true,
                             _ => false,
                         }
                         } && {
-                            match ((super::p01::rt_assoc_opt("modelID", fields), super::p01::rt_assoc_opt("model", fields))) {
+                            match ((super::p01::rt_assoc_opt("modelID", $fields), super::p01::rt_assoc_opt("model", $fields))) {
                             (Some(Json::String(_)), _) | (_, Some(Json::String(_))) => true,
                             _ => false,
                         }
@@ -415,31 +649,31 @@
             // capabilities / variants / realtime / request
             // (schema/provider.ts, model.ts, model-compatibility.ts,
             // config/provider.ts). Named leaves validated, rest kept. ---
-            fn enum_leaf(values: super::RtTodo) -> super::RtTodo {
+            fn $enum_leaf(values: super::RtTodo) -> super::RtTodo {
                 |__rt_arg| match __rt_arg {
                     Json::String(text) => super::p01::rt_mem(text, values),
                     _ => false,
                 }
             }
-            fn timeout_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
+            fn $timeout_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
                 match __rt_arg {
                     Json::Number(_) | Json::Bool(false) => true,
                     _ => false,
                 }
             }
-            fn compaction_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
+            fn $compaction_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
                 match __rt_arg {
-                    Json::Object(fields) => enum_leaf(
-                        vec!["summary", "native"], (((super::p01::rt_assoc_opt("type", fields))).unwrap_or(Json::Null))
+                    Json::Object($fields) => $enum_leaf(
+                        vec!["summary", "native"], (((super::p01::rt_assoc_opt("type", $fields))).unwrap_or(Json::Null))
                     ),
                     _ => false,
                 }
             }
-            fn cache_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
+            fn $cache_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
                 match __rt_arg {
-                    Json::Object(fields) => {
+                    Json::Object($fields) => {
                         {
-                            match super::p01::rt_assoc_opt("ttl", fields) {
+                            match super::p01::rt_assoc_opt("ttl", $fields) {
                             None => true,
                             Some(Json::String(ttl)) => {
                                 let n = (ttl).len() as i64;
@@ -452,7 +686,7 @@
                             Some(_) => false,
                         }
                         } && {
-                            match super::p01::rt_assoc_opt("warming", fields) {
+                            match super::p01::rt_assoc_opt("warming", $fields) {
                             None | Some(Json::Bool(_)) => true,
                             Some(Json::Object(warming)) => {
                                 {
@@ -474,246 +708,5 @@
                     _ => false,
                 }
             }
-            fn tls_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
-                match __rt_arg {
-                    Json::Object(fields) => {
-                        ({
-                            match super::p01::rt_assoc_opt("cert", fields) {
-                            Some(Json::String(_)) => true,
-                            _ => false,
-                        }
-                        } && {
-                            match super::p01::rt_assoc_opt("key", fields) {
-                            Some(Json::String(_)) => true,
-                            _ => false,
-                        }
-                        }) && {
-                            match super::p01::rt_assoc_opt("passphrase", fields) {
-                            None | Some(Json::String(_)) => true,
-                            Some(_) => false,
-                        }
-                        }
-                    }
-                    _ => false,
-                }
-            }
-            // Validate named settings leaves in place; [model] settings
-            // only name compaction/cache/encoding (rest is provider
-            // options), provider settings also name timeouts/transport/
-            // tls. Returns filtered fields.
-            fn settings_filter(path: super::RtTodo, model: super::RtTodo, mut fields: super::RtTodo) -> super::RtTodo {
-                let mut fields = if model {
-                    fields
-                } else {
-                    let mut order = vec!["timeout", "headerTimeout", "chunkTimeout"];
-                    super::p01::rt_append(
-                        super::p01::rt_filter_map(
-                            (|key| ((super::p01::rt_assoc_opt(key, fields))).map((|value| ((key, value))))), order
-                        ),
-                        super::p01::rt_filter((|(key, _)| !(super::p01::rt_mem(key, order))), fields)
-                    )
-                };
-                let mut fields = super::p01::rt_map((|(key, value)| if super::p01::rt_mem(key, vec!["timeout", "headerTimeout", "chunkTimeout"]) {
-                    ((key, js_normalize_json(value)))
-                } else {
-                    ((key, value))
-                }), fields);
-                leaf_filter(path, (super::p01::rt_append({
-                    if model {
-                    Vec::new()
-                } else {
-                    vec![
-                        (("timeout", timeout_leaf)), (("headerTimeout", timeout_leaf)), (("chunkTimeout", timeout_leaf)),
-                        (("transport", enum_leaf(vec!["http", "websocket"]))), (("tls", tls_leaf))
-                    ]
-                }
-                }, vec![(("compaction", compaction_leaf)), (("cache", cache_leaf)), (("encoding", enum_leaf(vec!["zstd", "gzip", "none"])))])), fields)
-            }
-            fn compatibility_filter(path: super::RtTodo, mut fields: super::RtTodo) -> super::RtTodo {
-                leaf_filter(
-                    path,
-                    vec![
-                        (("reasoningField", string_leaf)), (("requireReasoning", bool_leaf)),
-                        (("maxTokensField", enum_leaf(vec!["max_completion_tokens", "max_tokens"]))),
-                        (("requireFinishReason", bool_leaf)), (("requireAssistantAfterTool", bool_leaf)),
-                        (("supportsPromptCacheKey", bool_leaf)), (("streamUsage", bool_leaf)),
-                        (("cacheFormat", enum_leaf(vec!["anthropic", "alibaba"]))), (("requireSignature", bool_leaf)),
-                        (("supportsThinkingBlockBinding", bool_leaf)), (("supportsEffortUpdates", bool_leaf)),
-                        (("supportsSystemUpdates", bool_leaf)), (("mediaInput", enum_leaf(vec!["assets", "state", "root"])))
-                    ],
-                    fields
-                )
-            }
-            fn reasoning_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
-                match __rt_arg {
-                    Json::Object(fields) => {
-                        {
-                            match super::p01::rt_assoc_opt("supported", fields) {
-                            Some(Json::Bool(false)) => true,
-                            Some(Json::Bool(true)) => {
-                                ({
-                                    match super::p01::rt_assoc_opt("toggle", fields) {
-                                    None | Some(Json::Bool(_)) => true,
-                                    Some(_) => false,
-                                }
-                                } && {
-                                    match super::p01::rt_assoc_opt("effort", fields) {
-                                    None => true,
-                                    Some(value) => string_array(value),
-                                }
-                                }) && {
-                                    match super::p01::rt_assoc_opt("budget", fields) {
-                                    None => true,
-                                    Some(Json::Object(budget)) => {
-                                        super::p01::rt_for_all((|key| match super::p01::rt_assoc_opt(key, budget) {
-                                            None => true,
-                                            Some(Json::Number(text)) => {
-                                                {
-                                                    match (text).parse::<f64>().ok() {
-                                                    Some(value) => ((value).fract() == 0.0),
-                                                    None => false,
-                                                }
-                                                }
-                                            }
-                                            Some(_) => false,
-                                        }), vec!["min", "max"])
-                                    }
-                                    Some(_) => false,
-                                }
-                                }
-                            }
-                            _ => false,
-                        }
-                        }
-                    }
-                    _ => false,
-                }
-            }
-            fn capabilities_filter(path: super::RtTodo, mut fields: super::RtTodo) -> super::RtTodo {
-                leaf_filter(path, vec![(("tools", bool_leaf)), (("freeform", |__rt_arg| match __rt_arg {
-                    Json::Array(items) => super::p01::rt_for_all((enum_leaf(vec!["text", "regex", "lark"])), items),
-                    _ => false,
-                })), (("input", string_array)), (("output", string_array)), (("temperature", bool_leaf)), (("reasoning", reasoning_leaf))], fields)
-            }
-            fn realtime_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
-                match __rt_arg {
-                    Json::Object(fields) => {
-                        ({
-                            match super::p01::rt_assoc_opt("protocol", fields) {
-                            Some(Json::String(_)) => true,
-                            _ => false,
-                        }
-                        } && {
-                            match super::p01::rt_assoc_opt("transports", fields) {
-                            None => true,
-                            Some(Json::Array(items)) => super::p01::rt_for_all((enum_leaf(vec!["webrtc", "websocket"])), items),
-                            Some(_) => false,
-                        }
-                        }) && {
-                            match super::p01::rt_assoc_opt("auth", fields) {
-                            None => true,
-                            Some(value) => enum_leaf(vec!["ephemeral", "none", "direct"], value),
-                        }
-                        }
-                    }
-                    _ => false,
-                }
-            }
-            // Nested object leaf: filter inside when object, diagnose
-            // and drop when not.
-            fn nested_filter(
-                path: super::RtTodo, key: super::RtTodo, filter: super::RtTodo, mut fields: super::RtTodo
-            ) -> super::RtTodo {
-                match super::p01::rt_assoc_opt(key, fields) {
-                    Some(Json::Object(inner)) => {
-                        super::p01::rt_cons(
-                            ((key, Json::Object((filter((super::p01::rt_append(path, vec![key])), inner))))),
-                            super::p01::rt_remove_assoc(key, fields)
-                        )
-                    }
-                    Some(_) => {
-                        diagnose(Invalid, (super::p01::rt_append(path, vec![key])), "skipped malformed recognized value");
-                        super::p01::rt_remove_assoc(key, fields)
-                    }
-                    None => fields,
-                }
-            }
-            {
-                match get("experimental") {
-                Some(Json::Object(experimental)) => {
-                    let flag_keys = vec![
-                        "portable_shell_scanner", "codemode_vm", "session_tools", "all_flags", "part_rows", "todo",
-                        "media_blob", "session_asset", "artifacts", "console_watches", "model_promotions", "model_speeds",
-                        "full_codemode", "codemode_wait", "subagent_join", "codemode_repl", "codemode_shell_timeout",
-                        "codemode_agents", "machines", "home_memory", "project_overlay", "opencode_api", "idle_compaction",
-                        "compaction_jobs", "sqlite_fts", "portkey", "bifrost", "gateway_discovery", "identity_status",
-                        "browser_stream_tunnel", "rich_media", "mcp_apps", "no_project", "sidebar_multi_select", "env_secrets"
-                    ];
-                    fn generate(video: super::RtTodo) -> super::RtTodo {
-                        |__rt_arg| match __rt_arg {
-                            Json::Bool(_) => true,
-                            Json::Object(fields) => {
-                                {
-                                    match super::p01::rt_assoc_opt("model", fields) {
-                                    None => true,
-                                    Some(value) => selection_leaf(value),
-                                }
-                                } && ((!video) || (match super::p01::rt_assoc_opt("duration", fields) {
-                                    None => true,
-                                    Some(value) => positive_int(value),
-                                }))
-                            }
-                            _ => false,
-                        }
-                    }
-                    let known_keys = super::p01::rt_append(
-                        flag_keys,
-                        vec!["video_generate", "image_generate", "subagent_depth", "location_idle_timeout", "machine_relays"]
-                    );
-                    let mut experimental = leaf_filter(vec!["experimental"], (super::p01::rt_append(super::p01::rt_map((|k| ((k, bool_leaf))), flag_keys), vec![(("video_generate", generate(true))), (("image_generate", generate(false))), (("subagent_depth", nonneg_int)), (("location_idle_timeout", |v| (v == Json::Bool(false)) || (duration_millis(v) != None))), (("machine_relays", |v| (v == Json::Bool(false)) || (match v {
-                        Json::Array(items) => {
-                            super::p01::rt_for_all({
-                                |__rt_arg| match __rt_arg {
-                                Json::String(url) => (url).starts_with("http://") || (url).starts_with("https://"),
-                                _ => false,
-                            }
-                            }, items)
-                        }
-                        _ => false,
-                    })))])), (super::p01::rt_filter((|(key, _)| super::p01::rt_mem(key, known_keys)), experimental)));
-                    let mut experimental = super::p01::rt_map((|(key, value)| if key == "location_idle_timeout" {
-                        match canonical_duration(value) {
-                            Some(canonical) => ((key, canonical)),
-                            None => ((key, value)),
-                        }
-                    } else {
-                        ((key, value))
-                    }), experimental);
-                    if experimental == Vec::new() {
-                        // explicit {} survives; all-invalid/unknown-only
-                        // does not (normalizeExperimental)
-                        if get("experimental") == Some((Json::Object(Vec::new()))) {
-                            set("experimental", (Json::Object(Vec::new())))
-                        } else {
-                            remove("experimental")
-                        }
-                    } else {
-                        set("experimental", (Json::Object(experimental)))
-                    }
-                }
-                _ => (),
-            }
-            };
-            {
-                match get("agents") {
-                Some(Json::Object(entries)) => {
-                    fn color_leaf(__rt_arg: super::RtTodo) -> super::RtTodo {
-                        match __rt_arg {
-                            Json::String(text) => {
-                                (((text).len() as i64 == 7) && (text.as_bytes()[0 as usize] == b'#')) &&
-                                    super::p01::rt_string_for_all(
-                                    (|c| (((c >= b'0') && (c <= b'9')) || ((c >= b'a') && (c <= b'f'))) || ((c >= b'A') &&
-                                        (c <= b'F'))),
-                                    ((text)[(1) as usize..((1) + (6)) as usize].to_string())
-                                )
-                            }
+    };
+}

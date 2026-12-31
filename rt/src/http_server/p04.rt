@@ -926,7 +926,7 @@ pub fn peer_is_loopback<T0>(client: T0) {
 }
 
 
-pub fn mark_loopback<T1>(request: request, client: T1) {
+pub fn mark_loopback<T1>(request: crate::http_server::Request, client: T1) {
   if peer_is_loopback client {
     { request /*RT-TODO with*/
       headers:  ("x-ococ-remote-loopback", "1") /*RT-TODO cons*/ :: request.headers }

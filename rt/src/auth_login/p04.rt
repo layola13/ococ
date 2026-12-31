@@ -1,13 +1,13 @@
 // Ported from lib/auth_login.ml (ococ 0.1.249), part 4 of 4.
 
-pub fn command_login(client, integration, method_id) {
+pub fn command_login<Arg0, Arg1, Arg2>(client: Arg0, integration: Arg1, method_id: Arg2){
   client.emit((Spinner_start("Starting authentication command...")));
   match client.command_connect(integration.id, method_id) {
     error @ Error(_) => {
       client.emit((Spinner_stop("Authentication failed", 1)));
       error
   } Ok(started) => {
-      fn finish(result) {
+      fn finish<Arg0>(result: Arg0){
         client.command_cancel(integration.id,
                       started.command_attempt_id);
         result
@@ -15,7 +15,7 @@ pub fn command_login(client, integration, method_id) {
       client.emit((Spinner_stop("Authentication command started", 0)));
       client.emit((Log_step("Waiting for authentication command...")));
       let printed = Box::new(0);
-      fn update(message) {
+      fn update<Arg0>(message: Arg0){
         let end_index =
           match string::rindex_opt(message, '\n') {
             Some(index) => { index + 1
@@ -67,7 +67,7 @@ pub fn command_login(client, integration, method_id) {
       finish(result) } }
 }
 
-pub fn login(client, input) {
+pub fn login<Arg0, Arg1>(client: Arg0, input: Arg1){
   let () =
     match input.target {
       Some(_) => { Ok(())
@@ -109,7 +109,7 @@ pub fn login(client, input) {
 }
 
 // --- Logout / switch (account.ts + logout.ts + switch.ts) ---
-pub fn credential_connections(integration) {
+pub fn credential_connections<Arg0>(integration: Arg0){
   list::filter_map(
   (|__arg| match __arg {
       crate::auth_models::Credential_connection { id, label, .. } => { Some((id, label))
@@ -117,7 +117,7 @@ pub fn credential_connections(integration) {
   integration.connections)
 }
 
-pub fn env_connection_names(integration) {
+pub fn env_connection_names<Arg0>(integration: Arg0){
   list::filter_map(
   (|__arg| match __arg {
       crate::auth_models::Env_connection { name, .. } => { Some(name)
@@ -125,7 +125,7 @@ pub fn env_connection_names(integration) {
   integration.connections)
 }
 
-pub fn choose_account_integration(integrations, target) {
+pub fn choose_account_integration<Arg0, Arg1>(integrations: Arg0, target: Arg1){
   match target {
   Some(target) => { resolve_integration(integrations, target)
   } None => {
@@ -141,7 +141,7 @@ pub fn choose_account_integration(integrations, target) {
       Error("Select integration") } } }
 }
 
-pub fn choose_credential(integration, action, target) {
+pub fn choose_credential<Arg0, Arg1, Arg2>(integration: Arg0, action: Arg1, target: Arg2){
   let credentials = credential_connections(integration);
   if credentials == vec![] {
     let environment = env_connection_names(integration);
@@ -191,8 +191,8 @@ pub struct AccountInput {
   pub account_interactive: bool,
 }
 
-pub fn account_flow(intro, action, progress, success, failure, perform, client, input) {
-  fn require(message) {
+pub fn account_flow<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7>(intro: Arg0, action: Arg1, progress: Arg2, success: Arg3, failure: Arg4, perform: Arg5, client: Arg6, input: Arg7){
+  fn require<Arg0>(message: Arg0){
     if input.account_interactive { Ok(()) } else { Error(message)
   } }
   let () =
@@ -232,13 +232,13 @@ pub fn account_flow(intro, action, progress, success, failure, perform, client, 
   Ok(())
 }
 
-pub fn logout(remove, client, input) {
+pub fn logout<Arg0, Arg1, Arg2>(remove: Arg0, client: Arg1, input: Arg2){
   account_flow("Log out of an account", "log out",
    "Removing credential...", "Removed account from",
   "Failed to remove credential", remove, client, input)
 }
 
-pub fn switch(activate, client, input) {
+pub fn switch<Arg0, Arg1, Arg2>(activate: Arg0, client: Arg1, input: Arg2){
   account_flow("Switch account", "switch to",
    "Switching account...", "Switched account for",
   "Failed to switch account", activate, client, input)
@@ -249,7 +249,7 @@ pub const export_warning: &str = "Warning: the output contains secrets; redirect
    to auth import";
 
 // Returns (stderr warning option, stdout text).
-pub fn export_output(tty, integrations, target, entries) {
+pub fn export_output<Arg0, Arg1, Arg2, Arg3>(tty: Arg0, integrations: Arg1, target: Arg2, entries: Arg3){
   let integration_id =
     match target {
       None => { Ok(None)
@@ -282,28 +282,28 @@ pub const import_no_input_error: &str = "Pipe auth export output into stdin or p
 // bool or string-array values only) merging over its metadata;
 // metadata itself is checked last, after the value's own fields,
 // and an unknown or missing value type reads as the union.
-pub fn legacy_import_entries(items) {
-  fn fail(message, at) { Error((message + "\n  at " + at)) }
-  fn field_at(at, key) { at + "[\"" + key + "\"]" }
-  fn object_fields(value, at) {
+pub fn legacy_import_entries<Arg0>(items: Arg0){
+  fn fail<Arg0, Arg1>(message: Arg0, at: Arg1){ Error((message + "\n  at " + at)) }
+  fn field_at<Arg0, Arg1>(at: Arg0, key: Arg1){ at + "[\"" + key + "\"]" }
+  fn object_fields<Arg0, Arg1>(value: Arg0, at: Arg1){
     match value {
       crate::json::Object(fields) => { Ok(fields)
     } _ => { fail("Expected object", at)
   } } }
-  fn field(fields, key, at) {
+  fn field<Arg0, Arg1, Arg2>(fields: Arg0, key: Arg1, at: Arg2){
     match crate::json::find(key, (crate::json::Object(fields))) {
       Some(value) => { Ok(value)
     } None => { fail("Missing key", (field_at(at, key)))
   } } }
-  fn string_field(fields, key, at, name) {
+  fn string_field<Arg0, Arg1, Arg2, Arg3>(fields: Arg0, key: Arg1, at: Arg2, name: Arg3){
     let value = field(fields, key, at)?;
     match value {
       crate::json::String(text) => { Ok(text)
     } _ => { fail(("Expected " + name), (field_at(at, key)))
   } } }
-  fn answer(value, at) {
+  fn answer<Arg0, Arg1>(value: Arg0, at: Arg1){
     let fields = object_fields(value, at)?;
-    fn check(__arg) {
+    fn check<Arg0>(__arg: Arg0){
       match __arg {
         [] => { Ok(fields) }
         _ => {
@@ -312,7 +312,7 @@ pub fn legacy_import_entries(items) {
           match item {
             crate::json::String(_) | crate::json::Number(_) | crate::json::Bool(_) => { check(rest) }
             crate::json::Array(values) => {
-              fn strings(index, __arg) {
+              fn strings<Arg0, Arg1>(index: Arg0, __arg: Arg1){
                 match __arg {
                   [] => { check(rest) }
                   _ => {
@@ -337,7 +337,7 @@ pub fn legacy_import_entries(items) {
     }
     check(fields)
   }
-  fn metadata(fields, at, configuration) {
+  fn metadata<Arg0, Arg1, Arg2>(fields: Arg0, at: Arg1, configuration: Arg2){
     let base =
       match crate::json::find("metadata", (crate::json::Object(fields))) {
         None => { Ok(None)
@@ -365,7 +365,7 @@ pub fn legacy_import_entries(items) {
       }
     }
   }
-  fn credential(value, at) {
+  fn credential<Arg0, Arg1>(value: Arg0, at: Arg1){
     let union =
       fail(
         "Expected { readonly \"type\": \"oauth\", ... } | { readonly \
@@ -425,7 +425,7 @@ pub fn legacy_import_entries(items) {
         } _ => { union } })
     } _ => { union
   } } }
-  fn entry(index, item) {
+  fn entry<Arg0, Arg1>(index: Arg0, item: Arg1){
     let at = "[" + string_of_int(index) + "]";
     let fields = object_fields(item, at)?;
     let id = string_field(fields, "id", at, "Credential.ID")?;
@@ -443,7 +443,7 @@ pub fn legacy_import_entries(items) {
     let value = credential(value, (field_at(at, "value")))?;
     Ok(crate::credential::Entry { id: id, integration_id: integration_id, label: label, active: active, value: value })
   }
-  fn decode(index, __arg) {
+  fn decode<Arg0, Arg1>(index: Arg0, __arg: Arg1){
     match __arg {
       [] => { Ok(vec![]) }
       _ => {
@@ -462,7 +462,7 @@ pub fn legacy_import_entries(items) {
 // original also treats a create conflict as skipped); the exported
 // active selection is adopted only for integrations new to the
 // destination. Returns the stderr summary line.
-pub fn import_text(store, text) {
+pub fn import_text<Arg0, Arg1>(store: Arg0, text: Arg1){
   let json =
     match crate::json::parse(text) {
       Ok(json) => { Ok(json)

@@ -6,7 +6,7 @@
 // RT-TODO: poly-variant-home x3 at source lines 0,0,0
 // RT-TODO: recursive-closure x7 at source lines 24704,24777,24892,24952,25019,25047,25132
 
-pub fn overlay_status_chips(color: Option<super::RtUnknown>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
+pub fn overlay_status_chips(color: Option<bool>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
     let theme = super::tui(state).theme;
     let spinner = if super::animations_enabled(state) {
         crate::tui_sidebar::tab_spinner_frames[(state.live.frame / 2 % 10 + 10) % 10 as usize].clone()
@@ -24,8 +24,8 @@ pub fn overlay_status_chips(color: Option<super::RtUnknown>, width: i64, height:
                     let plain = crate::tui::truncate(col, line);
                     let plain =
                         format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(col - crate::tui::text_width(plain)) as usize).collect::<String>());
-                    format!("{}{}{}", plain, super::styled(color, state, fg, bg, text), super::styled(
-                        color,
+                    format!("{}{}{}", plain, super::styled(rt_color(color), state, fg, bg, text), super::styled(
+                        rt_color(color),
                         state,
                         std::iter::repeat(b' ' as char).take((0).max(width - col - crate::tui::text_width(text)) as usize).collect::<String>(),
                     ))
@@ -97,7 +97,7 @@ pub fn diff_menu_hovered(width: i64, height: i64, state: super::State) -> bool {
     }
 }
 
-pub fn overlay_diff_menu(color: Option<super::RtUnknown>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
+pub fn overlay_diff_menu(color: Option<bool>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
     match state.diff_menu {
         None => lines,
         Some((file_index, x, y)) =>
@@ -115,7 +115,7 @@ pub fn overlay_diff_menu(color: Option<super::RtUnknown>, width: i64, height: i6
                         } else {
                             let hovered = super::diff_menu_hovered(width, height, state);
                             let menu_line = super::styled(
-                                color,
+                                rt_color(color),
                                 state,
                                 theme.text_base,
                                 if hovered { theme.background_action_primary.hovered } else { theme.background_raised_high },
@@ -132,34 +132,34 @@ pub fn overlay_diff_menu(color: Option<super::RtUnknown>, width: i64, height: i6
     }
 }
 
-pub fn render_lines(color: Option<super::RtUnknown>, width: i64, height: i64, state: super::State) -> Vec<String> {
+pub fn render_lines(color: Option<bool>, width: i64, height: i64, state: super::State) -> Vec<String> {
     let base = match state.split {
-        Some(pane) if !pane.maximized && state.dialog == None && state.panel == None && state.connect_view == None => super::render_split(color, width, height, state, pane),
-        _ => super::render_lines_base(color, width, height, state),
+        Some(pane) if !pane.maximized && state.dialog.is_none() && state.panel.is_none() && state.connect_view.is_none() => super::render_split(rt_color(color), width, height, state, pane),
+        _ => super::render_lines_base(rt_color(color), width, height, state),
     };
-    let lines = super::overlay_tab_tooltip(color, width, height, state, base);
-    let lines = super::overlay_tab_menu(color, width, height, state, lines);
-    let lines = super::overlay_reply_menu(color, width, height, state, lines);
+    let lines = super::overlay_tab_tooltip(rt_color(color), width, height, state, base);
+    let lines = super::overlay_tab_menu(rt_color(color), width, height, state, lines);
+    let lines = super::overlay_reply_menu(rt_color(color), width, height, state, lines);
     let lines = super::overlay_diff_menu(color, width, height, state, lines);
     let lines = super::overlay_status_chips(color, width, height, state, lines);
     // split: fps chip once on the full frame's top-right;
     //     pane renders suppress it so it never squeezes a tab
     //     strip (screenshot 2026-12-25)
-    let lines = if state.split == None || !(super::debug_fps_enabled.lock().unwrap().clone()) {
+    let lines = if state.split.is_none() || !*super::debug_fps_enabled().lock() {
         lines
     } else {
         // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match lines.clone().as_slice() {
             [] => lines,
             [first, rest @ ..] => {
-                let (fps, frame_ms) = super::debug_fps_stats.lock().unwrap().clone();
-                let label = format!(" {:.1f} fps {:.1f}ms ", fps, frame_ms);
+                let (fps, frame_ms) = *super::debug_fps_stats().lock();
+                let label = format!(" {:.1} fps {:.1}ms ", fps, frame_ms);
                 let label_w = crate::tui::text_width(label);
                 if width <= label_w {
                     lines
                 } else {
                     let theme = super::tui(state).theme;
-                    super::rt_cons(format!("{}{}", crate::tui::pad(width - label_w, first), super::styled(color, state, theme.text_feedback_warning.base, theme.background_raised_base, label)), rest)
+                    super::rt_cons(format!("{}{}", crate::tui::pad(width - label_w, first), super::styled(rt_color(color), state, theme.text_feedback_warning.base, theme.background_raised_base, label)), rest.to_vec())
                 }
             }
         }
@@ -186,7 +186,7 @@ match lines.clone().as_slice() {
 // prompt/paste.ts clipboardText: a copy that carries a paste
 //   label puts the pasted text on the clipboard, labels matched
 //   in the order the pastes sit in the composer.
-pub fn expand_pasted_labels(state: super::State, text: String) -> super::RtUnknown {
+pub fn expand_pasted_labels(state: super::State, text: String) -> String {
     let pasted =
         { let mut __rt_v = state.input.pasted.clone(); __rt_v.sort_by(|__a, __b| match (|a: crate::tui_input::Pasted, b| compare(a.start, b.start))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v };
     // expandPastedTextPlaceholders toSorted by source start is
@@ -194,37 +194,23 @@ pub fn expand_pasted_labels(state: super::State, text: String) -> super::RtUnkno
     let find_from = |cursor, label| {
         let n = (text.len() as i64);
         let m = (label.len() as i64);
-        // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-        let go = |i| if i + m > n {
-                None
-            } else if text[i as usize..(i + m) as usize].to_string() == label { Some(i) } else { go(i + 1) };
         // prompt/part.ts expandPastedTextPlaceholders: indexOf("",
         //       cursor) is the cursor, so an empty-label pasted part (a
         //       restored source text of "") still inserts its text there
-        if m == 0 { Some((cursor).min(n)) } else { go(cursor) }
+        if m == 0 { Some((cursor).min(n)) } else { rt_find_from(&text, &label, cursor) }
     };
-    let buf = crate::buffer::create((text.len() as i64));
+    let mut buf = String::with_capacity(text.len());
     let cursor = super::rt_ref(0);
-    for __rt_item in pasted.clone() { (|paste: crate::tui_input::Pasted| match find_from(cursor.lock().unwrap().clone(), paste.label) {
+    for __rt_item in pasted.clone() { (|paste: crate::tui_input::Pasted| match find_from(*cursor.lock(), paste.label) {
             None => (),
             Some(at) => {
-                crate::buffer::add_substring(
-                    buf,
-                    text,
-                    cursor.lock().unwrap().clone(),
-                    at - cursor.lock().unwrap().clone(),
-                );
-                crate::buffer::add_string(buf, paste.text);
-                *cursor.lock().unwrap() = at + (paste.label.len() as i64)
+                buf.push_str(&text[*cursor.lock() as usize..at as usize]);
+                buf.push_str(&paste.text);
+                *cursor.lock() = at + (paste.label.len() as i64)
             }
         })(__rt_item); }
-    crate::buffer::add_substring(
-        buf,
-        text,
-        cursor.lock().unwrap().clone(),
-        (text.len() as i64) - cursor.lock().unwrap().clone(),
-    );
-    crate::buffer::contents(buf)
+    buf.push_str(&text[*cursor.lock() as usize..]);
+    buf
 }
 
 // prompt/paste.rs clipboard_text: paste labels expand only
@@ -238,7 +224,7 @@ pub fn expand_pasted_labels(state: super::State, text: String) -> super::RtUnkno
 //   a typed label or partly covered chip stays as written);
 //   any other copy falls back to the placeholder search.
 pub fn clipboard_text(state: super::State, text: String) -> String {
-    if state.dialog != None || state.panel != None || state.connect_view != None || state.find_open
+    if state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some() || state.find_open
         || super::visible_form(state) != None
         || super::awaiting_visible_permission(state)
         || super::location_unavailable(state) != None
@@ -252,40 +238,39 @@ pub fn clipboard_text(state: super::State, text: String) -> String {
     }
 }
 
-pub fn selection_copy_text(state: super::State, selection: super::RtUnknown) -> String {
+pub fn selection_copy_text(state: super::State, selection: ((i64, i64), (i64, i64))) -> String {
     let w = super::width(state);
     let h = super::height(state);
     let layout = super::layout_of(w, state);
     let (clip_lo, clip_hi) =
         match state.sel_clip { Some(clip) => clip, None => (layout.tabs_width, layout.tabs_width + layout.content_width) };
     let ((x1, y1), (x2, y2)) = super::selection_bounds(selection);
-    let raw = if state.dialog != None || state.panel != None || y1 >= 0 && y2 < h {
-        super::selection_text(clip_lo, clip_hi, super::render_lines(false, w, h, state), selection)
+    let raw = if state.dialog.is_some() || state.panel.is_some() || y1 >= 0 && y2 < h {
+        super::selection_text(Some(clip_lo), Some(clip_hi), super::render_lines(Some(false), w, h, state), selection)
     } else {
         let (total, view, _, offset) = super::transcript_metrics(state);
         let strip = if layout.tabs_horizontal { 1 } else { 0 };
         let row_of = |y| (0).max((total - 1).min(offset + y - strip));
         let r1 = row_of(y1);
         let r2 = row_of(y2);
-        let mut rows = crate::array::make(r2 - r1 + 1, "".to_string());
-        // RT-TODO: recursive local fn stitch as closure; recursion needs a fn item or fixpoint in compile phase
-        let stitch = |chunk| if chunk <= r2 {
+        let mut rows = vec!["".to_string(); (r2 - r1 + 1).max(0) as usize];
+        let mut chunk = r1;
+        while chunk <= r2 {
                 let shifted = super::set_transcript_offset(state, chunk);
                 let (_, _, _, actual) = super::transcript_metrics(shifted);
-                let lines = super::render_lines(false, w, h, shifted);
+                let lines = super::render_lines(Some(false), w, h, shifted);
                 for i in 0..=view - 1 {
                     let row = actual + i;
                     if row >= r1 && row <= r2 {
                         match lines.get(strip + i as usize).cloned() {
-                            Some(line) => rows[row - r1 as usize] = line,
+                            Some(line) => rows[(row - r1) as usize] = line,
                             None => (),
                         }
                     }
                 }
-                stitch(chunk + view)
-            };
-        stitch(r1);
-        super::selection_text(clip_lo, clip_hi, crate::array::to_list(rows), ((x1, 0), (x2, r2 - r1)))
+                chunk += view;
+        }
+        super::selection_text(Some(clip_lo), Some(clip_hi), rows, ((x1, 0), (x2, r2 - r1)))
     };
     super::clipboard_text(state, raw)
 }
@@ -296,7 +281,7 @@ pub fn selection_copy_text(state: super::State, selection: super::RtUnknown) -> 
 //   panels, DialogSelect list, DialogPrompt rename) over the
 //   line-rendered base.
 // Connect subview image (dialog-integration.tsx).
-pub fn feature_panel_lines(state: super::State, kind: super::RtUnknown) -> Vec<String> {
+pub fn feature_panel_lines(state: super::State, kind: super::PanelKind) -> Vec<String> {
     let width = super::width(state);
     let height = super::height(state);
     let theme = super::tui(state).theme;
@@ -345,7 +330,7 @@ pub fn feature_panel_lines(state: super::State, kind: super::RtUnknown) -> Vec<S
         super::PanelKind::Goal_panel =>
             match state.goal_view {
                 Some(goal) => crate::tui_pixel::goal_image(nd, theme, width, height, state.screen_scroll, goal),
-                None => crate::notty::i::empty,
+                None => crate::tui_app::notty::i::empty,
             },
         super::PanelKind::Execute_panel =>
             match super::execute_view_of(state) {
@@ -363,7 +348,7 @@ pub fn feature_panel_lines(state: super::State, kind: super::RtUnknown) -> Vec<S
                         state.execute_copied,
                         view,
                     ),
-                None => crate::notty::i::empty,
+                None => crate::tui_app::notty::i::empty,
             },
         super::PanelKind::Alert => crate::tui_pixel::alert_image(nd, theme, width, height, state.alert_title, state.alert_message, ()),
         super::PanelKind::Export_options =>
@@ -397,12 +382,12 @@ pub fn feature_panel_lines(state: super::State, kind: super::RtUnknown) -> Vec<S
                 state.screen_scroll,
                 state.workspace_changes,
             ),
-        kind @ super::PanelKind::File_preview | super::PanelKind::File_list =>
+        super::PanelKind::File_preview | super::PanelKind::File_list =>
             match state.panel {
-                Some((panel_kind, panel)) if panel_kind == kind => crate::tui_pixel::panel_image(theme, width, height, panel),
-                _ => crate::notty::i::empty,
+                Some((panel_kind, panel)) if matches!(panel_kind, super::PanelKind::File_preview | super::PanelKind::File_list) => crate::tui_pixel::panel_image(theme, width, height, panel),
+                _ => crate::tui_app::notty::i::empty,
             },
-        _ => crate::notty::i::empty,
+        _ => crate::tui_app::notty::i::empty,
     };
     crate::tui_notty::render_to_string(width, height, image).split(b'\n' as char).map(|__p| __p.to_string()).collect::<Vec<_>>()
 }
@@ -436,7 +421,7 @@ pub fn indicator_click_command(e: crate::tui_indicator::Entry) -> Option<String>
     let first = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match e.command.trim().to_string().split(b' ' as char)
         .map(|__p| __p.to_string()).collect::<Vec<_>>().as_slice() {
-        [x, _ @ ..] => x,
+        [x, ..] => x,
         [] => "".to_string(),
     };
     if e.name == "memory" {
@@ -463,26 +448,20 @@ match e.command.trim().to_string().split(b' ' as char)
 
 pub fn indicator_at(state: super::State, x: i64, y: i64) -> Option<super::RtUnknown> {
     let h = super::height(state);
-    if state.dialog != None || state.panel != None {
+    if state.dialog.is_some() || state.panel.is_some() {
         None
     } else {
         let entries = crate::tui_indicator::all_entries(
-            (super::memory_indicator_enabled.lock().unwrap().clone())(state.screens.plugin_slot_texts),
+            *super::memory_indicator_enabled().lock(), state.screens.plugin_slot_texts,
         );
-        let lines = super::render_lines(false, super::width(state), h, state);
+        let lines = super::render_lines(Some(false), super::width(state), h, state);
         // only the info-bar row (carries commands/agents hints),
         //       not a transcript row quoting an icon; home puts it
         //       under the composer, session at the bottom
         let on_info_bar = match lines.get(y as usize).cloned() {
             None => false,
             Some(line) => {
-                let contains = |sub| {
-                    let n = (line.len() as i64);
-                    let m = (sub.len() as i64);
-                    // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
-                    let go = |i| i + m <= n && (line[i as usize..(i + m) as usize].to_string() == sub || go(i + 1));
-                    go(0)
-                };
+                let contains = |sub: String| rt_contains_from(&line, &sub, 0);
                 contains("commands".to_string()) || contains("agents".to_string())
             }
         };
@@ -515,7 +494,7 @@ pub fn jump_latest_at(lines: Vec<String>, x: i64, y: i64) -> bool {
     let row =
         lines.clone().into_iter().enumerate().map(|(i, line)| { let i = i as i64; (i, line) })
             .collect::<Vec<_>>().into_iter().fold(None, |acc, (i, line)| if line.trim().to_string() == super::jump_latest_label { Some(i) } else { acc });
-    row == Some(y) && super::label_at(lines, super::jump_latest_label, x, y)
+    row == Some(y) && super::label_at(lines, super::jump_latest_label.to_string(), x, y)
 }
 
 // QueuedPromptDock hit (routes/session/index.tsx): the dock is
@@ -539,15 +518,11 @@ match super::queued_for_current(state).as_slice() {
                     false
                 } else {
                     let needle = format!("┃  {} queued", (queued.len() as i64));
-                    let lines = super::render_lines(false, w, h, state);
+                    let lines = super::render_lines(Some(false), w, h, state);
                     let row = lines.clone()
         .into_iter().enumerate().map(|(i, line)| { let i = i as i64; (i, line) })
             .collect::<Vec<_>>().into_iter().fold(None, |acc, (i, line)| {
-                        // RT-TODO: recursive local fn contains as closure; recursion needs a fn item or fixpoint in compile phase
-                        let contains = |j| j + (needle.len() as i64) <= (line.len() as i64)
-                                && (line[j as usize..(j + (needle.len() as i64)) as usize].to_string() == needle
-                                || contains(j + 1));
-                        if contains(0) { Some(i) } else { acc }
+                        if rt_contains_from(&line, &needle, 0) { Some(i) } else { acc }
                     });
                     match row { Some(row) => y >= row - 1 && y <= row + 1, None => false }
                 }
@@ -560,13 +535,54 @@ match super::queued_for_current(state).as_slice() {
 //   that message's text (same text shape as messages.copy) and
 //   flips the glyph to a check for a few seconds. Drags keep
 //   selection semantics: this only runs on plain_click.
-pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<super::RtUnknown> {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PressKind { Left, Right, Middle, Scroll(i64) }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum TermMouseKind { Press(PressKind), Drag, Release }
+#[derive(Clone, PartialEq, Debug)]
+pub enum TermEvent {
+    Key((crate::tui_app::notty::Key, Vec<crate::tui_app::notty::Mod>)),
+    Mouse((TermMouseKind, (i64, i64), Vec<crate::tui_app::notty::Mod>)),
+    Paste(String),
+    Resize((i64, i64)),
+    End,
+    ColorScheme(String),
+    Hover((i64, i64)),
+}
+
+// RT-TODO: p25/p30 still take color as Option<RtUnknown> (=String);
+// convert at the boundary until those signatures become Option<bool>.
+pub fn rt_color(color: Option<bool>) -> Option<String> {
+    color.map(|b| if b { "true".to_string() } else { "false".to_string() })
+}
+
+pub fn rt_find_from(hay: &str, needle: &str, from: i64) -> Option<i64> {
+    let n = hay.len() as i64;
+    let m = needle.len() as i64;
+    let mut i = from;
+    while i + m <= n {
+        if &hay[i as usize..(i + m) as usize] == needle { return Some(i); }
+        i += 1;
+    }
+    None
+}
+pub fn rt_contains_from(hay: &str, needle: &str, from: i64) -> bool {
+    rt_find_from(hay, needle, from).is_some()
+}
+
+pub fn option_map<T, U, F: FnOnce(T) -> U>(f: F, opt: Option<T>) -> Option<U> { opt.map(f) }
+pub fn str_starts_with(prefix: String, s: String) -> bool { s.starts_with(&prefix) }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum CopyIconAction { Reply, Copy }
+
+pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<(crate::message::Message, CopyIconAction)> {
     if super::is_home(state) {
         None
     } else {
         let w = super::width(state);
         let h = super::height(state);
-        let lines = super::render_lines(false, w, h, state);
+        let lines = super::render_lines(Some(false), w, h, state);
         match lines.get(y as usize).cloned() {
             None => None,
             Some(line) => {
@@ -585,8 +601,8 @@ pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<super::RtUnk
                     search(0)
                 };
                 let glyph_action = if glyph_at("↩".to_string()) {
-                    Some(super::Poly::Reply)
-                } else if glyph_at("⧉".to_string()) || glyph_at("✓".to_string()) { Some(super::Poly::Copy) } else { None };
+                    Some(CopyIconAction::Reply)
+                } else if glyph_at("⧉".to_string()) || glyph_at("✓".to_string()) { Some(CopyIconAction::Copy) } else { None };
                 match glyph_action {
                     None => None,
                     Some(glyph_action) => {
@@ -653,22 +669,16 @@ pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<super::RtUnk
 // ReplyTargetCard close glyph: plain click on the card
 //   header's \u{2715} removes the quote (cxu onClose)
 pub fn reply_card_close_hit(state: super::State, x: i64, y: i64) -> bool {
-    if state.reply_target == None {
+    if state.reply_target.is_none() {
         false
     } else {
         let w = super::width(state);
         let h = super::height(state);
-        let lines = super::render_lines(false, w, h, state);
+        let lines = super::render_lines(Some(false), w, h, state);
         match lines.get(y as usize).cloned() {
             None => false,
             Some(line) => {
-                let contains = |needle| {
-                    let n = (line.len() as i64);
-                    let m = (needle.len() as i64);
-                    // RT-TODO: recursive local fn search as closure; recursion needs a fn item or fixpoint in compile phase
-                    let search = |i| i + m <= n && (line[i as usize..(i + m) as usize].to_string() == needle || search(i + 1));
-                    search(0)
-                };
+                let contains = |needle: String| rt_contains_from(&line, &needle, 0);
                 contains("Replying to ".to_string()) && super::label_at(lines, "✕".to_string(), x, y)
             }
         }
@@ -680,8 +690,8 @@ pub fn reply_card_close_hit(state: super::State, x: i64, y: i64) -> bool {
 //   opens its item, a stage click toggles a playable video; the
 //   pip title's ⤢ expands and ✕ closes, its stage toggles.
 //   Plain click = release near the press anchor.
-pub fn media_mouse_click(state: super::State, kind: super::RtUnknown, x: i64, y: i64) -> Option<super::RtUnknown> {
-    let plain = kind == super::Poly::Release
+pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i64) -> Option<(super::State, super::Action)> {
+    let plain = kind == TermMouseKind::Release
         && (match state.mouse_press { Some((px, py)) => (x - px).abs() <= 2 && (y - py).abs() <= 1, None => false });
     if !plain {
         None
@@ -736,7 +746,7 @@ pub fn media_mouse_click(state: super::State, kind: super::RtUnknown, x: i64, y:
                     }
                 }
             }
-            None if state.dialog == None && state.pip_item != None => {
+            None if state.dialog.is_none() && state.pip_item.is_some() => {
                 let pip_w = crate::tui_screens::media_pip_width(w);
                 let video_h = crate::tui_screens::media_pip_video_height(pip_w, h, ());
                 let (left, top) = crate::tui_screens::media_pip_place(w, h, pip_w, video_h, Some(state.pip_moved), ());

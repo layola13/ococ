@@ -3,12 +3,11 @@
 // RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-
 /* tools/pending.ts: calls Claude Code is blocked on. [next] is
    the tool_use_id from the preceding PreToolUse hook (Claude
    serializes non-read-only tools); the deferred MCP response
    frame is answered when opencode resolves the result. */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Pending {
 pub calls: Vec<(String, String)>,
 /* id -> mcp name */
@@ -16,214 +15,252 @@ pub deferred: Vec<(String, String, crate::json::Json)>,
 /* tool_use_id -> control request_id, jsonrpc id */
 pub replacements: Vec<(String, Vec<crate::json::Json>)>,
 pub next: Option<String>,
-pub resolved: Vec<(String, super::ToolResult)>,
-}
-
-pub fn make_pending() {
-
-Pending { calls: Vec::new(), deferred: Vec::new(), replacements: Vec::new(), next: None,
-        resolved: Vec::new() }
-}
-
-pub fn pending_expect<T0>(pending: Pending, id: T0, name: String) {
-
-match super::list_assoc_opt(&id, &pending.calls) { Some(existing) => { if (existing != name) { super::fail((format!("Mismatched Claude tool call {}",
-                            id))); } }, None => { { pending.calls = super::vec_concat(pending.calls,
-                    vec![(id, name)]); } } }
-}
-
-pub fn pending_before<T0>(pending: Pending, id: T0, name: String) {
-
-{ pending_expect(pending, id, name); { pending.next = Some(id); } }
-}
-
+pub resolved: Vec<(String, super::ToolResult)>, }
+pub fn make_pending() -> Pending {
+    Pending { calls: Vec::new(), deferred: Vec::new(), replacements: Vec::new(),
+        next: None, resolved: Vec::new() } }
+pub fn pending_expect(pending: &mut Pending, id: String, name: String) -> Result<(), String> {
+    match super::list_assoc_opt(&id, &pending.calls) {
+        Some(existing) => {
+            if existing != name {
+                return super::fail(format!("Mismatched Claude tool call {}", id)); }
+            Ok(()) }
+        None => { pending.calls.push((id, name)); Ok(()) } } }
+pub fn pending_before(pending: &mut Pending, id: String, name: String) -> Result<(), String> {
+    pending_expect(pending, id.clone(), name)?;
+    pending.next = Some(id);
+    Ok(()) }
 /* A tools/call arrived: pair it with the hook's id (the
    claudecode/toolUseId meta when present, else [next]). If the
    result already resolved (a tool removed after launch), answer
    at once; otherwise defer the control response. */
-pub fn pending_call(pending: Pending, request_id: String, rpc_id: String, name: String,
-    tool_use_id: String) {
-
-{ let id = match tool_use_id { Some(id) => { id }, None => { (match pending.next { Some(id) => { id },
-                        None => { super::fail("Claude invoked an OpenCode tool without its PreToolUse ID") } }) } };
-        { { pending.next = None; }; pending_expect(pending, id, name); match super::list_assoc_opt(&id,
-                &pending.resolved) { Some(result) => { { { pending.resolved = super::list_remove_assoc(&id,
-                                &pending.resolved); }; { pending.calls = super::list_remove_assoc(&id,
-                                &pending.calls); }; (match result.replacement { Some(replacement) => { { pending.replacements = { let mut __v = vec![(id,
-                                replacement)]; __v.extend(super::list_remove_assoc(&id, &pending.replacements));
-                                __v }; } }, None => { () } }); Some((crate::json::Json::Object(vec![("mcp_response",
-                                crate::json::Json::Object(vec![("result", result.mcp), ("jsonrpc",
-                                crate::json::Json::String("2.0")), ("id", rpc_id)]))]))) } }, None => { { { pending.deferred = { let mut __v = vec![(id,
-                                request_id, rpc_id)]; __v.extend(pending.deferred.iter().cloned().filter(|__x| ((|(call_id,
-                                _, _)| {  (call_id != id) }))(__x.clone())).collect::<Vec<_>>());
-                                __v }; }; None } } } } }
-}
-
+pub fn pending_call(pending: &mut Pending, request_id: String, rpc_id: crate::json::Json,
+    name: String, tool_use_id: Option<String>) -> Result<Option<crate::json::Json>, String> {
+    use crate::json::Json;
+    let id = match tool_use_id {
+        Some(id) => id,
+        None => match pending.next.clone() {
+            Some(id) => id,
+            None => return super::fail(
+                "Claude invoked an OpenCode tool without its PreToolUse ID".to_string()), }, };
+    pending.next = None;
+    pending_expect(pending, id.clone(), name)?;
+    match super::list_assoc_opt(&id, &pending.resolved) {
+        Some(result) => {
+            pending.resolved = super::list_remove_assoc(&id, &pending.resolved);
+            pending.calls = super::list_remove_assoc(&id, &pending.calls);
+            if let Some(replacement) = result.replacement {
+                pending.replacements.insert(0, (id.clone(), replacement));
+                let rest = super::list_remove_assoc(&id, &pending.replacements[1..].to_vec());
+                pending.replacements.truncate(1);
+                pending.replacements.extend(rest); }
+            Ok(Some(Json::Object(vec![("mcp_response".to_string(), Json::Object(vec![
+                ("result".to_string(), result.mcp),
+                ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+                ("id".to_string(), rpc_id)]))]))) }
+        None => {
+            pending.deferred.retain(|(call_id, _, _)| call_id != &id);
+            pending.deferred.insert(0, (id, request_id, rpc_id));
+            Ok(None) } } }
 /* Resolve one waiting call: answer its deferred MCP frame when
    it has arrived; otherwise hold the result for its arrival. */
-pub fn pending_resolve<T0, T1, T2>(proc: T0, pending: Pending, id: T1, result: T2) {
-
-{ if (!(pending.calls.iter().any(|(__k, _)| __k == &id))) { super::fail((format!("No waiting Claude tool call {}",
-                        id))); }; match pending.deferred.iter().cloned().find(|__x| ((|(call_id,
-                        _, _)| {  (call_id == id) }))(__x.clone())) { Some((_, request_id, rpc_id)) => { { { pending.deferred = pending.deferred.iter().cloned().filter(|__x| ((|(call_id,
-                                _, _)| {  (call_id != id) }))(__x.clone())).collect::<Vec<_>>();
-                        }; { pending.calls = super::list_remove_assoc(&id, &pending.calls); };
-                    (match result.replacement { Some(replacement) => { { pending.replacements = { let mut __v = vec![(id,
-                                replacement)]; __v.extend(super::list_remove_assoc(&id, &pending.replacements));
-                                __v }; } }, None => { () } }); crate::claude_agent_proc::send_control_response(proc,
-                        /*request_id=*/request_id, (crate::json::Json::Object(vec![("mcp_response",
-                                crate::json::Json::Object(vec![("result", result.mcp), ("jsonrpc",
-                                crate::json::Json::String("2.0")), ("id", rpc_id)]))]))) } }, None => { { pending.resolved = { let mut __v = vec![(id,
-                                result)]; __v.extend(super::list_remove_assoc(&id, &pending.resolved));
-                        __v }; } } } }
-}
-
-pub fn pending_after<T0>(pending: Pending, id: T0) {
-
-{ let replacement = super::list_assoc_opt(&id, &pending.replacements); { { pending.replacements = super::list_remove_assoc(&id,
-                    &pending.replacements); }; replacement } }
-}
-
+pub fn pending_resolve(proc: &crate::claude_agent_proc::Proc, pending: &mut Pending,
+    id: String, result: super::ToolResult) -> Result<(), String> {
+    use crate::json::Json;
+    if !pending.calls.iter().any(|(k, _)| k == &id) {
+        return super::fail(format!("No waiting Claude tool call {}", id)); }
+    let deferred = pending.deferred.iter().cloned()
+        .find(|(call_id, _, _)| call_id == &id);
+    match deferred {
+        Some((_, request_id, rpc_id)) => {
+            pending.deferred.retain(|(call_id, _, _)| call_id != &id);
+            pending.calls = super::list_remove_assoc(&id, &pending.calls);
+            if let Some(replacement) = result.replacement {
+                pending.replacements.retain(|(k, _)| k != &id);
+                pending.replacements.insert(0, (id.clone(), replacement)); }
+            crate::claude_agent_proc::send_control_response(proc, request_id,
+                Json::Object(vec![("mcp_response".to_string(), Json::Object(vec![
+                    ("result".to_string(), result.mcp),
+                    ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+                    ("id".to_string(), rpc_id)]))]));
+            Ok(()) }
+        None => {
+            pending.resolved.retain(|(k, _)| k != &id);
+            pending.resolved.insert(0, (id, result));
+            Ok(()) } } }
+pub fn pending_after(pending: &mut Pending, id: String) -> Option<Vec<crate::json::Json>> {
+    let replacement = super::list_assoc_opt(&id, &pending.replacements);
+    pending.replacements = super::list_remove_assoc(&id, &pending.replacements);
+    replacement }
 /* Call only after interrupt-and-drain; resolving these handlers
    earlier can start another model call. */
-pub fn pending_clear<T0>(proc: T0, pending: Pending) {
-
-{ { for __x in pending.calls.iter().cloned() { ((|(id, _)| {  { let result = super::ToolResult { mcp: crate::json::Json::Object(vec![("content",
-                                crate::json::Json::Array(vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String("Cancelled by user."))])])),
-                                ("isError", crate::json::Json::Bool(true))]), replacement: None };
-                                match (|| -> Result<_, String> { Ok(pending_resolve(proc,
-                                pending, id, result)) })() { Ok(__v) => __v, Err(__e) => match __e { Failure(_) => { () },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/ } }))(__x); } };
-        { pending.calls = Vec::new(); }; { pending.deferred = Vec::new(); }; { pending.replacements = Vec::new();
-            }; { pending.resolved = Vec::new(); }; { pending.next = None; } }
-}
-
+pub fn pending_clear(proc: &crate::claude_agent_proc::Proc, pending: &mut Pending) {
+    use crate::json::Json;
+    for (id, _) in pending.calls.clone() {
+        let result = super::ToolResult {
+            mcp: Json::Object(vec![
+                ("content".to_string(), Json::Array(vec![Json::Object(vec![
+                    ("type".to_string(), Json::String("text".to_string())),
+                    ("text".to_string(), Json::String("Cancelled by user.".to_string()))])])),
+                ("isError".to_string(), Json::Bool(true))]),
+            replacement: None, };
+        let _ = pending_resolve(proc, pending, id, result); }
+    pending.calls = Vec::new();
+    pending.deferred = Vec::new();
+    pending.replacements = Vec::new();
+    pending.resolved = Vec::new();
+    pending.next = None; }
 /* ---------- usage (language-model/usage.ts) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct UsageState {
 pub messages: Vec<(String, Vec<f64>)>,
 pub last: Option<String>,
-pub creation: Option<crate::json::Json>,
-}
-
-pub fn make_usage() {
-
-UsageState { messages: Vec::new(), last: None, creation: None }
-}
-
-pub fn usage_number<T0>(json: T0, name: String) {
-
-match crate::json::find(name, json) { Some(value) => { (crate::json::as_float(value)).unwrap_or(0.0) },
-        None => { 0.0 } }
-}
-
-pub fn usage_update<T0, T1, T2>(state: T0, id: T1, usage: T2) {
-
-{ let counts = match super::list_assoc_opt(&id, &state.messages) { Some(counts) => { counts },
-            None => { { let counts = vec![0.0; 5 as usize]; { { state.messages = super::vec_concat(state.messages,
-                                vec![(id, counts)]); }; { state.last = Some(id); }; { state.creation = None;
-                            }; counts } } } }; { if (state.last == Some(id)) { (match crate::json::find("cache_creation",
-                        usage) { creation @ Some(crate::json::Json::Object(_)) => { { state.creation = creation;
-                                } }, _ => { () } }); }; { let bump = |index: i64, value| {  { counts[index as usize] = std::cmp::max(counts[index as usize],
-                            value); } }; { bump(0, (usage_number(usage, "input_tokens")));
-                    bump(1, (usage_number(usage, "cache_read_input_tokens"))); bump(2, (usage_number(usage,
-                                "cache_creation_input_tokens"))); bump(3, (usage_number(usage,
-                                "output_tokens"))); bump(4, (match crate::json::find("output_tokens_details",
-                                usage) { Some(details) => { usage_number(details, "thinking_tokens") },
-                                None => { 0.0 } })) } } } }
-}
-
-pub fn usage_result<T0, T1>(state: T0, usage: T1) {
-
-if (/* Result usage sums the whole turn; only apply it when there
-     was a single model call. */ (state.messages.len() as i64) <= 1) { usage_update(state,
-            (state.last.unwrap_or("result")), usage); }
-}
-
-pub fn usage_snapshot<T0>(state: T0) -> crate::turn::Usage {
-
-{ let output = state.messages.iter().cloned().fold(0.0, |__acc, __x| ((|total, (_, counts)| {  (total + counts[3 as usize]) }))(__acc,
-                __x)); { let reasoning = state.messages.iter().cloned().fold(0.0, |__acc, __x| ((|total,
-                        (_, counts)| {  (total + counts[4 as usize]) }))(__acc, __x)); { let last_call = state.last.and_then((|id| {  super::list_assoc_opt(&id,
-                                &state.messages) })); { let input_total = last_call.map((|counts| {  ((counts[0 as usize] + counts[1 as usize]) + counts[2 as usize]) }));
-                    /*RT-TODO: record type*/ crate::turn::Record { contextTokens: input_total, inputTokens: input_total,
-                        outputTokens: Some(output), nonCachedInputTokens: last_call.map((|counts| {  counts[0 as usize] })),
-                        cacheReadInputTokens: last_call.map((|counts| {  counts[1 as usize] })),
-                        cacheWriteInputTokens: last_call.map((|counts| {  counts[2 as usize] })),
-                        reasoningTokens: Some(reasoning), totalTokens: input_total.map((|input| {  (input + output) })),
-                        cost_usd: None, cost_source: None } } } } }
-}
-
+pub creation: Option<crate::json::Json>, }
+pub fn make_usage() -> UsageState {
+    UsageState { messages: Vec::new(), last: None, creation: None } }
+pub fn usage_number(json: crate::json::Json, name: &str) -> f64 {
+    match crate::json::find(name, json) {
+        Some(value) => crate::json::as_float(value).unwrap_or(0.0),
+        None => 0.0, } }
+pub fn usage_update(state: &mut UsageState, id: String, usage: crate::json::Json) {
+    if !state.messages.iter().any(|(k, _)| k == &id) {
+        state.messages.push((id.clone(), vec![0.0; 5]));
+        state.last = Some(id.clone());
+        state.creation = None; }
+    if state.last.as_deref() == Some(id.as_str()) {
+        if let Some(creation @ crate::json::Json::Object(_)) =
+            crate::json::find("cache_creation", usage.clone()) {
+            state.creation = Some(creation); } }
+    let values = [
+        usage_number(usage.clone(), "input_tokens"),
+        usage_number(usage.clone(), "cache_read_input_tokens"),
+        usage_number(usage.clone(), "cache_creation_input_tokens"),
+        usage_number(usage.clone(), "output_tokens"),
+        match crate::json::find("output_tokens_details", usage) {
+            Some(details) => usage_number(details, "thinking_tokens"),
+            None => 0.0, },
+    ];
+    for (key, counts) in state.messages.iter_mut() {
+        if key == &id {
+            for (index, value) in values.iter().enumerate() {
+                if *value > counts[index] { counts[index] = *value; } } } } }
+pub fn usage_result(state: &mut UsageState, usage: crate::json::Json) {
+    /* Result usage sums the whole turn; only apply it when there
+       was a single model call. */
+    if state.messages.len() <= 1 {
+        let id = state.last.clone().unwrap_or_else(|| "result".to_string());
+        usage_update(state, id, usage); } }
+pub fn usage_snapshot(state: &UsageState) -> crate::turn::Usage {
+    let output: f64 = state.messages.iter().map(|(_, counts)| counts[3]).sum();
+    let reasoning: f64 = state.messages.iter().map(|(_, counts)| counts[4]).sum();
+    let last_call = state.last.as_ref()
+        .and_then(|id| super::list_assoc_opt(id, &state.messages));
+    let input_total = last_call.as_ref().map(|counts| counts[0] + counts[1] + counts[2]);
+    crate::turn::Usage {
+        contextTokens: input_total,
+        inputTokens: input_total,
+        outputTokens: Some(output),
+        nonCachedInputTokens: last_call.as_ref().map(|counts| counts[0]),
+        cacheReadInputTokens: last_call.as_ref().map(|counts| counts[1]),
+        cacheWriteInputTokens: last_call.as_ref().map(|counts| counts[2]),
+        reasoningTokens: Some(reasoning),
+        totalTokens: input_total.map(|input| input + output),
+        cost_usd: None,
+        cost_source: None, } }
 /* ---------- terminal failure (claude-agent-error.ts) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct ErrorState {
 pub code: Option<String>,
-pub rejected: Option<crate::json::Json>,
-}
-
-pub fn make_error_state() {
-
-ErrorState { code: None, rejected: None }
-}
-
-pub fn replace_all<T0>(text: String, needle: String, replacement: T0) {
-
-{ let mut buffer = String::with_capacity(((text.len() as i64)) as usize); { let n = (text.len() as i64);
-            let m = (needle.len() as i64); { fn go(i: i64) {  if (((i + m) <= n) && (text[(i as usize)..((i + m) as usize)].to_string() == needle)) { { { { buffer.push_str(&replacement);
-                                }; go(((i + m))) } } } else { if (i < n) { { { { buffer.push(text.as_bytes()[i as usize] as char);
-                                }; go(((i + 1))) } }; } } } /*RT-TODO: recursive local fn captures*/ { go(0);
-                    buffer.clone() } } } }
-}
-
+pub rejected: Option<crate::json::Json>, }
+pub fn make_error_state() -> ErrorState {
+    ErrorState { code: None, rejected: None } }
+pub fn replace_all(text: String, needle: &str, replacement: &str) -> String {
+    text.replace(needle, replacement) }
 /* Keep request-local diagnostics until the terminal result. A
    usage warning alone is not a failed request, and Claude Code
    owns any retries before this result. Returns the failure for a
    result frame, [None] otherwise (including a clean result). */
-pub fn error_of_frame<T0, T1>(state: T0, frame: T1) {
-
-{ (match crate::claude_agent_proc::frame_type(frame) { Some("rate_limit_event") => { (match crate::json::find("rate_limit_info",
-                            frame) { Some(info) => { { state.rejected = (if (crate::claude_agent_proc::string_field("status",
-                                info) == Some("rejected")) { Some(info) } else { None }); } }, None => { () } }) },
-                Some("assistant") => { if (crate::json::find("parent_tool_use_id", frame) == Some(crate::json::Json::Null)) { (match crate::claude_agent_proc::string_field("error",
-                                frame) { Some(code) => { { state.code = Some(code); } }, None => { () } });
-                        } }, _ => { () } }); if (crate::claude_agent_proc::frame_type(frame) != Some("result")) { None } else { { let subtype = crate::claude_agent_proc::string_field("subtype",
-                    frame); { let is_error = match crate::json::find("is_error", frame) { Some(crate::json::Json::Bool(flag)) => { flag },
-                        _ => { false } }; { let status = if (subtype == Some("success")) { match crate::json::find("api_error_status",
-                                frame) { Some(value) => { crate::json::as_int(value) }, None => { None } } } else { None };
-                        { let http_error = match status { Some(status) => { (status >= 400) }, None => { false } };
-                            if (((subtype == Some("success")) && (!is_error)) && (!http_error)) { None } else { { let result_text = if (subtype == Some("success")) { (crate::claude_agent_proc::string_field("result",
-                                frame)).unwrap_or("") } else { match crate::json::find("errors",
-                                frame) { Some(crate::json::Json::Array(errors)) => { (errors.iter().cloned().filter_map((|__arg| match __arg { crate::json::Json::String(text) => { Some(text) },
-                                _ => { None } })).collect::<Vec<_>>()).join(&"\n") }, _ => { "" } } };
-                                { let result_text = replace_all(result_text, "Please run /login",
-                                "Run `claude auth login` in a terminal"); { let failure_text = match status { Some(status) if (status >= 500) => { super::str_concat(&(if (status == 529) { "Anthropic is overloaded (529)." } else { format!("Anthropic returned HTTP {}.",
-                                status) }), &" Claude Code exhausted its retries. Try again shortly.") },
-                                _ => { result_text } }; { let limited = ((state.code == Some("rate_limit")) || (((state.rejected != None) && (status == Some(429)))));
-                                { let window = state.rejected.and_then((|info| {  (crate::claude_agent_proc::string_field("rateLimitType",
-                                info)).map((|kind| {  replace_all(kind, "_", " ") })) }));
-                                { let limit_text = if (limited && (failure_text == "")) { super::str_concat(&super::str_concat(&"Claude Code subscription limit reached",
-                                &(match window { Some(window) => { super::str_concat(&super::str_concat(&" (",
-                                &window), &")") }, None => { "" } })), &".") } else { failure_text };
-                                { let resets_at = state.rejected.and_then((|info| {  match crate::json::find("resetsAt",
-                                info) { Some(value) => { crate::json::as_float(value) }, None => { None } } }));
-                                { let reset_text = /* Claude Code's own limit text gives the reset in local
-         time, so a UTC timestamp here reads as a different hour
-         for the same instant. */ match (limited,
-                                resets_at) { (true, Some(resets_at)) => { { let time = super::unix_localtime(resets_at);
-                                format!(" Resets at {04}-{02}-{02} {02}:{02}:{02}.", ((time.tm_year + 1900)),
-                                ((time.tm_mon + 1)), time.tm_mday, time.tm_hour, time.tm_min, time.tm_sec) } },
-                                _ => { "" } }; { let retry_after_ms = match (limited, resets_at) { (true,
-                                Some(resets_at)) => { Some((std::cmp::max(0, (((((((resets_at * 1000.0) - (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) * 1000.0)))).ceil()) as i64))))) },
-                                _ => { None } }; { let text = super::str_concat(&limit_text, &reset_text);
-                                { let message = if (text != "") { text } else { match status { Some(status) => { format!("Claude Code could not finish its reply (HTTP {})",
-                                status) }, None => { "Claude Code could not finish its reply" } } };
-                                Some(super::FailureRecord { message, limited, retry_after_ms, body: crate::provider_plugins::claude_agent::quota_body(/*limited=*/limited,
-                                /*rejected=*/state.rejected), status }) } } } } } } } } } } } } } } } } } }
-}
-
+pub fn error_of_frame(state: &mut ErrorState, frame: crate::json::Json)
+    -> Option<super::FailureRecord> {
+    use crate::claude_agent_proc::frame_type;
+    use super::string_field;
+    use crate::json::Json;
+    match frame_type(frame.clone()).as_deref() {
+        Some("rate_limit_event") => {
+            if let Some(info) = crate::json::find("rate_limit_info", frame.clone()) {
+                state.rejected = if string_field("status", info.clone()).as_deref()
+                    == Some("rejected") { Some(info) } else { None }; } }
+        Some("assistant") => {
+            if crate::json::find("parent_tool_use_id", frame.clone()) == Some(Json::Null) {
+                if let Some(code) = string_field("error", frame.clone()) {
+                    state.code = Some(code); } } }
+        _ => {} }
+    if frame_type(frame.clone()).as_deref() != Some("result") { return None; }
+    let subtype = string_field("subtype", frame.clone());
+    let is_error = match crate::json::find("is_error", frame.clone()) {
+        Some(Json::Bool(flag)) => flag, _ => false, };
+    let status = if subtype.as_deref() == Some("success") {
+        crate::json::find("api_error_status", frame.clone())
+            .and_then(crate::json::as_int)
+    } else { None };
+    let http_error = matches!(status, Some(status) if status >= 400);
+    if subtype.as_deref() == Some("success") && !is_error && !http_error { return None; }
+    let result_text = if subtype.as_deref() == Some("success") {
+        string_field("result", frame.clone()).unwrap_or_default()
+    } else {
+        match crate::json::find("errors", frame) {
+            Some(Json::Array(errors)) => errors.into_iter().filter_map(|item| match item {
+                Json::String(text) => Some(text), _ => None,
+            }).collect::<Vec<_>>().join("\n"),
+            _ => String::new(), } };
+    let result_text = replace_all(result_text, "Please run /login",
+        "Run `claude auth login` in a terminal");
+    let failure_text = match status {
+        Some(status) if status >= 500 => format!("{} Claude Code exhausted its retries. Try again shortly.",
+            if status == 529 { "Anthropic is overloaded (529).".to_string() }
+            else { format!("Anthropic returned HTTP {}.", status) }),
+        _ => result_text, };
+    let limited = state.code.as_deref() == Some("rate_limit")
+        || (state.rejected.is_some() && status == Some(429));
+    let window = state.rejected.clone().and_then(|info| {
+        string_field("rateLimitType", info).map(|kind| replace_all(kind, "_", " "))
+    });
+    let limit_text = if limited && failure_text.is_empty() {
+        format!("Claude Code subscription limit reached{}.",
+            match window { Some(window) => format!(" ({})", window), None => String::new() })
+    } else { failure_text };
+    let resets_at = state.rejected.clone().and_then(|info| {
+        crate::json::find("resetsAt", info).and_then(crate::json::as_float)
+    });
+    /* Claude Code's own limit text gives the reset in local
+       time, so a UTC timestamp here reads as a different hour
+       for the same instant. */
+    let reset_text = match (limited, resets_at) {
+        (true, Some(resets_at)) => {
+            let time = super::unix_localtime(resets_at);
+            format!(" Resets at {:04}-{:02}-{:02} {:02}:{:02}:{:02}.",
+                time.tm_year + 1900, time.tm_mon + 1, time.tm_mday,
+                time.tm_hour, time.tm_min, time.tm_sec) }
+        _ => String::new(), };
+    let retry_after_ms = match (limited, resets_at) {
+        (true, Some(resets_at)) => {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64()).unwrap_or(0.0) * 1000.0;
+            Some(std::cmp::max(0, (resets_at * 1000.0 - now_ms).ceil() as i64)) }
+        _ => None, };
+    let text = format!("{}{}", limit_text, reset_text);
+    let message = if !text.is_empty() { text } else {
+        match status {
+            Some(status) => format!("Claude Code could not finish its reply (HTTP {})", status),
+            None => "Claude Code could not finish its reply".to_string(), } };
+    Some(super::FailureRecord {
+        message, limited, retry_after_ms,
+        body: crate::provider_plugins::claude_agent::quota_body(limited, state.rejected.clone()),
+        status,
+    }) }
 /* ---------- stream conversion (convert-claude-stream.ts) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct ConvertState {
 pub tools: Vec<String>,
 pub aliases: Option<Vec<(String, String)>>,
@@ -234,307 +271,434 @@ pub blocks: Vec<(i64, String)>,
 pub message_id: String,
 pub called_tools: bool,
 pub metadata: crate::turn::Native,
-pub rate_limit: Option<crate::json::Json>,
-}
-
-pub fn make_convert<T0>(tools: T0) {
-
-ConvertState { tools, aliases: crate::provider_plugins::claude_agent::tool_aliases(tools),
-        usage: make_usage(), errors: make_error_state(), streamed: Vec::new(),
-        blocks: Vec::new(), message_id: "", called_tools: false, metadata: None, rate_limit: None }
-}
-
-pub fn finish_metadata<T0>(state: T0) -> crate::turn::Native {
-
-state.rate_limit.map((|rate_limit| {  vec![(super::provider_id, crate::message::Json::Object(vec![("rateLimit",
-                                super::message_json_of_json(rate_limit))]))] }))
-}
-
-pub fn json_int_field<T0>(name: String, json: T0) {
-
-match crate::json::find(name, json) { Some(value) => { (crate::json::as_int(value)).unwrap_or(0) },
-        None => { 0 } }
-}
-
+pub rate_limit: Option<crate::json::Json>, }
+pub fn make_convert(tools: Vec<String>) -> ConvertState {
+    ConvertState {
+        aliases: crate::provider_plugins::claude_agent::tool_aliases(tools.clone()),
+        tools,
+        usage: make_usage(),
+        errors: make_error_state(),
+        streamed: Vec::new(),
+        blocks: Vec::new(),
+        message_id: String::new(),
+        called_tools: false,
+        metadata: None,
+        rate_limit: None, } }
+pub fn finish_metadata(state: &ConvertState) -> crate::turn::Native {
+    state.rate_limit.clone().map(|rate_limit| vec![
+        (super::provider_id.to_string(), crate::message::Json::Object(vec![
+            ("rateLimit".to_string(), super::message_json_of_json(rate_limit))]))]) }
+pub fn json_int_field(name: &str, json: crate::json::Json) -> i64 {
+    match crate::json::find(name, json) {
+        Some(value) => crate::json::as_int(value).unwrap_or(0),
+        None => 0, } }
 /* One inbound frame -> Turn events. A terminal failure raises
    [Failure] (quota failures carry limited/retry/body so the
    runner maps them to QuotaExceeded; retry is off for this
    provider, which matters because the wait can be days). */
-pub fn convert_frame<T0, T1>(state: T0, frame: T1) {
-
-{ (match error_of_frame(state.errors, frame) { Some(failure) => { return Err(failure.message.clone() /*RT-TODO: Failure exception to Err(String); limited/retry fields lost*/) },
-                None => { () } }); { let mut events = Vec::new(); { let emit = |event| {  { events = super::vec_concat(events.clone(),
-                            vec![event]); } }; { (match crate::claude_agent_proc::frame_type(frame) { Some("rate_limit_event") => { { state.rate_limit = crate::json::find("rate_limit_info",
-                                frame); } }, Some("stream_event") if (crate::json::find("parent_tool_use_id",
-                                frame) == Some(crate::json::Json::Null)) => { (match crate::json::find("event",
-                                frame) { None => { () }, Some(event) => { (match crate::claude_agent_proc::string_field("type",
-                                event) { Some("message_start") => { (match crate::json::find("message",
-                                event) { Some(message) => { { { state.message_id = (crate::claude_agent_proc::string_field("id",
-                                message)).unwrap_or(""); }; { state.metadata = None; }; { state.streamed = { let mut __v = vec![state.message_id];
-                                __v.extend(state.streamed); __v }; }; (match crate::json::find("usage",
-                                message) { Some(usage) => { usage_update(state.usage, state.message_id,
-                                usage) }, None => { () } }) } }, None => { () } }) }, Some("content_block_start") => { ({ let index = json_int_field("index",
-                                event); { let id = format!("{}:{}", state.message_id, index); match crate::json::find("content_block",
-                                event) { Some(block) => { (match crate::claude_agent_proc::string_field("type",
-                                block) { Some("text") => { { { state.blocks = { let mut __v = vec![(index,
-                                "text")]; __v.extend(super::list_remove_assoc(&index, &state.blocks));
-                                __v }; }; emit((crate::turn::Text_start { id, native: None })); (match crate::claude_agent_proc::string_field("text",
-                                block) { Some(text) if (text != "") => { emit((crate::turn::Text_delta { id,
-                                text, native: None })) }, _ => { () } }) } }, Some("thinking") => { { { state.blocks = { let mut __v = vec![(index,
-                                "reasoning")]; __v.extend(super::list_remove_assoc(&index, &state.blocks));
-                                __v }; }; emit((crate::turn::Reasoning_start { id, native: None }));
-                                (match crate::claude_agent_proc::string_field("thinking", block) { Some(text) if (text != "") => { emit((crate::turn::Reasoning_delta { id,
-                                text, native: None })) }, _ => { () } }) } }, _ => { () } }) }, None => { () } } } }) },
-                                Some("content_block_delta") => { ({ let index = json_int_field("index",
-                                event); { let id = format!("{}:{}", state.message_id, index); match crate::json::find("delta",
-                                event) { Some(delta) => { (match crate::claude_agent_proc::string_field("type",
-                                delta) { Some("text_delta") => { emit((crate::turn::Text_delta { id,
-                                text: (crate::claude_agent_proc::string_field("text", delta)).unwrap_or(""),
-                                native: None })) }, Some("thinking_delta") => { (match crate::claude_agent_proc::string_field("thinking",
-                                delta) { Some(text) if (text != "") => { emit((crate::turn::Reasoning_delta { id,
-                                text, native: None })) }, _ => { () } }) }, _ => { () } }) }, None => { () } } } }) },
-                                Some("content_block_stop") => { { let index = json_int_field("index",
-                                event); { let id = format!("{}:{}", state.message_id, index); { (match super::list_assoc_opt(&index,
-                                &state.blocks) { Some("text") => { emit((crate::turn::Text_end { id,
-                                text: None, native: state.metadata })) }, Some("reasoning") => { emit((crate::turn::Reasoning_end { id,
-                                text: None, native: state.metadata })) }, _ => { () } }); { state.blocks = super::list_remove_assoc(&index,
-                                &state.blocks); } } } } }, Some("message_delta") => { (match crate::json::find("usage",
-                                event) { Some(usage) => { usage_update(state.usage, state.message_id,
-                                usage) }, None => { () } }) }, Some("message_stop") => { if /* Must match the session reader's tool boundary, or
-                  OpenCode's step ends without a finish event. */ state.called_tools { emit((crate::turn::Finish { finish: /*RT-TODO: record type*/ crate::turn::Record { reason: crate::turn::Tool_calls,
-                                detail: None, raw: Some("tool_use") }, usage: Some((usage_snapshot(state.usage))),
-                                native: finish_metadata(state) })); } }, _ => { () } }) } }) },
-                            Some("assistant") if (crate::json::find("parent_tool_use_id", frame) == Some(crate::json::Json::Null)) => { if (/* Synthetic API errors are diagnostics, not answers. */ crate::claude_agent_proc::string_field("error",
-                                frame) == None) { { { { state.metadata = /* Stream events carry API message IDs; only the complete
-            assistant message carries the transcript UUID. */ Some(vec![(super::provider_id,
-                                crate::message::Json::Object(vec![("sessionID", crate::message::Json::String(((crate::claude_agent_proc::string_field("session_id",
-                                frame)).unwrap_or("")))), ("messageID", crate::message::Json::String(((crate::claude_agent_proc::string_field("uuid",
-                                frame)).unwrap_or(""))))]))]); }; match crate::json::find("message",
-                                frame) { Some(message) => { { let message_id = (crate::claude_agent_proc::string_field("id",
-                                message)).unwrap_or(""); { (match crate::json::find("usage", message) { Some(usage) => { usage_update(state.usage,
-                                message_id, usage) }, None => { () } }); { let content = match crate::json::find("content",
-                                message) { Some(crate::json::Json::Array(blocks)) => { blocks },
-                                _ => { Vec::new() } }; { { for __x in content.iter().cloned() { ((|block| {  if (crate::claude_agent_proc::string_field("type",
-                                block) == Some("tool_use")) { { { let name = /* Claude Code resolves aliases for hooks and MCP,
-                      but the assistant message keeps the model's
-                      spelling, so a bare name is rewritten to its
-                      MCP name before mapping back. */ crate::provider_plugins::claude_agent::rewrite_bare_tool_name(state.aliases,
-                                ((crate::claude_agent_proc::string_field("name", block)).unwrap_or("")));
-                                match crate::provider_plugins::claude_agent::original_tool_name(name,
-                                state.tools) { Some(original) => { { { state.called_tools = true;
-                                }; emit((crate::turn::Tool_call { id: (crate::claude_agent_proc::string_field("id",
-                                block)).unwrap_or(""), name: original, namespace: None, input: super::message_json_of_json(((crate::json::find("input",
-                                block)).unwrap_or((crate::json::Json::Object(Vec::new()))))), providerExecuted: None,
-                                native: state.metadata })) } }, None => { () } } } }; } }))(__x);
-                                } }; if (!/* Complete assistant messages repeat the streamed
-                content. Only use them when nothing was streamed. */ (state.streamed.contains(&message_id))) { { for (__i,
-                                __x) in content.iter().cloned().enumerate() { ((|index: i64, block| {  { let id = format!("{}:{}",
-                                ((crate::claude_agent_proc::string_field("uuid", frame)).unwrap_or("")),
-                                index); match crate::claude_agent_proc::string_field("type", block) { Some("text") => { { emit((crate::turn::Text_start { id,
-                                native: None })); emit((crate::turn::Text_delta { id, text: (crate::claude_agent_proc::string_field("text",
-                                block)).unwrap_or(""), native: None })); emit((crate::turn::Text_end { id,
-                                text: None, native: state.metadata })) } }, Some("thinking") => { { emit((crate::turn::Reasoning_start { id,
-                                native: None })); emit((crate::turn::Reasoning_delta { id, text: (crate::claude_agent_proc::string_field("thinking",
-                                block)).unwrap_or(""), native: None })); emit((crate::turn::Reasoning_end { id,
-                                text: None, native: None })) } }, _ => { () } } } }))(__i as i64,
-                                __x); } }; } } } } } }, None => { () } } } }; } }, Some("result") => { { if (json_int_field("num_turns",
-                                frame) == 1) { (match crate::json::find("usage", frame) { Some(usage) => { usage_result(state.usage,
-                                usage) }, None => { () } }); }; { let stop_reason = crate::claude_agent_proc::string_field("stop_reason",
-                                frame); emit((crate::turn::Finish { finish: /*RT-TODO: record type*/ crate::turn::Record { reason: (if (stop_reason == Some("max_tokens")) { crate::turn::Length } else { crate::turn::Stop }),
-                                detail: None, raw: stop_reason }, usage: Some((usage_snapshot(state.usage))),
-                                native: finish_metadata(state) })) } } }, _ => { () } });
-                    events.clone() } } } }
-}
-
+pub fn convert_frame(state: &mut ConvertState, frame: crate::json::Json)
+    -> Result<Vec<crate::turn::Event>, super::FailureRecord> {
+    use crate::claude_agent_proc::frame_type;
+    use super::string_field;
+    use crate::json::Json;
+    use crate::turn::Event;
+    if let Some(failure) = error_of_frame(&mut state.errors, frame.clone()) {
+        return Err(failure); }
+    let mut events: Vec<Event> = Vec::new();
+    let parent_is_null = crate::json::find("parent_tool_use_id", frame.clone()) == Some(Json::Null);
+    match frame_type(frame.clone()).as_deref() {
+        Some("rate_limit_event") => {
+            state.rate_limit = crate::json::find("rate_limit_info", frame); }
+        Some("stream_event") if parent_is_null => {
+            if let Some(event) = crate::json::find("event", frame) {
+                match string_field("type", event.clone()).as_deref() {
+                    Some("message_start") => {
+                        if let Some(message) = crate::json::find("message", event) {
+                            state.message_id = string_field("id", message.clone())
+                                .unwrap_or_default();
+                            state.metadata = None;
+                            state.streamed.insert(0, state.message_id.clone());
+                            if let Some(usage) = crate::json::find("usage", message) {
+                                usage_update(&mut state.usage, state.message_id.clone(), usage); } } }
+                    Some("content_block_start") => {
+                        let index = json_int_field("index", event.clone());
+                        let id = format!("{}:{}", state.message_id, index);
+                        if let Some(block) = crate::json::find("content_block", event) {
+                            match string_field("type", block.clone()).as_deref() {
+                                Some("text") => {
+                                    state.blocks.retain(|(k, _)| *k != index);
+                                    state.blocks.insert(0, (index, "text".to_string()));
+                                    events.push(Event::Text_start { id: id.clone(), native: None });
+                                    if let Some(text) = string_field("text", block) {
+                                        if !text.is_empty() {
+                                            events.push(Event::Text_delta { id, text, native: None }); } } }
+                                Some("thinking") => {
+                                    state.blocks.retain(|(k, _)| *k != index);
+                                    state.blocks.insert(0, (index, "reasoning".to_string()));
+                                    events.push(Event::Reasoning_start { id: id.clone(), native: None });
+                                    if let Some(text) = string_field("thinking", block) {
+                                        if !text.is_empty() {
+                                            events.push(Event::Reasoning_delta { id, text, native: None }); } }
+                                }
+                                _ => {} } } }
+                    Some("content_block_delta") => {
+                        let index = json_int_field("index", event.clone());
+                        let id = format!("{}:{}", state.message_id, index);
+                        if let Some(delta) = crate::json::find("delta", event) {
+                            match string_field("type", delta.clone()).as_deref() {
+                                Some("text_delta") => events.push(Event::Text_delta {
+                                    id,
+                                    text: string_field("text", delta).unwrap_or_default(),
+                                    native: None }),
+                                Some("thinking_delta") => {
+                                    if let Some(text) = string_field("thinking", delta) {
+                                        if !text.is_empty() {
+                                            events.push(Event::Reasoning_delta { id, text, native: None }); } }
+                                }
+                                _ => {} } } }
+                    Some("content_block_stop") => {
+                        let index = json_int_field("index", event);
+                        let id = format!("{}:{}", state.message_id, index);
+                        match super::list_assoc_opt(&index, &state.blocks).as_deref() {
+                            Some("text") => events.push(Event::Text_end {
+                                id, text: None, native: state.metadata.clone() }),
+                            Some("reasoning") => events.push(Event::Reasoning_end {
+                                id, text: None, native: state.metadata.clone() }),
+                            _ => {} }
+                        state.blocks.retain(|(k, _)| *k != index); }
+                    Some("message_delta") => {
+                        if let Some(usage) = crate::json::find("usage", event) {
+                            usage_update(&mut state.usage, state.message_id.clone(), usage); } }
+                    Some("message_stop") => {
+                        /* Must match the session reader's tool boundary, or
+                           OpenCode's step ends without a finish event. */
+                        if state.called_tools {
+                            events.push(Event::Finish {
+                                finish: crate::turn::FinishDetails {
+                                    reason: crate::turn::FinishReason::Tool_calls,
+                                    detail: None,
+                                    raw: Some("tool_use".to_string()) },
+                                usage: Some(usage_snapshot(&state.usage)),
+                                native: finish_metadata(state) }); } }
+                    _ => {} } } }
+        Some("assistant") if parent_is_null => {
+            /* Synthetic API errors are diagnostics, not answers. */
+            if string_field("error", frame.clone()).is_none() {
+                /* Stream events carry API message IDs; only the complete
+                   assistant message carries the transcript UUID. */
+                state.metadata = Some(vec![(super::provider_id.to_string(),
+                    crate::message::Json::Object(vec![
+                        ("sessionID".to_string(), crate::message::Json::String(
+                            string_field("session_id", frame.clone()).unwrap_or_default())),
+                        ("messageID".to_string(), crate::message::Json::String(
+                            string_field("uuid", frame.clone()).unwrap_or_default()))]))]);
+                if let Some(message) = crate::json::find("message", frame.clone()) {
+                    let message_id = string_field("id", message.clone()).unwrap_or_default();
+                    if let Some(usage) = crate::json::find("usage", message.clone()) {
+                        usage_update(&mut state.usage, message_id.clone(), usage); }
+                    let content = match crate::json::find("content", message) {
+                        Some(Json::Array(blocks)) => blocks,
+                        _ => Vec::new(), };
+                    for block in &content {
+                        if string_field("type", block.clone()).as_deref() == Some("tool_use") {
+                            /* Claude Code resolves aliases for hooks and MCP,
+                               but the assistant message keeps the model's
+                               spelling, so a bare name is rewritten to its
+                               MCP name before mapping back. */
+                            let name = crate::provider_plugins::claude_agent::rewrite_bare_tool_name(
+                                state.aliases.clone(),
+                                string_field("name", block.clone()).unwrap_or_default());
+                            if let Some(original) =
+                                crate::provider_plugins::claude_agent::original_tool_name(
+                                    name, state.tools.clone()) {
+                                state.called_tools = true;
+                                events.push(Event::Tool_call {
+                                    id: string_field("id", block.clone()).unwrap_or_default(),
+                                    name: original,
+                                    namespace: None,
+                                    input: super::message_json_of_json(
+                                        crate::json::find("input", block.clone())
+                                            .unwrap_or(Json::Object(Vec::new()))),
+                                    providerExecuted: None,
+                                    native: state.metadata.clone() }); } } }
+                    /* Complete assistant messages repeat the streamed
+                       content. Only use them when nothing was streamed. */
+                    if !state.streamed.contains(&message_id) {
+                        for (index, block) in content.iter().enumerate() {
+                            let id = format!("{}:{}",
+                                string_field("uuid", frame.clone()).unwrap_or_default(), index);
+                            match string_field("type", block.clone()).as_deref() {
+                                Some("text") => {
+                                    events.push(Event::Text_start { id: id.clone(), native: None });
+                                    events.push(Event::Text_delta { id: id.clone(),
+                                        text: string_field("text", block.clone()).unwrap_or_default(),
+                                        native: None });
+                                    events.push(Event::Text_end { id, text: None,
+                                        native: state.metadata.clone() }); }
+                                Some("thinking") => {
+                                    events.push(Event::Reasoning_start { id: id.clone(), native: None });
+                                    events.push(Event::Reasoning_delta { id: id.clone(),
+                                        text: string_field("thinking", block.clone()).unwrap_or_default(),
+                                        native: None });
+                                    events.push(Event::Reasoning_end { id, text: None, native: None }); }
+                                _ => {} } } } } } }
+        Some("result") => {
+            if json_int_field("num_turns", frame.clone()) == 1 {
+                if let Some(usage) = crate::json::find("usage", frame.clone()) {
+                    usage_result(&mut state.usage, usage); } }
+            let stop_reason = string_field("stop_reason", frame);
+            events.push(Event::Finish {
+                finish: crate::turn::FinishDetails {
+                    reason: if stop_reason.as_deref() == Some("max_tokens") {
+                        crate::turn::FinishReason::Length
+                    } else { crate::turn::FinishReason::Stop },
+                    detail: None,
+                    raw: stop_reason },
+                usage: Some(usage_snapshot(&state.usage)),
+                native: finish_metadata(state) }); }
+        _ => {} }
+    Ok(events) }
 /* sync/checkpoints.ts build. */
-pub fn build_checkpoints<T0, T1, T2>(prompt: Vec<super::PromptMessage>, previous: T0, user_id: String,
-    reply: T1, message_id: String, tool_messages: T2) {
-
-{ let history = (super::groups(prompt)).iter().cloned().enumerate().map(|(__i, __x)| ((|index: i64,
-                    group: super::Group| {  { let mut claude_message_id = None; { (match previous { Some(previous) => { (match previous.history.get(index as usize).cloned() { Some(checkpoint) if (checkpoint.hash == group.hash) => { { claude_message_id = checkpoint.claude_message_id;
-                                } }, _ => { () } }) }, None => { () } }); if (group.role == "tool") { { for (__i,
-                                __x) in prompt.iter().cloned().enumerate() { ((|message_index, message: super::PromptMessage| {  if (((message_index >= group.start) && (message_index < group.end_)) && (message.role == "tool")) { { for __x in message.parts.iter().cloned() { ((|__arg| match __arg { Tool_result({ id,
-                                .. }) => { (match super::list_assoc_opt(&id, &tool_messages) { Some(uuid) => { { claude_message_id = Some(uuid);
-                                } }, None => { () } }) }, _ => { () } }))(__x); } }; } }))(__i as i64,
-                                __x); } }; }; if (index == (((super::groups(prompt)).len() as i64) - 1)) { (match user_id { Some(user_id) => { { claude_message_id = Some(user_id);
-                                } }, None => { () } }); }; super::Checkpoint { hash: group.hash,
-                                claude_message_id: claude_message_id.clone() } } } }))(__i as i64,
-                __x)).collect::<Vec<_>>(); if (reply == Vec::new()) { history } else { { let reply_group = (super::groups(vec![super::PromptMessage { role: "assistant",
-                                parts: reply }]))[0].clone(); super::vec_concat(history, vec![super::Checkpoint { hash: reply_group.hash,
-                            claude_message_id: message_id }]) } } }
-}
-
+pub fn build_checkpoints(prompt: Vec<super::PromptMessage>, previous: Option<super::Record>,
+    user_id: Option<String>, reply: Vec<super::Part>, message_id: Option<String>,
+    tool_messages: Vec<(String, String)>) -> Vec<super::Checkpoint> {
+    let all_groups = super::groups(None, prompt.clone());
+    let group_count = all_groups.len();
+    let mut history: Vec<super::Checkpoint> = Vec::new();
+    for (index, group) in all_groups.into_iter().enumerate() {
+        let mut claude_message_id: Option<String> = None;
+        if let Some(previous) = &previous {
+            if let Some(checkpoint) = previous.history.get(index) {
+                if checkpoint.hash == group.hash {
+                    claude_message_id = checkpoint.claude_message_id.clone(); } } }
+        if group.role == "tool" {
+            for (message_index, message) in prompt.iter().enumerate() {
+                if (message_index as i64) >= group.start
+                    && (message_index as i64) < group.end_ && message.role == "tool" {
+                    for part in &message.parts {
+                        if let super::Part::Tool_result { id, .. } = part {
+                            if let Some(uuid) = super::list_assoc_opt(id, &tool_messages) {
+                                claude_message_id = Some(uuid); } } } } } }
+        if index == group_count - 1 {
+            if let Some(user_id) = &user_id {
+                claude_message_id = Some(user_id.clone()); } }
+        history.push(super::Checkpoint { hash: group.hash, claude_message_id }); }
+    if reply.is_empty() {
+        history
+    } else {
+        let reply_group = super::groups(None, vec![super::PromptMessage {
+            role: "assistant".to_string(), parts: reply }])[0].clone();
+        history.push(super::Checkpoint {
+            hash: reply_group.hash, claude_message_id: message_id });
+        history } }
 /* ---------- web search (claude/websearch.ts) ---------- */
-pub fn websearch_system() {
+pub fn websearch_system() -> String {
 "You are a web search relay. Call the WebSearch tool exactly \
    once, with the user's message as the query, verbatim. Do not \
-   answer from memory and do not call any other tool."
-}
-
-#[derive(Clone)]
+   answer from memory and do not call any other tool.".to_string() }
+#[derive(Clone, Drop)]
 pub struct SearchResult {
 pub url: String,
 pub title: String,
-pub content: Option<String>,
-}
-
+pub content: Option<String>, }
 /* What Claude Code reports after WebSearch: lists of links, with
    Claude's notes on them as plain strings. A frame whose
    tool_use_result does not decode to that shape is not the
    search result. */
-pub fn search_results_of_frame<T0>(frame: T0) {
-
-if (crate::claude_agent_proc::frame_type(frame) != Some("user")) { None } else { match crate::json::find("tool_use_result",
-            frame) { Some(output) => { (match crate::json::find("results", output) { Some(crate::json::Json::Array(items)) => { { let decode = |item| {  match item { crate::json::Json::String(note) => { Some((("Note",
-                                note) /*RT-TODO: polymorphic variant*/)) }, crate::json::Json::Object(_) => { (match crate::json::find("content",
-                                item) { Some(crate::json::Json::Array(links)) => { { let links = links.iter().cloned().map((|link| {  match (crate::claude_agent_proc::string_field("title",
-                                link), crate::claude_agent_proc::string_field("url", link)) { (Some(title),
-                                Some(url)) => { Some(SearchResult { url, title, content: None }) },
-                                _ => { None } } })).collect::<Vec<_>>(); if links.iter().cloned().any((|link| {  (link == None) })) { None } else { Some((("Links",
-                                (links.iter().cloned().filter_map(|__x| __x).collect::<Vec<_>>())) /*RT-TODO: polymorphic variant*/)) } } },
-                                _ => { None } }) }, _ => { None } } }; { let decoded = items.iter().cloned().map(decode).collect::<Vec<_>>();
-                                if decoded.iter().cloned().any((|item| {  (item == None) })) { None } else { { let decoded = decoded.iter().cloned().filter_map(|__x| __x).collect::<Vec<_>>();
-                                { let found = decoded.iter().cloned().flat_map((|__arg| match __arg { ("Links",
-                                links) => { links }, ("Note", _) => { Vec::new() } })).collect::<Vec<_>>();
-                                { let summary = decoded.iter().cloned().filter_map((|__arg| match __arg { ("Note",
-                                note) => { { let note = note.trim().to_string(); if (note == "") { None } else { Some(note) } } },
-                                ("Links", _) => { None } })).collect::<Vec<_>>().join(&"\n\n"); (match (summary,
-                                found) { ("", _) | (_, []) => { Some(found) }, (summary, [first,
-                                rest @ ..] /*RT-TODO: cons pattern rest is slice*/) => { Some(/* Results have no field for the whole search, so
-                    the summary rides on the first one, which says
-                    so. */ ({ let mut __v = vec![SearchResult { title: format!("Summary of all results below, written by \
-                              Claude (top source: {})",
-                                first.title), content: Some(summary), ..first.clone() }]; __v.extend(rest);
-                                __v })) } }) } } } } } } }, _ => { None } }) }, None => { None } } }
-}
-
+pub fn search_results_of_frame(frame: crate::json::Json) -> Option<Vec<SearchResult>> {
+    use crate::json::Json;
+    if crate::claude_agent_proc::frame_type(frame.clone()).as_deref() != Some("user") {
+        return None; }
+    let output = crate::json::find("tool_use_result", frame)?;
+    let items = match crate::json::find("results", output) {
+        Some(Json::Array(items)) => items,
+        _ => return None, };
+    #[derive(Drop)]
+    enum Decoded { Links(Vec<SearchResult>), Note(String) }
+    let mut decoded: Vec<Decoded> = Vec::new();
+    for item in items {
+        match item {
+            Json::String(note) => decoded.push(Decoded::Note(note)),
+            Json::Object(_) => {
+                let links = match crate::json::find("content", item) {
+                    Some(Json::Array(links)) => links,
+                    _ => return None, };
+                let mut results: Vec<SearchResult> = Vec::new();
+                for link in links {
+                    match (super::string_field("title", link.clone()),
+                           super::string_field("url", link)) {
+                        (Some(title), Some(url)) => results.push(SearchResult {
+                            url, title, content: None }),
+                        _ => return None, } }
+                decoded.push(Decoded::Links(results)); }
+            _ => return None, } }
+    let mut found: Vec<SearchResult> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    for item in decoded {
+        match item {
+            Decoded::Links(links) => found.extend(links),
+            Decoded::Note(note) => {
+                let note = note.trim().to_string();
+                if !note.is_empty() { notes.push(note); } } } }
+    let summary = notes.join("\n\n");
+    if summary.is_empty() || found.is_empty() {
+        Some(found)
+    } else {
+        /* Results have no field for the whole search, so
+           the summary rides on the first one, which says so. */
+        let first = found[0].clone();
+        found[0] = SearchResult {
+            title: format!("Summary of all results below, written by Claude (top source: {})",
+                first.title),
+            content: Some(summary),
+            ..first };
+        Some(found) } }
 /* One search in a throwaway claude: haiku, WebSearch only,
    outside the project, nothing persisted. Closing as soon as
    the results arrive skips Claude's own answer; the model that
    asked reads the results itself. No limit is set on a search
    provider upstream, so a stuck claude would hold the tool call
    forever: one minute caps it. */
-pub fn web_search<T0, T1>(getenv: T0, connection: T1, query: String) {
-
-{ let executable = match crate::claude_agent_proc::which_claude(getenv) { Some(executable) => { executable },
-            None => { super::fail("Install Claude Code and run `claude auth login` first") } };
-        { let connection = crate::claude_agent_proc::without_default_folder(getenv, connection);
-            { let proc = crate::claude_agent_proc::spawn(/*getenv=*/getenv, /*executable=*/executable,
-                    /*directory=*/(std::env::temp_dir().to_string_lossy().into_owned()), /*connection=*/connection,
-                    /*max_output_tokens=*/None, /*args=*/crate::claude_agent_proc::argv_websearch);
-                { let __protect_result = ((|| {  { let deadline = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) + 60.0);
-                                { let remaining_ms = || {  std::cmp::max(0, ((((((deadline - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0))) * 1000.0)) as i64))) };
-                                { let on_reverse = |_| {  crate::claude_agent_proc::Reply((crate::json::Json::Object(Vec::new()))) };
-                                { (match (|| -> Result<_, String> { Ok({ let _ = (crate::claude_agent_proc::control(proc,
-                                /*on_reverse=*/on_reverse, /*timeout_ms=*/(Some((remaining_ms()))),
-                                (crate::claude_agent_proc::initialize_request(/*hooks=*/false, /*system=*/(crate::claude_agent_proc::Replace(vec![websearch_system()])),
-                                /*tools=*/Vec::new())))); }) })() { Ok(__v) => __v, Err(__e) => match __e { crate::claude_agent_proc::Ended("timeout") => { super::fail("Claude did not finish the web search within a minute") },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/); crate::claude_agent_proc::send_user_text(proc,
-                                query); { let errors = make_error_state(); { fn loop_() {  { let frame = match (|| -> Result<_,
-                                String> { Ok(crate::claude_agent_proc::next_frame(proc, /*on_reverse=*/on_reverse,
-                                /*timeout_ms=*/(Some((remaining_ms()))))) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { crate::claude_agent_proc::Ended("timeout") => { super::fail("Claude did not finish the web search within a minute") },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; { (match error_of_frame(errors,
-                                frame) { Some(failure) => { return Err(failure.message.clone() /*RT-TODO: Failure exception to Err(String); limited/retry fields lost*/) },
-                                None => { () } }); match search_results_of_frame(frame) { Some(found) => { found },
-                                None => { if (crate::claude_agent_proc::frame_type(frame) == Some("result")) { super::fail("Claude finished without searching the web") } else { loop_() } } } } } } /*RT-TODO: recursive local fn captures*/ loop_() } } } } } } }))();
-                    ((|| {  crate::claude_agent_proc::close(proc) }))(); __protect_result } /*RT-TODO: Fun.protect finally on early return*/ } } }
-}
-
+pub fn web_search(getenv: &dyn Fn(&str) -> Option<String>,
+    connection: Vec<(String, String)>, query: String) -> Result<Vec<SearchResult>, String> {
+    use crate::claude_agent_proc as proc;
+    let executable = match proc::which_claude(getenv) {
+        Some(executable) => executable,
+        None => return super::fail(
+            "Install Claude Code and run `claude auth login` first".to_string()), };
+    let connection = proc::without_default_folder(getenv, connection);
+    let process = proc::spawn(getenv, executable,
+        std::env::temp_dir().to_string_lossy().into_owned(), connection, None,
+        proc::argv_websearch());
+    let result = web_search_run(&process, query);
+    proc::close(&process);
+    result }
+pub fn web_search_run(process: &crate::claude_agent_proc::Proc, query: String)
+    -> Result<Vec<SearchResult>, String> {
+    use crate::claude_agent_proc as proc;
+    let deadline = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0) + 60.0;
+    let remaining_ms = || -> i64 {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        std::cmp::max(0, ((deadline - now) * 1000.0) as i64) };
+    let on_reverse = |_: crate::json::Json| super::Reply::Reply(crate::json::Json::Object(Vec::new()));
+    match proc::control(process, &on_reverse, Some(remaining_ms()),
+        proc::initialize_request(false,
+            proc::System::Replace(vec![websearch_system()]), Vec::new())) {
+        Ok(_) => {}
+        Err(e) if e == "timeout" => return super::fail(
+            "Claude did not finish the web search within a minute".to_string()),
+        Err(e) => return Err(e), }
+    proc::send_user_text(process, query);
+    let mut errors = make_error_state();
+    loop {
+        let frame = match proc::next_frame(process, &on_reverse, Some(remaining_ms())) {
+            Ok(frame) => frame,
+            Err(e) if e == "timeout" => return super::fail(
+                "Claude did not finish the web search within a minute".to_string()),
+            Err(e) => return Err(e), };
+        if let Some(failure) = error_of_frame(&mut errors, frame.clone()) {
+            return Err(failure.message); }
+        match search_results_of_frame(frame.clone()) {
+            Some(found) => return Ok(found),
+            None => {
+                if proc::frame_type(frame).as_deref() == Some("result") {
+                    return super::fail("Claude finished without searching the web".to_string()); } } } } }
 /* ---------- probe / status / catalog ---------- */
 /* Older binaries silently ignore verbatimPrompts and can
    interpret user text as Claude commands. */
 pub const minimum_version: &str = "2.1.248";
-
 /* Older binaries do not support summary-only context usage. */
 pub const context_discovery_version: &str = "2.1.257";
-
-pub fn version_at_least<T0, T1>(version: T0, minimum: T1) {
-
-{ let parse = |value| {  { let value = match value.find(b'-' as char).map(|__i| __i as i64) { Some(i) => { value[(0 as usize)..((0 + i) as usize)].to_string() },
-                    None => { (match value.find(b'+' as char).map(|__i| __i as i64) { Some(i) => { value[(0 as usize)..((0 + i) as usize)].to_string() },
-                                None => { value } }) } }; value.split(b'.' as char).map(|__s| __s.to_string()).collect::<Vec<_>>().iter().cloned().map((|part: super::Part| {  (part.parse::<i64>().ok()).unwrap_or(0) })).collect::<Vec<_>>() } };
-        { let current = parse(version); let required = parse(minimum); { fn go(index: i64) {  if (index >= (required.len() as i64)) { true } else { { let current_part = (current.get(index as usize).cloned()).unwrap_or(0);
-                            { let required_part = required[index as usize].clone(); if (current_part != required_part) { (current_part > required_part) } else { go(((index + 1))) } } } } } /*RT-TODO: recursive local fn captures*/ go(0) } } }
-}
-
-pub fn version_error<T0>(version: T0) {
-
-match version { Some(version) if version_at_least(version, minimum_version) => { None },
-        Some(version) => { Some((format!("Claude Code {} is too old; {} or later is required. Run \
-            `claude update`.",
-                        version, minimum_version))) }, None => { Some("Claude Code did not report its version, so compatibility could \
-         not be checked. Run `claude update`.") } }
-}
-
-pub fn supports_context<T0>(version: T0) {
-
-match version { Some(version) => { version_at_least(version, context_discovery_version) },
-        None => { false } }
-}
-
-#[derive(Clone)]
+pub fn version_at_least(version: String, minimum: &str) -> bool {
+    fn parse(value: &str) -> Vec<i64> {
+        let value = match value.find('-') {
+            Some(i) => &value[..i],
+            None => match value.find('+') {
+                Some(i) => &value[..i],
+                None => value, }, };
+        value.split('.').map(|part| part.parse::<i64>().unwrap_or(0)).collect() }
+    let current = parse(&version);
+    let required = parse(minimum);
+    for (index, required_part) in required.iter().enumerate() {
+        let current_part = current.get(index).cloned().unwrap_or(0);
+        if current_part != *required_part { return current_part > *required_part; } }
+    true }
+pub fn version_error(version: Option<String>) -> Option<String> {
+    match version {
+        Some(version) if version_at_least(version.clone(), minimum_version) => None,
+        Some(version) => Some(format!(
+            "Claude Code {} is too old; {} or later is required. Run `claude update`.",
+            version, minimum_version)),
+        None => Some("Claude Code did not report its version, so compatibility could not be checked. Run `claude update`.".to_string()),
+    } }
+pub fn supports_context(version: Option<String>) -> bool {
+    match version {
+        Some(version) => version_at_least(version, context_discovery_version),
+        None => false, } }
+#[derive(Clone, Drop)]
 pub struct ProbeModel {
 pub value: String,
 pub display_name: String,
 pub resolved_model: Option<String>,
 pub efforts: Vec<String>,
-pub context_window: Option<i64>,
-}
-
-#[derive(Clone)]
+pub context_window: Option<i64>, }
+#[derive(Clone, Drop)]
 pub struct ProbeResult {
 pub version: Option<String>,
 pub account: crate::json::Json,
-pub models: Vec<ProbeModel>,
-}
-
-pub fn probe_of_init<T0>(init: T0) {
-
-{ let models = match crate::json::find("models", init) { Some(crate::json::Json::Array(models)) => { models.iter().cloned().filter_map((|model: String| {  match crate::claude_agent_proc::string_field("value",
-                                model) { None => { None }, Some(value) => { Some(ProbeModel { value,
-                                display_name: (crate::claude_agent_proc::string_field("displayName",
-                                model)).unwrap_or(value), resolved_model: crate::claude_agent_proc::string_field("resolvedModel",
-                                model), efforts: (match crate::json::find("supportedEffortLevels",
-                                model) { Some(crate::json::Json::Array(levels)) => { levels.iter().cloned().filter_map((|__arg| match __arg { crate::json::Json::String(level) => { Some(level) },
-                                _ => { None } })).collect::<Vec<_>>() }, _ => { Vec::new() } }),
-                                context_window: None }) } } })).collect::<Vec<_>>() }, _ => { Vec::new() } };
-        ProbeResult { version: crate::claude_agent_proc::string_field("claude_code_version",
-                init), account: (crate::json::find("account", init)).unwrap_or((crate::json::Json::Object(Vec::new()))),
-            models } }
-}
-
-pub fn is_logged_in<T0>(account: T0) {
-
-(((crate::claude_agent_proc::string_field("tokenSource", account) != Some("none")) && (crate::claude_agent_proc::string_field("tokenSource",
-                    account) != None)) || (crate::json::find("apiKeySource", account) != None))
-}
-
-pub fn login_message(config_dir: String) {
-
-match config_dir { None => { "Claude Code is not logged in. Run `claude auth login` in a terminal." },
-        Some(dir) => { format!("Claude Code is not logged in. Run `CLAUDE_CONFIG_DIR=\"{}\" claude \
-         auth login` in a terminal.",
-                dir) } }
-}
-
+pub models: Vec<ProbeModel>, }
+pub fn probe_of_init(init: crate::json::Json) -> ProbeResult {
+    use crate::json::Json;
+    let models = match crate::json::find("models", init.clone()) {
+        Some(Json::Array(models)) => models.into_iter().filter_map(|model| {
+            let value = super::string_field("value", model.clone())?;
+            Some(ProbeModel {
+                display_name: super::string_field("displayName", model.clone())
+                    .unwrap_or_else(|| value.clone()),
+                resolved_model: super::string_field("resolvedModel", model.clone()),
+                efforts: match crate::json::find("supportedEffortLevels", model) {
+                    Some(Json::Array(levels)) => levels.into_iter().filter_map(|item| match item {
+                        Json::String(level) => Some(level), _ => None,
+                    }).collect(),
+                    _ => Vec::new(), },
+                context_window: None,
+                value,
+            })
+        }).collect(),
+        _ => Vec::new(), };
+    ProbeResult {
+        version: super::string_field("claude_code_version", init.clone()),
+        account: crate::json::find("account", init).unwrap_or(Json::Object(Vec::new())),
+        models, } }
+pub fn is_logged_in(account: crate::json::Json) -> bool {
+    let token_source = super::string_field("tokenSource", account.clone());
+    (token_source.is_some() && token_source.as_deref() != Some("none"))
+        || crate::json::find("apiKeySource", account).is_some() }
+pub fn login_message(config_dir: Option<String>) -> String {
+    match config_dir {
+        None => "Claude Code is not logged in. Run `claude auth login` in a terminal.".to_string(),
+        Some(dir) => format!(
+            "Claude Code is not logged in. Run `CLAUDE_CONFIG_DIR=\"{}\" claude auth login` in a terminal.",
+            dir), } }
 /* integration.ts problem(): the needs_auth wording per state. */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Status {
 Checking,
 Missing,
 Failed(String),
-Ready { probe: ProbeResult, config_dir: Option<String> },
-}
-
-pub fn status_problem<T0>(__arg: T0) {
-match __arg { Checking => { None }, Missing => { Some(("Claude Code is not installed. Install it, then run `claude auth \
-           login`.",
-                    Some(crate::claude_agent_proc::setup_url))) }, Failed(message) => { Some((message,
-                    None)) }, Ready({ probe, config_dir }) => { if is_logged_in(probe.account) { None } else { Some((login_message(config_dir),
-                        None)) } } }
-}
-
+Ready { probe: ProbeResult, config_dir: Option<String> }, }
+pub fn status_problem(status: Status) -> Option<(String, Option<String>)> {
+    match status {
+        Status::Checking => None,
+        Status::Missing => Some((
+            "Claude Code is not installed. Install it, then run `claude auth login`.".to_string(),
+            Some(crate::claude_agent_proc::setup_url.to_string()))),
+        Status::Failed(message) => Some((message, None)),
+        Status::Ready { probe, config_dir } => {
+            if is_logged_in(probe.account) { None }
+            else { Some((login_message(config_dir), None)) } } } }
 /* claude/probe.ts run: the input never sends a message, so no
    model call is made and no tokens are used; nothing is
    persisted. 30s to initialize. Context discovery runs
@@ -544,153 +708,218 @@ match __arg { Checking => { None }, Missing => { Some(("Claude Code is not insta
    inside one shared 30s budget; a model that fails or runs out
    of budget keeps no window (the catalog defaults it to 1M)
    and discovery never turns into a login failure. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn probe<T0, T1, T2, T3>(getenv: T0,
-    executable: T1, directory: String, connection: T2, discover_context: Option<T3>) {
-let discover_context = discover_context.unwrap_or(true);
-{ let connection = crate::claude_agent_proc::without_default_folder(getenv, connection); { let proc = crate::claude_agent_proc::spawn(/*getenv=*/getenv,
-                /*executable=*/executable, /*directory=*/directory, /*connection=*/connection, /*max_output_tokens=*/None,
-                /*args=*/(crate::claude_agent_proc::argv(/*model=*/None, /*effort=*/None, /*include_partial=*/false,
-                        /*session_id=*/None, /*resume=*/None, /*persist=*/false))); { let __protect_result = ((|| {  { let on_reverse = |_| {  crate::claude_agent_proc::Reply((crate::json::Json::Object(Vec::new()))) };
-                                { let init = match (|| -> Result<_, String> { Ok(crate::claude_agent_proc::control(proc,
-                                /*on_reverse=*/on_reverse, /*timeout_ms=*/(Some(30_000)), (crate::claude_agent_proc::initialize_request(/*hooks=*/false,
-                                /*system=*/(crate::claude_agent_proc::Replace(vec![""])), /*tools=*/Vec::new())))) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { crate::claude_agent_proc::Ended("timeout") => { super::fail("claude did not start within 30 seconds") },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/; { let result = probe_of_init(init);
-                                if (discover_context && supports_context(result.version)) { { let deadline = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) + 30.0);
-                                { let remaining_ms = || {  (((((deadline - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0))) * 1000.0)) as i64) };
-                                ProbeResult { models: result.models.iter().cloned().map((|model: String| {  if (model.value == "default") { model } else { { let budget = remaining_ms();
-                                if (budget <= 0) { model } else { match (|| -> Result<_, String> { Ok({ crate::claude_agent_proc::set_model(proc,
-                                /*on_reverse=*/on_reverse, /*timeout_ms=*/budget, model.value); { let budget = remaining_ms();
-                                if (budget <= 0) { model } else { { let usage = crate::claude_agent_proc::context_usage(proc,
-                                /*on_reverse=*/on_reverse, /*timeout_ms=*/budget); match crate::json::find("rawMaxTokens",
-                                usage) { Some(value) => { (match crate::json::as_int(value) { Some(window) if (window > 0) => { ProbeModel { context_window: Some(window),
-                                ..model.clone() } }, _ => { model } }) }, None => { model } } } } } }) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { _ => { model } } } /*RT-TODO: try/exception*/ } } } })).collect::<Vec<_>>(),
-                                ..result.clone() } } } } else { result } } } } }))(); ((|| {  crate::claude_agent_proc::close(proc) }))();
-                __protect_result } /*RT-TODO: Fun.protect finally on early return*/ } }
-}
-
+/*RT-TODO: optional/default args: callers pass Option*/
+pub fn probe(getenv: &dyn Fn(&str) -> Option<String>, executable: String, directory: String,
+    connection: Vec<(String, String)>, discover_context: Option<bool>)
+    -> Result<ProbeResult, String> {
+    use crate::claude_agent_proc as proc;
+    let discover_context = discover_context.unwrap_or(true);
+    let connection = proc::without_default_folder(getenv, connection);
+    let process = proc::spawn(getenv, executable, directory, connection, None,
+        proc::argv(None, None, false, None, None, false));
+    let result = probe_run(&process, discover_context);
+    proc::close(&process);
+    result }
+pub fn probe_run(process: &crate::claude_agent_proc::Proc, discover_context: bool)
+    -> Result<ProbeResult, String> {
+    use crate::claude_agent_proc as proc;
+    let on_reverse = |_: crate::json::Json| super::Reply::Reply(crate::json::Json::Object(Vec::new()));
+    let init = match proc::control(process, &on_reverse, Some(30_000),
+        proc::initialize_request(false,
+            proc::System::Replace(vec![String::new()]), Vec::new())) {
+        Ok(init) => init,
+        Err(e) if e == "timeout" => {
+            return super::fail("claude did not start within 30 seconds".to_string()); }
+        Err(e) => return Err(e), };
+    let result = probe_of_init(init);
+    if discover_context && supports_context(result.version.clone()) {
+        let deadline = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64()).unwrap_or(0.0) + 30.0;
+        let remaining_ms = || -> i64 {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            ((deadline - now) * 1000.0) as i64 };
+        let mut models: Vec<ProbeModel> = Vec::new();
+        for model in result.models.clone() {
+            if model.value == "default" {
+                models.push(model);
+                continue; }
+            let budget = remaining_ms();
+            if budget <= 0 {
+                models.push(model);
+                continue; }
+            let measured = (|| -> Result<ProbeModel, String> {
+                proc::set_model(process, &on_reverse, Some(budget), model.value.clone())?;
+                let budget = remaining_ms();
+                if budget <= 0 { return Ok(model.clone()); }
+                let usage = proc::context_usage(process, &on_reverse, Some(budget))?;
+                match crate::json::find("rawMaxTokens", usage)
+                    .and_then(crate::json::as_int) {
+                    Some(window) if window > 0 => Ok(ProbeModel {
+                        context_window: Some(window), ..model.clone() }),
+                    _ => Ok(model.clone()), }
+            })();
+            models.push(measured.unwrap_or(model)); }
+        Ok(ProbeResult { models, ..result })
+    } else {
+        Ok(result) } }
 /* status.ts refresh, synchronous form. */
-pub fn refresh_status<T0, T1>(getenv: T0, directory: String, connection: T1) {
-
-match crate::claude_agent_proc::which_claude(getenv) { None => { Missing }, Some(executable) => { ({ let connection = crate::claude_agent_proc::without_default_folder(getenv,
-                        connection); match (|| -> Result<_, String> { Ok({ let probe = probe(/*getenv=*/getenv,
-                                /*executable=*/executable, /*directory=*/directory, /*connection=*/connection);
-                                Ready(Status { probe, config_dir: super::list_assoc_opt(&"CLAUDE_CONFIG_DIR",
-                                &connection) }) }) })() { Ok(__v) => __v, Err(__e) => match __e { Failure(failure) => { Failed(failure.message) },
-                            crate::claude_agent_proc::Ended(message) => { Failed(message) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/ }) } }
-}
-
+pub fn refresh_status(getenv: &dyn Fn(&str) -> Option<String>, directory: String,
+    connection: Vec<(String, String)>) -> Status {
+    match crate::claude_agent_proc::which_claude(getenv) {
+        None => Status::Missing,
+        Some(executable) => {
+            let connection = crate::claude_agent_proc::without_default_folder(getenv, connection);
+            let config_dir = super::list_assoc_opt(
+                &"CLAUDE_CONFIG_DIR".to_string(), &connection);
+            match probe(getenv, executable, directory, connection, None) {
+                Ok(probe) => Status::Ready { probe, config_dir },
+                Err(message) => Status::Failed(message), } } } }
 /* provider.ts catalog: the model list kept between starts under
    storage key "models", so opencode can list models without
    running `claude`. */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct CatalogModel {
 pub id: String,
 pub name: String,
 pub efforts: Vec<String>,
 pub context_window: Option<i64>,
 pub resolved_model: Option<String>,
-pub hidden: bool,
-}
-
+pub hidden: bool, }
 pub const catalog_key: &str = "models";
-
-pub fn catalog_of_json<T0>(json: T0) {
-
-match crate::json::find("models", json) { Some(crate::json::Json::Array(models)) => { models.iter().cloned().filter_map((|model: String| {  match crate::claude_agent_proc::string_field("id",
-                            model) { None => { None }, Some(id) => { Some(CatalogModel { id,
-                                name: (crate::claude_agent_proc::string_field("name", model)).unwrap_or(id),
-                                efforts: (match crate::json::find("efforts", model) { Some(crate::json::Json::Array(levels)) => { levels.iter().cloned().filter_map((|__arg| match __arg { crate::json::Json::String(level) => { Some(level) },
-                                _ => { None } })).collect::<Vec<_>>() }, _ => { Vec::new() } }),
-                                context_window: (match crate::json::find("contextWindow", model) { Some(value) => { crate::json::as_int(value) },
-                                None => { None } }), resolved_model: crate::claude_agent_proc::string_field("resolvedModel",
-                                model), hidden: (match crate::json::find("hidden", model) { Some(crate::json::Json::Bool(flag)) => { flag },
-                                _ => { false } }) }) } } })).collect::<Vec<_>>() }, _ => { Vec::new() } }
-}
-
-pub fn catalog_to_json<T0>(models: T0) {
-
-crate::json::Json::Object(vec![("models", crate::json::Json::Array((models.iter().cloned().map((|model: String| {  crate::json::Json::Object((super::vec_concat(super::vec_concat(super::vec_concat(vec![("id",
-                                crate::json::Json::String(model.id)), ("name", crate::json::Json::String(model.name)),
-                                ("efforts", crate::json::Json::Array((model.efforts.iter().cloned().map((|effort| {  crate::json::Json::String(effort) })).collect::<Vec<_>>())))],
-                                (match model.context_window { Some(window) => { vec![("contextWindow",
-                                crate::json::Json::Number((window.to_string())))] }, None => { Vec::new() } })),
-                                (match model.resolved_model { Some(resolved) => { vec![("resolvedModel",
-                                crate::json::Json::String(resolved))] }, None => { Vec::new() } })),
-                                if model.hidden { vec![("hidden", crate::json::Json::Bool(true))] } else { Vec::new() }))) })).collect::<Vec<_>>())))])
-}
-
+pub fn catalog_of_json(json: crate::json::Json) -> Vec<CatalogModel> {
+    use crate::json::Json;
+    match crate::json::find("models", json) {
+        Some(Json::Array(models)) => models.into_iter().filter_map(|model| {
+            let id = super::string_field("id", model.clone())?;
+            Some(CatalogModel {
+                name: super::string_field("name", model.clone())
+                    .unwrap_or_else(|| id.clone()),
+                efforts: match crate::json::find("efforts", model.clone()) {
+                    Some(Json::Array(levels)) => levels.into_iter().filter_map(|item| match item {
+                        Json::String(level) => Some(level), _ => None,
+                    }).collect(),
+                    _ => Vec::new(), },
+                context_window: crate::json::find("contextWindow", model.clone())
+                    .and_then(crate::json::as_int),
+                resolved_model: super::string_field("resolvedModel", model.clone()),
+                hidden: match crate::json::find("hidden", model) {
+                    Some(Json::Bool(flag)) => flag, _ => false, },
+                id,
+            })
+        }).collect(),
+        _ => Vec::new(), } }
+pub fn catalog_to_json(models: Vec<CatalogModel>) -> crate::json::Json {
+    use crate::json::Json;
+    Json::Object(vec![("models".to_string(), Json::Array(models.into_iter().map(|model| {
+        let mut fields = vec![
+            ("id".to_string(), Json::String(model.id)),
+            ("name".to_string(), Json::String(model.name)),
+            ("efforts".to_string(), Json::Array(
+                model.efforts.into_iter().map(Json::String).collect())),
+        ];
+        if let Some(window) = model.context_window {
+            fields.push(("contextWindow".to_string(), Json::Number(window.to_string()))); }
+        if let Some(resolved) = model.resolved_model {
+            fields.push(("resolvedModel".to_string(), Json::String(resolved))); }
+        if model.hidden {
+            fields.push(("hidden".to_string(), Json::Bool(true))); }
+        Json::Object(fields)
+    }).collect()))]) }
 /* provider.ts Catalog {priceSource?, models}: the price source
    persists with the list so a restart shows prices without
    running claude. Older saves without it load as None. */
-pub fn catalog_load_full(storage: super::Storage) {
-
-match storage.get(catalog_key) { Some(json) => { (catalog_of_json(json), crate::claude_agent_proc::string_field("priceSource",
-                    json)) }, None => { (Vec::new(), None) } }
-}
-
-pub fn catalog_load(storage: super::Storage) {
-
-((catalog_load_full(storage))).0
-}
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn catalog_save_full<T0, T1>(storage: super::Storage,
-    price_source: Option<T0>, models: T1) {
-
-{ let json = catalog_to_json(models); { let json = match (price_source, json) { (Some(source),
-                    crate::json::Json::Object(fields)) => { crate::json::Json::Object(({ let mut __v = vec![("priceSource",
-                                crate::json::Json::String(source))]; __v.extend(fields); __v })) },
-                _ => { json } }; storage.set(catalog_key, json) } }
-}
-
-pub fn catalog_save<T0>(storage: super::Storage, models: T0) {
-
-catalog_save_full(storage, models)
-}
-
+pub fn catalog_load_full(storage: super::Storage) -> (Vec<CatalogModel>, Option<String>) {
+    match (storage.get)(catalog_key.to_string()) {
+        Some(json) => (catalog_of_json(json.clone()),
+            super::string_field("priceSource", json)),
+        None => (Vec::new(), None), } }
+pub fn catalog_load(storage: super::Storage) -> Vec<CatalogModel> {
+    catalog_load_full(storage).0 }
+/*RT-TODO: optional/default args: callers pass Option*/
+pub fn catalog_save_full(storage: super::Storage, price_source: Option<String>,
+    models: Vec<CatalogModel>) {
+    let json = catalog_to_json(models);
+    let json = match (price_source, json) {
+        (Some(source), crate::json::Json::Object(fields)) => {
+            let mut out = vec![("priceSource".to_string(),
+                crate::json::Json::String(source))];
+            out.extend(fields);
+            crate::json::Json::Object(out) }
+        (_, json) => json, };
+    (storage.set)(catalog_key.to_string(), json) }
+pub fn catalog_save(storage: super::Storage, models: Vec<CatalogModel>) {
+    catalog_save_full(storage, None, models) }
 /* provider.ts PRICE_SOURCES + priceSource(): prices are borrowed
    from the catalog provider that bills this account (Mantle is
    Bedrock serving Anthropic's API, so it borrows anthropic).
    A subscription (firstParty without an API key source), a
    custom base URL, or an unknown apiProvider shows no cost. */
-pub fn price_source_of_account<T0>(account: T0, base_url: String) {
-
-match base_url { Some(url) if (url != "") => { None }, _ => { (match crate::claude_agent_proc::string_field("apiProvider",
-                    account) { None => { None }, Some("firstParty") => { if (crate::json::find("apiKeySource",
-                                account) == None) { None } else { Some("anthropic") } }, Some("anthropicAws" | "anthropicGoogleCloud" | "mantle") => { Some("anthropic") },
-                    Some("bedrock") => { Some("amazon-bedrock") }, Some("vertex") => { Some("google-vertex") },
-                    Some("foundry") => { Some("azure") }, Some(_) => { None } }) } }
-}
-
+pub fn price_source_of_account(account: crate::json::Json, base_url: Option<String>)
+    -> Option<String> {
+    if let Some(url) = &base_url {
+        if !url.is_empty() { return None; } }
+    match super::string_field("apiProvider", account.clone()).as_deref() {
+        None => None,
+        Some("firstParty") => {
+            if crate::json::find("apiKeySource", account).is_none() { None }
+            else { Some("anthropic".to_string()) } }
+        Some("anthropicAws") | Some("anthropicGoogleCloud") | Some("mantle") =>
+            Some("anthropic".to_string()),
+        Some("bedrock") => Some("amazon-bedrock".to_string()),
+        Some("vertex") => Some("google-vertex".to_string()),
+        Some("foundry") => Some("azure".to_string()),
+        Some(_) => None, } }
 /* provider.ts fromClaude: "default" is dropped (it follows
    Claude Code's own default, which can change under a running
    session); no saved ID is dropped -- unlisted ones stay hidden
    (deprecated) so chats and config holding them keep working; a
    model already offered under one ID keeps it. */
-pub fn catalog_from_probe<T0, T1>(models: T0, saved: T1) {
-
-{ let listed = models.iter().cloned().filter(|__x| ((|model: String| {  (model.value != "default") }))(__x.clone())).collect::<Vec<_>>();
-        { let mut result = Vec::new(); { let set = |id, entry: super::Entry| {  { result = { let mut __v = vec![(id,
-                                entry)]; __v.extend(super::list_remove_assoc(&id, &result.clone()));
-                            __v }; } }; { { for __x in listed.iter().cloned() { ((|model: String| {  { let own = saved.iter().cloned().find(|__x| ((|item| {  (item.id == model.value) }))(__x.clone()));
-                                { let offered = match own { Some(own) if (!own.hidden) => { None },
-                                _ => { saved.iter().cloned().find(|__x| ((|item| {  (((((!item.hidden)) && (item.resolved_model != None)) && (item.resolved_model == model.resolved_model)) && (!(listed.iter().cloned().any((|other| {  (other.value == item.id) }))))) }))(__x.clone())) } };
-                                { let entry = CatalogModel { id: model.value, name: model.display_name,
-                                efforts: model.efforts, context_window: (match model.context_window { window @ Some(_) => { window },
-                                None => { (match (match offered { o @ Some(_) => { o }, None => { own } }) { Some(item) => { item.context_window },
-                                None => { None } }) } }), resolved_model: model.resolved_model, hidden: false };
-                                { (match offered { Some(offered) => { set(offered.id, super::Entry { id: offered.id,
-                                ..entry.clone() }) }, None => { () } }); set(entry.id, (if (offered != None) { super::Entry { hidden: true,
-                                ..entry.clone() } } else { entry })) } } } } }))(__x); } }; { for __x in saved.iter().cloned() { ((|model: String| {  if (!(result.clone().iter().any(|(__k,
-                                _)| __k == &model.id))) { set(model.id, CatalogModel { hidden: true,
-                                ..model.clone() }); } }))(__x); } }; { let mut __v = result.clone().iter().cloned().map(|__x| __x.1).collect::<Vec<_>>();
-                        __v.reverse(); __v } } } } }
-}
-
-pub fn family_of<T0>(id: T0) {
-
-{ let lower = id.to_ascii_lowercase(); vec!["opus", "sonnet", "haiku", "fable", "mythos"].iter().cloned().find_map((|family| {  { let needle = super::str_concat(&"claude-",
-                            &family); { fn contains(i: i64) {  (((i + (needle.len() as i64)) <= (lower.len() as i64)) && (((lower[(i as usize)..((i + ((needle.len() as i64))) as usize)].to_string() == needle) || contains(((i + 1)))))) } /*RT-TODO: recursive local fn captures*/ if contains(0) { Some((super::str_concat(&"claude-",
-                                &family))) } else { None } } } })) }
-}
+pub fn catalog_from_probe(models: Vec<ProbeModel>, saved: Vec<CatalogModel>)
+    -> Vec<CatalogModel> {
+    let listed: Vec<ProbeModel> = models.into_iter()
+        .filter(|model| model.value != "default").collect();
+    let mut result: Vec<(String, CatalogModel)> = Vec::new();
+    let mut set = |result: &mut Vec<(String, CatalogModel)>, id: String, entry: CatalogModel| {
+        result.retain(|(k, _)| k != &id);
+        result.insert(0, (id, entry)); };
+    for model in &listed {
+        let own = saved.iter().find(|item| item.id == model.value).cloned();
+        let offered = match &own {
+            Some(own) if !own.hidden => None,
+            _ => saved.iter().find(|item| {
+                !item.hidden && item.resolved_model.is_some()
+                    && item.resolved_model == model.resolved_model
+                    && !listed.iter().any(|other| other.value == item.id)
+            }).cloned(), };
+        let entry = CatalogModel {
+            id: model.value.clone(),
+            name: model.display_name.clone(),
+            efforts: model.efforts.clone(),
+            context_window: match model.context_window {
+                Some(window) => Some(window),
+                None => match offered.clone().or_else(|| own.clone()) {
+                    Some(item) => item.context_window,
+                    None => None, }, },
+            resolved_model: model.resolved_model.clone(),
+            hidden: false, };
+        if let Some(offered) = &offered {
+            set(&mut result, offered.id.clone(), CatalogModel {
+                id: offered.id.clone(), ..entry.clone() }); }
+        let entry = if offered.is_some() {
+            CatalogModel { hidden: true, ..entry }
+        } else { entry };
+        set(&mut result, entry.id.clone(), entry); }
+    for model in &saved {
+        if !result.iter().any(|(k, _)| k == &model.id) {
+            set(&mut result, model.id.clone(), CatalogModel {
+                hidden: true, ..model.clone() }); } }
+    let mut models: Vec<CatalogModel> = result.into_iter().map(|(_, entry)| entry).collect();
+    models.reverse();
+    models }
+pub fn family_of(id: String) -> Option<String> {
+    let lower = id.to_ascii_lowercase();
+    for family in ["opus", "sonnet", "haiku", "fable", "mythos"] {
+        let needle = format!("claude-{}", family);
+        if lower.contains(&needle) { return Some(needle); } }
+    None }

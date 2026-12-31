@@ -1,489 +1,254 @@
 // Ported from lib/browser_rpc.ml (ococ 0.1.249).
 // Part p02 of crate::browser_rpc; split at declaration boundaries.
 // RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap; use std::sync::{Arc, Mutex};
 
-pub fn operation_of_name(name: String) {
-
-super::operations().iter().cloned().find(|__x| ((|op| {  (op.name == name) }))(__x.clone()))
-}
+pub fn operation_of_name(name: String) -> Option<super::Operation> { super::operations() .into_iter() .find(|op| op.name == name) }
 
 /* What the path forms of tabs.open and navigate send, which no tool
    is named after. [preview] is the action desktops and servers
    already exchange for a workspace file, so its name stays. */
 pub fn file_action_schemas() -> Vec<(String, crate::message::Json)> {
-vec![("preview", super::fields_obj(vec![super::req("type", (super::literal("preview"))), super::req("path",
-                        super::short_schema())])), ("navigate.path", super::fields_obj(({ let mut __v = vec![super::req("type",
-                                (super::literal("navigate.path")))]; __v.extend(super::vec_concat(super::tab_fields(),
-                                vec![super::req("path", super::short_schema())])); __v })))]
-}
+vec![("preview".to_string(), super::fields_obj(None, vec![super::req("type".to_string(), (super::literal("preview".to_string()))), super::req("path".to_string(),
+                        super::short_schema())])), ("navigate.path".to_string(), super::fields_obj(None, ({ let mut __v = vec![super::req("type".to_string(),
+                                (super::literal("navigate.path".to_string())))]; __v.extend(super::vec_concat(super::tab_fields(),
+                                vec![super::req("path".to_string(), super::short_schema())])); __v })))] }
 
-pub fn file_action_names() {
-file_action_schemas().iter().cloned().map(|__x| __x.0).collect::<Vec<_>>()
-}
+pub fn file_action_names() -> Vec<String> { file_action_schemas().iter().cloned().map(|__x| __x.0).collect::<Vec<_>>() }
 
-/* Every action name the desktop can receive (Method). */
-pub fn method_names() {
-super::vec_concat(super::operations().iter().cloned().map((|op| {  op.name })).collect::<Vec<_>>(),
-        file_action_names())
-}
+/* Every action name the desktop can receive (Method). */ pub fn method_names() -> Vec<String> {
+super::vec_concat(super::operations().iter().cloned().map((|op| {  op.name })).collect::<Vec<_>>(), file_action_names()) }
 
-pub fn action_schema() -> crate::message::Json {
-super::union((super::vec_concat(super::operations().iter().cloned().map((|op| {  op.input_schema })).collect::<Vec<_>>(),
-                file_action_schemas().iter().cloned().map(|__x| __x.1).collect::<Vec<_>>())))
-}
+pub fn action_schema() -> crate::message::Json { super::union(None, (super::vec_concat(super::operations().iter().cloned().map((|op| {  op.input_schema })).collect::<Vec<_>>(),
+                file_action_schemas().iter().cloned().map(|__x| __x.1).collect::<Vec<_>>()))) }
 
-pub fn command_schema() -> crate::message::Json {
-super::fields_obj(vec![super::req("action", action_schema()), super::opt("generation",
-                super::count_schema()), super::req("files", (super::array(super::file_schema()))),
-            super::opt("inspect", (super::bool_())), super::opt("target", super::target_schema())])
-}
+pub fn command_schema() -> crate::message::Json { super::fields_obj(None, vec![super::req("action".to_string(), action_schema()), super::opt("generation".to_string(),
+                super::count_schema()), super::req("files".to_string(), (super::array(None, None, super::file_schema()))),
+            super::opt("inspect".to_string(), (super::bool_(None))), super::opt("target".to_string(), super::target_schema())]) }
 
 pub fn result_schema() -> crate::message::Json {
-super::fields_obj(vec![super::req("value", super::json_schema()), super::req("files", (super::array(super::file_schema())))])
+super::fields_obj(None, vec![super::req("value".to_string(), super::json_schema()), super::req("files".to_string(), (super::array(None, None, super::file_schema())))]) }
+
+pub fn outcome_schema() -> crate::message::Json { super::union(None, vec![super::fields_obj(None, vec![super::req("type".to_string(), (super::literal("success".to_string()))),
+                    super::req("result".to_string(), result_schema())]), super::fields_obj(None, vec![super::req("type".to_string(),
+                        (super::literal("failure".to_string()))), super::req("code".to_string(), super::short_schema()), super::req("message".to_string(), super::short_schema())])]) }
+
+/* ---------- tunnel / control / Definition ---------- */ pub fn tunnel_target_schema() -> crate::message::Json {
+super::fields_obj(None, vec![super::req("host".to_string(), (super::str_(None, Some(1), Some(253), Some("^[a-zA-Z0-9._:%-]+$".to_string())))), super::req("port".to_string(), (super::int_(None, Some(1), Some(65_535))))])
 }
 
-pub fn outcome_schema() -> crate::message::Json {
-super::union(vec![super::fields_obj(vec![super::req("type", (super::literal("success"))),
-                    super::req("result", result_schema())]), super::fields_obj(vec![super::req("type",
-                        (super::literal("failure"))), super::req("code", super::short_schema()),
-                    super::req("message", super::short_schema())])])
-}
+pub fn tunnel_read_schema() -> crate::message::Json { super::fields_obj(None, vec![super::req("data".to_string(), (super::bytes_schema(super::tunnel_chunk_bytes))),
+            super::req("eof".to_string(), (super::bool_(None)))]) }
 
-/* ---------- tunnel / control / Definition ---------- */
-pub fn tunnel_target_schema() -> crate::message::Json {
-super::fields_obj(vec![super::req("host", (super::str(/*min_length=*/1, /*max_length=*/253,
-                        /*pattern=*/"^[a-zA-Z0-9._:%-]+$"))), super::req("port", (super::int_(/*minimum=*/1,
-                        /*maximum=*/65_535)))])
-}
+pub fn tunnel_ticket_schema() -> crate::message::Json { super::fields_obj(None, vec![super::req("ticket".to_string(), super::short_schema()), super::req("expiresIn".to_string(),
+                super::count_schema()), super::req("protocol".to_string(), (super::int_literal(1))), super::req("path".to_string(),
+                (super::literal("/api/experimental/browser/tunnel".to_string())))]) }
 
-pub fn tunnel_read_schema() -> crate::message::Json {
-super::fields_obj(vec![super::req("data", (super::bytes_schema(super::tunnel_chunk_bytes))),
-            super::req("eof", (super::bool_()))])
-}
+pub fn control_schema() -> crate::message::Json { super::union(None, vec![super::fields_obj(None, vec![super::req("type".to_string(), (super::literal("attached".to_string()))),
+                    super::req("connectionID".to_string(), (super::str_(None, None, None, None))), super::req("version".to_string(), (super::int_literal(4))),
+                    super::opt("capabilities".to_string(), (super::array(None, None, super::short_schema())))]), super::fields_obj(None, vec![super::req("type".to_string(),
+                        (super::literal("command".to_string()))), super::req("connectionID".to_string(), (super::str_(None, None, None, None))),
+                    super::req("requestID".to_string(), (super::str_(None, None, None, None)))]), super::fields_obj(None, vec![super::req("type".to_string(),
+                        (super::literal("cancel".to_string()))), super::req("connectionID".to_string(), (super::str_(None, None, None, None))),
+                    super::req("requestID".to_string(), (super::str_(None, None, None, None)))])]) }
 
-pub fn tunnel_ticket_schema() -> crate::message::Json {
-super::fields_obj(vec![super::req("ticket", super::short_schema()), super::req("expiresIn",
-                super::count_schema()), super::req("protocol", (super::int_literal(1))), super::req("path",
-                (super::literal("/api/experimental/browser/tunnel")))])
-}
-
-pub fn control_schema() -> crate::message::Json {
-super::union(vec![super::fields_obj(vec![super::req("type", (super::literal("attached"))),
-                    super::req("connectionID", (super::str())), super::req("version", (super::int_literal(4))),
-                    super::opt("capabilities", (super::array(super::short_schema())))]), super::fields_obj(vec![super::req("type",
-                        (super::literal("command"))), super::req("connectionID", (super::str())),
-                    super::req("requestID", (super::str()))]), super::fields_obj(vec![super::req("type",
-                        (super::literal("cancel"))), super::req("connectionID", (super::str())),
-                    super::req("requestID", (super::str()))])])
-}
-
-#[derive(Clone)]
-pub struct RpcMethod {
-pub method_name: String,
-pub method_input_schema: crate::message::Json,
-pub method_output_schema: crate::message::Json,
-}
+#[derive(Clone, Drop)] pub struct RpcMethod { pub method_name: String, pub method_input_schema: crate::message::Json, pub method_output_schema: crate::message::Json, }
 
 /* Definition: Rpc.define id "experimental.browser"; every method has
    errors {unavailable: {}}. sessionID is Session.ID (a string here;
    its own schema lives in @opencode/schema/session). */
 pub const rpc_id: &str = "experimental.browser";
 
-pub fn rpc_error_names() {
-vec!["unavailable"]
-}
+pub fn rpc_error_names() -> Vec<&'static str> { vec!["unavailable"] }
 
-pub fn rpc_methods() -> Vec<RpcMethod> {
-{ let attachment = vec![super::req("sessionID", (super::str())), super::req("connectionID",
-                (super::str()))]; { let request = super::vec_concat(attachment, vec![super::req("requestID",
-                        (super::str()))]); { let tunnel = super::vec_concat(attachment, vec![super::req("tunnelID",
-                            super::short_schema())]); { let port_number = super::int_(/*minimum=*/1,
-                        /*maximum=*/65_535); { let m = |method_name: String, input, output| {  RpcMethod { method_name,
-                                method_input_schema: super::fields_obj(input), method_output_schema: output } };
-                        vec![m("attach", (super::vec_concat(attachment, vec![super::req("version",
-                                (super::int_literal(4)))])), (super::literals(vec!["closed",
-                                "replaced"]))), m("state", (super::vec_concat(attachment, vec![super::req("state",
-                                super::state_schema())])), super::void_schema()), m("command",
-                                request, command_schema()), m("result", (super::vec_concat(request,
-                                vec![super::req("outcome", outcome_schema())])), super::void_schema()),
-                            m("tunnel.ticket", (super::vec_concat(attachment, vec![super::req("protocol",
-                                (super::int_literal(1)))])), tunnel_ticket_schema()),
-                            m("tunnel.grant", (super::vec_concat(attachment, vec![super::req("target",
-                                tunnel_target_schema()), super::opt("ports", (super::array(port_number)))])),
-                                super::void_schema()), m("tunnel.open", (super::vec_concat(attachment,
-                                vec![super::req("target", tunnel_target_schema())])),
-                                super::short_schema()), m("tunnel.read", tunnel, tunnel_read_schema()),
-                            m("tunnel.write", (super::vec_concat(tunnel, vec![super::req("data",
-                                (super::bytes_schema(super::tunnel_chunk_bytes))), super::opt("end",
-                                (super::bool_()))])), super::void_schema()), m("tunnel.close",
-                                tunnel, super::void_schema())] } } } } }
-}
+pub fn rpc_methods() -> Vec<RpcMethod> { { let attachment = vec![super::req("sessionID".to_string(), (super::str_(None, None, None, None))), super::req("connectionID".to_string(),
+                (super::str_(None, None, None, None)))]; { let request = super::vec_concat(attachment.clone(), vec![super::req("requestID".to_string(),
+                        (super::str_(None, None, None, None)))]); { let tunnel = super::vec_concat(attachment.clone(), vec![super::req("tunnelID".to_string(),
+                            super::short_schema())]); { let port_number = super::int_(None, Some(1), Some(65_535)); { let m = |method_name: &str, input: Vec<super::Field>, output: crate::message::Json| RpcMethod {
+                                method_name: method_name.to_string(), method_input_schema: super::fields_obj(None, input), method_output_schema: output, };
+                        vec![m("attach", (super::vec_concat(attachment.clone(), vec![super::req("version".to_string(), (super::int_literal(4)))])), (super::literals(None, vec!["closed",
+                                "replaced"]))), m("state", (super::vec_concat(attachment.clone(), vec![super::req("state".to_string(),
+                                super::state_schema())])), super::void_schema()), m("command", request.clone(), command_schema()), m("result", (super::vec_concat(request.clone(),
+                                vec![super::req("outcome".to_string(), outcome_schema())])), super::void_schema()),
+                            m("tunnel.ticket", (super::vec_concat(attachment.clone(), vec![super::req("protocol".to_string(), (super::int_literal(1)))])), tunnel_ticket_schema()),
+                            m("tunnel.grant", (super::vec_concat(attachment.clone(), vec![super::req("target".to_string(),
+                                tunnel_target_schema()), super::opt("ports".to_string(), (super::array(None, None, port_number.clone())))])),
+                                super::void_schema()), m("tunnel.open", (super::vec_concat(attachment, vec![super::req("target".to_string(), tunnel_target_schema())])),
+                                super::short_schema()), m("tunnel.read", tunnel.clone(), tunnel_read_schema()),
+                            m("tunnel.write", (super::vec_concat(tunnel.clone(), vec![super::req("data".to_string(),
+                                (super::bytes_schema(super::tunnel_chunk_bytes))), super::opt("end".to_string(), (super::bool_(None)))])), super::void_schema()), m("tunnel.close",
+                                tunnel, super::void_schema())] } } } } } }
 
 /* ---------- Json.t codecs ----------
    Excess fields are ignored, as Effect Schema.Struct decoding does;
    required fields, types, patterns and length caps are checked.
    String length caps count OCaml bytes, where JS counts UTF-16 code
    units, so a non-ASCII string near a cap can differ. */
-#[derive(Clone)]
-pub struct Tab {
-pub id: String,
-pub url: String,
-pub title: String,
-pub loading: bool,
-pub load_error: Option<String>,
-pub can_go_back: bool,
-pub can_go_forward: bool,
-pub generation: i64,
-}
+#[derive(Clone, Drop)] pub struct Tab { pub id: String, pub url: String, pub title: String, pub loading: bool, pub load_error: Option<String>, pub can_go_back: bool,
+pub can_go_forward: bool, pub generation: i64, }
 
-#[derive(Clone)]
-pub struct State {
-pub tabs: Vec<Tab>,
-pub focused_tab_id: Option<String>,
-}
+#[derive(Clone, Drop)] pub struct State { pub tabs: Vec<Tab>, pub focused_tab_id: Option<String>, }
 
-#[derive(Clone)]
-pub struct FileInfo {
-pub info_id: String,
-pub info_name: String,
-pub info_mime: String,
-pub info_bytes: i64,
-pub info_path: String,
-}
+#[derive(Clone, Drop)] pub struct FileInfo { pub info_id: String, pub info_name: String, pub info_mime: String, pub info_bytes: i64, pub info_path: String, }
 
-/* [data] is the decoded bytes; the wire form is base64. */
-#[derive(Clone)]
-pub struct File {
-pub file_id: String,
-pub file_name: String,
-pub file_mime: String,
-pub data: String,
-}
+/* [data] is the decoded bytes; the wire form is base64. */ #[derive(Clone, Drop)] pub struct File { pub file_id: String, pub file_name: String, pub file_mime: String, pub data: String, }
 
-#[derive(Clone)]
-pub struct Target {
-pub resources: Vec<String>,
-pub key: String,
-}
+#[derive(Clone, Drop)] pub struct Target { pub resources: Vec<String>, pub key: String, }
 
-#[derive(Clone)]
-pub struct Command {
-pub action: crate::json::Json,
-pub generation: Option<i64>,
-pub files: Vec<File>,
-pub inspect: Option<bool>,
-pub target: Option<Target>,
-}
+#[derive(Clone, Drop)] pub struct Command { pub action: crate::json::Json, pub generation: Option<i64>, pub files: Vec<File>, pub inspect: Option<bool>, pub target: Option<Target>, }
 
-#[derive(Clone)]
-pub struct Result {
-pub value: crate::json::Json,
-pub result_files: Vec<File>,
-}
+#[derive(Clone, Drop)] pub struct Result { pub value: crate::json::Json, pub result_files: Vec<File>, }
 
-#[derive(Clone)]
-pub enum Outcome {
-Success(Result),
-Failure { code: String, message: String },
-}
+#[derive(Clone, Drop)] pub enum Outcome { Success(Result), Failure { code: String, message: String }, }
 
-#[derive(Clone)]
-pub struct Shown {
-pub shown_path: String,
-pub shown_tab_id: Option<String>,
-pub shown_url: Option<String>,
-pub shown_tab: Option<Tab>,
-}
+#[derive(Clone, Drop)] pub struct Shown { pub shown_path: String, pub shown_tab_id: Option<String>, pub shown_url: Option<String>, pub shown_tab: Option<Tab>, }
 
-#[derive(Clone)]
-pub struct TunnelTarget {
-pub host: String,
-pub port: i64,
-}
+#[derive(Clone, Drop)] pub struct TunnelTarget { pub host: String, pub port: i64, }
 
-#[derive(Clone)]
-pub struct TunnelRead {
-pub read_data: String,
-pub eof: bool,
-}
+#[derive(Clone, Drop)] pub struct TunnelRead { pub read_data: String, pub eof: bool, }
 
-#[derive(Clone)]
-pub struct TunnelTicket {
-pub ticket: String,
-pub expires_in: i64,
-pub protocol: i64,
-pub ticket_path: String,
-}
+#[derive(Clone, Drop)] pub struct TunnelTicket { pub ticket: String, pub expires_in: i64, pub protocol: i64, pub ticket_path: String, }
 
 /* let* is Result bind, translated with ? */
 
-pub fn field_of<T0>(name: String, __arg: T0) {
+pub fn field_of( name: &str, __arg: &crate::json::Json, ) -> Option<crate::json::Json> { match __arg { crate::json::Json::Object(fields) => { super::list_assoc_opt(&name.to_string(), fields)
+        } _ => None, } }
 
-match __arg { crate::json::Json::Object(fields) => { super::list_assoc_opt(&name, &fields) }, _ => { None } }
-}
+pub fn require( name: &str, json: &crate::json::Json, ) -> std::result::Result<crate::json::Json, String> { match field_of(name, json) { Some(value) => Ok(value),
+        None => Err(format!("missing field {}", name)), } }
 
-pub fn require<T0>(name: String, json: T0) {
+pub fn as_object( what: &str, __arg: crate::json::Json, ) -> std::result::Result<crate::json::Json, String> { match __arg { json @ crate::json::Json::Object(_) => Ok(json),
+        _ => Err(super::str_concat(what, " must be an object")), } }
 
-match field_of(name, json) { Some(value) => { Ok(value) }, None => { Error((format!("missing field {}",
-                        name))) } }
-}
+pub fn check_length( what: &str, max: i64, s: String, ) -> std::result::Result<String, String> { if (s.len() as i64) > max { Err(format!("{} exceeds {} characters", what, max)) } else {
+        Ok(s) } }
 
-pub fn as_object<T0, T1>(what: T0, __arg: T1) {
+pub fn string_field( max: Option<i64>, name: &str, json: &crate::json::Json, ) -> std::result::Result<String, String> { match require(name, json)? {
+        crate::json::Json::String(s) => match max { Some(m) => check_length(name, m, s), None => Ok(s), }, _ => Err(super::str_concat(name, " must be a string")), } }
 
-match __arg { json @ crate::json::Json::Object(_) => { Ok(json) }, _ => { Error((super::str_concat(&what,
-                        &" must be an object"))) } }
-}
+pub fn optional_string_field( max: Option<i64>, name: &str, json: &crate::json::Json, ) -> std::result::Result<Option<String>, String> { match field_of(name, json) { None => Ok(None),
+        Some(crate::json::Json::String(s)) => match max { Some(m) => Ok(Some(check_length(name, m, s)?)), None => Ok(Some(s)), },
+        Some(_) => Err(super::str_concat(name, " must be a string")), } }
 
-pub fn check_length<T0, T1, T2>(what: T0, max: T1, s: T2) {
+pub fn bool_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<bool, String> { match require(name, json)? { crate::json::Json::Bool(b) => Ok(b),
+        _ => Err(super::str_concat(name, " must be a boolean")), } }
 
-if ((s.len() as i64) > max) { Error((format!("{} exceeds {} characters", what, max))) } else { Ok(s) }
-}
+pub fn optional_bool_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<Option<bool>, String> { match field_of(name, json) { None => Ok(None),
+        Some(crate::json::Json::Bool(b)) => Ok(Some(b)), Some(_) => Err(super::str_concat(name, " must be a boolean")), } }
 
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn string_field<T0, T1>(max: Option<T0>,
-    name: String, json: T1) {
+pub fn count_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<i64, String> { match crate::json::as_int(require(name, json)?) { Some(n) if n >= 0 => Ok(n),
+        _ => Err(super::str_concat(name, " must be a non-negative integer")), } }
 
-{ let value = require(name, json)?; match value { crate::json::Json::String(s) => { (match max { Some(m) => { check_length(name,
-                                m, s) }, None => { Ok(s) } }) }, _ => { Error((super::str_concat(&name,
-                            &" must be a string"))) } } }
-}
+pub fn optional_count_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<Option<i64>, String> { match field_of(name, json) { None => Ok(None),
+        Some(value) => match crate::json::as_int(value) { Some(n) if n >= 0 => Ok(Some(n)), _ => Err(super::str_concat(name, " must be a non-negative integer")), }, } }
 
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn optional_string_field<T0, T1>(max: Option<T0>,
-    name: String, json: T1) {
+pub fn tab_id_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<String, String> { let s = string_field(None, name, json)?; if super::tab_id_valid(s.clone()) { Ok(s)
+    } else { Err(super::str_concat(name, " is not a tab ID")) } }
 
-match field_of(name, json) { None => { Ok(None) }, Some(crate::json::Json::String(s)) => { (match max { Some(m) => { { let s = check_length(name,
-                                m, s)?; Ok((Some(s))) } }, None => { Ok((Some(s))) } }) }, Some(_) => { Error((super::str_concat(&name,
-                        &" must be a string"))) } }
-}
+pub fn file_id_field( name: &str, json: &crate::json::Json, ) -> std::result::Result<String, String> { let s = string_field(None, name, json)?; if super::file_id_valid(s.clone()) { Ok(s)
+    } else { Err(super::str_concat(name, " is not a file ID")) } }
 
-pub fn bool_field<T0>(name: String, json: T0) {
+pub fn tab_of_json(json: crate::json::Json) -> std::result::Result<Tab, String> { let json = as_object("tab", json)?; Ok(Tab { id: tab_id_field("id", &json)?,
+        url: string_field(Some(16_384), "url", &json)?, title: string_field(Some(super::max_short), "title", &json)?, loading: bool_field("loading", &json)?,
+        load_error: optional_string_field(Some(super::max_short), "loadError", &json)?, can_go_back: bool_field("canGoBack", &json)?, can_go_forward: bool_field("canGoForward", &json)?,
+        generation: count_field("generation", &json)?, }) }
 
-{ let value = require(name, json)?; match value { crate::json::Json::Bool(b) => { Ok(b) },
-            _ => { Error((super::str_concat(&name, &" must be a boolean"))) } } }
-}
+pub fn tab_to_json(tab: Tab) -> crate::json::Json { let mut fields = vec![ ("id".to_string(), crate::json::Json::String(tab.id.clone())),
+        ("url".to_string(), crate::json::Json::String(tab.url.clone())), ( "title".to_string(), crate::json::Json::String(tab.title.clone()), ),
+        ("loading".to_string(), crate::json::Json::Bool(tab.loading)), ]; if let Some(e) = tab.load_error.clone() { fields.push(("loadError".to_string(), crate::json::Json::String(e))); }
+    fields.push(( "canGoBack".to_string(), crate::json::Json::Bool(tab.can_go_back), )); fields.push(( "canGoForward".to_string(), crate::json::Json::Bool(tab.can_go_forward), ));
+    fields.push(( "generation".to_string(), crate::json::Json::Number(tab.generation.to_string()), )); crate::json::Json::Object(fields) }
 
-pub fn optional_bool_field<T0>(name: String, json: T0) {
+pub fn map_result<T: Clone + Drop, U: Clone + Drop, F: Fn(T) -> std::result::Result<U, String> + Drop>( f: F, __arg: Vec<T>, ) -> std::result::Result<Vec<U>, String> {
+    let mut out = Vec::new(); for x in __arg { out.push(f(x)?); } Ok(out) }
 
-match field_of(name, json) { None => { Ok(None) }, Some(crate::json::Json::Bool(b)) => { Ok((Some(b))) },
-        Some(_) => { Error((super::str_concat(&name, &" must be a boolean"))) } }
-}
+pub fn state_of_json(json: crate::json::Json) -> std::result::Result<State, String> { let json = as_object("state", json)?; let tabs = match require("tabs", &json)? {
+        crate::json::Json::Array(items) => map_result(tab_of_json, items)?, _ => return Err("tabs must be an array".to_string()), };
+    let focused_tab_id = match require("focusedTabID", &json)? { crate::json::Json::Null => None, crate::json::Json::String(s) => { if super::tab_id_valid(s.clone()) { Some(s) } else {
+                return Err("focusedTabID is not a tab ID".to_string()); } } _ => return Err("focusedTabID must be a tab ID or null".to_string()), }; Ok(State { tabs, focused_tab_id, }) }
 
-pub fn count_field<T0>(name: String, json: T0) {
+pub fn state_to_json(state: State) -> crate::json::Json { crate::json::Json::Object(vec![ ( "tabs".to_string(), crate::json::Json::Array( state.tabs.into_iter().map(tab_to_json).collect(),
+            ), ), ( "focusedTabID".to_string(), match state.focused_tab_id { Some(id) => crate::json::Json::String(id), None => crate::json::Json::Null, }, ), ]) }
 
-{ let value = require(name, json)?; match crate::json::as_int(value) { Some(n) if (n >= 0) => { Ok(n) },
-            _ => { Error((super::str_concat(&name, &" must be a non-negative integer"))) } } }
-}
+pub fn file_info_of_json( json: crate::json::Json, ) -> std::result::Result<FileInfo, String> { let json = as_object("file info", json)?; Ok(FileInfo { info_id: file_id_field("id", &json)?,
+        info_name: string_field(Some(super::max_short), "name", &json)?, info_mime: string_field(Some(super::max_short), "mime", &json)?, info_bytes: count_field("bytes", &json)?,
+        info_path: string_field(None, "path", &json)?, }) }
 
-pub fn optional_count_field<T0>(name: String, json: T0) {
+pub fn file_info_to_json(info: FileInfo) -> crate::json::Json { crate::json::Json::Object(vec![ ( "id".to_string(), crate::json::Json::String(info.info_id.clone()), ), ( "name".to_string(),
+            crate::json::Json::String(info.info_name.clone()), ), ( "mime".to_string(), crate::json::Json::String(info.info_mime.clone()), ), ( "bytes".to_string(),
+            crate::json::Json::Number(info.info_bytes.to_string()), ), ( "path".to_string(), crate::json::Json::String(info.info_path.clone()), ), ]) }
 
-match field_of(name, json) { None => { Ok(None) }, Some(value) => { (match crate::json::as_int(value) { Some(n) if (n >= 0) => { Ok((Some(n))) },
-                    _ => { Error((super::str_concat(&name, &" must be a non-negative integer"))) } }) } }
-}
+pub fn file_of_json(json: crate::json::Json) -> std::result::Result<File, String> { let json = as_object("file", json)?; let file_id = file_id_field("id", &json)?;
+    let file_name = string_field(Some(super::max_short), "name", &json)?; let file_mime = string_field(Some(super::max_short), "mime", &json)?;
+    let encoded = string_field(None, "data", &json)?; let data = super::base64_decode(encoded)?; if (data.len() as i64) > super::max_file_bytes {
+        Err("file data exceeds MAX_FILE_BYTES".to_string()) } else { Ok(File { file_id, file_name, file_mime, data, }) } }
 
-pub fn tab_id_field<T0>(name: String, json: T0) {
+pub fn file_to_json(file: File) -> crate::json::Json { crate::json::Json::Object(vec![ ( "id".to_string(), crate::json::Json::String(file.file_id.clone()), ), ( "name".to_string(),
+            crate::json::Json::String(file.file_name.clone()), ), ( "mime".to_string(), crate::json::Json::String(file.file_mime.clone()), ), ( "data".to_string(),
+            crate::json::Json::String(super::base64_encode(file.data.clone())), ), ]) }
 
-{ let s = string_field(name, json)?; if super::tab_id_valid(s) { Ok(s) } else { Error((super::str_concat(&name,
-                        &" is not a tab ID"))) } }
-}
+pub fn target_of_json( json: crate::json::Json, ) -> std::result::Result<Target, String> { let json = as_object("target", json)?; let resources = match require("resources", &json)? {
+        crate::json::Json::Array(items) => map_result( |item| match item { crate::json::Json::String(s) => { check_length("resources", super::max_text, s) }
+                _ => Err("resources must be strings".to_string()), }, items, )?, _ => return Err("resources must be an array".to_string()), }; Ok(Target { resources,
+        key: string_field(Some(super::max_text), "key", &json)?, }) }
 
-pub fn file_id_field<T0>(name: String, json: T0) {
+pub fn target_to_json(target: Target) -> crate::json::Json { crate::json::Json::Object(vec![ ( "resources".to_string(), crate::json::Json::Array( target .resources .into_iter()
+                    .map(|r| crate::json::Json::String(r)) .collect(), ), ), ("key".to_string(), crate::json::Json::String(target.key.clone())), ]) }
 
-{ let s = string_field(name, json)?; if super::file_id_valid(s) { Ok(s) } else { Error((super::str_concat(&name,
-                        &" is not a file ID"))) } }
-}
+pub fn files_field_of_json( json: &crate::json::Json, ) -> std::result::Result<Vec<File>, String> { match require("files", json)? {
+        crate::json::Json::Array(items) => map_result(file_of_json, items), _ => Err("files must be an array".to_string()), } }
 
-pub fn tab_of_json<T0>(json: T0) {
+pub fn result_of_json( json: crate::json::Json, ) -> std::result::Result<Result, String> { let json = as_object("result", json)?; Ok(Result { value: require("value", &json)?,
+        result_files: files_field_of_json(&json)?, }) }
 
-{ let json = as_object("tab", json)?; { let id = tab_id_field("id", json)?; { let url = string_field(/*max=*/16_384,
-                    "url", json)?; { let title = string_field(/*max=*/super::max_short,
-                        "title", json)?; { let loading = bool_field("loading", json)?; { let load_error = optional_string_field(/*max=*/super::max_short,
-                                "loadError", json)?; { let can_go_back = bool_field("canGoBack",
-                                json)?; { let can_go_forward = bool_field("canGoForward",
-                                json)?; { let generation = count_field("generation", json)?;
-                                Ok(Tab { id, url, title, loading, load_error, can_go_back,
-                                can_go_forward, generation }) } } } } } } } } }
-}
+pub fn result_to_json(result: Result) -> crate::json::Json { crate::json::Json::Object(vec![ ("value".to_string(), result.value.clone()), ( "files".to_string(), crate::json::Json::Array(
+                result .result_files .into_iter() .map(file_to_json) .collect(), ), ), ]) }
 
-pub fn tab_to_json(tab: Tab) -> crate::json::Json {
+pub fn outcome_of_json( json: crate::json::Json, ) -> std::result::Result<Outcome, String> { let json = as_object("outcome", json)?; let type_ = string_field(None, "type", &json)?;
+    match type_.as_str() { "success" => Ok(Outcome::Success(result_of_json(require( "result", &json, )?)?)), "failure" => Ok(Outcome::Failure {
+            code: string_field(Some(super::max_short), "code", &json)?, message: string_field(Some(super::max_short), "message", &json)?, }),
+        other => Err(super::str_concat("unknown outcome type ", other)), } }
 
-crate::json::Json::Object((super::vec_concat(super::vec_concat(vec![("id", crate::json::Json::String(tab.id)),
-                        ("url", crate::json::Json::String(tab.url)), ("title", crate::json::Json::String(tab.title)),
-                        ("loading", crate::json::Json::Bool(tab.loading))], (match tab.load_error { Some(e) => { vec![("loadError",
-                                crate::json::Json::String(e))] }, None => { Vec::new() } })), vec![("canGoBack",
-                        crate::json::Json::Bool(tab.can_go_back)), ("canGoForward", crate::json::Json::Bool(tab.can_go_forward)),
-                    ("generation", crate::json::Json::Number((tab.generation.to_string())))])))
-}
-
-pub fn map_result<T0, T1>(f: T0, __arg: T1) {
-
-match __arg { [] => { Ok(Vec::new()) }, [x, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { { let y = f(x)?;
-                { let ys = map_result(f, rest)?; Ok(({ let mut __v = vec![y]; __v.extend(ys); __v })) } } } }
-}
-
-pub fn state_of_json<T0>(json: T0) {
-
-{ let json = as_object("state", json)?; { let tabs_json = require("tabs", json)?;
-            { let tabs = match tabs_json { crate::json::Json::Array(items) => { map_result(tab_of_json,
-                            items) }, _ => { Error("tabs must be an array") } }?; { let focused = require("focusedTabID",
-                        json)?; { let focused_tab_id = match focused { crate::json::Json::Null => { Ok(None) },
-                            crate::json::Json::String(s) => { if super::tab_id_valid(s) { Ok((Some(s))) } else { Error("focusedTabID is not a tab ID") } },
-                            _ => { Error("focusedTabID must be a tab ID or null") } }?; Ok(State { tabs,
-                                focused_tab_id }) } } } } }
-}
-
-pub fn state_to_json(state: State) -> crate::json::Json {
-
-crate::json::Json::Object(vec![("tabs", crate::json::Json::Array((state.tabs.iter().cloned().map(tab_to_json).collect::<Vec<_>>()))),
-            ("focusedTabID", match state.focused_tab_id { Some(id) => { crate::json::Json::String(id) },
-                    None => { crate::json::Json::Null } })])
-}
-
-pub fn file_info_of_json<T0>(json: T0) {
-
-{ let json = as_object("file info", json)?; { let info_id = file_id_field("id",
-                json)?; { let info_name = string_field(/*max=*/super::max_short, "name",
-                    json)?; { let info_mime = string_field(/*max=*/super::max_short, "mime",
-                        json)?; { let info_bytes = count_field("bytes", json)?; { let info_path = string_field("path",
-                                json)?; Ok(FileInfo { info_id, info_name, info_mime, info_bytes,
-                                info_path }) } } } } } }
-}
-
-pub fn file_info_to_json(info: FileInfo) -> crate::json::Json {
-
-crate::json::Json::Object(vec![("id", crate::json::Json::String(info.info_id)), ("name", crate::json::Json::String(info.info_name)),
-            ("mime", crate::json::Json::String(info.info_mime)), ("bytes", crate::json::Json::Number((info.info_bytes.to_string()))),
-            ("path", crate::json::Json::String(info.info_path))])
-}
-
-pub fn file_of_json<T0>(json: T0) {
-
-{ let json = as_object("file", json)?; { let file_id = file_id_field("id", json)?;
-            { let file_name = string_field(/*max=*/super::max_short, "name", json)?; { let file_mime = string_field(/*max=*/super::max_short,
-                        "mime", json)?; { let encoded = string_field("data", json)?; { let data = super::base64_decode(encoded)?;
-                            if ((data.len() as i64) > super::max_file_bytes) { Error("file data exceeds MAX_FILE_BYTES") } else { Ok(File { file_id,
-                                file_name, file_mime, data }) } } } } } } }
-}
-
-pub fn file_to_json(file: File) -> crate::json::Json {
-
-crate::json::Json::Object(vec![("id", crate::json::Json::String(file.file_id)), ("name", crate::json::Json::String(file.file_name)),
-            ("mime", crate::json::Json::String(file.file_mime)), ("data", crate::json::Json::String((super::base64_encode(file.data))))])
-}
-
-pub fn target_of_json<T0>(json: T0) {
-
-{ let json = as_object("target", json)?; { let resources_json = require("resources",
-                json)?; { let resources = match resources_json { crate::json::Json::Array(items) => { map_result((|__arg| match __arg { crate::json::Json::String(s) => { check_length("resources",
-                                super::max_text, s) }, _ => { Error("resources must be strings") } }),
-                            items) }, _ => { Error("resources must be an array") } }?; { let key = string_field(/*max=*/super::max_text,
-                        "key", json)?; Ok(Target { resources, key }) } } } }
-}
-
-pub fn target_to_json(target: Target) -> crate::json::Json {
-
-crate::json::Json::Object(vec![("resources", crate::json::Json::Array((target.resources.iter().cloned().map((|r| {  crate::json::Json::String(r) })).collect::<Vec<_>>()))),
-            ("key", crate::json::Json::String(target.key))])
-}
-
-pub fn files_field_of_json<T0>(json: T0) {
-
-{ let files_json = require("files", json)?; match files_json { crate::json::Json::Array(items) => { map_result(file_of_json,
-                    items) }, _ => { Error("files must be an array") } } }
-}
-
-pub fn result_of_json<T0>(json: T0) {
-
-{ let json = as_object("result", json)?; { let value = require("value", json)?;
-            { let result_files = files_field_of_json(json)?; Ok(Result { value,
-                        result_files }) } } }
-}
-
-pub fn result_to_json(result: Result) -> crate::json::Json {
-
-crate::json::Json::Object(vec![("value", result.value), ("files", crate::json::Json::Array((result.result_files.iter().cloned().map(file_to_json).collect::<Vec<_>>())))])
-}
-
-pub fn outcome_of_json<T0>(json: T0) {
-
-{ let json = as_object("outcome", json)?; { let type_ = string_field("type", json)?;
-            match type_ { "success" => { { let result_json = require("result", json)?; { let result = result_of_json(result_json)?;
-                            Ok((Success(result))) } } }, "failure" => { { let code = string_field(/*max=*/super::max_short,
-                            "code", json)?; { let message = string_field(/*max=*/super::max_short,
-                                "message", json)?; Ok((Failure(Outcome { code, message }))) } } },
-                other => { Error((super::str_concat(&"unknown outcome type ", &other))) } } } }
-}
-
-pub fn outcome_to_json<T0>(__arg: T0) {
-match __arg { Success(result) => { crate::json::Json::Object(vec![("type", crate::json::Json::String("success")),
-                    ("result", result_to_json(result))]) }, Failure({ code, message }) => { crate::json::Json::Object(vec![("type",
-                        crate::json::Json::String("failure")), ("code", crate::json::Json::String(code)),
-                    ("message", crate::json::Json::String(message))]) } }
-}
-
-pub fn shown_of_json<T0>(json: T0) {
-
-{ let json = as_object("shown", json)?; { let shown_path = string_field(/*max=*/super::max_short,
-                "path", json)?; { let shown_tab_id = match field_of("tabID", json) { None => { Ok(None) },
-                    Some(_) => { { let id = tab_id_field("tabID", json)?; Ok((Some(id))) } } }?;
-                { let shown_url = optional_string_field(/*max=*/16_384, "url", json)?; { let shown_tab = match field_of("tab",
-                            json) { None => { Ok(None) }, Some(tab_json) => { { let tab = tab_of_json(tab_json)?;
-                                Ok((Some(tab))) } } }?; Ok(Shown { shown_path, shown_tab_id,
-                                shown_url, shown_tab }) } } } } }
-}
-
-pub fn shown_to_json(shown: Shown) -> crate::json::Json {
-
-crate::json::Json::Object((super::vec_concat(super::vec_concat(super::vec_concat(vec![("path",
-                                crate::json::Json::String(shown.shown_path))], (match shown.shown_tab_id { Some(id) => { vec![("tabID",
-                                crate::json::Json::String(id))] }, None => { Vec::new() } })), (match shown.shown_url { Some(url) => { vec![("url",
-                                crate::json::Json::String(url))] }, None => { Vec::new() } })), match shown.shown_tab { Some(tab) => { vec![("tab",
-                                tab_to_json(tab))] }, None => { Vec::new() } })))
-}
-
-pub fn tunnel_target_of_json<T0>(json: T0) {
-
-{ let json = as_object("tunnel target", json)?; { let host = string_field("host",
-                json)?; { let host_ok = ((((host.len() as i64) >= 1) && ((host.len() as i64) <= 253)) && super::all_chars((|c| {  ((((((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'.')) || (c == b'_')) || (c == b':')) || (c == b'%')) || (c == b'-')) }),
-                        host)); if (!host_ok) { Error("host is not a tunnel host") } else { { let port_json = require("port",
-                            json)?; match crate::json::as_int(port_json) { Some(port) if ((port >= 1) && (port <= 65_535)) => { Ok(TunnelTarget { host,
-                                port }) }, _ => { Error("port must be an integer 1-65535") } } } } } } }
-}
-
-pub fn tunnel_target_to_json(target: TunnelTarget) -> crate::json::Json {
-
-crate::json::Json::Object(vec![("host", crate::json::Json::String(target.host)), ("port", crate::json::Json::Number((target.port.to_string())))])
-}
-
-pub fn tunnel_read_of_json<T0>(json: T0) {
-
-{ let json = as_object("tunnel read", json)?; { let encoded = string_field("data",
-                json)?; { let read_data = super::base64_decode(encoded)?; if ((read_data.len() as i64) > super::tunnel_chunk_bytes) { Error("tunnel data exceeds TUNNEL_CHUNK_BYTES") } else { { let eof = bool_field("eof",
-                            json)?; Ok(TunnelRead { read_data, eof }) } } } } }
-}
-
-pub fn tunnel_read_to_json(read: TunnelRead) -> crate::json::Json {
-
-crate::json::Json::Object(vec![("data", crate::json::Json::String((super::base64_encode(read.read_data)))),
-            ("eof", crate::json::Json::Bool(read.eof))])
-}
-
-pub fn tunnel_ticket_of_json<T0>(json: T0) {
-
-{ let json = as_object("tunnel ticket", json)?; { let ticket = string_field(/*max=*/super::max_short,
-                "ticket", json)?; { let expires_in = count_field("expiresIn", json)?; { let protocol_json = require("protocol",
-                        json)?; { let protocol = match crate::json::as_int(protocol_json) { Some(1) => { Ok(1) },
-                            _ => { Error("protocol must be 1") } }?; { let ticket_path = string_field("path",
-                                json)?; if (ticket_path != "/api/experimental/browser/tunnel") { Error("path must be /api/experimental/browser/tunnel") } else { Ok(TunnelTicket { ticket,
-                                expires_in, protocol, ticket_path }) } } } } } } }
-}
-
-pub fn tunnel_ticket_to_json(ticket: TunnelTicket) -> crate::json::Json {
-
-crate::json::Json::Object(vec![("ticket", crate::json::Json::String(ticket.ticket)), ("expiresIn",
-                crate::json::Json::Number((ticket.expires_in.to_string()))), ("protocol", crate::json::Json::Number((ticket.protocol.to_string()))),
-            ("path", crate::json::Json::String(ticket.ticket_path))])
-}
+pub fn outcome_to_json(__arg: Outcome) -> crate::json::Json { match __arg { Outcome::Success(result) => crate::json::Json::Object(vec![ ( "type".to_string(),
+                crate::json::Json::String("success".to_string()), ), ("result".to_string(), result_to_json(result)), ]), Outcome::Failure { code, message } => crate::json::Json::Object(vec![
+            ( "type".to_string(), crate::json::Json::String("failure".to_string()), ), ("code".to_string(), crate::json::Json::String(code)),
+            ("message".to_string(), crate::json::Json::String(message)), ]), } }
+
+pub fn shown_of_json(json: crate::json::Json) -> std::result::Result<Shown, String> { let json = as_object("shown", json)?;
+    let shown_path = string_field(Some(super::max_short), "path", &json)?; let shown_tab_id = match field_of("tabID", &json) { None => None, Some(_) => Some(tab_id_field("tabID", &json)?),
+    }; let shown_url = optional_string_field(Some(16_384), "url", &json)?; let shown_tab = match field_of("tab", &json) { None => None, Some(tab_json) => Some(tab_of_json(tab_json)?), };
+    Ok(Shown { shown_path, shown_tab_id, shown_url, shown_tab, }) }
+
+pub fn shown_to_json(shown: Shown) -> crate::json::Json { let mut fields = vec![( "path".to_string(), crate::json::Json::String(shown.shown_path.clone()), )];
+    if let Some(id) = shown.shown_tab_id.clone() { fields.push(("tabID".to_string(), crate::json::Json::String(id))); } if let Some(url) = shown.shown_url.clone() {
+        fields.push(("url".to_string(), crate::json::Json::String(url))); } if let Some(tab) = shown.shown_tab.clone() { fields.push(("tab".to_string(), tab_to_json(tab))); }
+    crate::json::Json::Object(fields) }
+
+pub fn tunnel_target_of_json( json: crate::json::Json, ) -> std::result::Result<TunnelTarget, String> { let json = as_object("tunnel target", json)?;
+    let host = string_field(None, "host", &json)?; let host_ok = host.len() >= 1 && host.len() <= 253 && super::all_chars( |c| { c.is_ascii_alphanumeric() || c == b'.' || c == b'_'
+                    || c == b':' || c == b'%' || c == b'-' }, host.clone(), ); if !host_ok { return Err("host is not a tunnel host".to_string()); }
+    match crate::json::as_int(require("port", &json)?) { Some(port) if (1..=65_535).contains(&port) => Ok(TunnelTarget { host, port }),
+        _ => Err("port must be an integer 1-65535".to_string()), } }
+
+pub fn tunnel_target_to_json(target: TunnelTarget) -> crate::json::Json { crate::json::Json::Object(vec![ ( "host".to_string(), crate::json::Json::String(target.host.clone()), ), (
+            "port".to_string(), crate::json::Json::Number(target.port.to_string()), ), ]) }
+
+pub fn tunnel_read_of_json( json: crate::json::Json, ) -> std::result::Result<TunnelRead, String> { let json = as_object("tunnel read", json)?;
+    let encoded = string_field(None, "data", &json)?; let read_data = super::base64_decode(encoded)?; if (read_data.len() as i64) > super::tunnel_chunk_bytes {
+        Err("tunnel data exceeds TUNNEL_CHUNK_BYTES".to_string()) } else { Ok(TunnelRead { read_data, eof: bool_field("eof", &json)?, }) } }
+
+pub fn tunnel_read_to_json(read: TunnelRead) -> crate::json::Json { crate::json::Json::Object(vec![ ( "data".to_string(),
+            crate::json::Json::String(super::base64_encode(read.read_data.clone())), ), ("eof".to_string(), crate::json::Json::Bool(read.eof)), ]) }
+
+pub fn tunnel_ticket_of_json( json: crate::json::Json, ) -> std::result::Result<TunnelTicket, String> { let json = as_object("tunnel ticket", json)?;
+    let ticket = string_field(Some(super::max_short), "ticket", &json)?; let expires_in = count_field("expiresIn", &json)?;
+    let protocol = match crate::json::as_int(require("protocol", &json)?) { Some(1) => 1, _ => return Err("protocol must be 1".to_string()), };
+    let ticket_path = string_field(None, "path", &json)?; if ticket_path != "/api/experimental/browser/tunnel" { Err("path must be /api/experimental/browser/tunnel".to_string()) } else {
+        Ok(TunnelTicket { ticket, expires_in, protocol, ticket_path, }) } }
+
+pub fn tunnel_ticket_to_json(ticket: TunnelTicket) -> crate::json::Json { crate::json::Json::Object(vec![ ( "ticket".to_string(), crate::json::Json::String(ticket.ticket.clone()), ), (
+            "expiresIn".to_string(), crate::json::Json::Number(ticket.expires_in.to_string()), ), ( "protocol".to_string(), crate::json::Json::Number(ticket.protocol.to_string()), ), (
+            "path".to_string(), crate::json::Json::String(ticket.ticket_path.clone()), ), ]) }
 
 /* ---------- action / tool-input validation ----------
    The original's strict() wrapper: a guessed parameter name fails
@@ -493,124 +258,77 @@ crate::json::Json::Object(vec![("ticket", crate::json::Json::String(ticket.ticke
    check is applied to actions here, with [type] among the valid
    keys. Beyond that, values are checked against the operation's
    schema (types, literals, patterns, bounds, required fields). */
-pub fn schema_properties(schema: crate::message::Json) {
+pub fn schema_properties( schema: &crate::message::Json, ) -> Vec<(String, crate::message::Json)> { match schema { crate::message::Json::Object(fields) => {
+            match super::list_assoc_opt(&"properties".to_string(), fields) { Some(crate::message::Json::Object(properties)) => properties, _ => Vec::new(), } } _ => Vec::new(), } }
 
-match schema { crate::message::Json::Object(fields) => { (match super::list_assoc_opt(&"properties",
-                    &fields) { Some(crate::message::Json::Object(properties)) => { properties },
-                    _ => { Vec::new() } }) }, _ => { Vec::new() } }
-}
+pub fn schema_required(schema: &crate::message::Json) -> Vec<String> { match schema { crate::message::Json::Object(fields) => { match super::list_assoc_opt(&"required".to_string(), fields) {
+                Some(crate::message::Json::Array(names)) => names .into_iter() .filter_map(|name| match name { crate::message::Json::String(name) => Some(name), _ => None, }) .collect(),
+                _ => Vec::new(), } } _ => Vec::new(), } }
 
-pub fn schema_required(schema: crate::message::Json) {
+pub fn validate_against( schema: crate::message::Json, value: crate::json::Json, ) -> std::result::Result<(), String> { let get = |key: &str| -> Option<crate::message::Json> {
+        match &schema { crate::message::Json::Object(fields) => { super::list_assoc_opt(&key.to_string(), fields) } _ => None, } };
+    if let Some(crate::message::Json::Array(variants)) = get("anyOf") { if variants .into_iter() .any(|variant| validate_against(variant, value.clone()).is_ok()) { return Ok(()); }
+        return Err("value does not match any allowed shape".to_string()); } match get("const") { Some(crate::message::Json::String(expected)) => { return match value {
+                crate::json::Json::String(actual) if actual == expected => Ok(()), _ => Err(super::str_concat("expected ", &expected)), }; } Some(crate::message::Json::Int(expected)) => {
+            return match crate::json::as_int(value) { Some(actual) if actual == expected => Ok(()), _ => Err(super::str_concat("expected ", &expected.to_string())), }; } _ => {} }
+    if let Some(crate::message::Json::Array(allowed)) = get("enum") { let matches = allowed.into_iter().any(|candidate| match candidate { crate::message::Json::String(s) => match &value {
+                crate::json::Json::String(actual) => s == *actual, _ => false, }, crate::message::Json::Int(n) => { crate::json::as_int(value.clone()) == Some(n) } _ => false, });
+        return if matches { Ok(()) } else { Err("value is not an allowed literal".to_string()) }; } let type_ = match get("type") { Some(crate::message::Json::String(type_)) => type_,
+        _ => return Ok(()), }; match type_.as_str() { "string" => match value { crate::json::Json::String(s) => { if let Some(crate::message::Json::Int(max)) = get("maxLength") {
+                    check_length("value", max, s.clone())?; } if let Some(crate::message::Json::Int(min)) = get("minLength") { if (s.len() as i64) < min {
+                        return Err("value is too short".to_string()); } } match get("pattern") { Some(crate::message::Json::String(pat)) if pat == "^tab_[a-f0-9-]{36}$" => {
+                        if !super::tab_id_valid(s.clone()) { return Err("value is not a tab ID".to_string()); } } Some(crate::message::Json::String(pat)) if pat == "^file_[a-f0-9-]{36}$" =>
+                    { if !super::file_id_valid(s.clone()) { return Err("value is not a file ID".to_string()); } } Some(crate::message::Json::String(pat)) if pat == "^@?e[1-9][0-9]*$" => {
+                        if !super::ref_valid(s.clone()) { return Err("value is not an element ref".to_string()); } } Some(crate::message::Json::String(pat))
+                        if pat == "^[a-zA-Z0-9._:%-]+$" => { if !super::all_chars( |c| { c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b':' || c == b'%' || c == b'-' },
+                            s.clone(), ) { return Err("value has invalid characters".to_string()); } } _ => {} } if let Some(crate::message::Json::String(enc)) = get("contentEncoding") {
+                    if enc == "base64" { let decoded = super::base64_decode(s)?; if let Some(crate::message::Json::Int(max)) = get("maxBytes") { if (decoded.len() as i64) > max {
+                                return Err("decoded value is too large".to_string()); } } } } Ok(()) } _ => Err("value must be a string".to_string()), },
+        "integer" => match crate::json::as_int(value) { None => Err("value must be an integer".to_string()), Some(n) => { if let Some(crate::message::Json::Int(min)) = get("minimum") {
+                    if n < min { return Err("value is below its minimum".to_string()); } } if let Some(crate::message::Json::Int(max)) = get("maximum") { if n > max {
+                        return Err("value exceeds its maximum".to_string()); } } Ok(()) } }, "number" => match crate::json::as_float(value) { Some(f) if f.is_finite() => {
+                if let Some(crate::message::Json::Int(min)) = get("minimum") { if f < min as f64 { return Err("value is below its minimum".to_string()); } } Ok(()) }
+            _ => Err("value must be a finite number".to_string()), }, "boolean" => match value { crate::json::Json::Bool(_) => Ok(()), _ => Err("value must be a boolean".to_string()), },
+        "null" => match value { crate::json::Json::Null => Ok(()), _ => Err("value must be null".to_string()), }, "array" => match value { crate::json::Json::Array(items) => {
+                if let Some(crate::message::Json::Int(min)) = get("minItems") { if (items.len() as i64) < min { return Err("array has too few items".to_string()); } }
+                if let Some(crate::message::Json::Int(max)) = get("maxItems") { if (items.len() as i64) > max { return Err("array has too many items".to_string()); } }
+                if let Some(item_schema) = get("items") { map_result( |item| validate_against(item_schema.clone(), item), items, )?; } Ok(()) }
+            _ => Err("value must be an array".to_string()), }, "object" => match value { crate::json::Json::Object(fields) => { let properties = schema_properties(&schema);
+                for name in schema_required(&schema) { if !fields.iter().any(|(k, _)| *k == name) { return Err(super::str_concat("missing field ", &name)); } } map_result(
+                    |(name, field_value)| { match super::list_assoc_opt(&name, &properties) { Some(field_schema) => { validate_against(field_schema, field_value) } None => Ok(()), } },
+                    fields, )?; Ok(()) } _ => Err("value must be an object".to_string()), }, _ => Ok(()), } }
 
-match schema { crate::message::Json::Object(fields) => { (match super::list_assoc_opt(&"required",
-                    &fields) { Some(crate::message::Json::Array(names)) => { names.iter().cloned().filter_map((|__arg| match __arg { crate::message::Json::String(name) => { Some(name) },
-                                _ => { None } })).collect::<Vec<_>>() }, _ => { Vec::new() } }) },
-        _ => { Vec::new() } }
-}
-
-pub fn validate_against(schema: crate::message::Json, value: crate::json::Json) -> Result<(), String> {
-
-{ let get = |key: String| {  match schema { crate::message::Json::Object(fields) => { super::list_assoc_opt(&key,
-                        &fields) }, _ => { None } } }; match get("anyOf") { Some(crate::message::Json::Array(variants)) => { if variants.iter().cloned().any((|variant: String| {  match validate_against(variant,
-                                value) { Ok(()) => { true }, Error(_) => { false } } })) { Ok() } else { Error("value does not match any allowed shape") } },
-            _ => { (match get("const") { Some(crate::message::Json::String(expected)) => { (match value { crate::json::Json::String(actual) if (actual == expected) => { Ok() },
-                                _ => { Error((super::str_concat(&"expected ", &expected))) } }) },
-                        Some(crate::message::Json::Int(expected)) => { (match crate::json::as_int(value) { Some(actual) if (actual == expected) => { Ok() },
-                                _ => { Error((super::str_concat(&"expected ", &expected.to_string()))) } }) },
-                        _ => { (match get("enum") { Some(crate::message::Json::Array(allowed)) => { { let matches = allowed.iter().cloned().any((|candidate| {  match (candidate,
-                                value) { (crate::message::Json::String(s), crate::json::Json::String(actual)) => { (s == actual) },
-                                (crate::message::Json::Int(n), _) => { (crate::json::as_int(value) == Some(n)) },
-                                _ => { false } } })); if matches { Ok() } else { Error("value is not an allowed literal") } } },
-                                _ => { (match get("type") { None => { Ok() }, Some(crate::message::Json::String("string")) => { /* Schema.Json: anything */ (match value { crate::json::Json::String(s) => { { let () = match get("maxLength") { Some(crate::message::Json::Int(max)) => { (match check_length("value",
-                                max, s) { Ok(_) => { Ok() }, Error(e) => { Error(e) } }) }, _ => { Ok() } }?;
-                                { let () = match get("minLength") { Some(crate::message::Json::Int(min)) if ((s.len() as i64) < min) => { Error("value is too short") },
-                                _ => { Ok() } }?; { let () = match get("pattern") { Some(crate::message::Json::String("^tab_[a-f0-9-]{36}$")) => { if super::tab_id_valid(s) { Ok() } else { Error("value is not a tab ID") } },
-                                Some(crate::message::Json::String("^file_[a-f0-9-]{36}$")) => { if super::file_id_valid(s) { Ok() } else { Error("value is not a file ID") } },
-                                Some(crate::message::Json::String("^@?e[1-9][0-9]*$")) => { if super::ref_valid(s) { Ok() } else { Error("value is not an element ref") } },
-                                Some(crate::message::Json::String("^[a-zA-Z0-9._:%-]+$")) => { if super::all_chars((|c| {  ((((((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'.')) || (c == b'_')) || (c == b':')) || (c == b'%')) || (c == b'-')) }),
-                                s) { Ok() } else { Error("value has invalid characters") } }, _ => { Ok() } }?;
-                                (match get("contentEncoding") { Some(crate::message::Json::String("base64")) => { (match super::base64_decode(s) { Error(e) => { Error(e) },
-                                Ok(decoded) => { (match get("maxBytes") { Some(crate::message::Json::Int(max)) if ((decoded.len() as i64) > max) => { Error("decoded value is too large") },
-                                _ => { Ok() } }) } }) }, _ => { Ok() } }) } } } }, _ => { Error("value must be a string") } }) },
-                                Some(crate::message::Json::String("integer")) => { (match crate::json::as_int(value) { None => { Error("value must be an integer") },
-                                Some(n) => { { let () = match get("minimum") { Some(crate::message::Json::Int(min)) if (n < min) => { Error("value is below its minimum") },
-                                _ => { Ok() } }?; (match get("maximum") { Some(crate::message::Json::Int(max)) if (n > max) => { Error("value exceeds its maximum") },
-                                _ => { Ok() } }) } } }) }, Some(crate::message::Json::String("number")) => { (match crate::json::as_float(value) { Some(f) if f.is_finite() => { (match get("minimum") { Some(crate::message::Json::Int(min)) if (f < (min as f64)) => { Error("value is below its minimum") },
-                                _ => { Ok() } }) }, _ => { Error("value must be a finite number") } }) },
-                                Some(crate::message::Json::String("boolean")) => { (match value { crate::json::Json::Bool(_) => { Ok() },
-                                _ => { Error("value must be a boolean") } }) }, Some(crate::message::Json::String("null")) => { (match value { crate::json::Json::Null => { Ok() },
-                                _ => { Error("value must be null") } }) }, Some(crate::message::Json::String("array")) => { (match value { crate::json::Json::Array(items) => { { let () = match get("minItems") { Some(crate::message::Json::Int(min)) if ((items.len() as i64) < min) => { Error("array has too few items") },
-                                _ => { Ok() } }?; { let () = match get("maxItems") { Some(crate::message::Json::Int(max)) if ((items.len() as i64) > max) => { Error("array has too many items") },
-                                _ => { Ok() } }?; (match get("items") { Some(item_schema) => { { let _ = map_result((|item| {  validate_against(item_schema,
-                                item) }), items)?; Ok() } }, None => { Ok() } }) } } }, _ => { Error("value must be an array") } }) },
-                                Some(crate::message::Json::String("object")) => { (match value { crate::json::Json::Object(fields) => { { let properties = schema_properties(schema);
-                                { let () = match (schema_required(schema)).iter().cloned().find(|__x| ((|name: String| {  (!(fields.iter().any(|(__k,
-                                _)| __k == &name))) }))(__x.clone())) { Some(name) => { Error((super::str_concat(&"missing field ",
-                                &name))) }, None => { Ok() } }?; { let _ = map_result((|(name,
-                                field_value)| {  match super::list_assoc_opt(&name, &properties) { Some(field_schema) => { validate_against(field_schema,
-                                field_value) }, None => { Ok() } } }), fields)?; Ok() } } } }, _ => { Error("value must be an object") } }) },
-                                _ => { Ok() } }) } }) } }) } } }
-}
-
-pub fn strict_check<T0, T1>(name: String, valid_keys: T0, json: T1) {
-
-match json { crate::json::Json::Object(fields) => { (match fields.iter().cloned().find(|__x| ((|(key,
-                                _)| {  (!(valid_keys.contains(&key))) }))(__x.clone())) { None => { Ok() },
-                    Some(_) => { Error((format!("Not a parameter of browser.{}. Valid parameters: {}.",
-                                name, (match valid_keys { [] => { "none" }, keys => { keys.join(&", ") } })))) } }) },
-        _ => { Error("value must be an object") } }
-}
+pub fn strict_check( name: String, valid_keys: Vec<String>, json: crate::json::Json, ) -> std::result::Result<(), String> { match json { crate::json::Json::Object(fields) => { if fields
+                .iter() .any(|(key, _)| !valid_keys.contains(key)) { Err(format!( "Not a parameter of browser.{}. Valid parameters: {}.", name, if valid_keys.is_empty() { "none".to_string()
+                    } else { valid_keys.join(", ") } )) } else { Ok(()) } } _ => Err("value must be an object".to_string()), } }
 
 /* Validate a desktop action: [type] must name an operation or a
    file action (preview / navigate.path), unknown fields are refused
    with the valid parameters listed, and field values must match the
    action schema. Returns the action name and the original JSON. */
-pub fn validate_action(json: crate::json::Json) -> Result<(String, crate::json::Json), String> {
-
-{ let json = as_object("action", json)?; { let name = string_field("type", json)?;
-            { let schema = match operation_of_name(name) { Some(op) => { Ok(op.input_schema) },
-                    None => { (match super::list_assoc_opt(&name, &file_action_schemas()) { Some(schema) => { Ok(schema) },
-                                None => { Error((super::str_concat(&"unknown browser action ",
-                                &name))) } }) } }?; { let valid_keys = (schema_properties(schema)).iter().cloned().map(|__x| __x.0).collect::<Vec<_>>();
-                    { let listed = /* [type] is allowed but not a parameter, as in the original
-     strict() message (tabs.list: "Valid parameters: none."). */ valid_keys.iter().cloned().filter(|__x| ((|key: String| {  (key != "type") }))(__x.clone())).collect::<Vec<_>>();
-                        { let () = match json { crate::json::Json::Object(fields) if fields.iter().cloned().any((|(key,
-                                _)| {  (!(valid_keys.contains(&key))) })) => { Error((format!("Not a parameter of browser.{}. Valid parameters: {}.",
-                                name, (match listed { [] => { "none" }, keys => { keys.join(&", ") } })))) },
-                                _ => { Ok() } }?; { let () = validate_against(schema, json)?;
-                                Ok((name, json)) } } } } } } }
-}
+pub fn validate_action( json: crate::json::Json, ) -> std::result::Result<(String, crate::json::Json), String> { let json = as_object("action", json)?;
+    let name = string_field(None, "type", &json)?; let schema = match operation_of_name(name.clone()) { Some(op) => op.input_schema,
+        None => match super::list_assoc_opt(&name, &file_action_schemas()) { Some(schema) => schema, None => { return Err(super::str_concat( "unknown browser action ", &name, )) } }, };
+    let valid_keys: Vec<String> = schema_properties(&schema) .into_iter() .map(|(key, _)| key) .collect();
+    /* [type] is allowed but not a parameter, as in the original
+       strict() message (tabs.list: "Valid parameters: none."). */
+    let listed: Vec<String> = valid_keys .iter() .filter(|key| *key != "type") .cloned() .collect(); if let crate::json::Json::Object(fields) = &json {
+        if fields.iter().any(|(key, _)| !valid_keys.contains(key)) { return Err(format!( "Not a parameter of browser.{}. Valid parameters: {}.", name, if listed.is_empty() {
+                    "none".to_string() } else { listed.join(", ") } )); } } validate_against(schema, json.clone())?; Ok((name, json)) }
 
 /* Validate model tool input for [name] against its parameters
    (aliases included), with the original strict() refusal; [type] is
    not a parameter (Input adds it after this check). */
-pub fn validate_tool_input(name: String, json: crate::json::Json) -> Result<crate::json::Json, String> {
+pub fn validate_tool_input( name: String, json: crate::json::Json, ) -> std::result::Result<crate::json::Json, String> { match operation_of_name(name.clone()) {
+        None => Err(super::str_concat( "unknown browser operation ", &name, )), Some(op) => { let json = as_object("input", json)?; let valid_keys: Vec<String> =
+                schema_properties(&op.tool_input_schema) .into_iter() .map(|(key, _)| key) .collect(); strict_check(name, valid_keys, json.clone())?;
+            validate_against(op.tool_input_schema.clone(), json.clone())?; Ok(json) } } }
 
-match operation_of_name(name) { None => { Error((super::str_concat(&"unknown browser operation ",
-                        &name))) }, Some(op) => { { let json = as_object("input", json)?;
-                { let valid_keys = (schema_properties(op.tool_input_schema)).iter().cloned().map(|__x| __x.0).collect::<Vec<_>>();
-                    { let () = strict_check(name, valid_keys, json)?; { let () = validate_against(op.tool_input_schema,
-                                json)?; Ok(json) } } } } } }
-}
+pub fn command_of_json( json: crate::json::Json, ) -> std::result::Result<Command, String> { let json = as_object("command", json)?; let action = require("action", &json)?;
+    let (_name, action) = validate_action(action)?; Ok(Command { action, generation: optional_count_field("generation", &json)?, files: files_field_of_json(&json)?,
+        inspect: optional_bool_field("inspect", &json)?, target: match field_of("target", &json) { None => None, Some(target_json) => Some(target_of_json(target_json)?), }, }) }
 
-pub fn command_of_json<T0>(json: T0) {
-
-{ let json = as_object("command", json)?; { let action = require("action", json)?;
-            { let (_name, action) = validate_action(action)?; { let generation = optional_count_field("generation",
-                        json)?; { let files = files_field_of_json(json)?; { let inspect = optional_bool_field("inspect",
-                                json)?; { let target = match field_of("target", json) { None => { Ok(None) },
-                                Some(target_json) => { { let target = target_of_json(target_json)?;
-                                Ok((Some(target))) } } }?; Ok(Command { action, generation,
-                                files, inspect, target }) } } } } } } }
-}
-
-pub fn command_to_json(command: Command) -> crate::json::Json {
-
-crate::json::Json::Object((super::vec_concat(super::vec_concat(super::vec_concat(super::vec_concat(vec![("action",
-                                command.action)], (match command.generation { Some(g) => { vec![("generation",
-                                crate::json::Json::Number((g.to_string())))] }, None => { Vec::new() } })),
-                        vec![("files", crate::json::Json::Array((command.files.iter().cloned().map(file_to_json).collect::<Vec<_>>())))]),
-                    (match command.inspect { Some(i) => { vec![("inspect", crate::json::Json::Bool(i))] },
-                            None => { Vec::new() } })), match command.target { Some(target) => { vec![("target",
-                                target_to_json(target))] }, None => { Vec::new() } })))
-}
+pub fn command_to_json(command: Command) -> crate::json::Json { let mut fields = vec![("action".to_string(), command.action.clone())]; if let Some(g) = command.generation { fields.push((
+            "generation".to_string(), crate::json::Json::Number(g.to_string()), )); } fields.push(( "files".to_string(), crate::json::Json::Array(
+            command.files.into_iter().map(file_to_json).collect(), ), )); if let Some(i) = command.inspect { fields.push(("inspect".to_string(), crate::json::Json::Bool(i))); }
+    if let Some(target) = command.target.clone() { fields.push(("target".to_string(), target_to_json(target))); } crate::json::Json::Object(fields) }

@@ -78,7 +78,7 @@ pub fn content_lines_inner(color: Option<super::RtUnknown>, terminal_width: Opti
                 vec![
                     (
                         format!("{}{}{}", glyph, " ", label),
-                        format!("{}{}{}", super::styled(color, state, theme.text_muted, glyph), " ", super::styled(color, state, theme.text_muted, label)),
+                        format!("{}{}{}", super::styled(color, state, None::<String>, theme.text_muted, glyph), " ", super::styled(color, state, None::<String>, theme.text_muted, label)),
                     ),
                 ]
             }
@@ -87,27 +87,27 @@ pub fn content_lines_inner(color: Option<super::RtUnknown>, terminal_width: Opti
             None => vec![],
             Some(goal) => {
                 let fg = match goal.goal_status {
-                    crate::tui_screens::Goal_paused => theme.text_feedback_warning.base,
+                    crate::tui_screens::GoalStatus::Goal_paused => theme.text_feedback_warning.base,
                     Goal_complete => theme.text_feedback_success.base,
                     Goal_active => theme.text_muted,
                 };
                 let label = crate::tui_screens::goal_footer_label(goal.goal_status);
-                vec![(label, super::styled(color, state, fg, label))]
+                vec![(label, super::styled(color, state, None::<String>, fg, label))]
             }
         };
         // prompt_footer.rs budget: only the pill's width (spinner
         //           cell + gap + label) is subtracted, not the goal's
         (
             super::rt_append(live_item, goal_item),
-            match live_item.clone().as_slice() { [(visible, _), _ @ ..] => crate::tui::text_width(visible), [] => 0 },
+            match live_item.clone().as_slice() { [(visible, _), ..] => crate::tui::text_width(visible), [] => 0 },
         )
     };
         let prompt_footer = {
         let setting_bool = |path, default| match crate::tui_dialogs::settings
                     .into_iter().find(|setting: crate::tui_dialogs::Setting| setting.path == path) {
                 Some(setting) =>
-                    match state.settings_stored(setting) {
-                        Some(crate::tui_dialogs::SBool(value)) => value,
+                    match (state.settings_stored)(setting) {
+                        Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                         _ => default,
                     },
                 None => default,
@@ -137,17 +137,17 @@ pub fn content_lines_inner(color: Option<super::RtUnknown>, terminal_width: Opti
                     Some(
                         (
                         format!("{}{}{}{}{}", "   ", glyph, " ", progress, dots),
-                        format!("{}{}{}", "   ", super::styled(color, state, accent, format!("{}{}{}", glyph, " ", progress)), super::styled(color, state, theme.text_muted, dots)),
+                        format!("{}{}{}", "   ", super::styled(color, state, None::<String>, accent, format!("{}{}{}", glyph, " ", progress)), super::styled(color, state, None::<String>, theme.text_muted, dots)),
                     ),
                     )
                 }
                 None =>
                     match state.move_destination {
-                        Some(crate::worktree::New(_)) =>
+                        Some(crate::worktree::Selection::New(_)) =>
                             Some(
                                 (
                                 "   (new worktree)".to_string(),
-                                format!("{}{}", "   ", super::styled(color, state, accent, "(new worktree)".to_string())),
+                                format!("{}{}", "   ", super::styled(color, state, None::<String>, accent, "(new worktree)".to_string())),
                             ),
                             ),
                         _ => None,
@@ -185,7 +185,7 @@ pub fn content_lines_inner(color: Option<super::RtUnknown>, terminal_width: Opti
         vec![
             crate::tui::footer_line(
                 color,
-                (super::memory_indicator_enabled.lock().unwrap().clone())(
+                ((*super::memory_indicator_enabled().lock()).clone())(
                 state.screens.plugin_slot_texts.clone()
                         .into_iter().filter_map(|(placement, path, text)| if path == "prompt.footer.indicator" && (placement == "append" || placement == "prepend")
                     && text.trim().to_string() != "" {
@@ -228,12 +228,7 @@ pub fn content_lines_inner(color: Option<super::RtUnknown>, terminal_width: Opti
             } else {
                 "⋯".to_string()
             };
-            super::styled(
-                color,
-                state,
-                crate::tui_theme::hue_get(theme.hue.interactive, 200),
-                format!("{}{}", glyph, " /btw"),
-            )
+            super::styled(color, state, None::<String>, crate::tui_theme::hue_get(theme.hue.interactive, 200), format!("{}{}", glyph, " /btw"))
         };
         let status_inline =
             vec![btw_inline, super::slot_compose_inline(state, "prompt.footer.status".to_string(), vec![])]
@@ -245,17 +240,12 @@ pub fn content_lines_inner(color: Option<super::RtUnknown>, terminal_width: Opti
                     None => "".to_string(),
                     Some((label, label_state)) => {
                         let theme = super::tui(state).theme;
-                        let fg = if label_state == crate::editor_context::Pending {
+                        let fg = if label_state == crate::editor_context::LabelState::Pending {
                             crate::tui_theme::hue_get(theme.hue.accent, 500)
                         } else {
                             theme.text_muted
                         };
-                        super::styled(
-                            color,
-                            state,
-                            fg,
-                            crate::tui_util::truncate_middle(label, crate::editor_context::label_max_width(terminal_width)),
-                        )
+                        super::styled(color, state, None::<String>, fg, crate::tui_util::truncate_middle(label, crate::editor_context::label_max_width(terminal_width)))
                     }
                 },
             slot_inline => slot_inline,
@@ -322,17 +312,7 @@ match prompt_footer.clone().as_slice() {
                             None => (text, "".to_string()),
                         }
                     };
-                    let rendered = format!("{}{}{}{}{}", std::iter::repeat(b' ' as char).take(left as usize).collect::<String>(), super::styled(
-                        color,
-                        state,
-                        bg,
-                        std::iter::repeat(b' ' as char).take(inner_left as usize).collect::<String>(),
-                    ), super::styled(color, state, bg, theme.text_action_primary.selected, lead), super::styled(color, state, bg, theme.text_muted, rest), super::styled(
-                        color,
-                        state,
-                        bg,
-                        std::iter::repeat(b' ' as char).take((0).max(box_width - inner_left - text_w) as usize).collect::<String>(),
-                    ));
+                    let rendered = format!("{}{}{}{}{}", std::iter::repeat(b' ' as char).take(left as usize).collect::<String>(), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take(inner_left as usize).collect::<String>()), super::styled(color, state, bg, theme.text_action_primary.selected, lead), super::styled(color, state, bg, theme.text_muted, rest), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(box_width - inner_left - text_w) as usize).collect::<String>()));
                     vec![crate::tui::pad(width, rendered)]
                 }
             };
@@ -368,8 +348,8 @@ match prompt_footer.clone().as_slice() {
                     } else if connected > 0 { theme.text_feedback_success.base } else { theme.text_muted };
                     let label =
                         if failed > 0 { format!("{} MCP failed", failed) } else { format!("{} MCP", connected) };
-                    format!("{}{}{}{}", "  ", super::styled(color, state, dot_fg, "⊙ ".to_string()), super::styled(color, state, theme.text_base, label), if terminal_width >= 64 {
-                        format!("{}{}", " ", super::styled(color, state, theme.text_muted, "/mcps".to_string()))
+                    format!("{}{}{}{}", "  ", super::styled(color, state, None::<String>, dot_fg, "⊙ ".to_string()), super::styled(color, state, None::<String>, theme.text_base, label), if terminal_width >= 64 {
+                        format!("{}{}", " ", super::styled(color, state, None::<String>, theme.text_muted, "/mcps".to_string()))
                     } else {
                         "".to_string()
                     })
@@ -393,13 +373,8 @@ match prompt_footer.clone().as_slice() {
                 let plugins_left = if state.plugin_failed == 0 {
                     "".to_string()
                 } else {
-                    format!("{}{}{}{}", if mcp_visible == "" { "  ".to_string() } else { "  ".to_string() }, super::styled(color, state, theme.text_feedback_error.base, "⊙ ".to_string()), super::styled(
-                        color,
-                        state,
-                        theme.text_base,
-                        format!("{} plugin{} failed", state.plugin_failed, if state.plugin_failed == 1 { "".to_string() } else { "s".to_string() }),
-                    ), if terminal_width >= 80 {
-                        format!("{}{}", " ", super::styled(color, state, theme.text_muted, "/plugins".to_string()))
+                    format!("{}{}{}{}", if mcp_visible == "" { "  ".to_string() } else { "  ".to_string() }, super::styled(color, state, None::<String>, theme.text_feedback_error.base, "⊙ ".to_string()), super::styled(color, state, None::<String>, theme.text_base, format!("{} plugin{} failed", state.plugin_failed, if state.plugin_failed == 1 { "".to_string() } else { "s".to_string() })), if terminal_width >= 80 {
+                        format!("{}{}", " ", super::styled(color, state, None::<String>, theme.text_muted, "/plugins".to_string()))
                     } else {
                         "".to_string()
                     })
@@ -425,7 +400,7 @@ match prompt_footer.clone().as_slice() {
                     (0).max(width - 2 - crate::tui::text_width(left_visible) - crate::tui::text_width(version_visible));
                 crate::tui::pad(
                     width,
-                    format!("{}{}{}{}{}", mcp_left, plugins_left, if status_visible == "" { "".to_string() } else { format!("{}{}", "  ", status_visible) }, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), super::styled(color, state, theme.text_muted, version_visible)),
+                    format!("{}{}{}{}{}", mcp_left, plugins_left, if status_visible == "" { "".to_string() } else { format!("{}{}", "  ", status_visible) }, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), super::styled(color, state, None::<String>, theme.text_muted, version_visible)),
                 )
             } else {
                 crate::tui::pad(width, "".to_string())
@@ -454,7 +429,7 @@ match home_footer_lines.clone().into_iter().rev().collect::<Vec<_>>().as_slice()
             };
             let home_footer = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match home_footer_lines.clone().into_iter().rev().collect::<Vec<_>>().as_slice() {
-                [last, _ @ ..] => last,
+                [last, ..] => last,
                 [] => crate::tui::pad(width, "".to_string()),
             };
             // feature-plugins/home/footer.tsx View: hidden under
@@ -494,12 +469,7 @@ match home_footer_lines.clone().into_iter().rev().collect::<Vec<_>>().as_slice()
             let theme = super::tui(state).theme;
             lines.clone().into_iter().map(|line| {
                 let visible = crate::tui::text_width(line);
-                format!("{}{}", super::styled(color, state, theme.background_base, line), super::styled(
-                    color,
-                    state,
-                    theme.background_base,
-                    std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>(),
-                ))
+                format!("{}{}", super::styled(color, state, None::<String>, theme.background_base, line), super::styled(color, state, None::<String>, theme.background_base, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()))
             }).collect::<Vec<_>>()
         } else {
             let composer_top = super::slot_compose(state, "session.composer.top".to_string(), vec![]);
@@ -512,7 +482,7 @@ match home_footer_lines.clone().into_iter().rev().collect::<Vec<_>>().as_slice()
                     let theme = super::tui(state).theme;
                     let shortcut = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".to_string()).as_slice() {
-                        [key, _ @ ..] => Some(key),
+                        [key, ..] => Some(key),
                         [] => None,
                     };
                     match shortcut {
@@ -520,12 +490,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
                         Some(shortcut) =>
                             super::rt_append(vec![
                                 crate::tui::pad(width, "".to_string()),
-                                format!("{}{}{}{}", "   ", super::styled(color, state, theme.text_muted, "Press ".to_string()), super::styled(color, state, theme.text_base, shortcut), super::styled(
-                                    color,
-                                    state,
-                                    theme.text_muted,
-                                    " to move running work to the background".to_string(),
-                                )),
+                                format!("{}{}{}{}", "   ", super::styled(color, state, None::<String>, theme.text_muted, "Press ".to_string()), super::styled(color, state, None::<String>, theme.text_base, shortcut), super::styled(color, state, None::<String>, theme.text_muted, " to move running work to the background".to_string())),
                             ], dock),
                     }
                 }
@@ -543,7 +508,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
                 ), vec![crate::tui::pad(width, "".to_string())])))
             } else if super::composer_visible(state) {
                 let dock = if state.composer.open_ && !super::right_pane_focused(state) {
-                    let queued_rows = (super::queued_dock_lines(width, state).len() as i64);
+                    let queued_rows = (super::queued_dock_lines(None, width, state).len() as i64);
                     dock.clone().into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < (dock.len() as i64) - queued_rows)(*__rt_i as i64, __rt_x.clone())).map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
                 } else {
                     dock
@@ -580,7 +545,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
                 let label_w = crate::tui::text_width(label);
                 crate::tui::pad(
                     width,
-                    format!("{}{}", std::iter::repeat(b' ' as char).take((0).max(width - label_w) as usize).collect::<String>(), super::styled(color, state, fg, label)),
+                    format!("{}{}", std::iter::repeat(b' ' as char).take((0).max(width - label_w) as usize).collect::<String>(), super::styled(color, state, None::<String>, fg, label)),
                 )
             } else {
                 crate::tui::pad(width, "".to_string())
@@ -615,7 +580,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
             //         a rule after the label
             let body = match (super::stuck_header_of(state), body) {
                 (Some(span), [_first, rest @ ..]) if body_height > 0 => {
-                    let header = (|__rt_arg| match __rt_arg.clone().as_slice() { [line, _ @ ..] => line, [] => "".to_string() })(
+                    let header = (|__rt_arg| match __rt_arg.clone().as_slice() { [line, ..] => line, [] => "".to_string() })(
                         crate::tui_live::transcript_body_window(
                         color,
                         Some(state.transcript_hovered),
@@ -644,16 +609,11 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
                     let header = crate::tui::truncate(width, header);
                     let header_width = crate::tui::text_width(header);
                     let tail = if header_width < width - 1 {
-                        format!("{}{}", " ", super::styled(
-                            color,
-                            state,
-                            theme.border_base,
-                            (0..width - header_width - 1).map(|_| "─").collect::<Vec<_>>().join(""),
-                        ))
+                        format!("{}{}", " ", super::styled(color, state, None::<String>, theme.border_base, (0..width - header_width - 1).map(|_| "─").collect::<Vec<_>>().join("")))
                     } else {
                         std::iter::repeat(b' ' as char).take((0).max(width - header_width) as usize).collect::<String>()
                     };
-                    super::rt_cons(super::styled(color, state, surface, format!("{}{}", header, tail)), rest)
+                    super::rt_cons(super::styled(color, state, None::<String>, surface, format!("{}{}", header, tail)), rest)
                 }
                 _ => body,
             };

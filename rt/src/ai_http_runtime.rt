@@ -11,543 +11,181 @@
    Read as text only; the Effect/Promise machinery becomes plain
    values and functions with the same observable semantics.  */
 // --- Duration.Input parsing (Effect Duration.fromInput subset) ---
-pub fn unit_ms<Tg0>(__arg: Tg0) {
-    match __arg {
-        "week" | "weeks" | "w" => Some((((7.0 * 24.0) * 3600.0) * 1000.0)),
-        "day" | "days" | "d" => Some(((24.0 * 3600.0) * 1000.0)),
-        "hour" | "hours" | "hr" | "hrs" | "h" => Some((3600.0 * 1000.0)),
-        "minute" | "minutes" | "min" | "mins" | "m" => Some((60.0 * 1000.0)),
-        "second" | "seconds" | "sec" | "secs" | "s" => Some(1000.0),
-        "millisecond" | "milliseconds" | "millis" | "milli" | "ms" => Some(1.0),
-        "microsecond" | "microseconds" | "micros" | "micro" | "us" | "µs" => Some(0.001),
-        "nanosecond" | "nanoseconds" | "nanos" | "nano" | "ns" => Some(0.000001),
-        _ => None,
-    }
-}
+pub fn unit_ms(__arg: &str) -> Option<f64> { match __arg { "week" | "weeks" | "w" => Some((((7.0 * 24.0) * 3600.0) * 1000.0)), "day" | "days" | "d" => Some(((24.0 * 3600.0) * 1000.0)),
+        "hour" | "hours" | "hr" | "hrs" | "h" => Some((3600.0 * 1000.0)), "minute" | "minutes" | "min" | "mins" | "m" => Some((60.0 * 1000.0)),
+        "second" | "seconds" | "sec" | "secs" | "s" => Some(1000.0), "millisecond" | "milliseconds" | "millis" | "milli" | "ms" => Some(1.0),
+        "microsecond" | "microseconds" | "micros" | "micro" | "us" | "µs" => Some(0.001), "nanosecond" | "nanoseconds" | "nanos" | "nano" | "ns" => Some(0.000001), _ => None, } }
 
-pub fn duration_field_ms<Tg0>(__arg: Tg0) {
-    match __arg {
-        "weeks" => Some((((7.0 * 24.0) * 3600.0) * 1000.0)),
-        "days" => Some(((24.0 * 3600.0) * 1000.0)),
-        "hours" => Some((3600.0 * 1000.0)),
-        "minutes" => Some((60.0 * 1000.0)),
-        "seconds" => Some(1000.0),
-        "milliseconds" => Some(1.0),
-        "microseconds" => Some(0.001),
-        "nanoseconds" => Some(0.000001),
-        _ => None,
-    }
-}
+pub fn duration_field_ms(__arg: &str) -> Option<f64> { match __arg { "weeks" => Some((((7.0 * 24.0) * 3600.0) * 1000.0)), "days" => Some(((24.0 * 3600.0) * 1000.0)),
+        "hours" => Some((3600.0 * 1000.0)), "minutes" => Some((60.0 * 1000.0)), "seconds" => Some(1000.0), "milliseconds" => Some(1.0), "microseconds" => Some(0.001),
+        "nanoseconds" => Some(0.000001), _ => None, } }
 
 /* Effect string durations: "Infinity", "-Infinity", or one or more
    "<number> <unit>" terms ("30 seconds", "1.5 hours", "20 millis").
    A bare number string is not a duration.  */
-pub fn parse_duration_string<Tg0>(text: Tg0) {
-    {
-        let text = text.trim().to_string();
-        if (text == "Infinity") {
-            Some(f64::INFINITY)
-        } else {
-            if (text == "-Infinity") {
-                Some(f64::NEG_INFINITY)
-            } else {
-                if (text == "") {
-                    None
-                } else {
-                    {
-                        let len = (text.len() as i64);
-                        {
-                            fn skip_spaces<Tg0>(i: Tg0) {
-                                if ((i < len) && ((text[(i) as usize] == b' ') || (text[(i) as usize] == b'\t'))) {
-                                    (skip_spaces)((i + 1))
-                                } else {
-                                    i
-                                }
-                            }
-                            {
-                                fn is_digit<Tg0>(c: Tg0) {
-                                    ((c >= b'0') && (c <= b'9'))
-                                }
-                                {
-                                    fn term<Tg0, Tg1>(i: Tg0, total: Tg1) {
-                                        {
-                                            let i = (skip_spaces)(i);
-                                            if (i >= len) {
-                                                Some(total)
-                                            } else {
-                                                {
-                                                    let start = i;
-                                                    {
-                                                        let i = if ((text[(i) as usize] == b'-') || (text[(i) as usize] == b'+')) {
-                                                            (i + 1)
-                                                        } else {
-                                                            i
-                                                        };
-                                                        {
-                                                            fn digits<Tg0, Tg1>(i: Tg0, seen_dot: Tg1) {
-                                                                if ((i < len) && (is_digit)(text[(i) as usize])) {
-                                                                    (digits)((i + 1), seen_dot)
-                                                                } else {
-                                                                    if (((i < len) && (text[(i) as usize] == b'.')) && (!seen_dot)) {
-                                                                        (digits)((i + 1), true)
-                                                                    } else {
-                                                                        i
-                                                                    }
-                                                                }
-                                                            }
-                                                            {
-                                                                let i = (digits)(i, false);
-                                                                if ((i == start) || ((i == (start + 1)) && (!(is_digit)(text[(start) as usize])))) {
-                                                                    None
-                                                                } else {
-                                                                    match (float_of_string_opt)(text[(start) as usize..((start) + ((i - start))) as usize].to_string()) {
-                                                                        None => None,
-                                                                        Some(amount) => {
-                                                                            let i = (skip_spaces)(i);
-                                                                            {
-                                                                                let ustart = i;
-                                                                                {
-                                                                                    fn letters<Tg0>(i: Tg0) {
-                                                                                        if ((i < len) && ((((text[(i) as usize] >= b'a') && (text[(i) as usize] <= b'z')) || ((text[(i) as usize] >= b'A') && (text[(i) as usize] <= b'Z'))) || ((text[(i) as usize] as i64) >= 0x80))) {
-                                                                                            (letters)((i + 1))
-                                                                                        } else {
-                                                                                            i
-                                                                                        }
-                                                                                    }
-                                                                                    {
-                                                                                        let i = (letters)(i);
-                                                                                        if (i == ustart) {
-                                                                                            None
-                                                                                        } else {
-                                                                                            {
-                                                                                                let unit = text[(ustart) as usize..((ustart) + ((i - ustart))) as usize].to_string().to_ascii_lowercase();
-                                                                                                match (unit_ms)(unit) {
-                                                                                                    None => None,
-                                                                                                    Some(factor) => (term)(i, (total + (amount * factor))),
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        },
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    (term)(0, 0.0)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+pub fn parse_duration_string(text: String) -> Option<f64> { let text = text.trim().to_string(); if text == "Infinity" { return Some(f64::INFINITY); } if text == "-Infinity" {
+        return Some(f64::NEG_INFINITY); } if text.is_empty() { return None; } let bytes = text.as_bytes(); let len = bytes.len(); let skip_spaces = |mut i: usize| {
+        while i < len && (bytes[i] == b' ' || bytes[i] == b'\t') { i += 1; } i }; let mut i = 0usize; let mut total = 0.0f64; loop { i = skip_spaces(i); if i >= len { return Some(total); }
+        let start = i; if bytes[i] == b'-' || bytes[i] == b'+' { i += 1; } let mut seen_dot = false; while i < len { if bytes[i].is_ascii_digit() { i += 1;
+            } else if bytes[i] == b'.' && !seen_dot { seen_dot = true; i += 1; } else { break; } } if i == start || (i == start + 1 && !bytes[start].is_ascii_digit()) { return None; }
+        let amount: f64 = match text[start..i].parse() { Ok(amount) => amount, Err(_) => return None, }; i = skip_spaces(i); let ustart = i; while i < len
+            && (bytes[i].is_ascii_alphabetic() || bytes[i] >= 0x80) { i += 1; } if i == ustart { return None; } let unit = text[ustart..i].to_ascii_lowercase(); match unit_ms(&unit) {
+            None => return None, Some(factor) => total += amount * factor, } } }
 
 // --- parseTimeouts (schema/options.ts) ---
-#[derive(Clone, Debug, PartialEq)]
-pub struct Timeouts {
-    pub total_ms: f64,
-    pub headers_ms: f64,
-    pub chunk_ms: f64,
-}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct Timeouts { pub total_ms: f64, pub headers_ms: f64, pub chunk_ms: f64, }
 
 // A disabled phase is [Float.infinity], as in the original.
-pub fn default_timeouts() {
-    Timeouts { total_ms: f64::INFINITY, headers_ms: (crate::provider_transport::default_headers_timeout_ms as f64), chunk_ms: (crate::provider_transport::default_chunk_timeout_ms as f64) }
+pub fn default_timeouts() -> Timeouts {
+    Timeouts { total_ms: f64::INFINITY, headers_ms: (crate::provider_transport::default_headers_timeout_ms() as f64), chunk_ms: (crate::provider_transport::default_chunk_timeout_ms() as f64) }
 }
 
-pub fn is_finite_non_negative<Tg0>(value: Tg0) {
-    ((value).is_finite() && (value >= 0.0))
-}
+pub fn is_finite_non_negative(value: f64) -> bool { ((value).is_finite() && (value >= 0.0)) }
 
-pub fn parse_duration_object<Tg0>(fields: Tg0) {
-    if (fields == Vec::new()) {
-        None
-    } else {
-        {
-            fn go<Tg0, Tg1>(total: Tg0, __arg: Tg1) {
-                match __arg {
-                    [] => Some(total),
-                    [(key, value), rest @ ..] => match ((duration_field_ms)(key), value) {
-                        (Some(factor), crate::json::Json::Number(_)) => match crate::json::as_float(value) {
-                            Some(amount) if (is_finite_non_negative)(amount) => (go)((total + (amount * factor)), rest),
-                            _ => None,
-                        },
-                        _ => None,
-                    },
-                }
-            }
-            (go)(0.0, fields)
-        }
-    }
-}
+pub fn parse_duration_object(fields: Vec<(String, crate::json::Json)>) -> Option<f64> { if fields.is_empty() { return None; } let mut total = 0.0f64; for (key, value) in fields {
+        match duration_field_ms(&key) { Some(factor) => match crate::json::as_float(value) { Some(amount) if is_finite_non_negative(amount) => { total += amount * factor; } _ => return None,
+            }, None => return None, } } Some(total) }
 
 /* [None] input is [undefined] and takes the fallback; [false]
    disables the phase.  */
-pub fn parse_timeout_value<Tg0, Tg1>(value: Tg0, fallback: Tg1) {
-    match value {
-        None => Some(fallback),
-        Some(crate::json::Json::Bool(false)) => Some(f64::INFINITY),
-        Some(crate::json::Json::Number(_)) => match crate::json::as_float(value.unwrap_or_else(|| panic!("Invalid_argument Option.get"))) {
-            Some(ms) if (is_finite_non_negative)(ms) => Some(ms),
-            _ => None,
-        },
-        Some(crate::json::Json::String(text)) => match (parse_duration_string)(text) {
-            Some(ms) if (ms >= 0.0) => Some(ms),
-            _ => None,
-        },
-        Some(crate::json::Json::Array([seconds, nanos])) => match (crate::json::as_float(seconds), crate::json::as_float(nanos)) {
-            // [seconds, nanos] tuple
-            (Some(s), Some(n)) if ((is_finite_non_negative)(s) && (is_finite_non_negative)(n)) => Some(((s * 1000.0) + (n / 1_000_000.0))),
-            _ => None,
-        },
-        Some(crate::json::Json::Object(fields)) => (parse_duration_object)(fields),
-        Some(_) => None,
-    }
-}
+pub fn parse_timeout_value(value: Option<crate::json::Json>, fallback: f64) -> Option<f64> { match value { None => Some(fallback),
+        Some(crate::json::Json::Bool(false)) => Some(f64::INFINITY), Some(json @ crate::json::Json::Number(_)) => match crate::json::as_float(json) {
+            Some(ms) if is_finite_non_negative(ms) => Some(ms), _ => None, }, Some(crate::json::Json::String(text)) => match parse_duration_string(text) { Some(ms) if ms >= 0.0 => Some(ms),
+            _ => None, }, Some(crate::json::Json::Array(items)) if items.len() == 2 => { match ( crate::json::as_float(items[0].clone()), crate::json::as_float(items[1].clone()), ) {
+                (Some(sec), Some(nanos)) if is_finite_non_negative(sec) && is_finite_non_negative(nanos) => { Some(sec * 1000.0 + nanos / 1_000_000.0) } _ => None, } }
+        Some(crate::json::Json::Object(fields)) => parse_duration_object(fields), Some(_) => None, } }
 
-pub fn timeout_config_fields() {
-    vec!["total", "headers", "chunk"]
-}
+pub fn timeout_config_fields() -> Vec<String> { vec!["total".to_string(), "headers".to_string(), "chunk".to_string()] }
 
 /* isTimeoutConfig: a record whose keys are all phase names. A
    duration object ({seconds: 30}) is not a config.  */
-pub fn is_timeout_config<Tg0>(__arg: Tg0) {
-    match __arg {
-        crate::json::Json::Object(fields) => fields.iter().cloned().all(|__p0| {
-            let (key, _) = __p0;
-            timeout_config_fields.contains(&key)
-        }),
-        _ => false,
-    }
-}
+pub fn is_timeout_config(__arg: crate::json::Json) -> bool { match __arg { crate::json::Json::Object(fields) => fields .iter() .all(|(key, _)| timeout_config_fields().contains(key)),
+        _ => false, } }
 
-pub fn timeout_config<Tg0>(timeout: Tg0) {
-    match timeout {
-        Some(crate::json::Json::Object(fields)) if (is_timeout_config)(crate::json::Json::Object(fields)) => (fields.iter().find(|(k, _)| *k == "total").map(|(_, v)| v.clone()), fields.iter().find(|(k, _)| *k == "headers").map(|(_, v)| v.clone()), fields.iter().find(|(k, _)| *k == "chunk").map(|(_, v)| v.clone())),
-        other => (other, None, None),
-    }
-}
+pub fn timeout_config( timeout: Option<crate::json::Json>, ) -> ( Option<crate::json::Json>, Option<crate::json::Json>, Option<crate::json::Json>, ) { match timeout {
+        Some(crate::json::Json::Object(fields)) if is_timeout_config(crate::json::Json::Object(fields.clone())) => { ( fields.iter().find(|(k, _)| k == "total").map(|(_, v)| v.clone()),
+                fields.iter().find(|(k, _)| k == "headers").map(|(_, v)| v.clone()), fields.iter().find(|(k, _)| k == "chunk").map(|(_, v)| v.clone()), ) } other => (other, None, None), } }
 
 /* [None] timeout is [undefined] (defaults); malformed, negative or
    non-finite values are rejected ([None] result), which the executor
    reports as InvalidRequest "http.timeout is not a valid timeout".
    A zero total means no whole-request limit.  */
-pub fn parse_timeouts<Tg0>(timeout: Tg0) {
-    match timeout {
-        None => Some(default_timeouts),
-        Some(_) => {
-            let (total_in, headers_in, chunk_in) = (timeout_config)(timeout);
-            match ((parse_timeout_value)(total_in, f64::INFINITY), (parse_timeout_value)(headers_in, default_timeouts.headers_ms), (parse_timeout_value)(chunk_in, default_timeouts.chunk_ms)) {
-                (Some(total), Some(headers), Some(chunk)) => Some(Timeouts { total_ms: if (total == 0.0) {
-                    f64::INFINITY
-                } else {
-                    total
-                }, headers_ms: headers, chunk_ms: chunk }),
-                _ => None,
-            }
-        },
-    }
-}
+pub fn parse_timeouts(timeout: Option<crate::json::Json>) -> Option<Timeouts> { match timeout { None => Some(default_timeouts()), Some(_) => {
+            let (total_in, headers_in, chunk_in) = timeout_config(timeout);
+            match (parse_timeout_value(total_in, f64::INFINITY), parse_timeout_value(headers_in, default_timeouts().headers_ms), parse_timeout_value(chunk_in, default_timeouts().chunk_ms)) {
+                (Some(total), Some(headers), Some(chunk)) => Some(Timeouts { total_ms: if (total == 0.0) { f64::INFINITY } else { total }, headers_ms: headers, chunk_ms: chunk }), _ => None,
+            } }, } }
 
-pub fn invalid_timeout_error() {
-    crate::provider_error::make_reason("InvalidRequest", "http.timeout is not a valid timeout")
-}
+pub fn invalid_timeout_error() -> crate::provider_error::Reason { crate::provider_error::make_reason("InvalidRequest", "http.timeout is not a valid timeout".to_string()) }
 
 /* decodeTimeout: fallback when unset, infinity when false, throw
    "Invalid timeout: <value>" otherwise.  */
-pub fn decode_timeout<Tg0, Tg1>(value: Tg0, fallback: Tg1) {
-    match (parse_timeout_value)(value, fallback) {
-        Some(ms) => Ok(ms),
-        None => Err(format!("Invalid timeout: {}", match value {
-            None => "undefined",
-            Some(crate::json::Json::String(text)) => text,
-            Some(other) => crate::json::to_string(other),
-        })),
-    }
-}
+pub fn decode_timeout( value: Option<crate::json::Json>, fallback: f64, ) -> Result<f64, String> { match parse_timeout_value(value.clone(), fallback) { Some(ms) => Ok(ms),
+        None => Err(format!( "Invalid timeout: {}", match value { None => "undefined".to_string(), Some(crate::json::Json::String(text)) => text,
+                Some(other) => crate::json::to_string(other), } )), } }
 
 // toTimeoutMs: ceil, clamped to [0, MAX_SAFE_INTEGER].
-pub fn to_timeout_ms<Tg0>(ms: Tg0) {
-    if (ms).is_infinite() {
-        9_007_199_254_740_991
-    } else {
-        {
-            let ceiled = (ceil)(ms);
-            if (ceiled <= 0.0) {
-                0
-            } else {
-                if (ceiled >= 9_007_199_254_740_991.0) {
-                    9_007_199_254_740_991
-                } else {
-                    (ceiled as i64)
-                }
-            }
-        }
-    }
-}
+pub fn to_timeout_ms(ms: f64) -> i64 { if (ms).is_infinite() { 9_007_199_254_740_991 } else { { let ceiled = ms.ceil(); if (ceiled <= 0.0) { 0 } else {
+                if (ceiled >= 9_007_199_254_740_991.0) { 9_007_199_254_740_991 } else { (ceiled as i64) } } } } }
 
 // Hand the parsed limits to the transport: infinity disables.
-pub fn transport_timeouts(timeouts: Timeouts) -> crate::provider_transport::Timeouts {
-    {
-        fn phase<Tg0>(ms: Tg0) {
-            if (ms).is_infinite() {
-                None
-            } else {
-                Some((to_timeout_ms)(ms))
-            }
-        }
-        Timeouts { total_ms: (phase)(timeouts.total_ms), headers_ms: (phase)(timeouts.headers_ms), chunk_ms: (phase)(timeouts.chunk_ms) }
-    }
-}
+pub fn transport_timeouts(timeouts: Timeouts) -> crate::provider_transport::Timeouts { fn phase(ms: f64) -> Option<i64> { if ms.is_infinite() { None } else { Some(to_timeout_ms(ms)) } }
+    crate::provider_transport::Timeouts { total_ms: phase(timeouts.total_ms), headers_ms: phase(timeouts.headers_ms), chunk_ms: phase(timeouts.chunk_ms), } }
 
 // --- timeout scope decisions (route/executor.ts) ---
 /* The header wait is bounded by min(headers, total); when the total
    budget is the shorter one it is the scope that elapses.  */
-pub fn headers_limit<Tg0>(timeouts: Tg0) {
-    {
-        let limit = std::cmp::min(timeouts.headers_ms, timeouts.total_ms);
-        {
-            let scope = if (timeouts.total_ms < timeouts.headers_ms) {
-                "total"
-            } else {
-                "headers"
-            };
-            (limit, scope)
-        }
-    }
-}
+pub fn headers_limit(timeouts: Timeouts) -> (f64, &'static str) { let limit = timeouts.headers_ms.min(timeouts.total_ms); let scope = if timeouts.total_ms < timeouts.headers_ms { "total"
+    } else { "headers" }; (limit, scope) }
 
-pub fn timeout_reason<Tg0, Tg1, Tg2, Tg3, Tg4>(url: Tg0, operation: Tg1, scope: Tg2, timeout_ms: Tg3, _unit: (), http: Tg4) {
-    {
-        let message = match (operation, scope) {
-            ("request", _) => "Timed out waiting for response headers",
-            _ => "Timed out waiting for response data",
-        };
-        { operation: Some(operation), scope: Some(scope), timeout_ms: Some(timeout_ms), http, route: Some(url), ..crate::provider_error::make_reason("Timeout", message).clone() }
-    }
-}
+pub fn timeout_reason( url: String, operation: String, scope: String, timeout_ms: i64, _unit: (), http: Option<crate::provider_error::HttpContext>, ) -> crate::provider_error::Reason {
+    let message = match operation.as_str() { "request" => "Timed out waiting for response headers", _ => "Timed out waiting for response data", }; crate::provider_error::Reason {
+        operation: Some(operation), scope: Some(scope), timeout_ms: Some(timeout_ms), http, route: Some(url), ..crate::provider_error::make_reason("Timeout", message.to_string()) } }
 
 /* Which limit fires first for a call whose headers arrive after
    [headers_after_ms] and whose body then stalls: the executor races
    the header limit, then the chunk limit against the total deadline
    (started + total). [None] = completes within every limit.  */
-pub fn first_timeout<Tg0, Tg1, Tg2>(timeouts: Tg0, headers_after_ms: Tg1, body_stall_ms: Tg2) {
-    {
-        let (limit, scope) = (headers_limit)(timeouts);
-        if (headers_after_ms > limit) {
-            Some("request", scope, (to_timeout_ms)(limit))
-        } else {
-            {
-                let chunk_deadline = (headers_after_ms + timeouts.chunk_ms);
-                if ((body_stall_ms > timeouts.chunk_ms) && (chunk_deadline <= timeouts.total_ms)) {
-                    Some("read", "chunk", (to_timeout_ms)(timeouts.chunk_ms))
-                } else {
-                    if ((headers_after_ms + body_stall_ms) > timeouts.total_ms) {
-                        Some("read", "total", (to_timeout_ms)(timeouts.total_ms))
-                    } else {
-                        None
-                    }
-                }
-            }
-        }
-    }
-}
+pub fn first_timeout( timeouts: Timeouts, headers_after_ms: f64, body_stall_ms: f64, ) -> Option<(&'static str, String, i64)> { let (limit, scope) = headers_limit(timeouts.clone());
+    if headers_after_ms > limit { Some(("request", scope.to_string(), to_timeout_ms(limit))) } else if body_stall_ms > timeouts.chunk_ms
+        && headers_after_ms + timeouts.chunk_ms <= timeouts.total_ms { Some(("read", "chunk".to_string(), to_timeout_ms(timeouts.chunk_ms)))
+    } else if headers_after_ms + body_stall_ms > timeouts.total_ms { Some(("read", "total".to_string(), to_timeout_ms(timeouts.total_ms))) } else { None } }
 
 // Statuses with no body to re-wrap behind the chunk/total limits.
-pub fn no_body_status<Tg0>(status: Tg0) {
-    vec![101, 204, 205, 304].contains(&status)
-}
+pub fn no_body_status(status: i64) -> bool { vec![101, 204, 205, 304].contains(&status) }
 
-pub fn body_timeouts_apply<Tg0, Tg1>(timeouts: Tg0, status: Tg1) {
-    ((!(no_body_status)(status)) && ((timeouts.chunk_ms).is_finite() || (timeouts.total_ms).is_finite()))
-}
+pub fn body_timeouts_apply(timeouts: Timeouts, status: i64) -> bool { !no_body_status(status) && (timeouts.chunk_ms.is_finite() || timeouts.total_ms.is_finite()) }
 
 // --- mergeTransport (schema/options.ts) ---
-pub fn merge_json_records<Tg0>(items: Tg0) {
-    {
-        let defined = items.iter().cloned().filter_map(|item| item).collect::<Vec<_>>();
-        match defined {
-            [] => None,
-            _ => {
-                fn merge_into<Tg0, Tg1>(acc: Tg0, fields: Tg1) {
-                    fields.iter().cloned().fold(acc, |acc, x| (|acc, __p1| {
-                        let (key, value) = __p1;
-                        {
-                            let value = match (acc.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()), value) {
-                                (Some(crate::json::Json::Object(old)), crate::json::Json::Object(next)) => crate::json::Json::Object((merge_into)(old, next)),
-                                _ => value,
-                            };
-                            { let mut v = vec![(key, value)]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != key).collect::<Vec<_>>()); v }
-                        }
-                    })(acc, x))
-                }
-                {
-                    let merged = defined.iter().cloned().fold(Vec::new(), |acc, x| (|acc, item| match item {
-                        crate::json::Json::Object(fields) => (merge_into)(acc, fields),
-                        _ => acc,
-                    })(acc, x));
-                    if (merged == Vec::new()) {
-                        None
-                    } else {
-                        Some(crate::json::Json::Object({ let mut v = merged.clone(); v.reverse(); v }))
-                    }
-                }
-            },
-        }
-    }
-}
+pub fn merge_json_records(items: Vec<Option<crate::json::Json>>) -> Option<crate::json::Json> { fn merge_into( acc: Vec<(String, crate::json::Json)>,
+        fields: Vec<(String, crate::json::Json)>, ) -> Vec<(String, crate::json::Json)> { fields.into_iter().fold(acc, |acc, (key, value)| { let value = match (
+                acc.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()), value, ) { ( Some(crate::json::Json::Object(old)), crate::json::Json::Object(next),
+                ) => crate::json::Json::Object(merge_into(old, next)), (_, value) => value, }; let mut v = vec![(key.clone(), value)]; v.extend(acc.into_iter().filter(|(k, _)| *k != key)); v
+        }) } let defined: Vec<crate::json::Json> = items.into_iter().filter_map(|item| item).collect(); if defined.is_empty() { return None; }
+    let merged = defined.into_iter().fold(Vec::new(), |acc, item| match item { crate::json::Json::Object(fields) => merge_into(acc, fields), _ => acc, }); if merged.is_empty() { None
+    } else { let mut merged = merged; merged.reverse(); Some(crate::json::Json::Object(merged)) } }
 
-pub fn merge_string_records<Tg0>(items: Tg0) {
-    {
-        let defined = items.iter().cloned().filter_map(|item| item).collect::<Vec<_>>();
-        match defined {
-            [] => None,
-            [single] => Some(single),
-            _ => {
-                let merged = defined.iter().cloned().fold(Vec::new(), |acc, x| (|acc, item| match item {
-                    crate::json::Json::Object(fields) => fields.iter().cloned().fold(acc, |acc, x| (|acc, __p1| {
-                        let (key, value) = __p1;
-                        { let mut v = vec![(key, value)]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != key).collect::<Vec<_>>()); v }
-                    })(acc, x)),
-                    _ => acc,
-                })(acc, x));
-                if (merged == Vec::new()) {
-                    None
-                } else {
-                    Some(crate::json::Json::Object({ let mut v = merged.clone(); v.reverse(); v }))
-                }
-            },
-        }
-    }
-}
+pub fn merge_string_records( items: Vec<Option<crate::json::Json>>, ) -> Option<crate::json::Json> { let defined: Vec<crate::json::Json> =
+        items.into_iter().filter_map(|item| item).collect(); if defined.is_empty() { return None; } if defined.len() == 1 { return Some(defined.into_iter().next().unwrap()); }
+    let merged = defined.into_iter().fold(Vec::new(), |acc, item| match item { crate::json::Json::Object(fields) => { fields.into_iter().fold(acc, |acc, (key, value)| {
+                let mut v = vec![(key.clone(), value)]; v.extend(acc.into_iter().filter(|(k, _)| *k != key)); v }) } _ => acc, }); if merged.is_empty() { None } else {
+        let mut merged = merged; merged.reverse(); Some(crate::json::Json::Object(merged)) } }
 
-pub fn last_defined<Tg0>(values: Tg0) {
-    values.iter().cloned().fold(None, |acc, x| (|acc, value| match value {
-        Some(_) => value,
-        None => acc,
-    })(acc, x))
-}
+pub fn last_defined( values: Vec<Option<crate::json::Json>>, ) -> Option<crate::json::Json> { values.into_iter().fold(None, |acc, value| match value { Some(_) => value, None => acc, }) }
 
 /* Merge http option records; later items win, headers/query/body
    merge by key, timeout merges per phase (a scalar timeout is the
    total). [None] items are skipped; an all-undefined result is
    [None] (the original omits [http]).  */
-pub fn merge_transport<Tg0>(items: Tg0) {
-    {
-        fn http_of<Tg0>(item: Tg0) {
-            match item {
-                Some(json) => crate::json::find("http", json),
-                None => None,
-            }
-        }
-        {
-            let https = items.iter().cloned().map(http_of).collect::<Vec<_>>();
-            {
-                fn field<Tg0>(name: Tg0) {
-                    https.iter().cloned().map(|http| http.and_then(crate::json::find(name))).collect::<Vec<_>>()
-                }
-                {
-                    let configs = https.iter().cloned().map(|http| (timeout_config)(http.and_then(crate::json::find("timeout")))).collect::<Vec<_>>();
-                    {
-                        fn pick<Tg0>(index: Tg0) {
-                            (last_defined)(configs.iter().cloned().map(|__p0| {
-                                let (total, headers, chunk) = __p0;
-                                match index {
-                                    0 => total,
-                                    1 => headers,
-                                    _ => chunk,
-                                }
-                            }).collect::<Vec<_>>())
-                        }
-                        {
-                            let timeout_fields = vec![("total", 0), ("headers", 1), ("chunk", 2)].iter().cloned().filter_map(|__p0| {
-                                let (name, index) = __p0;
-                                (pick)(index).map(|value| (name, value))
-                            }).collect::<Vec<_>>();
-                            {
-                                let fields = vec![(merge_string_records)((field)("headers")).map(|value| ("headers", value)), if (timeout_fields == Vec::new()) {
-                                    None
-                                } else {
-                                    Some("timeout", crate::json::Json::Object(timeout_fields))
-                                }, (merge_string_records)((field)("query")).map(|value| ("query", value)), (merge_json_records)((field)("body")).map(|value| ("body", value)), (last_defined)((field)("encoding")).map(|value| ("encoding", value)), (last_defined)((field)("tls")).map(|value| ("tls", value))].iter().cloned().filter_map(|entry| entry).collect::<Vec<_>>();
-                                if (fields == Vec::new()) {
-                                    None
-                                } else {
-                                    Some(crate::json::Json::Object(vec![("http", crate::json::Json::Object(fields))]))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+pub fn merge_transport(items: Vec<Option<crate::json::Json>>) -> Option<crate::json::Json> { fn http_of(item: Option<crate::json::Json>) -> Option<crate::json::Json> { match item {
+            Some(json) => crate::json::find("http", json), None => None, } } let https: Vec<Option<crate::json::Json>> = items.into_iter().map(http_of).collect();
+    let field = |name: &str| -> Vec<Option<crate::json::Json>> { https .iter() .cloned() .map(|http| http.and_then(|h| crate::json::find(name, h))) .collect() }; let configs: Vec<(
+        Option<crate::json::Json>, Option<crate::json::Json>, Option<crate::json::Json>, )> = https .iter() .cloned() .map(|http| {
+            timeout_config(http.and_then(|h| crate::json::find("timeout", h))) }) .collect(); let pick = |index: i64| -> Option<crate::json::Json> { last_defined( configs .iter() .cloned()
+                .map(|(total, headers, chunk)| match index { 0 => total, 1 => headers, _ => chunk, }) .collect(), ) }; let timeout_fields: Vec<(String, crate::json::Json)> =
+        vec![("total", 0), ("headers", 1), ("chunk", 2)] .into_iter() .filter_map(|(name, index)| { pick(index).map(|value| (name.to_string(), value)) }) .collect();
+    let fields: Vec<(String, crate::json::Json)> = vec![ merge_string_records(field("headers")) .map(|value| ("headers".to_string(), value)), if timeout_fields.is_empty() { None } else {
+            Some(( "timeout".to_string(), crate::json::Json::Object(timeout_fields), )) }, merge_string_records(field("query")) .map(|value| ("query".to_string(), value)),
+        merge_json_records(field("body")).map(|value| ("body".to_string(), value)), last_defined(field("encoding")).map(|value| ("encoding".to_string(), value)),
+        last_defined(field("tls")).map(|value| ("tls".to_string(), value)), ] .into_iter() .filter_map(|entry| entry) .collect(); if fields.is_empty() { None } else {
+        Some(crate::json::Json::Object(vec![( "http".to_string(), crate::json::Json::Object(fields), )])) } }
 
 // --- middleware composition (executor-service.ts) ---
-#[derive(Clone, Debug, PartialEq)]
-pub struct HttpRequest {
-    pub url: String,
-    pub method_: String,
-    pub headers: Vec<(String, String)>,
-    pub body: String,
-}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct HttpRequest { pub url: String, pub method_: String, pub headers: Vec<(String, String)>, pub body: String, }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct HttpResponse {
-    pub status: i64,
-    pub headers: Vec<(String, String)>,
-    pub body: String,
-    pub body_used: bool,
-}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct HttpResponse { pub status: i64, pub headers: Vec<(String, String)>, pub body: String, pub body_used: bool, }
 
 /* A fetch middleware: may rewrite the request, inspect the response,
    or answer without calling [next].  */
-pub type Middleware = fn(HttpRequest, fn(HttpRequest) -> Result<HttpResponse, String>) -> Result<HttpResponse, String>;
+pub type Middleware = std::sync::Arc< dyn Fn( HttpRequest, std::sync::Arc< dyn Fn(HttpRequest) -> Result<HttpResponse, String> + Send + Sync + Drop, >, ) -> Result<HttpResponse, String>
+        + Send + Sync + Drop, >;
 
-pub fn compose_middleware<Tg0, Tg1>(outer: Tg0, inner: Tg1) {
-    match (outer, inner) {
-        (None, inner) => inner,
-        (outer, None) => outer,
-        (Some(outer), Some(inner)) => Some(|request, handler| (outer)(request, |forwarded| (inner)(forwarded, handler))),
-    }
-}
+pub fn compose_middleware( outer: Option<Middleware>, inner: Option<Middleware>, ) -> Option<Middleware> { match (outer, inner) { (None, inner) => inner, (outer, None) => outer,
+        (Some(outer), Some(inner)) => Some(std::sync::Arc::new( move |request, handler| { let inner = inner.clone(); outer( request,
+                    std::sync::Arc::new(move |forwarded| inner(forwarded, handler.clone())), ) }, )), } }
 
 /* Client middleware wraps scoped (call) middleware, which wraps the
    per-request middleware: compose(client, compose(scoped, next)).  */
-pub fn effective_middleware<Tg0, Tg1, Tg2>(client: Tg0, scoped: Tg1, next: Tg2) {
-    (compose_middleware)(client, (compose_middleware)(scoped, next))
-}
+pub fn effective_middleware( client: Option<Middleware>, scoped: Option<Middleware>, next: Option<Middleware>, ) -> Option<Middleware> {
+    compose_middleware(client, compose_middleware(scoped, next)) }
 
 /* Every Promise method that talks to a provider (http-hooks.test.ts
    providerCalls) and the local helpers with no provider request of
    their own. A new client method must land in one list or the other.  */
-pub fn provider_call_methods() {
+pub fn provider_call_methods() -> Vec<&'static str> {
     vec!["generate", "text", "stream", "loop", "compact", "image.generate", "image.stream", "image.start", "image.status", "image.result", "image.cancel", "decision.generate", "embedding.generate", "video.generate", "video.stream", "video.start", "video.status", "video.result", "video.cancel", "speech.generate", "speech.stream", "transcription.generate", "transcription.stream", "transcription.start", "transcription.status", "transcription.result", "transcription.cancel"]
 }
 
-pub fn local_methods() {
+pub fn local_methods() -> Vec<&'static str> {
     vec!["bytes", "base64", "dataUrl", "chunks", "materialize", "file", "write", "request", "collect", "canCompact", "image.request", "decision.request", "embedding.request", "video.request", "speech.request", "transcription.request", "dispose"]
 }
 
 /* The Effect surface lists the same provider calls; its local list
    has no [dispose] (http-timeout.test.ts).  */
-pub fn effect_local_methods() {
-    local_methods.iter().cloned().filter(|x| (|name| (name != "dispose"))(x.clone())).collect::<Vec<_>>()
-}
+pub fn effect_local_methods() -> Vec<&'static str> { local_methods() .into_iter() .filter(|name| *name != "dispose") .collect() }
 
-pub fn methods_complete<Tg0, Tg1>(methods: Tg0, local: Tg1) {
-    ({ let mut v = methods.clone(); v.sort_by(|a, b| match (|a, b| a.cmp(&b) as i64)(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v } == { let mut v = { let mut v = provider_call_methods.clone(); v.extend(local); v }.clone(); v.sort_by(|a, b| match (|a, b| a.cmp(&b) as i64)(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v })
-}
+pub fn methods_complete(methods: Vec<&str>, local: Vec<&str>) -> bool { let mut methods = methods; methods.sort(); let mut expected = provider_call_methods(); expected.extend(local);
+    expected.sort(); methods == expected }
 
 // --- stream diagnostics (route/client.ts frameError + http attach) ---
 /* Preserve assembled inputs; replace only serialized event fallbacks
@@ -555,195 +193,101 @@ pub fn methods_complete<Tg0, Tg1>(methods: Tg0, local: Tg1) {
    that is not the JSON serialization of the decoded event) is kept;
    [execution_body] is the framing's original wire representation
    when it transforms the payload.  */
-pub fn frame_error_body<Tg0, Tg1, Tg2, Tg3>(reason_body: Tg0, event_json: Tg1, frame: Tg2, execution_body: Tg3) {
-    match reason_body {
-        Some(body) if (body != event_json) => Some(body),
-        _ => match execution_body {
-            body @ Some(_) => body,
-            None => Some(frame),
-        },
-    }
-}
+pub fn frame_error_body( reason_body: Option<String>, event_json: String, frame: String, execution_body: Option<String>, ) -> Option<String> { match reason_body {
+        Some(body) if body != event_json => Some(body), _ => match execution_body { body @ Some(_) => body, None => Some(frame), }, } }
 
 /* Successful HTTP metadata is attached without replacing a http
    context the failure already carries (precise upstream metadata
    wins over the transport's).  */
-pub fn attach_http<Tg0>(reason: crate::provider_error::Reason, http: Tg0) {
-    match (reason.http, http) {
-        (Some(_), _ | _, None) => reason,
-        (None, Some(http)) => crate::provider_error::with_context(reason, http, ()),
-    }
-}
+pub fn attach_http( reason: crate::provider_error::Reason, http: Option<crate::provider_error::HttpContext>, ) -> crate::provider_error::Reason { match (reason.http.clone(), http) {
+        (Some(_), _) | (_, None) => reason, (None, Some(http)) => { crate::provider_error::with_context(reason, None, Some(http)) } } }
 
 /* requireTerminalEvent: a stream that ends without its terminal
    event is Provider incomplete-stream, body undefined, http kept.  */
-pub fn incomplete_stream_reason<Tg0, Tg1>(route: Tg0, http: Tg1) {
-    (attach_http)({ problem: Some("incomplete-stream"), route: Some(route), ..crate::provider_error::make_reason("Provider", format!("The {} stream ended without a terminal event", route)).clone() }, http)
-}
+pub fn incomplete_stream_reason( route: String, http: Option<crate::provider_error::HttpContext>, ) -> crate::provider_error::Reason { attach_http( crate::provider_error::Reason {
+            problem: Some("incomplete-stream".to_string()), route: Some(route.clone()), ..crate::provider_error::make_reason( "Provider",
+                format!("The {} stream ended without a terminal event", route), ) }, http, ) }
 
 /* A read failure after successful headers: Network/read, cause and
    http retained, body undefined.  */
-pub fn network_read_reason<Tg0, Tg1>(message: Tg0, http: Tg1) {
-    (attach_http)({ operation: Some("read"), ..crate::provider_error::make_reason("Network", message).clone() }, http)
-}
+pub fn network_read_reason( message: String, http: Option<crate::provider_error::HttpContext>, ) -> crate::provider_error::Reason { attach_http( crate::provider_error::Reason {
+            operation: Some("read".to_string()), ..crate::provider_error::make_reason("Network", message) }, http, ) }
 
 /* Invalid stream event (ProviderShared.eventError): the entire
    original frame is the body, the validation failure is the cause.  */
-pub fn invalid_event_reason<Tg0, Tg1>(route: Tg0, frame: Tg1) {
-    { body: Some(frame), route: Some(route), ..crate::provider_error::make_reason("InvalidOutput", format!("Invalid {} stream event", route)).clone() }
-}
+pub fn invalid_event_reason( route: String, frame: String, ) -> crate::provider_error::Reason { crate::provider_error::Reason { body: Some(frame), route: Some(route.clone()),
+        ..crate::provider_error::make_reason( "InvalidOutput", format!("Invalid {} stream event", route), ) } }
 
 /* Anthropic hosted-tool arguments assembled from input_json_delta
    fragments: malformed JSON is InvalidOutput carrying the assembled
    body verbatim.  */
-pub fn hosted_tool_arguments<Tg0, Tg1, Tg2>(protocol: Tg0, name: Tg1, assembled: Tg2) {
-    match crate::json::parse(assembled) {
-        Ok(json) => Ok(json),
-        Err(_) => Err({ body: Some(assembled), ..crate::provider_error::make_reason("InvalidOutput", format!("Invalid JSON input for {} tool call {}", protocol, name)).clone() }),
-    }
-}
+pub fn hosted_tool_arguments( protocol: String, name: String, assembled: String, ) -> Result<crate::json::Json, crate::provider_error::Reason> { match crate::json::parse(assembled.clone()) {
+        Ok(json) => Ok(json), Err(_) => Err(crate::provider_error::Reason { body: Some(assembled), ..crate::provider_error::make_reason( "InvalidOutput", format!(
+                    "Invalid JSON input for {} tool call {}", protocol, name ), ) }), } }
 
 /* clientError: Network/Timeout (and failures without http) surface
    as transport errors; a classified HTTP failure rebuilds the
    response from the retained body/status/headers.  */
-#[derive(Clone, Debug, PartialEq)]
-pub enum ClientError {
-    Transport_error { description: String },
-    Status_code_error { status: i64, headers: Vec<(String, String)>, body: Option<String> },
-}
+#[derive(Clone, Debug, PartialEq, Drop)] pub enum ClientError { Transport_error { description: String },
+    Status_code_error { status: i64, headers: Vec<(String, String)>, body: Option<String> }, }
 
-pub fn client_error(reason: crate::provider_error::Reason) {
-    {
-        let http = if ((reason.tag == "Network") || (reason.tag == "Timeout")) {
-            None
-        } else {
-            reason.http
-        };
-        match http {
-            None => Transport_error { description: reason.message },
-            Some(http) => Status_code_error { status: http.status, headers: http.headers, body: reason.body },
-        }
-    }
-}
+pub fn client_error(reason: crate::provider_error::Reason) -> ClientError { let http = if reason.tag == "Network" || reason.tag == "Timeout" { None } else { reason.http.clone() };
+    match http { None => ClientError::Transport_error { description: reason.message.clone() }, Some(http) => ClientError::Status_code_error { status: http.status,
+            headers: http.headers.clone(), body: reason.body.clone(), }, } }
 
 // --- SSE framing filter (route/framing.ts sseFraming) ---
 /* Whether an SSE event's data reaches the protocol: named-event
    filter, empty data, proxy keepalives ([data: null],
    [data: : keepalive]) and the [DONE] sentinel (dropped unless
    retained, or carried on a named event) are dropped.  */
-pub fn sse_data_kept<Tg0, Tg1, Tg2, Tg3>(event: Tg0, data: Tg1, _unit: (), events: Tg2, include_done: Tg3) {
-    let include_done = include_done.unwrap_or(false);
-    ((((match events {
-        None => true,
-        Some(names) => names.contains(&event),
-    } && (data != "")) && (data != "null")) && (data != ": keepalive")) && (((data != "[DONE]") || include_done) || ((events != None) && (event != "message"))))
-}
+pub fn sse_data_kept( event: String, data: String, _unit: (), events: Option<Vec<String>>, include_done: Option<bool>, ) -> bool { let include_done = include_done.unwrap_or(false);
+    let has_events = events.is_some(); (match events { None => true, Some(names) => names.contains(&event), } && data != "" && data != "null" && data != ": keepalive")
+        && (data != "[DONE]" || include_done || (has_events && event != "message")) }
 
 // lines framing: non-blank lines only.
-pub fn lines_kept<Tg0>(line: Tg0) {
-    (line.trim().to_string() != "")
-}
+pub fn lines_kept(line: String) -> bool { line.trim() != "" }
 
 // --- tool result values (schema/tools.ts, utils/tool-result.ts) ---
-pub fn is_content<Tg0>(__arg: Tg0) {
-    match __arg {
-        crate::json::Json::Object(fields) => match fields.iter().find(|(k, _)| *k == "type").map(|(_, v)| v.clone()) {
-            Some(crate::json::Json::String("text")) => match fields.iter().find(|(k, _)| *k == "text").map(|(_, v)| v.clone()) {
-                Some(crate::json::Json::String(_)) => true,
-                _ => false,
-            },
-            Some(crate::json::Json::String("file")) => match (fields.iter().find(|(k, _)| *k == "uri").map(|(_, v)| v.clone()), fields.iter().find(|(k, _)| *k == "mime").map(|(_, v)| v.clone())) {
-                (Some(crate::json::Json::String(_)), Some(crate::json::Json::String(_))) => true,
-                _ => false,
-            },
-            _ => false,
-        },
-        _ => false,
-    }
-}
+pub fn is_content(__arg: crate::json::Json) -> bool { match __arg { crate::json::Json::Object(fields) => { let field = |name: &str| { fields .iter() .find(|(k, _)| k == name)
+                    .map(|(_, v)| v.clone()) }; match field("type") { Some(crate::json::Json::String(kind)) if kind == "text" => { matches!(field("text"), Some(crate::json::Json::String(_)))
+                } Some(crate::json::Json::String(kind)) if kind == "file" => { matches!(field("uri"), Some(crate::json::Json::String(_)))
+                        && matches!(field("mime"), Some(crate::json::Json::String(_))) } _ => false, } } _ => false, } }
 
 /* Schema.is(ToolResultValue): tagged json/text/error/content, with
    content an array of canonical Content. Extra fields are tolerated
    (caller-owned fields ride along).  */
-pub fn is_tool_result_value<Tg0>(__arg: Tg0) {
-    match __arg {
-        crate::json::Json::Object(fields) => match (fields.iter().find(|(k, _)| *k == "type").map(|(_, v)| v.clone()), fields.iter().find(|(k, _)| *k == "value").map(|(_, v)| v.clone())) {
-            (Some(crate::json::Json::String("json" | "text" | "error")), Some(_)) => true,
-            (Some(crate::json::Json::String("content")), Some(crate::json::Json::Array(items))) => items.iter().cloned().all(is_content),
-            _ => false,
-        },
-        _ => false,
-    }
-}
+pub fn is_tool_result_value(__arg: crate::json::Json) -> bool { match __arg { crate::json::Json::Object(fields) => { let field = |name: &str| { fields .iter() .find(|(k, _)| k == name)
+                    .map(|(_, v)| v.clone()) }; match (field("type"), field("value")) { (Some(crate::json::Json::String(kind)), Some(_))
+                    if kind == "json" || kind == "text" || kind == "error" => { true } (Some(crate::json::Json::String(kind)), Some(crate::json::Json::Array(items))) if kind == "content" =>
+                { items.into_iter().all(is_content) } _ => false, } } _ => false, } }
 
-pub fn default_tool_result_value<Tg0>(value: Tg0) {
-    match value {
-        crate::json::Json::String(_) => crate::json::Json::Object(vec![("type", crate::json::Json::String("text")), ("value", value)]),
-        _ => crate::json::Json::Object(vec![("type", crate::json::Json::String("json")), ("value", value)]),
-    }
-}
+pub fn default_tool_result_value(value: crate::json::Json) -> crate::json::Json { let kind = match value { crate::json::Json::String(_) => "text", _ => "json", };
+    crate::json::Json::Object(vec![ ( "type".to_string(), crate::json::Json::String(kind.to_string()), ), ("value".to_string(), value), ]) }
 
 // ToolResultValue.make
-pub fn tool_result_value_make<Tg0, Tg1>(value: Tg0, type_: Tg1) {
-    if (is_tool_result_value)(value) {
-        value
-    } else {
-        match type_ {
-            None => (default_tool_result_value)(value),
-            Some("content") => {
-                let items = match value {
-                    crate::json::Json::Array(_) => value,
-                    _ => crate::json::Json::Array(Vec::new()),
-                };
-                crate::json::Json::Object(vec![("type", crate::json::Json::String("content")), ("value", items)])
-            },
-            Some(kind) => crate::json::Json::Object(vec![("type", crate::json::Json::String(kind)), ("value", value)]),
-        }
-    }
-}
+pub fn tool_result_value_make( value: crate::json::Json, type_: Option<String>, ) -> crate::json::Json { if is_tool_result_value(value.clone()) { value } else { match type_.as_deref() {
+            None => default_tool_result_value(value), Some("content") => { let items = match value { crate::json::Json::Array(_) => value, _ => crate::json::Json::Array(Vec::new()), };
+                crate::json::Json::Object(vec![ ( "type".to_string(), crate::json::Json::String("content".to_string()), ), ("value".to_string(), items), ]) }
+            Some(kind) => crate::json::Json::Object(vec![ ( "type".to_string(), crate::json::Json::String(kind.to_string()), ), ("value".to_string(), value), ]), } } }
 
 /* project (tool.ts): toModelOutput content; a single text item
    unwraps to a text result, an empty array stays empty content
    (raw output never leaks), no projection is the default value.  */
-pub fn project<Tg0, Tg1, Tg2, Tg3>(to_model_output: Tg0, id: Tg1, input: Tg2, output: Tg3) {
-    match to_model_output {
-        None => (default_tool_result_value)(output),
-        Some(project) => {
-            let content = (project)(id, input, output);
-            match content {
-                [crate::json::Json::Object(fields)] if (fields.iter().find(|(k, _)| *k == "type").map(|(_, v)| v.clone()) == Some(crate::json::Json::String("text"))) => match fields.iter().find(|(k, _)| *k == "text").map(|(_, v)| v.clone()) {
-                    Some(crate::json::Json::String(text)) => crate::json::Json::Object(vec![("type", crate::json::Json::String("text")), ("value", crate::json::Json::String(text))]),
-                    _ => crate::json::Json::Object(vec![("type", crate::json::Json::String("content")), ("value", crate::json::Json::Array(content))]),
-                },
-                _ => crate::json::Json::Object(vec![("type", crate::json::Json::String("content")), ("value", crate::json::Json::Array(content))]),
-            }
-        },
-    }
-}
+pub fn project( to_model_output: Option< fn(String, crate::json::Json, crate::json::Json) -> Vec<crate::json::Json>, >, id: String, input: crate::json::Json, output: crate::json::Json,
+) -> crate::json::Json { match to_model_output { None => default_tool_result_value(output), Some(project) => { let content = project(id, input, output); if content.len() == 1 {
+                if let crate::json::Json::Object(fields) = &content[0] { let field = |name: &str| { fields .iter() .find(|(k, _)| k == name) .map(|(_, v)| v.clone()) }; if field("type")
+                        == Some(crate::json::Json::String("text".to_string())) { if let Some(crate::json::Json::String(text)) = field("text") { return crate::json::Json::Object(vec![ (
+                                    "type".to_string(), crate::json::Json::String("text".to_string()), ), ( "value".to_string(), crate::json::Json::String(text), ), ]); } } } }
+            crate::json::Json::Object(vec![ ( "type".to_string(), crate::json::Json::String("content".to_string()), ), ( "value".to_string(), crate::json::Json::Array(content), ), ]) } } }
 
 // --- tool dispatch (tool-runtime.ts) ---
-#[derive(Clone, Debug, PartialEq)]
-pub struct ToolCall {
-    pub id: String,
-    pub name: String,
-    pub namespace: Option<String>,
-    pub input: crate::json::Json,
-    pub native: Option<crate::json::Json>,
-    pub provider_executed: bool,
-}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct ToolCall { pub id: String, pub name: String, pub namespace: Option<String>, pub input: crate::json::Json,
+    pub native: Option<crate::json::Json>, pub provider_executed: bool, }
 
-pub fn tool_call<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5>(id: Tg0, name: Tg1, input: Tg2, namespace: Tg3, native: Tg4, provider_executed: Tg5) {
-    let provider_executed = provider_executed.unwrap_or(false);
-    ToolCall { id, name, namespace, input, native, provider_executed }
-}
+pub fn tool_call( id: String, name: String, input: crate::json::Json, namespace: Option<String>, native: Option<crate::json::Json>, provider_executed: Option<bool>, ) -> ToolCall {
+    ToolCall { id, name, namespace, input, native, provider_executed: provider_executed.unwrap_or(false), } }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct ExecuteContext {
-    pub id: String,
-    pub name: String,
-    pub namespace: Option<String>,
-    pub signal_aborted: std::cell::RefCell<bool>,
-}
+#[derive(Clone, Drop)] pub struct ExecuteContext { pub id: String, pub name: String, pub namespace: Option<String>, pub signal_aborted: std::sync::Arc<std::sync::atomic::AtomicBool>, }
 
 /* A tool as dispatch sees it: codecs are the compiled decode/encode
    (typed tools validate, dynamic tools pass through), [legacy_result]
@@ -753,71 +297,31 @@ pub struct ExecuteContext {
    sync throw / async reject, mapped by toToolFailure).  */
 /* RT-TODO: exception Tool_failure of String; raises panic with message */
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct RuntimeTool {
-    pub name: String,
-    pub description: String,
-    pub input_schema: crate::json::Json,
-    pub output_schema: Option<crate::json::Json>,
-    pub decode: fn(crate::json::Json) -> Result<crate::json::Json, String>,
-    pub encode: fn(crate::json::Json) -> Result<crate::json::Json, String>,
-    pub legacy_result: bool,
-    pub to_model_output: Option<fn(String, crate::json::Json, crate::json::Json) -> Vec<crate::json::Json>>,
-    pub execute: Option<fn(crate::json::Json, ExecuteContext) -> crate::json::Json>,
+#[derive(Clone, Drop)] pub struct RuntimeTool { pub name: String, pub description: String, pub input_schema: crate::json::Json, pub output_schema: Option<crate::json::Json>,
+    pub decode: fn(crate::json::Json) -> Result<crate::json::Json, String>, pub encode: fn(crate::json::Json) -> Result<crate::json::Json, String>, pub legacy_result: bool,
+    pub to_model_output: Option<fn(String, crate::json::Json, crate::json::Json) -> Vec<crate::json::Json>>, pub execute: Option<fn(crate::json::Json, ExecuteContext) -> crate::json::Json>,
 }
 
-pub fn runtime_tool<Tg0, Tg1, Tg2, Tg3, Tg4, Tg5, Tg6, Tg7, Tg8>(name: Tg0, description: Tg1, input_schema: Tg2, _unit: (), output_schema: Tg3, decode: Tg4, encode: Tg5, legacy_result: Tg6, to_model_output: Tg7, execute: Tg8) {
-    let decode = decode.unwrap_or(|input| Ok(input));
-    let encode = encode.unwrap_or(|value| Ok(value));
-    let legacy_result = legacy_result.unwrap_or(false);
-    RuntimeTool { name, description, input_schema, output_schema, decode, encode, legacy_result, to_model_output, execute }
-}
+pub fn runtime_tool( name: String, description: String, input_schema: crate::json::Json, _unit: (), output_schema: Option<crate::json::Json>,
+    decode: Option<fn(crate::json::Json) -> Result<crate::json::Json, String>>, encode: Option<fn(crate::json::Json) -> Result<crate::json::Json, String>>, legacy_result: Option<bool>,
+    to_model_output: Option< fn(String, crate::json::Json, crate::json::Json) -> Vec<crate::json::Json>, >, execute: Option<fn(crate::json::Json, ExecuteContext) -> crate::json::Json>,
+) -> RuntimeTool { RuntimeTool { name, description, input_schema, output_schema, decode: decode.unwrap_or(|input| Ok(input)), encode: encode.unwrap_or(|value| Ok(value)),
+        legacy_result: legacy_result.unwrap_or(false), to_model_output, execute, } }
 
 // toDefinitions: the wire definition of each tool, in order.
-pub fn to_definitions<Tg0>(tools: Tg0) {
-    tools.iter().cloned().map(|tool| {
-        let fields = vec![("name", crate::json::Json::String(tool.name)), ("description", crate::json::Json::String(tool.description)), ("inputSchema", tool.input_schema)];
-        {
-            let fields = match tool.output_schema {
-                Some(schema) => { let mut v = fields.clone(); v.extend(vec![("outputSchema", schema)]); v },
-                None => fields,
-            };
-            crate::json::Json::Object(fields)
-        }
-    }).collect::<Vec<_>>()
-}
+pub fn to_definitions(tools: Vec<RuntimeTool>) -> Vec<crate::json::Json> { tools .into_iter() .map(|tool| { let mut fields = vec![ ("name".to_string(), crate::json::Json::String(tool.name)),
+                ( "description".to_string(), crate::json::Json::String(tool.description), ), ("inputSchema".to_string(), tool.input_schema), ]; if let Some(schema) = tool.output_schema {
+                fields.push(("outputSchema".to_string(), schema)); } crate::json::Json::Object(fields) }) .collect() }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct DispatchResult {
-    pub result: crate::json::Json,
-    pub events: Vec<crate::json::Json>,
-}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct DispatchResult { pub result: crate::json::Json, pub events: Vec<crate::json::Json>, }
 
-pub fn result_event<Tg0>(call: ToolCall, value: Tg0) {
-    {
-        let fields = vec![("type", crate::json::Json::String("tool-result")), ("id", crate::json::Json::String(call.id)), ("name", crate::json::Json::String(call.name))];
-        {
-            let fields = match call.namespace {
-                Some(namespace) => { let mut v = fields.clone(); v.extend(vec![("namespace", crate::json::Json::String(namespace))]); v },
-                None => fields,
-            };
-            {
-                let fields = { let mut v = fields.clone(); v.extend(vec![("result", value)]); v };
-                {
-                    let fields = match call.native {
-                        Some(native) => { let mut v = fields.clone(); v.extend(vec![("native", native)]); v },
-                        None => fields,
-                    };
-                    DispatchResult { result: value, events: vec![crate::json::Json::Object(fields)] }
-                }
-            }
-        }
-    }
-}
+pub fn result_event(call: ToolCall, value: crate::json::Json) -> DispatchResult { let mut fields = vec![ ( "type".to_string(), crate::json::Json::String("tool-result".to_string()), ),
+        ("id".to_string(), crate::json::Json::String(call.id.clone())), ( "name".to_string(), crate::json::Json::String(call.name.clone()), ), ];
+    if let Some(namespace) = call.namespace.clone() { fields.push(( "namespace".to_string(), crate::json::Json::String(namespace), )); } fields.push(("result".to_string(), value.clone()));
+    if let Some(native) = call.native.clone() { fields.push(("native".to_string(), native)); } DispatchResult { result: value, events: vec![crate::json::Json::Object(fields)], } }
 
-pub fn error_result<Tg0>(call: ToolCall, message: Tg0) {
-    (result_event)(call, crate::json::Json::Object(vec![("type", crate::json::Json::String("error")), ("value", crate::json::Json::String(message))]))
-}
+pub fn error_result(call: ToolCall, message: String) -> DispatchResult { result_event( call, crate::json::Json::Object(vec![ ( "type".to_string(),
+                crate::json::Json::String("error".to_string()), ), ( "value".to_string(), crate::json::Json::String(message), ), ]), ) }
 
 /* dispatch: qualified identity (namespace.name) selects the tool;
    unknown tools and missing handlers are error results the model can
@@ -826,67 +330,25 @@ pub fn error_result<Tg0>(call: ToolCall, message: Tg0) {
    the output schema is an InvalidOutput AIError (a tool bug), not a
    result. The execute context carries id/name/namespace and an abort
    signal flipped by [interrupt].  */
-pub fn dispatch<Tg0, Tg1>(tools: Tg0, call: ToolCall, signal_aborted: Tg1) {
-    let signal_aborted = signal_aborted.unwrap_or(Box::new(false));
-    {
-        let qualified = match call.namespace {
-            Some(namespace) => format!("{}{}", namespace, format!("{}{}", ".", call.name)),
-            None => call.name,
-        };
-        match tools.iter().cloned().find(|x| (|tool| (tool.name == qualified))(x.clone())) {
-            None => Ok((error_result)(call, format!("No tool named \"{}\" is currently available. Please use a tool from the available tool list.", qualified))),
-            Some(tool) => match tool.execute {
-                None => Ok((error_result)(call, format!("Tool has no execute handler: {}", qualified))),
-                Some(execute) => match (tool.decode)(call.input) {
-                    Err(message) => Ok((error_result)(call, format!("Invalid tool input: {}", message))),
-                    Ok(decoded) => {
-                        let context = ExecuteContext { id: call.id, name: call.name, namespace: call.namespace, signal_aborted };
-                        match /* RT-TODO: try/with: panic payload is the exception message; Tool_failure/Failure arms both bind it */ match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Ok((execute)(decoded, context)))) {
-                            Ok(__v) => __v,
-                            Err(__payload) => { let __exn = __payload.downcast_ref::<String>().cloned().or_else(|| __payload.downcast_ref::<&str>().map(|x| x.to_string())).unwrap_or_else(|| "exception".to_string()); match __exn {
-                                message => Err((Failure)(message)),
-                                message => Err((Failure)(message)),
-                                exn => Err((Failure)(format!("{:?}", exn))),
-                            } },
-                        } {
-                            Err(Failure(message)) => Ok((error_result)(call, message)),
-                            Ok(value) => match (tool.encode)(value) {
-                                Err(message) => Err(crate::provider_error::make_reason("InvalidOutput", format!("Tool {} returned a value that doesn't match its output schema: {}", tool.name, message))),
-                                Ok(encoded) => {
-                                    let value = if (tool.legacy_result && (is_tool_result_value)(encoded)) {
-                                        encoded
-                                    } else {
-                                        (project)(tool.to_model_output, call.id, decoded, encoded)
-                                    };
-                                    Ok((result_event)(call, value))
-                                },
-                            },
-                        }
-                    },
-                },
-            },
-        }
-    }
-}
+pub fn dispatch( tools: Vec<RuntimeTool>, call: ToolCall, signal_aborted: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>, ) -> Result<DispatchResult, crate::provider_error::Reason> {
+    let signal_aborted = signal_aborted .unwrap_or_else(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))); let qualified = match call.namespace.clone() {
+        Some(namespace) => format!("{}.{}", namespace, call.name), None => call.name.clone(), }; match tools.into_iter().find(|tool| tool.name == qualified) { None => Ok(error_result( call,
+            format!( "No tool named \"{}\" is currently available. Please use a tool from the available tool list.", qualified ), )), Some(tool) => match tool.execute {
+            None => Ok(error_result( call, format!("Tool has no execute handler: {}", qualified), )), Some(execute) => match (tool.decode)(call.input.clone()) {
+                Err(message) => Ok(error_result( call, format!("Invalid tool input: {}", message), )), Ok(decoded) => { let context = ExecuteContext { id: call.id.clone(),
+                        name: call.name.clone(), namespace: call.namespace.clone(), signal_aborted, }; let decoded_for_project = decoded.clone();
+                    // RT-TODO: Tool_failure/Failure panic payload is the message.
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe( || execute(decoded, context), )) { Err(payload) => { let message = payload .downcast_ref::<String>()
+                                .cloned() .or_else(|| { payload .downcast_ref::<&str>() .map(|x| x.to_string()) }) .unwrap_or_else(|| "exception".to_string());
+                            Ok(error_result(call, message)) } Ok(value) => match (tool.encode)(value) { Err(message) => Err(crate::provider_error::make_reason( "InvalidOutput", format!(
+                                    "Tool {} returned a value that doesn't match its output schema: {}", tool.name, message ), )), Ok(encoded) => { let value = if tool.legacy_result
+                                    && is_tool_result_value(encoded.clone()) { encoded } else { project( tool.to_model_output, call.id.clone(), decoded_for_project, encoded, ) };
+                                Ok(result_event(call, value)) } }, } } }, }, } }
 
 /* runTools: a step's calls run concurrently with results in call
    order; a pending call with an error is not run and the model gets
    that error back. Provider-executed calls are never dispatched
    (the loop filters them; see Ai_loop.pending_calls).  */
-pub fn run_tools<Tg0, Tg1>(tools: Tg0, calls: Tg1) {
-    {
-        fn go<Tg0, Tg1>(acc: Tg0, __arg: Tg1) {
-            match __arg {
-                [] => Ok({ let mut v = acc.clone(); v.reverse(); v }),
-                [(call, error), rest @ ..] => match error {
-                    Some(message) => (go)({ let mut v = vec![(error_result)(call, message)]; v.extend(acc); v }, rest),
-                    None => match (dispatch)(tools, call) {
-                        Ok(result) => (go)({ let mut v = vec![result]; v.extend(acc); v }, rest),
-                        failure @ Err(_) => failure,
-                    },
-                },
-            }
-        }
-        (go)(Vec::new(), calls)
-    }
-}
+pub fn run_tools( tools: Vec<RuntimeTool>, calls: Vec<(ToolCall, Option<String>)>, ) -> Result<Vec<DispatchResult>, crate::provider_error::Reason> { let mut acc = Vec::new();
+    for (call, error) in calls { match error { Some(message) => acc.push(error_result(call, message)), None => match dispatch(tools.clone(), call, None) { Ok(result) => acc.push(result),
+                Err(failure) => return Err(failure), }, } } Ok(acc) }

@@ -310,7 +310,7 @@ pub fn open_dialog(model_favorites_at_open: Option<bool>, model_recent_at_open: 
 // dialog-session-list.tsx: initial resource load
 /* RT-TODO: top-level initializer; call at startup */
 pub fn init_tui_app_8677() {
-    *split_pick_open_hook().lock().unwrap() = |state| |__a0, __a1| open_dialog(state, DialogKind::Split_pick, __a0, __a1);
+    *split_pick_open_hook().lock() = |state| |__a0, __a1| open_dialog(state, DialogKind::Split_pick, __a0, __a1);
 }
 
 // dialog-select.tsx preserveSelection: rebuilding a dialog
@@ -416,7 +416,7 @@ pub fn plugin_slash_option<R>(state: State, name: String) -> R {
   // must not dispatch (the wake hook below only finds
   // live hosts, so it stays off there too)
         found @ Some(_) => found,
-        None => if ((crate::tui_slash::resolve(name) != None) || list_mem(name, vec!["goal".to_string(), "reply".to_string(), "reply-clear".to_string(), "secret".to_string()])) { None } else { (plugin_slash_wake_hook().lock().unwrap().clone())(name) },
+        None => if ((crate::tui_slash::resolve(name) != None) || list_mem(name, vec!["goal".to_string(), "reply".to_string(), "reply-clear".to_string(), "secret".to_string()])) { None } else { (plugin_slash_wake_hook().lock().clone())(name) },
     }
 }
 

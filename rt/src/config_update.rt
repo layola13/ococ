@@ -396,7 +396,7 @@ pub fn write_with_dirs(path: &str, content: &str) -> Result<(), String> {
 // update reloads before answering.
 // OCaml: update ?directory patch
 pub fn update(directory: Option<&str>, patch: &Json) -> Result<String, String> {
-    let _guard = UPDATE_LOCK.lock().unwrap();
+    let _guard = UPDATE_LOCK.lock();
     let directory = match directory {
         Some(directory) => directory.to_string(),
         None => crate::platform::paths::current().config.clone(),

@@ -15,6 +15,7 @@
    the original does not require the session to exist) --- */
 
 */
+pub type RtAny = String; // RT-TODO: placeholder type
 pub fn form_not_found(form_id: RtAny) {
   error "FormNotFoundError"
     [ ("id", Json.String form_id) ]
@@ -27,7 +28,8 @@ pub fn form_already_settled(form_id: RtAny) {
     [ ("id", Json.String form_id) ]
     ("Form already settled: " ^ form_id)
 
-let session_form_list ctx params =
+}
+pub fn session_form_list(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _ ->
       Ok
         (data_response
@@ -38,7 +40,8 @@ let session_form_list ctx params =
 /* The Form service is per-location (handlers/form.ts): listing
    another location returns none of this location's pending forms.
    A form whose session is unknown belongs to the serve location. */
-let form_list (ctx : Context) request =
+}
+pub fn form_list(ctx: Context, request: RtAny) {
   let directory =
     match crate::http_server::QueryParam request "location[directory]" {
     Some(directory) when directory <> "" =>
@@ -62,8 +65,8 @@ let form_list (ctx : Context) request =
        (Json.Array
           (List.map crate::session_deep::FormInfoJson
              (List.filter in_location (crate::session_deep::FormList ctx.deep ())))))
-
-let session_form_create ctx request params =
+}}}}
+pub fn session_form_create(ctx: RtAny, request: RtAny, params: RtAny) {
   let session_id = Option.value (param params "sessionID") ~default:"" in
   let* payload = parse_body request in
   let* id = string_field payload "id" in
@@ -88,8 +91,8 @@ let session_form_create ctx request params =
                ("Form already exists: " ^ form_id))
       Error (Session_deep.Form_invalid message) =>
           Error (invalid_request ~field:"fields" message))
-
-let owned_form ctx params =
+}}}
+pub fn owned_form(ctx: RtAny, params: RtAny) {
   let session_id = Option.value (param params "sessionID") ~default:"" in
   let form_id = Option.value (param params "formID") ~default:"" in
   match crate::session_store::Get ctx.store session_id {
@@ -99,12 +102,12 @@ let owned_form ctx params =
       Some(entry) when entry.crate::session_deep::SessionId = session_id =>
           Ok (form_id, Entry)
       _ => Error (form_not_found form_id))
-
-let session_form_get ctx params =
+}}}
+pub fn session_form_get(ctx: RtAny, params: RtAny) {
   let* _, entry = owned_form ctx params in
   Ok (data_response (crate::session_deep::FormDetailJson entry))
-
-let session_form_reply ctx request params =
+}
+pub fn session_form_reply(ctx: RtAny, request: RtAny, params: RtAny) {
   let* form_id, _ = owned_form ctx params in
   let* payload = parse_body request in
   let answer =
@@ -122,8 +125,8 @@ let session_form_reply ctx request params =
         (error "FormInvalidAnswerError"
            [ ("id", Json.String form_id) ]
            message)
-
-let session_form_cancel ctx request params =
+}}}
+pub fn session_form_cancel(ctx: RtAny, request: RtAny, params: RtAny) {
   let* form_id, _ = owned_form ctx params in
   let message = crate::http_server::QueryParam request "message" in
   match crate::session_deep::FormCancel ctx.deep ~id:form_id ~message {
@@ -142,8 +145,8 @@ let session_form_cancel ctx request params =
 /* Pending asks live in Permission's blocking registry: asks
    raised by real tools on serve worker threads and asks created
    through this route share one pending set. */
-
-let permission_request_json (pub request: crate::permission::Request) =
+}}
+pub fn permission_request_json(request: crate::permission::Request) {
   Json.Object
     ([
        ("id", Json.String request.id),
@@ -179,13 +182,13 @@ let permission_request_json (pub request: crate::permission::Request) =
     @ (match request.message {
       Some(message) => [ ("message", Json.String message) ]
       None => []))
-
-let permission_not_found request_id =
+}}}}}
+pub fn permission_not_found(request_id: RtAny) {
   error "PermissionNotFoundError"
     [ ("requestID", Json.String request_id) ]
     ("Permission request not found: " ^ request_id)
-
-let session_permission_create ctx request params =
+}
+pub fn session_permission_create(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let* payload = parse_body request in
       let* action = string_field payload "action" in
@@ -412,8 +415,8 @@ let session_permission_create ctx request params =
                         ("id", Json.String pending.id);
                         ("effect", Json.String effect);
                       ]))))
-
-let session_permission_list ctx params =
+}}}}}}}}}}}}}}
+pub fn session_permission_list(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       let requests =
         List.filter_map
@@ -424,8 +427,8 @@ let session_permission_list ctx params =
           (crate::permission::PendingRequests ())
       in
       Ok (data_response (Json.Array requests)))
-
-let owned_permission ctx params =
+}
+pub fn owned_permission(ctx: RtAny, params: RtAny) {
   let request_id = Option.value (param params "requestID") ~default:"" in
   match param params "sessionID" {
   None => Error (invalid_request "sessionID is required")
@@ -437,12 +440,12 @@ let owned_permission ctx params =
           Some(request) when request.crate::permission::SessionId = session_id =>
               Ok(request)
           _ => Error (permission_not_found request_id)))
-
-let session_permission_get ctx params =
+}}}}
+pub fn session_permission_get(ctx: RtAny, params: RtAny) {
   let* request = owned_permission ctx params in
   Ok (data_response (permission_request_json request))
-
-let session_permission_reply ctx request params =
+}
+pub fn session_permission_reply(ctx: RtAny, request: RtAny, params: RtAny) {
   let* pending = owned_permission ctx params in
   let* payload = parse_body request in
   let* decision = string_field payload "decision" in
@@ -504,15 +507,10 @@ let session_permission_reply ctx request params =
       Error
         (invalid_request ~field:"decision"
            "decision must be once, always or reject")
-
-let command_hook :
-    (session_id: string, name:string, text: string, payload:crate::json::T ->
-     Result< (), string * string>)
-    option
-    ref =
-  ref None
-
-let session_command ctx request params =
+}}}}}}}
+// RT-TODO: original: let command_hook : (session_id: string, name:string, text: string, payload:crate::json::T -> Result< (), string * string>) option ref = ref None
+pub static command_hook: std::sync::Mutex<Option<RtAny>> = std::sync::Mutex::new(None);
+pub fn session_command(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       let* payload = parse_body request in
       let payload = normalize_agents_payload payload in
@@ -571,8 +569,8 @@ let session_command ctx request params =
               None => execute_goal name text)
           None, _ => Error (payload_missing [ "name" ])
           _, None => Error (payload_missing [ "text" ])))
-
-let session_skill ctx request params =
+}}}}}}}
+pub fn session_skill(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let* () = require_open session in
       let* payload = parse_body request in
@@ -623,8 +621,8 @@ let session_skill ctx request params =
                 if crate::json::Find "resume" payload <> Some (Json.Bool false) then
                   Option.iter (|wake| wake session_id) ctx.prompt_wake;
                 Ok(no_content))
-
-let session_synthetic ctx request params =
+}}}
+pub fn session_synthetic(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let* payload = parse_body request in
       let* text = string_field payload "text" in
@@ -686,7 +684,8 @@ let session_synthetic ctx request params =
 /* ShellResult.userNotification (core/shell/result.ts): the
    synthetic text/metadata recorded when a user shell command ends,
    and the failed-to-start synthetic. */
-let shell_user_notification (info : crate::shell_registry::Info) _output_text =
+}}}}}}}}}
+pub fn shell_user_notification(info: crate::shell_registry::Info, _output_text: RtAny) {
   let text, truncated =
     crate::tool_bash::TruncateFile ~full_output_path:info.crate::shell_registry::File
       info.crate::shell_registry::File
@@ -715,7 +714,8 @@ let shell_user_notification (info : crate::shell_registry::Info) _output_text =
       }
   in
   (notification.text, Json.Object notification.metadata)
-let session_shell ctx request params =
+}
+pub fn session_shell(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
         let* payload = parse_body request in
         let* command = required_string_field payload "command" in
@@ -947,6 +947,4 @@ let session_shell ctx request params =
                               terminal.crate::shell_registry::Exit)
                          ~output:preview_output
                          ~time_completed:
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}

@@ -10,7 +10,7 @@
 use super::p01::*;
 use super::p02::resolve;
 use crate::json::Json;
-use crate::message::{AssistantContent, Json as MessageJson, Message};
+use crate::message::{AssistantContent, Json as MessageJson, T as Message};
 use crate::runner_provider as rp;
 
 // model-resolver.ts Resolved.credentialID: the active

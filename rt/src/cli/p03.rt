@@ -750,23 +750,23 @@ pub struct Context {
     pub plugin_default_model: Option<t>,
     pub plugin_wiring: Option<t>,
     // RT-TODO field: /* Server plugin load deferred off the TUI first frame
-     (root_tui)
+    // RT-TODO field cont:(root_tui)
     // RT-TODO field: run once by the startup thread, merging plugin
     // RT-TODO field cont: agents/catalog/commands into
     // RT-TODO field: /* Catalog load deferred off the TUI first frame (root_tui):
     // RT-TODO field cont: decoding the m
     // RT-TODO field: a turn submitted before it lands waits in ensure_catalog. */
-  deferred_catalog_
+    pub deferred_catalog: RtAny,
     // RT-TODO field: /* Plugin transform re-apply over the landed catalog, running
     // RT-TODO field cont: in the backgr
     // RT-TODO field: a turn
-     waits it out in ensure_catalog_full so plugin providers
-     route, 
+    // RT-TODO field cont:waits it out in ensure_catalog_full so plugin providers
+    // RT-TODO field cont:route,
     // RT-TODO field: /* Config hot reload (watcher / location.reload): the reload
     // RT-TODO field cont: rebuilds the c
     // RT-TODO field: None keeps the reload's own
-     attribution/free fallback. */
-  finalize_reload
+    // RT-TODO field cont: attribution/free fallback.
+    pub finalize_reload: RtAny,
     pub catalog_mutex: Mutex,
     // RT-TODO field: /* Session deep state (inbox/fork/move/revert/form), shared by
     // RT-TODO field cont: the server h
@@ -777,24 +777,24 @@ pub struct Context {
     // RT-TODO field: /* cxu save mode (user 2026-12-29): per-session cheap
     // RT-TODO field cont: compaction model over
     // RT-TODO field: a new session (or a restart) starts off. */
-  compaction_model_override : (strin
+    pub compaction_model_override: RtAny,
     pub compaction_model_override_mutex: Mutex,
     // RT-TODO field: /* cxu save call limit (user 2026-12-29): per-session
     // RT-TODO field cont: dialogue call limit s
     // RT-TODO field: new session starts off. */
-  save_limits : std::collections::HashMap<String, Save_limit.state>
+    pub save_limits: std::collections::HashMap<String, RtAny>,
     pub save_limits_mutex: Mutex,
     // RT-TODO field: /* priten auto-follow-up （自动追问， user 2026-12-29):
-     per-session state (Priten
+    // RT-TODO field cont: per-session state
     // RT-TODO field: default off, a new session starts off. */
-  priten_auto : (String, Priten_auto.s
+    pub priten_auto: RtAny,
     pub priten_auto_mutex: Mutex,
     // RT-TODO field: /* Forced summary model while a save-limit compaction runs
     // RT-TODO field cont: for a session (s
     // RT-TODO field: summarize reads it. */
-  save_limit_forced_model : (String, Message.model_ref) H
+    pub save_limit_forced_model: RtAny,
     // RT-TODO field: /* Generic upstream session id override registry (plugin
-     hook, SDK set/clea
+    // RT-TODO field cont: hook, SDK set/clear
     // RT-TODO field: cleared when the session is deleted. */
     pub upstream_session_ids: Upstream_sessio,
     // RT-TODO field: /* Config observers + the domain services they feed

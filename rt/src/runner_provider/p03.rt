@@ -1,5 +1,6 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 03 of runner_provider
+use super::{p01::*, p02::*, p04::*, p05::*, p06::*, p07::*, p08::*, p09::*};
 
 pub fn tool_output_schemas() {
   let str = crate::message::object [ ("type_", crate::message::string("string_")) ] ;
@@ -814,13 +815,16 @@ pub fn direct_tool<T0, T1, T2, T3, T5, T6>(description: T0, arg1: T1 /*RT-TODO p
 // after the direct tools in Tool.snapshot definitions.
 }
 
-let execute_tool ?(mode = crate::codemode::plain_mode) ?(wait = false)
-    ?(gates = crate::tool_namespace::all_gates) ?artifact_description
-    ?(image = false) ?(video = false) ?(machines = false)
-    ?(decision = false) ?(hidden = Vec::new()) ?(denied_actions = Vec::new())
-    ?(extra_entries = Vec::new()) ?(subagent_join = false)
-    ?(codemode_shell_timeout = false) ?shell_name ?(local = true)
-    ?(local_id = true) () : crate::provider_openai::tool =
+// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
+// let execute_tool ?(mode = crate::codemode::plain_mode) ?(wait = false)
+//     ?(gates = crate::tool_namespace::all_gates) ?artifact_description
+//     ?(image = false) ?(video = false) ?(machines = false)
+//     ?(decision = false) ?(hidden = Vec::new()) ?(denied_actions = Vec::new())
+//     ?(extra_entries = Vec::new()) ?(subagent_join = false)
+//     ?(codemode_shell_timeout = false) ?shell_name ?(local = true)
+//     ?(local_id = true) () : crate::provider_openai::tool =
+} // RT-TODO: brace balance, missing close(s) before next item
+pub fn execute_tool<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(mode: T0, wait: T1, gates: T2, artifact_description: T3, image: T4, video: T5, machines: T6, decision: T7, hidden: T8, denied_actions: T9, extra_entries: T10, subagent_join: T11, codemode_shell_timeout: T12, shell_name: T13, local: T14, local_id: T15) {
   let entries =
     crate::codemode_exec::registry_entries(mode) , tool_schemas
       , tool_output_schemas gates ?artifact_description

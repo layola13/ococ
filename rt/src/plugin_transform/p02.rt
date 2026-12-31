@@ -15,11 +15,11 @@ pub fn empty_seed_thunks() {
 
 }
 pub struct DomainRegistry {
-    pub agents: (agent_state, AgentEditor) state::t,
-    pub commands: (command_state, CommandEditor) state::t,
-    pub skills: (skill_state, SkillEditor) state::t,
-    pub providers: (provider_state, ProviderEditor) state::t,
-    pub models: (model_state, ModelEditor) state::t,
+    pub agents: super::p01::state::t<super::p01::AgentState, super::p01::AgentEditor>,
+    pub commands: super::p01::state::t<super::p01::CommandState, super::p01::CommandEditor>,
+    pub skills: super::p01::state::t<super::p01::SkillState, super::p01::SkillEditor>,
+    pub providers: super::p01::state::t<super::p01::ProviderState, super::p01::ProviderEditor>,
+    pub models: super::p01::state::t<super::p01::ModelState, RtAny>,
     pub events: Vec<String>,
 
 }

@@ -45,23 +45,22 @@ pub enum Message {
     add: Vec<Tool>,
     remove: Vec<String>,
     text: Option<String>,
-
-  User(String),
-  User_content of Vec<Part>
     },
+  User(String),
+  User_content(Vec<Part>),
   Assistant {
       text: String,
       thinking: Option<String>,
       signature: Option<String>,
       tool_calls: Vec<crate::provider_openai::ToolCall>,
     },
-  Tool_result { pub id: String, pub content: String, pub is_error: bool },
+  Tool_result { id: String, content: String, is_error: bool },
   Tool_result_content {
       id: String,
       content: Vec<Part>,
       is_error: bool,
-    }
-  Assistant_content of Vec<Part>
+    },
+  Assistant_content(Vec<Part>),
   /* Hosted server tools (anthropic-messages.ts lowerServerToolCall/
      lowerServerToolResult): provider-executed call + typed result
      blocks stay inside the assistant message, payload round-trips
@@ -74,8 +73,8 @@ pub enum Message {
   Assistant_compaction {
       provider: String,
       text: Option<String>,
-    }
-  Effort_update of Option<String>
+    },
+  Effort_update(Option<String>),
 
 
 }

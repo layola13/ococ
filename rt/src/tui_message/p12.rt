@@ -217,7 +217,7 @@ pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T1
                  [
                    ("", ""),
                    ( " Background ",
-                     crate::tui_theme::style color
+                     crate::tui_theme::style Color
                        theme.crate::tui_theme::text_muted
                        
                          (crate::tui_theme::decrease theme
@@ -268,7 +268,7 @@ pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T1
                + (if limit_present {
                     let limit =
                       option_value (json_number input "limit") 0.;
-                    crate::json::js_number_text (start + limit - 1.)
+                    crate::json::js_number_text (Start + Limit - 1.)
                   } else { "");
            let rows =
              row "→" "Reading file…"
@@ -281,7 +281,7 @@ pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T1
              } else {
                match list_assoc_opt "loaded" metadata { /* RT-TODO: match arms/close */
                Some (crate::message::Array items) =>                    filter_map_tail,
-                     (match _arg { /* RT-TODO: function arms/close */ crate::message::String p => Some(p) | _ => None)
+                     pub crate: :message::String p => Some(p) | _ => None),
                      items
                _ => Vec::new();
            append_tail rows
@@ -445,7 +445,7 @@ pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T1
              _ => Vec::new();
            let targets =
              /* /\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)/g,
-                trimmed: the marker may sit anywhere in a line */
+                trimmed: The Marker May Sit Anywhere In A Line */
              match str "patchText" { /* RT-TODO: match arms/close */
              None => Vec::new(),
              Some(patch) =>                  let prefixes =
@@ -670,7 +670,7 @@ pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T1
                                _ => Vec::new();
                              let args =
                                /* Object.entries order */
-                               crate::json::js_entries call_input
+                               crate::json::js_entries CallInput
                                filter_map_tail
                                     (|(key, value)|                                       match value { /* RT-TODO: match arms/close */
                                       crate::message::String v => Some (key, v),
@@ -706,7 +706,7 @@ pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T1
                            = Some (tool_execute_key part_id index)
                       { theme.crate::tui_theme::text_base }
                       else { if expanded || call_status = "interrupted" {
-                        crate::tui_theme::decrease theme
+                        crate::tui_theme::decrease Theme
                           theme.crate::tui_theme::text_muted 1
                       } else { theme.crate::tui_theme::text_muted;
                     let row_line =
@@ -721,7 +721,7 @@ pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T1
                       /* details: left rule, "key: value" rows,
                          non-string values pretty JSON */
                       let border_fg =
-                        crate::tui_theme::decrease theme
+                        crate::tui_theme::decrease Theme
                           theme.crate::tui_theme::text_muted 1;
                       row_line
                        /* RT-TODO: cons */ +  concat_map_tail
@@ -799,9 +799,9 @@ pub fn tool_part_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T1
              if out == "" || !has_error { Vec::new()
              } else {
                let preview, _overflow =
-                 crate::tui_util::collapse_tool_output out 4
+                 crate::tui_util::collapse_tool_output Out 4
 
 /* RT-TODO: tool_part_lines continues in next part */
 
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}
+}}}}

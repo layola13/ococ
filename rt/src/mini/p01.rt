@@ -110,14 +110,14 @@ pub fn empty_mini_config() {
 
 /* Some config when the document is a record whose mini section
    (if present) is schema-valid; None when it drops out.  */
-pub fn mini_config_of_json(__arg: _) {
+pub fn mini_config_of_json(__arg: super::RtTodo) {
     match __arg {
         crate::json::Json::Object(fields) => match fields.iter().find(|(k, _)| *k == "mini").map(|(_, v)| v.clone()) {
             None => Some(empty_mini_config),
             Some(crate::json::Json::Object(mini)) => {
                 let mut valid = Box::new(true);
                 {
-                    fn show_hide(key: _) {
+                    fn show_hide(key: super::RtTodo) {
                         match mini.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
                             None => None,
                             Some(crate::json::Json::String("show")) => Some(true),
@@ -129,7 +129,7 @@ pub fn mini_config_of_json(__arg: _) {
                         }
                     }
                     {
-                        fn bool_field(key: _) {
+                        fn bool_field(key: super::RtTodo) {
                             match mini.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
                                 None => None,
                                 Some(crate::json::Json::Bool(value)) => Some(value),
@@ -185,7 +185,7 @@ pub fn mini_config_of_json(__arg: _) {
     }
 }
 
-pub fn mini_config_of_text(text: _) {
+pub fn mini_config_of_text(text: super::RtTodo) {
     match crate::json::parse(text) {
         Ok(json) => (mini_config_of_json)(json),
         Error(_) => None,
@@ -195,9 +195,9 @@ pub fn mini_config_of_text(text: _) {
 /* mergeRecords(file, content) restricted to the mini section:
    content keys win, absent keys keep the file value. A dropped
    (invalid) document contributes nothing.  */
-pub fn merge_mini_config(file: _, content: _) {
+pub fn merge_mini_config(file: super::RtTodo, content: super::RtTodo) {
     {
-        fn pick(a: _, b: _) {
+        fn pick(a: super::RtTodo, b: super::RtTodo) {
             match b {
                 Some(_) => b,
                 None => a,
@@ -217,9 +217,9 @@ pub fn merge_mini_config(file: _, content: _) {
    replayLimit = flag ?? config.mini.replay_limit; the remaining
    settings resolve through resolveMiniSettings defaults, already
    in [options].  */
-pub fn apply_mini_config(options: _, config: _, flag_replay: _, flag_replay_limit: _) {
+pub fn apply_mini_config(options: super::RtTodo, config: super::RtTodo, flag_replay: super::RtTodo, flag_replay_limit: super::RtTodo) {
     {
-        fn or_default(value: _, current: _) {
+        fn or_default(value: super::RtTodo, current: super::RtTodo) {
             value.unwrap_or(current)
         }
         { replay: match flag_replay {
@@ -239,7 +239,7 @@ pub const textarea_max_rows: i64 = 6;
 pub const footer_menu_rows: i64 = 8;
 
 // packages/cli/src/mini.ts validate() + parseModel() error messages.
-pub fn validate_options(options: _) {
+pub fn validate_options(options: super::RtTodo) {
     match options.replay_limit {
         Some(limit) if (limit <= 0) => Error("--replay-limit must be a positive integer"),
         _ => if ((options.fork && (!options.continue_)) && (options.session_id == None)) {
@@ -261,7 +261,7 @@ pub fn validate_options(options: _) {
    merge_input filters empty on both), so an empty --prompt ""
    is no prompt at all: alone it merges to None, and beside
    piped text it adds no trailing blank line.  */
-pub fn merge_input(piped: _, prompt: _) {
+pub fn merge_input(piped: super::RtTodo, prompt: super::RtTodo) {
     match (prompt, piped) {
         (None, piped | Some(""), piped) => match piped {
             Some("") => None,
@@ -361,15 +361,15 @@ pub fn mini_theme() {
     crate::tui_theme::default
 }
 
-pub fn color_enabled(state: _) {
+pub fn color_enabled(state: super::RtTodo) {
     ((!state.options.mono) && (std::env::var("NO_COLOR").ok() == None))
 }
 
-pub fn styled(state: _, fg: _, text: _) {
+pub fn styled(state: super::RtTodo, fg: super::RtTodo, text: super::RtTodo) {
     crate::tui_theme::style((color_enabled)(state), fg, text)
 }
 
-pub fn agent_color(state: _) {
+pub fn agent_color(state: super::RtTodo) {
     {
         let index = match state.agent {
             "plan" => 1,
@@ -385,7 +385,7 @@ pub fn agent_color(state: _) {
 /* footer.view labels are display names (Build · Big Pickle ·
    OpenCode), not ids; ids arriving here are titlecased per word,
    with the opencode provider spelled OpenCode.  */
-pub fn display_label(id: _) {
+pub fn display_label(id: super::RtTodo) {
     match id {
         "opencode" => "OpenCode",
         "big-pickle" => "Big Pickle",
@@ -404,27 +404,27 @@ pub fn display_label(id: _) {
 
 /* prompt.shared.ts EXIT_COMMANDS / isExitCommand / isNewCommand /
    isCompactCommand  */
-pub fn is_exit_command(input: _) {
+pub fn is_exit_command(input: super::RtTodo) {
     {
         let text = (lower)((trim_rust)(input));
         ((text == ":q") || vec!["/exit", "/quit", "/q"].contains(&text))
     }
 }
 
-pub fn is_new_command(input: _) {
+pub fn is_new_command(input: super::RtTodo) {
     ((lower)((trim_rust)(input)) == "/new")
 }
 
-pub fn is_compact_command(input: _) {
+pub fn is_compact_command(input: super::RtTodo) {
     ((lower)((trim_rust)(input)) == "/compact")
 }
 
-pub fn is_settings_command(input: _) {
+pub fn is_settings_command(input: super::RtTodo) {
     ((lower)((trim_rust)(input)) == "/settings")
 }
 
 // /memory on|off|status (user addition): returns the argument
-pub fn memory_command_args(input: _) {
+pub fn memory_command_args(input: super::RtTodo) {
     {
         let text = (trim)(input);
         if (text == "/memory") {
@@ -440,7 +440,7 @@ pub fn memory_command_args(input: _) {
 }
 
 // /fps on|off|status (user addition): returns the argument
-pub fn fps_command_args(input: _) {
+pub fn fps_command_args(input: super::RtTodo) {
     {
         let text = (trim)(input);
         if (text == "/fps") {
@@ -455,19 +455,19 @@ pub fn fps_command_args(input: _) {
     }
 }
 
-pub fn is_editor_command(input: _) {
+pub fn is_editor_command(input: super::RtTodo) {
     ((lower)((trim_rust)(input)) == "/editor")
 }
 
 // /goal server command (parseSlashHead, case-sensitive)
-pub fn is_goal_command(input: _) {
+pub fn is_goal_command(input: super::RtTodo) {
     {
         let text = (trim)(input);
         ((text == "/goal") || ((((text.len() as i64) > 6) && (text[(0) as usize..((0) + (5)) as usize].to_string() == "/goal")) && ((((text[(5) as usize] == b' ') || (text[(5) as usize] == b'\t')) || (text[(5) as usize] == b'\n')) || (text[(5) as usize] == b'\r'))))
     }
 }
 
-pub fn take_last(limit: _, list: _) {
+pub fn take_last(limit: super::RtTodo, list: super::RtTodo) {
     {
         let len = (list.len() as i64);
         if (len <= limit) {
@@ -488,7 +488,7 @@ pub fn take_last(limit: _, list: _) {
    when the message has tools and tools are hidden, reasoning only
    with thinking shown, tool rows only with tools shown, and the
    settled error last.  */
-pub fn file_json_string(files: _, key: _) {
+pub fn file_json_string(files: super::RtTodo, key: super::RtTodo) {
     match files {
         crate::message::Message::Object(fields) => match fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
             Some(crate::message::Message::String(value)) => Some(value),
@@ -498,7 +498,7 @@ pub fn file_json_string(files: _, key: _) {
     }
 }
 
-pub fn user_image_entries(files: _) {
+pub fn user_image_entries(files: super::RtTodo) {
     {
         let images = files.unwrap_or(Vec::new()).iter().cloned().filter_map(|file| match (file_json_string)(file, "uri") {
             Some(uri) if (((uri.len() as i64) > 11) && (uri[(0) as usize..((0) + (11)) as usize].to_string() == "data:image/")) => {
@@ -561,7 +561,7 @@ pub fn user_image_entries(files: _) {
 
 /* Structured tool input for plugin frontends (exec command,
    read/search targets, plan steps, patch diffs), as JSON.  */
-pub fn json_of_message_json(__arg: _) {
+pub fn json_of_message_json(__arg: super::RtTodo) {
     match __arg {
         crate::message::Message::Null => crate::json::Json::Null,
         crate::message::Message::Bool(b) => crate::json::Json::Bool(b),
@@ -583,7 +583,7 @@ pub fn json_of_message_json(__arg: _) {
    renderers' toolState (entry_failed below): it sits after the
    input fields, so a tool input carrying its own [_status]
    never shadows the real outcome.  */
-pub fn tool_detail(state: _) {
+pub fn tool_detail(state: super::RtTodo) {
     {
         let (input, status, metadata) = match state {
             crate::message::Message::Streaming(_) => (None, "streaming", Vec::new()),
@@ -616,14 +616,14 @@ pub fn tool_detail(state: _) {
    serializes compactly, so a failed entry's detail always
    contains the needle, and only a possible failure pays the
    JSON parse that confirms it.  */
-pub fn entry_failed(entry: _) {
+pub fn entry_failed(entry: super::RtTodo) {
     ((entry.kind == Tool) && {
         let needle = "\"_status\":\"error\"";
         {
             let n = (needle.len() as i64);
             let h = (entry.detail.len() as i64);
             {
-                fn contains(i: _) {
+                fn contains(i: super::RtTodo) {
                     (((i + n) <= h) && ((entry.detail[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (contains)((i + 1))))
                 }
                 ((contains)(0) && match crate::json::parse(entry.detail) {
@@ -642,7 +642,7 @@ pub fn entry_failed(entry: _) {
     })
 }
 
-pub fn entries_of_message(options: _, message: _) {
+pub fn entries_of_message(options: super::RtTodo, message: super::RtTodo) {
     match message {
         crate::message::Message::User(/* RT-TODO: record pattern type */ { text, files, _ }) => { let mut v = if ((trim)(text) == "") {
             Vec::new()
@@ -735,7 +735,7 @@ pub fn entries_of_message(options: _, message: _) {
     }
 }
 
-pub fn entry_of_message(message: _) {
+pub fn entry_of_message(message: super::RtTodo) {
     match (entries_of_message)(default_options, message) {
         /* RT-TODO: cons pattern head/tail */ [entry, ..] /* tail: _ */ => entry,
         [] => Entry { kind: System, text: crate::message::text_of(message), detail: "" },
@@ -747,14 +747,14 @@ pub fn entry_of_message(message: _) {
    which messages land. With --no-replay scrollback starts empty
    (history is still hydrated silently in the original, so prompt
    history and first-turn state are unaffected).  */
-pub fn replayed_type(__arg: _) {
+pub fn replayed_type(__arg: super::RtTodo) {
     match __arg {
         "user" | "assistant" | "compaction" | "skill" | "shell" => true,
         _ => false,
     }
 }
 
-pub fn replay_entries(options: _, session: _) {
+pub fn replay_entries(options: super::RtTodo, session: super::RtTodo) {
     if (!options.replay) {
         Vec::new()
     } else {
@@ -777,16 +777,16 @@ pub fn replay_entries(options: _, session: _) {
    their mention) -- two prompts with the same text and file uri
    but a different filename, mime, mention, agent or skill are
    distinct history entries, not adjacent duplicates.  */
-pub fn history_parts_key(files: _, agents: _, skills: _) {
+pub fn history_parts_key(files: super::RtTodo, agents: super::RtTodo, skills: super::RtTodo) {
     {
-        fn field(json: _, key: _) {
+        fn field(json: super::RtTodo, key: super::RtTodo) {
             match json {
                 crate::message::Message::Object(fields) => fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()),
                 _ => None,
             }
         }
         {
-            fn mention(json: _) {
+            fn mention(json: super::RtTodo) {
                 match ((field)(json, "start"), (field)(json, "end"), (file_json_string)(json, "text")) {
                     (Some(crate::message::Message::Int(start)), Some(crate::message::Message::Int(stop)), Some(text)) if ((start >= 0) && (stop >= 0)) => crate::json::Json::Array(vec![crate::json::Json::Number((start).to_string()), crate::json::Json::Number((stop).to_string()), crate::json::Json::String(text)]),
                     _ => crate::json::Json::Null,
@@ -798,7 +798,7 @@ pub fn history_parts_key(files: _, agents: _, skills: _) {
                     None => crate::json::Json::Null,
                 };
                 {
-                    fn file_part(file: _) {
+                    fn file_part(file: super::RtTodo) {
                         {
                             let uri = {
                                 let source = (field)(file, "source").unwrap_or(crate::message::Message::Null);
@@ -833,7 +833,7 @@ pub fn history_parts_key(files: _, agents: _, skills: _) {
                         }
                     }
                     {
-                        fn named_part(kind: _, key: _, item: _) {
+                        fn named_part(kind: super::RtTodo, key: super::RtTodo, item: super::RtTodo) {
                             crate::json::Json::Array(vec![crate::json::Json::String(kind), crate::json::Json::String((file_json_string)(item, key).unwrap_or("")), (mention)((field)(item, "mention").unwrap_or(crate::message::Message::Null))])
                         }
                         crate::json::Json::Array({ let mut v = files.unwrap_or(Vec::new()).iter().cloned().map(file_part).collect::<Vec<_>>().clone(); v.extend({ let mut v = agents.unwrap_or(Vec::new()).iter().cloned().map((named_part)("agent", "name")).collect::<Vec<_>>().clone(); v.extend(skills.unwrap_or(Vec::new()).iter().cloned().map((named_part)("skill", "id")).collect::<Vec<_>>()); v }); v })
@@ -848,7 +848,7 @@ pub fn history_parts_key(files: _, agents: _, skills: _) {
    Loaded session prompts are normal-mode with no command
    (session.shared.ts messagePrompt); a pushed shell prompt
    differs from a normal one with the same text.  */
-pub fn history_key(shell: _, files: _, agents: _, skills: _) {
+pub fn history_key(shell: super::RtTodo, files: super::RtTodo, agents: super::RtTodo, skills: super::RtTodo) {
     format!("{}{}", if shell {
         "shell\n"
     } else {
@@ -859,16 +859,16 @@ pub fn history_key(shell: _, files: _, agents: _, skills: _) {
 /* messagePrompt parts as restorable draft parts: files become
    chips carrying their mention label (or none), agents/skills
    become mentions (mentionless ones keep empty text).  */
-pub fn history_parts_of_message(files: _, agents: _, skills: _) {
+pub fn history_parts_of_message(files: super::RtTodo, agents: super::RtTodo, skills: super::RtTodo) {
     {
-        fn field(json: _, key: _) {
+        fn field(json: super::RtTodo, key: super::RtTodo) {
             match json {
                 crate::message::Message::Object(fields) => fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()),
                 _ => None,
             }
         }
         {
-            fn mention_of(json: _) {
+            fn mention_of(json: super::RtTodo) {
                 {
                     let mention = (field)(json, "mention").unwrap_or(crate::message::Message::Null);
                     match ((field)(mention, "start"), (field)(mention, "end"), (file_json_string)(mention, "text")) {
@@ -878,7 +878,7 @@ pub fn history_parts_of_message(files: _, agents: _, skills: _) {
                 }
             }
             {
-                fn file_chip(file: _) {
+                fn file_chip(file: super::RtTodo) {
                     {
                         let source = (field)(file, "source").unwrap_or(crate::message::Message::Null);
                         {
@@ -901,7 +901,7 @@ pub fn history_parts_of_message(files: _, agents: _, skills: _) {
                     }
                 }
                 {
-                    fn named(kind: _, key: _, item: _) {
+                    fn named(kind: super::RtTodo, key: super::RtTodo, item: super::RtTodo) {
                         {
                             let (start, stop, text) = (mention_of)(item);
                             /* RT-TODO: record literal type */ { kind, name: (file_json_string)(item, key).unwrap_or(""), start, stop, text, path: None }
@@ -914,7 +914,7 @@ pub fn history_parts_of_message(files: _, agents: _, skills: _) {
     }
 }
 
-pub fn prompt_history_entries_of_session(session: _) {
+pub fn prompt_history_entries_of_session(session: super::RtTodo) {
     (take_last)(history_limit, crate::session::history(session).iter().cloned().filter_map(|__arg| match __arg {
         crate::message::Message::User(/* RT-TODO: record pattern type */ { text, files, agents, skills, _ }) => {
             let has_file = match files {

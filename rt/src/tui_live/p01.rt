@@ -1,5 +1,6 @@
 // Ported from lib/tui_live.ml (ococ 0.1.249)
 // part 01 of tui_live
+use super::{p02::*, p03::*, p04::*};
 
 // TUI live turn wiring: submit -> streaming Turn.event fold ->
 // message rendering, with spinner, two-stage esc interrupt and the
@@ -31,10 +32,10 @@ pub struct Request {
 }
 
 
-pub type Ask = Box<dyn Fn(crate::permission::Request) -> crate::permission::Reply , Option<String>>;
+pub type Ask = Box<dyn Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>)>;
 
 
-pub type Transport = Box<dyn Fn(Request, (crate::turn::Event, ()), Ask) -> Result<(), String>>;
+pub type Transport = Box<dyn Fn(Request, Box<dyn Fn(crate::turn::Event) -> ()>, Ask) -> Result<(), String>>;
 
 
 pub fn structured_errors<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (int_, Message.error option_)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {

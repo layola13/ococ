@@ -425,7 +425,7 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
                         with
                         | Ok _ -> Ok None
                         | Error _ as error -> error)
-                  }
+                  // RT-TODO stitch begin/end close: }
                   else {
                     (match agent with
                     | Some agent_id -> session.agent <- Some agent_id

@@ -1,5 +1,6 @@
 // Ported from lib/tui_effects.ml (ococ 0.1.249)
 // part 01 of tui_effects
+use super::{p02::*};
 
 // TUI dialog side effects, 1:1 opencode:
 // - Settings (component/dialog-config.tsx): change() writes the
@@ -856,7 +857,7 @@ pub enum McpToggle {
 }
 
 
-pub fn mcp_toggle<T0, T2>(loading: T0, servers: crate::tui_dialogs::Vec<McpServer>, name: T2) {
+pub fn mcp_toggle<T0, T2>(loading: T0, servers: Vec<crate::tui_dialogs::McpServer>, name: T2) {
   if crate::list::mem(name, loading) { Mcp_busy
   } else {
     match crate::list::find_opt((|s| s.crate::tui_dialogs::name = name), servers) {

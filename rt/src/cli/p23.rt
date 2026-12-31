@@ -851,3 +851,5 @@ pub fn mini_live_terminal(arg0: RtAny /* pattern: plugin_frontend = false */, la
                          printed = rt_list_length settled);
                   let fresh =
 } // RT-TODO: giant decl split, see continuation
+} // RT-TODO stitch: giant decl continuation in next part
+} // RT-TODO stitch close

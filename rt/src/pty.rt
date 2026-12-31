@@ -5,10 +5,9 @@ pub use p01::*;
 pub mod p02;
 pub use p02::*;
 pub mod p03;
-pub use p03::*;
 pub mod p04;
-pub use p04::*;
 pub mod p05;
-pub use p05::*;
 pub mod p06;
-pub use p06::*;
+// persistent is split across p03-p06; each part re-exports the previous
+// part's persistent, so p06::persistent is the unified module.
+pub use p06::persistent;

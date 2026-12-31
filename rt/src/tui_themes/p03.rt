@@ -1,7 +1,7 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<crate::tui_theme::TuiTheme, String> {
+pub fn resolve_v2(name: super::RtTodo, document: crate::json::Json, mode: Mode) -> Result<crate::tui_theme::TuiTheme, String> {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let document_fields = (fields_of)(document);
         {
@@ -69,7 +69,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                 {
                                                     /* Resolve one provided mode; called for every provided mode so a
        broken unused mode still fails parsing.  */
-                                                    fn resolve_mode(candidate: _, mode_doc: _) {
+                                                    fn resolve_mode(candidate: super::RtTodo, mode_doc: super::RtTodo) {
                                                         {
                                                             let merged = (deep_merge)(base, mode_doc);
                                                             {
@@ -80,7 +80,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                         None => (invalid_word)(()),
                                                                     };
                                                                     {
-                                                                        fn scale_of(hue_name: _, seen: _) {
+                                                                        fn scale_of(hue_name: super::RtTodo, seen: super::RtTodo) {
                                                                             {
                                                                                 if seen.contains(&hue_name) {
                                                                                     (invalid_word)(());
@@ -100,7 +100,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                             }
                                                                         }
                                                                         {
-                                                                            fn scale_of(hue_name: _) {
+                                                                            fn scale_of(hue_name: super::RtTodo) {
                                                                                 (scale_of)(hue_name, Vec::new())
                                                                             }
                                                                             {
@@ -154,9 +154,9 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                             None => dialog,
                                                                                                         };
                                                                                                         {
-                                                                                                            fn known_path(path: _) {
+                                                                                                            fn known_path(path: super::RtTodo) {
                                                                                                                 {
-                                                                                                                    fn stateful(prefix: _, __arg: _) {
+                                                                                                                    fn stateful(prefix: super::RtTodo, __arg: super::RtTodo) {
                                                                                                                         match __arg {
                                                                                                                             ["base"] => true,
                                                                                                                             [state] => vec!["$hovered", "$focused", "$pressed", "$selected", "$disabled"].contains(&state),
@@ -192,7 +192,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                 }
                                                                                                             }
                                                                                                             {
-                                                                                                                fn lookup(context: _, path: _) {
+                                                                                                                fn lookup(context: super::RtTodo, path: super::RtTodo) {
                                                                                                                     match path {
                                                                                                                         /* RT-TODO: cons pattern head/tail */ ["hue", ..] /* tail: rest */ => match { let mut v = rest.clone(); v.reverse(); v } {
                                                                                                                             /* RT-TODO: cons pattern head/tail */ [step, ..] /* tail: name_parts */ => {
@@ -205,7 +205,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                             [] => (invalid_word)(()),
                                                                                                                         },
                                                                                                                         _ => {
-                                                                                                                            fn go(json: _, __arg: _) {
+                                                                                                                            fn go(json: super::RtTodo, __arg: super::RtTodo) {
                                                                                                                                 match __arg {
                                                                                                                                     [] => json,
                                                                                                                                     /* RT-TODO: cons pattern head/tail */ [key, ..] /* tail: rest */ => match crate::json::find(key, json) {
@@ -219,7 +219,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                     }
                                                                                                                 }
                                                                                                                 {
-                                                                                                                    fn resolve_color(context: _, value: _, chain: _) {
+                                                                                                                    fn resolve_color(context: super::RtTodo, value: super::RtTodo, chain: super::RtTodo) {
                                                                                                                         match value {
                                                                                                                             crate::json::Json::String("transparent") => crate::tui_theme::transparent,
                                                                                                                             crate::json::Json::String(s) if (is_hex_color)(s) => crate::tui_theme::of_hex(s),
@@ -247,7 +247,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                         }
                                                                                                                     }
                                                                                                                     {
-                                                                                                                        fn color_at(context: _, path: _) {
+                                                                                                                        fn color_at(context: super::RtTodo, path: super::RtTodo) {
                                                                                                                             match (lookup)(context, path) {
                                                                                                                                 Color(color) => color,
                                                                                                                                 Json(value) => (resolve_color)(context, value, Vec::new()),
@@ -256,9 +256,9 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                         {
                                                                                                                             /* Present-but-broken optional colors still fail; only absent
          find colors take the resolve.ts defaults.  */
-                                                                                                                            fn color_opt(context: _, path: _) {
+                                                                                                                            fn color_opt(context: super::RtTodo, path: super::RtTodo) {
                                                                                                                                 {
-                                                                                                                                    fn present(json: _, __arg: _) {
+                                                                                                                                    fn present(json: super::RtTodo, __arg: super::RtTodo) {
                                                                                                                                         match __arg {
                                                                                                                                             [] => Some(json),
                                                                                                                                             /* RT-TODO: cons pattern head/tail */ [key, ..] /* tail: rest */ => match crate::json::find(key, json) {
@@ -274,11 +274,11 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                                 }
                                                                                                                             }
                                                                                                                             {
-                                                                                                                                fn stateful_at(context: _, path: _) {
+                                                                                                                                fn stateful_at(context: super::RtTodo, path: super::RtTodo) {
                                                                                                                                     {
                                                                                                                                         let base = (color_at)(context, { let mut v = path.clone(); v.extend(vec!["base"]); v });
                                                                                                                                         {
-                                                                                                                                            fn state(name: _) {
+                                                                                                                                            fn state(name: super::RtTodo) {
                                                                                                                                                 match (color_opt)(context, { let mut v = path.clone(); v.extend(vec![format!("{}{}", "$", name)]); v }) {
                                                                                                                                                     Some(color) => color,
                                                                                                                                                     None => base,
@@ -289,7 +289,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                                     }
                                                                                                                                 }
                                                                                                                                 {
-                                                                                                                                    fn feedback_at(context: _, path: _) {
+                                                                                                                                    fn feedback_at(context: super::RtTodo, path: super::RtTodo) {
                                                                                                                                         {
                                                                                                                                             let base = (color_at)(context, { let mut v = path.clone(); v.extend(vec!["base"]); v });
                                                                                                                                             /* RT-TODO: record literal type */ { base, muted: match (color_opt)(context, { let mut v = path.clone(); v.extend(vec!["muted"]); v }) {
@@ -315,7 +315,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                                                                 {
                                                                                                                                                                     let background_action_primary = (stateful_at)(main, vec!["background", "action", "primary"]);
                                                                                                                                                                     {
-                                                                                                                                                                        fn hue_or_neutral(hue_name: _) {
+                                                                                                                                                                        fn hue_or_neutral(hue_name: super::RtTodo) {
                                                                                                                                                                             if hue_fields.iter().any(|(k, _)| *k == hue_name) {
                                                                                                                                                                                 (scale_of)(hue_name)
                                                                                                                                                                             } else {
@@ -334,7 +334,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                                                                                     None => None,
                                                                                                                                                                                 };
                                                                                                                                                                                 {
-                                                                                                                                                                                    fn from_surface(key: _) {
+                                                                                                                                                                                    fn from_surface(key: super::RtTodo) {
                                                                                                                                                                                         match surface {
                                                                                                                                                                                             Some(primary) => match crate::json::find(key, primary) {
                                                                                                                                                                                                 Some(value) => Some((resolve_color)(dialog, value, Vec::new())),
@@ -367,7 +367,7 @@ pub fn resolve_v2(name: _, document: crate::json::Json, mode: Mode) -> Result<cr
                                                                                                                                                                                     /* Resolve the dialog/footer surfaces fully, as resolveView
          does for every view while parsing.  */
                                                                                                                                                                                     let all_paths = {
-                                                                                                                                                                                        fn stateful(prefix: _) {
+                                                                                                                                                                                        fn stateful(prefix: super::RtTodo) {
                                                                                                                                                                                             vec!["base", "$hovered", "$focused", "$pressed", "$selected", "$disabled"].iter().cloned().map(|key| { let mut v = prefix.clone(); v.extend(vec![key]); v }).collect::<Vec<_>>()
                                                                                                                                                                                         }
                                                                                                                                                                                         { let mut v = vec![vec!["text", "base"], vec!["text", "muted"], vec!["text", "faint"], vec!["text", "selection"], vec!["background", "base"], vec!["background", "selection"], vec!["background", "raised", "base"], vec!["background", "raised", "high"], vec!["background", "raised", "max"], vec!["border", "base"], vec!["scrollbar", "base"]].clone(); v.extend({ let mut v = vec!["primary", "secondary", "destructive"].iter().cloned().flat_map(|variant| { let mut v = (stateful)(vec!["text", "action", variant]).clone(); v.extend((stateful)(vec!["background", "action", variant])); v }).collect::<Vec<_>>().clone(); v.extend({ let mut v = (stateful)(vec!["text", "formfield"]).clone(); v.extend({ let mut v = (stateful)(vec!["background", "formfield"]).clone(); v.extend({ let mut v = vec!["error", "warning", "success", "info"].iter().cloned().flat_map(|kind| vec![vec!["text", "feedback", kind, "base"], vec!["text", "feedback", kind, "muted"], vec!["background", "feedback", kind, "base"]]).collect::<Vec<_>>().clone(); v.extend({ let mut v = syntax_tokens.iter().cloned().map(|token| vec!["syntax", token]).collect::<Vec<_>>().clone(); v.extend({ let mut v = markdown_tokens.iter().cloned().map(|token| vec!["markdown", token]).collect::<Vec<_>>().clone(); v.extend(vec![vec!["diff", "text", "added"], vec!["diff", "text", "removed"], vec!["diff", "text", "context"], vec!["diff", "text", "hunkHeader"], vec!["diff", "background", "added"], vec!["diff", "background", "removed"], vec!["diff", "background", "context"], vec!["diff", "highlight", "added"], vec!["diff", "highlight", "removed"], vec!["diff", "lineNumber", "text"], vec!["diff", "lineNumber", "background", "added"], vec!["diff", "lineNumber", "background", "removed"]]); v }); v }); v }); v }); v }); v }); v }
@@ -450,14 +450,14 @@ pub fn builtin_v1_names() {
     builtin_v1_documents.iter().cloned().map(fst).collect::<Vec<_>>()
 }
 
-pub fn parse_document(json: _) {
+pub fn parse_document(json: super::RtTodo) {
     match crate::json::parse(json) {
         Ok(document) => Some(document),
         Error(_) => None,
     }
 }
 
-pub fn builtin_v1(name: _) {
+pub fn builtin_v1(name: super::RtTodo) {
     match builtin_v1_documents.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
         Some(json) => (parse_document)(json),
         None => None,
@@ -479,27 +479,27 @@ pub fn empty_registry() {
     Registry { custom: Vec::new(), system: None }
 }
 
-pub fn is_theme_source(__arg: _) {
+pub fn is_theme_source(__arg: super::RtTodo) {
     match __arg {
         crate::json::Json::Object(fields) => (fields.iter().any(|(k, _)| *k == "theme") || fields.iter().any(|(k, _)| *k == "base")),
         _ => false,
     }
 }
 
-pub fn set_custom_themes(registry: _, themes: _) {
+pub fn set_custom_themes(registry: super::RtTodo, themes: super::RtTodo) {
     { custom: themes.iter().cloned().filter(|x| (|__p0| {
         let (_, source) = __p0;
         (is_theme_source)(source)
     })(x.clone())).collect::<Vec<_>>(), ..registry.clone() }
 }
 
-pub fn set_system_theme(registry: _, system: _) {
+pub fn set_system_theme(registry: super::RtTodo, system: super::RtTodo) {
     { system, ..registry.clone() }
 }
 
 /* Plugin theme request: add/replace one custom theme without
    dropping the discovered customs.  */
-pub fn register_custom_theme(registry: _, name: _, document: _) {
+pub fn register_custom_theme(registry: super::RtTodo, name: super::RtTodo, document: super::RtTodo) {
     if (is_theme_source)(document) {
         { custom: { let mut v = vec![(name, document)]; v.extend(registry.custom.iter().cloned().filter(|(k, _)| *k != name).collect::<Vec<_>>()); v }, ..registry.clone() }
     } else {
@@ -507,7 +507,7 @@ pub fn register_custom_theme(registry: _, name: _, document: _) {
     }
 }
 
-pub fn all_names(registry: _) {
+pub fn all_names(registry: super::RtTodo) {
     {
         let names = { let mut v = builtin_v1_names.clone(); v.extend({ let mut v = vec!["opencode", "opencode-classic"].clone(); v.extend(registry.custom.iter().cloned().map(fst).collect::<Vec<_>>()); v }); v };
         {
@@ -528,7 +528,7 @@ pub fn all_names(registry: _) {
 // system always present: generated, else custom system, else opencode
 /* context/theme.tsx alias: "opencode2" was the new theme's name
    before it became "opencode" (unless a custom opencode2 exists)  */
-pub fn alias_name(registry: _, name: _) {
+pub fn alias_name(registry: super::RtTodo, name: super::RtTodo) {
     if ((name == "opencode2") && (!registry.custom.iter().any(|(k, _)| *k == "opencode2"))) {
         "opencode"
     } else {
@@ -536,12 +536,12 @@ pub fn alias_name(registry: _, name: _) {
     }
 }
 
-pub fn has_theme(registry: _, name: _) {
+pub fn has_theme(registry: super::RtTodo, name: super::RtTodo) {
     ((name != "") && (all_names)(registry).contains(&(alias_name)(registry, name)))
 }
 
 // dialogs/theme_list.rs: sort_by_key(lowercase), stable
-pub fn theme_list(registry: _) {
+pub fn theme_list(registry: super::RtTodo) {
     crate::fuzzy::sort_lowercase((all_names)(registry))
 }
 
@@ -551,7 +551,7 @@ pub const theme_list_placeholder: &str = "Search themes";
 
 /* parseTheme(source, name, {newDesigns}): v1 documents migrate
    through migrateV1NewDesigns while the experiment is on.  */
-pub fn resolve_source(name: _, source: _, mode: _, new_designs: _) {
+pub fn resolve_source(name: super::RtTodo, source: super::RtTodo, mode: super::RtTodo, new_designs: super::RtTodo) {
     let new_designs = new_designs.unwrap_or(true);
     if (crate::json::find("theme", source) != None) {
         (resolve_v1)(new_designs, name, source, mode)
@@ -560,7 +560,7 @@ pub fn resolve_source(name: _, source: _, mode: _, new_designs: _) {
     }
 }
 
-pub fn source_of(registry: _, name: _) {
+pub fn source_of(registry: super::RtTodo, name: super::RtTodo) {
     {
         let name = (alias_name)(registry, name);
         match name {
@@ -583,7 +583,7 @@ pub fn source_of(registry: _, name: _) {
 /* select.ts themeModes / context/theme.tsx modes(): v2 documents
    provide the modes they carry; v1 documents provide both unless
    identical opaque backgrounds collapse to the detected mode.  */
-pub fn theme_modes(registry: _, name: _) {
+pub fn theme_modes(registry: super::RtTodo, name: super::RtTodo) {
     {
         let name = (alias_name)(registry, name);
         match (source_of)(registry, name) {
@@ -612,11 +612,11 @@ pub fn theme_modes(registry: _, name: _) {
     }
 }
 
-pub fn supports_mode(registry: _, name: _, mode: _) {
+pub fn supports_mode(registry: super::RtTodo, name: super::RtTodo, mode: super::RtTodo) {
     (theme_modes)(registry, name).contains(&mode)
 }
 
-pub fn resolve(registry: _, name: _, mode: _, new_designs: _) {
+pub fn resolve(registry: super::RtTodo, name: super::RtTodo, mode: super::RtTodo, new_designs: super::RtTodo) {
     let new_designs = new_designs.unwrap_or(true);
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok((resolve_inner)(new_designs, registry, name, mode)) })() {
         Ok(__v) => __v,
@@ -625,11 +625,11 @@ pub fn resolve(registry: _, name: _, mode: _, new_designs: _) {
         },
     }
 }
-pub fn resolve_inner(new_designs: _, registry: _, name: _, mode: _) {
+pub fn resolve_inner(new_designs: super::RtTodo, registry: super::RtTodo, name: super::RtTodo, mode: super::RtTodo) {
     {
         let name = (alias_name)(registry, name);
         {
-            fn custom(name: _) {
+            fn custom(name: super::RtTodo) {
                 registry.custom.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone())
             }
             match name {
@@ -660,9 +660,9 @@ pub fn resolve_inner(new_designs: _, registry: _, name: _, mode: _) {
 }
 
 // --- custom theme discovery (discovery.ts) ---
-pub fn discover_themes(directories: _) {
+pub fn discover_themes(directories: super::RtTodo) {
     {
-        fn read_file(path: _) {
+        fn read_file(path: super::RtTodo) {
             {
                 let channel = (open_in_bin)(path);
                 {
@@ -737,7 +737,7 @@ pub fn discover_themes(directories: _) {
    directory, then every ancestor .opencode from the filesystem
    root down to cwd (later directories win in discoverThemes),
    deduplicated.  */
-pub fn config_directories(config: _, cwd: _) {
+pub fn config_directories(config: super::RtTodo, cwd: super::RtTodo) {
     {
         let cwd = if std::path::Path::new(&cwd).is_relative() {
             format!("{}/{}", std::env::current_dir().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(), cwd)
@@ -745,7 +745,7 @@ pub fn config_directories(config: _, cwd: _) {
             cwd
         };
         {
-            fn ancestors(dir: _, acc: _) {
+            fn ancestors(dir: super::RtTodo, acc: super::RtTodo) {
                 {
                     let parent = std::path::Path::new(&dir).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string());
                     if (parent == dir) {
@@ -771,7 +771,7 @@ pub fn config_directories(config: _, cwd: _) {
    setCustomThemes (non-theme documents filtered); a discovery
    failure (unparseable theme file) rejects the whole sync and
    the active theme falls back to opencode with no customs.  */
-pub fn discover_registry(config: _, cwd: _) {
+pub fn discover_registry(config: super::RtTodo, cwd: super::RtTodo) {
     {
         let (themes, errors) = (discover_themes)((config_directories)(config, cwd));
         if (errors != Vec::new()) {
@@ -790,7 +790,7 @@ pub struct TerminalColors {
     pub palette: Vec<Option<String>>,
 }
 
-pub fn terminal_mode(colors: _) {
+pub fn terminal_mode(colors: super::RtTodo) {
     match colors.default_background {
         None => None,
         Some(bg) => {
@@ -804,7 +804,7 @@ pub fn terminal_mode(colors: _) {
     }
 }
 
-pub fn generate_gray_scale(bg: _, is_dark: _) {
+pub fn generate_gray_scale(bg: super::RtTodo, is_dark: super::RtTodo) {
     {
         let luminance255 = (((0.299 * (bg.r as f64)) + (0.587 * (bg.g as f64))) + (0.114 * (bg.b as f64)));
         (0..(12)).map(|i| (|index| {
@@ -832,7 +832,7 @@ pub fn generate_gray_scale(bg: _, is_dark: _) {
                             {
                                 let ratio = (next / luminance255);
                                 {
-                                    fn channel(value: _) {
+                                    fn channel(value: super::RtTodo) {
                                         (((clamp)(((value as f64) * ratio), 0.0, 255.0)).floor() as i64)
                                     }
                                     (i, crate::tui_theme::rgb((channel)(bg.r), (channel)(bg.g), (channel)(bg.b)))
@@ -846,7 +846,7 @@ pub fn generate_gray_scale(bg: _, is_dark: _) {
     }
 }
 
-pub fn generate_muted_text(bg: _, is_dark: _) {
+pub fn generate_muted_text(bg: super::RtTodo, is_dark: super::RtTodo) {
     {
         let luminance255 = (((0.299 * (bg.r as f64)) + (0.587 * (bg.g as f64))) + (0.114 * (bg.b as f64)));
         {
@@ -868,9 +868,9 @@ pub fn generate_muted_text(bg: _, is_dark: _) {
     }
 }
 
-pub fn generate_system(colors: _, mode: _) {
+pub fn generate_system(colors: super::RtTodo, mode: super::RtTodo) {
     {
-        fn palette(index: _) {
+        fn palette(index: super::RtTodo) {
             match colors.palette.get((index) as usize).cloned() {
                 Some(Some(hex)) => crate::tui_theme::of_hex(hex),
                 _ => (ansi_to_rgba)(index),
@@ -891,7 +891,7 @@ pub fn generate_system(colors: _, mode: _) {
                     {
                         let grays = (generate_gray_scale)(bg, is_dark);
                         {
-                            fn gray(i: _) {
+                            fn gray(i: super::RtTodo) {
                                 grays.iter().find(|(k, _)| *k == i).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"))
                             }
                             {
@@ -914,7 +914,7 @@ pub fn generate_system(colors: _, mode: _) {
                                         {
                                             let diff_context_bg = (gray)(2);
                                             {
-                                                fn hex(color: _) {
+                                                fn hex(color: super::RtTodo) {
                                                     crate::json::Json::String(crate::tui_theme::to_hex(color))
                                                 }
                                                 {

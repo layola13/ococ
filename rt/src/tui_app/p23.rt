@@ -18,10 +18,9 @@ pub fn apply_paste_text_inner(state: super::State, text: String) -> (super::Stat
             let state = if video && crate::prompt_attach::may_attach(video, text) {
                 match crate::prompt_attach::oversized_video(text) {
                     Some(file) =>
-                        super::show_toast(
-                            state,
+                        super::show_toast(None, state,
                             crate::tui_screens::toast_make(
-                            crate::tui_screens::Toast_warning,
+                            crate::tui_screens::ToastVariant::Toast_warning,
                             format!("{}{}", std::path::Path::new(file).file_name()
         .map(|__n| __n.to_string_lossy().into_owned()).unwrap_or_default(), " is over the attachment size limit, so its path was pasted as text"),
                         ),
@@ -37,7 +36,7 @@ pub fn apply_paste_text_inner(state: super::State, text: String) -> (super::Stat
             let (input, _) = crate::tui_input::step_with_candidates(
                 state.input,
                 super::candidates_for(state),
-                crate::tui_input::Paste(text),
+                crate::tui_input::Key::Paste(text),
             );
             (super::sync_input(super::State { input: input, ..state }), super::Action::Continue)
         }
@@ -61,7 +60,7 @@ pub fn apply_paste_text_inner(state: super::State, text: String) -> (super::Stat
 
 pub fn apply_clipboard(state: super::State, content: String) -> (super::State, super::Action) {
     match content {
-        crate::prompt_attach::Image((mime, data)) => {
+        crate::prompt_attach::ClipboardContent::Image((mime, data)) => {
             let uri = format!("{}{}{}{}", "data:", mime, ";base64,", data);
             match crate::prompt_attach::label_for("clipboard".to_string(), state.input.files, uri) {
                 Some(label) => {
@@ -73,14 +72,14 @@ pub fn apply_clipboard(state: super::State, content: String) -> (super::State, s
                 None => (state, super::Action::Continue),
             }
         }
-        crate::prompt_attach::Text(text) => super::apply_paste_text(state, text),
+        crate::prompt_attach::ClipboardContent::Text(text) => super::apply_paste_text(state, text),
     }
 }
 
 pub fn apply_paste_text(state: super::State, text: String) -> (super::State, super::Action) {
     let trimmed =
         crate::tui_input::trim_unicode(crate::tui_input::normalize_newlines(crate::tui_input::strip_ansi(text)));
-    match (super::plugin_prompt_prefix_hook.lock().unwrap().clone())(trimmed) {
+    match (*super::plugin_prompt_prefix_hook().lock())(trimmed) {
         Some(command_id) => (state, super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id, "\n", trimmed))),
         None => super::apply_paste_text_inner(state, text),
     }
@@ -93,7 +92,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
             hint_state: super::rt_append(match state.goal_view {
                 Some(g) =>
                     match g.goal_status {
-                        crate::tui_screens::Goal_paused => vec!["goal:paused".to_string()],
+                        crate::tui_screens::GoalStatus::Goal_paused => vec!["goal:paused".to_string()],
                         Goal_active => vec!["goal:active".to_string()],
                         Goal_complete => vec![],
                     },
@@ -104,10 +103,10 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
         ..state
     };
     match key {
-        crate::tui_input::Paste(text) => super::apply_paste_text(state, text),
+        crate::tui_input::Key::Paste(text) => super::apply_paste_text(state, text),
         crate::tui_input::Enter if crate::tui_input::trim_unicode(state.input.text) == "" && state.input.autocomplete == None
             && (super::queued_for_current(state) != vec![]
-            || !super::is_home(state) && state.input.mode == crate::tui_input::Normal) => {
+            || !super::is_home(state) && state.input.mode == crate::tui_input::Mode::Normal) => {
             // submitInner blank path: only home, shell mode and queue
             //         delivery return through onEmptySubmit before the
             //         agent/model checks. A blank normal Enter in a session
@@ -115,7 +114,7 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
             //         queued prompt is waiting to steer, then hands off to
             //         onEmptySubmit; the whitespace draft itself stays. A
             //         blank shell Enter promotes directly.
-            let session_normal = !super::is_home(state) && state.input.mode == crate::tui_input::Normal;
+            let session_normal = !super::is_home(state) && state.input.mode == crate::tui_input::Mode::Normal;
             if session_normal && super::tui(state).agent == "" {
                 (state, super::Action::Continue)
             } else if session_normal && super::tui(state).model == "" {
@@ -128,8 +127,8 @@ pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (sup
                     // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match super::queued_for_current(state).as_slice() {
                         [] => (state, super::Action::Continue),
-                        [(index, entry), _ @ ..] => {
-                            (super::pending_update_hook.lock().unwrap().clone())(
+                        [(index, entry), ..] => {
+                            (*super::pending_update_hook().lock())(
                                 entry.pending_session_id,
                                 entry.pending_id,
                                 super::Delivery::Steer,
@@ -156,7 +155,7 @@ match super::queued_for_current(state).as_slice() {
             let frecency_visit = match (key, state.input.autocomplete) {
                 (crate::tui_input::Enter | crate::tui_input::Tab, Some(ac)) if ac.mode == crate::tui_input::Reference =>
                     match ac.options.get(ac.selected as usize).cloned() {
-                        Some(opt) if (opt.kind == crate::tui_input::OFile || opt.kind == crate::tui_input::OReference)
+                        Some(opt) if (opt.kind == crate::tui_input::OptionKind::OFile || opt.kind == crate::tui_input::OptionKind::OReference)
                             && !(key == crate::tui_input::Tab && opt.is_directory) => Some(crate::tui_util::strip_file_line_range(opt.value)),
                         _ => None,
                     },
@@ -196,7 +195,7 @@ match super::queued_for_current(state).as_slice() {
             let state = super::sync_input(super::State { input: input, ..state });
             // entering shell mode re-rolls the shell placeholder
             //     (setStore("placeholder", randomIndex(shell().length)))
-            let state = if mode_before == crate::tui_input::Normal && input.mode == crate::tui_input::Shell {
+            let state = if mode_before == crate::tui_input::Mode::Normal && input.mode == crate::tui_input::Mode::Shell {
                 let app = state.live.app;
                 let tui = crate::tui::Tui { placeholder_index: crate::tui::random_placeholder_index(()), ..app.tui };
                 super::State {
@@ -207,14 +206,14 @@ match super::queued_for_current(state).as_slice() {
                 state
             };
             match action {
-                crate::tui_input::Continue => {
+                crate::tui_input::Action::Continue => {
                     // clearPrompt retains a long draft via history.append,
                     //         which writes prompt-history.jsonl, not just memory
                     if (input.history.len() as i64) > (history_before.len() as i64) {
                         // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match input.history.clone()
                         .into_iter().rev().collect::<Vec<_>>().as_slice() {
-                            [entry, _ @ ..] =>
+                            [entry, ..] =>
                                 { let _ = crate::prompt_attach::append_history(
                                     crate::platform::paths::current(()).state,
                                     history_before,
@@ -230,7 +229,7 @@ match input.history.clone()
                     //         selecting it from the popup; a genuinely unknown name
                     //         keeps the swallowed-Enter behavior.
                     match (key, input.autocomplete) {
-                        (crate::tui_input::Enter, Some(ac)) if ac.mode == crate::tui_input::Command && ac.options == vec![] =>
+                        (crate::tui_input::Enter, Some(ac)) if ac.mode == crate::tui_input::AutocompleteMode::Command && ac.options == vec![] =>
                             match crate::tui_input::slash_head_js(crate::tui_input::normalize_cd_slash(input.text)).and_then(|(name, _)| super::plugin_slash_option(state, name)) {
                                 Some(option) => {
                                     let state = super::remember_plugin_option(state, option);
@@ -259,11 +258,10 @@ match input.history.clone()
                                     match crate::tui_input::slash_head_js(crate::tui_input::normalize_cd_slash(input.text)) {
                                         Some((name, _)) if crate::tui_input::known_plugin_slash(name) =>
                                             (
-                                                super::show_toast(
-                                                    state,
+                                                super::show_toast(None, state,
                                                     crate::tui_screens::toast_make(
                                                     8000,
-                                                    crate::tui_screens::Toast_warning,
+                                                    crate::tui_screens::ToastVariant::Toast_warning,
                                                     crate::tui_input::plugin_slash_install_hint(name),
                                                 ),
                                                 ),
@@ -275,8 +273,8 @@ match input.history.clone()
                         _ => (state, super::Action::Continue),
                     }
                 }
-                crate::tui_input::Exit => (state, super::Action::Exit),
-                crate::tui_input::Remove_directory_recent(directory) => {
+                crate::tui_input::Action::Exit => (state, super::Action::Exit),
+                crate::tui_input::Action::Remove_directory_recent(directory) => {
                     // the row already left the popup; drop it from the
                     //         candidates too so a refresh cannot resurrect it before
                     //         the wiring persists the removal
@@ -291,16 +289,16 @@ match input.history.clone()
                     };
                     (state, super::Action::Directory_recent_remove(directory))
                 }
-                crate::tui_input::Open_editor(text) => (state, super::Action::Open_editor(text)),
-                crate::tui_input::Run_command(name) => super::dispatch_slash(state, name),
-                crate::tui_input::Submit { text, mode, files } => {
+                crate::tui_input::Action::Open_editor(text) => (state, super::Action::Open_editor(text)),
+                crate::tui_input::Action::Run_command(name) => super::dispatch_slash(state, name),
+                crate::tui_input::Action::Submit { text, mode, files } => {
                     // The submitted entry Tui_input.submit appended (or the
                     //         identical previous one a consecutive duplicate kept).
                     let entry: crate::tui_input::HistoryEntry = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match state.input.history.clone()
                                     .into_iter().rev()
                                         .collect::<Vec<_>>().as_slice() {
-                        [entry, _ @ ..] => entry,
+                        [entry, ..] => entry,
                         [] =>
                             super::RtUnknown /* RT-TODO: record type */ {
                                 text: text,
@@ -315,7 +313,7 @@ match state.input.history.clone()
 match history_before.clone()
                                             .into_iter().rev()
                                                 .collect::<Vec<_>>().as_slice() {
-                        [last, _ @ ..] => last != entry,
+                        [last, ..] => last != entry,
                         [] => true,
                     };
                     let secret_like = match super::parse_slash_head(crate::tui_input::trim_unicode(text)) {
@@ -350,7 +348,7 @@ match history_before.clone()
                     } else if secret_like {
                         super::submit_prompt(files, submitted_mentions, drop_appended(state), text)
                     } else if super::tui(state).agent == "" || super::tui(state).model == ""
-                        || (super::is_home(state) || entry.mode != crate::tui_input::Shell)
+                        || (super::is_home(state) || entry.mode != crate::tui_input::Mode::Shell)
                         && super::model_unavailable(state) != None {
                         let input = crate::tui_input::TuiInput {
                             text: entry.text,
@@ -392,12 +390,12 @@ match history_before.clone()
                         record_history();
                         let state = super::warn_unreadable(state, files);
                         match mode {
-                            crate::tui_input::Shell =>
+                            crate::tui_input::Mode::Shell =>
                                 (
                                     if super::is_home(state) { super::reroll_placeholder(state) } else { state },
                                     super::Action::Shell_command(text),
                                 ),
-                            crate::tui_input::Normal => super::submit_prompt(files, submitted_mentions, state, text),
+                            crate::tui_input::Mode::Normal => super::submit_prompt(files, submitted_mentions, state, text),
                         }
                     }
                 }
@@ -490,7 +488,7 @@ pub fn staged_submit_start(state: super::State, staged: super::StagedSubmit) -> 
         None => state,
         Some(_) => {
             let entry = staged.staged_entry;
-            let server_command = entry.mode != crate::tui_input::Shell
+            let server_command = entry.mode != crate::tui_input::Mode::Shell
                 && ({
             let expanded = crate::tui_input::expand_tracked(
                 entry.text,
@@ -522,9 +520,9 @@ pub fn complete_staged_submit(state: super::State, staged: super::StagedSubmit) 
 }
 
 pub fn fail_staged_submit(state: super::State, staged: super::StagedSubmit, message: String) -> super::State {
-    super::show_toast(
+    super::show_toast(None,
         super::staged_submit_restore(state, staged),
-        crate::tui_screens::toast_make(crate::worktree::move_error_create_title, crate::tui_screens::Toast_error, message),
+        crate::tui_screens::toast_make(crate::worktree::move_error_create_title, crate::tui_screens::ToastVariant::Toast_error, message),
     )
 }
 
@@ -534,7 +532,7 @@ pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_input::
     let cursor = prompt.cp_cursor;
     let cursor = (0).max((cursor).min((text.len() as i64)));
     match key {
-        crate::tui_dialog::Backspace => {
+        crate::tui_dialog::Key::Backspace => {
             let before = crate::tui_dialog::drop_last_char(text[0 as usize..(0 + cursor) as usize].to_string());
             Some(
                 super::ConnectPrompt {
@@ -544,11 +542,11 @@ pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_input::
             },
             )
         }
-        crate::tui_dialog::Left => {
+        crate::tui_dialog::Key::Left => {
             let before = crate::tui_dialog::drop_last_char(text[0 as usize..(0 + cursor) as usize].to_string());
             Some(super::ConnectPrompt { cp_cursor: (before.len() as i64), ..prompt })
         }
-        crate::tui_dialog::Right => {
+        crate::tui_dialog::Key::Right => {
             let rest = text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string();
             let step = if rest == "" {
                 0
@@ -558,9 +556,9 @@ pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_input::
             };
             Some(super::ConnectPrompt { cp_cursor: cursor + step, ..prompt })
         }
-        crate::tui_dialog::Home => Some(super::ConnectPrompt { cp_cursor: 0, ..prompt }),
-        crate::tui_dialog::End => Some(super::ConnectPrompt { cp_cursor: (text.len() as i64), ..prompt }),
-        crate::tui_dialog::Char(chars) =>
+        crate::tui_dialog::Key::Home => Some(super::ConnectPrompt { cp_cursor: 0, ..prompt }),
+        crate::tui_dialog::Key::End => Some(super::ConnectPrompt { cp_cursor: (text.len() as i64), ..prompt }),
+        crate::tui_dialog::Key::Char(chars) =>
             Some(
                 super::ConnectPrompt {
                 cp_text: format!("{}{}{}", text[0 as usize..(0 + cursor) as usize].to_string(), chars, text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()),
@@ -698,7 +696,7 @@ pub fn form_default_index(field: crate::auth_login::FormField) -> Option<super::
                 let find = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
                         [] => None,
-                        [(value, _), _ @ ..] if value == text => Some(index),
+                        [(value, _), ..] if value == text => Some(index),
                         [_, rest @ ..] => find(index + 1, rest),
                     };
                 find(0, field.options)

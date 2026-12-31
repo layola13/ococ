@@ -19,7 +19,7 @@ pub fn create<T0, T1>(registry: T0, input: T1) {
     }
   ;
   let args =
-    if login_shell spawn_command { input.args /*RT-TODO append*/ + [ "-l" ]
+    if login_shell(spawn_command) { input.args /*RT-TODO append*/ + [ "-l" ]
     } else { input.args
   ;
   let cwd =
@@ -113,7 +113,7 @@ pub fn create<T0, T1>(registry: T0, input: T1) {
 
 }}}}}}}}}
 pub fn update<T0, T1, T2, T3>(registry: T0, id: T1, title: T2, size: T3) {
-  poll registry;
+  poll(registry);
   match find_session registry id {
   None => None,
   Some(session) =>
@@ -133,7 +133,7 @@ pub fn update<T0, T1, T2, T3>(registry: T0, id: T1, title: T2, size: T3) {
 
 
 pub fn remove<T0, T1>(registry: T0, id: T1) {
-  poll registry;
+  poll(registry);
   if find_session registry id == None { false
   } else { {
     remove_session registry id;
@@ -143,7 +143,7 @@ pub fn remove<T0, T1>(registry: T0, id: T1) {
 
 }
 pub fn write<T0, T1, T2>(registry: T0, id: T1, data: T2) {
-  poll registry;
+  poll(registry);
   match find_session registry id {
   None => false,
   Some(session) =>
@@ -154,7 +154,7 @@ pub fn write<T0, T1, T2>(registry: T0, id: T1, data: T2) {
 
 }
 pub fn attach<T0, T1, T2, T3, T4>(registry: T0, id: T1, cursor: T2, on_data: T3, on_end: T4) {
-  poll registry;
+  poll(registry);
   match find_session registry id {
   None => Err Not_found,
   Some(session) =>

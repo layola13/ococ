@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub fn state_of_bytes(bytes: RtAny) {
   match crate::json::parse Vec<u8> {
   Error e => Error { message = "Invalid snapshot: " + e.crate::json::message }
@@ -458,7 +459,7 @@ pub struct JobInfo { pub id: String, pub session_id: String, pub started_at: f64
     /* Settled-job notice delivery (job.ts deliver): the session layer
    registers a handler that admits the synthetic notice and resumes
    the session. Called once per job that was not claimed inline. */
-pub fn notice_handler(__arg0: RtAny /*RT-TODO: pattern :*/, session_id: string, job_id:string, status: string, output: Option< String>, error:Option< String> , option_: RtAny, ref_: RtAny) {
+pub fn notice_handler(__arg0: RtAny /*RT-TODO: pattern :*/, session_id: String, job_id: String, status: String, output: Option< String>, error:Option< String> , option_: RtAny, ref_: RtAny) {
   ref None
 
 
@@ -599,9 +600,8 @@ pub fn still_running_text(wait: RtAny, timeout_ms: Option<RtAny>, id: RtAny) {
 
 
 }
-pub fn start_job(host: Host, session_id: RtAny, mode: Option<RtAny>) {
-    crate::codemode::PlainMode) ?diffs
-    background: RtAny code =
+pub fn start_job(host: Host, session_id: RtAny, mode: Option<RtAny>, diffs: Option<RtAny>, background: Option<RtAny>, code: RtAny) {
+    // RT-TODO: signature spill: ?(mode = crate::codemode::PlainMode) ?diffs ?(background) code =
   let mut id = "cm_" + crate::message::identifier::ascending ();
   let mut job = 
     {

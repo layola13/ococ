@@ -17,7 +17,7 @@ pub struct LocationWatcherPolicy {
   pub listeners: Box<Vec<std::sync::Arc<dyn Fn(Vec<String>) -> () + Send + Sync>>>,
 }
 
-pub fn current(policy) {
+pub fn current<Arg0>(policy: Arg0){
   *(crate::plugin_transform::state::get(policy.state))
 }
 
@@ -47,17 +47,17 @@ pub fn create() {
   policy
 }
 
-pub fn transform(policy, update) {
+pub fn transform<Arg0, Arg1>(policy: Arg0, update: Arg1){
   crate::plugin_transform::state::transform(policy.state, update)
 }
 
-pub fn reload(policy) {
+pub fn reload<Arg0>(policy: Arg0){
   crate::plugin_transform::state::reload(policy.state)
 }
 
 // observe returns its dispose, the Scope finalizer of the
 // original.
-pub fn observe(policy, listener) {
+pub fn observe<Arg0, Arg1>(policy: Arg0, listener: Arg1){
   let active = Box::new(true);
   *policy.listeners = *(policy.listeners) + vec![listener];
   ||

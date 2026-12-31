@@ -66,13 +66,13 @@ pub fn model_ref<T0>(payload: T0) {
 
 
 pub struct GenerateOps {
-    pub text: Box<dyn Fn(String, Option<ModelRef>) -> Result<String, gen_error>>,
-    pub image: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, gen_error>>,
-    pub decisions: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, gen_error>>,
-    pub transcription: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, gen_error>>,
-    pub speech: Box<dyn Fn(crate::json::Json) -> Result<String ,  String, gen_error>>,
-    pub video_create: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, gen_error>>,
-    pub video_get: Box<dyn Fn(String) -> Result<crate::json::Json, gen_error>>,
+    pub text: Box<dyn Fn(String, Option<ModelRef>) -> Result<String, crate::server_media::GenError>>,
+    pub image: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError>>,
+    pub decisions: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError>>,
+    pub transcription: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError>>,
+    pub speech: Box<dyn Fn(crate::json::Json) -> Result<(String, String), crate::server_media::GenError>>,
+    pub video_create: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError>>,
+    pub video_get: Box<dyn Fn(String) -> Result<crate::json::Json, crate::server_media::GenError>>,
 }
 
 
@@ -398,11 +398,11 @@ pub struct VoiceModel {
 
 pub struct VoiceOps {
     pub models: Box<dyn Fn(()) -> Vec<VoiceModel>>,
-    pub connect: Box<dyn Fn(VoiceModel, Option<crate::json::Json>, crate::json::Json) -> Result<crate::json::Json, gen_error>>,
+    pub connect: Box<dyn Fn(VoiceModel, Option<crate::json::Json>, crate::json::Json) -> Result<crate::json::Json, crate::server_media::GenError>>,
 }
 
 
-pub fn voice_model_json(model: voice_model) {
+pub fn voice_model_json(model: VoiceModel) {
   crate::json::object
     [
       ("model", crate::json::string(model.model)),
@@ -524,7 +524,7 @@ pub fn unavailable_voice_ops() {
 
 }
 pub struct State {
-    pub space: SpaceState,
+    pub space: crate::server_media::SpaceState,
     pub generate_ops: GenerateOps,
     pub voice_ops: VoiceOps,
 }

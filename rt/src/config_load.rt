@@ -10,17 +10,20 @@ pub mod p01;
 pub use p01::*;
 pub mod p02;
 pub use p02::*;
-// RT-TODO: stitch p03-p07 continuation fragments into normalize_legacy
-// (rattle has no include!; fragments preserved undeclared, not yet compiled)
-// p03.rt is an include fragment of the oversized declaration
-// in the preceding part (statement-boundary split), not a module.
-// p04.rt is an include fragment of the oversized declaration
-// in the preceding part (statement-boundary split), not a module.
-// p05.rt is an include fragment of the oversized declaration
-// in the preceding part (statement-boundary split), not a module.
-// p06.rt is an include fragment of the oversized declaration
-// in the preceding part (statement-boundary split), not a module.
-// p07.rt is an include fragment of the oversized declaration
-// in the preceding part (statement-boundary split), not a module.
+// p03-p07 are normalize_legacy continuation fragments, stitched into
+// the compiled unit as macro_rules fragments (rattle has no
+// include!): p02 invokes them in sequence inside normalize_legacy,
+// passing cross-boundary locals as $ident parameters. They export
+// no items of their own; the macros are #[macro_export]ed.
+pub mod p03;
+pub use p03::*;
+pub mod p04;
+pub use p04::*;
+pub mod p05;
+pub use p05::*;
+pub mod p06;
+pub use p06::*;
+pub mod p07;
+pub use p07::*;
 pub mod p08;
 pub use p08::*;

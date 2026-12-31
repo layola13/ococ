@@ -53,7 +53,7 @@ pub enum Event {
     Inbox_delivered { session_id: String, inbox_id: String },
     Compaction_started { session_id: String, reason: String, input_id: Option<String> },
     Compaction_delta { session_id: String, text: String },
-    Compaction_ended { session_id: String, reason: String, summary: String, model: Option<crate::message::ModelRef>, credential_id: Option<String>, native_messages: Option<Vec<Json>>, cost: Option<f64>, tokens: Option<crate::message::Tokens> },
+    Compaction_ended { session_id: String, reason: String, summary: String, model: Option<crate::message::ModelRef>, credential_id: Option<String>, native_messages: Option<Vec<crate::message::Json>>, cost: Option<f64>, tokens: Option<crate::message::Tokens> },
     Compaction_failed { session_id: String, reason: String, input_id: Option<String>, error: crate::message::Error },
 }
 
@@ -65,7 +65,7 @@ pub struct SummaryCall {
 
 
 pub struct NativeCall {
-    pub native_messages: crate::message::Vec<Json>,
+    pub native_messages: Vec<crate::message::Json>,
     pub usage: Option<crate::session_usage::Recorded>,
 }
 
@@ -90,8 +90,8 @@ pub struct Precomputed {
     pub fingerprint: String,
     pub tail_limit: i64,
     pub failures: i64,
-    pub usage: std::sync::Arc<std::sync::Mutex<crate::session_usage::Vec<Recorded>>>, // RT-TODO ref_
-    pub result: std::sync::Arc<std::sync::Mutex<Result<held_result, Option<crate::message::Error>>>>, // RT-TODO ref_
+    pub usage: std::sync::Arc<std::sync::Mutex<Vec<crate::session_usage::Recorded>>>, // RT-TODO ref_
+    pub result: std::sync::Arc<std::sync::Mutex<Result<HeldResult, Option<crate::message::Error>>>>, // RT-TODO ref_
     pub cancelled: bool,
     pub thread: std::sync::Arc<std::sync::Mutex<Option<crate::thread::Thread>>>, // RT-TODO ref_
     pub model: Option<crate::message::ModelRef>,
@@ -100,7 +100,7 @@ pub struct Precomputed {
 
 pub struct Acquired {
     pub text: String,
-    pub native_messages: Option<crate::message::Vec<Json>>,
+    pub native_messages: Option<Vec<crate::message::Json>>,
     pub metadata: Vec<(String, crate::message::Json)>,
 }
 
@@ -149,7 +149,7 @@ pub fn held_index<T0, T1>(held: T0, entries: T1) {
 
 }}}}
 pub struct Ops {
-    pub summarize: Box<dyn Fn(String, Vec<crate::message::Message>) -> Result<summary_call, crate::session_runner::ProviderError ,  Option<crate::session_usage::Recorded>>>,
+    pub summarize: Box<dyn Fn(String, Vec<crate::message::Message>) -> Result<SummaryCall, (crate::session_runner::ProviderError, Option<crate::session_usage::Recorded>)>>,
     pub publish: Box<dyn Fn(Event) -> ()>,
     pub persist: Box<dyn Fn(crate::session::Session) -> ()>,
     pub clear_media: Box<dyn Fn(String) -> ()>,
@@ -159,14 +159,14 @@ pub struct Ops {
     pub override_error_of: Box<dyn Fn(String) -> Option<crate::message::Error>>,
     pub limit_of: Box<dyn Fn(crate::message::ModelRef) -> crate::compaction::Limit>,
     pub jobs: bool,
-    pub summarize_stream: Box<dyn Fn((String, Vec<crate::message::Message>, (String, ())) -> Result<summary_call, crate::session_runner::ProviderError ,  Option<crate::session_usage::Recorded>)>>,
+    pub summarize_stream: Option<Box<dyn Fn(String, Vec<crate::message::Message>, Box<dyn Fn(String) -> ()>) -> Result<SummaryCall, (crate::session_runner::ProviderError, Option<crate::session_usage::Recorded>)>>>,
     pub native_of: Box<dyn Fn(crate::message::ModelRef) -> bool>,
-    pub native_compact: Box<dyn Fn(String, Vec<crate::message::Message>, i64, i64) -> Result<native_call, crate::session_runner::ProviderError ,  Option<crate::session_usage::Recorded>>>,
+    pub native_compact: Box<dyn Fn(String, Vec<crate::message::Message>, i64, i64) -> Result<NativeCall, (crate::session_runner::ProviderError, Option<crate::session_usage::Recorded>)>>,
     pub cache_ttl_of: Box<dyn Fn(crate::message::ModelRef) -> Option<String>>,
     pub credential_id_of: Box<dyn Fn(crate::message::ModelRef) -> Option<String>>,
     pub idle_compaction: bool,
     pub now_ms: Box<dyn Fn(()) -> i64>,
-    pub running_background: Box<dyn Fn(()) -> crate::message::Vec<Json>>,
+    pub running_background: Box<dyn Fn(()) -> Vec<crate::message::Json>>,
     pub system_of: Box<dyn Fn(String) -> Vec<String>>,
     pub tools_of: Box<dyn Fn(String) -> Vec<String>>,
     pub classify_error: Box<dyn Fn(crate::session_runner::ProviderError) -> crate::session_runner::ProviderError>,

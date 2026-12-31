@@ -22,7 +22,7 @@
    ghost bands trailing the logo/prompt rows. Dim/strikethrough
    have no notty style and are dropped. Unknown sequences are
    dropped too.  */
-pub fn clamp_channel(v: _) {
+pub fn clamp_channel(v: super::RtTodo) {
     std::cmp::max(0, std::cmp::min(255, v))
 }
 
@@ -33,9 +33,9 @@ pub fn clamp_channel(v: _) {
    reach Notty.A.rgb_888, crashing the TUI with channel out of
    range. Colon color forms normalize to semicolon form here;
    channels clamp in attr_of_sgr.  */
-pub fn parse_sgr_params(raw: _) {
+pub fn parse_sgr_params(raw: super::RtTodo) {
     {
-        fn num(p: _) {
+        fn num(p: super::RtTodo) {
             if (p == "") {
                 0
             } else {
@@ -76,7 +76,7 @@ pub fn sgr_empty() {
     SgrState { sgr_fg: None, sgr_bg: None, sgr_bold: false, sgr_italic: false, sgr_underline: false, sgr_blink: false, sgr_reverse: false }
 }
 
-pub fn attr_of_sgr_state(state: _, default_bg: _) {
+pub fn attr_of_sgr_state(state: super::RtTodo, default_bg: super::RtTodo) {
     {
         let attr = crate::notty::a::empty;
         {
@@ -128,20 +128,20 @@ pub fn attr_of_sgr_state(state: _, default_bg: _) {
     }
 }
 
-pub fn sgr_apply(current: _, params: _) {
+pub fn sgr_apply(current: super::RtTodo, params: super::RtTodo) {
     {
-        fn ansi_color(n: _) {
+        fn ansi_color(n: super::RtTodo) {
             {
                 let c = crate::tui_themes::ansi_to_rgba((clamp_channel)(n));
                 crate::notty::a::rgb_888(c.r, c.g, c.b)
             }
         }
         {
-            fn rgb(r: _, g: _, b: _) {
+            fn rgb(r: super::RtTodo, g: super::RtTodo, b: super::RtTodo) {
                 crate::notty::a::rgb_888((clamp_channel)(r), (clamp_channel)(g), (clamp_channel)(b))
             }
             {
-                fn go(state: _, __arg: _) {
+                fn go(state: super::RtTodo, __arg: super::RtTodo) {
                     match __arg {
                         [] => state,
                         /* RT-TODO: cons pattern head/tail */ [0, ..] /* tail: rest */ => (go)(sgr_empty, rest),
@@ -185,7 +185,7 @@ pub fn sgr_apply(current: _, params: _) {
    rule tui_feature uses) and drop other C0/C1 controls before
    any segment reaches Notty.I.string. Column tracking counts
    code points of the visible text so far in this line.  */
-pub fn sanitize_segment(col: _, text: _) {
+pub fn sanitize_segment(col: super::RtTodo, text: super::RtTodo) {
     {
         /* notty also rejects malformed UTF-8: a lone lead byte (half a
      streamed Chinese character cut by a byte budget) raised
@@ -270,9 +270,9 @@ pub fn sanitize_segment(col: _, text: _) {
    panel) overflowed the stack in List.map/accum before a cell
    was drawn. Pairing iteratively keeps both the construction
    and the resulting image tree at log depth.  */
-pub fn cat_balanced(empty: _, join: _, images: _) {
+pub fn cat_balanced(empty: super::RtTodo, join: super::RtTodo, images: super::RtTodo) {
     {
-        fn pair(acc: _, __arg: _) {
+        fn pair(acc: super::RtTodo, __arg: super::RtTodo) {
             match __arg {
                 [] => { let mut v = acc.clone(); v.reverse(); v },
                 [x] => { let mut v = { let mut v = vec![x]; v.extend(acc); v }.clone(); v.reverse(); v },
@@ -280,7 +280,7 @@ pub fn cat_balanced(empty: _, join: _, images: _) {
             }
         }
         {
-            fn go(__arg: _) {
+            fn go(__arg: super::RtTodo) {
                 match __arg {
                     [] => empty,
                     [x] => x,
@@ -292,18 +292,18 @@ pub fn cat_balanced(empty: _, join: _, images: _) {
     }
 }
 
-pub fn vcat_balanced(images: _) {
+pub fn vcat_balanced(images: super::RtTodo) {
     (cat_balanced)(crate::notty::i::empty, /* RT-TODO: operator function (<->) */ |a, b| a <-> b, images)
 }
 
-pub fn hcat_balanced(images: _) {
+pub fn hcat_balanced(images: super::RtTodo) {
     (cat_balanced)(crate::notty::i::empty, /* RT-TODO: operator function (<|>) */ |a, b| a <|> b, images)
 }
 
 /* [default_bg] paints cells whose segment carries no bg (plain
    padding, unstyled text) with the frame background instead of
    the terminal default.  */
-pub fn image_of_line_uncached(line: _, default_bg: _) {
+pub fn image_of_line_uncached(line: super::RtTodo, default_bg: super::RtTodo) {
     {
         let len = (line.len() as i64);
         {
@@ -329,7 +329,7 @@ pub fn image_of_line_uncached(line: _, default_bg: _) {
                         {
                             let mut start = Box::new(0);
                             {
-                                fn flush(upto: _) {
+                                fn flush(upto: super::RtTodo) {
                                     if (upto > (*start)) {
                                         {
                                             let (text, next_col) = (sanitize_segment)((*col), line[((*start)) as usize..(((*start)) + ((upto - (*start)))) as usize].to_string());
@@ -343,11 +343,11 @@ pub fn image_of_line_uncached(line: _, default_bg: _) {
                                     }
                                 }
                                 {
-                                    fn scan(i: _) {
+                                    fn scan(i: super::RtTodo) {
                                         if (i < len) {
                                             if (((line[(i) as usize] == '\u{1b}') && ((i + 1) < len)) && (line[((i + 1)) as usize] == b'[')) {
                                                 {
-                                                    fn find_m(j: _) {
+                                                    fn find_m(j: super::RtTodo) {
                                                         if (j >= len) {
                                                             None
                                                         } else {
@@ -443,7 +443,7 @@ pub fn line_image_cache() -> crate::hashtbl::Hashtbl<String, (Option<crate::nott
     std::collections::HashMap::new()
 }
 
-pub fn image_of_line(line: _, default_bg: _) {
+pub fn image_of_line(line: super::RtTodo, default_bg: super::RtTodo) {
     if ((line.len() as i64) > 4096) {
         (image_of_line_uncached)(default_bg, line)
     } else {
@@ -498,32 +498,32 @@ pub fn notty_color(c: crate::tui_theme::Color) {
    a click on the painted user-prompt link
    (which stops at the NBSP, tui_message user_text_rendered)
    opened a different URL and the range covered the next word.  */
-pub fn url_ranges(text: _) {
+pub fn url_ranges(text: super::RtTodo) {
     {
         let n = (text.len() as i64);
         {
-            fn starts_with(i: _, prefix: _) {
+            fn starts_with(i: super::RtTodo, prefix: super::RtTodo) {
                 {
                     let m = (prefix.len() as i64);
                     (((i + m) <= n) && (text[(i) as usize..((i) + (m)) as usize].to_string() == prefix))
                 }
             }
             {
-                fn is_url_char(cp: _) {
+                fn is_url_char(cp: super::RtTodo) {
                     (!(((((crate::tui_util::is_js_whitespace(cp) || (cp == (b'<' as i64))) || (cp == (b'>' as i64))) || (cp == (b'"' as i64))) || (cp == (b'\'' as i64))) || (cp == (b'`' as i64))))
                 }
                 {
-                    fn is_trim(c: _) {
+                    fn is_trim(c: super::RtTodo) {
                         ((((((((c == b')') || (c == b',')) || (c == b'.')) || (c == b';')) || (c == b':')) || (c == b'!')) || (c == b'?')) || (c == b']'))
                     }
                     {
-                        fn scan(i: _, acc: _) {
+                        fn scan(i: super::RtTodo, acc: super::RtTodo) {
                             if (i >= n) {
                                 { let mut v = acc.clone(); v.reverse(); v }
                             } else {
                                 if ((starts_with)(i, "http://") || (starts_with)(i, "https://")) {
                                     {
-                                        fn extend(j: _) {
+                                        fn extend(j: super::RtTodo) {
                                             if (j < n) {
                                                 {
                                                     let (cp, step) = crate::tui_util::decode(text, j);
@@ -540,7 +540,7 @@ pub fn url_ranges(text: _) {
                                         {
                                             let raw_end = (extend)(i);
                                             {
-                                                fn trim(j: _) {
+                                                fn trim(j: super::RtTodo) {
                                                     if ((j > i) && (is_trim)(text[((j - 1)) as usize])) {
                                                         (trim)((j - 1))
                                                     } else {
@@ -585,7 +585,7 @@ pub fn url_ranges(text: _) {
          user_text_rendered gates on the same parse_http_url).
          Scanning still resumes after the raw match.  */
 // OSC 8 hyperlink sequence around display text
-pub fn osc8(href: _, text: _) {
+pub fn osc8(href: super::RtTodo, text: super::RtTodo) {
     format!("{}{}", "\u{1b}]8;;", format!("{}{}", href, format!("{}{}", "\u{1b}\\", format!("{}{}", text, "\u{1b}]8;;\u{1b}\\"))))
 }
 
@@ -593,7 +593,7 @@ pub fn osc8(href: _, text: _) {
    covers cell (x, y), if any. A wrapped link resolves on any
    row it occupies because each row's text carries its segment
    only when the URL itself is printed there.  */
-pub fn link_at_lines(lines: _, x: _, y: _) {
+pub fn link_at_lines(lines: super::RtTodo, x: super::RtTodo, y: super::RtTodo) {
     match if (y < 0) {
         None
     } else {
@@ -623,7 +623,7 @@ pub fn link_at_lines(lines: _, x: _, y: _) {
    void -- void cells are transparent in Term.image diffing, so
    the previous frame showed through as ghost residue wherever
    a row shrank (dialog close, prompt narrowing, resize).  */
-pub fn image_of_lines(lines: _, default_bg: _, width: _, height: _) {
+pub fn image_of_lines(lines: super::RtTodo, default_bg: super::RtTodo, width: super::RtTodo, height: super::RtTodo) {
     {
         let images = crate::tui_util::map_tail((image_of_line)(default_bg), lines);
         {
@@ -670,7 +670,7 @@ pub fn image_of_lines(lines: _, default_bg: _, width: _, height: _) {
    Segments without an explicit color take the dimmed frame
    background, where the original darkens the default
    background too.  */
-pub fn dim_channel(c: _) {
+pub fn dim_channel(c: super::RtTodo) {
     (((clamp_channel)(c) * (255 - 150)) / 255)
 }
 
@@ -678,17 +678,17 @@ pub fn dim_color(c: crate::tui_theme::Color) -> crate::tui_theme::Color {
     { r: (dim_channel)(c.r), g: (dim_channel)(c.g), b: (dim_channel)(c.b), ..c.clone() }
 }
 
-pub fn dim_line(line: _) {
+pub fn dim_line(line: super::RtTodo) {
     {
         let len = (line.len() as i64);
         {
             let mut buf = String::with_capacity(((len + 16)) as usize);
             {
-                fn scan(i: _) {
+                fn scan(i: super::RtTodo) {
                     if (i < len) {
                         if (((line[(i) as usize] == '\u{1b}') && ((i + 1) < len)) && (line[((i + 1)) as usize] == b'[')) {
                             {
-                                fn find_m(j: _) {
+                                fn find_m(j: super::RtTodo) {
                                     if (j >= len) {
                                         None
                                     } else {
@@ -703,7 +703,7 @@ pub fn dim_line(line: _) {
                                     Some(j) => {
                                         let params = (parse_sgr_params)(line[((i + 2)) as usize..(((i + 2)) + (((j - i) - 2))) as usize].to_string());
                                         {
-                                            fn dim(__arg: _) {
+                                            fn dim(__arg: super::RtTodo) {
                                                 match __arg {
                                                     /* RT-TODO: cons pattern head/tail */ [kind @ 38 | 48, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [2, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [r, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [g, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [b, ..] /* tail: rest */ */ */ */ */ => { let mut v = vec![kind]; v.extend({ let mut v = vec![2]; v.extend({ let mut v = vec![(dim_channel)(r)]; v.extend({ let mut v = vec![(dim_channel)(g)]; v.extend({ let mut v = vec![(dim_channel)(b)]; v.extend((dim)(rest)); v }); v }); v }); v }); v },
                                                     /* RT-TODO: cons pattern head/tail */ [p, ..] /* tail: rest */ => { let mut v = vec![p]; v.extend((dim)(rest)); v },
@@ -755,7 +755,7 @@ pub fn dim_cache() -> crate::hashtbl::Hashtbl<String, String> {
     std::collections::HashMap::new()
 }
 
-pub fn dim_line_cached(line: _) {
+pub fn dim_line_cached(line: super::RtTodo) {
     match dim_cache.get(&line).cloned() {
         Some(dimmed) => dimmed,
         None => {
@@ -775,28 +775,28 @@ pub fn dim_line_cached(line: _) {
     }
 }
 
-pub fn dim_lines(lines: _) {
+pub fn dim_lines(lines: super::RtTodo) {
     crate::tui_util::map_tail(dim_line_cached, lines)
 }
 
-pub fn dim_image_of_lines(lines: _, default_bg: _, width: _, height: _) {
+pub fn dim_image_of_lines(lines: super::RtTodo, default_bg: super::RtTodo, width: super::RtTodo, height: super::RtTodo) {
     {
         let default_bg = default_bg.map(|c| (notty_color)((dim_color)(c)));
         (image_of_lines)(default_bg, width, height, (dim_lines)(lines))
     }
 }
 
-pub fn image_of_state(width: _, height: _, state: _) {
+pub fn image_of_state(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
     (image_of_lines)((notty_color)(state.theme.background_base), width, height, crate::tui::render_lines(width, height, state))
 }
 
-pub fn image_of_dialog(width: _, height: _, dialog: _) {
+pub fn image_of_dialog(width: super::RtTodo, height: super::RtTodo, dialog: super::RtTodo) {
     (image_of_lines)((notty_color)(dialog.theme.background_base), width, height, crate::tui_dialog::render_lines(width, height, dialog))
 }
 
 /* Render an image to a string; used by tests to diff against the
    pure render lines exactly as the spike did.  */
-pub fn render_to_string(width: _, height: _, image: _, cap: _) {
+pub fn render_to_string(width: super::RtTodo, height: super::RtTodo, image: super::RtTodo, cap: super::RtTodo) {
     let cap = cap.unwrap_or(crate::notty::cap::dumb);
     {
         let mut buf = String::with_capacity((4096) as usize);
@@ -846,7 +846,7 @@ pub fn render_to_string(width: _, height: _, image: _, cap: _) {
    answer, only terminals known to implement it are wrapped.
    OPENCODE_SYNC_OUTPUT=1/0 overrides either way; the row diff
    alone prevents ghosting everywhere else.  */
-pub fn env_set(name: _) {
+pub fn env_set(name: super::RtTodo) {
     match std::env::var(name).ok() {
         Some("") | None => false,
         Some(_) => true,
@@ -857,7 +857,7 @@ pub fn term_name(_unit: ()) {
     std::env::var("TERM").ok().unwrap_or("")
 }
 
-pub fn term_has(prefix: _) {
+pub fn term_has(prefix: super::RtTodo) {
     {
         let term = (term_name)(());
         (((term.len() as i64) >= (prefix.len() as i64)) && (term[(0) as usize..((0) + ((prefix.len() as i64))) as usize].to_string() == prefix))
@@ -891,7 +891,7 @@ pub fn caps_modes() -> crate::hashtbl::Hashtbl<i64, bool> {
     std::collections::HashMap::new()
 }
 
-pub fn caps_mode_supported(mode: _) {
+pub fn caps_mode_supported(mode: super::RtTodo) {
     false.unwrap_or(caps_modes.get(&mode).cloned())
 }
 

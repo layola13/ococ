@@ -206,12 +206,12 @@ pub fn reroll_placeholder(state: State) -> State {
 // restarts its kept-media grace window, and reads a kept image
 // back to its bytes (Prompt_attach.restore_files).
 pub fn restore_prompt_files<T1, R>(files: T1) -> R {
-    crate::prompt_attach::restore_files((crate::platform_paths::current()).state, files)
+    crate::prompt_attach::restore_files((crate::platform::paths::current()).state, files)
 }
 
 // Caller performed the session switch effect: point the shell at
 // the new session, retitle the sidebar, activate its tab.
-pub fn switch_session(state: State, session: crate::session::Session) -> State {
+pub fn switch_session(state: State, session: crate::session::T) -> State {
     let mut before_state = state;
     let mut app = state.live.app;
  // app.tsx: the session route is a keyed Show on sessionID, so
@@ -580,7 +580,7 @@ pub fn split_direction_name<R>(__arg: String) -> R {
 // direction); focused is always the live pane ("main").
 // Closing keeps the last direction/session/ratio so a
 // later toggle/panel status still shows where it was.
-pub fn write_split_state(state: State) -> Vec {
+pub fn write_split_state(state: State) {
     match state.split_state_file {
         None => (),
         Some(path) => {
@@ -682,8 +682,8 @@ pub fn activation_failed(state: State, target_id: String) -> State {
 // open_dialog is defined below apply_layout_request; the
 // picker opens through this hook, wired right after
 // open_dialog (same pattern as the pending/claim hooks)
-pub fn split_pick_open_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> State>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(State) -> State>>> = std::sync::OnceLock::new();
+pub fn split_pick_open_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> State + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(State) -> State + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|state| state))))
 }
 

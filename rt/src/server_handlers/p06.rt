@@ -34,6 +34,7 @@
 }
 */
 pub type RtAny = String; // RT-TODO: placeholder type
+/* RT-TODO: continuation fragment (split mid-declaration), preserved verbatim:
                     tm_min = 0;
                     tm_hour = 12;
                     tm_mday = day;
@@ -256,12 +257,10 @@ pub type RtAny = String; // RT-TODO: placeholder type
                          activity_list) );
                   ("models", Json.Array models_json);
                 ]))
-
-
-let pub instruction_entries: ( String, Vec<(string , crate::json::T)>) Hashtbl.t =
-  Hashtbl.create 16
-
-let session_instructions_list ctx params =
+*/
+// RT-TODO: original: let instruction_entries: (string, (string * Json.t) list) Hashtbl.t = Hashtbl.create 16
+pub static instruction_entries: std::sync::Mutex<std::collections::HashMap<String, Vec<(String, crate::json::Json)>>> = std::sync::Mutex::new(std::collections::HashMap::new());
+pub fn session_instructions_list(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       let entries =
         Option.value (Hashtbl.find_opt instruction_entries session_id)
@@ -271,8 +270,8 @@ let session_instructions_list ctx params =
                Json.Object [ ("key", Json.String key), ("value", Value) ])
       in
       Ok (data_response (Json.Array entries)))
-
-let session_instructions_put ctx request params =
+}
+pub fn session_instructions_put(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       let key = Option.value (param params "key") ~default:"" in
       let* payload = parse_body request in
@@ -305,8 +304,8 @@ let session_instructions_put ctx request params =
               ((key, Value) :: List.remove_assoc key entries);
             Ok(no_content)
           })
-
-let session_instructions_remove ctx params =
+}}
+pub fn session_instructions_remove(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       let key = Option.value (param params "key") ~default:"" in
       let entries =
@@ -316,13 +315,10 @@ let session_instructions_remove ctx params =
       Hashtbl.replace instruction_entries session_id
         (List.remove_assoc key entries);
       Ok(no_content))
-
-let generate_hook :
-    Option<RtAny>
-    ref =
-  ref None
-
-let session_generate ctx request params =
+}
+// RT-TODO: original: let generate_hook : Option<RtAny> ref = ref None
+pub static generate_hook: std::sync::Mutex<Option<RtAny>> = std::sync::Mutex::new(None);
+pub fn session_generate(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       let* payload = parse_body request in
       let* prompt = string_field payload "prompt" in
@@ -343,8 +339,8 @@ let session_generate ctx request params =
                 (error "ServiceUnavailableError"
                    [ ("service", Json.String "session generation") ]
                    "Session generation is unavailable")))
-
-let session_import ctx request =
+}}}}
+pub fn session_import(ctx: RtAny, request: RtAny) {
   let* payload = parse_body request in
   match (crate::json::Find "info" payload, crate::json::Find "messages" payload) {
   Some(info), Some (Json.Array _messages) => (
@@ -425,8 +421,8 @@ let session_import ctx request =
       _ => Error (invalid_request ~field:"info" "info.id is required"))
   _ =>
       Error (invalid_request "info and messages are required")
-
-let session_export ctx (request : crate::http_server::Request) params =
+}}}}}}}
+pub fn session_export(ctx: RtAny, request: crate::http_server::Request, params: RtAny) {
   let sanitize =
     if
       List.length
@@ -559,8 +555,8 @@ let session_export ctx (request : crate::http_server::Request) params =
                          crate::session_cmd::PublicMessageJson m)
                        messages) );
               ])))
-
-let session_diff ctx request params =
+}}}}}}}}
+pub fn session_diff(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       /* session/diff.ts SessionDiff.turn (lib/session_diff.ml) */
       match
@@ -604,7 +600,8 @@ let session_diff ctx request params =
 
 /* Push watcher session lookup + automation prompt admission over
    this context's store, registered for the gap handlers. */
-let register_gap_hooks ctx =
+}
+pub fn register_gap_hooks(ctx: RtAny) {
   crate::server_gap::SetPushSessionLookup crate::server_gap::DefaultState
     (|session_id|
       match crate::session_store::Get ctx.store session_id {
@@ -743,31 +740,34 @@ let register_gap_hooks ctx =
    type mismatch (an enum's wrong string reports just "<type>");
    optional() helper fields reject null and report plain "<type>".
    Verified against the v2.5.1 serve binary endpoint by endpoint. */
-
-let pv_segs segs = String.concat "" (List.map (|s| "[" ^ s ^ "]") segs)
-let pv_k name = Printf.sprintf "%S" name
-
-let pv_expected expected segs =
+}}}}}}}}}}
+pub fn pv_segs(segs: RtAny) {
+  String.concat "" (List.map (|s| "[" ^ s ^ "]") segs)
+}
+pub fn pv_k(name: RtAny) {
+  Printf.sprintf "%S" name
+}
+pub fn pv_expected(expected: RtAny, segs: RtAny) {
   Some
     (payload_error
        (Printf.sprintf "Expected %s\n  at %s" expected (pv_segs segs)))
-
-let pv_missing segs =
+}
+pub fn pv_missing(segs: RtAny) {
   Some (payload_error ("Missing key\n  at " ^ pv_segs segs))
-
-let pv_first checks = List.find_map (|check| check) checks
-
-let pv_suffix null_ok expected =
+}
+pub fn pv_first(checks: RtAny) {
+  List.find_map (|check| check) checks
+}
+pub fn pv_suffix(null_ok: RtAny, expected: RtAny) {
   if null_ok then expected ^ " | null" else expected
-
-let pv_req_string expected: RtAny prefix: RtAny payload name =
+}
+pub fn pv_req_string(expected: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => pv_missing (prefix @ [ pv_k name ])
   Some (Json.String _) => None
   Some(_) => pv_expected expected (prefix @ [ pv_k name ])
-
-let pv_opt_string expected: RtAny null_ok: RtAny prefix: RtAny
-    ?starts_with payload name =
+}}
+pub fn pv_opt_string(expected: RtAny, null_ok: RtAny, prefix: RtAny, starts_with: Option<RtAny>, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => None
   Some(Json).Null when null_ok => None
@@ -782,15 +782,14 @@ let pv_opt_string expected: RtAny null_ok: RtAny prefix: RtAny
             (prefix @ [ pv_k name ])
       _ => None)
   Some(_) => pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
-
-let pv_req_bool expected: RtAny payload name =
+}}}
+pub fn pv_req_bool(expected: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => pv_missing [ pv_k name ]
   Some (Json.Bool _) => None
   Some(_) => pv_expected expected [ pv_k name ]
-
-let pv_opt_bool expected: RtAny null_ok: RtAny prefix: RtAny
-    payload name =
+}}
+pub fn pv_opt_bool(expected: RtAny, null_ok: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => None
   Some(Json).Null when null_ok => None
@@ -799,20 +798,21 @@ let pv_opt_bool expected: RtAny null_ok: RtAny prefix: RtAny
 
 /* Schema.Number is finite: a JSON number that overflowed to
    Infinity (1e400) reports "a finite number", probed par180. */
-let pv_number_finite text =
+}}
+pub fn pv_number_finite(text: RtAny) {
   match float_of_string_opt text {
   Some(value) => Float.is_finite value
   None => false
-
-let pv_req_number expected: RtAny prefix: RtAny payload name =
+}}
+pub fn pv_req_number(expected: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => pv_missing (prefix @ [ pv_k name ])
   Some (Json.Number text) =>
       if pv_number_finite text then None
       else pv_expected "a finite number" (prefix @ [ pv_k name ])
   Some(_) => pv_expected expected (prefix @ [ pv_k name ])
-
-let pv_opt_number expected: RtAny null_ok: RtAny payload name =
+}}
+pub fn pv_opt_number(expected: RtAny, null_ok: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => None
   Some(Json).Null when null_ok => None
@@ -820,30 +820,28 @@ let pv_opt_number expected: RtAny null_ok: RtAny payload name =
       if pv_number_finite text then None
       else pv_expected "a finite number" [ pv_k name ]
   Some(_) => pv_expected (pv_suffix null_ok expected) [ pv_k name ]
-
-let pv_req_enum ~expected values payload name =
+}}
+pub fn pv_req_enum(expected: RtAny, values: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => pv_missing [ pv_k name ]
   Some (Json.String value) when List.mem value values => None
   Some(_) => pv_expected expected [ pv_k name ]
-
-let pv_opt_enum ~expected null_ok: RtAny prefix: RtAny values payload
-    name =
+}}
+pub fn pv_opt_enum(expected: RtAny, null_ok: RtAny, prefix: RtAny, values: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => None
   Some(Json).Null when null_ok => None
   Some (Json.String value) when List.mem value values => None
   Some (Json.String _) => pv_expected expected (prefix @ [ pv_k name ])
   Some(_) => pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
-
-let pv_req_object expected: RtAny payload name =
+}}
+pub fn pv_req_object(expected: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => pv_missing [ pv_k name ]
   Some (Json.Object _) => None
   Some(_) => pv_expected expected [ pv_k name ]
-
-let pv_opt_object expected: RtAny null_ok: RtAny prefix: RtAny
-    payload name =
+}}
+pub fn pv_opt_object(expected: RtAny, null_ok: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => None
   Some(Json).Null when null_ok => None
@@ -855,7 +853,8 @@ let pv_opt_object expected: RtAny null_ok: RtAny prefix: RtAny
    a JSON value (finite numbers recursively); a failure reports
    "JSON value" at the top-level key however deep it sits
    (par180). */
-let pv_json_value_ok value =
+}}
+pub fn pv_json_value_ok(value: RtAny) {
   let go = function
     Json.Number text => pv_number_finite text
     Json.Array items => List.for_all go items
@@ -863,9 +862,8 @@ let pv_json_value_ok value =
     _ => true
   in
   go value
-
-let pv_metadata expected: RtAny null_ok: RtAny prefix: RtAny
-    payload name =
+}
+pub fn pv_metadata(expected: RtAny, null_ok: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => None
   Some(Json).Null when null_ok => None
@@ -881,8 +879,8 @@ let pv_metadata expected: RtAny null_ok: RtAny prefix: RtAny
    a valid tag/type selects the variant and nested field failures
    report at their own path; an invalid tag reports the union name
    at the member. Wording probed against v2.5.1. */
-
-let pv_mention at item =
+}}
+pub fn pv_mention(at: RtAny, item: RtAny) {
   match crate::json::Find "mention" item {
   None => None
   Some (Json.Object _ as mention) =>
@@ -891,8 +889,8 @@ let pv_mention at item =
           pv_req_number ~prefix:(at @ [ pv_k "mention" ]) mention "end";
           pv_req_string ~prefix:(at @ [ pv_k "mention" ]) mention "text" ]
   Some(_) => pv_expected "Prompt.Mention" (at @ [ pv_k "mention" ])
-
-let pv_file_source at item =
+}}
+pub fn pv_file_source(at: RtAny, item: RtAny) {
   match crate::json::Find "source" item {
   None => None
   Some (Json.Object _ as source) => (
@@ -902,8 +900,8 @@ let pv_file_source at item =
           pv_req_string ~prefix:(at @ [ pv_k "source" ]) source "uri"
       _ => pv_expected "Prompt.FileSource" (at @ [ pv_k "source" ]))
   Some(_) => pv_expected "Prompt.FileSource" (at @ [ pv_k "source" ])
-
-let pv_nonneg_int at item name =
+}}}
+pub fn pv_nonneg_int(at: RtAny, item: RtAny, name: RtAny) {
   match crate::json::Find name item {
   None => None
   Some (Json.Number text) => (
@@ -914,8 +912,8 @@ let pv_nonneg_int at item name =
           pv_expected "a value greater than or equal to 0" (at @ [ pv_k name ])
       _ => None)
   Some(_) => pv_expected "number" (at @ [ pv_k name ])
-
-let pv_form_options ~required at item =
+}}}
+pub fn pv_form_options(required: RtAny, at: RtAny, item: RtAny) {
   match crate::json::Find "options" item {
   None => if required then pv_missing (at @ [ pv_k "options" ]) else None
   Some (Json.Array options) =>
@@ -931,8 +929,8 @@ let pv_form_options ~required at item =
           _ => pv_expected "Form.Option" oat)
         (List.mapi (fun Option<Index> -> (index, option)) options)
   Some(_) => pv_expected "array" (at @ [ pv_k "options" ])
-
-let pv_form_when at item =
+}}
+pub fn pv_form_when(at: RtAny, item: RtAny) {
   match crate::json::Find "when" item {
   None => None
   Some (Json.Array conditions) =>
@@ -946,6 +944,4 @@ let pv_form_when at item =
                   (match crate::json::Find "op" condition {
                    None => pv_missing (wat @ [ pv_k "op" ])
                    Some (Json.String ("eq" | "neq")) => None
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}

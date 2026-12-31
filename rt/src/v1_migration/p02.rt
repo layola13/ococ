@@ -587,10 +587,10 @@ let /* RT-TODO: let* bind */ _ = crate::sqlite_store::exec db script;
   Ok ()
 }
 pub fn query<T0, T1, T2>(db: T0, columns: T1, rest: T2) {
-crate::sqlite_store::query db columns rest
+crate::sqlite_store::query Db Columns Rest
 }
 pub fn query_one<T0, T1, T2>(db: T0, columns: T1, rest: T2) {
-crate::sqlite_store::query_one db columns rest
+crate::sqlite_store::query_one Db Columns Rest
 }
 pub fn table_exists<T0, T1>(db: T0, name: T1) {
 let /* RT-TODO: let* bind */ row =
@@ -788,7 +788,7 @@ let /* RT-TODO: let* bind */ columns = table_columns db table;
       (crate::sqlite_store::Sqlite_error
          (printf_sprintf
             "Incompatible opencode-next.db: %s is missing required \
-             columns: %s"
+             columns: %S"
             table (string_concat ", " missing)))
   } else {
     let projection =
@@ -809,7 +809,7 @@ let /* RT-TODO: let* bind */ columns = table_columns db table;
     if list_for_all (|(column, _)| list_mem column columns) definition { result
     } else {
       let /* RT-TODO: let* bind */ lines =
-        crate::sqlite_store::exec db
+        crate::sqlite_store::exec Db
           ("SELECT "
           + string_concat ", "
               (list_map crate::sqlite_store::encoded_column projection)

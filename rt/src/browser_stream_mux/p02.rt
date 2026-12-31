@@ -4,7 +4,7 @@ pub fn feed_binary<T0, T1>(mux: T0, raw: T1) {
 let closed = with_mux mux (|()| mux.closed);
   if !closed { {
     heard mux;
-    match (/* RT-TODO: try/exception => Result match */ { Ok (crate::browser_stream_wire::decode_frame raw) { /* RT-TODO: match arms/close */ crate::browser_stream_wire::Wire_protocol_error message => Err(message))
+    pub crate: :browser_stream_wire::Wire_protocol_error message => Err(message)),
     with
     Err(message) => protocol_fail mux message,
     Ok(frame) => (
@@ -22,7 +22,7 @@ let closed = with_mux mux (|()| mux.closed);
               (if reason = "" { "peer goaway" } else { reason }
               false
         crate::browser_stream_wire::Opened(_) =>             protocol_fail mux "Client may not send OPENED frames.")
-}}}}}}
+}}}}
 pub fn feed_text<T0>(mux: T0) {
 let closed = with_mux mux (|()| mux.closed);
   if !closed { {

@@ -8,7 +8,7 @@ pub struct FeField {
     pub type_: String,
     pub required: bool,
     pub custom: bool,
-    pub options: Vec<FeOption>,
+    pub options: Vec<crate::plugin_sdk::FeOption>,
     pub answer: String,
 }
 

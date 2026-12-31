@@ -110,12 +110,12 @@ pub fn parse_json(text: &str) -> Option<Json> {
     // OCaml raises Exit internally on any malformation and catches
     // it as None; here the recursive helpers return Option and
     // `?` plays the role of the raise.
-    struct Parser<RtAny> {
-        text: &'static str,
-        bytes: &RtAny [u8],
+    struct Parser<'a> {
+        text: &'a str,
+        bytes: &'a [u8],
         pos: usize,
     }
-    impl<RtAny> Parser<RtAny> {
+    impl<'a> Parser<'a> {
         fn peek(&self) -> Option<u8> {
             if self.pos < self.bytes.len() {
                 Some(self.bytes[self.pos])

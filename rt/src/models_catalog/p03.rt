@@ -349,7 +349,7 @@ let model = option_value base ~default:(empty_model provider_id id);
         let entries =
           list_map
             (|(variant_id, value)|               match value { /* RT-TODO: match arms/close */
-              crate::json::Object entry
+              crate::json::Object Entry
                 when list_mem_assoc "settings" entry
                      || list_mem_assoc "headers" entry
                      || list_mem_assoc "body" entry =>                   crate::json::Object (("id", crate::json::String variant_id)  /* RT-TODO: cons */ +  entry)
@@ -872,5 +872,4 @@ let enabled = |provider_id, model_id|
 /* Model.small: first active text model of the preferred families. */
 }
 
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}
+}}}

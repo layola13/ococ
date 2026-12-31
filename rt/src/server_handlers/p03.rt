@@ -16,12 +16,14 @@
       go [] items
 */
 pub type RtAny = String; // RT-TODO: placeholder type
+/* RT-TODO: continuation fragment (split mid-declaration), preserved verbatim:
   _ => Ok(None)
 
 /* Prompt.AgentAttachment decodes to {name, mention?}: source and
    any other keys are dropped by the schema, whatever their type,
    and the mention keeps only {start, end, text} (dual-serve
    v2.5.1, par167/par178). */
+*/
 pub fn normalize_agents_payload(payload: RtAny) {
   match payload {
   Json.Object fields => (
@@ -46,7 +48,8 @@ pub fn normalize_agents_payload(payload: RtAny) {
       _ => payload)
   _ => payload
 
-let session_prompt ctx request params =
+}}}}
+pub fn session_prompt(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let* payload = parse_body request in
       let payload = normalize_agents_payload payload in
@@ -297,8 +300,8 @@ let session_prompt ctx request params =
                 Ok (data_response (crate::session_deep::InboxItemJson item))))))
 
 /* --- messages --- */
-
-let message_cursor_encode message order direction =
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn message_cursor_encode(message: RtAny, order: RtAny, direction: RtAny) {
   base64url_encode
     (crate::json::ToString
        (Json.Object
@@ -307,8 +310,8 @@ let message_cursor_encode message order direction =
             ("order", Json.String order);
             ("direction", Json.String direction);
           ]))
-
-let session_messages ctx request params =
+}
+pub fn session_messages(ctx: RtAny, request: RtAny, params: RtAny) {
   match param params "sessionID" {
   None => Error (invalid_request "sessionID is required")
   Some(session_id) =>
@@ -503,8 +506,8 @@ let session_messages ctx request params =
                                  page) );
                           ("cursor", Json.Object cursor_fields);
                         ]))
-
-let session_message ctx params =
+}}}}}}}}}}}}}}}
+pub fn session_message(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       match param params "messageID" {
       None => Error (invalid_request "messageID is required")
@@ -529,8 +532,8 @@ let session_message ctx params =
                    ("Message not found: " ^ message_id))))
 
 /* --- info / model / provider / agent / config --- */
-
-let server_info ctx =
+}}
+pub fn server_info(ctx: RtAny) {
   let fields =
     [
       ("version", Json.String ctx.version);
@@ -547,8 +550,8 @@ let server_info ctx =
       ]
   in
   Ok (crate::http_server::JsonResponse (Json.Object fields))
-
-let refresh_catalog_lists ctx =
+}}
+pub fn refresh_catalog_lists(ctx: RtAny) {
   match ctx.refresh_catalog_lists {
   None => ()
   Some(refresh) => (
@@ -570,7 +573,8 @@ let refresh_catalog_lists ctx =
    types[]=image and types[0]=image are array elements, while
    types[foo]=bar decodes types as an object and fails query
    decode at ["types"] (see pv_validate). */
-let model_types_key name =
+}}
+pub fn model_types_key(name: RtAny) {
   if name = "types" then `Value
   else if
     String.length name >= 7
@@ -584,8 +588,8 @@ let model_types_key name =
     then `Value
     else `Object
   else `Ignore
-
-let model_list ctx request =
+}
+pub fn model_list(ctx: RtAny, request: RtAny) {
   refresh_catalog_lists ctx;
   /* ArrayEnsure: each types value is one type, commas not split.
      Grouped in request order, deduped (core/model.ts). */
@@ -627,23 +631,23 @@ let model_list ctx request =
           types
   in
   Ok (location_response_for ctx request (Json.Array models))
-
-let model_default ctx request =
+}}}
+pub fn model_default(ctx: RtAny, request: RtAny) {
   refresh_catalog_lists ctx;
   Ok
     (location_response_for ctx request
        (Option.value ctx.default_model ~default:Json.Null))
-
-let find_by_id items id =
+}
+pub fn find_by_id(items: RtAny, id: RtAny) {
   List.find_opt
     (|item| crate::json::Find "id" item = Some (Json.String id))
     items
-
-let provider_list ctx request =
+}
+pub fn provider_list(ctx: RtAny, request: RtAny) {
   refresh_catalog_lists ctx;
   Ok (location_response_for ctx request (Json.Array ctx.providers))
-
-let provider_get ctx request params =
+}
+pub fn provider_get(ctx: RtAny, request: RtAny, params: RtAny) {
   refresh_catalog_lists ctx;
   match param params "providerID" {
   None => Error (invalid_request "providerID is required")
@@ -655,11 +659,11 @@ let provider_get ctx request params =
             (error "ProviderNotFoundError"
                [ ("providerID", Json.String provider_id) ]
                ("Provider not found: " ^ provider_id)))
-
-let agent_list ctx request =
+}}}
+pub fn agent_list(ctx: RtAny, request: RtAny) {
   Ok (location_response_for ctx request (Json.Array ctx.agents))
-
-let agent_get ctx request params =
+}
+pub fn agent_get(ctx: RtAny, request: RtAny, params: RtAny) {
   match param params "agentID" {
   None => Error (invalid_request "agentID is required")
   Some(agent_id) => (
@@ -670,8 +674,8 @@ let agent_get ctx request params =
             (error "AgentNotFoundError"
                [ ("agentID", Json.String agent_id) ]
                ("Agent not found: " ^ agent_id)))
-
-let config_get (ctx : Context) request =
+}}}
+pub fn config_get(ctx: Context, request: RtAny) {
   let directory =
     match crate::http_server::QueryParam request "location[directory]" {
     Some(directory) when directory <> "" =>
@@ -697,34 +701,36 @@ let config_get (ctx : Context) request =
 
 /* A config reload (config.updated) replaces the entries config.get
    serves, as the original reads them fresh per request. */
-let set_config_entries ctx entries = ctx.config_entries <- entries
+}}}}}
+pub fn set_config_entries(ctx: RtAny, entries: RtAny) {
+ ctx.config_entries <- entries
 
 
 /* --- deep session handlers: fork/move/compact/revert/inbox/form
    (handlers/session.ts over Session_deep) --- */
-
-let message_not_found session_id message_id =
+}
+pub fn message_not_found(session_id: RtAny, message_id: RtAny) {
   error "MessageNotFoundError"
     [
       ("sessionID", Json.String session_id);
       ("messageID", Json.String message_id);
     ]
     ("Message not found: " ^ message_id)
-
-let session_busy session_id =
+}
+pub fn session_busy(session_id: RtAny) {
   error "SessionBusyError"
     [ ("sessionID", Json.String session_id) ]
     ("Session is busy: " ^ session_id)
-
-let delivery_field payload =
+}
+pub fn delivery_field(payload: RtAny) {
   match crate::json::Find "delivery" payload {
   None => Ok("steer")
   Some (Json.String ("steer" | "queue" as delivery)) => Ok(delivery)
   Some(_) =>
       Error
         (invalid_request ~field:"delivery" "delivery must be steer or queue")
-
-let session_fork ctx request params =
+}}
+pub fn session_fork(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _ ->
       let* payload = parse_body request in
       let* before = string_field payload "before" in
@@ -741,8 +747,8 @@ let session_fork ctx request params =
             (error "InvalidRequestError"
                [ ("kind", Json.String "empty_session") ]
                ("Cannot fork empty session: " ^ session_id)))
-
-let session_move ctx request params =
+}
+pub fn session_move(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let* payload = parse_body request in
       let* directory = string_field payload "directory" in
@@ -859,8 +865,8 @@ let session_compact ctx request params =
                  record: " ^ input_id))
       Session_deep.Compaction_session_not_found =>
           Error (session_not_found session_id))
-
-let session_revert_stage ctx request params =
+}}}}}}
+pub fn session_revert_stage(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _ ->
       let* payload = parse_body request in
       let* message_id = string_field payload "messageID" in
@@ -882,8 +888,8 @@ let session_revert_stage ctx request params =
           Error Session_deep.Revert_busy => Error (session_busy session_id)
           Error (Session_deep.Revert_message_not_found message_id) =>
               Error (message_not_found session_id message_id)))
-
-let session_revert_clear ctx params =
+}}}
+pub fn session_revert_clear(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _ ->
       match crate::session_deep::ClearRevert ctx.deep ctx.store ~session_id {
       Ok () =>
@@ -894,24 +900,24 @@ let session_revert_clear ctx params =
       Error Session_deep.Revert_busy => Error (session_busy session_id)
       Error (Session_deep.Revert_message_not_found message_id) =>
           Error (message_not_found session_id message_id))
-
-let session_revert_commit ctx params =
+}}
+pub fn session_revert_commit(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _ ->
       match crate::session_deep::CommitRevert ctx.deep ctx.store ~session_id {
       Ok () => Ok(no_content)
       Error Session_deep.Revert_busy => Error (session_busy session_id)
       Error (Session_deep.Revert_message_not_found message_id) =>
           Error (message_not_found session_id message_id))
-
-let session_inbox_list ctx params =
+}}
+pub fn session_inbox_list(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _ ->
       Ok
         (data_response
            (Json.Array
               (List.map crate::session_deep::PublicInboxItemJson
                  (crate::session_deep::InboxList ctx.deep session_id)))))
-
-let session_inbox_cancel ctx params =
+}
+pub fn session_inbox_cancel(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _ ->
       let inbox_id = Option.value (param params "inboxID") ~default:"" in
       /* session.inbox.cancelled only when an own pending item was
@@ -928,8 +934,8 @@ let session_inbox_cancel ctx params =
           (|publish| publish ~session_id ~inbox_id)
           ctx.on_inbox_cancelled;
       Ok(no_content))
-
-let session_inbox_update ctx request params =
+}}
+pub fn session_inbox_update(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _ ->
       let* payload = parse_body request in
       let* delivery = delivery_field payload in
@@ -951,6 +957,4 @@ let session_inbox_update ctx request params =
                par156). */
             if delivery = "steer" then
               (match ctx.prompt_wake_inbox {
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}

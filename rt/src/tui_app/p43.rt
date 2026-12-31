@@ -8,7 +8,12 @@
 // patterns use slice shape; string patterns match String (as_str
 // in compile phase); top-level signatures approximate.
 // RT-TODO: fragment wrapped for parse; stitch into step_term_event/render continuation in compile phase.
-pub fn p43_fragment() {
+use super::*;
+use super::Action::*;
+use super::PanelKind::*;
+use super::DialogKind::*;
+use super::ConnectView::*;
+pub fn p43_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
 match () {
 {
 {
@@ -35,9 +40,9 @@ match () {
                              dispatch_command(state, "session.line.down".to_string())
                              } else if bound(state, "session.half.page.up".to_string(), event) {
                              dispatch_command(state, "session.half.page.up".to_string())
-                             } else if {
+                             } else if 
                              bound(state, "session.half.page.down".to_string(), event)
-                             } {
+                              {
                              dispatch_command(state, "session.half.page.down".to_string())
                              } else if bound(state, "session.first".to_string(), event) {
                              dispatch_command(state, "session.first".to_string())
@@ -48,12 +53,12 @@ match () {
                              Some(command) => dispatch_command(state, command.id),
                              None => (state, Continue),
                              }
-                             } else if {
+                             } else if 
                              bound(state, "command.palette.show".to_string(), event)
-                             && state.input.autocomplete == None
-                             } {
+                             && state.input.autocomplete.is_none()
+                              {
                              (open_dialog(state, Palette), Continue)
-                             } else if {
+                             } else if 
                              match event_key_string(event) {
                              Some(key) => {
                              crate::tui_keybind::is_leader_key(
@@ -63,7 +68,7 @@ match () {
                              }
                              None => false,
                              }
-                             } {
+                              {
                              let app = state.live.app;
                              (
                              State {
@@ -78,17 +83,17 @@ match () {
                              },
                              ..state.live.clone()
                              },
-                             ..state.clone()
+                             ..state
                              },
                              Continue,
                              )
-                             } else if {
+                             } else if 
                              bound(state, "session.child.first".to_string(), event)
                              && crate::tui_input::expanded_text(state.input)
                              == "".to_string()
-                             } {
+                              {
                              open_subagents_composer(state)
-                             } else if {
+                             } else if 
                              bound(state, "session.parent".to_string(), event)
                              && crate::tui_input::expanded_text(state.input)
                              == "".to_string()
@@ -96,7 +101,7 @@ match () {
                              Some(p) => p != "".to_string(),
                              None => false,
                              }
-                             } {
+                              {
                              dispatch_command(state, "session.parent".to_string())
                              } else if bound(state, "agent.cycle".to_string(), event) {
                              cycle_agent(state)
@@ -106,56 +111,56 @@ match () {
                              cycle_variant(state)
                              } else if bound(state, "model.cycle_recent".to_string(), event) {
                              dispatch_command(state, "model.cycle_recent".to_string())
-                             } else if {
+                             } else if 
                              bound(state, "model.cycle_recent_reverse".to_string(), event)
-                             } {
+                              {
                              dispatch_command(
                              state,
                              "model.cycle_recent_reverse".to_string(),
                              )
                              } else if bound(state, "model.cycle_favorite".to_string(), event) {
                              dispatch_command(state, "model.cycle_favorite".to_string())
-                             } else if {
+                             } else if 
                              bound(
                              state,
                              "model.cycle_favorite_reverse".to_string(),
                              event,
                              )
-                             } {
+                              {
                              dispatch_command(
                              state,
                              "model.cycle_favorite_reverse".to_string(),
                              )
-                             } else if {
+                             } else if 
                              bound(state, "session.messages_last_user".to_string(), event)
-                             } {
+                              {
                              dispatch_command(
                              state,
                              "session.messages_last_user".to_string(),
                              )
-                             } else if {
+                             } else if 
                              bound(state, "session.message.user.next".to_string(), event)
-                             } {
+                              {
                              dispatch_command(
                              state,
                              "session.message.user.next".to_string(),
                              )
-                             } else if {
+                             } else if 
                              bound(
                              state,
                              "session.message.user.previous".to_string(),
                              event,
                              )
-                             } {
+                              {
                              dispatch_command(
                              state,
                              "session.message.user.previous".to_string(),
                              )
                              } else if bound(state, "session.message.next".to_string(), event) {
                              dispatch_command(state, "session.message.next".to_string())
-                             } else if {
+                             } else if 
                              bound(state, "session.message.previous".to_string(), event)
-                             } {
+                              {
                              dispatch_command(
                              state,
                              "session.message.previous".to_string(),
@@ -164,13 +169,13 @@ match () {
                              dispatch_command(state, "terminal.suspend".to_string())
                              } else if bound(state, "open.menu".to_string(), event) {
                              dispatch_command(state, "open.menu".to_string())
-                             } else if {
+                             } else if 
                              bound(state, "session.background".to_string(), event)
-                             && state.input.autocomplete == None
+                             && state.input.autocomplete.is_none()
                              && is_running(state)
-                             } {
+                              {
                              (state, Background)
-                             } else if {
+                             } else if 
                              bound(state, "session.interrupt".to_string(), event)
 /* Alt+Escape is unbound by default; while
                     running it is an interrupt press (two
@@ -183,18 +188,18 @@ match () {
                              "session.interrupt".to_string(),
                              "escape".to_string(),
                              )
-                             && state.input.autocomplete == None
+                             && state.input.autocomplete.is_none()
                              && state.input.mode == crate::tui_input::Normal
 /* routes/session/index.tsx: the sidebar
                     esc/ctrl+c layer is priority 10, above the
                     prompt interrupt bindings -- esc closes an
                     open sidebar overlay before arming */
-                             && !(((event == Key(Escape, Vec::new()) || (match event { Key(ASCII(b'c' | b'C'), mods) => crate::tui_notty::has_mod(mods, Ctrl), _ => false })) && layout(state).sidebar_overlay))
+                             && !(((event == super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new())) || (match event { super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })) && layout(state).sidebar_overlay))
                              && is_running(state)
                              || crate::session_claim::foreign_active(
                              crate::session::id(tui(state).session),
                              )
-                             } {
+                              {
                              if is_running(state) {
 /* Press directly, not via the live step:
                       a rebound session.interrupt key (and
@@ -205,7 +210,7 @@ match () {
                              now,
                              event,
                              );
-                             let state = State { live, ..state.clone() };
+                             let state = State { live, ..state };
                              if fired {
 /* prompt/index.tsx interrupt(): an early
                            stop with an empty composer and no
@@ -215,7 +220,7 @@ match () {
                            repeated press while stopping arms
                            nothing). An undo already armed for
                            this settle keeps its revert. */
-                             let state = if state.interrupt_revert != None {
+                             let state = if state.interrupt_revert.is_some() {
                              state
                              } else {
                              let session_id = crate::session::id(tui(state).session);
@@ -227,7 +232,7 @@ match () {
                              true,
                              ),
                              ),
-                             ..state.clone()
+                             ..state
                              }
                              };
                              (state, Interrupt)
@@ -245,7 +250,7 @@ match () {
                              now,
                              event,
                              );
-                             let state = State { live, ..state.clone() };
+                             let state = State { live, ..state };
                              if fired {
 /* Same take-back as a local turn: the
                           original's interrupt() judges only the
@@ -254,11 +259,11 @@ match () {
                           ownership frees
                           (settle_foreign_interrupt_revert); an
                           undo already armed keeps its revert. */
-                             if {
+                             if 
                              crate::session_claim::foreign_active(
                              crate::session::id(tui(state).session),
                              )
-                             } {
+                              {
                              { let _ =
                              match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { /* RT-TODO: OCaml try/with */
                              (*reload_session_hook.borrow())(
@@ -271,7 +276,7 @@ match () {
                              }
                              }
                              ; }
-                             let state = if state.interrupt_revert != None {
+                             let state = if state.interrupt_revert.is_some() {
                              state
                              } else {
                              State {
@@ -284,7 +289,7 @@ match () {
                              true,
                              ),
                              ),
-                             ..state.clone()
+                             ..state
                              }
                              };
                              (state, Interrupt)
@@ -316,18 +321,18 @@ match () {
                              )
                              }
                              }
-                             } else if {
-                             event == Key(Escape, Vec::new())
+                             } else if 
+                             event == super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new()))
                              || match event {
-                             Key(ASCII(b'c' | b'C'), mods) => {
-                             crate::tui_notty::has_mod(mods, Ctrl)
+                             super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => {
+                             crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
                              }
                              _ => false,
                              }
-                             && state.input.autocomplete == None
+                             && state.input.autocomplete.is_none()
                              && !(state.sidebar.locked)
                              && layout(state).sidebar_overlay
-                             } {
+                              {
 /* routes/session/sidebar.rs install_layers:
                     escape/ctrl+c close the sidebar overlay:
                     a floated one closes with no layout state
@@ -338,7 +343,7 @@ match () {
                     gate here */
                              if sidebar_floating_shown(state) {
                              (
-                             State { sidebar_floating: false, ..state.clone() },
+                             State { sidebar_floating: false, ..state },
                              Continue,
                              )
                              } else {
@@ -350,7 +355,7 @@ match () {
                              open_: false,
                              ..state.sidebar.clone()
                              },
-                             ..state.clone()
+                             ..state
                              },
                              Layout_changed(
                              vec![
@@ -364,11 +369,11 @@ match () {
                              ),
                              )
                              }
-                             } else if {
+                             } else if 
                              bound(state, "app.exit".to_string(), event)
                              && state.input.text == "".to_string()
                              && state.input.mode == crate::tui_input::Normal
-                             } {
+                              {
                              (state, Exit)
                              } else if bound(state, "prompt.stash".to_string(), event) {
                              dispatch_command(state, "prompt.stash".to_string())
@@ -380,7 +385,7 @@ match () {
                              (state, Paste_clipboard)
                              } else if bound(state, "session.find".to_string(), event) {
                              dispatch_command(state, "session.find".to_string())
-                             } else if {
+                             } else if 
 /* Global-layer commands (app.tsx appCommands,
                     routes/session baseCommands, prompt layer
                     bindings) fire on any key the user binds in
@@ -394,9 +399,9 @@ match () {
                     the session list, prompt.clear/paste,
                     session.background/interrupt/child.first/
                     parent with their guards) stay out. */
-                             state.input.autocomplete == None
+                             state.input.autocomplete.is_none()
                              && (global_bound_commands).iter().any(|__x| ((|name| bound(state, name, event)))(__x.clone()))
-                             } {
+                              {
                              dispatch_command(
                              state,
                              (global_bound_commands).iter().find(|__x| ((|name| bound(state, name, event)))((*__x).clone())).cloned().unwrap(),
@@ -442,7 +447,7 @@ pub fn apply_tui_events(state: State) {
           dialog, so the append lands either way. */
                  let input = crate::tui_input::insert_text(state.input, text);
                  let input = Input { cursor: (input.text).len() as i64, anchor: None, ..input.clone() };
-                 (sync_input(State { input, ..state.clone() }), actions)
+                 (sync_input(State { input, ..state }), actions)
              }
              Tui_toast_show { title, message, variant, duration_ms, .. } => {
                  (
@@ -479,7 +484,7 @@ pub fn apply_tui_events(state: State) {
                              sync_input(
                              State {
                              input: crate::tui_input::clear_prompt(state.input),
-                             ..state.clone()
+                             ..state
                              },
                              ),
                              ),
@@ -490,15 +495,15 @@ pub fn apply_tui_events(state: State) {
 /* run() returns unless the prompt is focused; a
               dialog/panel/form/permission surface owns the
               keys instead, so Enter would not be a submit */
-                         if {
-                             state.dialog != None
-                             || state.panel != None
-                             || state.form_prompt != None
-                             || state.permission_owner != None
-                         } {
+                         if 
+                             state.dialog.is_some()
+                             || state.panel.is_some()
+                             || state.form_prompt.is_some()
+                             || state.permission_owner.is_some()
+                          {
                              (state, actions)
                          } else {
-                             let (state, action) = step_term_event(state, Key(Enter, Vec::new()));
+                             let (state, action) = step_term_event(now, false, state, super::TermEvent::Key((crate::tui_app::notty::Key::Enter, Vec::new())));
                              (
                              state,
                              if action == Continue {
@@ -514,15 +519,15 @@ pub fn apply_tui_events(state: State) {
               autocomplete is visible or the prompt is not
               focused, and the press arms the same double-esc
               window as the key */
-                         if {
+                         if 
                              !(is_running(state))
-                             || state.input.autocomplete != None
-                             || state.dialog != None
-                             || state.panel != None
-                         } {
+                             || state.input.autocomplete.is_some()
+                             || state.dialog.is_some()
+                             || state.panel.is_some()
+                          {
                              (state, actions)
                          } else {
-                             let (state, action) = step_term_event(state, Key(Escape, Vec::new()));
+                             let (state, action) = step_term_event(now, false, state, super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new())));
                              (
                              state,
                              if action == Continue {
@@ -567,7 +572,7 @@ pub fn connect_view_image<Tg0>(state: State, view: Tg0) {
              panel: None,
              connect_view: None,
              toast_queue: crate::tui_screens::toast_empty,
-             ..state.clone()
+             ..state
          },
      ),
  );
@@ -731,9 +736,9 @@ pub fn connect_view_image<Tg0>(state: State, view: Tg0) {
                          )
                      }
                      None => {
-                         if {
+                         if 
                              field.field_type == "string".to_string() && field.has_options && field.custom
-                         } {
+                          {
                              let rows = (field.options).iter().map(|__x| ((|(value, label)| (label, (field.option_descriptions).iter().find(|(__k, _)| *__k == (value)).map(|(_, __v)| __v.clone()))))(__x.clone())).collect::<Vec<_>>();
                              crate::tui_pixel::connect_string_choice_image(
                              /*base=*/ base,
@@ -819,10 +824,10 @@ pub fn diff_image_overlay(state: State, base: crate::tui_pixel::Image) {
      let max_scroll = std::cmp::max(0, ((body).len() as i64 - view_height));
      let scroll = std::cmp::max(0, std::cmp::min(state.diff_scroll, max_scroll));
      let image_h = crate::tui_feature::diff_image_height(/*terminal_height=*/ h);
-     crate::list::fold_left(
+     super::list_fold_left(
          |base, (index, anchor)| {
              match (files).get((index) as usize).cloned() {
-                 Some(file) if {
+                 Some(file) if 
                      crate::tui_feature::diff_previewed(/*mode=*/ state.screens.diff_source, file)
                          && !((state.diff_reviewed).contains(&(file.file)))
                          && match
@@ -831,7 +836,7 @@ pub fn diff_image_overlay(state: State, base: crate::tui_pixel::Image) {
                              Some(crate::tui_feature::Diff_preview_ready(_)) => true,
                              _ => false,
                          }
-                 } => {
+                  => {
                      let slot_y = body_y + anchor + 3 - scroll;
                      if slot_y + image_h <= body_y || slot_y >= body_y + view_height {
                          base
@@ -878,9 +883,9 @@ pub fn draft_strip_overlay(state: State, base: crate::tui_pixel::Image) {
          let rich = rich_media(state);
          let items = if rich { draft_media(state) } else { Vec::new() };
          let images = if rich { Vec::new() } else { draft_images(state) };
-         crate::list::fold_left(
+         super::list_fold_left(
              |base, tile| {
-                 if tile.strip_more != None {
+                 if tile.strip_more.is_some() {
                      base
                  } else {
                      let image = if rich {
@@ -949,7 +954,7 @@ pub fn image_of_state(state: State) {
          State {
              panel: (if diff_docked_at(/*width=*/ width, state) { state.panel } else { None }),
              toast_queue: crate::tui_screens::toast_empty,
-             ..state.clone()
+             ..state
          },
      )
  };

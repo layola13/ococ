@@ -181,7 +181,7 @@ pub fn set_plugin_entries(state: super::State, entries: Vec<crate::tui_feature::
 //   the session object (hooks use a throwaway deep state), so
 //   this is the commit point for the TUI path; server admission
 //   commits through Session_deep.
-pub fn commit_staged_revert(mut session: crate::session::Session) {
+pub fn commit_staged_revert(mut session: crate::session::T) {
     match session.revert {
         None => (),
         Some(revert) => {
@@ -260,7 +260,7 @@ pub fn admit_editor_context(state: super::State) -> super::State {
                 crate::message::synthetic(crate::editor_context::format_context(selection)),
             ); }
             if home {
-                (super::editor_preserve_hook.lock().unwrap().clone())(());
+                (super::editor_preserve_hook.lock().clone())(());
                 super::State {
                     editor_context: crate::editor_context::mark_selection_sent(state.editor_context),
                     ..state
@@ -299,7 +299,7 @@ pub fn admit_pending(mentions: Vec<crate::tui_input::Mention>, state: super::Sta
         pending_delivery: delivery,
         pending_admitted_at: crate::message::now_ms(()),
     };
-    (super::pending_admit_hook.lock().unwrap().clone())(entry);
+    (super::pending_admit_hook.lock().clone())(entry);
     if super::submit_scroll_keep(state) {
         super::State { queued: super::rt_append(state.queued, vec![entry]), ..state }
     } else {
@@ -349,7 +349,7 @@ pub fn append_pending_prompt(state: super::State, entry: super::PendingPrompt) -
 }
 
 pub fn undo_pending_entry(state: super::State, entry: super::PendingPrompt) -> super::State {
-    (super::pending_update_hook.lock().unwrap().clone())(
+    (super::pending_update_hook.lock().clone())(
         entry.pending_session_id,
         entry.pending_id,
         super::PendingUpdate::Cancel,
@@ -388,7 +388,7 @@ pub fn interrupt_takeback_target(state: super::State) -> Option<super::PendingPr
 //   (appendToSessionPrompt). A take-back whose turn answered with
 //   text or a tool call (or was a shell/compaction/synthetic run)
 //   stages nothing: the plain interrupt stands.
-pub fn apply_interrupt_revert(state: super::State, mut session: crate::session::Session) -> super::State {
+pub fn apply_interrupt_revert(state: super::State, mut session: crate::session::T) -> super::State {
     match state.interrupt_revert {
         Some((session_id, message_id, commit)) if session_id == crate::session::id(session) => {
             let state = super::State { interrupt_revert: None, ..state };
@@ -426,7 +426,7 @@ match __rt_arg.clone().as_slice() {
                             state
                         } else {
                             session.revert = Some(
-                                crate::session::Session { messageID: message_id, partID: None, snapshot: None, files: None },
+                                crate::session::Revert { messageID: message_id, partID: None, snapshot: None, files: None },
                             );
                             crate::session::touch(session);
                             if commit {
@@ -514,7 +514,7 @@ pub fn settle_foreign_interrupt_revert(state: super::State) -> super::State {
         Some((session_id, message_id, _)) if !super::drive_running(session_id) && !crate::session_claim::foreign_active(session_id)
             && !(session_id == crate::session::id(super::tui(state).session) && super::is_running(state)) => {
             let current = super::tui(state).session;
-            let reloaded = match super::rt_try(|| (super::reload_session_hook.lock().unwrap().clone())(session_id)) {
+            let reloaded = match super::rt_try(|| (super::reload_session_hook.lock().clone())(session_id)) {
                 Ok(__rt_v) => __rt_v,
                 Err(_) => None,
             };
@@ -723,10 +723,10 @@ pub fn dedup_draft_files(files: Vec<crate::tui_input::FileChip>) -> Vec<crate::t
         files.clone()
         .into_iter().filter(|f: crate::tui_input::FileChip| if super::starts_with("data:image/".to_string(), f.uri) && f.label != "" {
                 let key = (f.name, f.description, f.label, f.uri);
-                if seen.lock().unwrap().clone().contains(&key) {
+                if seen.lock().clone().contains(&key) {
                     false
                 } else {
-                    *seen.lock().unwrap() = super::rt_cons(key, seen.lock().unwrap().clone());
+                    *seen.lock() = super::rt_cons(key, seen.lock().clone());
                     true
                 }
             } else {
@@ -737,10 +737,10 @@ pub fn dedup_draft_files(files: Vec<crate::tui_input::FileChip>) -> Vec<crate::t
 }
 
 // prompt/index.tsx imageAttachments (legacy): draft data:image
-pub fn draft_images(state: super::State) -> Vec<crate::tui_input::FileChip> {
+pub fn draft_images(state: super::State) -> Vec<crate::tui_screens::ImageItem> {
     super::dedup_draft_files(state.input.files).into_iter()
         .filter(|f: crate::tui_input::FileChip| super::starts_with("data:image/".to_string(), f.uri))
-            .collect::<Vec<_>>().into_iter().map(|f: crate::tui_input::FileChip| crate::tui_screens::TuiScreens { uri: f.uri, mention: Some(f.label) })
+            .collect::<Vec<_>>().into_iter().map(|f: crate::tui_input::FileChip| crate::tui_screens::ImageItem { uri: f.uri, mention: Some(f.label) })
                 .collect::<Vec<_>>()
 }
 

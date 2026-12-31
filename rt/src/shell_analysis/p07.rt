@@ -1,6 +1,7 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
+use super::{p01::*,p02::*,p03::*,p04::*,p05::*,p06::*,p08::*};
 pub fn passwd_homes(_unit: ()) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let ic = (open_in)("/etc/passwd");
@@ -11,7 +12,7 @@ pub fn passwd_homes(_unit: ()) {
                     {
                         let line = (input_line)(ic);
                         match line.split(b':' as char).map(|x| x.to_string()).collect::<Vec<_>>() {
-                            /* RT-TODO: cons pattern head/tail */ [name, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [home, ..] /* tail: _ */ */ */ */ */ */ if ((name != "") && (home != "")) => { *homes = { let mut v = vec![(name, home)]; v.extend((*homes)); v }; },
+                            /* RT-TODO: cons pattern head/tail */ [name, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [home, ..] /* tail: super::RtTodo */ */ */ */ */ */ if ((name != "") && (home != "")) => { *homes = { let mut v = vec![(name, home)]; v.extend((*homes)); v }; },
                             _ => (),
                         }
                     };
@@ -35,11 +36,11 @@ pub fn passwd_homes(_unit: ()) {
     }
 }
 
-pub fn normalize_path(path: _) {
+pub fn normalize_path(path: super::RtTodo) {
     {
         let absolute = (((path.len() as i64) > 0) && (path[(0) as usize] == b'/'));
         {
-            fn go(acc: _, __arg: _) {
+            fn go(acc: super::RtTodo, __arg: super::RtTodo) {
                 match __arg {
                     [] => { let mut v = acc.clone(); v.reverse(); v },
                     /* RT-TODO: cons pattern head/tail */ ["" | ".", ..] /* tail: rest */ => (go)(acc, rest),
@@ -66,7 +67,7 @@ pub fn normalize_path(path: _) {
     }
 }
 
-pub fn expand_known_directory(cwd: _, home: _, unquoted_tilde: _, value: _) {
+pub fn expand_known_directory(cwd: super::RtTodo, home: super::RtTodo, unquoted_tilde: super::RtTodo, value: super::RtTodo) {
     if (value.contains(b'$' as char) || value.contains(b'`' as char)) {
         None
     } else {
@@ -150,7 +151,7 @@ pub fn expand_known_directory(cwd: _, home: _, unquoted_tilde: _, value: _) {
 
 /* Directory targets of a cd-family command. [complete] means every
    operand resolved, so the command itself needs no shell resource.  */
-pub fn directory_args(cwd: _, home: _, parts: _) {
+pub fn directory_args(cwd: super::RtTodo, home: super::RtTodo, parts: super::RtTodo) {
     match parts {
         // parts: (text, raw) list starting at the cd word
         [] => (Vec::new(), false),
@@ -217,11 +218,11 @@ pub fn directory_args(cwd: _, home: _, parts: _) {
     }
 }
 
-pub fn unwrap_directory_command(raw_words: _, parts: Vec<(String, String)>) {
+pub fn unwrap_directory_command(raw_words: super::RtTodo, parts: Vec<(String, String)>) {
     match raw_words {
-        /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ if cwd_commands.contains(&head) => Some(parts),
+        /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: super::RtTodo */ if cwd_commands.contains(&head) => Some(parts),
         _ => {
-            fn go(index: _, words: Vec<String>, parts: Vec<(String, String)>) {
+            fn go(index: super::RtTodo, words: Vec<String>, parts: Vec<(String, String)>) {
                 match words {
                     /* RT-TODO: cons pattern head/tail */ ["builtin" | "command", ..] /* tail: rest */ => {
                         let wrapper = words.first().cloned().unwrap_or_else(|| panic!("Failure hd"));
@@ -255,7 +256,7 @@ pub fn unwrap_directory_command(raw_words: _, parts: Vec<(String, String)>) {
                             }
                         }
                     },
-                    /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ if ((index > 0) && cwd_commands.contains(&head)) => Some(parts),
+                    /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: super::RtTodo */ if ((index > 0) && cwd_commands.contains(&head)) => Some(parts),
                     _ => None,
                 }
             }
@@ -272,7 +273,7 @@ pub struct PsPart {
     pub part_raw: String,
 }
 
-pub fn ps_replace_all(s: _, pat: _, repl: _) {
+pub fn ps_replace_all(s: super::RtTodo, pat: super::RtTodo, repl: super::RtTodo) {
     {
         let m = (pat.len() as i64);
         {
@@ -300,11 +301,11 @@ pub fn ps_replace_all(s: _, pat: _, repl: _) {
     }
 }
 
-pub fn ps_contains_sub(s: _, pat: _) {
+pub fn ps_contains_sub(s: super::RtTodo, pat: super::RtTodo) {
     {
         let m = (pat.len() as i64);
         {
-            fn find(i: _) {
+            fn find(i: super::RtTodo) {
                 (((i + m) <= (s.len() as i64)) && ((s[(i) as usize..((i) + (m)) as usize].to_string() == pat) || (find)((i + 1))))
             }
             (find)(0)
@@ -312,7 +313,7 @@ pub fn ps_contains_sub(s: _, pat: _) {
     }
 }
 
-pub fn ps_parts(item: Command, words: _) {
+pub fn ps_parts(item: super::Command, words: super::RtTodo) {
     words.iter().cloned().enumerate().map(|(i, x)| (|index, raw| {
         let text = if ((!(ps_contains_sub)(raw, "`$")) && ((raw.contains(b'\'' as char) || raw.contains(b'"' as char)) || raw.contains(b'`' as char))) {
             match item.words.get((index) as usize).cloned() {
@@ -324,7 +325,7 @@ pub fn ps_parts(item: Command, words: _) {
         };
         {
             let is_param = (((((raw.len() as i64) >= 2) && (raw[(0) as usize] == b'-')) && ((((ps_is_letter)(raw[(1) as usize]) && ((raw[(1) as usize] as i64) < 0x80)) || (raw[(1) as usize] == b'_')) || (raw[(1) as usize] == b'?'))) && {
-                fn go(i: _) {
+                fn go(i: super::RtTodo) {
                     (((i >= (raw.len() as i64)) || (raw[(i) as usize] == b':')) || (((((ps_is_word)(raw[(i) as usize]) && ((raw[(i) as usize] as i64) < 0x80)) || (raw[(i) as usize] == b'?')) || (raw[(i) as usize] == b'-')) && (go)((i + 1))))
                 }
                 (go)(2)
@@ -351,7 +352,7 @@ pub fn ps_parts(item: Command, words: _) {
     })(i as i64, x)).collect::<Vec<_>>().concat()
 }
 
-pub fn ps_has_dot_wildcard(raw: _) {
+pub fn ps_has_dot_wildcard(raw: super::RtTodo) {
     {
         let mut quote = Box::new(None);
         {
@@ -365,7 +366,7 @@ pub fn ps_has_dot_wildcard(raw: _) {
                         {
                             let mut has_unquoted_glob = Box::new(false);
                             {
-                                fn record(char: _, unquoted_glob: _) {
+                                fn record(char: super::RtTodo, unquoted_glob: super::RtTodo) {
                                     {
                                         if unquoted_glob {
                                             { *has_unquoted_glob = true; };
@@ -406,7 +407,7 @@ pub fn ps_has_dot_wildcard(raw: _) {
                                 {
                                     let n = (raw.len() as i64);
                                     {
-                                        fn go(i: _) {
+                                        fn go(i: super::RtTodo) {
                                             if (i >= n) {
                                                 false
                                             } else {
@@ -483,7 +484,7 @@ pub fn ps_has_dot_wildcard(raw: _) {
     }
 }
 
-pub fn ps_flag_body(text: _) {
+pub fn ps_flag_body(text: super::RtTodo) {
     {
         // strip leading - and trailing : , lowercase
         let s = text.to_ascii_lowercase();
@@ -502,34 +503,34 @@ pub fn ps_flag_body(text: _) {
     }
 }
 
-pub fn ps_is_prefix_of(body: _, full: _) {
+pub fn ps_is_prefix_of(body: super::RtTodo, full: super::RtTodo) {
     (((body.len() as i64) <= (full.len() as i64)) && (full[(0) as usize..((0) + ((body.len() as i64))) as usize].to_string() == body))
 }
 
-pub fn ps_literal_flag(text: _) {
+pub fn ps_literal_flag(text: super::RtTodo) {
     {
         let body = (ps_flag_body)(text);
         (((body == "lp") || (((body.len() as i64) >= 1) && (ps_is_prefix_of)(body, "literalpath"))) || (((body.len() as i64) >= 3) && (ps_is_prefix_of)(body, "pspath")))
     }
 }
 
-pub fn ps_stack_flag(text: _) {
+pub fn ps_stack_flag(text: super::RtTodo) {
     {
         let body = (ps_flag_body)(text);
         (((body == "st") || (body == "stack")) || (((body.len() as i64) > 5) && (ps_is_prefix_of)(body, "stackname")))
     }
 }
 
-pub fn ps_path_flag(text: _) {
+pub fn ps_path_flag(text: super::RtTodo) {
     {
         let body = (ps_flag_body)(text);
         vec!["p", "pa", "pat", "path"].contains(&body)
     }
 }
 
-pub fn ps_dirname(shell: _) {
+pub fn ps_dirname(shell: super::RtTodo) {
     {
-        fn last_sep(i: _) {
+        fn last_sep(i: super::RtTodo) {
             if (i < 0) {
                 None
             } else {
@@ -548,7 +549,7 @@ pub fn ps_dirname(shell: _) {
     }
 }
 
-pub fn ps_expand_known(home: _, value: _) {
+pub fn ps_expand_known(home: super::RtTodo, value: super::RtTodo) {
     if ((value.contains(b'$' as char) || value.contains(b'`' as char)) || (ps_starts)(value, 0, "(")) {
         None
     } else {
@@ -578,7 +579,7 @@ pub fn ps_expand_known(home: _, value: _) {
     }
 }
 
-pub fn ps_replace_env(cwd: _, home: _, shell: _, text: _) {
+pub fn ps_replace_env(cwd: super::RtTodo, home: super::RtTodo, shell: super::RtTodo, text: super::RtTodo) {
     {
         // $env:NAME / ${env:NAME} / $HOME $PWD $PSHOME (braced or bare)
         let n = (text.len() as i64);
@@ -587,7 +588,7 @@ pub fn ps_replace_env(cwd: _, home: _, shell: _, text: _) {
             {
                 let mut i = Box::new(0);
                 {
-                    fn name_at(j: _) {
+                    fn name_at(j: super::RtTodo) {
                         {
                             let mut k = Box::new(j);
                             {
@@ -720,7 +721,7 @@ pub fn ps_replace_env(cwd: _, home: _, shell: _, text: _) {
     }
 }
 
-pub fn ps_directory_argument(cwd: _, home: _, shell: _, value: _) {
+pub fn ps_directory_argument(cwd: super::RtTodo, home: super::RtTodo, shell: super::RtTodo, value: super::RtTodo) {
     {
         let text = {
             let n = (value.len() as i64);
@@ -734,7 +735,7 @@ pub fn ps_directory_argument(cwd: _, home: _, shell: _, value: _) {
     }
 }
 
-pub fn ps_directory_args(cwd: _, home: _, shell: _, parts: _) {
+pub fn ps_directory_args(cwd: super::RtTodo, home: super::RtTodo, shell: super::RtTodo, parts: super::RtTodo) {
     match parts {
         [] => (Vec::new(), false),
         /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: rest */ => if vec!["popd", "pop-location"].contains(&head.part_text.to_ascii_lowercase()) {

@@ -62,7 +62,7 @@ pub struct State {
     pub forms: std::collections::HashMap<String, FormEntry>,
     pub form_order: Vec<String>,
     pub locations: std::collections::HashMap<String, Location>,
-    pub forks: std::collections::HashMap<String, String * String * String>,
+    pub forks: std::collections::HashMap<String, (String, String, String)>,
     pub reverts: std::collections::HashMap<String, Revert>,
     pub active: std::collections::HashMap<String, bool>,
     pub snapshot: Option<crate::snapshot::Snapshot>,

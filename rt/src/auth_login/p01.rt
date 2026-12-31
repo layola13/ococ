@@ -34,7 +34,7 @@ pub struct FormField {
   pub url: Option<String>, // external fields
 }
 
-pub fn form_field(title /*RT-TODO optional param type*/, description /*RT-TODO optional param type*/, required /*RT-TODO optional param type*/, hidden /*RT-TODO optional param type*/, when_ /*RT-TODO optional param type*/, format /*RT-TODO optional param type*/, min_length /*RT-TODO optional param type*/, max_length /*RT-TODO optional param type*/, pattern /*RT-TODO optional param type*/, minimum /*RT-TODO optional param type*/, maximum /*RT-TODO optional param type*/, min_items /*RT-TODO optional param type*/, max_items /*RT-TODO optional param type*/, options /*RT-TODO optional param type*/, has_options /*RT-TODO optional param type*/, option_descriptions /*RT-TODO optional param type*/, placeholder /*RT-TODO optional param type*/, custom /*RT-TODO optional param type*/, default /*RT-TODO optional param type*/, url /*RT-TODO optional param type*/, key, field_type) {
+pub fn form_field<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9, Arg10, Arg11, Arg12, Arg13, Arg14, Arg15, Arg16, Arg17, Arg18, Arg19, Arg20, Arg21>(title /*RT-TODO optional param type*/: Arg0, description /*RT-TODO optional param type*/: Arg1, required /*RT-TODO optional param type*/: Arg2, hidden /*RT-TODO optional param type*/: Arg3, when_ /*RT-TODO optional param type*/: Arg4, format /*RT-TODO optional param type*/: Arg5, min_length /*RT-TODO optional param type*/: Arg6, max_length /*RT-TODO optional param type*/: Arg7, pattern /*RT-TODO optional param type*/: Arg8, minimum /*RT-TODO optional param type*/: Arg9, maximum /*RT-TODO optional param type*/: Arg10, min_items /*RT-TODO optional param type*/: Arg11, max_items /*RT-TODO optional param type*/: Arg12, options /*RT-TODO optional param type*/: Arg13, has_options /*RT-TODO optional param type*/: Arg14, option_descriptions /*RT-TODO optional param type*/: Arg15, placeholder /*RT-TODO optional param type*/: Arg16, custom /*RT-TODO optional param type*/: Arg17, default /*RT-TODO optional param type*/: Arg18, url /*RT-TODO optional param type*/: Arg19, key: Arg20, field_type: Arg21){
   let required = required.unwrap_or(false);
   let hidden = hidden.unwrap_or(false);
   let when_ = when_.unwrap_or(vec![]);
@@ -101,7 +101,7 @@ pub struct Integration {
   pub experimental_status: Option<crate::auth_models::Status>,
 }
 
-pub fn method_id(__arg) {
+pub fn method_id<Arg0>(__arg: Arg0){
   match __arg {
   Key_method { .. } => { "key"
   } OAuth_method { id, .. } => { id
@@ -110,7 +110,7 @@ pub fn method_id(__arg) {
   } Env_method { .. } => { "env" } }
 }
 
-pub fn method_label(integration, __arg) {
+pub fn method_label<Arg0, Arg1>(integration: Arg0, __arg: Arg1){
   match __arg {
   Key_method { label, .. } => {
     option::value(label,
@@ -121,7 +121,7 @@ pub fn method_label(integration, __arg) {
   } Env_method { .. } => { "env" } }
 }
 
-pub fn method_form(__arg) {
+pub fn method_form<Arg0>(__arg: Arg0){
   match __arg {
   Key_method { form, .. } => { form
   } OAuth_method { form, .. } => { form
@@ -130,7 +130,7 @@ pub fn method_form(__arg) {
 }
 
 // shared.ts connectMethods: drop env, key methods sort last (stable).
-pub fn connect_methods(integration) {
+pub fn connect_methods<Arg0>(integration: Arg0){
   integration.methods
   |> list::filter((|__arg| match __arg { Env_method { .. } => { false } _ => { true } }))
   |> list::stable_sort((|a, b|
@@ -140,7 +140,7 @@ pub fn connect_methods(integration) {
 }
 
 // shared.ts loadIntegrations order: opencode-go first, stable.
-pub fn sort_integrations(integrations) {
+pub fn sort_integrations<Arg0>(integrations: Arg0){
   list::stable_sort(
   (|a, b|
     compare(
@@ -149,7 +149,7 @@ pub fn sort_integrations(integrations) {
   integrations)
 }
 
-pub fn strip_trailing_slashes(text) {
+pub fn strip_trailing_slashes<Arg0>(text: Arg0){
   let len = Box::new((string::length(text)));
   while *len > 0 && text[*len - 1] == '/' {
     *len -= 1
@@ -158,7 +158,7 @@ pub fn strip_trailing_slashes(text) {
 }
 
 // shared.ts resolveIntegration.
-pub fn resolve_integration(integrations, target) {
+pub fn resolve_integration<Arg0, Arg1>(integrations: Arg0, target: Arg1){
   let normalized = strip_trailing_slashes(target);
   match list::find_opt((|item| item.id == normalized), integrations) {
     Some(integration) => { Ok(integration)
@@ -182,7 +182,7 @@ pub fn resolve_integration(integrations, target) {
 }
 
 // shared.ts resolveMethod.
-pub fn resolve_method(methods, target) {
+pub fn resolve_method<Arg0, Arg1>(methods: Arg0, target: Arg1){
   let normalized = crate::fuzzy::lowercase_string(target);
   let matches =
     list::filter(
@@ -231,8 +231,8 @@ pub struct Choice {
   pub connected: bool,
 }
 
-pub fn login_choices(integrations) {
-  fn priority(id) {
+pub fn login_choices<Arg0>(integrations: Arg0){
+  fn priority<Arg0>(id: Arg0){
     option::value((list::assoc_opt(id, integration_priority())),
                (list::length(integration_priority())))
   }
@@ -246,7 +246,7 @@ pub fn login_choices(integrations) {
                 } crate::auth_models::Env_connection(_) => { false } }),
               integration.connections)))
   |> list::stable_sort((|a, b| {
-         fn mcp(item) { if item.metadata_source == Some("mcp") { 0 } else { 1 } }
+         fn mcp<Arg0>(item: Arg0){ if item.metadata_source == Some("mcp") { 0 } else { 1 } }
          match compare((mcp(a)), (mcp(b))) {
            0 => { (
              match compare((priority(a.id)), (priority(b.id))) {
@@ -287,7 +287,7 @@ pub type Answer = Vec<(String, crate::json::Json)>;
 // instead, as dialogs/integration/form.rs when_string does.
 pub use crate::auth_models::serde_value_text as unknown_when_text;
 
-pub fn field_active(field, answer) {
+pub fn field_active<Arg0, Arg1>(field: Arg0, answer: Arg1){
   if field.field_type == "external" || field.when_ == vec![] { true
   } else {
   list::for_all(
@@ -320,8 +320,8 @@ pub fn field_active(field, answer) {
   }
 }
 
-pub fn is_url(text) {
-  fn starts(prefix) {
+pub fn is_url<Arg0>(text: Arg0){
+  fn starts<Arg0>(prefix: Arg0){
     string::length(text) > string::length(prefix)
     && string::sub(text, 0, (string::length(prefix))) == prefix
   }
@@ -333,13 +333,13 @@ pub fn is_url(text) {
 // and "a.." pass, ".com" / "com." / "." do not), where \s is
 // Rust char::is_whitespace (White_Space: NEL U+0085 counts,
 // FEFF does not), not the JS whitespace set.
-pub fn valid_email(text) {
+pub fn valid_email<Arg0>(text: Arg0){
   match string::split_on_char('@', text) {
     [local, domain] => {
       local != ""
       && {
           let len = string::length(domain);
-          fn dot(i) {
+          fn dot<Arg0>(i: Arg0){
             i < len - 1 && ((domain[i] == '.' && i > 0) || dot(i + 1))
           }
           dot(0)
@@ -351,8 +351,8 @@ pub fn valid_email(text) {
     _ => { false }
   }
 }
-pub fn valid_date(text) {
-  fn digit(index) { text[index] >= '0' && text[index] <= '9' }
+pub fn valid_date<Arg0>(text: Arg0){
+  fn digit<Arg0>(index: Arg0){ text[index] >= '0' && text[index] <= '9' }
   if !(string::length(text) == 10
        && text[4] == '-' && text[7] == '-'
        && list::for_all(digit, vec![0, 1, 2, 3, 5, 6, 8, 9])) { false }
@@ -371,7 +371,7 @@ pub fn valid_date(text) {
     month >= 1 && month <= 12 && day >= 1 && day <= days
   }
 }
-pub fn form_pattern_match(pattern, value) {
+pub fn form_pattern_match<Arg0, Arg1>(pattern: Arg0, value: Arg1){
   // util/form.ts formValidateValue pattern arm: new RegExp(pattern)
   // with no flags, .test(value) (unanchored). The matcher works
   // over codepoints, not bytes. Returns None for a pattern outside
@@ -402,14 +402,14 @@ pub fn form_pattern_match(pattern, value) {
   fn peek2() {
     if *pos + 1 < plen { Some(pat[*pos + 1]) } else { None }
   }
-  fn is_digit(cp) { cp >= 0x30 && cp <= 0x39 }
-  fn is_word(cp) {
+  fn is_digit<Arg0>(cp: Arg0){ cp >= 0x30 && cp <= 0x39 }
+  fn is_word<Arg0>(cp: Arg0){
     is_digit(cp)
     || (cp >= 0x41 && cp <= 0x5A)
     || (cp >= 0x61 && cp <= 0x7A)
     || cp == 0x5F
   }
-  fn hex_value(cp) {
+  fn hex_value<Arg0>(cp: Arg0){
     if is_digit(cp) { Some(cp - 0x30) }
     else if cp >= 0x61 && cp <= 0x66 { Some(cp - 0x61 + 10) }
     else if cp >= 0x41 && cp <= 0x46 { Some(cp - 0x41 + 10) }
@@ -418,8 +418,8 @@ pub fn form_pattern_match(pattern, value) {
   // \xHH / \uHHHH when the full hex run is present; otherwise the
   // letter stands for itself (JS Annex B: /\xZZ/ matches "xZZ",
   // /\u{41}/ is u repeated 41 times).
-  fn hex_escape(letter, count) {
-    fn read(index, acc) {
+  fn hex_escape<Arg0, Arg1>(letter: Arg0, count: Arg1){
+    fn read<Arg0, Arg1>(index: Arg0, acc: Arg1){
       if index == count { Some(acc) }
       else if *pos + index < plen {
         match hex_value(pat[*pos + index]) {
@@ -438,7 +438,7 @@ pub fn form_pattern_match(pattern, value) {
   }
   // One escape after the backslash, as a set predicate or a
   // single codepoint. [in_class] turns \b into backspace.
-  fn escape(in_class) {
+  fn escape<Arg0>(in_class: Arg0){
     match peek() {
       None => {
         *fail = true;
@@ -601,7 +601,7 @@ pub fn form_pattern_match(pattern, value) {
             // (?<name>...) captures; (?<= / (?<! lookbehind does
             // not compile in the Rust client (V18)
             let name_start = *pos + 2;
-            fn scan(index) {
+            fn scan<Arg0>(index: Arg0){
               if index < plen && pat[index] != 0x3E { scan(index + 1) }
               else { index }
             }
@@ -716,18 +716,18 @@ pub fn form_pattern_match(pattern, value) {
   else {
     // Backtracking match of one alternative sequence against the
     // value starting at [start]; JS RegExp.test is unanchored.
-    fn boundary_at(index) {
+    fn boundary_at<Arg0>(index: Arg0){
       let before = index > 0 && is_word(vals[index - 1]);
       let after = index < vlen && is_word(vals[index]);
       before != after
     }
-    fn match_seq(seq, index, k) {
+    fn match_seq<Arg0, Arg1, Arg2>(seq: Arg0, index: Arg1, k: Arg2){
       match seq {
         [] => { k(index) }
         _ => {
           let (atom, lo, hi) = list::hd(seq);
           let rest = list::tl(seq);
-          fn repeat(count, index) {
+          fn repeat<Arg0, Arg1>(count: Arg0, index: Arg1){
             let zero_width_holds =
               match atom {
                 Atom::Anchor_start => { index == 0 }
@@ -774,7 +774,7 @@ pub fn form_pattern_match(pattern, value) {
         }
       }
     }
-    fn search(start) {
+    fn search<Arg0>(start: Arg0){
       if start > vlen { false }
       else if list::exists(
           (|alt| match_seq(alt, start, (|_arg1| true))),

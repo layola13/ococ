@@ -1,5 +1,6 @@
 // Ported from lib/tui_live.ml (ococ 0.1.249)
 // part 03 of tui_live
+use super::{p01::*, p02::*, p04::*};
 
 pub fn step_permission<T0, T1>(state: T0, event: T1) {
   match state.permission {

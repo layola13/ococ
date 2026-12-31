@@ -684,7 +684,7 @@ pub fn pair_command(args: RtAny) -> RtAny {
                     (/$bunfs/root/chunk-92shg3re.js:2:988)" ])))))
 }
 
-/* --- machine execution (handlers/machine/* .ts) --- */
+/* --- machine execution (handlers/machine/ * .ts) --- */
 
 pub fn machine_report_error(name: RtAny, error: RtAny) -> RtAny {
       prerr_endline ( crate_::machine::format_error ?name error);

@@ -166,6 +166,7 @@ pub fn prompt_node<T0>(skip_label: T0) {
 // port) -> start sing-box_. Empty input reuses a saved config
 // when there is one, else falls back to [on_skip].
 }}
+} // RT-TODO stitch: close prompt_node
 
 
 pub fn custom_flow<T0, T1, T2>(bin: T0, existing: T1, on_skip: T2) {

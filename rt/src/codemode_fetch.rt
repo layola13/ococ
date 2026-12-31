@@ -9,11 +9,11 @@ pub const timeout_ms: i64 = 30_000;
 
 pub const max_redirects: i64 = 20;
 
-pub fn redirect_statuses() {
+pub fn redirect_statuses() -> Vec<i64> {
     vec![301, 302, 303, 307, 308]
 }
 
-pub fn is_record<Tg0>(__arg: Tg0) {
+pub fn is_record(__arg: crate::json::Json) -> bool {
     match __arg {
         crate::json::Json::Object(_) => true,
         _ => false,
@@ -27,10 +27,10 @@ pub fn is_record<Tg0>(__arg: Tg0) {
    treat one as a read, or the suspend would abort it and a resume
    would send it again. [args] is the host call's argument list:
    [input] or [input; init].  */
-pub fn idempotent<Tg0>(args: Tg0) {
+pub fn idempotent(args: Vec<crate::json::Json>) -> bool {
     {
-        let init = match args {
-            [_, init, _ @ ..] => Some(init),
+        let init = match args.as_slice() {
+            [_, init, ..] => Some(init.clone()),
             _ => None,
         };
         match init {
@@ -50,11 +50,11 @@ pub fn idempotent<Tg0>(args: Tg0) {
 /* What to show for a fetch call: its method and URL. The original
    stringifies a non-string method (String(init.method)); Json values
    render the way JS String() would for the shapes a script can pass.  */
-pub fn display<Tg0>(args: Tg0) {
+pub fn display(args: Vec<crate::json::Json>) -> (String, String) {
     {
-        let (input, init) = match args {
-            [input, init, _ @ ..] => (input, Some(init)),
-            [input] => (input, None),
+        let (input, init) = match args.as_slice() {
+            [input, init, ..] => (input.clone(), Some(init.clone())),
+            [input] => (input.clone(), None),
             [] => (crate::json::Json::Null, None),
         };
         {
@@ -62,31 +62,31 @@ pub fn display<Tg0>(args: Tg0) {
                 crate::json::Json::String(s) => s,
                 crate::json::Json::Number(raw) => raw,
                 crate::json::Json::Bool(b) => if b {
-                    "true"
+                    "true".to_string()
                 } else {
-                    "false"
+                    "false".to_string()
                 },
-                crate::json::Json::Null => "null",
+                crate::json::Json::Null => "null".to_string(),
                 crate::json::Json::Array(items) => items.iter().cloned().map(|__arg| match __arg {
                     crate::json::Json::String(s) => s,
                     crate::json::Json::Number(raw) => raw,
                     crate::json::Json::Bool(b) => if b {
-                        "true"
+                        "true".to_string()
                     } else {
-                        "false"
+                        "false".to_string()
                     },
-                    crate::json::Json::Null => "",
-                    crate::json::Json::Array(_) | crate::json::Json::Object(_) => "[object Object]",
+                    crate::json::Json::Null => "".to_string(),
+                    crate::json::Json::Array(_) | crate::json::Json::Object(_) => "[object Object]".to_string(),
                 }).collect::<Vec<_>>().join(&","),
-                crate::json::Json::Object(_) => "[object Object]",
+                crate::json::Json::Object(_) => "[object Object]".to_string(),
             };
             {
                 let method_ = match init {
                     Some(init @ crate::json::Json::Object(_)) => match crate::json::find("method", init) {
                         Some(value) => (js_string)(value).to_ascii_uppercase(),
-                        None => "GET",
+                        None => "GET".to_string(),
                     },
-                    _ => "GET",
+                    _ => "GET".to_string(),
                 };
                 (method_, (js_string)(input))
             }
@@ -95,21 +95,21 @@ pub fn display<Tg0>(args: Tg0) {
 }
 
 // ---- fetch.ts request decisions ----
-pub fn strip_fragment<Tg0>(url: Tg0) {
+pub fn strip_fragment(url: String) -> String {
     match url.find(b'#' as char).map(|i| i as i64) {
         Some(i) => url[(0) as usize..((0) + (i)) as usize].to_string(),
         None => url,
     }
 }
 
-pub fn scheme_of<Tg0>(url: Tg0) {
+pub fn scheme_of(url: String) -> Option<String> {
     match url.find(b':' as char).map(|i| i as i64) {
         Some(i) if (i > 0) => Some(format!("{}{}", url[(0) as usize..((0) + (i)) as usize].to_string().to_ascii_lowercase(), ":")),
         _ => None,
     }
 }
 
-pub fn has_credentials<Tg0>(url: Tg0) {
+pub fn has_credentials(url: String) -> bool {
     match url.find(b':' as char).map(|i| i as i64) {
         None => false,
         Some(i) => {
@@ -134,43 +134,43 @@ pub fn has_credentials<Tg0>(url: Tg0) {
 
 /* Initial URL validation (fetch.ts): file: and credential URLs are
    refused before permission; opencode: is handled by the api path.  */
-pub fn validate_initial<Tg0>(url: Tg0) {
+pub fn validate_initial(url: String) -> Result<String, String> {
     {
         let url = (strip_fragment)(url);
-        match (scheme_of)(url) {
-            Some("file:") => Err("fetch cannot be used for filesystem access."),
-            _ if (has_credentials)(url) => Err("fetch cannot be used with credentials in the URL."),
+        match (scheme_of)(url.clone()) {
+            Some(scheme) if scheme == "file:" => Err("fetch cannot be used for filesystem access.".to_string()),
+            _ if (has_credentials)(url.clone()) => Err("fetch cannot be used with credentials in the URL.".to_string()),
             _ => Ok(url),
         }
     }
 }
 
-pub fn validate_redirect<Tg0, Tg1>(from: Tg0, next: Tg1) {
-    match (scheme_of)(next) {
-        Some("http:" | "https:") => if (has_credentials)(next) {
-            Err("fetch cannot follow a redirect with credentials in the URL.")
+pub fn validate_redirect(_from: String, next: String) -> Result<String, String> {
+    match (scheme_of)(next.clone()) {
+        Some(protocol) if protocol == "http:" || protocol == "https:" => if (has_credentials)(next.clone()) {
+            Err("fetch cannot follow a redirect with credentials in the URL.".to_string())
         } else {
             Ok((strip_fragment)(next))
         },
         Some(protocol) => Err(format!("fetch cannot follow a redirect to {} URLs.", protocol)),
-        None => Err("fetch cannot follow a redirect to  URLs."),
+        None => Err("fetch cannot follow a redirect to  URLs.".to_string()),
     }
 }
 
-pub fn is_redirect_status<Tg0>(status: Tg0) {
-    redirect_statuses.contains(&status)
+pub fn is_redirect_status(status: i64) -> bool {
+    redirect_statuses().contains(&status)
 }
 
 /* redirected(): 303 (except HEAD) and 301/302 after POST become GET
    without body/content headers; cross-origin drops credentials.  */
-pub fn redirected_method<Tg0, Tg1>(status: Tg0, method_: Tg1) {
+pub fn redirected_method(status: i64, method_: String) -> (String, bool) {
     {
         let method_ = method_.to_ascii_uppercase();
         if ((status == 303) && (method_ != "HEAD")) {
-            ("GET", true)
+            ("GET".to_string(), true)
         } else {
             if (((status == 301) || (status == 302)) && (method_ == "POST")) {
-                ("GET", true)
+                ("GET".to_string(), true)
             } else {
                 (method_, false)
             }
@@ -178,7 +178,7 @@ pub fn redirected_method<Tg0, Tg1>(status: Tg0, method_: Tg1) {
     }
 }
 
-pub fn origin_of<Tg0>(url: Tg0) {
+pub fn origin_of(url: String) -> String {
     match url.find(b':' as char).map(|i| i as i64) {
         None => url,
         Some(i) => {
@@ -212,45 +212,36 @@ pub fn origin_of<Tg0>(url: Tg0) {
    x-opencode-directory is injected (encodeURIComponent of the
    session directory) unless already present or the path already
    carries location[directory]=.  */
-pub fn encode_uri_component<Tg0>(value: Tg0) {
+pub fn encode_uri_component(value: String) -> String {
     {
         let mut buf = String::with_capacity(((value.len() as i64)) as usize);
         {
             { for c in value.bytes() { (|c| match c {
                 b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => { buf.push(c as char); },
-                c => crate::printf::bprintf(buf, "%%%02X", (c as i64)),
+                c => { buf.push_str(&format!("%{:02X}", c)); },
             })(c); } };
             buf.clone()
         }
     }
 }
 
-pub fn contains_sub<Tg0, Tg1>(text: Tg0, needle: Tg1) {
-    {
-        let n = (needle.len() as i64);
-        let len = (text.len() as i64);
-        {
-            fn go<Tg0>(i: Tg0) {
-                (((i + n) <= len) && ((text[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (go)((i + 1))))
-            }
-            ((n == 0) || (go)(0))
-        }
-    }
+pub fn contains_sub(text: &str, needle: &str) -> bool {
+    text.contains(needle)
 }
 
-pub fn opencode_headers<Tg0, Tg1, Tg2>(directory: Tg0, path: Tg1, headers: Tg2) {
+pub fn opencode_headers(directory: String, path: String, headers: Vec<(String, String)>) -> Vec<(String, String)> {
     {
-        let normalized = { let mut v = headers.iter().cloned().fold(Vec::new(), |acc, x| (|acc, __p1| {
+        let normalized: Vec<(String, String)> = { let mut v = headers.iter().cloned().fold(Vec::<(String, String)>::new(), |acc: Vec<(String, String)>, x: (String, String)| (|acc: Vec<(String, String)>, __p1: (String, String)| {
             let (name, value) = __p1;
             {
                 let name = name.to_ascii_lowercase();
-                { let mut v = vec![(name, value)]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != name).collect::<Vec<_>>()); v }
+                { let mut v = vec![(name.clone(), value)]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != name).collect::<Vec<_>>()); v }
             }
         })(acc, x)).clone(); v.reverse(); v };
-        if (normalized.iter().any(|(k, _)| *k == "x-opencode-directory") || (contains_sub)(path, "location[directory]=")) {
+        if (normalized.iter().any(|(k, _)| *k == "x-opencode-directory") || (contains_sub)(&path, "location[directory]=")) {
             normalized
         } else {
-            { let mut v = normalized.clone(); v.extend(vec![("x-opencode-directory", (encode_uri_component)(directory))]); v }
+            { let mut v = normalized.clone(); v.extend(vec![("x-opencode-directory".to_string(), (encode_uri_component)(directory))]); v }
         }
     }
 }

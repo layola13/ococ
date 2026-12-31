@@ -2,7 +2,7 @@
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 pub fn footer_lines<T0, T1, T2>(width: T0, height: T1, state: T2) /* RT-TODO: labelled/optional params */ {
 let statusline_with = |status|
-    crate::mini::statusline_lines (spinner_glyph state) width
+    crate::mini::statusline_lines (SpinnerGlyph State) Width
       { state.mini with crate::mini::notice = status, status: "" };
   match footer_view state { /* RT-TODO: match arms/close */
   Permission_blocker =>       permission_lines width state
@@ -20,13 +20,13 @@ let statusline_with = |status|
       None => (
           match state.completion { /* RT-TODO: match arms/close */
           Some(completion) =>               /* menu replaces the statusline (footer.view.tsx) */
-              crate::mini::prompt_lines width height state.mini
+              crate::mini::prompt_lines Width Height State.mini
               + completion_footer_lines width height state completion
           None =>               /* footer.view.tsx contextHintCandidates: pending
                  prompts are the queued work group (ctrl+x q
                  "N pending") admitted by the statusline policy,
                  not a notice takeover hiding agent/model/menu */
-              crate::mini::footer_lines (list_length state.pending)
+              crate::mini::footer_lines (ListLength State.pending)
                 
                   (crate::mini_service::subagent_running_count
                      (subagent_tab_list state))
@@ -49,7 +49,7 @@ match footer_view state { /* RT-TODO: match arms/close */
   Prompt_blocker => (
       match state.panel { /* RT-TODO: match arms/close */
       Some(panel) =>           let compact, _frame, _limit =
-            crate::mini_service::panel_layout height
+            crate::mini_service::panel_layout Height
               (panel_limit panel.panel_kind) ();
           let pad =
             if width < crate::mini_service::footer_compact_width
@@ -80,7 +80,7 @@ match footer_view state { /* RT-TODO: match arms/close */
                     if search 0 {
                       Some
                         ( index,
-                          crate::mini::text_width (string_sub line 0 (at 0)) + 2
+                          crate::mini::text_width (StringSub Line 0 (At 0)) + 2
                           + crate::mini::text_width view.text )
                     } else { find (index + 1) rest;
               find 0 lines
@@ -89,7 +89,7 @@ match footer_view state { /* RT-TODO: match arms/close */
 }}}}}}}}}
 }
 pub fn scrollback_lines<T0, T1>(width: T0, state: T1) /* RT-TODO: labelled/optional params */ {
-crate::mini::scrollback_lines width state.mini
+crate::mini::scrollback_lines Width State.mini
   + list_concat_map
       (crate::mini::entry_lines width state.mini.crate::mini::options.mono)
       (live_entries state)
@@ -144,7 +144,7 @@ match state.permission { /* RT-TODO: match arms/close */
                match decided { /* RT-TODO: match arms/close */
                Some(r) => reply r,
                None => (with_footer footer, Continue)))
-       crate::mini::Char(digit)
+       crate::mini::Char(Digit)
          when footer.stage != crate::mini_service::Reject_stage
               && string_length digit = 1
               && digit[0] >= '1' && digit[0] <= '9' => (
@@ -185,7 +185,7 @@ match state.form { /* RT-TODO: match arms/close */
        crate::mini::Down => (with_footer (crate::mini_service::form_move footer form 1), Continue),
        crate::mini::Enter =>            let footer =
              if footer.editing && state.mini.crate::mini::input != "" {
-               crate::mini_service::form_commit_input footer form state.mini.crate::mini::input
+               crate::mini_service::form_commit_input Footer Form State.mini.crate::mini::input
              } else { crate::mini_service::form_pick footer form;
            let state =
              {
@@ -250,7 +250,7 @@ match state.form_view { /* RT-TODO: match arms/close */
           if key == crate::mini::Enter && view.editing {
             match current { /* RT-TODO: match arms/close */
             Some(field) if field.type_ = "multiselect" =>                 let candidate =
-                  crate::form_present::set_multiselect_custom view field
+                  crate::form_present::set_multiselect_custom View Field
                     (crate::form_present::rust_trim view.text);
                 let candidate =
                   match crate::form_present::answer_of candidate field.key { /* RT-TODO: match arms/close */
@@ -261,7 +261,7 @@ match state.form_view { /* RT-TODO: match arms/close */
                           (field.key, crate::json::Array Vec::new())
                            /* RT-TODO: cons */ +  candidate.crate::form_present::answers;
                       };
-                crate::form_present::validate_field candidate field
+                crate::form_present::validate_field Candidate Field
             _ => None
           } else { None;
         /* mini footer.form.tsx submit + form.shared.ts
@@ -276,7 +276,7 @@ match state.form_view { /* RT-TODO: match arms/close */
             list_find_map
               (|(field : crate::form_present::field)|                 if field.type_ = "external" {
                   if
-                    crate::form_present::answer_of view field.key
+                    crate::form_present::answer_of View Field.key
                     = Some (crate::json::bool true)
                   { None }
                   else {
@@ -370,7 +370,7 @@ match state.form_view { /* RT-TODO: match arms/close */
           let problem =
             match current { /* RT-TODO: match arms/close */
             Some(field) if field.type_ = "external" =>                 if
-                  crate::form_present::answer_of view field.key
+                  crate::form_present::answer_of View Field.key
                   = Some (crate::json::bool true)
                 { None }
                 else {
@@ -463,7 +463,7 @@ match state.form_view { /* RT-TODO: match arms/close */
                             {
                               candidate with
                               error =
-                                crate::form_present::field_label field + ": "
+                                crate::form_present::field_label Field + ": "
                                 + problem;
 }
                       None =>                           ( { state with form_view = None, form_scroll: 0 },
@@ -492,7 +492,7 @@ match state.form_view { /* RT-TODO: match arms/close */
                      error = "";
 }
            crate::mini::Enter, Some(field) if field.type_ != "external" =>                pick field view.selected
-           crate::mini::Char(digit), Some(field)
+           crate::mini::Char(Digit), Some(Field)
              when field.type_ != "external"
                   && string_length digit = 1
                   && digit[0] >= '1' && digit[0] <= '9' =>                let index = char_code digit[0] - char_code '1';
@@ -555,7 +555,7 @@ pub fn step_form_view_step<T0, T1, T2>(state: T0, view: T1, key: T2) {
                    Some(field) => field.key,
                    None => "";
                  if crate::tui_effects::open_url url {
-                   crate::form_present::external_opened view key
+                   crate::form_present::external_opened View Key
                  } else {
                    /* mini external(): ready is marked even when
                       opening fails, so the next enter
@@ -571,7 +571,7 @@ pub fn step_form_view_step<T0, T1, T2>(state: T0, view: T1, key: T2) {
                    Some(field) => field.key,
                    None => "";
                  if crate::tui_effects::copy_to_clipboard url {
-                   crate::form_present::external_copied view key
+                   crate::form_present::external_copied View Key
                  } else { { view with effect = None };
            /* mini single: a lone textual/external field submits
               on the enter that commits/acknowledges it, with no
@@ -638,7 +638,7 @@ match state.form_view { /* RT-TODO: match arms/close */
       } else {
         let digit_index =
           match key { /* RT-TODO: match arms/close */
-          crate::mini::Char(digit)
+          crate::mini::Char(Digit)
             when string_length digit = 1 && digit[0] >= '1'
                  && digit[0] <= '9' =>               Some (char_code digit[0] - char_code '1'),
           _ => None;
@@ -678,7 +678,7 @@ match state.form_view { /* RT-TODO: match arms/close */
 /* --- prompt completion + command palette panels --- */
 }}}}}}}}}}}}}}}
 pub fn byte_cursor<T0>(mini: T0) {
-crate::mini::codepoints mini.input
+crate::mini::codepoints Mini.input
   list_filteri (|i _| i < mini.cursor)
   list_fold_left (|acc char| acc + string_length char) 0
 }
@@ -768,7 +768,7 @@ match state.completion { /* RT-TODO: match arms/close */
             {
               completion with
               menu =
-                crate::mini_service::menu_move completion.menu
+                crate::mini_service::menu_move Completion.menu
                   (list_length completion.options) dir;
             };
 }

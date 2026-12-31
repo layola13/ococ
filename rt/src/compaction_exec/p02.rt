@@ -429,9 +429,9 @@ pub fn execute<T0, T1, T2, T3, T4, T5, T6, T7, T8>(ops: T0, store: T1, session_i
 pub struct CompactionExec {
     pub deep: crate::session_deep::State,
     pub store: crate::session_store::SessionStore,
-    pub ops: Ops,
+    pub ops: crate::compaction_exec::Ops,
     pub active: std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Option<crate::session_runner::Promotable>>>>,
-    pub precomputed: std::collections::HashMap<String, precomputed>,
+    pub precomputed: std::collections::HashMap<String, crate::compaction_exec::Precomputed>,
     pub timers: std::collections::HashMap<String, bool>,
 }
 

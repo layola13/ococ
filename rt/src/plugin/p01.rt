@@ -339,7 +339,7 @@ pub fn package_manifest(directory: RtAny) -> RtAny {
    import, default. "types"/"require" never match an ESM import.
    Sugar forms: a string is ".", an object with no "./" keys is the
    condition map for ".". A null target blocks the subpath. Pattern
-   keys ("./features/*.js") substitute the matched middle, longest
+   keys ("./features/ *.js") substitute the matched middle, longest
    prefix wins. Targets must start with "./" and name an existing
    file; a missing file is a missing entrypoint (MISSING_CODES). */
 pub fn export_conditions() -> RtAny {
@@ -385,7 +385,7 @@ pub fn resolve_export_target(directory: RtAny, capture: RtAny) -> RtAny {
       | _ -> None
 }
 
-/* Exact key first, then pattern keys ("./x/*.js", "#x/*.js") with
+/* Exact key first, then pattern keys ("./x/ *.js", "#x/ *.js") with
    the middle captured; longest literal prefix wins, then longest key
    (Node PACKAGE_IMPORTS_EXPORTS_RESOLVE order). Shared by the
    exports and #imports maps. */

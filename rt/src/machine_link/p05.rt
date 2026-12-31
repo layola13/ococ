@@ -62,7 +62,7 @@ pub struct WsState {
 
 // RT-TODO: return type of ws_fill to pin in compile phase.
 
-pub fn ws_fill(mut state: State) {
+pub fn ws_fill(mut state: crate::session_execution::State) {
     let chunk = vec![0u8; 65536 as usize];
     match rt_try(|| { rt_stub_unix_read!(state.fd, chunk, 0, ((chunk.len() as i64))) }) {
     Ok(0) => { false },
@@ -74,7 +74,7 @@ pub fn ws_fill(mut state: State) {
 
 // RT-TODO: return type of ws_take to pin in compile phase.
 
-pub fn ws_take(mut state: State, count: i64) {
+pub fn ws_take(mut state: crate::session_execution::State, count: i64) {
     if ((state.buffer.len() as i64) >= count) { { let taken = state.buffer[0 as usize..(0 + count) as usize].to_string();
     {
     state.buffer = state.buffer[count as usize..(count + (((state.buffer.len() as i64) - count))) as usize].to_string();
@@ -84,7 +84,7 @@ pub fn ws_take(mut state: State, count: i64) {
 
 // RT-TODO: return type of ws_send_frame to pin in compile phase.
 
-pub fn ws_send_frame(state: State, opcode: String, mut payload: String) {
+pub fn ws_send_frame(state: crate::session_execution::State, opcode: String, mut payload: String) {
     {
     let _guard = state.send_mutex.lock().unwrap();
     (match (|| -> Result<_, String> { Ok({ let length = (payload.len() as i64);
@@ -121,7 +121,7 @@ pub fn ws_send_frame(state: State, opcode: String, mut payload: String) {
 
 // RT-TODO: return type of ws_close to pin in compile phase.
 
-pub fn ws_close(mut state: State) {
+pub fn ws_close(mut state: crate::session_execution::State) {
     if (!state.closed) { { {
     state.closed = true;
     (match (|| -> Result<_, String> { Ok({ ws_send_frame(state, 8, ((std::iter::repeat(((((close_code >> 8)) as u8)) as char).take(1 as usize).collect::<String>() + std::iter::repeat(((((close_code & 0xff)) as u8)) as char).take(1 as usize).collect::<String>()))) }) })() {
@@ -149,7 +149,7 @@ pub fn ws_close(mut state: State) {
 // (< MIN_FRAME) messages end the carrier, ping is answered.
 // RT-TODO: return type of ws_receive to pin in compile phase.
 
-pub fn ws_receive(state: State) {
+pub fn ws_receive(state: crate::session_execution::State) {
     match ws_take(state, 2) {
     None => { None },
     Some(head) => { let fin = (((head.as_bytes()[0 as usize] as i64) & 0x80) != 0);
@@ -206,7 +206,7 @@ pub fn ws_receive(state: State) {
 // Fragmented messages: reassemble continuations.
 // RT-TODO: return type of ws_carrier to pin in compile phase.
 
-pub fn ws_carrier(state: State) {
+pub fn ws_carrier(state: crate::session_execution::State) {
     Carrier { send: (|message| { {
     if ((message.len() as i64) > max_frame) { panic!("{:?}", Refused) /* RT-TODO raise */ };
     ws_send_frame(state, 2, message)
@@ -285,13 +285,13 @@ pub struct Worker {
 
 // RT-TODO: return type of make_worker to pin in compile phase.
 
-pub fn make_worker(machine: Machine, carrier: Carrier, ciphers: Ciphers) {
+pub fn make_worker(machine: crate::machine_link::Machine, carrier: Carrier, ciphers: Ciphers) {
     Worker { machine: machine.clone(), carrier: carrier.clone(), ciphers: ciphers.clone(), worker_mux: None, control_inbox: std::collections::VecDeque::new(), control_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), control_condition: std::sync::Arc::new(std::sync::Condvar::new()) }
 }
 
 // RT-TODO: return type of worker_connect to pin in compile phase.
 
-pub fn worker_connect(carrier: Carrier, home: Home /* ~home */, identity: Identity /* ~identity */, secret: Option<String> /* ?secret */, hello: String /* ~hello */, _unit: ()) {
+pub fn worker_connect(carrier: Carrier, home: crate::machine_link::Home /* ~home */, identity: Identity /* ~identity */, secret: Option<String> /* ?secret */, hello: String /* ~hello */, _unit: ()) {
     let (machine, ciphers) = dial_handshake(carrier, home, identity, secret, ());
     {
     write_frames(carrier, ciphers, (crate::json::to_string(hello)));
@@ -811,7 +811,7 @@ pub fn worker_serve_fs(worker: Worker, on_message: std::sync::Arc<dyn Fn(String)
 // connectMux).
 // RT-TODO: return type of worker_connect_mux to pin in compile phase.
 
-pub fn worker_connect_mux(carrier: Carrier, home: Home /* ~home */, identity: Identity /* ~identity */, secret: Option<String> /* ?secret */, hello: String /* ~hello */, _unit: ()) {
+pub fn worker_connect_mux(carrier: Carrier, home: crate::machine_link::Home /* ~home */, identity: Identity /* ~identity */, secret: Option<String> /* ?secret */, hello: String /* ~hello */, _unit: ()) {
     let (machine, ciphers) = dial_handshake(carrier, home, identity, secret, ());
     {
     write_frames(carrier, ciphers, (crate::json::to_string(hello)));

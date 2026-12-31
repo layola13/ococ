@@ -98,10 +98,17 @@ pub enum ToolContentItem {
 }
 
 
+// RT-TODO: polymorphic variant [ `Json of Message.Json | `Content of content list ]
+pub enum ToolResultContent {
+    Json(crate::message::Json),
+    Content(Vec<ToolContentItem>),
+}
+
+
 pub struct ToolResult {
     pub id: String,
     pub name: String,
-    pub result: [ Json::message::Json | Vec<Content> ],
+    pub result: ToolResultContent,
 }
 
 
@@ -318,7 +325,7 @@ pub fn starts_with<T0, T1>(prefix: T0, s: T1) {
 }
 
 
-pub fn lower_media(media: media) {
+pub fn lower_media(media: Media) {
   let mime = crate::string::lowercase_ascii(media.media_type) ;
   if starts_with "audio/" mime {
     match media.source {
@@ -353,6 +360,7 @@ pub fn lower_media(media: media) {
 
 
 }}
+} // RT-TODO stitch: close lower_media x1
 pub fn media_of_tool_file<T0, T1>(mime: T0, uri: T1) {
   if starts_with "data:" uri {
     match crate::string::index_opt(uri, ',') {
@@ -486,7 +494,7 @@ pub fn is_thinking_content<T0>(arg0: T0) { match arg0 {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn lower_tool_call<T0>(normalize: T0, call: tool_call) {
+pub fn lower_tool_call<T0>(normalize: T0, call: ToolCall) {
   obj
     [
       ("id", str (normalize call.id)),
@@ -550,6 +558,7 @@ pub fn lower_assistant<T0, T1>(normalize: T0, parts: T1) {
 
 
 }}
+}}} // RT-TODO stitch: close lower_assistant x3
 pub fn lower_tool_results<T0, T1>(normalize: T0, results: T1) {
   map_result
     (|result|
@@ -693,7 +702,7 @@ pub fn lower_messages<T0>(request: T0) {
 
 
 }
-pub fn lower_tool(tool: tool) {
+pub fn lower_tool(tool: Tool) {
   // mistral-chat.ts lowerTool: parameters is the input schema
 // verbatim, empty object included.
   let parameters = tool.input_schema ;
@@ -811,6 +820,7 @@ pub fn body<T0>(request: T0) {
 
 // --- stream parser ---
 }}
+}}}}} // RT-TODO stitch: close body x5
 
 
 pub fn map_finish_reason<T0>(arg0: T0) { match arg0 {
@@ -903,11 +913,18 @@ pub struct PendingTool {
 }
 
 
+// RT-TODO: polymorphic variant [ `Text | `Reasoning ]
+pub enum ActiveContentKind {
+    Text,
+    Reasoning,
+}
+
+
 pub struct ActiveContent {
-    pub kind: [ Text | Reasoning ],
+    pub kind: ActiveContentKind,
     pub id: String,
     pub thinking_fields: Vec<(String, crate::message::Json)>,
-    pub thinking_units: crate::message::Vec<Json>,
+    pub thinking_units: Vec<crate::message::Json>,
 }
 
 
@@ -916,8 +933,8 @@ pub struct Parser {
     pub tools: Vec<(ToolKey, PendingTool)>,
     pub pending_tools: Vec<(ToolKey, PendingTool)>,
     pub tool_ids: std::collections::HashMap<String, String>,
-    pub used_tool_ids: (String, ()) std::collections::HashMap<String, String>,
-    pub completed_tools: crate::turn::Vec<Event>,
+    pub used_tool_ids: std::collections::HashMap<String, ()>, // RT-TODO: (string, unit) Hashtbl.t
+    pub completed_tools: Vec<crate::turn::Event>,
     pub latest_tool_key: Option<ToolKey>,
     pub generated_tools: i64,
     pub active: Option<ActiveContent>,

@@ -12,13 +12,10 @@ use super::p03::*;
 pub struct UnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool }
 #[derive(Clone, Debug)]
 pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
-#[derive(Clone, Debug)]
-pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
 pub fn abs_f64(x: f64) -> f64 { x.abs() }
 pub fn array_blit<T: Clone>(src: Vec<T>, sstart: i64, dst: &mut Vec<T>, dstart: i64, len: i64) { for k in 0..len.max(0) { let si = (sstart + k) as usize; let di = (dstart + k) as usize; if si < src.len() && di < dst.len() { dst[di] = src[si].clone(); } } }
 pub fn array_init<T, F: Fn(i64) -> T>(n: i64, f: F) -> Vec<T> { (0..n).map(f).collect() }
 pub fn array_make<T: Clone>(n: i64, v: T) -> Vec<T> { vec![v; n.max(0) as usize] }
-pub fn bool_of_string_opt(s: impl AsRef<str>) -> Option<bool> { s.as_ref().parse().ok() }
 pub fn buffer_add_char(buf: &mut String, c: u8) { buf.push(c as char); }
 pub fn buffer_contents(buf: String) -> String { buf }
 pub fn buffer_create(_n: i64) -> String { String::new() }

@@ -91,7 +91,7 @@ pub struct ServerPlugin {
     pub worktree_providers: Vec<CallbackProvider>,
     pub worktree_default: Option<String>,
     pub on_load: Box<dyn Fn(crate::json::Json) -> Result<(), String>>,
-    pub on_rpc: Box<dyn Fn(String, String, crate::json::Json) -> Result<crate::json::Json, rpc_error>>,
+    pub on_rpc: Box<dyn Fn(String, String, crate::json::Json) -> Result<crate::json::Json, RpcError>>,
     pub on_event: Box<dyn Fn(crate::json::Json) -> ()>,
     pub on_dispose: Box<dyn Fn(()) -> ()>,
     pub needs_state: bool,
@@ -782,7 +782,7 @@ pub fn strings_json<T0>(values: T0) {
 }
 
 
-pub fn load_result(plugin: server_plugin) {
+pub fn load_result(plugin: ServerPlugin) {
   let callback_providers providers =
     crate::json::array
       (crate::list::map

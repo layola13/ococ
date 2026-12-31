@@ -126,7 +126,7 @@ mutex_lock state_mutex;
 
 /* ---------- the tools ---------- */
 }}}
-pub type ToolOutcome = (String , Option<crate::message::Json>, String) result;
+pub type ToolOutcome = Result<String , Option<crate::message::Json>, String>;
 pub fn message_of_json<T0>(json: T0) {
 let /* RT-TODO: local rec fn */ go = match _arg { /* RT-TODO: function arms/close */
     crate::json::Null => crate::message::Null,
@@ -248,7 +248,7 @@ match current { /* RT-TODO: match arms/close */
                        (crate::json::Object
                           [
                             ( "types",
-                              crate::json::Array (list_map event_type_json types) ),
+                              crate::json::Array (ListMap EventTypeJson Types) ),
                           ])) ))
       _ => Err ("Unknown namespace tool: " + path))
 
@@ -275,7 +275,7 @@ let body_text = option_value body "";
       url,
     ];
   match
-    crate::http_engine::request method_ url headers (Some(body_text))
+    crate::http_engine::request Method Url Headers (Some(BodyText))
       0 curl_argv
       (unix_gettimeofday () + timeout)
       ()

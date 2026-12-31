@@ -198,21 +198,21 @@ pub fn take_width(s: RtAny, width: RtAny) {
     while !*stopped && *i < n {
       if s[*i] = '\027' && *i + 1 < n && s[*i + 1] = b'[' { {
         /* CSI: copy through the final byte */
-        let mut j = /*i + 2);
+        let mut j = (*i + 2);
         while
           *j < n
           && !(u8::code s[*j] >= 0x40 && u8::code s[*j] <= 0x7E)
         {
           j += 1
         };
-        let mut stop = min n /*j + 1);
+        let mut stop = min n (*j + 1);
         pub buffer: :add_substring buf s *i (stop - *i),
         saw_escape = true;
         i = stop
 }
       } else { if s[*i] = '\027' && *i + 1 < n && s[*i + 1] = b']' { {
         /* OSC: copy through BEL or ST */
-        let mut j = ref /*i + 2);
+        let mut j = ref (*i + 2);
         while
           *j < n && s[*j] != '\007'
           && !(s[*j] = '\027' && *j + 1 < n && s[*j + 1] = b'\\')
@@ -220,8 +220,8 @@ pub fn take_width(s: RtAny, width: RtAny) {
           j += 1
         };
         let mut stop = 
-          if *j < n && s[*j] = '\027' { min n /*j + 2)
-          } else { min n /*j + 1)
+          if *j < n && s[*j] = '\027' { min n (*j + 2)
+          } else { min n (*j + 1)
         pub buffer: :add_substring buf s *i (stop - *i),
         saw_escape = true;
         i = stop
@@ -232,7 +232,7 @@ pub fn take_width(s: RtAny, width: RtAny) {
         while *j < n && s[*j] != '\027' {
           j += 1
         };
-        let mut run = String::sub s *i /*j - *i);
+        let mut run = String::sub s *i (*j - *i);
         let mut go = match __arg { // RT-TODO: function
           [] => ()
           | g /*RT-TODO: cons ::*/ , rest ->
@@ -254,6 +254,7 @@ pub fn take_width(s: RtAny, width: RtAny) {
    keeping root + ellipsis + as many trailing segments as fit
    (the sidebar footer path, maxWidth 38); a plain right
    truncate hid the basename ("/mnt/.../packages/c"). */
+}}}}}}}}}
 pub fn take_end_width(s: RtAny, width: RtAny) {
   if width <= 0 { ""
   } else { if string_width s <= width { s
@@ -268,6 +269,7 @@ pub fn take_end_width(s: RtAny, width: RtAny) {
     go (list::rev (graphemes s)) 0 []
 
 }
+}}}}
 pub fn truncate_basename(value: RtAny, max_width: RtAny) {
   if string_width value <= max_width { value
   } else { if max_width <= 1 { take_width "…" max_width
@@ -292,6 +294,7 @@ pub fn truncate_basename(value: RtAny, max_width: RtAny) {
       + "…" + extension
 
 }
+}}}}}}
 pub fn truncate_file_path(value: RtAny, max_width: RtAny) {
   if max_width <= 0 { ""
   } else { if string_width value <= max_width { value
@@ -422,6 +425,7 @@ pub fn truncate_file_path(value: RtAny, max_width: RtAny) {
    [stop] excludes the newline, a break space stays at the end
    of its row so ranges are contiguous and cursor mapping is
    exact. Wide (CJK) graphemes count 2 cells. */
+}}}}}}}}}}}}}}}}}}}}}}}}}}
 pub fn wrap_rows_uncached(width: RtAny, text: RtAny) {
   let mut width = max 1 width;
   let mut n = String::length text;
@@ -482,7 +486,8 @@ pub fn wrap_rows_uncached(width: RtAny, text: RtAny) {
    shared across frames until the next edit, so physical
    equality hits; equal-but-copied text still beats
    re-segmenting. */
-pub fn wrap_rows_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (int * string * (int * int) list)*/, option: RtAny, ref: RtAny) {
+}}}}}}}}}}
+pub fn wrap_rows_cache() { // RT-TODO: (int * string * (int * int) list) option ref
   ref None
 
 }
@@ -501,6 +506,7 @@ pub fn wrap_rows(width: RtAny, text: RtAny) {
    end of text on an exactly-full row it stays at that row's end
    (col = width), as in the textarea. */
 }
+}}
 pub fn wrap_cursor(width: RtAny, text: RtAny, cursor: RtAny) {
   let mut width = max 1 width;
   let mut cursor = max 0 (min cursor (String::length text));
@@ -519,6 +525,7 @@ pub fn wrap_cursor(width: RtAny, text: RtAny, cursor: RtAny) {
   find 0 rows
 
 }
+}}}
 pub fn truncate_width(s: RtAny, width: RtAny) {
   if width <= 0 { ""
   } else { if string_width s <= width { s
@@ -532,6 +539,7 @@ pub fn truncate_width(s: RtAny, width: RtAny) {
    truncates. Slices stay code-point aligned (a split surrogate
    pair drops, as in Goal.take_units). */
 }
+}}}
 pub fn truncate_middle(s: RtAny, max_length: RtAny) {
   let mut chars = codepoints s;
   let units = |cp| { if cp >= 0x10000 { 2 } else { 1 in };
@@ -561,6 +569,7 @@ pub fn truncate_middle(s: RtAny, max_length: RtAny) {
 /* --- util/path-format.ts --- */
 
 }
+}}}}}}}}}}
 pub fn windows_path(s: RtAny) {
   (String::length s >= 3
    && ((s[0] >= b'A' && s[0] <= b'Z') || (s[0] >= b'a' && s[0] <= b'z'))
@@ -583,12 +592,14 @@ pub fn normalize_segments(windows: RtAny, segments: RtAny) {
   go [] segments
 
 }
+}}}
 pub fn split_path(windows: RtAny, s: RtAny) {
   let mut sep = if windows { b'\\' } else { b'/';
   let mut s = if windows { replace_all /*~*/pattern: "/" /*~*/with_: "\\" s } else { s;
   String::split_on_char sep s
 
 }
+}}
 pub fn join_path(windows: RtAny, segments: RtAny) {
   String::concat (if windows { "\\" } else { "/") segments
 
@@ -596,6 +607,7 @@ pub fn join_path(windows: RtAny, segments: RtAny) {
    UNC path keeps its \\server\share root (path.win32), so the
    absolute form round-trips instead of collapsing to one
    backslash. */
+}
 }
 pub fn absolute_parts(windows: RtAny, s: RtAny) {
   if windows {
@@ -619,11 +631,13 @@ pub fn absolute_parts(windows: RtAny, s: RtAny) {
   } else { ("", normalize_segments windows (split_path windows s))
 
 }
+}}}}}
 pub fn is_absolute(windows: RtAny, s: RtAny) {
   if windows {
     windows_path s || starts_with "\\" s || starts_with "/" s
   } else { starts_with "/" s
 
+}
 }
 pub fn resolve_path(windows: RtAny, base: RtAny, input: RtAny) {
   let root = |__arg0, base_segments| { absolute_parts windows base in };
@@ -653,6 +667,7 @@ pub fn resolve_path(windows: RtAny, base: RtAny, input: RtAny) {
 /* path.win32.relative compares segments case-insensitively;
    the surviving tail keeps the target's own casing. */
 }
+}}}
 pub fn relative_segments(windows: RtAny, from_segments: RtAny, to_segments: RtAny) {
   let equal = |x, y| {  };
     if windows {
@@ -666,11 +681,13 @@ pub fn relative_segments(windows: RtAny, from_segments: RtAny, to_segments: RtAn
   list::map (|_| "..") from_rest /*RT-TODO: list append @*/ + to_rest
 
 }
+}}
 pub fn same_root(windows: RtAny, a: RtAny, b: RtAny) {
   if windows {
     String::lowercase_ascii a = String::lowercase_ascii b
   } else { a = b
 
+}
 }
 pub fn abbreviate_home(home: RtAny, input: RtAny) {
   if home = "" { input
@@ -694,13 +711,13 @@ pub fn abbreviate_home(home: RtAny, input: RtAny) {
       _ => "~/" + String::concat "/" relative
 
 }
-pub fn format_path(home: Option<RtAny>, forward_slashes: Option<RtAny> {
-    false) base input =
+}}}}
+pub fn format_path(home: Option<RtAny>, forward_slashes: Option<RtAny>, base: RtAny, input: RtAny) { // RT-TODO: forward_slashes default false
   match input {
   None | Some("") => ""
   Some(input) => 
       let mut windows = windows_path base;
-      if /*windows) && windows_path input {
+      if (!windows) && windows_path input {
         if forward_slashes { replace_all /*~*/pattern: "\\" /*~*/with_: "/" input
         } else { input
       } else {
@@ -736,10 +753,6 @@ pub fn format_path(home: Option<RtAny>, forward_slashes: Option<RtAny> {
 }
 
 }}}}}}}
-}}}}}}}
-}}}}}}}
-}}}}}}}
-}}}}}}};
-}}}}}}}
-}}}}}}}
-}}}}}}}
+}}
+
+

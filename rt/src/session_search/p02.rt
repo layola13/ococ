@@ -247,12 +247,13 @@ pub fn codepoints(text: RtAny) {
           (u8: :code text[*i + 2] & 0x3f << 6)
           (u8::code text[*i + 3] & 0x3f) )
       } else { (1, b)
-    points = /*i, len, cp) /*RT-TODO: cons ::*/ , *points;
+    points = (*i, len, cp) /*RT-TODO: cons ::*/ , *points;
     i = *i + len
   };
   list::rev *points
 
 }
+}}}}
 pub fn is_letter_or_number(cp: RtAny) {
   (cp >= 0x30 && cp <= 0x39)
   || (cp >= 0x41 && cp <= 0x5a)
@@ -288,6 +289,7 @@ pub fn strip_diacritic(cp: RtAny) {
 /* foldText + NFD diacritic strip + lowercase, keeping a map back to
    original byte offsets. ASCII '^' and '`' are Diacritic and go. */
 }
+}}}}}}}}}}}}}}}}}}}
 pub fn normalize_with_offsets(value: RtAny) {
   let mut folded = fold_text value;
   let mut buffer = buffer::create (String::length folded);
@@ -314,6 +316,7 @@ pub fn normalize_with_offsets(value: RtAny) {
   (buffer::contents buffer, array::of_list (list::rev *offsets))
 
 }
+}}}}
 pub fn normalize_text(value: RtAny) {
     fst (normalize_with_offsets value)
 
@@ -343,6 +346,7 @@ pub fn parse_snippet_terms(query: RtAny) {
 /* Strips common English inflection suffixes (including doubled
    consonants like running -> run) for snippet centering. */
 }
+}}}
 pub fn stem_prefix(term: RtAny) {
   let mut suffixes = 
     [ "ies"; "ing"; "ed"; "es"; "s"; "ly"; "er"; "est"; "tion"; "ment"; "ness" ]
@@ -373,6 +377,7 @@ pub fn stem_prefix(term: RtAny) {
   String::sub base 0 (max 3 (String::length base) /*RT-TODO: pipe |>*/ min (String::length base))
 
 }
+}}}
 pub fn make_snippet(text: RtAny, terms: RtAny) {
   let normalized = |__arg0, offsets| { normalize_with_offsets text in };
   let find = |term| {  };
@@ -425,6 +430,7 @@ pub fn make_snippet(text: RtAny, terms: RtAny) {
   + if stop < String::length text { "…" } else { ""
 
 }
+}}}}}}}}}}}
 pub fn has_fts_syntax(query: RtAny) {
   String::contains query b'"' || String::contains query b'*'
   ||
@@ -449,6 +455,7 @@ let plain_or_query folded =
   if terms = [] { None } else { Some (String::concat " OR " terms)
 
 }
+}}
 pub fn trim_query(query: RtAny) {
   let left = |i| {  };
     if i < String::length query
@@ -469,6 +476,7 @@ pub fn trim_query(query: RtAny) {
 /* Indexed text of one message row, as extractIndexedText: user
    text, completed compaction summary, assistant text parts. */
 }
+}}}
 pub fn extract_indexed_text(type_: RtAny, data: RtAny) {
   let cap = |value| {  };
     if String::length value > max_text { String::sub value 0 max_text
@@ -501,6 +509,7 @@ pub fn extract_indexed_text(type_: RtAny, data: RtAny) {
       _ => "")
 
 }
+}}}}}}}
 pub fn search_sessions(db: RtAny, input: RtAny, query: RtAny) {
   let mut folded = fold_text query;
   match plain_or_query folded {
@@ -652,6 +661,7 @@ pub fn search_sessions(db: RtAny, input: RtAny, query: RtAny) {
 
 /* SessionSearch.search: empty query lists sessions, otherwise FTS. */
 }
+}}}}}}}}}}}}}}}}}}}}}}}
 pub fn search(db: RtAny, input: RtAny) {
   match input.query {
   None => list_sessions db input
@@ -662,11 +672,10 @@ pub fn search(db: RtAny, input: RtAny) {
 
 }
 
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
+}}
+
+
+
+
+
+

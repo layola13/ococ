@@ -1,5 +1,6 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 05 of runner_provider
+use super::{p01::*, p02::*, p03::*, p04::*, p06::*, p07::*, p08::*, p09::*};
 
 pub fn select_model<T0>(config: T0, request: crate::session_runner::Request) {
   let available = available_catalog config ;
@@ -315,6 +316,7 @@ pub fn substitute_variables<T0, T1, T2, T3, T4>(config: T0, provider_id: T1, mod
 
 
 }}}}
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn trim_trailing_slashes<T0>(value: T0) {
   let /*RT-TODO rec*/ go length =
     if length > 0 && value.[length - 1] = '/' { go (length - 1)

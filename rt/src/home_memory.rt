@@ -303,12 +303,13 @@ pub fn transcript<T0, T1, T2>(title: T0, directory: T1, messages: T2) {
 }
 
 }}}
+} // RT-TODO: close unclosed brace(s) before next item
 pub struct SessionInfo {
     pub id: String,
     pub title: Option<String>,
     pub directory: String,
     pub updated_ms: i64,
-    pub metadata: Vec<String ,  Option<crate::json::Json>>,
+    pub metadata: Option<Vec<(String, crate::json::Json)>>,
     pub archived: bool,
 }
 

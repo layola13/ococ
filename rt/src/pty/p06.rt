@@ -1,10 +1,14 @@
 // Ported from lib/pty.ml (ococ 0.1.249)
 // part 06 of pty
 
-// RT-TODO: continuation of oversized declaration above
-// a failure before the request was sent is safe to retry somewhere
-// else: [request]/[response] map to [Request], the rest to
-// [Unavailable].
+pub mod persistent {
+    pub use super::super::p05::persistent::*;
+
+    // RT-TODO: continuation of attach (p05) across the part split:
+    // a failure before the request was sent is safe to retry somewhere
+    // else: [request]/[response] map to [Request], the rest to
+    // [Unavailable].
+    pub fn attach_continuation() {
     }
 
     pub fn pipe_error<T0>(error: T0) {
@@ -13,7 +17,8 @@
       } else { Unavailable error.message
     }
 
-    pub fn create_pipe<T0>(registry: T0, input: pipe_create_input) {
+    } // RT-TODO: close previous declaration (part-split shape)
+    pub fn create_pipe<T0>(registry: T0, input: PipeCreateInput) {
       match registry.daemon {
       None => (
           match create_pipe_local registry input {
@@ -51,6 +56,7 @@
           /*RT-TODO with*/ Daemon_error error -> Err(pipe_error error)),
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn wait_pipe<T0, T1>(registry: T0, pipe_id: T1) {
       match registry.daemon {
       None => (
@@ -61,7 +67,7 @@
               Err(Request (crate::printf::sprintf("terminal {} not found", pipe_id)))
           Some(pipe) =>
               while pipe.lifecycle = "running" { /*RT-TODO do*/
-                poll_pipes registry;
+                poll_pipes(registry);
                 if pipe.lifecycle = "running" { crate::thread::delay(0.02)
               };
               Ok(exited_json_of_pipe pipe)),
@@ -85,7 +91,7 @@
                                 ("op", crate::json::string("wait")),
                                 ("id", jnum pipe_id),
                               ]));
-                      match read_frame fd {
+                      match read_frame(fd) {
                       None =>
                           // The connection was open, so a missing reply
 // means the daemon went away while the process
@@ -118,6 +124,7 @@
           /*RT-TODO with*/ Daemon_error error -> Err(pipe_error error)),
 }}
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn pipe_command<T0, T1>(registry: T0, request: T1) {
       match registry.daemon {
       None => Err(Unavailable "Persistent PTYs are unavailable in this runtime"),
@@ -133,6 +140,7 @@
           /*RT-TODO with*/ Daemon_error error -> Err(pipe_error error)),
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn signal_pipe<T0, T1, T2>(registry: T0, pipe_id: T1, signal: T2) {
       match registry.daemon {
       None => (
@@ -205,7 +213,7 @@
     pub fn list_pipes<T0>(registry: T0) {
       match registry.daemon {
       None =>
-          poll_pipes registry;
+          poll_pipes(registry);
           Ok
             (crate::list::map
                (|pipe| pipe_info_of_process (process_json_of_pipe pipe))
@@ -243,7 +251,7 @@
         pub owner: Option<crate::unix::FileDescr>,
         pub ticket: Option<(String, i64)>,
         pub stopping: bool,
-        pub waiters: Vec<i64 ,  crate::unix::FileDescr ,  crate::mutex::Mutex>,
+        pub waiters: Vec<(i64, crate::unix::FileDescr, crate::mutex::Mutex)>,
         pub state_mutex: crate::mutex::Mutex,
     }
 
@@ -255,7 +263,7 @@
       if !already { {
         (/*RT-TODO try*/ crate::sys::remove((crate::filename::concat(state.directory, "service.json")))
          /*RT-TODO with*/ _ -> ());
-        shutdown_local state.registry;
+        shutdown_local(state.registry);
         crate::list::iter
           (|pipe|
             match pipe.pipe_pid {
@@ -268,6 +276,7 @@
         Unix._exit 0
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn daemon_reply<T0, T1, T2>(fd: T0, write_mutex: T1, json: T2) {
       crate::mutex::lock(write_mutex);
       (/*RT-TODO try*/ write_all fd (encode_frame (crate::json::to_string(json))) /*RT-TODO with*/ _ -> ());
@@ -328,8 +337,8 @@
                  ("features", crate::json::array Vec::new()),
                ]),
       "list_" =>
-          poll_local registry;
-          poll_pipes registry;
+          poll_local(registry);
+          poll_pipes(registry);
           let mode = crate::option::value((jstr request "mode")) , "" ;
           let processes =
             (if mode = "pty" {
@@ -345,8 +354,8 @@
                  ("processes", crate::json::array(processes)),
                ]),
       "get" => (
-          poll_local registry;
-          poll_pipes registry;
+          poll_local(registry);
+          poll_pipes(registry);
           match terminal () {
           Some(terminal) =>
               Some
@@ -506,7 +515,7 @@
           match terminal () {
           None => Some(not_found),
           Some(terminal) =>
-              poll_local registry;
+              poll_local(registry);
               let count =
                 crate::option::value((jint request "rows")) , terminal.rows
               ;
@@ -584,7 +593,7 @@
           match pipe () {
           None => Some(not_found),
           Some(pipe) =>
-              poll_pipes registry;
+              poll_pipes(registry);
               if pipe.lifecycle != "running" {
                 Some(exited_json_of_pipe pipe)
               } else { {
@@ -710,7 +719,7 @@
                         (||
                           (/*RT-TODO try*/
                              let /*RT-TODO rec*/ drain () =
-                               match read_frame fd {
+                               match read_frame(fd) {
                                None => (),
                                Some(_) => drain (),
                                }
@@ -750,6 +759,7 @@
 // unless it is the ownership connection.
 }}
 
+    }}}}}} // RT-TODO: close previous declaration (part-split shape)
     pub fn daemon_handle<T0, T1, T2, T3>(state: T0, fd: T1, write_mutex: T2, request: T3) {
       let reply = daemon_handle_inner state fd write_mutex request ;
       let keep_open =
@@ -766,7 +776,7 @@
       let is_owner = false ;
       (/*RT-TODO try*/
          let /*RT-TODO rec*/ loop_ () =
-           match read_frame fd {
+           match read_frame(fd) {
            None => (),
            Some(payload) => (
                match crate::json::parse(payload) {
@@ -854,9 +864,10 @@
       (/*RT-TODO try*/ crate::unix::close(fd) /*RT-TODO with*/ _ -> ())
     }
 
+    }}}}}}} // RT-TODO: close previous declaration (part-split shape)
     pub fn serve_daemon<T0, T1>(root: T0, name: T1) {
       let directory = crate::filename::concat(root, name) ;
-      mkdir_p directory;
+      mkdir_p(directory);
       let socket_path = crate::filename::concat(directory, "socket") ;
       (/*RT-TODO try*/ crate::sys::remove(socket_path) /*RT-TODO with*/ _ -> ());
       let registry = make_local () ;
@@ -906,8 +917,8 @@
            (||
              while !state.stopping { /*RT-TODO do*/
                (/*RT-TODO try*/
-                  poll_local registry;
-                  poll_pipes registry;
+                  poll_local(registry);
+                  poll_pipes(registry);
                   let ready, rest =
                     crate::list::partition
                       (|(pipe_id, _, _)|
@@ -965,9 +976,11 @@
         [_, rest @ ..] => go rest,
       }
       ;
-      go argv;
+      go(argv);
       if root = "" || name = "" { 1
       } else { {
         serve_daemon , root , name;
         0
 }}}
+
+} // RT-TODO: close module/declaration (part-split shape)

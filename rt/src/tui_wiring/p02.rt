@@ -699,7 +699,7 @@ pub fn todos_of_session(mut session: String /* RT-TODO: param type */) {
                                             }
                                             }; match (field("content"), field("status")) {
                                             (Some(crate::message::Message::String(content)), status) if (content != "") =>
-                                            { Some(/* RT-TODO: record type */ RtRecord {
+                                            { Some(/* RT-TODO: record type */ crate::tui_sidebar::Todo {
                                             content: content, status: (match status {
                                             Some(crate::message::Message::String("in_progress")) => {
                                             crate::tui_sidebar::TuiSidebar::In_progress

@@ -1,5 +1,6 @@
 // Ported from lib/tui_screens.ml (ococ 0.1.249)
 // part 07 of tui_screens
+use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p06::*};
 
 pub enum ExportLocation {
     Export_project,
@@ -551,10 +552,10 @@ pub struct Data {
     pub home: String,
     pub open_sessions: Vec<OpenSession>,
     pub open_projects: Vec<OpenProject>,
-    pub open_worktrees: Vec<String , Vec<String>>,
+    pub open_worktrees: Vec<(String, Vec<String>)>,
     pub open_matched_id: Option<String>,
-    pub workspace_roots: crate::worktree::Vec<DirectoryEntry>,
-    pub workspace_sessions: crate::worktree::Vec<SessionBinding>,
+    pub workspace_roots: Vec<crate::worktree::DirectoryEntry>,
+    pub workspace_sessions: Vec<crate::worktree::SessionBinding>,
     pub workspace_project_id: String,
     pub workspace_current_directory: Option<String>,
     pub workspace_load: WorkspaceLoad,
@@ -583,22 +584,22 @@ pub struct Data {
     pub plugin_lines: Vec<String>,
     pub stats_lines: Vec<String>,
     pub terminal_lines: Vec<String>,
-    pub diff_files: crate::tui_feature::Vec<DiffFile>,
+    pub diff_files: Vec<crate::tui_feature::DiffFile>,
     pub diff_source: String,
     pub diff_source_detail: Option<String>,
     pub diff_loading: bool,
-    pub plugin_entries: crate::tui_feature::Vec<PluginEntry>,
+    pub plugin_entries: Vec<crate::tui_feature::PluginEntry>,
     pub stats_input: Option<crate::tui_feature::StatsInput>,
     pub update_remote: bool,
     pub attention: crate::tui_attention::Config,
-    pub keybinds: Vec<String , Vec<String>>,
+    pub keybinds: Vec<(String, Vec<String>)>,
     pub leader_timeout_ms: i64,
     pub cursor_style: String,
     pub cursor_blinking: bool,
     pub diff_branches: Vec<String>,
-    pub diff_branch_search: String -Vec!= Result<String>, String>,
-    pub plugin_slot_texts: Vec<String ,  String ,  String>,
-    pub plugin_panel: Option<String ,  String ,  String>,
+    pub diff_branch_search: Box<dyn Fn(String) -> Result<Vec<String>, String>>,
+    pub plugin_slot_texts: Vec<(String, String, String)>,
+    pub plugin_panel: Option<(String, String, String)>,
     pub diff_base: Option<String>,
 }
 

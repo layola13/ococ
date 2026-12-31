@@ -34,6 +34,7 @@
 }}}
 */
 pub type RtAny = String; // RT-TODO: placeholder type
+/* RT-TODO: continuation fragment (split mid-declaration), preserved verbatim:
           in
           let n = List.length before in
           List.filteri (fun i _ -> i >= n - limit) before
@@ -89,7 +90,8 @@ pub type RtAny = String; // RT-TODO: placeholder type
    Shared by session.create, session.update, and the
    session.permissions event publish in Server_events. Rule
    field validation itself lives in pv_permissions. */
-let permissions_ruleset value =
+*/
+pub fn permissions_ruleset(value: RtAny) {
   match value {
   Json.Array rules =>
       Json.Array
@@ -110,7 +112,8 @@ let permissions_ruleset value =
    server directory), else that directory's own project id
    (project.ts resolve, dual-serve v2.5.1 par115: create/import
    outside the server project carry the other project's id). */
-let project_id_for_directory ctx directory =
+}}
+pub fn project_id_for_directory(ctx: RtAny, directory: RtAny) {
   if ctx.project_id = "" then None
   else
     let directory = crate::session_deep::NormalizePath directory in
@@ -129,8 +132,8 @@ let project_id_for_directory ctx directory =
     in
     if same_project then Some(ctx).project_id
     else Some (crate::project_id::Resolve directory)
-
-let session_create ctx request =
+}
+pub fn session_create(ctx: RtAny, request: RtAny) {
   let* payload = parse_body request in
   let* id = string_field payload "id" in
   let* parentID = string_field payload "parentID" in
@@ -236,20 +239,20 @@ let session_create ctx request =
       Ok (data_response (info_json ctx session))
   Error (Session_store.Not_found parent_id) =>
       Error (session_not_found parent_id)
-
-let with_session ctx params f =
+}}}}}}}}
+pub fn with_session(ctx: RtAny, params: RtAny, f: RtAny) {
   match param params "sessionID" {
   None => Error (invalid_request "sessionID is required")
   Some(session_id) => (
       match crate::session_store::Get ctx.store session_id {
       None => Error (session_not_found session_id)
       Some(session) => f session_id session)
-
-let session_get ctx params =
+}}}
+pub fn session_get(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun _ session ->
       Ok (data_response (info_json ctx session)))
-
-let session_remove ctx params =
+}
+pub fn session_remove(ctx: RtAny, params: RtAny) {
   match param params "sessionID" {
   None => Error (invalid_request "sessionID is required")
   Some(session_id) => (
@@ -269,8 +272,8 @@ let session_remove ctx params =
        Ok(_) => crate::goal_wire::NotifyDeleted session_id
        Error _ => ());
       result)
-
-let session_update ctx request params =
+}}}}}}
+pub fn session_update(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun _ session ->
       let* payload = parse_body request in
       let* title = string_field payload "title" in
@@ -313,8 +316,8 @@ let session_update ctx request params =
         Option.iter (|persist| persist session) ctx.persist_session
       };
       Ok(no_content))
-
-let session_switch_agent ctx request params =
+}}}}}
+pub fn session_switch_agent(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun _ session ->
       let* payload = parse_body request in
       let* agent = string_field payload "agent" in
@@ -326,8 +329,8 @@ let session_switch_agent ctx request params =
           Ok(no_content)
       None =>
           Error (invalid_request ~field:"agent" "agent is required"))
-
-let session_switch_model ctx request params =
+}}
+pub fn session_switch_model(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun _ session ->
       let* payload = parse_body request in
       let* model = model_ref_field payload in
@@ -341,8 +344,8 @@ let session_switch_model ctx request params =
           Error (invalid_request ~field:"model" "model is required"))
 
 /* --- prompt admission --- */
-
-let find_message_owner ctx message_id =
+}}
+pub fn find_message_owner(ctx: RtAny, message_id: RtAny) {
   crate::session_store::FindMessageOwner ctx.store message_id
 
 
@@ -351,9 +354,9 @@ let find_message_owner ctx message_id =
    description?, mention?} at admission; unreadable or unsupported
    attachments fail with InvalidRequestError field "files" (prompt)
    or the bare message (command execution error). */
-let max_attachment_bytes = 20 * 1024 * 1024
-
-let attachment_mime_of_name name =
+}
+pub const max_attachment_bytes: i64 = 20 * 1024 * 1024;
+pub fn attachment_mime_of_name(name: RtAny) {
   let ext =
     match String.rindex_opt name '.' {
     Some(i) =>
@@ -387,8 +390,8 @@ let attachment_mime_of_name name =
   ".bin" | ".exe" | ".dll" | ".so" | ".dylib" =>
       Some("application/octet-stream")
   _ => crate::prompt_attach::MimeOfPath name
-
-let attachment_is_textual mime =
+}}}
+pub fn attachment_is_textual(mime: RtAny) {
   mime = ""
   || (String.length mime >= 5 && String.sub mime 0 5 = "text/")
   || mime = "application/json"
@@ -403,8 +406,8 @@ let attachment_is_textual mime =
        = s
   in
   suffix "+json" || suffix "+xml"
-
-let attachment_fallback_mime candidates =
+}
+pub fn attachment_fallback_mime(candidates: RtAny) {
   let go = function
     [] => "application/octet-stream"
     | Some(mime) :: _rest
@@ -418,8 +421,8 @@ let attachment_fallback_mime candidates =
     _ :: rest => go rest
   in
   go candidates
-
-let attachment_label item uri =
+}
+pub fn attachment_label(item: RtAny, uri: RtAny) {
   match Option.bind (crate::json::Find "name" item) crate::json::AsString {
   Some(name) => name
   None =>
@@ -435,7 +438,8 @@ let attachment_label item uri =
    uri on the inline variant is excess. Schema field order is
    kept. A source/mention of the wrong shape is left for the
    payload validation face, not rewritten here. */
-let prompt_mention_field item =
+}}
+pub fn prompt_mention_field(item: RtAny) {
   match crate::json::Find "mention" item {
   Some (Json.Object _ as mention) =>
       [
@@ -447,8 +451,8 @@ let prompt_mention_field item =
                [ "start"; "end"; "text" ]) );
       ]
   _ => []
-
-let prompt_file_source value =
+}}
+pub fn prompt_file_source(value: RtAny) {
   match value {
   Json.Object _ => (
       match crate::json::Find "type" value {
@@ -465,8 +469,8 @@ let prompt_file_source value =
           Json.Object [ ("type", Json.String other) ]
       _ => value)
   _ => value
-
-let materialize_one_file item =
+}}}}
+pub fn materialize_one_file(item: RtAny) {
   let uri =
     Option.value (Option.bind (crate::json::Find "uri" item) crate::json::AsString)
       ~default:""
@@ -813,7 +817,8 @@ let materialize_one_file item =
                   _ => Error ("Attachment is not a file: " ^ uri))))
 
 /* Ok None: no files field. Error message: AttachmentError wording. */
-let materialize_prompt_files payload =
+}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn materialize_prompt_files(payload: RtAny) {
   match crate::json::Find "files" payload {
   Some (Json.Array items) =>
       let go acc = function
@@ -831,10 +836,11 @@ let materialize_prompt_files payload =
    Skill.prepare output, mention?}, repeats keep only {id, name,
    mention?}; skills: [] omits the field; an unknown or policy-denied
    id fails the prompt with InvalidRequestError field "skills". */
-let skill_load_error id message =
+}}}
+pub fn skill_load_error(id: RtAny, message: RtAny) {
   error "SkillLoadError" [ ("skill", Json.String id) ] message
-
-let registry_skills ctx directory =
+}
+pub fn registry_skills(ctx: RtAny, directory: RtAny) {
   match ctx.skill_registry {
   Some(registry) => registry ~directory
   None =>
@@ -886,8 +892,8 @@ let registry_skills ctx directory =
                               crate::json::AsString);
                     }
                      : crate::instructions::Skill))
-
-let materialize_prompt_skills ctx directory payload =
+}}}}
+pub fn materialize_prompt_skills(ctx: RtAny, directory: RtAny, payload: RtAny) {
   match crate::json::Find "skills" payload {
   Some (Json.Array []) => Ok(None)
   Some (Json.Array items) =>
@@ -950,6 +956,4 @@ let materialize_prompt_skills ctx directory payload =
                             (id, (skill.id, skill.name))
                             :: (skill.id, (skill.id, skill.name))
                             :: !seen;
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}

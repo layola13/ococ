@@ -126,7 +126,7 @@ let seconds =
    catalog_fetch.ml) --- */
 }}
 pub fn uuid_counter() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 }
 pub fn uuid_mutex() {
 mutex_create ()
@@ -256,7 +256,7 @@ pub struct Pending {
     pub request_id: String,
     pub command: crate::json::Json,
     pub action_type: String,
-    pub settlement: Option<Result<crate::json::Json, error>>,
+    pub settlement: Option<Result<crate::json::Json, Error>>,
     pub cancelled: bool,
     pub waiter_done: bool,
     pub wake_r: UnixFileDescr,
@@ -288,8 +288,8 @@ pub struct Attachment {
     pub attempt: i64,
     pub status: Status,
     pub browser_state: crate::json::Json,
-    pub pending: std::collections::HashMap<String, pending>,
-    pub tunnels: std::collections::HashMap<String, tunnel>,
+    pub pending: std::collections::HashMap<String, Pending>,
+    pub tunnels: std::collections::HashMap<String, Tunnel>,
     pub tunnels_disposed: bool,
     pub grant_in_flight: bool,
     pub deleted: bool,
@@ -311,19 +311,18 @@ pub struct BrowserConnection {
     pub grant: Box<dyn Fn(String, String) -> bool>,
     pub revoke: Box<dyn Fn(String, String) -> ()>,
     /* RT-TODO: field / * tunnel-host enabled flag, read once per attach. */
-  pub stream_enabled: Box<dyn Fn(unit) -> bool */>,
+  pub stream_enabled: Box<dyn Fn(()) -> bool>,
     pub reserved_local_ports: Box<dyn Fn(()) -> Vec<i64>>,
     pub pin_store: crate::browser_egress::PinStore,
     /* RT-TODO: field / * Gateway revokeAttachment on close-attachment (tickets of this
      attempt die with it). */
-  on_attachment_closed :
-    session_id:string -> conne */
-    pub sessions: std::collections::HashMap<String, attachment>,
+  pub on_attachment_closed: Box<dyn Fn(String) -> ()>,
+    pub sessions: std::collections::HashMap<String, Attachment>,
     pub next_attempt: i64,
     pub disposed: bool,
 }
 pub fn empty_browser_state() {
-crate::json::Object [ ("tabs", crate::json::Array Vec::new()), ("focusedTabID", crate::json::Null) ]
+crate::json::Object [ ("Tabs", crate::json::Array Vec::new()), ("focusedTabID", crate::json::Null) ]
 }
 pub fn default_validate_state<T0>(json: T0) {
 match (crate::json::find "tabs" json, crate::json::find "focusedTabID" json) { /* RT-TODO: match arms/close */
@@ -371,7 +370,7 @@ crate::json::Object
     } else {
       [
         ( "capabilities",
-          crate::json::Array (list_map (|name| crate::json::String name) capabilities) ),
+          crate::json::Array (ListMap (|Name| crate::json::String Name) Capabilities) ),
       ])
 }}
 pub fn control_command<T0, T1>(connection_id: T0, request_id: T1) {
@@ -544,7 +543,7 @@ with_lock handle.handle_mutex (|()|       let /* RT-TODO: local rec fn */ loop (
 
 /** machine.ts attach.started + permissions sync + attached handshake.
     A new attach preempts the session's previous attachment whatever its
-    status: its pending requests fail disconnected and its [wait_attach]
+    status: Its Pending Requests Fail Disconnected And Its [WaitAttach]
     returns [`Replaced]. The grant callback runs (serialized) while the
     attachment is [Attaching]; on success the attachment becomes
     [Attached] and the [attached] control event is published. A failed

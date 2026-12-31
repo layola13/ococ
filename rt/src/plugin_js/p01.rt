@@ -421,7 +421,7 @@ pub struct ToolInfo {
     // RT-TODO field: /* Tool.Options (schema/tool.ts): codemode false registers a
     // RT-TODO field cont: direct tool, a
     // RT-TODO field: permission names the
-     whole-tool permission action (default: the tool name).
+    // RT-TODO field cont:whole-tool permission action (default: the tool name).
     pub permission: Option<String>,
 }
 

@@ -58,12 +58,11 @@ pub enum Error {
     Strategy_unavailable(String),
     Operation { message: String, force_required: Option<bool> },
     Git_worktree {
-      operation : [ `Create),
-    // RT-TODO variant: `Remove
-    // RT-TODO variant: `List ];
+      operation: RtAny, // RT-TODO poly variant Create/Remove/List
       directory: Option<String>,
       message: String,
-      force_re
+      force_required: Option<bool>,
+    },
 }
 
 // RT-TODO: compile-loop fix: function pattern match
@@ -529,10 +528,9 @@ pub fn store_transaction(store: RtAny, f: RtAny) -> RtAny {
 
 pub struct Strategy {
     pub id: String,
-    pub create: source_directory:String -> directory:String -> branch:Option<String> ->
-    Result<info, error>,
-    pub remove: fn(directory:String) -> force:bool -> Result<(), error>,
-    Vec<pub>: String -> Result<Vec<list_entry>, error>,
+    pub create: fn(String, String, Option<String>) -> Result<Info, Error>,
+    pub remove: fn(String, bool) -> Result<(), Error>,
+    pub list: fn(String) -> Result<Vec<ListEntry>, Error>, // RT-TODO field name was garbled Vec<pub>
 }
 
 pub struct Settings {

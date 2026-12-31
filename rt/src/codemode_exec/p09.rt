@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub fn running_jobs(session_id: RtAny) {
   mutex::lock jobs_mutex,
   let mut running =
@@ -191,8 +192,8 @@ pub fn all_job_snapshots() {
 
 
 }}
-pub fn cancel_job(quiet: Option<RtAny>) {
-    true) id =
+pub fn cancel_job(quiet: Option<RtAny>, id: RtAny) {
+    // RT-TODO: signature spill: ?(quiet = true) id =
   mutex::lock jobs_mutex,
   let mut cancelled_job = 
     match hashtbl::find_opt jobs id {
@@ -201,7 +202,7 @@ pub fn cancel_job(quiet: Option<RtAny>) {
         job.quiet_cancelled <- quiet;
         job.status <- "cancelled";
         job.completed_at <- Some (unix::gettimeofday ());
-        if /*quiet) && *notice_handler != None { job.claimed <- true;
+        if (not quiet) && *notice_handler != None { job.claimed <- true;
         Some(job)
     _ => None
   pub mutex: :unlock jobs_mutex,
@@ -223,6 +224,7 @@ pub fn cancel_job(quiet: Option<RtAny>) {
    killed, but its repl commit is discarded by the epoch bump
    that follows (repl_forget), and no notice is delivered. */
 }
+}}}}}
 pub fn cancel_session_jobs(session_id: RtAny) {
   pub mutex: :lock jobs_mutex,
   let mut cancelled = ref [];
@@ -240,6 +242,7 @@ pub fn cancel_session_jobs(session_id: RtAny) {
   list::iter notify_updated *cancelled
 
 /* Blocks until the job settles (or timeout_ms passes) */
+}
 }
 pub fn wait_job(timeout_ms: Option<RtAny>, background_flag: Option<RtAny>, id: RtAny) {
   let mut deadline = 
@@ -277,7 +280,8 @@ pub fn wait_job(timeout_ms: Option<RtAny>, background_flag: Option<RtAny>, id: R
    standalone tools go to Other, namespace tools only via search)
    and render it for the model. */
 }
-pub fn catalog_inventory(entries: Vec<tool_entry>, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern Codemode.entry*/, list: RtAny) {
+}}}}}}
+pub fn catalog_inventory(entries: Vec<ToolEntry>, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern Codemode.entry*/, list: RtAny) {
   let insert = |nodes, segments, tool, ns_desc| {  };
     match segments {
     [] => nodes
@@ -331,6 +335,7 @@ pub fn catalog_inventory(entries: Vec<tool_entry>, __arg1: RtAny /*RT-TODO: patt
     [] entries
 
 }
+}}}}}
 pub fn catalog_text(entries: RtAny) {
   crate::codemode::render_catalog (crate::codemode::build_catalog (catalog_inventory entries))
 
@@ -348,9 +353,8 @@ pub fn tool_id() {
    description (codemode/tool.ts). [entries] is accepted for
    callers that already hold the inventory. */
 }
-pub fn definition(mode: Option<RtAny> {
-    crate::codemode::plain_mode) wait: RtAny /*?*/entries: RtAny () :
-    crate::tool_loop::definition =
+pub fn definition(mode: Option<RtAny>, wait: Option<RtAny>, entries: Option<RtAny>) {
+    // RT-TODO: signature spill: ?(mode = crate::codemode::plain_mode) ?(wait = false) ?entries:_ () : crate::tool_loop::definition =
   {
     name = tool_name;
     id = tool_id;
@@ -371,8 +375,8 @@ pub fn definition(mode: Option<RtAny> {
   }
 
 }
-pub fn input_schema(mode: Option<RtAny> {
-    crate::codemode::plain_mode) () =
+pub fn input_schema(mode: Option<RtAny>) {
+    // RT-TODO: signature spill: ?(mode = crate::codemode::plain_mode) () =
   crate::message::Object
     [
       ("type", crate::message::String "object");
@@ -419,6 +423,7 @@ pub fn input_schema(mode: Option<RtAny> {
    parameter names. Patch is freeform, as in the original. */
 /* JSON-schema property surgery for the shell Code Mode variants. */
 }
+}
 pub fn schema_properties(schema: RtAny) {
   match schema {
   crate::message::Object(fields) => (
@@ -428,6 +433,7 @@ pub fn schema_properties(schema: RtAny) {
   _ => []
 
 }
+}}
 pub fn schema_with_properties(schema: RtAny, properties: RtAny) {
   match schema {
   crate::message::Object(fields) => 
@@ -440,14 +446,9 @@ pub fn schema_with_properties(schema: RtAny, properties: RtAny) {
   other => other
 
 }
-pub fn registry_entries(mode: Option<RtAny> {
-    crate::codemode::plain_mode) input_schemas: RtAny
-    output_schemas: RtAny gates: RtAny
-    ?artifact_description image: RtAny video: RtAny
-    machines: RtAny decision: RtAny hidden: RtAny
-    denied_actions: RtAny extra_entries: RtAny
-    subagent_join: RtAny codemode_shell_timeout: RtAny ?shell_name
-    local: RtAny local_id: RtAny () =
+}}
+pub fn registry_entries(mode: Option<RtAny>, input_schemas: Option<RtAny>, output_schemas: Option<RtAny>, gates: Option<RtAny>, artifact_description: Option<RtAny>, image: Option<RtAny>, video: Option<RtAny>, machines: Option<RtAny>, decision: Option<RtAny>, hidden: Option<RtAny>, denied_actions: Option<RtAny>, extra_entries: Option<RtAny>, subagent_join: Option<RtAny>, codemode_shell_timeout: Option<RtAny>, shell_name: Option<RtAny>, local: Option<RtAny>, local_id: Option<RtAny>) {
+    // RT-TODO: signature spill: ?(mode = crate::codemode::plain_mode) ?(input_schemas = []) ?(output_schemas) ?(gates) ?artifact_description ?(image) ?(video) ?(machines) ?(decision) ?(hidden) ?(denied_actions) ?(extra_entries) ?(subagent_join) ?(codemode_shell_timeout) ?shell_name ?(local) ?(local_id) () =
   /* shell.ts Code Mode registration: input drops background (and
      timeout unless codemode_shell_timeout, which re-describes it);
      persistent joins under subagent_join; output drops
@@ -561,6 +562,7 @@ pub fn registry_entries(mode: Option<RtAny> {
 /* Entries from arbitrary tool schemas (MCP/plugin tools):
    (path, description, input schema, output schema, freeform) */
 }
+}}}}}}}}}}}
 pub fn entries_of_schemas(tools: RtAny) {
   list::map
     (fun (path, description, input_schema, output_schema, freeform) ->
@@ -584,10 +586,8 @@ pub fn codemode_shell_max_timeout_ms() {
     2 * 60 * 60 * 1000
 
 }
-pub fn shell_durable_phases(registry: RtAny, authorize: RtAny, cwd: RtAny, session_id: Option<RtAny>, codemode_timeout: Option<RtAny> {
-    false) subagent_join: RtAny
-    automation: RtAny ?shell ?max_lines ?max_bytes
-    extra_env: RtAny () : durable_phases =
+pub fn shell_durable_phases(registry: RtAny, authorize: RtAny, cwd: RtAny, session_id: Option<RtAny>, codemode_timeout: Option<RtAny>, subagent_join: Option<RtAny>, automation: Option<RtAny>, shell: Option<RtAny>, max_lines: Option<RtAny>, max_bytes: Option<RtAny>, extra_env: Option<RtAny>) {
+    // RT-TODO: signature spill: ?(codemode_timeout = false) ?(subagent_join) ?(automation) ?shell ?max_lines ?max_bytes ?(extra_env) () : durable_phases =
   let output_json = |info, running, background| {  };
     let mut raw = 
       match
@@ -949,3 +949,4 @@ pub fn shell_durable_phases(registry: RtAny, authorize: RtAny, cwd: RtAny, sessi
 }}
 }}
 }}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

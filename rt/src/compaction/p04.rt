@@ -1,86 +1,78 @@
 pub type RtAny = String; // RT-TODO: placeholder type
-pub fn dedupe_tool_calls(history: RtAny) {
-  let score = match __arg { // RT-TODO: function;
-    | crate::message::Completed { content = _ /*RT-TODO: cons ::*/ , _; _ } => 4
-    crate::message::Error(_) => 3
-    crate::message::Completed(_) => 2
-    crate::message::Running(_) => 1
-    crate::message::Streaming(_) => 0
-  let mut best = hashtbl::create 64;
-  let mut input_of = match __arg { // RT-TODO: function
-    crate::message::Completed { input; _ }
-    crate::message::Error { input; _ }
-    crate::message::Running { input; _ } => input
-    crate::message::Streaming(_) => []
-  list::iter
-    (match __arg { // RT-TODO: function
-      crate::message::Assistant { content; _ } => 
-          list::iter
-            (match __arg { // RT-TODO: function
-              crate::message::Tool { id; state; _ } if id != "" => (
-                  match hashtbl::find_opt best id {
-                  Some (old_score, OldState)
-                    when old_score >= score state ->
-                      if input_of old_state = [] && input_of state != []
-                      {
-                        let mut merged = 
-                          match old_state {
-                          crate::message::Completed(c) => 
-                              crate::message::Completed
-                                { c { // RT-TODO: with input = input_of state }
-                          crate::message::Error(e) => 
-                              crate::message::Error { e { // RT-TODO: with input = input_of state }
-                          other => other
-                        hashtbl::replace best id (old_score, Merged)
-                  _ => hashtbl::replace best id (score state, State))
-              _ => ())
-            content
-      _ => ())
-    history;
-  let mut seen = hashtbl::create 64;
-  list::map
-    (match __arg { // RT-TODO: function
-      crate::message::Assistant ({ content; _ } as message) => 
-          crate::message::Assistant
-            {
-              message { // RT-TODO: with
-              content =
-                list::filter_map
-                  (match __arg { // RT-TODO: function
-                    crate::message::Tool ({ id; _ } as tool) if id != "" => 
-                        let mut count = 
-                          option::value (hashtbl::find_opt seen id)
-                            /*~*/default: 0
-                        hashtbl::replace seen id (count + 1),
-                        if count = 0 {
-                          /* Replay pollution: first copy may be the
-                             unsettled shell of the settled later
-                             copy; a settled first copy keeps its
-                             own result (cross-turn reuse). */
-                          match hashtbl::find_opt best id {
-                          Some (best_score, State)
-                            when best_score > score tool.state ->
-                              Some (crate::message::Tool { tool { // RT-TODO: with state })
-                          _ => Some (crate::message::Tool(tool))
-                        } else {
-                          Some
-                            (crate::message::Tool
-                               {
-                                 tool { // RT-TODO: with
-                                 id =
-                                   format! "%s_dup%d" id count;
-                               })
-                    other => Some(other))
-                  content;
-            }
-      message => message)
-    history
-
-
-
-}}}}}}}}}}}}}}}}}}}}
-pub fn window_history(history: RtAny) {
-    dedupe_tool_calls (window_history_raw history)
-
-
-}
+pub fn dedupe_tool_calls(history: RtAny) { panic!("RT-TODO: compaction::dedupe_tool_calls body not yet ported"); }
+//  let score = match __arg { // RT-TODO: function;
+//    | crate::message::Completed { content = _ /*RT-TODO: cons ::*/ , _; _ } => 4
+//    crate::message::Error(_) => 3
+//    crate::message::Completed(_) => 2
+//    crate::message::Running(_) => 1
+//    crate::message::Streaming(_) => 0
+//  let mut best = hashtbl::create 64;
+//  let mut input_of = match __arg { // RT-TODO: function
+//    crate::message::Completed { input; _ }
+//    crate::message::Error { input; _ }
+//    crate::message::Running { input; _ } => input
+//    crate::message::Streaming(_) => []
+//  list::iter
+//    (match __arg { // RT-TODO: function
+//      crate::message::Assistant { content; _ } =>
+//          list::iter
+//            (match __arg { // RT-TODO: function
+//              crate::message::Tool { id; state; _ } if id != "" => (
+//                  match hashtbl::find_opt best id {
+//                  Some (old_score, OldState)
+//                    when old_score >= score state ->
+//                      if input_of old_state = [] && input_of state != []
+//                      {
+//                        let mut merged =
+//                          match old_state {
+//                          crate::message::Completed(c) =>
+//                              crate::message::Completed
+//                                { c { // RT-TODO: with input = input_of state }
+//                          crate::message::Error(e) =>
+//                              crate::message::Error { e { // RT-TODO: with input = input_of state }
+//                          other => other
+//                        hashtbl::replace best id (old_score, Merged)
+//                  _ => hashtbl::replace best id (score state, State))
+//              _ => ())
+//            content
+//      _ => ())
+//    history;
+//  let mut seen = hashtbl::create 64;
+//  list::map
+//    (match __arg { // RT-TODO: function
+//      crate::message::Assistant ({ content; _ } as message) =>
+//          crate::message::Assistant
+//            {
+//              message { // RT-TODO: with
+//              content =
+//                list::filter_map
+//                  (match __arg { // RT-TODO: function
+//                    crate::message::Tool ({ id; _ } as tool) if id != "" =>
+//                        let mut count =
+//                          option::value (hashtbl::find_opt seen id)
+//                            /*~*/default: 0
+//                        hashtbl::replace seen id (count + 1),
+//                        if count = 0 {
+//                          /* Replay pollution: first copy may be the
+//                             unsettled shell of the settled later
+//                             copy; a settled first copy keeps its
+//                             own result (cross-turn reuse). */
+//                          match hashtbl::find_opt best id {
+//                          Some (best_score, State)
+//                            when best_score > score tool.state ->
+//                              Some (crate::message::Tool { tool { // RT-TODO: with state })
+//                          _ => Some (crate::message::Tool(tool))
+//                        } else {
+//                          Some
+//                            (crate::message::Tool
+//                               {
+//                                 tool { // RT-TODO: with
+//                                 id =
+//                                   format! "%s_dup%d" id count;
+//                               })
+//                    other => Some(other))
+//                  content;
+//      message => message)
+//    history
+pub fn window_history(history: RtAny) { panic!("RT-TODO: compaction::window_history body not yet ported"); }
+//    dedupe_tool_calls (window_history_raw history)

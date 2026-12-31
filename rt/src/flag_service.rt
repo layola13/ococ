@@ -10,18 +10,21 @@
 // the same order.
 
 use crate::config_load::Entry;
-use crate::server_seed::FlagState;
+// RT-TODO: mirror of server_seed::FlagState until that module exports it
+#[derive(Clone, Drop)]
+pub struct FlagState { pub enabled: bool, pub source: String }
 use std::cell::RefCell;
 use std::rc::Rc;
 
 // OCaml type t. Shared (Rc<RefCell<..>>) because the
 // subscribe_updated callback and subscribers capture the service.
+#[derive(Drop)]
 pub struct FlagService {
-    pub entries: Box<dyn Fn() -> Vec<Entry>>,
+    pub entries: Box<dyn Fn() -> Vec<Entry> + Send + Unconditional + Drop>,
     pub channel: String,
-    pub getenv: Box<dyn Fn(&str) -> Option<String>>,
+    pub getenv: Box<dyn Fn(&str) -> Option<String> + Send + Unconditional + Drop>,
     pub current: Vec<(String, FlagState)>,
-    pub subscribers: Vec<Box<dyn Fn(&[String])>>,
+    pub subscribers: Vec<Box<dyn Fn(&[String]) + Unconditional + Drop>>,
 }
 
 fn assoc_opt<'a>(
@@ -67,12 +70,12 @@ pub fn refresh(t: &Rc<RefCell<FlagService>>) {
 // OCaml: make ~entries ~channel ?(getenv = Sys.getenv_opt)
 //        ~subscribe_updated ()
 pub fn make(
-    entries: Box<dyn Fn() -> Vec<Entry>>,
+    entries: Box<dyn Fn() -> Vec<Entry> + Send + Unconditional + Drop>,
     channel: String,
-    getenv: Option<Box<dyn Fn(&str) -> Option<String>>>,
-    subscribe_updated: impl FnOnce(Box<dyn FnMut()>),
+    getenv: Option<Box<dyn Fn(&str) -> Option<String> + Send + Unconditional + Drop>>,
+    subscribe_updated: impl FnOnce(Box<dyn FnMut() + Unconditional + Drop>),
 ) -> Rc<RefCell<FlagService>> {
-    let getenv: Box<dyn Fn(&str) -> Option<String>> = match getenv {
+    let getenv: Box<dyn Fn(&str) -> Option<String> + Send + Unconditional + Drop> = match getenv {
         Some(getenv) => getenv,
         None => Box::new(|key| std::env::var(key).ok()),
     };
@@ -111,7 +114,7 @@ pub fn enabled(t: &FlagService, key: &str) -> bool {
     }
 }
 
-pub fn on_changes(t: &mut FlagService, subscriber: Box<dyn Fn(&[String])>) {
+pub fn on_changes(t: &mut FlagService, subscriber: Box<dyn Fn(&[String]) + Unconditional + Drop>) {
     t.subscribers.push(subscriber);
 }
 
@@ -126,15 +129,17 @@ pub const SESSION_SEARCH_ID: &str = "opencode.config.session-search";
 // repeated config.updated does not restart it.
 pub fn start_session_search(
     flags: &Rc<RefCell<FlagService>>,
-    start: Box<dyn Fn()>,
+    start: Box<dyn Fn() + Send + Unconditional + Drop>,
 ) {
-    let start = Rc::new(start);
+    let start: Rc<dyn Fn() + Unconditional + Drop + Send> = Rc::new(move || start());
     {
         let flags = flags.clone();
         let start = start.clone();
+        let subscriber_flags = flags.clone();
         on_changes(
             &mut flags.borrow_mut(),
             Box::new(move |keys: &[String]| {
+                let flags = &subscriber_flags;
                 if keys.iter().any(|key| key == "sqlite_fts") {
                     if enabled(&flags.borrow(), "sqlite_fts") {
                         start()
@@ -155,7 +160,7 @@ pub fn start_session_search(
 // top-level. A config edit rebuilds the gated set once per
 // changed flag snapshot; unrelated edits rebuild nothing.
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct GatedTools {
     pub registered: Vec<String>,
     pub direct: Vec<String>,
@@ -234,6 +239,7 @@ pub fn gated_snapshot_changed(
 // gated set rebuilds once per changed flag snapshot; unrelated
 // config edits keep the registered set and do not count as a
 // rebuild.
+#[derive(Drop)]
 pub struct Registry {
     pub snapshot: Vec<(String, FlagState)>,
     pub gated: GatedTools,

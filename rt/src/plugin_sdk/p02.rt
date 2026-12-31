@@ -1,7 +1,7 @@
 // Ported from lib/plugin_sdk.ml (ococ 0.1.249)
 // part 02 of plugin_sdk
 
-pub fn serve_server(plugin: server_plugin) {
+pub fn serve_server(plugin: crate::plugin_sdk::ServerPlugin) {
   let disposed = false ;
   let handle json =
     let id =
@@ -898,7 +898,7 @@ pub struct TuiPlugin {
     pub commands: Vec<TuiCommand>,
     pub toasts: Vec<String>,
     pub slots: Vec<String>,
-    pub slot_texts: Vec<String ,  String ,  String>,
+    pub slot_texts: Vec<(String, String, String)>,
     pub on_cleanup: Box<dyn Fn(()) -> ()>,
 }
 
@@ -981,7 +981,7 @@ pub fn indicator_meta_slot_texts() {
 }}
 
 
-pub fn current_slot_texts(plugin: tui_plugin) {
+pub fn current_slot_texts(plugin: TuiPlugin) {
   (match slot_texts_provider {
    Some(provider) => (/*RT-TODO try*/ provider () /*RT-TODO with*/ _ -> plugin.slot_texts),
    None => plugin.slot_texts),
@@ -990,7 +990,7 @@ pub fn current_slot_texts(plugin: tui_plugin) {
 }
 
 
-pub fn current_commands(plugin: tui_plugin) {
+pub fn current_commands(plugin: TuiPlugin) {
   match commands_provider {
   Some(provider) => (/*RT-TODO try*/ provider () /*RT-TODO with*/ _ -> plugin.commands),
   None => plugin.commands,

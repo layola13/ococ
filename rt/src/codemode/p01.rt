@@ -3,37 +3,32 @@
 // RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-
 // Shared translation helpers (OCaml stdlib semantics used by this module).
 pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
-pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn vec_concat<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
 pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
-pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
-    list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
-}
-pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
+pub fn list_assoc_opt<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+    list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()) }
+pub fn list_remove_assoc<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
     V)> {
-    list.iter().filter(|(k, _)| k != key).cloned().collect()
-}
-pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
-    xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
-}
+    list.iter().filter(|(k, _)| k != key).cloned().collect() }
+pub fn list_fold_left2<A: Clone + Drop, B: Clone + Drop, C: Drop, F: Fn(C, A, B) -> C + Drop>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+    let mut acc = init;
+    for (a, b) in xs.iter().cloned().zip(ys.iter().cloned()) { acc = f(acc, a, b); }
+    acc }
 pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
-        names.push(entry.file_name().to_string_lossy().into_owned());
-    }
-    Ok(names)
-}
+        names.push(entry.file_name().to_string_lossy().into_owned()); }
+    Ok(names) }
 pub fn unix_mkdir(path: &str, perm: i64) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::create_dir(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists { "EEXIST".to_string() } else { e.to_string() }
     })?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(perm as u32)).map_err(|e| e.to_string())
-}
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(perm as u32)).map_err(|e| e.to_string()) }
 pub fn unix_openfile(path: &str, flags: &Vec<String>, perm: i64) -> Result<std::fs::File, String> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let mut opts = std::fs::OpenOptions::new();
@@ -46,14 +41,12 @@ pub fn unix_openfile(path: &str, flags: &Vec<String>, perm: i64) -> Result<std::
     if has("O_TRUNC") { opts.truncate(true); }
     if has("O_APPEND") { opts.append(true); }
     opts.mode(perm as u32);
-    opts.open(path).map_err(|e| e.to_string())
-}
+    opts.open(path).map_err(|e| e.to_string()) }
 pub fn really_input_string(ic: &mut std::io::BufReader<std::fs::File>, n: i64) -> String {
     use std::io::Read as _;
     let mut buf = vec![0u8; n as usize];
     ic.read_exact(&mut buf).expect("really_input_string");
-    String::from_utf8_lossy(&buf).into_owned()
-}
+    String::from_utf8_lossy(&buf).into_owned() }
 pub fn string_escaped(s: &str) -> String {
     // OCaml String.escaped: quote, backslash, \n \r \t, other
     // non-printable bytes as \ddd.
@@ -66,19 +59,15 @@ pub fn string_escaped(s: &str) -> String {
             b'\r' => out.push_str("\\r"),
             b'\t' => out.push_str("\\t"),
             0x20..=0x7e => out.push(b as char),
-            _ => out.push_str(&format!("\\{:03}", b)),
-        }
-    }
-    out
-}
+            _ => out.push_str(&format!("\\{:03}", b)), } }
+    out }
 pub fn hashtbl_hash<T: std::hash::Hash>(x: &T) -> i64 {
     // RT-TODO: OCaml Hashtbl.hash values differ; only equality grouping
     // is observable at the call sites in this module.
     use std::hash::Hasher as _;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     x.hash(&mut h);
-    (h.finish() & 0x3fff_ffff) as i64
-}
+    (h.finish() & 0x3fff_ffff) as i64 }
 pub fn unix_isatty(fd: i64) -> bool {
     use std::io::IsTerminal as _;
     match fd {
@@ -86,30 +75,24 @@ pub fn unix_isatty(fd: i64) -> bool {
         1 => std::io::stdout().is_terminal(),
         2 => std::io::stderr().is_terminal(),
         // RT-TODO: Unix.isatty on a non-standard fd has no std equivalent.
-        _ => false,
-    }
-}
+        _ => false, } }
 pub fn unix_read(fd: i64, buf: &mut Vec<u8>, off: i64, len: i64) -> i64 {
     use std::io::Read as _;
     use std::os::unix::io::FromRawFd as _;
     // Borrow the fd without taking ownership (ManuallyDrop).
     let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
-    
     let start = off as usize;
     let end = start + len as usize;
     match file.read(&mut buf[start..end]) {
         Ok(n) => n as i64,
-        Err(e) => panic!("Unix.read: {}", e),
-    }
-}
+        Err(e) => panic!("Unix.read: {}", e), } }
 pub fn random_self_init() {
     // RT-TODO: seed quality; OCaml Random.self_init seeds from entropy.
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0x9e3779b97f4a7c15);
-    RANDOM_STATE.store(seed | 1, std::sync::atomic::Ordering::Relaxed);
-}
+    RANDOM_STATE.store(seed | 1, std::sync::atomic::Ordering::Relaxed); }
 pub static RANDOM_STATE: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0x2545f4914f6cdd1d);
 pub fn random_int(bound: i64) -> i64 {
@@ -122,18 +105,14 @@ pub fn random_int(bound: i64) -> i64 {
     x ^= x >> 27;
     RANDOM_STATE.store(x, std::sync::atomic::Ordering::Relaxed);
     let r = x.wrapping_mul(0x2545f4914f6cdd1d);
-    (r % (bound as u64)) as i64
-}
+    (r % (bound as u64)) as i64 }
 pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, String> {
     use std::io::BufRead as _;
     let mut line = String::new();
     match ic.read_line(&mut line) {
         Ok(0) => Err("End_of_file".to_string()),
         Ok(_) => Ok(line.trim_end_matches(['\n', '\r']).to_string()),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
+        Err(e) => Err(e.to_string()), } }
 /* Code Mode subsystem semantics, aligned 1:1 with the original:
    - codemode/catalog.ts (inventory -> rendered catalog blocks)
    - codemode/instructions.ts (render + update diff)
@@ -146,54 +125,45 @@ pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, 
    The JS executor itself (packages/codemode runtime, repl, bun
    globals, snapshots) is not in this module; see gaps in commit. */
 /* ---- tool/model-policy.ts ---- */
-pub fn full_codemode_hidden() {
-vec!["glob", "grep", "webfetch"]
-}
-
-pub fn uses_patch<T0>(id: T0, model_id: String) {
-
-{ let id = id.to_ascii_lowercase(); { let model_id = model_id.to_ascii_lowercase(); { let contains = |s,
-                sub| {  { let ls = (s.len() as i64); let lsub = (sub.len() as i64); { fn go(i: i64) {  (((i + lsub) <= ls) && (((s[(i as usize)..((i + lsub) as usize)].to_string() == sub) || go(((i + 1)))))) } /*RT-TODO: recursive local fn captures*/ ((lsub == 0) || go(0)) } } };
-                ((((((contains(id, "gpt-") || contains(model_id, "gpt-"))) && (!(contains(id, "oss")))) && (!(contains(model_id,
-                                "oss")))) && (!(contains(id, "gpt-4")))) && (!(contains(model_id,
-                                "gpt-4")))) } } }
-}
-
+pub fn full_codemode_hidden() -> Vec<String> {
+vec!["glob".to_string(), "grep".to_string(), "webfetch".to_string()] }
+pub fn uses_patch(id: String, model_id: String) -> bool {
+    let id = id.to_ascii_lowercase();
+    let model_id = model_id.to_ascii_lowercase();
+    (id.contains("gpt-") || model_id.contains("gpt-"))
+        && !id.contains("oss") && !model_id.contains("oss")
+        && !id.contains("gpt-4") && !model_id.contains("gpt-4") }
 /* hidden tools; direct is always empty in the original */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn model_tools_hidden<T0, T1, T2>(model: Option<T0>,
-    websearch: T1, full_codemode: T2) {
-
-{ let mut hidden = Vec::new(); { let add = |name: String| {  if (!(hidden.clone().contains(&name))) { { hidden = { let mut __v = vec![name];
-                            __v.extend(hidden.clone()); __v }; }; } }; { if (!websearch) { add("websearch");
-                    }; if full_codemode { { for __x in full_codemode_hidden().iter().cloned() { (add)(__x);
-                            } }; }; (match model { Some((id, model_id)) => { if uses_patch(/*id=*/id,
-                                /*model_id=*/model_id) { ({ add("edit"); add("write") }) } else { add("patch") } },
-                        None => { () } }); { let mut __v = hidden.clone().clone(); __v.reverse();
-                    __v } } } }
-}
-
+/*RT-TODO: optional/default args: callers pass Option*/
+pub fn model_tools_hidden(model: Option<(String, String)>, websearch: bool, full_codemode: bool) -> Vec<String> {
+    let mut hidden: Vec<String> = Vec::new();
+    let mut add = |hidden: &mut Vec<String>, name: String| {
+        if !hidden.contains(&name) { hidden.insert(0, name); } };
+    if !websearch { add(&mut hidden, "websearch".to_string()); }
+    if full_codemode {
+        for name in full_codemode_hidden() { add(&mut hidden, name); } }
+    if let Some((id, model_id)) = model {
+        if uses_patch(id, model_id) {
+            add(&mut hidden, "edit".to_string());
+            add(&mut hidden, "write".to_string());
+        } else {
+            add(&mut hidden, "patch".to_string()); } }
+    hidden.reverse();
+    hidden }
 /* ---- codemode/tool.ts: mode + extensions ---- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Mode {
 pub full: bool,
 pub agents: bool,
 pub repl: bool,
-pub subagent: bool,
-}
-
-pub fn plain_mode() {
-Mode { full: false, agents: false, repl: false, subagent: false }
-}
-
+pub subagent: bool, }
+pub fn plain_mode() -> Mode {
+Mode { full: false, agents: false, repl: false, subagent: false } }
 /* runExtensions: fetch always; full adds path+bun; agents adds agents */
-pub fn run_extensions(mode: Mode) {
-
-vec_concat(vec_concat(vec!["fetch"], (if mode.full { vec!["path", "bun"] } else { Vec::new() })),
-        if mode.agents { vec!["agents"] } else { Vec::new() })
-}
-
-pub fn execute_description_with_agents<T0, T1, T2, T3>(agents: T0, full: T1, repl: T2, wait: T3) {
-
+pub fn run_extensions(mode: Mode) -> Vec<String> {
+vec_concat(vec_concat(vec!["fetch".to_string()], (if mode.full { vec!["path".to_string(), "bun".to_string()] } else { Vec::new() })),
+        if mode.agents { vec!["agents".to_string()] } else { Vec::new() }) }
+pub fn execute_description_with_agents(agents: bool, full: bool, repl: bool, wait: bool) -> String {
 (vec_concat(vec![(if full { "Run OCaml in a confined Code Mode runtime to work with files and data, script tool calls and HTTP requests, and compose results." } else { "Run OCaml in a confined Code Mode runtime to script tool calls and HTTP requests and compose their results." }),
                 "Send plain OCaml exactly as written: no code fence, JSON or other wrapper. Tool calls are OCaml: let a = tools.read {|{\"path\":\"README.md\"}|} in return a.content",
                 "The `session_id` value is the calling session's ID.", (if repl { "Persistent REPL: top-level variables persist across calls (redeclarable); keep reused data in variables instead of re-reading files or re-running commands." } else { "Each call is a fresh program; nothing carries over from earlier calls." }),
@@ -208,310 +178,321 @@ pub fn execute_description_with_agents<T0, T1, T2, T3>(agents: T0, full: T1, rep
                             "END", "let _ = tools.write { path = \"README.md\"; content = inputs.readme } in return \"done\"",
                             "A multi-line command works the same way: `tools.shell { command = inputs.cmd }`."] } else { Vec::new() }) })).join(&"\n")
 }
-
-pub fn execute_description<T0, T1, T2>(full: T0, repl: T1, wait: T2) {
-
-execute_description_with_agents(/*agents=*/false, /*full=*/full, /*repl=*/repl, /*wait=*/wait)
-}
-
+pub fn execute_description(full: bool, repl: bool, wait: bool) -> String {
+execute_description_with_agents(/*agents=*/false, /*full=*/full, /*repl=*/repl, /*wait=*/wait) }
 pub const full_input_timeout_description: &str = "Optional time in milliseconds to wait for the script before moving it to the background (default 120000). The script keeps running in the background after that; it is never stopped. With `background: true` the call returns immediately instead.";
-
 pub const full_input_background_description: &str = "Start the script in the background and return its job ID at once, for work you don't need to wait on.";
-
 /* qualifiedName: namespace prefix when configured */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn qualified_name<T0>(namespace: Option<T0>,
-    name: String) {
-
+pub fn qualified_name(namespace: Option<String>, name: String) -> String {
 match namespace { None => { name }, Some(ns) => { str_concat(&str_concat(&ns, &"."),
-                &name) } }
-}
-
+                &name) } } }
 /* find: by registry id, else dotted path -> underscored id whose
    qualified name matches, else scan by qualified name */
-pub fn find_tool<T0>(tools: T0, name: String) {
-
-match list_assoc_opt(&name, &tools) { Some(registration) => { Some((name, registration)) },
-        None => { { let id = name.bytes().map((|c| {  if (c == b'.') { b'_' } else { c } })).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>();
-                (match list_assoc_opt(&id, &tools) { Some(registration) if (qualified_name(registration) == name) => { Some((id,
-                                registration)) }, _ => { tools.iter().cloned().find_map((|(entry_id,
-                                registration)| {  if (qualified_name(registration) == name) { Some((entry_id,
-                                registration)) } else { None } })) } }) } } }
-}
-
+pub fn find_tool(tools: Vec<(String, String)>, name: String) -> Option<(String, String)> {
+    match list_assoc_opt(&name, &tools) {
+        Some(registration) => Some((name, registration)),
+        None => {
+            let id: String = name.chars().map(|c| if c == '.' { '_' } else { c }).collect();
+            match list_assoc_opt(&id, &tools) {
+                Some(registration) if qualified_name(None, registration.clone()) == name => {
+                    Some((id, registration)) }
+                _ => tools.iter().cloned().find_map(|(entry_id, registration)| {
+                    if qualified_name(None, registration.clone()) == name {
+                        Some((entry_id, registration))
+                    } else { None }
+                }), } } } }
 /* ---- codemode/catalog.ts ---- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct CatalogTool {
 pub name: String,
 pub description: String,
 pub signature: String,
 pub pinned: bool,
-pub order: i64,
-}
-
-#[derive(Clone)]
+pub order: i64, }
+#[derive(Clone, Drop)]
 pub enum Entry {
 Tool(CatalogTool),
-Namespace { name: String, description: Option<String>, tools: Vec<Entry> },
-}
-
-#[derive(Clone)]
+Namespace { name: String, description: Option<String>, tools: Vec<Entry> }, }
+#[derive(Clone, Drop)]
 pub enum Block {
 Block_tool((Vec<String>, String)),
 Block_namespace((Vec<String>, String)),
 Block_unlisted((Vec<String>, String)),
 Block_other(String),
-Block_more(String),
-}
-
-#[derive(Clone)]
+Block_more(String), }
+#[derive(Clone, Drop)]
 pub struct Catalog {
 pub header: String,
-pub blocks: Vec<Block>,
-}
-
-pub fn block_key<T0>(__arg: T0) {
-match __arg { Block::Block_other(_) => { "other" }, Block::Block_more(_) => { "more" },
-        Block::Block_tool((path, _)) | Block::Block_unlisted((path, _)) => { str_concat(&"tool:",
-                &path.join(&".")) }, Block::Block_namespace((path, _)) => { str_concat(&"namespace:",
-                &path.join(&".")) } }
-}
-
-pub fn block_text<T0>(__arg: T0) {
-match __arg { Block::Block_tool((_, text)) | Block::Block_namespace((_, text)) | Block::Block_unlisted((_,
-                text)) | Block::Block_other(text) | Block::Block_more(text) => { text } }
-}
-
+pub blocks: Vec<Block>, }
+pub fn block_key(block: Block) -> String {
+    match block {
+        Block::Block_other(_) => "other".to_string(),
+        Block::Block_more(_) => "more".to_string(),
+        Block::Block_tool((path, _)) | Block::Block_unlisted((path, _)) => {
+            str_concat("tool:", &path.join(".")) }
+        Block::Block_namespace((path, _)) => str_concat("namespace:", &path.join(".")), } }
+pub fn block_text(block: Block) -> String {
+    match block {
+        Block::Block_tool((_, text)) | Block::Block_namespace((_, text))
+        | Block::Block_unlisted((_, text)) | Block::Block_other(text)
+        | Block::Block_more(text) => text, } }
 /* tool-runtime.ts toolExpression */
-pub fn identifier_segment<T0>(s: T0) {
-
+pub fn identifier_segment(s: String) -> bool {
 { let ok_first = |c| {  ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (c == b'_')) || (c == b'$')) };
         { let ok = |c| {  (ok_first(c) || (((c >= b'0') && (c <= b'9')))) }; ((((s.len() as i64) > 0) && ok_first(s.as_bytes()[0 as usize])) && s.bytes().all(ok)) } }
 }
-
-pub fn tool_expression(path: String) {
-
-str_concat(&"tools", &((path.split(b'.' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).iter().cloned().map((|segment| {  if identifier_segment(segment) { str_concat(&".",
+pub fn tool_expression(path: String) -> String {
+str_concat(&"tools", &((path.split(b'.' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).iter().cloned().map((|segment| {  if identifier_segment(segment.clone()) { str_concat(&".",
                                 &segment) } else { str_concat(&str_concat(&"[\"",
-                                &string_escaped(&segment)), &"\"]") } })).collect::<Vec<_>>()).join(&""))
-}
-
+                                &string_escaped(&segment)), &"\"]") } })).collect::<Vec<_>>()).join(&"")) }
 /* The executor is the confined OCaml subset (Codemode_ocaml);
    the original's JavaScript wording would send the model to the
    JS migration error, so the catalog header states the real
    language and call forms. Signatures still describe input/output
    fields in type notation; they are not call syntax. */
 pub const search_signature: &str = "search \"query\"  or  search { query = \"...\"; namespace = \"...\"; limit = 10; offset = 0 }  (every field optional), returning { items; remaining; next } where each item is { path; description; signature }";
-
-pub fn header() {
+pub fn header() -> String {
 str_concat(&"# Code Mode\n\n\
    The tools and namespaces below, and `search`, cannot be called directly: they only work as OCaml inside `execute` (a confined OCaml subset; JavaScript/TypeScript programs are rejected). Every other tool you have is a normal tool call: call it directly, never inside `execute`.\n\n\
    Tools with signatures below are ready to call on `tools` as OCaml: `let r = tools.ns.tool_name { field = value } in return r` (no `await`, no call parentheses; input is a record `{ field = value }`, a JSON literal `{|...|}`, or a plain value). For any other tool (standalone tools without signatures, or tools in a namespace) call `search \"query\"` first and use the exact `path` it returns, for example `tools.github.get_issue { id = 1 }`. Search before saying you can't do something. Never guess names or arguments.\n\n\
    - ",
-        &search_signature)
-}
-
-pub fn trim<T0>(s: T0) {
-
-{ let is_space = |c| {  ((((c == b' ') || (c == b'\t')) || (c == b'\n')) || (c == b'\r')) }; { let n = (s.len() as i64);
-            { let mut i = 0; let mut j = ((n - 1)); { while ((i.clone() < n) && is_space(s.as_bytes()[i.clone() as usize])) { { i += 1;
-                            }; }; while ((j.clone() >= i.clone()) && is_space(s.as_bytes()[j.clone() as usize])) { { j -= 1;
-                            }; }; if (j.clone() < i.clone()) { "" } else { s[(i.clone() as usize)..((i.clone() + (((j.clone() - i.clone()) + 1))) as usize)].to_string() } } } } }
-}
-
-pub fn trim_end<T0>(s: T0) {
-
-{ let n = (s.len() as i64); { let mut j = ((n - 1)); { while ((j.clone() >= 0) && ((((s.as_bytes()[j.clone() as usize] == b' ') || (s.as_bytes()[j.clone() as usize] == b'\t')) || (s.as_bytes()[j.clone() as usize] == b'\r')))) { { j -= 1;
-                        }; }; s[(0 as usize)..((0 + ((j.clone() + 1))) as usize)].to_string() } } }
-}
-
-pub fn listing<T0, T1, T2>(tag: T0, path: String, head: T1, description: T2, suffix: String) {
-
-{ let lines = (trim((description.unwrap_or("")))).split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
-        { let (first, rest) = match lines { [] => { ("", Vec::new()) }, [first, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { (first,
-                        rest) } }; { let text = (({ let mut __v = vec![(str_concat(&str_concat(&str_concat(&"- ",
-                                &head), &(if (first == "") { "" } else { str_concat(&" // ",
-                                &trim_end(first)) })), &suffix))]; __v.extend(rest.iter().cloned().map((|line| {  trim_end((str_concat(&"  // ",
-                                &line))) })).collect::<Vec<_>>()); __v })).join(&"\n"); { let text = if ((path.len() as i64) == 1) { text } else { ((text.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).iter().cloned().map((|line| {  str_concat(&"  ",
-                                &line) })).collect::<Vec<_>>()).join(&"\n") }; match tag { "Tool" => { Block::Block_tool((path,
-                                text)) }, "Namespace" => { Block::Block_namespace((path,
-                                text)) } } } } } }
-}
-
-pub fn sentence_of<T0>(description: T0) {
-
-{ let first = match (trim(description)).split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>() { [] => { "" },
-            [first, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { trim(first) } };
-        { let n = (first.len() as i64); { fn go(i: i64) {  if (i >= n) { first } else { if (((((first.as_bytes()[i as usize] == b'.') || (first.as_bytes()[i as usize] == b'!')) || (first.as_bytes()[i as usize] == b'?'))) && (((((i + 1) == n) || (first.as_bytes()[(i + 1) as usize] == b' ')) || (first.as_bytes()[(i + 1) as usize] == b'\t')))) { first[(0 as usize)..((0 + ((i + 1))) as usize)].to_string() } else { go(((i + 1))) } } } /*RT-TODO: recursive local fn captures*/ go(0) } } }
-}
-
+        search_signature) }
+pub fn trim(s: String) -> String {
+    s.trim_matches([' ', '\t', '\n', '\r']).to_string() }
+pub fn trim_end(s: String) -> String {
+    s.trim_end_matches([' ', '\t', '\r']).to_string() }
+pub fn listing(tag: &str, path: Vec<String>, head: String, description: Option<String>, suffix: String) -> Block {
+    let lines: Vec<String> = trim(description.unwrap_or_default()).split('\n').map(|x| x.to_string()).collect();
+    let (first, rest) = match lines.as_slice() {
+        [] => (String::new(), Vec::new()),
+        [first, rest @ ..] => (first.clone(), rest.to_vec()), };
+    let mut out = vec![format!("- {}{}{}", head,
+        if first.is_empty() { String::new() } else { str_concat(" // ", &trim_end(first)) },
+        suffix)];
+    for line in rest { out.push(trim_end(str_concat("  // ", &line))); }
+    let text = out.join("\n");
+    let text = if path.len() == 1 { text } else {
+        text.split('\n').map(|line| str_concat("  ", line)).collect::<Vec<_>>().join("\n") };
+    if tag == "Tool" { Block::Block_tool((path, text)) } else { Block::Block_namespace((path, text)) } }
+pub fn sentence_of(description: String) -> String {
+    let first = trim(description).split('\n').next().map(|x| trim(x.to_string())).unwrap_or_default();
+    let bytes = first.as_bytes();
+    let n = bytes.len();
+    let mut i = 0;
+    while i < n {
+        if (bytes[i] == b'.' || bytes[i] == b'!' || bytes[i] == b'?')
+            && (i + 1 == n || bytes[i + 1] == b' ' || bytes[i + 1] == b'\t') {
+            return first[..i + 1].to_string(); }
+        i += 1; }
+    first }
 /* util/token.ts estimate: round(length / CHARS_PER_TOKEN) */
-pub fn token_estimate<T0>(s: T0) {
-
-std::cmp::max(0, ((((((((s.len() as i64)) as f64) / 4.0)).round()) as i64)))
-}
-
+pub fn token_estimate(s: String) -> i64 {
+std::cmp::max(0, ((((((((s.len() as i64)) as f64) / 4.0)).round()) as i64))) }
 pub const other_budget: i64 = 2_000;
-
-pub fn other_blocks<T0>(unpinned: T0) {
-
-if (unpinned == Vec::new()) { Vec::new() } else { { let mut shown = Vec::new(); let mut total = 0;
-            let mut stopped = false; { { for __x in unpinned.iter().cloned() { ((|tool: CatalogTool| {  if (!stopped.clone()) { ({ let sentence = sentence_of(tool.description);
-                                { let text = str_concat(&str_concat(&"- ", &tool_expression(tool.name)),
-                                &if (sentence == "") { "" } else { str_concat(&" // ", &sentence) });
-                                { { total = (total.clone() + token_estimate(text)); }; if (total.clone() > other_budget) { { stopped = true;
-                                } } else { { shown = { let mut __v = vec![(tool.name, text)]; __v.extend(shown.clone());
-                                __v }; } } } } }); } }))(__x); } }; { let shown = { let mut __v = ({ let mut __v = shown.clone().clone();
-                                __v.reverse(); __v }).clone(); __v.sort_by(|__a, __b| ((|(a, _),
-                                (b, _)| {  cmp_i64(&a, &b) }))(__a.clone(), __b.clone()).cmp(&0));
-                        __v }; vec_concat(vec_concat(vec![Block::Block_other("Other tools (look up the signature with `search \"query\"` before calling):")],
-                            shown.iter().cloned().map((|(name, text)| {  Block::Block_unlisted((vec![name],
-                                text)) })).collect::<Vec<_>>()), if ((shown.len() as i64) == (unpinned.len() as i64)) { Vec::new() } else { vec![Block::Block_more("More tools aren't listed here: find them with `search \"query\"`.")] }) } } } }
-}
-
-pub fn by_name<T0, T1>(a: T0, b: T1) {
-
-cmp_i64(&a, &b)
-}
-
-pub fn entry_name<T0>(__arg: T0) {
-match __arg { Tool(tool) => { tool.name }, Namespace({ name, .. }) => { name } }
-}
-
-pub fn has_tools<T0>(__arg: T0) {
-match __arg { Tool(_) => { true }, Namespace({ tools, .. }) => { tools.iter().cloned().any(has_tools) } }
-}
-
-pub fn described<T0>(description: T0) {
-
-match description { None => { false }, Some(d) => { (trim(d) != "") } }
-}
-
-pub fn folded<T0>(tools: T0) {
-
-tools.iter().cloned().flat_map((|__arg| match __arg { Tool(tool) => { vec![tool] }, Namespace({ description,
-                        tools, .. }) => { if described(description) { Vec::new() } else { folded(tools) } } })).collect::<Vec<_>>()
-}
-
-pub fn more_suffix<T0>(tools: T0) {
-
-if (tools.iter().cloned().any((|t: CatalogTool| {  t.pinned })) && tools.iter().cloned().any((|t: CatalogTool| {  (!t.pinned) }))) { " (more: search)" } else { "" }
-}
-
-pub fn namespace_blocks<T0, T1>(parent: T0, __arg: T1) {
-
-match __arg { Tool(_) => { Vec::new() }, ns @ Namespace({ name, description, tools }) => { if (!(has_tools(ns))) { Vec::new() } else { { let path = vec_concat(parent,
-                        vec![name]); { let own = if ((parent == Vec::new()) || described(description)) { vec![listing("Namespace" /*RT-TODO: polymorphic variant*/,
-                                path, (path.join(&".")), description, (more_suffix((folded(tools)))))] } else { Vec::new() };
-                        vec_concat(own, ({ let mut __v = tools.clone(); __v.sort_by(|__a,
-                                __b| ((|a, b| {  by_name((entry_name(a)), (entry_name(b))) }))(__a.clone(),
-                                __b.clone()).cmp(&0)); __v }).iter().cloned().flat_map((|__arg| match __arg { child @ Namespace(_) => { namespace_blocks(path,
-                                child) }, Tool(tool) => { if tool.pinned { vec![listing("Tool" /*RT-TODO: polymorphic variant*/,
-                                (vec_concat(path, vec![tool.name])), tool.signature, (Some(tool.description)),
-                                "")] } else { Vec::new() } } })).collect::<Vec<_>>()) } } } } }
-}
-
-pub fn build_catalog<T0>(inventory: T0) {
-
-{ let entries = { let mut __v = inventory.clone(); __v.sort_by(|__a, __b| ((|a, b| {  by_name((entry_name(a)),
-                                (entry_name(b))) }))(__a.clone(), __b.clone()).cmp(&0));
-            __v }; { let tools = entries.iter().cloned().filter_map((|__arg| match __arg { Tool(tool) => { Some(tool) },
-                        Namespace(_) => { None } })).collect::<Vec<_>>(); Catalog { header: header(),
-                blocks: vec_concat(vec_concat(tools.iter().cloned().flat_map((|tool: CatalogTool| {  if tool.pinned { vec![listing("Tool" /*RT-TODO: polymorphic variant*/,
-                                vec![tool.name], tool.signature, (Some(tool.description)), "")] } else { Vec::new() } })).collect::<Vec<_>>(),
-                        other_blocks(({ let mut __v = (tools.iter().cloned().filter(|__x| ((|t: CatalogTool| {  (!t.pinned) }))(__x.clone())).collect::<Vec<_>>()).clone();
-                                __v.sort_by(|__a, __b| ((|a: CatalogTool, b: CatalogTool| {  compare(a.order,
-                                b.order) }))(__a.clone(), __b.clone()).cmp(&0)); __v }))), entries.iter().cloned().flat_map((|__arg| match __arg { ns @ Namespace(_) => { namespace_blocks(Vec::new(),
-                                ns) }, Tool(_) => { Vec::new() } })).collect::<Vec<_>>()) } } }
-}
-
+pub fn other_blocks(unpinned: Vec<CatalogTool>) -> Vec<Block> {
+    if unpinned.is_empty() { return Vec::new(); }
+    let mut shown: Vec<(String, String)> = Vec::new();
+    let mut total: i64 = 0;
+    let mut stopped = false;
+    for tool in &unpinned {
+        if stopped { break; }
+        let sentence = sentence_of(tool.description.clone());
+        let text = format!("- {}{}", tool_expression(tool.name.clone()),
+            if sentence.is_empty() { String::new() } else { str_concat(" // ", &sentence) });
+        total += token_estimate(text.clone());
+        if total > other_budget { stopped = true; } else { shown.push((tool.name.clone(), text)); } }
+    shown.sort_by(|a, b| cmp_i64(&a.0, &b.0).cmp(&0));
+    let mut blocks = vec![Block::Block_other(
+        "Other tools (look up the signature with `search \"query\"` before calling):".to_string())];
+    for (name, text) in &shown {
+        blocks.push(Block::Block_unlisted((vec![name.clone()], text.clone()))); }
+    if shown.len() != unpinned.len() {
+        blocks.push(Block::Block_more("More tools aren't listed here: find them with `search \"query\"`." .to_string()));
+    }
+    blocks }
+pub fn by_name(a: String, b: String) -> i64 { cmp_i64(&a, &b) }
+pub fn entry_name(entry: Entry) -> String {
+    match entry { Entry::Tool(tool) => tool.name, Entry::Namespace { name, .. } => name } }
+pub fn has_tools(entry: Entry) -> bool {
+    match entry {
+        Entry::Tool(_) => true,
+        Entry::Namespace { tools, .. } => tools.iter().cloned().any(has_tools), } }
+pub fn described(description: Option<String>) -> bool {
+    match description { None => false, Some(d) => trim(d) != "" } }
+pub fn folded(tools: Vec<Entry>) -> Vec<CatalogTool> {
+    let mut out = Vec::new();
+    for entry in tools {
+        match entry {
+            Entry::Tool(tool) => out.push(tool),
+            Entry::Namespace { description, tools, .. } => {
+                if !described(description) { out.extend(folded(tools)); } } } }
+    out }
+pub fn more_suffix(tools: Vec<CatalogTool>) -> String {
+    if tools.iter().any(|t| t.pinned) && tools.iter().any(|t| !t.pinned) {
+        " (more: search)".to_string()
+    } else { String::new() } }
+pub fn namespace_blocks(parent: Vec<String>, entry: Entry) -> Vec<Block> {
+    match entry {
+        Entry::Tool(_) => Vec::new(),
+        ns @ Entry::Namespace { .. } => {
+            if !has_tools(ns.clone()) { return Vec::new(); }
+            let (name, description, tools) = match ns {
+                Entry::Namespace { name, description, tools } => (name, description, tools),
+                Entry::Tool(_) => unreachable!(), };
+            let mut path = parent.clone();
+            path.push(name);
+            let mut blocks = Vec::new();
+            if parent.is_empty() || described(description.clone()) {
+                let suffix = more_suffix(folded(tools.clone()));
+                blocks.push(listing("Namespace", path.clone(), path.join("."), description, suffix)); }
+            let mut sorted = tools;
+            sorted.sort_by(|a, b| by_name(entry_name(a.clone()), entry_name(b.clone())).cmp(&0));
+            for child in sorted {
+                match child {
+                    Entry::Namespace { .. } => blocks.extend(namespace_blocks(path.clone(), child)),
+                    Entry::Tool(tool) => {
+                        if tool.pinned {
+                            let mut p = path.clone();
+                            p.push(tool.name.clone());
+                            blocks.push(listing("Tool", p, tool.signature.clone(),
+                                Some(tool.description.clone()), String::new())); } } } }
+            blocks } } }
+pub fn build_catalog(inventory: Vec<Entry>) -> Catalog {
+    let mut entries = inventory;
+    entries.sort_by(|a, b| by_name(entry_name(a.clone()), entry_name(b.clone())).cmp(&0));
+    let tools: Vec<CatalogTool> = entries.iter().cloned().filter_map(|e| match e {
+        Entry::Tool(tool) => Some(tool), Entry::Namespace { .. } => None,
+    }).collect();
+    let mut blocks: Vec<Block> = Vec::new();
+    for tool in &tools {
+        if tool.pinned {
+            blocks.push(listing("Tool", vec![tool.name.clone()], tool.signature.clone(),
+                Some(tool.description.clone()), String::new())); } }
+    let mut unpinned: Vec<CatalogTool> = tools.iter().cloned().filter(|t| !t.pinned).collect();
+    unpinned.sort_by(|a, b| cmp_i64(&a.order, &b.order).cmp(&0));
+    blocks.extend(other_blocks(unpinned));
+    for entry in &entries {
+        if let Entry::Namespace { .. } = entry {
+            blocks.extend(namespace_blocks(Vec::new(), entry.clone())); } }
+    Catalog { header: header(), blocks } }
 /* ---- codemode/instructions.ts ---- */
 pub const empty_catalog_text: &str = "No Code Mode tools are currently available. Later Code Mode catalog updates may add or remove tools. Do not call `execute` unless there is at least one available Code Mode tool.";
-
 pub const removed_text: &str = "The `execute` tool is no longer available. Permitted tools are now available as direct tool calls.";
-
-pub fn standalone<T0>(__arg: T0) {
-match __arg { Block::Block_other(_) | Block::Block_unlisted(_) | Block::Block_more(_) => { true },
-        Block::Block_tool((path, _)) => { ((path.len() as i64) == 1) }, Block::Block_namespace(_) => { false } }
-}
-
-pub fn section<T0>(title: String, body: T0) {
-
-if (body == "") { Vec::new() } else { vec![str_concat(&str_concat(&title, &"\n"),
-                &body)] }
-}
-
-pub fn render_catalog(catalog: Catalog) {
-
-if (catalog.blocks == Vec::new()) { empty_catalog_text } else { { let text = |blocks| {  (blocks.iter().cloned().map(block_text).collect::<Vec<_>>()).join(&"\n") };
-            (vec_concat(vec_concat(vec![catalog.header], section("## Tools\n",
-                            (text((catalog.blocks.iter().cloned().filter(|__x| (standalone)(__x.clone())).collect::<Vec<_>>()))))),
-                    section("## Namespaces\n\nA namespace is not a tool. Call `search { namespace = \"...\" }` to find its tools.",
-                        (text((catalog.blocks.iter().cloned().filter(|__x| ((|b| {  (!(standalone(b))) }))(__x.clone())).collect::<Vec<_>>())))))).join(&"\n\n") } }
-}
-
-pub fn dedent2(text: String) {
-
+pub fn standalone(block: Block) -> bool {
+    match block {
+        Block::Block_other(_) | Block::Block_unlisted(_) | Block::Block_more(_) => true,
+        Block::Block_tool((path, _)) => path.len() == 1,
+        Block::Block_namespace(_) => false, } }
+pub fn section(title: String, body: String) -> Vec<String> {
+    if body.is_empty() { Vec::new() } else { vec![format!("{}\n{}", title, body)] } }
+pub fn render_catalog(catalog: Catalog) -> String {
+    if catalog.blocks.is_empty() { return empty_catalog_text.to_string(); }
+    let text = |blocks: Vec<Block>| blocks.iter().cloned().map(block_text).collect::<Vec<_>>().join("\n");
+    let tools: Vec<Block> = catalog.blocks.iter().cloned().filter(|b| standalone(b.clone())).collect();
+    let namespaces: Vec<Block> = catalog.blocks.iter().cloned().filter(|b| !standalone(b.clone())).collect();
+    let mut parts = vec![catalog.header.clone()];
+    parts.extend(section("## Tools\n".to_string(), text(tools)));
+    parts.extend(section(
+        "## Namespaces\n\nA namespace is not a tool. Call `search { namespace = \"...\" }` to find its tools.".to_string(),
+        text(namespaces)));
+    parts.join("\n\n") }
+pub fn dedent2(text: String) -> String {
 ((text.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).iter().cloned().map((|line| {  if (((line.len() as i64) >= 2) && (line[(0 as usize)..((0 + 2) as usize)].to_string() == "  ")) { line[(2 as usize)..((2 + (((line.len() as i64) - 2))) as usize)].to_string() } else { line } })).collect::<Vec<_>>()).join(&"\n")
 }
-
-pub fn update_catalog<T0, T1>(previous: T0, current: T1) {
-
-if ((previous.blocks == Vec::new()) && (current.blocks == Vec::new())) { None } else { { let replacement = str_concat(&"Code Mode catalog updated. This catalog replaces the previous one:\n\n",
-                &render_catalog(current)); if (((previous.blocks == Vec::new()) || (current.blocks == Vec::new())) || (previous.header != current.header)) { Some(replacement) } else { { let before = previous.blocks.iter().cloned().map((|b| {  (block_key(b),
-                                block_text(b)) })).collect::<Vec<_>>(); { let after = current.blocks.iter().cloned().map(block_key).collect::<Vec<_>>();
-                        { let upserted = current.blocks.iter().cloned().filter(|__x| ((|b| {  (list_assoc_opt(&(block_key(b)),
-                                &before) != Some((block_text(b)))) }))(__x.clone())).collect::<Vec<_>>();
-                            { let removed = previous.blocks.iter().cloned().filter(|__x| ((|b| {  (!(after.contains(&(block_key(b))))) }))(__x.clone())).collect::<Vec<_>>();
-                                { let listed_top = current.blocks.iter().cloned().flat_map((|__arg| match __arg { Block::Block_namespace(([name],
-                                _)) => { vec![name] }, _ => { Vec::new() } })).collect::<Vec<_>>();
-                                { let dropped = removed.iter().cloned().flat_map((|__arg| match __arg { Block::Block_namespace((path,
-                                _)) => { vec![path] }, _ => { Vec::new() } })).collect::<Vec<_>>();
-                                { let gone = dropped.iter().cloned().filter_map((|path: String| {  match path { [top,
-                                _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (!(listed_top.contains(&top))) => { Some((path.join(&"."))) },
-                                _ => { None } } })).collect::<Vec<_>>(); { let unlisted_entries = dropped.iter().cloned().filter_map((|path: String| {  match path { [top,
-                                _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if listed_top.contains(&top) => { Some((path.join(&"."))) },
-                                _ => { None } } })).collect::<Vec<_>>(); { let starts_with = |s,
-                                prefix: String| {  (((s.len() as i64) >= (prefix.len() as i64)) && (s[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix)) };
-                                { let outer = gone.iter().cloned().filter(|__x| ((|name: String| {  (!(gone.iter().cloned().any((|parent| {  ((parent != name) && starts_with(name,
-                                (str_concat(&parent, &".")))) })))) }))(__x.clone())).collect::<Vec<_>>();
-                                { let kept = removed.iter().cloned().filter(|__x| ((|__arg| match __arg { Block::Block_other(_) | Block::Block_more(_) => { true },
-                                Block::Block_tool((path, _)) | Block::Block_namespace((path,
-                                _)) | Block::Block_unlisted((path, _)) => { (!(gone.iter().cloned().any((|name: String| {  starts_with((path.join(&".")),
-                                (str_concat(&name, &"."))) })))) } }))(__x.clone())).collect::<Vec<_>>();
-                                { let listed = |tag| {  upserted.iter().cloned().flat_map((|__arg| match __arg { Block::Block_tool((path,
-                                text)) if (tag == "Tool" /*RT-TODO: polymorphic variant*/) => { vec![if ((path.len() as i64) == 1) { text } else { dedent2(text) }] },
-                                Block::Block_namespace((path, text)) if (tag == "Namespace" /*RT-TODO: polymorphic variant*/) => { vec![if ((path.len() as i64) == 1) { text } else { dedent2(text) }] },
-                                _ => { Vec::new() } })).collect::<Vec<_>>() }; { let names = |tag| {  (kept.iter().cloned().flat_map((|__arg| match __arg { Block::Block_tool((path,
-                                _)) if (tag == "Tool" /*RT-TODO: polymorphic variant*/) => { vec![tool_expression((path.join(&".")))] },
-                                Block::Block_unlisted((path, _)) if (tag == "Unlisted" /*RT-TODO: polymorphic variant*/) => { vec![tool_expression((path.join(&".")))] },
-                                _ => { Vec::new() } })).collect::<Vec<_>>()).join(&", ") }; { let heading = current.blocks.iter().cloned().find(|__x| ((|__arg| match __arg { Block::Block_other(_) => { true },
-                                _ => { false } }))(__x.clone())); { let others = upserted.iter().cloned().filter(|__x| ((|__arg| match __arg { Block::Block_unlisted(_) | Block::Block_other(_) | Block::Block_more(_) => { true },
-                                _ => { false } }))(__x.clone())).collect::<Vec<_>>(); { let unlisted_names = if (heading == None) { "" } else { names("Unlisted" /*RT-TODO: polymorphic variant*/) };
-                                { let inline = |title: String, body| {  if (body == "") { Vec::new() } else { vec![str_concat(&str_concat(&str_concat(&title,
-                                &" "), &body), &".")] } }; { let parts = vec_concat(vec_concat(vec_concat(vec_concat(vec_concat(vec_concat(vec_concat(vec_concat(vec_concat(vec!["Code Mode catalog updated."],
-                                section("Added or updated tools (replaces any earlier signature):",
-                                ((listed("Tool" /*RT-TODO: polymorphic variant*/)).join(&"\n")))),
-                                section("Added or updated namespaces (replaces any earlier entry):",
-                                ((listed("Namespace" /*RT-TODO: polymorphic variant*/)).join(&"\n")))),
-                                (match heading { None => { Vec::new() }, Some(heading_block) => { if (others == Vec::new()) { Vec::new() } else { vec![(vec_concat(vec_concat(vec![block_text(heading_block)],
-                                others.iter().cloned().flat_map((|__arg| match __arg { Block::Block_unlisted((_,
-                                t)) => { vec![t] }, _ => { Vec::new() } })).collect::<Vec<_>>()),
-                                others.iter().cloned().flat_map((|__arg| match __arg { Block::Block_more(t) => { vec![t] },
-                                _ => { Vec::new() } })).collect::<Vec<_>>())).join(&"\n")] } } })),
-                                (if ((heading != None) && kept.iter().cloned().any((|__arg| match __arg { Block::Block_more(_) => { true },
-                                _ => { false } }))) { vec!["Every other tool is listed now."] } else { Vec::new() })),
-                                (if ((heading == None) && kept.iter().cloned().any((|__arg| match __arg { Block::Block_other(_) => { true },
-                                _ => { false } }))) { vec!["No other tools are listed now."] } else { Vec::new() })),
-                                inline("No longer listed (search before calling; the tool may be gone):",
-                                unlisted_names)), inline("Signatures removed (search before calling; the tool may be gone):",
-                                (names("Tool" /*RT-TODO: polymorphic variant*/)))), inline("Namespaces no longer available (do not call):",
-                                ((outer.iter().cloned().map((|n: i64| {  str_concat(&str_concat(&"`",
-                                &n), &"`") })).collect::<Vec<_>>()).join(&", ")))), inline("Namespace entries removed (search before calling):",
-                                ((unlisted_entries.iter().cloned().map((|n: i64| {  str_concat(&str_concat(&"`",
-                                &n), &"`") })).collect::<Vec<_>>()).join(&", ")))); if ((parts.len() as i64) == 1) { None } else { { let text = parts.join(&"\n\n");
-                                Some((if ((text.len() as i64) < (replacement.len() as i64)) { text } else { replacement })) } } } } } } } } } } } } } } } } } } } } } } }
-}
-
+pub fn update_catalog(previous: Catalog, current: Catalog) -> Option<String> {
+    if previous.blocks.is_empty() && current.blocks.is_empty() { return None; }
+    let replacement = format!(
+        "Code Mode catalog updated. This catalog replaces the previous one:\n\n{}",
+        render_catalog(current.clone()));
+    if previous.blocks.is_empty() || current.blocks.is_empty()
+        || previous.header != current.header {
+        return Some(replacement); }
+    let before: Vec<(String, String)> = previous.blocks.iter().cloned()
+        .map(|b| (block_key(b.clone()), block_text(b))).collect();
+    let after: Vec<String> = current.blocks.iter().cloned().map(block_key).collect();
+    let upserted: Vec<Block> = current.blocks.iter().cloned()
+        .filter(|b| list_assoc_opt(&block_key(b.clone()), &before) != Some(block_text(b.clone())))
+        .collect();
+    let removed: Vec<Block> = previous.blocks.iter().cloned()
+        .filter(|b| !after.contains(&block_key(b.clone()))).collect();
+    let listed_top: Vec<String> = current.blocks.iter().cloned().filter_map(|b| match b {
+        Block::Block_namespace((path, _)) if path.len() == 1 => Some(path[0].clone()),
+        _ => None,
+    }).collect();
+    let dropped: Vec<Vec<String>> = removed.iter().cloned().filter_map(|b| match b {
+        Block::Block_namespace((path, _)) => Some(path), _ => None,
+    }).collect();
+    let gone: Vec<String> = dropped.iter().cloned().filter_map(|path| match path.first() {
+        Some(top) if !listed_top.contains(top) => Some(path.join(".")),
+        _ => None,
+    }).collect();
+    let unlisted_entries: Vec<String> = dropped.iter().cloned().filter_map(|path| match path.first() {
+        Some(top) if listed_top.contains(top) => Some(path.join(".")),
+        _ => None,
+    }).collect();
+    let outer: Vec<String> = gone.iter().cloned().filter(|name| {
+        !gone.iter().any(|parent| parent != name && name.starts_with(&format!("{}.", parent)))
+    }).collect();
+    let kept: Vec<Block> = removed.iter().cloned().filter(|b| match b {
+        Block::Block_other(_) | Block::Block_more(_) => true,
+        Block::Block_tool((path, _)) | Block::Block_namespace((path, _))
+        | Block::Block_unlisted((path, _)) => {
+            let joined = path.join(".");
+            !gone.iter().any(|name| joined.starts_with(&format!("{}.", name))) }
+    }).collect();
+    let listed = |tag: &str| -> Vec<String> {
+        upserted.iter().cloned().filter_map(|b| match b {
+            Block::Block_tool((path, text)) if tag == "Tool" => {
+                Some(if path.len() == 1 { text } else { dedent2(text) }) }
+            Block::Block_namespace((path, text)) if tag == "Namespace" => {
+                Some(if path.len() == 1 { text } else { dedent2(text) }) }
+            _ => None,
+        }).collect() };
+    let names = |tag: &str| -> String {
+        kept.iter().cloned().filter_map(|b| match b {
+            Block::Block_tool((path, _)) if tag == "Tool" => {
+                Some(tool_expression(path.join("."))) }
+            Block::Block_unlisted((path, _)) if tag == "Unlisted" => {
+                Some(tool_expression(path.join("."))) }
+            _ => None,
+        }).collect::<Vec<_>>().join(", ") };
+    let heading: Option<Block> = current.blocks.iter().cloned()
+        .find(|b| matches!(b, Block::Block_other(_)));
+    let others: Vec<Block> = upserted.iter().cloned().filter(|b| matches!(b,
+        Block::Block_unlisted(_) | Block::Block_other(_) | Block::Block_more(_))).collect();
+    let unlisted_names = if heading.is_none() { String::new() } else { names("Unlisted") };
+    let inline = |title: &str, body: String| -> Vec<String> {
+        if body.is_empty() { Vec::new() } else { vec![format!("{} {}.", title, body)] } };
+    let mut parts: Vec<String> = vec!["Code Mode catalog updated.".to_string()];
+    parts.extend(section(
+        "Added or updated tools (replaces any earlier signature):".to_string(),
+        listed("Tool").join("\n")));
+    parts.extend(section(
+        "Added or updated namespaces (replaces any earlier entry):".to_string(),
+        listed("Namespace").join("\n")));
+    if let Some(heading_block) = &heading {
+        if !others.is_empty() {
+            let mut lines = vec![block_text(heading_block.clone())];
+            for b in &others {
+                if let Block::Block_unlisted((_, t)) = b { lines.push(t.clone()); } }
+            for b in &others {
+                if let Block::Block_more(t) = b { lines.push(t.clone()); } }
+            parts.push(lines.join("\n")); } }
+    if heading.is_some() && kept.iter().any(|b| matches!(b, Block::Block_more(_))) {
+        parts.push("Every other tool is listed now.".to_string()); }
+    if heading.is_none() && kept.iter().any(|b| matches!(b, Block::Block_other(_))) {
+        parts.push("No other tools are listed now.".to_string()); }
+    parts.extend(inline(
+        "No longer listed (search before calling; the tool may be gone):", unlisted_names));
+    parts.extend(inline(
+        "Signatures removed (search before calling; the tool may be gone):", names("Tool")));
+    parts.extend(inline("Namespaces no longer available (do not call):",
+        outer.iter().map(|n| format!("`{}`", n)).collect::<Vec<_>>().join(", ")));
+    parts.extend(inline("Namespace entries removed (search before calling):",
+        unlisted_entries.iter().map(|n| format!("`{}`", n)).collect::<Vec<_>>().join(", ")));
+    if parts.len() == 1 { None } else {
+        let text = parts.join("\n\n");
+        Some(if text.len() < replacement.len() { text } else { replacement }) } }
 /* instructions.ts make: the catalog is an independent instructions
    entry under core/codemode, not part of the execute description.
    The stored value is the rendered catalog (header + tagged
@@ -519,248 +500,355 @@ if ((previous.blocks == Vec::new()) && (current.blocks == Vec::new())) { None } 
    against exactly the text the model was shown. No inventory is a
    removal, rendered with removed_text. */
 pub const instructions_key: &str = "core/codemode";
-
-pub fn block_to_json<T0>(__arg: T0) {
-match __arg { Block::Block_tool((path, text)) => { crate::json::Json::Object(vec![("_tag",
-                        crate::json::Json::String("tool")), ("path", crate::json::Json::Array((path.iter().cloned().map((|p| {  crate::json::Json::String(p) })).collect::<Vec<_>>()))),
-                    ("text", crate::json::Json::String(text))]) }, Block::Block_namespace((path,
-                text)) => { crate::json::Json::Object(vec![("_tag", crate::json::Json::String("namespace")),
-                    ("path", crate::json::Json::Array((path.iter().cloned().map((|p| {  crate::json::Json::String(p) })).collect::<Vec<_>>()))),
-                    ("text", crate::json::Json::String(text))]) }, Block::Block_unlisted((path,
-                text)) => { crate::json::Json::Object(vec![("_tag", crate::json::Json::String("unlisted")),
-                    ("path", crate::json::Json::Array((path.iter().cloned().map((|p| {  crate::json::Json::String(p) })).collect::<Vec<_>>()))),
-                    ("text", crate::json::Json::String(text))]) }, Block::Block_other(text) => { crate::json::Json::Object(vec![("_tag",
-                        crate::json::Json::String("other")), ("text", crate::json::Json::String(text))]) },
-        Block::Block_more(text) => { crate::json::Json::Object(vec![("_tag", crate::json::Json::String("more")),
-                    ("text", crate::json::Json::String(text))]) } }
-}
-
-pub fn catalog_to_json(catalog: Catalog) {
-
-crate::json::Json::Object(vec![("header", crate::json::Json::String(catalog.header)), ("blocks",
+pub fn block_to_json(block: Block) -> crate::json::Json {
+    use crate::json::Json;
+    let path_json = |path: Vec<String>| Json::Array(
+        path.iter().cloned().map(Json::String).collect());
+    match block {
+        Block::Block_tool((path, text)) => Json::Object(vec![
+            ("_tag".to_string(), Json::String("tool".to_string())),
+            ("path".to_string(), path_json(path)),
+            ("text".to_string(), Json::String(text))]),
+        Block::Block_namespace((path, text)) => Json::Object(vec![
+            ("_tag".to_string(), Json::String("namespace".to_string())),
+            ("path".to_string(), path_json(path)),
+            ("text".to_string(), Json::String(text))]),
+        Block::Block_unlisted((path, text)) => Json::Object(vec![
+            ("_tag".to_string(), Json::String("unlisted".to_string())),
+            ("path".to_string(), path_json(path)),
+            ("text".to_string(), Json::String(text))]),
+        Block::Block_other(text) => Json::Object(vec![
+            ("_tag".to_string(), Json::String("other".to_string())),
+            ("text".to_string(), Json::String(text))]),
+        Block::Block_more(text) => Json::Object(vec![
+            ("_tag".to_string(), Json::String("more".to_string())),
+            ("text".to_string(), Json::String(text))]), } }
+pub fn catalog_to_json(catalog: Catalog) -> crate::json::Json {
+crate::json::Json::Object(vec![("header".to_string(), crate::json::Json::String(catalog.header)), ("blocks".to_string(),
                 crate::json::Json::Array((catalog.blocks.iter().cloned().map(block_to_json).collect::<Vec<_>>())))])
 }
-
-pub fn block_of_json<T0>(value: T0) {
-
-{ let text = (crate::json::find("text", value)).and_then(crate::json::as_string); { let path = match crate::json::find("path",
-                value) { Some(crate::json::Json::Array(items)) => { { let parts = items.iter().cloned().map(crate::json::as_string).collect::<Vec<_>>();
-                        if parts.iter().cloned().all(|__x| __x.is_some()) { Some((parts.iter().cloned().filter_map(|__x| __x).collect::<Vec<_>>())) } else { None } } },
-                _ => { None } }; match ((crate::json::find("_tag", value)).and_then(crate::json::as_string),
-                text, path) { (Some("tool"), Some(text), Some(path)) => { Some((Block::Block_tool((path,
-                                text)))) }, (Some("namespace"), Some(text), Some(path)) => { Some((Block::Block_namespace((path,
-                                text)))) }, (Some("unlisted"), Some(text), Some(path)) => { Some((Block::Block_unlisted((path,
-                                text)))) }, (Some("other"), Some(text), _) => { Some((Block::Block_other(text))) },
-                (Some("more"), Some(text), _) => { Some((Block::Block_more(text))) }, _ => { None } } } }
-}
-
-pub fn catalog_of_json<T0>(value: T0) {
-
-match ((crate::json::find("header", value)).and_then(crate::json::as_string), crate::json::find("blocks",
-            value)) { (Some(header), Some(crate::json::Json::Array(items))) => { { let blocks = items.iter().cloned().map(block_of_json).collect::<Vec<_>>();
-                if blocks.iter().cloned().all(|__x| __x.is_some()) { Some(Catalog { header,
-                            blocks: blocks.iter().cloned().filter_map(|__x| __x).collect::<Vec<_>>() }) } else { None } } },
-        _ => { None } }
-}
-
-pub fn instructions_source<T0>(inventory: T0) {
-
-crate::instructions::make_source(/*key=*/instructions_key, /*encode=*/catalog_to_json,
-        /*decode=*/catalog_of_json, /*read=*/(|| {  match inventory { None => { crate::instructions::Input_removed },
-                    Some(entries) => { crate::instructions::Input_value((build_catalog(entries))) } } }),
-        /*initial=*/render_catalog, /*changed=*/update_catalog, /*removed=*/(|_| {  Some(removed_text) }))
-}
-
+pub fn block_of_json(value: crate::json::Json) -> Option<Block> {
+    let text = crate::json::find("text", value.clone()).and_then(crate::json::as_string);
+    let path: Option<Vec<String>> = match crate::json::find("path", value.clone()) {
+        Some(crate::json::Json::Array(items)) => {
+            let parts: Vec<Option<String>> = items.iter().cloned()
+                .map(crate::json::as_string).collect();
+            if parts.iter().all(|x| x.is_some()) {
+                Some(parts.into_iter().filter_map(|x| x).collect())
+            } else { None } }
+        _ => None, };
+    let tag = crate::json::find("_tag", value).and_then(crate::json::as_string);
+    match (tag.as_deref(), text, path) {
+        (Some("tool"), Some(text), Some(path)) => Some(Block::Block_tool((path, text))),
+        (Some("namespace"), Some(text), Some(path)) => Some(Block::Block_namespace((path, text))),
+        (Some("unlisted"), Some(text), Some(path)) => Some(Block::Block_unlisted((path, text))),
+        (Some("other"), Some(text), _) => Some(Block::Block_other(text)),
+        (Some("more"), Some(text), _) => Some(Block::Block_more(text)),
+        _ => None, } }
+pub fn catalog_of_json(value: crate::json::Json) -> Option<Catalog> {
+    let header = crate::json::find("header", value.clone()).and_then(crate::json::as_string);
+    match (header, crate::json::find("blocks", value)) {
+        (Some(header), Some(crate::json::Json::Array(items))) => {
+            let blocks: Vec<Option<Block>> = items.iter().cloned().map(block_of_json).collect();
+            if blocks.iter().all(|x| x.is_some()) {
+                Some(Catalog { header,
+                    blocks: blocks.into_iter().filter_map(|x| x).collect() })
+            } else { None } }
+        _ => None, } }
+pub fn instructions_source(inventory: Option<Vec<Entry>>) -> crate::instructions::InstructionSource {
+    crate::instructions::make_source(
+        instructions_key,
+        Box::new(|catalog: &Catalog| catalog_to_json(catalog.clone())),
+        Box::new(|value: &crate::json::Json| catalog_of_json(value.clone())),
+        Box::new(move || match &inventory {
+            None => crate::instructions::ObservedInput::Input_removed,
+            Some(entries) => crate::instructions::ObservedInput::Input_value(
+                build_catalog(entries.clone())),
+        }),
+        Box::new(|catalog: &Catalog| render_catalog(catalog.clone())),
+        Box::new(|previous: &Catalog, current: &Catalog|
+            update_catalog(previous.clone(), current.clone())),
+        Some(Box::new(|_: &Catalog| Some(removed_text.to_string()))), ) }
 /* ---- codemode/input-blocks.ts ---- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Diagnostic {
 pub kind: String,
 pub message: String,
 pub line: i64,
-pub column: i64,
-}
-
-#[derive(Clone)]
+pub column: i64, }
+#[derive(Clone, Drop)]
 pub struct ParsedInputs {
 pub code: String,
 pub inputs: Option<Vec<(String, String)>>,
-pub collision: Option<(i64, i64)>,
-}
-
-pub fn strip_cr<T0>(line: T0) {
-
-if (((line.len() as i64) > 0) && (line.as_bytes()[((line.len() as i64) - 1) as usize] == b'\r')) { line[(0 as usize)..((0 + (((line.len() as i64) - 1))) as usize)].to_string() } else { line }
-}
-
-pub fn parse_input_blocks<T0>(source: T0) {
-
-{ let lines = (source.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()); { let n = (lines.len() as i64);
-            { let ident = |s| {  ((((s.len() as i64) > 0) && ({ let c = s.as_bytes()[0 as usize];
-                                ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (c == b'_')) || (c == b'$')) })) && s.bytes().all((|c| {  (((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) || (c == b'$')) }))) };
-                { let opener = |line| {  /* OPENER pattern from input-blocks.ts */ { let line = strip_cr(line);
-                            { let len = (line.len() as i64); { let mut i = 0; { let skip_space = || {  while ((i.clone() < len) && (((line.as_bytes()[i.clone() as usize] == b' ') || (line.as_bytes()[i.clone() as usize] == b'\t')))) { { i += 1;
-                                }; } }; { let expect = |s| {  { let l = (s.len() as i64); if (((i.clone() + l) <= len) && (line[(i.clone() as usize)..((i.clone() + l) as usize)].to_string() == s)) { ({ { i = (i.clone() + l);
-                                }; true }) } else { false } } }; { let take_ident = || {  { let start = i.clone();
-                                { while ((i.clone() < len) && { let c = line.as_bytes()[i.clone() as usize];
-                                (((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) || (c == b'$')) }) { { i += 1;
-                                }; }; line[(start as usize)..((start + ((i.clone() - start))) as usize)].to_string() } } };
-                                { skip_space(); if (!(expect("//"))) { None } else { ({ skip_space();
-                                if (!(expect("@input:"))) { None } else { ({ skip_space(); { let name = take_ident();
-                                { skip_space(); if (!((ident(name) && expect("<<")))) { None } else { ({ skip_space();
-                                { let quote = if ((i.clone() < len) && (((line.as_bytes()[i.clone() as usize] == b'\'') || (line.as_bytes()[i.clone() as usize] == b'"')))) { ({ let q = line.as_bytes()[i.clone() as usize]; { { i += 1; }; Some(q) } }) } else { None }; { let tag = take_ident(); { let quote_ok = match quote { None => { true }, Some(q) => { (((i.clone() < len) && (line.as_bytes()[i.clone() as usize] == q)) && ({ { i += 1; }; true })) } }; { skip_space(); if ((ident(tag) && quote_ok) && (i.clone() == len)) { Some((name, tag)) } else { None } } } } } }) } } } }) } }) } } } } } } } } }; { let mut inputs = Vec::new(); { let mut openers = Vec::new(); { let program = vec![""; n as usize]; { let mut started = false; { let mut error = None; { let mut index = 0; { while ((index.clone() < n) && (error.clone() == None)) { { let i = index.clone(); match opener(lines[i as usize]) { Some((name, tag)) => { { let mut close = ((-1)); { for j in ((i + 1))..=((n - 1)) { if ((close.clone() == (-1)) && (strip_cr(lines[j as usize]) == tag)) { { close = j; }; }; }; if ((close.clone() == (-1)) && started.clone()) { ({ if (trim(lines[i as usize]) != "") { { started = true; }; }; { program[i as usize] = lines[i as usize]; }; { index += 1; } }) } else { if inputs.clone().iter().any(|(__k, _)| __k == &name) { { error = Some(Diagnostic { kind: "ParseError", message: format!("SyntaxError: duplicate input block name \"{}\" at <program>:{}:1",
-                                name, ((i + 1))), line: (i + 1), column: 1 }); } } else { if (close.clone() == (-1)) { { error = Some(Diagnostic { kind: "ParseError",
-                                message: format!("SyntaxError: input block \"{}\" has no closing {} line at <program>:{}:1",
-                                name, tag, ((i + 1))), line: (i + 1), column: 1 }); } } else { ({ let body = strip_cr((((lines[(((i + 1)) as usize)..((((i + 1)) + (((close.clone() - i) - 1))) as usize)].to_vec()).clone()).join(&"\n")));
-                                { { inputs = vec_concat(inputs.clone(), vec![(name, body)]);
-                                }; { openers = vec_concat(openers.clone(), vec![(tag, i)]);
-                                }; { index = (close.clone() + 1); } } }) } } } } } }, None => { { if (trim(lines[i as usize]) != "") { { started = true;
-                                }; }; { program[i as usize] = lines[i as usize]; }; { index += 1;
-                                } } } } }; }; match error.clone() { Some(error) => { Error(error) },
-                                None => { { let mut collision = None; { { for (__i, __x) in program.iter().cloned().enumerate() { ((|i: i64,
-                                line| {  if (collision.clone() == None) { match ({ let mut __v = openers.clone().clone();
-                                __v.reverse(); __v }).iter().cloned().find(|__x| ((|(tag, opener_index)| {  ((tag == strip_cr(line)) && (opener_index < i)) }))(__x.clone())) { Some((_,
-                                opener_index)) => { { collision = Some(((i + 1), (opener_index + 1)));
-                                } }, None => { () } }; } }))(__i as i64, __x); } }; Ok(ParsedInputs { code: (program.clone()).join(&"\n"),
-                                inputs: (if (inputs.clone() == Vec::new()) { None } else { Some(inputs.clone()) }),
-                                collision: collision.clone() }) } } } } } } } } } } } } } } }
-}
-
-pub fn explain_input_error<T0, T1>(parsed: T0, error: T1) {
-
-match parsed.collision { None => { error }, Some((line, opener)) => { if (error.kind != "ParseError") { error } else { { let marker = "\n    at ";
-                    { fn find(i: i64) {  if ((i + (marker.len() as i64)) > (error.message.len() as i64)) { None } else { if (error.message[(i as usize)..((i + ((marker.len() as i64))) as usize)].to_string() == marker) { Some(i) } else { find(((i + 1))) } } } /*RT-TODO: recursive local fn captures*/ { let at = find(0);
-                            { let text = match at { None => { error.message }, Some(i) => { error.message[(0 as usize)..((0 + i) as usize)].to_string() } };
-                                Diagnostic { message: str_concat(&str_concat(&str_concat(&text,
-                                &(if (((text.len() as i64) > 0) && (text.as_bytes()[((text.len() as i64) - 1) as usize] == b'.')) { "" } else { "." })),
-                                &format!(" Line {} equals the tag of the input block opened at line {}; if the block ended early before line {}, pick a tag the text doesn't contain.",
-                                line, opener, line)), &(match at { None => { "" }, Some(i) => { error.message[(i as usize)..((i + (((error.message.len() as i64) - i))) as usize)].to_string() } })),
-                                ..error.clone() } } } } } } } }
-}
-
+pub collision: Option<(i64, i64)>, }
+pub fn strip_cr(line: String) -> String {
+    line.strip_suffix('\r').map(|x| x.to_string()).unwrap_or(line) }
+pub fn parse_input_blocks(source: String) -> Result<ParsedInputs, Diagnostic> {
+    fn ident(s: &str) -> bool {
+        let b = s.as_bytes();
+        !b.is_empty()
+            && (b[0].is_ascii_alphabetic() || b[0] == b'_' || b[0] == b'$')
+            && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'$') }
+    /* OPENER pattern from input-blocks.ts */
+    fn opener(raw_line: &str) -> Option<(String, String)> {
+        let line = strip_cr(raw_line.to_string());
+        let bytes = line.as_bytes();
+        let len = bytes.len();
+        let mut i = 0usize;
+        let skip_space = |i: &mut usize| {
+            while *i < len && (bytes[*i] == b' ' || bytes[*i] == b'\t') { *i += 1; } };
+        fn expect(line: &str, i: &mut usize, s: &str) -> bool {
+            if line[*i..].starts_with(s) { *i += s.len(); true } else { false } }
+        fn take_ident(line: &str, i: &mut usize) -> String {
+            let start = *i;
+            let bytes = line.as_bytes();
+            while *i < bytes.len()
+                && (bytes[*i].is_ascii_alphanumeric() || bytes[*i] == b'_' || bytes[*i] == b'$') {
+                *i += 1; }
+            line[start..*i].to_string() }
+        skip_space(&mut i);
+        if !expect(&line, &mut i, "//") { return None; }
+        skip_space(&mut i);
+        if !expect(&line, &mut i, "@input:") { return None; }
+        skip_space(&mut i);
+        let name = take_ident(&line, &mut i);
+        skip_space(&mut i);
+        if !ident(&name) || !expect(&line, &mut i, "<<") { return None; }
+        skip_space(&mut i);
+        let quote = if i < len && (bytes[i] == b'\'' || bytes[i] == b'"') {
+            let q = bytes[i]; i += 1; Some(q)
+        } else { None };
+        let tag = take_ident(&line, &mut i);
+        let quote_ok = match quote {
+            None => true,
+            Some(q) => i < len && bytes[i] == q && { i += 1; true }, };
+        skip_space(&mut i);
+        if ident(&tag) && quote_ok && i == len { Some((name, tag)) } else { None } }
+    let lines: Vec<String> = source.split('\n').map(|x| x.to_string()).collect();
+    let n = lines.len();
+    let mut inputs: Vec<(String, String)> = Vec::new();
+    let mut openers: Vec<(String, i64)> = Vec::new();
+    let mut program: Vec<String> = vec![String::new(); n];
+    let mut started = false;
+    let mut error: Option<Diagnostic> = None;
+    let mut index = 0usize;
+    while index < n && error.is_none() {
+        let i = index;
+        match opener(&lines[i]) {
+            Some((name, tag)) => {
+                let mut close: Option<usize> = None;
+                for j in (i + 1)..n {
+                    if close.is_none() && strip_cr(lines[j].clone()) == tag { close = Some(j); } }
+                if close.is_none() && started {
+                    if trim(lines[i].clone()) != "" { started = true; }
+                    program[i] = lines[i].clone();
+                    index += 1;
+                } else if inputs.iter().any(|(k, _)| k == &name) {
+                    error = Some(Diagnostic { kind: "ParseError".to_string(),
+                        message: format!(
+                            "SyntaxError: duplicate input block name \"{}\" at <program>:{}:1",
+                            name, i + 1),
+                        line: (i + 1) as i64, column: 1 });
+                } else if close.is_none() {
+                    error = Some(Diagnostic { kind: "ParseError".to_string(),
+                        message: format!(
+                            "SyntaxError: input block \"{}\" has no closing {} line at <program>:{}:1",
+                            name, tag, i + 1),
+                        line: (i + 1) as i64, column: 1 });
+                } else {
+                    let close = close.unwrap();
+                    let body = strip_cr(lines[(i + 1)..close].join("\n"));
+                    inputs.push((name, body));
+                    openers.push((tag, i as i64));
+                    index = close + 1; } }
+            None => {
+                if trim(lines[i].clone()) != "" { started = true; }
+                program[i] = lines[i].clone();
+                index += 1; } } }
+    match error {
+        Some(error) => Err(error),
+        None => {
+            let mut collision: Option<(i64, i64)> = None;
+            for (i, line) in program.iter().enumerate() {
+                if collision.is_none() {
+                    let stripped = strip_cr(line.clone());
+                    if let Some((_, opener_index)) = openers.iter().rev()
+                        .find(|(tag, opener_index)| tag == &stripped && *opener_index < i as i64) {
+                        collision = Some(((i + 1) as i64, opener_index + 1)); } } }
+            Ok(ParsedInputs {
+                code: program.join("\n"),
+                inputs: if inputs.is_empty() { None } else { Some(inputs) },
+                collision,
+            }) } } }
+pub fn explain_input_error(parsed: ParsedInputs, error: Diagnostic) -> Diagnostic {
+    match parsed.collision {
+        None => error,
+        Some((line, opener)) => {
+            if error.kind != "ParseError" { return error; }
+            let marker = "\n    at ";
+            let at = error.message.find(marker);
+            let text = match at {
+                None => error.message.clone(),
+                Some(i) => error.message[..i].to_string(), };
+            let suffix = match at {
+                None => String::new(),
+                Some(i) => error.message[i..].to_string(), };
+            Diagnostic {
+                message: format!("{}{} Line {} equals the tag of the input block opened at line {}; if the block ended early before line {}, pick a tag the text doesn't contain.{}",
+                    text,
+                    if text.ends_with('.') { "" } else { "." },
+                    line, opener, line, suffix),
+                ..error } } } }
 /* ---- codemode/api.ts ---- */
 pub const api_unavailable_message: &str = "opencode:// URLs are unavailable in this environment.";
-
 pub const api_disabled_message: &str = "opencode:// URLs are off. In a local or dev build, enable them with OPENCODE_FLAGS=opencode_api or \"experimental\": { \"opencode_api\": true }.";
-
-pub fn api_path<T0>(raw: T0) {
-
-{ let prefix = "opencode:///"; { let starts = |s, p| {  (((s.len() as i64) >= (p.len() as i64)) && (s[(0 as usize)..((0 + ((p.len() as i64))) as usize)].to_string() == p)) };
-            if starts(raw, prefix) { { let rest = raw[((((prefix.len() as i64) - 1)) as usize)..(((((prefix.len() as i64) - 1)) + ((((raw.len() as i64) - (prefix.len() as i64)) + 1))) as usize)].to_string();
-                    { let rest = /* rest is /api/... plus optional ?query; fragment is dropped by URL */ match rest.find(b'#' as char).map(|__i| __i as i64) { Some(i) => { rest[(0 as usize)..((0 + i) as usize)].to_string() },
-                            None => { rest } }; if starts(rest, "/api/") { Ok(rest) } else { Error((format!("Invalid opencode URI \"{}\": use opencode:///api/..., for example \"opencode:///api/session\".",
-                                raw))) } } } } else { Error((format!("Invalid opencode URI \"{}\": use opencode:///api/..., for example \"opencode:///api/session\".",
-                            raw))) } } }
-}
-
+pub fn api_path(raw: String) -> Result<String, String> {
+    let invalid = || format!(
+        "Invalid opencode URI \"{}\": use opencode:///api/..., for example \"opencode:///api/session\".",
+        raw);
+    let prefix = "opencode:///";
+    if !raw.starts_with(prefix) { return Err(invalid()); }
+    /* rest is /api/... plus optional ?query; fragment is dropped by URL */
+    let rest = raw[prefix.len() - 1..].to_string();
+    let rest = match rest.find('#') {
+        Some(i) => rest[..i].to_string(),
+        None => rest, };
+    if rest.starts_with("/api/") { Ok(rest) } else { Err(invalid()) } }
 /* ---- codemode/agents.ts ---- */
 pub const agents_metadata_key: &str = "codemodeAgent";
-
 pub const agents_output_tool: &str = "structured_output";
-
 pub const agents_removed_text: &str = "agent(), agent.start() and llm() are no longer available in Code Mode scripts.";
-
 /* display rows for progress */
-pub fn agents_display<T0>(name: String, args: T0) {
-
-{ let field = |key: String, __arg| {  match __arg { crate::message::Json::Object(fields) => { (match list_assoc_opt(&key,
-                            &fields) { Some(crate::message::Json::String(value)) => { Some(value) },
-                            _ => { None } }) }, _ => { None } } }; { let has_field = |key: String,
-            __arg| {  match __arg { crate::message::Json::Object(fields) => { fields.iter().any(|(__k,
-                                _)| __k == &key) }, _ => { false } } }; if (name == "agent.start") { { let options = match args { [first,
-                            _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { first }, [] => { crate::message::Json::Null } };
-                    vec!["label", "agent", "model"].iter().cloned().filter_map((|key: String| {  (field(key,
-                                options)).map((|v| {  (key, crate::message::Json::String(v)) })) })).collect::<Vec<_>>() } } else { { let prompt = match args { [crate::message::Json::String(s),
-                            _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { s }, _ => { "" } };
-                    { let options = match args { [_, [second, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { second },
-                            _ => { crate::message::Json::Null } }; { let prompt = if (crate::tui_util::utf8_length(prompt) > 200) { str_concat(&crate::tui_util::utf8_prefix(prompt,
-                                199), &"…") } else { prompt }; vec_concat(vec_concat(vec![("prompt",
-                                crate::message::Json::String(prompt))], (vec_concat(vec_concat(vec!["label"],
-                                (if (name == "agent") { vec!["agent"] } else { Vec::new() })), vec!["model"])).iter().cloned().filter_map((|key: String| {  (field(key,
-                                options)).map((|v| {  (key, crate::message::Json::String(v)) })) })).collect::<Vec<_>>()),
-                                if has_field("schema", options) { vec![("schema", crate::message::Json::Bool(true))] } else { Vec::new() }) } } } } } }
-}
-
+pub fn agents_display(name: String, args: Vec<crate::message::Json>) -> Vec<(String, crate::message::Json)> {
+    use crate::message::Json;
+    fn field(key: &str, value: &Json) -> Option<String> {
+        match value {
+            Json::Object(fields) => match list_assoc_opt(&key.to_string(), fields) {
+                Some(Json::String(value)) => Some(value), _ => None,
+            },
+            _ => None, } }
+    fn has_field(key: &str, value: &Json) -> bool {
+        match value { Json::Object(fields) => fields.iter().any(|(k, _)| k == key), _ => false } }
+    if name == "agent.start" {
+        let options = args.first().cloned().unwrap_or(Json::Null);
+        ["label", "agent", "model"].iter()
+            .filter_map(|key| field(key, &options).map(|v| (key.to_string(), Json::String(v))))
+            .collect()
+    } else {
+        let prompt = match args.first() { Some(Json::String(s)) => s.clone(), _ => String::new() };
+        let options = args.get(1).cloned().unwrap_or(Json::Null);
+        let prompt = if crate::tui_util::utf8_length(&prompt) > 200 {
+            format!("{}…", crate::tui_util::utf8_prefix(&prompt, 199))
+        } else { prompt };
+        let mut rows = vec![("prompt".to_string(), Json::String(prompt))];
+        let mut keys = vec!["label"];
+        if name == "agent" { keys.push("agent"); }
+        keys.push("model");
+        for key in keys {
+            if let Some(v) = field(key, &options) { rows.push((key.to_string(), Json::String(v))); } }
+        if has_field("schema", &options) { rows.push(("schema".to_string(), Json::Bool(true))); }
+        rows } }
 /* ---- codemode/tool.ts: result formatting ---- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct ExecuteCall {
 pub tool: String,
 pub status: String,
 /* running | completed | error | interrupted */
-pub input: Option<crate::message::Json>,
-}
-
-pub fn json_compact<T0>(value: T0) {
-
-{ let go = |__arg| match __arg { crate::message::Json::Null => { "null" }, crate::message::Json::Bool(b) => { if b { "true" } else { "false" } },
-            crate::message::Json::Int(i) => { i.to_string() }, crate::message::Json::Float(f) => { format!("{}",
-                    f) }, crate::message::Json::String(s) => { str_concat(&str_concat(&"\"",
-                        &string_escaped(&s)), &"\"") }, crate::message::Json::Array(items) => { str_concat(&str_concat(&"[",
-                        &(items.iter().cloned().map(go).collect::<Vec<_>>()).join(&",")), &"]") },
-            crate::message::Json::Object(fields) => { str_concat(&str_concat(&"{",
-                        &(fields.iter().cloned().map((|(k, v)| {  str_concat(&str_concat(&str_concat(&"\"",
-                                &string_escaped(&k)), &"\":"), &go(v)) })).collect::<Vec<_>>()).join(&",")),
-                    &"}") } }; go(value) }
-}
-
-pub fn call_line<T0>(call: T0, limit: i64) {
-
-{ let input = json_compact((call.input.unwrap_or((crate::message::Json::Object(Vec::new())))));
-        { let input = if (crate::tui_util::utf8_length(input) > limit) { str_concat(&crate::tui_util::utf8_prefix(input,
-                        limit), &"…") } else { input }; str_concat(&str_concat(&str_concat(&call.tool,
-                        &"("), &input), &")") } }
-}
-
-pub fn format_result<T0, T1, T2, T3, T4, T5, T6>(ok: T0, value: T1, error_message: String, error_kind: T2,
-    suggestions: T3, warnings: T4, logs: T5, calls: T6) {
-
-{ let output = if ok { match value { Some(crate::message::Json::String(s)) => { s }, Some(v) => { json_compact(v) },
-                None => { "null" } } } else { { let failed = calls.iter().cloned().filter(|__x| ((|c| {  (c.status == "error") }))(__x.clone())).collect::<Vec<_>>();
-                { let failed_part = if (((failed.len() as i64) == 1) && ((calls.len() as i64) >= 2)) { vec!["",
-                            str_concat(&"Failed call: ", &call_line((failed[0].clone()),
-                                300))] } else { Vec::new() }; { let ran = calls.iter().cloned().filter(|__x| ((|c| {  ((c.status == "completed") || (c.status == "interrupted")) }))(__x.clone())).collect::<Vec<_>>();
-                        { let ran_part = if (ran == Vec::new()) { Vec::new() } else { { let shown = { let n = (ran.len() as i64);
-                                if (n > 10) { { fn drop<T0>(k: i64, __arg: T0) {  match __arg { [] => { Vec::new() },
-                                [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ if (k > 0) => { drop(((k - 1)),
-                                rest) }, list => { list } } } /*RT-TODO: recursive local fn captures*/ drop(((n - 10)),
-                                ran) } } else { ran } }; vec_concat(vec_concat(vec!["",
-                                "Tool calls that already ran; a failed script doesn't undo them:"],
-                                (if ((ran.len() as i64) > 10) { vec![format!("- … {} earlier calls",
-                                (((ran.len() as i64) - 10)))] } else { Vec::new() })), shown.iter().cloned().map((|call| {  str_concat(&str_concat(&"- ",
-                                &call_line(call, 150)), &if (call.status == "interrupted") { " (interrupted; it may have partly run)" } else { "" }) })).collect::<Vec<_>>()) } };
-                            trim(((vec_concat(vec_concat(vec_concat(vec![error_message],
-                                suggestions.iter().cloned().filter(|__x| ((|hint| {  { fn contains(i: i64) {  (((i + (hint.len() as i64)) <= (error_message.len() as i64)) && (((error_message[(i as usize)..((i + ((hint.len() as i64))) as usize)].to_string() == hint) || contains(((i + 1)))))) } /*RT-TODO: recursive local fn captures*/ (!(contains(0))) } }))(__x.clone())).collect::<Vec<_>>()),
-                                (if (error_kind == "ToolFailure") { failed_part } else { Vec::new() })),
-                                ran_part)).join(&"\n"))) } } } } }; { let warnings_part = if (ok && (warnings != Vec::new())) { Some((str_concat(&"Warnings:\n",
-                            &(warnings.iter().cloned().map((|(kind, message)| {  str_concat(&str_concat(&str_concat(&"- [",
-                                &kind), &"] "), &message) })).collect::<Vec<_>>()).join(&"\n")))) } else { None };
-            { let logs_part = if (logs != Vec::new()) { Some((str_concat(&"Logs:\n", &logs.join(&"\n")))) } else { None };
-                { let value_part = if ((ok && (value == Some(crate::message::Json::Null))) && (((warnings_part != None) || (logs_part != None)))) { None } else { Some(output) };
-                    (vec![value_part, warnings_part, logs_part].iter().cloned().filter_map((|part| {  match part { Some(text) if (text != "") => { Some(text) },
-                                _ => { None } } })).collect::<Vec<_>>()).join(&"\n\n") } } } }
-}
-
+pub input: Option<crate::message::Json>, }
+pub fn json_compact(value: crate::message::Json) -> String {
+    use crate::message::Json;
+    match value {
+        Json::Null => "null".to_string(),
+        Json::Bool(b) => if b { "true".to_string() } else { "false".to_string() },
+        Json::Int(i) => i.to_string(),
+        Json::Float(f) => format!("{}", f),
+        Json::String(s) => format!("\"{}\"", string_escaped(&s)),
+        Json::Array(items) => format!("[{}]",
+            items.iter().cloned().map(json_compact).collect::<Vec<_>>().join(",")),
+        Json::Object(fields) => format!("{{{}}}",
+            fields.iter().cloned().map(|(k, v)| format!("\"{}\":{}", string_escaped(&k), json_compact(v)))
+                .collect::<Vec<_>>().join(",")), } }
+pub fn call_line(call: ExecuteCall, limit: i64) -> String {
+    let input = json_compact(call.input.clone().unwrap_or(crate::message::Json::Object(Vec::new())));
+    let input = if crate::tui_util::utf8_length(&input) > limit {
+        format!("{}…", crate::tui_util::utf8_prefix(&input, limit))
+    } else { input };
+    format!("{}({})", call.tool, input) }
+pub fn format_result(ok: bool, value: Option<crate::message::Json>, error_message: String,
+    error_kind: String, suggestions: Vec<String>, warnings: Vec<(String, String)>,
+    logs: Vec<String>, calls: Vec<ExecuteCall>) -> String {
+    use crate::message::Json;
+    let output = if ok {
+        match &value {
+            Some(Json::String(s)) => s.clone(),
+            Some(v) => json_compact(v.clone()),
+            None => "null".to_string(), }
+    } else {
+        let failed: Vec<ExecuteCall> = calls.iter().cloned().filter(|c| c.status == "error").collect();
+        let failed_part: Vec<String> = if failed.len() == 1 && calls.len() >= 2 {
+            vec![String::new(), format!("Failed call: {}", call_line(failed[0].clone(), 300))]
+        } else { Vec::new() };
+        let ran: Vec<ExecuteCall> = calls.iter().cloned()
+            .filter(|c| c.status == "completed" || c.status == "interrupted").collect();
+        let ran_part: Vec<String> = if ran.is_empty() { Vec::new() } else {
+            let shown: Vec<ExecuteCall> = if ran.len() > 10 {
+                ran[ran.len() - 10..].to_vec()
+            } else { ran.clone() };
+            let mut part = vec![String::new(),
+                "Tool calls that already ran; a failed script doesn't undo them:".to_string()];
+            if ran.len() > 10 { part.push(format!("- … {} earlier calls", ran.len() - 10)); }
+            for call in shown {
+                part.push(format!("- {}{}", call_line(call.clone(), 150),
+                    if call.status == "interrupted" { " (interrupted; it may have partly run)" } else { "" }));
+            }
+            part };
+        let mut lines: Vec<String> = vec![error_message.clone()];
+        lines.extend(suggestions.iter().cloned().filter(|hint| !error_message.contains(hint.as_str())));
+        if error_kind == "ToolFailure" { lines.extend(failed_part); }
+        lines.extend(ran_part);
+        trim(lines.join("\n")) };
+    let warnings_part: Option<String> = if ok && !warnings.is_empty() {
+        Some(format!("Warnings:\n{}", warnings.iter()
+            .map(|(kind, message)| format!("- [{}] {}", kind, message))
+            .collect::<Vec<_>>().join("\n")))
+    } else { None };
+    let logs_part: Option<String> = if !logs.is_empty() {
+        Some(format!("Logs:\n{}", logs.join("\n")))
+    } else { None };
+    let value_part: Option<String> = if ok && matches!(value, Some(Json::Null))
+        && (warnings_part.is_some() || logs_part.is_some()) { None } else { Some(output) };
+    [value_part, warnings_part, logs_part].into_iter()
+        .filter_map(|part| match part { Some(text) if !text.is_empty() => Some(text), _ => None })
+        .collect::<Vec<_>>().join("\n\n") }
 /* progress row input caps */
 pub const row_string_chars: i64 = 16_000;
-
 pub const row_budget_chars: i64 = 1_000_000;
-
 pub const row_preview_chars: i64 = 200;
-
-pub fn cap_input<T0, T1>(shown: T0, input: T1) {
-
-{ let cap = |__arg| match __arg { crate::message::Json::String(s) => { { let limit = if (shown.clone() < row_budget_chars) { row_string_chars } else { row_preview_chars };
-                    { { shown = (shown.clone() + std::cmp::min((crate::tui_util::utf8_length(s)),
-                                limit)); }; if (crate::tui_util::utf8_length(s) > limit) { crate::message::Json::String((str_concat(&crate::tui_util::utf8_prefix(s,
-                                limit), &format!("… [{} more chars]", ((crate::tui_util::utf8_length(s) - limit)))))) } else { crate::message::Json::String(s) } } } },
-            crate::message::Json::Array(items) => { crate::message::Json::Array((items.iter().cloned().map(cap).collect::<Vec<_>>())) },
-            crate::message::Json::Object(fields) => { crate::message::Json::Object((fields.iter().cloned().map((|(k,
-                                v)| {  (k, cap(v)) })).collect::<Vec<_>>())) }, other => { other } };
-        match input { crate::message::Json::Object(fields) => { crate::message::Json::Object((fields.iter().cloned().map((|(k,
-                                v)| {  (k, cap(v)) })).collect::<Vec<_>>())) }, other => { other } } }
-}
-
-pub fn display_input<T0>(__arg: T0) {
-match __arg { None => { None }, Some(crate::message::Json::Null) => { None }, Some(crate::message::Json::Object([])) => { None },
-        Some(value @ crate::message::Json::Object(_)) => { Some(value) }, Some(value) => { Some((crate::message::Json::Object(vec![("input",
-                                value)]))) } }
-}
+pub fn cap_input(shown: &mut i64, input: crate::message::Json) -> crate::message::Json {
+    use crate::message::Json;
+    fn cap(shown: &mut i64, value: Json) -> Json {
+        match value {
+            Json::String(s) => {
+                let limit = if *shown < row_budget_chars { row_string_chars } else { row_preview_chars };
+                let length = crate::tui_util::utf8_length(&s);
+                *shown += std::cmp::min(length, limit);
+                if length > limit {
+                    Json::String(format!("{}… [{} more chars]",
+                        crate::tui_util::utf8_prefix(&s, limit), length - limit))
+                } else { Json::String(s) } }
+            Json::Array(items) => Json::Array(items.into_iter().map(|v| cap(shown, v)).collect()),
+            Json::Object(fields) => Json::Object(
+                fields.into_iter().map(|(k, v)| (k, cap(shown, v))).collect()),
+            other => other, } }
+    match input {
+        Json::Object(fields) => Json::Object(
+            fields.into_iter().map(|(k, v)| (k, cap(shown, v))).collect()),
+        other => other, } }
+pub fn display_input(value: Option<crate::message::Json>) -> Option<crate::message::Json> {
+    use crate::message::Json;
+    match value {
+        None => None,
+        Some(Json::Null) => None,
+        Some(Json::Object(fields)) if fields.is_empty() => None,
+        Some(value @ Json::Object(_)) => Some(value),
+        Some(value) => Some(Json::Object(vec![("input".to_string(), value)])), } }

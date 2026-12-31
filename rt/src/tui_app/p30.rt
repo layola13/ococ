@@ -179,7 +179,7 @@ pub fn render_lines_base(color: Option<super::RtUnknown>, width: i64, height: i6
                 .map(|i| {
                                 let line = claims.get(i as usize).cloned().unwrap_or("".to_string());
                                 let line = super::pad_line(layout.sidebar_width, line);
-                                super::styled(color, state, bg, line)
+                                super::styled(color, state, None::<String>, bg, line)
                             })
                     .collect::<Vec<_>>()
                         } else {
@@ -215,17 +215,17 @@ pub fn render_lines_base(color: Option<super::RtUnknown>, width: i64, height: i6
                         crate::tui_util::timing_log("frame.sidebar".to_string(), t_sidebar);
                         let t_body = super::rt_now_secs();
                         let body = {
-                        let tabs_arr = crate::array::of_list(tabs_lines);
-                        let content_arr = crate::array::of_list(content);
-                        let sidebar_arr = crate::array::of_list(sidebar_lines);
-                        let nth_or_empty = |arr, i| if i < crate::array::length(arr) { arr[i as usize].clone() } else { "".to_string() };
+                        let tabs_arr = tabs_lines;
+                        let content_arr = content;
+                        let sidebar_arr = sidebar_lines;
+                        let nth_or_empty = |arr: Vec<String>, i| if i < (arr.len() as i64) { arr[i as usize].clone() } else { "".to_string() };
                         let body = (0..body_height)
                                 .map(|i| {
-                            let buf = crate::buffer::create(width + 64);
-                            super::pad_line_to(buf, layout.tabs_width, nth_or_empty(tabs_arr, i));
-                            super::pad_line_to(buf, layout.content_width, nth_or_empty(content_arr, i));
-                            super::pad_line_to(buf, layout.sidebar_width, nth_or_empty(sidebar_arr, i));
-                            crate::buffer::contents(buf)
+                            let mut buf = String::new();
+                            super::pad_line_to(&mut buf, layout.tabs_width, nth_or_empty(tabs_arr.clone(), i));
+                            super::pad_line_to(&mut buf, layout.content_width, nth_or_empty(content_arr.clone(), i));
+                            super::pad_line_to(&mut buf, layout.sidebar_width, nth_or_empty(sidebar_arr.clone(), i));
+                            buf
                         })
                                     .collect::<Vec<_>>();
                         if !layout.sidebar_overlay {
@@ -244,7 +244,7 @@ pub fn render_lines_base(color: Option<super::RtUnknown>, width: i64, height: i6
                                 ..state.sidebar
                             },
                             );
-                            let overlay_arr = crate::array::of_list(overlay);
+                            let overlay_arr = overlay;
                             body.clone()
                                         .into_iter()
                                             .enumerate()
@@ -294,7 +294,7 @@ pub fn render_lines_base(color: Option<super::RtUnknown>, width: i64, height: i6
                             state.toast_queue,
                             lines,
                         );
-                        let lines = if !(super::console_open.lock().unwrap().clone()) {
+                        let lines = if !((*super::console_open().lock()).clone()) {
                             lines
                         } else {
                             let theme = super::tui(state).theme;
@@ -302,7 +302,7 @@ pub fn render_lines_base(color: Option<super::RtUnknown>, width: i64, height: i6
                             let rows = (1).max((height / 3).min((lines.len() as i64)));
                             let shown = {
                             let all =
-                                super::rt_cons("Console".to_string(), super::console_lines.lock().unwrap().clone());
+                                super::rt_cons("Console".to_string(), (*super::console_lines().lock()).clone());
                             let excess = (all.len() as i64) - rows;
                             if excess <= 0 {
                                 all
@@ -333,15 +333,15 @@ match __rt_arg.clone().as_slice() {
                                 };
                             super::rt_append(take(keep, lines), overlay)
                         };
-                        if !(super::debug_fps_enabled.lock().unwrap().clone()) {
+                        if !((*super::debug_fps_enabled().lock()).clone()) {
                             lines
                         } else {
                             // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match lines.clone().as_slice() {
                                 [] => lines,
                                 [first, rest @ ..] => {
-                                    let (fps, frame_ms) = super::debug_fps_stats.lock().unwrap().clone();
-                                    let label = format!(" {:.1f} fps {:.1f}ms ", fps, frame_ms);
+                                    let (fps, frame_ms) = (*super::debug_fps_stats().lock()).clone();
+                                    let label = format!(" {:.1} fps {:.1}ms ", fps, frame_ms);
                                     let label_w = crate::tui::text_width(label);
                                     if width <= label_w {
                                         lines
@@ -425,11 +425,7 @@ pub fn overlay_tab_tooltip(color: Option<super::RtUnknown>, width: i64, height: 
                                         let plain = crate::tui::truncate(left, line);
                                         let plain =
                                             format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
-                                        format!("{}{}{}", plain, tooltip[index as usize].clone(), super::styled(
-                                            color,
-                                            state,
-                                            std::iter::repeat(b' ' as char).take((0).max(width - left - tooltip_width) as usize).collect::<String>(),
-                                        ))
+                                        format!("{}{}{}", plain, tooltip[index as usize].clone(), super::styled(color, state, None::<String>, None::<String>, std::iter::repeat(b' ' as char).take((0).max(width - left - tooltip_width) as usize).collect::<String>()))
                                     }
                                 } })
                     .collect::<Vec<_>>()
@@ -471,11 +467,7 @@ pub fn overlay_tab_menu(color: Option<super::RtUnknown>, width: i64, _: i64, sta
                             let plain = crate::tui::truncate(left, line);
                             let plain =
                                 format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
-                            format!("{}{}{}", plain, menu_line, super::styled(
-                                color,
-                                state,
-                                std::iter::repeat(b' ' as char).take((0).max(width - left - menu_width) as usize).collect::<String>(),
-                            ))
+                            format!("{}{}{}", plain, menu_line, super::styled(color, state, None::<String>, None::<String>, std::iter::repeat(b' ' as char).take((0).max(width - left - menu_width) as usize).collect::<String>()))
                         }
                     }
                 }
@@ -536,11 +528,7 @@ pub fn overlay_reply_menu(color: Option<super::RtUnknown>, width: i64, _: i64, s
                             let plain = crate::tui::truncate(left, line);
                             let plain =
                                 format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
-                            format!("{}{}{}", plain, menu_line, super::styled(
-                                color,
-                                state,
-                                std::iter::repeat(b' ' as char).take((0).max(width - left - menu_width) as usize).collect::<String>(),
-                            ))
+                            format!("{}{}{}", plain, menu_line, super::styled(color, state, None::<String>, None::<String>, std::iter::repeat(b' ' as char).take((0).max(width - left - menu_width) as usize).collect::<String>()))
                         }
                     }
                 }
@@ -607,14 +595,14 @@ pub fn split_other_key_of(color: Option<super::RtUnknown>, other_w: super::RtUnk
         sok_agent_colors: tui.agent_colors,
         sok_bucket: if any_running { pane.other_frame } else { 0 },
         sok_scalars: vec![
-            string_of_bool(pane.other_running),
+            (pane.other_running).to_string(),
             pane.other_status.clone().unwrap_or("".to_string()),
             state.transcript_hovered.clone().unwrap_or("".to_string()),
             match state.copy_icon_copied { Some((id, _)) => id, None => "".to_string() },
             state.permission_owner.clone().unwrap_or("".to_string()),
             state.form_owner.clone().unwrap_or("".to_string()),
-            string_of_bool(state.form_prompt != None),
-            string_of_bool(state.find_open),
+            (state.form_prompt != None).to_string(),
+            (state.find_open).to_string(),
             state.find_query,
             state.find_found.clone().unwrap_or("".to_string()),
             match state.goal_view {
@@ -622,15 +610,15 @@ pub fn split_other_key_of(color: Option<super::RtUnknown>, other_w: super::RtUnk
                 None => "".to_string(),
             },
             crate::i18n::locale(()),
-            string_of_bool(super::animations_enabled(state)),
-            string_of_bool(tui.thinking_show),
-            string_of_bool(tui.tps_show),
+            (super::animations_enabled(state)).to_string(),
+            (tui.thinking_show).to_string(),
+            (tui.tps_show).to_string(),
             tui.session_verbosity,
-            string_of_bool(tui.session_grouping_auto),
-            string_of_bool(tui.session_markdown_source),
-            string_of_bool(tui.compaction_fold),
-            string_of_bool(tui.new_designs),
-            string_of_bool(tui.color_enabled),
+            (tui.session_grouping_auto).to_string(),
+            (tui.session_markdown_source).to_string(),
+            (tui.compaction_fold).to_string(),
+            (tui.new_designs).to_string(),
+            (tui.color_enabled).to_string(),
             tui.model,
             tui.provider,
             tui.model_label,
@@ -638,7 +626,7 @@ pub fn split_other_key_of(color: Option<super::RtUnknown>, other_w: super::RtUnk
             tui.variant.clone().unwrap_or("".to_string()),
             tui.agent,
             tui.directory,
-            string_of_bool(super::debug_fps_enabled.lock().unwrap().clone()),
+            string_of_bool((*super::debug_fps_enabled().lock()).clone()),
         ].join("|"),
     }
 }
@@ -760,13 +748,13 @@ pub fn render_split(color: Option<super::RtUnknown>, width: i64, height: i64, st
                         (int_field("mainWidth".to_string()), int_field("mainHeight".to_string()), other_rect)
                     };
                     let key = (width, height, direction, pane.ratio);
-                    let geometry = match super::layout_geometry_cache.lock().unwrap().clone() {
+                    let geometry = match (*super::layout_geometry_cache().lock()).clone() {
                         Some((cached_key, geometry)) if cached_key == key => Some(geometry),
                         _ =>
                             match request(vec![], vec![], false) {
                                 Some(fields) => {
                                     let geometry = geometry_of(fields);
-                                    *super::layout_geometry_cache.lock().unwrap() = Some((key, geometry));
+                                    *super::layout_geometry_cache().lock() = Some((key, geometry));
                                     Some(geometry)
                                 }
                                 None => None,
@@ -793,15 +781,15 @@ pub fn render_split(color: Option<super::RtUnknown>, width: i64, height: i64, st
                                     },
                                     ..base
                                 };
-                            let fps_was = super::debug_fps_enabled.lock().unwrap().clone();
-                            *super::debug_fps_enabled.lock().unwrap() = false;
+                            let fps_was = (*super::debug_fps_enabled().lock()).clone();
+                            *super::debug_fps_enabled().lock() = false;
                             let main_lines =
                                 super::render_lines_base(color, main_w, main_h, pane_state(state, main_w, main_h));
                             let (other_lines, other_rendered) = match pane.other_session {
                                 Some(session) if other_w > 0 && other_h > 1 => {
                                     let cache_key =
                                         super::split_other_key_of(color, other_w, other_h, state, pane, session);
-                                    match super::split_other_cache.lock().unwrap().clone() {
+                                    match (*super::split_other_cache.lock()).clone() {
                                         Some((cached_key, lines)) if super::split_other_key_equal(cached_key, cache_key) => (lines, true),
                                         _ => {
                                             let other =
@@ -821,17 +809,17 @@ pub fn render_split(color: Option<super::RtUnknown>, width: i64, height: i64, st
                                                 other
                                             };
                                             let lines = super::render_lines_base(color, other_w, other_h - 1, other);
-                                            *super::split_other_cache.lock().unwrap() = Some((cache_key, lines));
+                                            *super::split_other_cache.lock() = Some((cache_key, lines));
                                             (lines, true)
                                         }
                                     }
                                 }
                                 _ => (pane.other_lines, false),
                             };
-                            *super::debug_fps_enabled.lock().unwrap() = fps_was;
+                            *super::debug_fps_enabled().lock() = fps_was;
                             match request(main_lines, other_lines, other_rendered) {
                                 Some(fields) => {
-                                    *super::layout_geometry_cache.lock().unwrap() = Some((key, geometry_of(fields)));
+                                    *super::layout_geometry_cache().lock() = Some((key, geometry_of(fields)));
                                     match fields.iter()
                                         .find(|(__k, _)| *__k == "lines")
                                             .map(|(_, __v)| __v.clone()) {

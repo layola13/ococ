@@ -1,5 +1,6 @@
 // Ported from lib/tui_automations.ml (ococ 0.1.249)
 // part 02 of tui_automations
+use super::{p01::*, p03::*};
 
 pub fn cron_words<T0>(cron: T0) {
   match split_words cron {
@@ -735,7 +736,7 @@ pub fn cells<T0, T1, T2, T3>(row: T0, text: T1, now: T2, zone: T3) {
 
 }}}}}}
 pub struct ListState {
-    pub rows: Vec<Result<row>Option<, String>>,
+    pub rows: Option<Result<Vec<Row>, String>>,
     pub order: Vec<String>,
     pub creatable: bool,
     pub busy: Vec<String>,
@@ -987,10 +988,10 @@ pub fn working_directory_dialog<T0, T1, T2, T3>(theme: T0, color_enabled: T1, di
 pub struct Detail {
     pub title: String,
     pub title_prefix: String,
-    pub lines: Vec<String ,  Option<crate::tui_theme::Color>Vec!=>,
+    pub lines: Vec<(String, Option<crate::tui_theme::Color>)>,
     pub footer_actions: Vec<(String, String)>,
     pub footer_secondary: i64,
-    pub whole: Option<String , Option<String> ,  String , Option<String> ,  bool>,
+    pub whole: Option<(String, Option<String>, String, Option<String>, bool)>,
     pub session: Option<String>,
     pub failed: bool,
 }

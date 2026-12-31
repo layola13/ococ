@@ -49,7 +49,7 @@ pub struct State {
     /* RT-TODO: field / * auto follow-ups since last manual */
   pub generating: bool,
     /* RT-TODO: field / * a due round is claimed */
-  pub questions: String list,
+  pub questions: Vec<String>,
     /* RT-TODO: field / * sent, newest first, capped */
   pub note: String,
     /* RT-TODO: field / * last guardrail/status note */

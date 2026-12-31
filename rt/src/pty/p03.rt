@@ -53,7 +53,7 @@ pub mod persistent {
         pub command: String,
         pub args: Vec<String>,
         pub cwd: String,
-        pub proc: Proc,
+        pub proc: crate::pty::Proc,
         pub cols: i64,
         pub rows: i64,
         pub generation: i64,
@@ -69,11 +69,11 @@ pub mod persistent {
 
     pub const PROTOCOL_VERSION: i64 = 9; // RT-TODO: value protocol_version
 
-    pub fn max_frame_bytes() {
+    pub fn max_frame_bytes() -> i64 {
      8 * 1024 * 1024
     } // RT-TODO: value binding, call-site shape
 
-    pub fn handoff_ttl_ms() {
+    pub fn handoff_ttl_ms() -> i64 {
      120_000
     } // RT-TODO: value binding, call-site shape
 
@@ -92,10 +92,10 @@ pub mod persistent {
         pub pid: Option<i64>,
     }
 
-    pub struct Daemon_error(pub daemon_error); // RT-TODO: exception type_
+    pub struct Daemon_error(pub DaemonError); // RT-TODO: exception type_
 
     pub fn daemon_error<T0, T1>(kind: T0, message: T1) {
-     Daemon_error { kind, message, pid:  None }
+     DaemonError { kind, message, pid:  None }
     }
 
     pub struct Transport {
@@ -154,11 +154,11 @@ pub mod persistent {
       crate::list::find_opt((|terminal| terminal.id = id), registry.terminals)
     }
 
-    pub fn title_of(terminal: terminal) {
+    pub fn title_of(terminal: Terminal) {
       crate::option::value(terminal.user_title) , terminal.shell_title
     }
 
-    pub fn foreground_process(terminal: terminal) {
+    pub fn foreground_process(terminal: Terminal) {
       if terminal.proc.exit_code != None { None
       } else {
         let read path =
@@ -175,7 +175,7 @@ pub mod persistent {
                   go ()
             ;
             (/*RT-TODO try*/ go () /*RT-TODO with*/ _ -> ());
-            close_in ic;
+            close_in(ic);
             Some(crate::buffer::contents(buffer))
           /*RT-TODO with*/ _ -> None
         ;
@@ -193,7 +193,7 @@ pub mod persistent {
                 // After comm: state ppid pgrp session tty_nr tpgid
                 match rest {
                 _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: _ /*RT-TODO cons*/ :: tpgid /*RT-TODO cons*/ :: _ => (
-                    match int_of_string_opt tpgid {
+                    match int_of_string_opt(tpgid) {
                     Some(group) if group > 0 => (
                         match read (crate::printf::sprintf("/proc/{}/comm", group)) {
                         Some(comm) => Some(crate::http_server::trim(comm)),
@@ -206,7 +206,8 @@ pub mod persistent {
             },
 }}
 
-    pub fn info_json(terminal: terminal) {
+    } // RT-TODO: close previous declaration (part-split shape)
+    pub fn info_json(terminal: Terminal) {
       let status =
         if terminal.proc.exit_code == None { "running" } else { "exited"
       ;
@@ -233,7 +234,7 @@ pub mod persistent {
               None => crate::json::null ),
               }
             ( "foregroundProcess",
-              match foreground_process terminal {
+              match foreground_process(terminal) {
               Some(name) => crate::json::string(name),
               None => crate::json::null ),
               }
@@ -256,7 +257,8 @@ pub mod persistent {
           ])
     }
 
-    pub fn emit<T1>(terminal: terminal, event: T1) {
+    } // RT-TODO: close previous declaration (part-split shape)
+    pub fn emit<T1>(terminal: Terminal, event: T1) {
       terminal.subscribers =
         crate::list::filter
           (|subscriber|
@@ -276,7 +278,8 @@ pub mod persistent {
 // 0/2 titles. Escape sequences are consumed, not rendered.
     }
 
-    pub fn feed<T1>(terminal: terminal, data: T1) {
+    }} // RT-TODO: close previous declaration (part-split shape)
+    pub fn feed<T1>(terminal: Terminal, data: T1) {
       let len = crate::string::length(data) ;
       let /*RT-TODO rec*/ go i =
         if i < len {
@@ -368,7 +371,8 @@ pub mod persistent {
       go 0
     }
 
-    pub fn screen_lines<T1>(terminal: terminal, count: T1) {
+    }}}}}}}}}}}}}}} // RT-TODO: close previous declaration (part-split shape)
+    pub fn screen_lines<T1>(terminal: Terminal, count: T1) {
       let all = terminal.lines /*RT-TODO append*/ + [ terminal.current_line ] ;
       let total = crate::list::length(all) ;
       let kept =
@@ -378,7 +382,8 @@ pub mod persistent {
       kept /*RT-TODO append*/ + crate::list::init((max 0 (count - crate::list::length(kept))), (|_| ""))
     }
 
-    pub fn remove_terminal<T0, T2>(registry: T0, terminal: terminal, publish: T2) {
+    } // RT-TODO: close previous declaration (part-split shape)
+    pub fn remove_terminal<T0, T2>(registry: T0, terminal: Terminal, publish: T2) {
       registry.terminals =
         crate::list::filter((|candidate| candidate.id != terminal.id))
           registry.terminals;
@@ -392,7 +397,7 @@ pub mod persistent {
         terminal.subscribers;
       terminal.subscribers = Vec::new();
       if terminal.proc.exit_code == None { kill_proc terminal.proc;
-      close_proc terminal.proc;
+      close_proc(terminal.proc);
       if publish {
         registry.on_event "persistent-pty.removed"
           (crate::json::object
@@ -402,7 +407,8 @@ pub mod persistent {
              ])
     }
 
-    pub fn poll_terminal<T0>(registry: T0, terminal: terminal) {
+    }}}} // RT-TODO: close previous declaration (part-split shape)
+    pub fn poll_terminal<T0>(registry: T0, terminal: Terminal) {
       let had_subscribers = terminal.subscribers != Vec::new() ;
       poll_proc terminal.proc
         , (|start, end_, chunk|
@@ -422,12 +428,13 @@ pub mod persistent {
         emit terminal (Foreground_changed foreground)
 }}
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn poll_local<T0>(registry: T0) {
       crate::list::iter((poll_terminal registry), (crate::list::rev(registry.terminals)))
     }
 
     pub fn list_local<T0, T1>(registry: T0, session_id: T1) {
-      poll_local registry;
+      poll_local(registry);
       registry.terminals
       |> crate::list::filter((|terminal|)
              match session_id {
@@ -438,7 +445,7 @@ pub mod persistent {
     }
 
     pub fn get_local<T0, T1>(registry: T0, id: T1) {
-      poll_local registry;
+      poll_local(registry);
       crate::option::map(info_json, (find registry id))
     }
 
@@ -528,11 +535,12 @@ pub mod persistent {
           Err(Unavailable (crate::unix::error_message(error)))
     }
 
-    pub fn mark_current<T0>(registry: T0, terminal: terminal) {
+    }}} // RT-TODO: close previous declaration (part-split shape)
+    pub fn mark_current<T0>(registry: T0, terminal: Terminal) {
       crate::hashtbl::replace(registry.current, terminal.session_id, terminal.id)
     }
 
-    pub fn do_resize<T0, T2, T3>(registry: T0, terminal: terminal, cols: T2, rows: T3) {
+    pub fn do_resize<T0, T2, T3>(registry: T0, terminal: Terminal, cols: T2, rows: T3) {
       if cols != terminal.cols || rows != terminal.rows { {
         terminal.cols = cols;
         terminal.rows = rows;
@@ -550,8 +558,9 @@ pub mod persistent {
       mark_current registry terminal
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn resize_local<T0, T1, T2, T3, T4>(registry: T0, id: T1, cols: T2, rows: T3, arg4: T4 /*RT-TODO pattern _*/) {
-      poll_local registry;
+      poll_local(registry);
       match find registry id {
       None => false,
       Some(terminal) =>
@@ -560,7 +569,7 @@ pub mod persistent {
 }}
 
     pub fn control_local<T0, T1, T2, T3, T4>(registry: T0, id: T1, attachment_id: T2, cols: T3, rows: T4) {
-      poll_local registry;
+      poll_local(registry);
       match find registry id {
       None => false,
       Some(terminal) =>
@@ -569,8 +578,9 @@ pub mod persistent {
           true,
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn input_local<T0, T1, T2, T3, T4, T5>(registry: T0, id: T1, attachment_id: T2, cols: T3, rows: T4, data: T5) {
-      poll_local registry;
+      poll_local(registry);
       match find registry id {
       None => false,
       Some(terminal) =>
@@ -582,8 +592,9 @@ pub mod persistent {
           true,
 }}
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn rename_local<T0, T1, T2>(registry: T0, id: T1, title: T2) {
-      poll_local registry;
+      poll_local(registry);
       match find registry id {
       None => None,
       Some(terminal) =>
@@ -599,7 +610,7 @@ pub mod persistent {
 }}
 
     pub fn snapshot_local<T0, T1>(registry: T0, id: T1) {
-      poll_local registry;
+      poll_local(registry);
       match find registry id {
       None => None,
       Some(terminal) =>
@@ -628,7 +639,7 @@ pub mod persistent {
 }}
 
     pub fn read_local<T0, T1, T2>(registry: T0, session_id: T1, lines: T2) {
-      poll_local registry;
+      poll_local(registry);
       match crate::hashtbl::find_opt(registry.current, session_id) {
       None => None,
       Some(id) => (
@@ -643,7 +654,7 @@ pub mod persistent {
                      ("title", crate::json::string((title_of terminal))),
                      ("cwd", crate::json::string(terminal.cwd)),
                      ( "foregroundProcess",
-                       match foreground_process terminal {
+                       match foreground_process(terminal) {
                        Some(name) => crate::json::string(name),
                        None => crate::json::null ),
                        }
@@ -676,7 +687,7 @@ pub mod persistent {
 }}
 
     pub fn remove_local<T0, T1>(registry: T0, id: T1) {
-      poll_local registry;
+      poll_local(registry);
       match find registry id {
       None => false,
       Some(terminal) =>
@@ -692,7 +703,7 @@ pub mod persistent {
     }
 
     pub fn remove_session_local<T0, T1>(registry: T0, session_id: T1) {
-      poll_local registry;
+      poll_local(registry);
       registry.terminals
       |> crate::list::filter((|terminal| terminal.session_id = session_id))
       |> crate::list::iter((|terminal|)
@@ -701,7 +712,7 @@ pub mod persistent {
     }
 
     pub fn attach_local<T0, T1, T2, T3, T4, T5, T6, T7>(registry: T0, id: T1, cursor: T2, attachment_id: T3, role: T4, takeover: T5, on_event: T6, on_end: T7) {
-      poll_local registry;
+      poll_local(registry);
       match find registry id {
       None => Err Not_found,
       Some(terminal) =>
@@ -790,6 +801,7 @@ pub mod persistent {
     // --- daemon wire + client transport (daemon.ts) ---,
 }}
 
+    }}}}} // RT-TODO: close previous declaration (part-split shape)
     pub fn jstr<T0, T1>(json: T0, name: T1) {
       match crate::json::find(name, json) { Some(crate::json::string(s)) => Some(s), _ => None }
     }
@@ -814,6 +826,7 @@ pub mod persistent {
       go path
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn random_token() {
       // C stub, not a channel: the forked daemon child inherits
 // channel locks other threads may hold and would deadlock.
@@ -825,6 +838,7 @@ pub mod persistent {
           hex.[if i % 2 = 0 { byte >> 4 } else { byte & 15])
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn write_all<T0, T1>(fd: T0, bytes: T1) {
       let /*RT-TODO rec*/ go offset =
         if offset < crate::string::length(bytes) {
@@ -837,6 +851,7 @@ pub mod persistent {
       go 0
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn read_exact<T0, T1>(fd: T0, count: T1) {
       let buffer = crate::bytes::create(count) ;
       let /*RT-TODO rec*/ go offset =
@@ -850,6 +865,7 @@ pub mod persistent {
       go 0
     }
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn encode_frame<T0>(payload: T0) {
       if crate::string::length(payload) > max_frame_bytes {
         panic! /*RT-TODO raise*/ (daemon_error "protocol" "opencode-pty frame too large");
@@ -863,6 +879,7 @@ pub mod persistent {
       crate::bytes::to_string(frame)
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn encode_envelope<T0, T1>(token: T0, request: T1) {
       encode_frame
         (crate::json::to_string
@@ -890,6 +907,7 @@ pub mod persistent {
           },
 }}
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn decode_response<T0>(payload: T0) {
       match crate::json::parse(payload) {
       Ok(json) => json,
@@ -899,4 +917,4 @@ pub mod persistent {
     pub fn response_error<T0>(message: T0) {
       daemon_error
         (if message = "authentication failed" { "registration" } else { "request")
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}

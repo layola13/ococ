@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub fn register_shell_durable(host: RtAny, phases: RtAny) {
   set_tool_kind host "shell" (Durable phases)
 
@@ -254,9 +255,8 @@ pub struct ExecuteResult {
    moves to the background the call has settled, so no more
    progress is published for it. */
 }
-pub fn execute_tool_full(host: Host, session_id: RtAny, mode: Option<RtAny>) {
-    crate::codemode::PlainMode)
-    wait: RtAny ?progress input =
+pub fn execute_tool_full(host: Host, session_id: RtAny, mode: Option<RtAny>, wait: Option<RtAny>, progress: Option<RtAny>, input: RtAny) {
+    // RT-TODO: signature spill: ?(mode = crate::codemode::PlainMode) ?(wait) ?progress input =
   pub fn field(name: RtAny) {  };
     match input { crate::message::Object fields -> list::assoc_opt name fields | _ -> None
   match field "code" {

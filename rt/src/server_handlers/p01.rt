@@ -2,7 +2,7 @@
 /* Server core handlers, 1:1 semantic replica of opencode.
    Mirrors packages/server/src/handlers/{session,message,server,model,
    provider,agent,config}.ts over the protocol contract in
-   packages/protocol/src/groups/*.ts, on top of Http_server routing and
+   packages/protocol/src/groups/ *.ts, on top of Http_server routing and
    the in-memory Session_store.
 
    Response envelopes follow the original schemas:
@@ -27,6 +27,8 @@
    the runner segment, so session.active is empty and interrupt
    reports {interrupted: false} for an existing idle session. */
 
+pub type RtAny = String; // RT-TODO: placeholder type
+
 /* Mutation lock for long-blocking handlers (session.shell):
    serve_fd runs those outside its handler_mutex so a running
    shell stays visible over HTTP like the original async server;
@@ -35,111 +37,84 @@
    handler_mutex) for every other operation, so session/store
    mutations stay serialized while the shell wait itself blocks
    nobody. */
-let mutation_mutex = Mutex.create ()
-
-let with_mutation_lock f =
+// RT-TODO: original: let mutation_mutex = Mutex.create ()
+pub static mutation_mutex: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub fn with_mutation_lock(f: RtAny) {
   Mutex.lock mutation_mutex;
   Fun.protect ~finally:(fun () -> Mutex.unlock mutation_mutex) f
-
-type context = {
-  store : Session_store.t;
-  directory : string;
-  project_id : string;
-  version : string;
-  mutable urls : string list;
-  tmp : string;
-  mutable hostname : string option;
-  mutable models : Json.t list;
-  mutable default_model : Json.t option;
-  mutable providers : Json.t list;
-  /* provider.get searches the full catalog; provider.list is
-     only the available providers (handlers/provider.ts). */
-  mutable all_providers : Json.t list;
-  /* Catalog lists are live in the original (provider/model
-     snapshot reloads on catalog refresh and background model
-     discovery); when set, list handlers re-resolve them instead
-     of serving the startup seed forever. */
-  mutable refresh_catalog_lists :
-    (unit -> Json.t list * Json.t list * Json.t list * Json.t option)
-    option;
-  agents : Json.t list;
-  mutable config_entries : Json.t list;
-  /* config.get is per-location: entries for a directory other
-     than the serve directory (global + that location's project
-     documents), resolved by the wiring; None falls back to the
-     serve entries (dual-serve v2.5.1, par164). */
-  mutable config_entries_for : (string -> Json.t list option) option;
-  worktree : Worktree_wire.wiring option;
-  deep : Session_deep.state;
-  /* execution.wake after a compaction admission: drains the
-     compaction control (summary execution) when wired. */
-  compaction_wake : (string -> unit) option;
-  /* execution.wake after a prompt admission (resume not false):
-     starts the agent turn for the session. */
-  prompt_wake : (string -> unit) option;
-  /* session.ts prompt/synthetic admission: inbox.enqueued is
-     published at admission, before execution.wake, so the bus
-     order is enqueued -> execution.started -> inbox.delivered. */
-  on_inbox_enqueued :
-    (session_id:string ->
-    inbox_id:string ->
-    item:Json.t ->
-    location:bool ->
-    unit)
-    option;
-  /* execution.wake naming the admitted item, so the drain can
-     publish session.inbox.delivered for it. */
-  prompt_wake_inbox :
-    (session_id:string -> inbox_id:string -> unit) option;
-  /* session.inbox.cancelled / session.inbox.delivery.changed
-     published by the inbox cancel/update endpoints (dual-serve
-     v2.5.1, par156); only for an own pending item that actually
-     changed/was removed. */
-  on_inbox_cancelled :
-    (session_id:string -> inbox_id:string -> unit) option;
-  on_inbox_delivery_changed :
-    (session_id:string -> inbox_id:string -> delivery:string -> unit)
-    option;
-  /* session.skill.activated published before execution resume. */
-  on_skill_activated :
-    (session_id:string -> id:string -> name:string -> text:string -> unit)
-    option;
-  /* Per-location skill registry (location-services.ts): skills for
-     a session directory, resolved fresh; resolve additionally
-     confirms MCP URI addresses, Error is a SkillLoadError message. */
-  skill_registry : (directory:string -> Instructions.skill list) option;
-  skill_resolve :
-    (directory:string ->
-     string ->
-     (Instructions.skill option, string) result)
-    option;
-  /* durable session writes (create/update/remove/switch): the
-     in-memory store alone loses serve-created sessions on exit,
-     so /sessions history must persist through the wired store */
-  /* session/prompt.ts prepare: plugin session.prompt hook runs
-     before admission and may rewrite prompt/metadata/delivery. */
-  prompt_hook :
-    (session_id:string -> message_id:string -> event:Json.t -> Json.t)
-    option;
-  persist_session : (Session.t -> unit) option;
-  remove_session : (string -> (unit, string) result) option;
-  /* Config load defect (e.g. OPENCODE_CONFIG pointing at a
-     directory): the original server still starts and location
-     services fail per request; defect-response.ts answers the
-     empty 500 with an UnknownError body + ref. */
-  config_defect : string option;
-  /* ProjectTable.worktree by project id (session/store.ts subpath=""
-     root rows); None when no project table is wired. */
-  project_worktree : (string -> string option) option;
 }
-
-let make_context ?(directory = Sys.getcwd ()) ?(project_id = "")
-    ?(version = "unknown") ?(urls = []) ?(tmp = "/tmp/opencode") ?hostname
-    ?(models = []) ?default_model ?(providers = []) ?all_providers
-    ?(agents = [])
-    ?(config_entries = []) ?worktree ?(deep = Session_deep.make_state ())
-    ?compaction_wake ?prompt_wake ?on_inbox_enqueued ?prompt_wake_inbox
-    ?on_inbox_cancelled ?on_inbox_delivery_changed ?on_skill_activated ?skill_registry ?skill_resolve ?prompt_hook ?persist_session ?remove_session ?config_defect ?project_worktree store =
+pub struct Context {
+    pub store: RtAny,
+    pub directory: String,
+    pub project_id: String,
+    pub version: String,
+    pub urls: Vec<String>,
+    pub tmp: String,
+    pub hostname: Option<String>,
+    pub models: Vec<crate::json::Json>,
+    pub default_model: Option<crate::json::Json>,
+    pub providers: Vec<crate::json::Json>,
+    /* provider.get searches the full catalog; provider.list is
+    only the available providers (handlers/provider.ts). */
+    pub all_providers: Vec<crate::json::Json>,
+    /* Catalog lists are live in the original (provider/model
+    snapshot reloads on catalog refresh and background model
+    discovery); when set, list handlers re-resolve them instead
+    of serving the startup seed forever. */
+    pub refresh_catalog_lists: Option<RtAny>,
+    pub agents: Vec<crate::json::Json>,
+    pub config_entries: Vec<crate::json::Json>,
+    /* config.get is per-location: entries for a directory other
+    than the serve directory (global + that location's project
+    documents), resolved by the wiring; None falls back to the
+    serve entries (dual-serve v2.5.1, par164). */
+    pub config_entries_for: Option<RtAny>,
+    pub worktree: Option<RtAny>,
+    pub deep: RtAny,
+    /* execution.wake after a compaction admission: drains the
+    compaction control (summary execution) when wired. */
+    pub compaction_wake: Option<RtAny>,
+    /* execution.wake after a prompt admission (resume not false):
+    starts the agent turn for the session. */
+    pub prompt_wake: Option<RtAny>,
+    /* session.ts prompt/synthetic admission: inbox.enqueued is
+    published at admission, before execution.wake, so the bus
+    order is enqueued -> execution.started -> inbox.delivered. */
+    pub on_inbox_enqueued: Option<RtAny>,
+    /* execution.wake naming the admitted item, so the drain can
+    publish session.inbox.delivered for it. */
+    pub prompt_wake_inbox: Option<RtAny>,
+    /* session.inbox.cancelled / session.inbox.delivery.changed
+    published by the inbox cancel/update endpoints (dual-serve
+    v2.5.1, par156); only for an own pending item that actually
+    changed/was removed. */
+    pub on_inbox_cancelled: Option<RtAny>,
+    pub on_inbox_delivery_changed: Option<RtAny>,
+    /* session.skill.activated published before execution resume. */
+    pub on_skill_activated: Option<RtAny>,
+    /* Per-location skill registry (location-services.ts): skills for
+    a session directory, resolved fresh; resolve additionally
+    confirms MCP URI addresses, Error is a SkillLoadError message. */
+    pub skill_registry: Option<RtAny>,
+    pub skill_resolve: Option<RtAny>,
+    /* durable session writes (create/update/remove/switch): the
+    in-memory store alone loses serve-created sessions on exit,
+    so /sessions history must persist through the wired store */
+    /* session/prompt.ts prepare: plugin session.prompt hook runs
+    before admission and may rewrite prompt/metadata/delivery. */
+    pub prompt_hook: Option<RtAny>,
+    pub persist_session: Option<RtAny>,
+    pub remove_session: Option<RtAny>,
+    /* Config load defect (e.g. OPENCODE_CONFIG pointing at a
+    directory): the original server still starts and location
+    services fail per request; defect-response.ts answers the
+    empty 500 with an UnknownError body + ref. */
+    pub config_defect: Option<String>,
+    /* ProjectTable.worktree by project id (session/store.ts subpath=""
+    root rows); None when no project table is wired. */
+    pub project_worktree: Option<RtAny>,
+}
+pub fn make_context(directory: Option<RtAny>, project_id: Option<RtAny>, version: Option<RtAny>, urls: Option<RtAny>, tmp: Option<RtAny>, hostname: Option<RtAny>, models: Option<RtAny>, default_model: Option<RtAny>, providers: Option<RtAny>, all_providers: Option<RtAny>, agents: Option<RtAny>, config_entries: Option<RtAny>, worktree: Option<RtAny>, deep: Option<RtAny>, compaction_wake: Option<RtAny>, prompt_wake: Option<RtAny>, on_inbox_enqueued: Option<RtAny>, prompt_wake_inbox: Option<RtAny>, on_inbox_cancelled: Option<RtAny>, on_inbox_delivery_changed: Option<RtAny>, on_skill_activated: Option<RtAny>, skill_registry: Option<RtAny>, skill_resolve: Option<RtAny>, prompt_hook: Option<RtAny>, persist_session: Option<RtAny>, remove_session: Option<RtAny>, config_defect: Option<RtAny>, project_worktree: Option<RtAny>, store: RtAny) { // RT-TODO: optional directory default Sys.getcwd (); optional project_id default ""; optional version default "unknown"; optional urls default []; optional tmp default "/tmp/opencode"; optional models default []; optional providers default []; optional agents default []; optional config_entries default []; optional deep default Session_deep.make_state ()
   {
     store;
     directory;
@@ -185,7 +160,8 @@ let make_context ?(directory = Sys.getcwd ()) ?(project_id = "")
    automation/move synthetic publish inside a location context;
    the synthetic and compact endpoints publish globally, so their
    enqueued carries no location. */
-let publish_enqueued ctx ?(location = true) (item : Session_deep.inbox_item) =
+}
+pub fn publish_enqueued(ctx: RtAny, location: Option<RtAny>, item: RtAny) { // RT-TODO: optional location default true
   match ctx.on_inbox_enqueued with
   | Some publish ->
       publish ~session_id:item.session_id ~inbox_id:item.id
@@ -193,11 +169,11 @@ let publish_enqueued ctx ?(location = true) (item : Session_deep.inbox_item) =
   | None -> ()
 
 /* --- envelopes --- */
-
-let data_response ?status value =
+}
+pub fn data_response(status: Option<RtAny>, value: RtAny) {
   Http_server.json_response ?status (Json.Object [ ("data", value) ])
-
-let location_response ctx value =
+}
+pub fn location_response(ctx: RtAny, value: RtAny) {
   Http_server.json_response
     (Json.Object
        [
@@ -207,7 +183,8 @@ let location_response ctx value =
 
 /* Location envelope names the requested location
    (server/src/location.ts response). */
-let location_response_for ctx request value =
+}
+pub fn location_response_for(ctx: RtAny, request: RtAny, value: RtAny) {
   let directory =
     match Http_server.query_param request "location[directory]" with
     | Some directory when directory <> "" ->
@@ -225,14 +202,16 @@ let location_response_for ctx request value =
          ("location", Json.Object [ ("directory", Json.String directory) ]);
          ("data", value);
        ])
-
-let no_content = { Http_server.status = 204; headers = []; body = "" }
+}
+pub fn no_content() {
+ { Http_server.status = 204; headers = []; body = "" }
 
 /* TaggedError encode order follows protocol/errors.ts field order:
    InvalidRequest/Conflict/ServiceUnavailable/Unknown put message
    first, Rpc puts type then message then data, the rest put their
    id fields before message. */
-let error tag fields message =
+}
+pub fn error(tag: RtAny, fields: RtAny, message: RtAny) {
   let status = Option.value (Protocol.error_status tag) ~default:500 in
   let ordered =
     match tag with
@@ -247,8 +226,8 @@ let error tag fields message =
   in
   Http_server.json_response ~status
     (Json.Object (("_tag", Json.String tag) :: ordered))
-
-let session_not_found session_id =
+}
+pub fn session_not_found(session_id: RtAny) {
   error "SessionNotFoundError"
     [ ("sessionID", Json.String session_id) ]
     ("Session not found: " ^ session_id)
@@ -257,35 +236,38 @@ let session_not_found session_id =
    ConflictError resource=sessionID. requireOpen gates prompt,
    shell, skill, compact and resume (session/session.ts); archived
    sessions stay open, synthetic/command are not gated. */
-let closed_conflict session_id =
+}
+pub fn closed_conflict(session_id: RtAny) {
   error "ConflictError"
     [ ("resource", Json.String session_id) ]
     ("Session is closed and read-only: " ^ session_id)
-
-let require_open session =
+}
+pub fn require_open(session: RtAny) {
   if Codemode_agents_wire.require_open session then Ok ()
   else Error (closed_conflict session.Session.id)
 
 /* handlers/session-error.ts failedMessageDecode policy: UnknownError
    with a log ref err_<8 hex>. */
-let unknown_error_ref () =
+}
+pub fn unknown_error_ref(_unit: ()) {
   let hex = "0123456789abcdef" in
   "err_"
   ^ String.init 8 (fun _ -> hex.[Random.int 16])
-
-let unknown_error () =
+}
+pub fn unknown_error(_unit: ()) {
   error "UnknownError"
     [ ("ref", Json.String (unknown_error_ref ())) ]
     "Unexpected server error. Check server logs for details."
 
 /* middleware/defect-response.ts: an unanswered defect becomes a
    500 UnknownError with a log ref (not the session-error wording). */
-let defect_error () =
+}
+pub fn defect_error(_unit: ()) {
   error "UnknownError"
     [ ("ref", Json.String (unknown_error_ref ())) ]
     "Server failed to handle the request. Check server logs for details."
-
-let invalid_request ?field message =
+}
+pub fn invalid_request(field: Option<RtAny>, message: RtAny) {
   error "InvalidRequestError"
     (match field with
      | Some field -> [ ("field", Json.String field) ]
@@ -294,18 +276,21 @@ let invalid_request ?field message =
 
 /* Payload decode failures (Effect HttpApi): message first, then
    kind:"Payload" — verified against v2.5.1 api command. */
-let payload_error message =
+}
+pub fn payload_error(message: RtAny) {
   Http_server.json_response ~status:400
     (Json.Object
        [ ("_tag", Json.String "InvalidRequestError");
          ("message", Json.String message);
          ("kind", Json.String "Payload") ])
-
-let invalid_cursor message = error "InvalidCursorError" [] message
+}
+pub fn invalid_cursor(message: RtAny) {
+ error "InvalidCursorError" [] message
 
 /* Query/Params decode failures: same envelope, kind names the
    input part (Effect HttpApi). */
-let kind_error kind message =
+}
+pub fn kind_error(kind: RtAny, message: RtAny) {
   Http_server.json_response ~status:400
     (Json.Object
        [ ("_tag", Json.String "InvalidRequestError");
@@ -313,8 +298,8 @@ let kind_error kind message =
          ("kind", Json.String kind) ])
 
 /* --- base64url (message/list cursors) --- */
-
-let base64url_encode s =
+}
+pub fn base64url_encode(s: RtAny) {
   let alphabet =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
   in
@@ -334,8 +319,8 @@ let base64url_encode s =
   in
   go 0;
   Buffer.contents buf
-
-let base64url_decode s =
+}
+pub fn base64url_decode(s: RtAny) {
   let value c =
     match c with
     | 'A' .. 'Z' -> Char.code c - Char.code 'A'
@@ -365,8 +350,8 @@ let base64url_decode s =
   go 0 0 0
 
 /* --- payload helpers --- */
-
-let parse_body (request : Http_server.request) =
+}
+pub fn parse_body(request: RtAny) {
   let body = Http_server.trim request.body in
   if body = "" then Ok (Json.Object [])
   else
@@ -377,32 +362,33 @@ let parse_body (request : Http_server.request) =
 
 /* Effect Schema payload wording: "Expected <type>\n  at [\"field\"]"
    / "Missing key\n  at [\"field\"]", kind Payload (v2.5.1 probe). */
-let payload_expected expected path =
+}
+pub fn payload_expected(expected: RtAny, path: RtAny) {
   payload_error
     (Printf.sprintf "Expected %s\n  at %s" expected
        (String.concat ""
           (List.map (fun key -> Printf.sprintf "[%S]" key) path)))
-
-let payload_missing path =
+}
+pub fn payload_missing(path: RtAny) {
   payload_error
     (Printf.sprintf "Missing key\n  at %s"
        (String.concat ""
           (List.map (fun key -> Printf.sprintf "[%S]" key) path)))
-
-let string_field ?(expected = "string | null") payload name =
+}
+pub fn string_field(expected: Option<RtAny>, payload: RtAny, name: RtAny) { // RT-TODO: optional expected default "string | null"
   match Json.find name payload with
   | None -> Ok None
   | Some Json.Null -> Ok None
   | Some (Json.String value) -> Ok (Some value)
   | Some _ -> Error (payload_expected expected [ name ])
-
-let required_string_field payload name =
+}
+pub fn required_string_field(payload: RtAny, name: RtAny) {
   match Json.find name payload with
   | None -> Error (payload_missing [ name ])
   | Some (Json.String value) -> Ok value
   | Some _ -> Error (payload_expected "string" [ name ])
-
-let model_ref_field payload =
+}
+pub fn model_ref_field(payload: RtAny) {
   match Json.find "model" payload with
   | None -> Ok None
   | Some Json.Null -> Ok None
@@ -420,18 +406,19 @@ let model_ref_field payload =
       | Some _, _ ->
           Error (payload_expected "Model.ID" [ "model"; "id" ]))
   | Some _ -> Error (payload_expected "Model.Ref | null" [ "model" ])
-
-let ( let* ) = Result.bind
-
-let default_location ctx =
+}
+pub fn let_star() { // RT-TODO: operator ( let* )
+  Result.bind
+}
+pub fn default_location(ctx: RtAny) {
   {
     Session_deep.directory = ctx.directory;
     workspace_id = None;
     project_id = ctx.project_id;
     subpath = None;
   }
-
-let location_of ctx session =
+}
+pub fn location_of(ctx: RtAny, session: RtAny) {
   /* Default from the session row itself, not the server cwd. */
   Option.value
     (Session_deep.location_of ctx.deep (Session.id session))
@@ -445,7 +432,8 @@ let location_of ctx session =
 
 /* Session.Info: location/projectID/subpath follow the session's
    moved location; fork and revert appear once staged/forked. */
-let info_json ctx session =
+}
+pub fn info_json(ctx: RtAny, session: RtAny) {
   let location = location_of ctx session in
   let base =
     Session_cmd.info_json
@@ -515,13 +503,15 @@ let info_json ctx session =
            (fun (a, _) (b, _) -> compare (rank a) (rank b))
            merged)
   | other -> other
-
-let param params name = List.assoc_opt name params
+}
+pub fn param(params: RtAny, name: RtAny) {
+ List.assoc_opt name params
 
 /* Effect Schema NumberFromString: JS Number() semantics, then
    integer check. " 2", "2.0", "0x10", "1e2" parse; "" is 0;
    "1.5"/"NaN"/"Infinity" fail the integer check. */
-let query_int (request : Http_server.request) name =
+}
+pub fn query_int(request: RtAny, name: RtAny) {
   match Http_server.query_param request name with
   | None -> Ok None
   | Some raw -> (
@@ -546,8 +536,8 @@ let query_int (request : Http_server.request) name =
           Error
             (kind_error "Query"
                (Printf.sprintf "Expected an integer\n  at [%S]" name)))
-
-let query_dup (request : Http_server.request) name =
+}
+pub fn query_dup(request: RtAny, name: RtAny) {
   List.length (List.filter (fun (key, _) -> key = name) request.query) > 1
 
 /* Bracket forms ParsedSearchParams nests -- field[]=v,
@@ -556,7 +546,8 @@ let query_dup (request : Http_server.request) name =
    way a repeated key does (session.list / model.list family).
    Query keys arrive percent-decoded, so encoded brackets land
    here too. */
-let query_bracket (request : Http_server.request) name =
+}
+pub fn query_bracket(request: RtAny, name: RtAny) {
   let prefix = name ^ "[" in
   List.exists
     (fun (key, _) ->
@@ -570,7 +561,8 @@ let query_bracket (request : Http_server.request) name =
    are elements; name[foo]=v decodes the field as an object and
    fails decode. Returns (element values in request order,
    object-bracket present). */
-let query_array_ensure (request : Http_server.request) name =
+}
+pub fn query_array_ensure(request: RtAny, name: RtAny) {
   let prefix = name ^ "[" in
   List.fold_left
     (fun (values, object_) (key, value) ->
@@ -594,20 +586,21 @@ let query_array_ensure (request : Http_server.request) name =
 
 /* Session.ListCursor (schema/session.ts): base64url of the JSON
    list filter plus anchor; the canonical session list cursor. */
-type list_cursor = {
-  search : string option;
-  order : string option;
-  parent_id : string option option; /* None absent, Some None = null */
-  archived : bool option;
-  directory : string option;
-  project : string option;
-  subpath : string option;
-  anchor_id : string;
-  anchor_time : float;
-  anchor_direction : string;
 }
-
-let list_cursor_make cursor =
+pub struct ListCursor {
+    pub search: Option<String>,
+    pub order: Option<String>,
+    pub parent_id: Option<Option<String>>,
+    /* None absent, Some None = null */
+    pub archived: Option<bool>,
+    pub directory: Option<String>,
+    pub project: Option<String>,
+    pub subpath: Option<String>,
+    pub anchor_id: String,
+    pub anchor_time: f64,
+    pub anchor_direction: String,
+}
+pub fn list_cursor_make(cursor: RtAny) {
   let fields =
     (match cursor.order with
      | Some order -> [ ("order", Json.String order) ]
@@ -660,7 +653,8 @@ let list_cursor_make cursor =
    fields and the anchor must decode strictly. Optional fields
    accept an absent key or JSON null (Schema.optional encoded
    form). Duplicate JSON keys keep the last value (JSON.parse). */
-let list_cursor_parse raw =
+}
+pub fn list_cursor_parse(raw: RtAny) {
   let invalid = Error "Invalid cursor" in
   match base64url_decode raw with
   | None -> invalid
@@ -768,12 +762,12 @@ let list_cursor_parse raw =
       | Ok _ -> invalid)
 
 /* --- session list --- */
-
-let duplicate_query request name =
+}
+pub fn duplicate_query(request: RtAny, name: RtAny) {
   List.length (List.filter (fun (n, _) -> n = name) request.Http_server.query)
   > 1
-
-let session_list ctx request =
+}
+pub fn session_list(ctx: RtAny, request: RtAny) {
   /* SessionsQuery decode (protocol/groups/session.ts) runs before
      the handler in schema field order -- limit, order, search,
      parentID, archived, directory, project, subpath, cursor -- so
@@ -948,3 +942,4 @@ let session_list ctx request =
     in
     /* (time_updated, id) tuple boundary in sort order. */
     let key session =
+}

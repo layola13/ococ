@@ -830,19 +830,19 @@ pub fn resolve(pre: RtAny, post: RtAny, guarded: RtAny, running: RtAny, load: Rt
 pub struct GenerationDef {
     pub def_id: String,
     pub def_revision: String,
-    pub def_load: () -> Result<a, String>,
-    pub def_close: fn(a) -> (),
+    pub def_load: fn() -> Result<RtAny, String>,
+    pub def_close: fn(RtAny),
 }
 
 pub struct Slot {
-    pub slot_def: a generation_def,
-    pub slot_value: Option<a>,
+    pub slot_def: GenerationDef,
+    pub slot_value: Option<RtAny>,
     pub slot_error: Option<String>,
     pub slot_failed_revision: bool,
 }
 
 pub struct Registry {
-    pub slots: Vec<slot>,
+    pub slots: Vec<Slot>,
 }
 
 pub fn create_registry(_unit: ()) -> RtAny {

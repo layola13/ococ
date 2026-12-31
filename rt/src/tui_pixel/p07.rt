@@ -8,8 +8,8 @@
 // Part p07 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
 
-pub fn connect_oauth_body_image(mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut url: Option<String>, mut instructions: Option<_>, mut notice: Option<_>,
-mut message: String) {
+pub fn connect_oauth_body_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut url: Option<String>, mut instructions: Option<Arg0>, mut notice: Option<Arg1>,
+mut message: String){
     {
         let mut bg = theme.dialog_background_base;
         /* OAuthView order: LinkRows, instructions, notice, message */ gap_rows(bg, width, (concat_vec((match url {
@@ -34,7 +34,7 @@ mut message: String) {
 // footer band content row and primary action spans (copy, open),
 // and the link rows at the top of the body.
 
-pub fn connect_oauth_geometry(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut attempt: crate::connect::Attempt, mut message: String) {
+pub fn connect_oauth_geometry(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: crate::connect::Attempt, mut message: String) {
     {
         let mut bw = box_width(width, crate::tui_dialog::Medium);
         {
@@ -83,7 +83,7 @@ pub fn connect_oauth_geometry(mut theme: crate::tui_theme::Tui_theme, mut width:
                                                                 (box_x, box_y, bw, footer_x, footer_y, widths, (box_y + head), link_rows)
                                                             }}}}}}}}}}}}}}}}
 
-pub fn connect_oauth_footer_at(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut attempt: i64, mut message: String, mut x: i64,
+pub fn connect_oauth_footer_at(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: i64, mut message: String, mut x: i64,
 mut y: i64) {
     {
         let mut (_box_x, _box_y, _bw, footer_x, footer_y, widths, _link_y, _rows) = connect_oauth_geometry(theme, width, height, attempt, message);
@@ -92,7 +92,7 @@ mut y: i64) {
         }
         else {
             {
-                fn go(mut index: i64, mut cursor: _, mut __arg: _) {
+                fn go<Arg0, Arg1>(mut index: i64, mut cursor: Arg0, mut __arg: Arg1){
                     match __arg {
                         [] => { None },
                         [w, rest @ ..] => {
@@ -106,7 +106,7 @@ mut y: i64) {
                 go(0, footer_x, widths)
             }}}}
 
-pub fn connect_oauth_link_at(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut attempt: i64, mut message: String, mut x: i64,
+pub fn connect_oauth_link_at(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: i64, mut message: String, mut x: i64,
 mut y: i64) {
     {
         let mut (box_x, _box_y, bw, _fx, _fy, _widths, link_y, link_rows) = connect_oauth_geometry(theme, width, height, attempt, message);
@@ -119,9 +119,9 @@ mut y: i64) {
 // primary copy/open actions in the band, legacy secondary
 // open o / copy c. Also the external/starting message view.
 
-pub fn connect_oauth_view_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64,
-mut height: i64, mut title: String, mut url: Option<String>, mut instructions: Option<_>, mut notice: Option<_>, mut message: String, mut copy_title: Option<_>,
-mut can_copy: Option<_>, mut can_open: Option<_>, mut footer_hovered: Option<_>) {
+pub fn connect_oauth_view_image<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
+mut height: i64, mut title: String, mut url: Option<String>, mut instructions: Option<Arg0>, mut notice: Option<Arg1>, mut message: String, mut copy_title: Option<Arg2>,
+mut can_copy: Option<Arg3>, mut can_open: Option<Arg4>, mut footer_hovered: Option<Arg5>){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let copy_title = copy_title.unwrap_or_else(|| "copy link".to_string());
     let can_copy = can_copy.unwrap_or_else(|| false);
@@ -173,8 +173,8 @@ mut can_copy: Option<_>, mut can_open: Option<_>, mut footer_hovered: Option<_>)
 // CommandView: large, esc close, raised.high bleed output box,
 // muted waiting message.
 
-pub fn connect_command_view_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64,
-mut height: i64, mut title: String, mut output: _, mut message: String) {
+pub fn connect_command_view_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
+mut height: i64, mut title: String, mut output: Arg0, mut message: String){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut bg = theme.dialog_background_base;
@@ -206,8 +206,8 @@ mut height: i64, mut title: String, mut output: _, mut message: String) {
 
 // KeyMethod DialogPrompt: API key placeholder, error description.
 
-pub fn connect_key_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut height: i64,
-mut title: String, mut error: Option<_>, mut value: _, mut cursor: _) {
+pub fn connect_key_image<Arg0, Arg1, Arg2>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+mut title: String, mut error: Option<Arg0>, mut value: Arg1, mut cursor: Arg2){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut description = match error {
@@ -221,8 +221,8 @@ mut title: String, mut error: Option<_>, mut value: _, mut cursor: _) {
 // OAuthCode DialogPrompt: instructions/notice/link/error above
 // the authorization-code input.
 
-pub fn connect_oauth_code_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64,
-mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut error: Option<_>, mut value: _, mut cursor: _) {
+pub fn connect_oauth_code_image<Arg0, Arg1, Arg2>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
+mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut error: Option<Arg0>, mut value: Arg1, mut cursor: Arg2){
     let new_designs = new_designs.unwrap_or_else(|| true);
     prompt_image(base, new_designs, Some((|width| connect_description_image(theme, width, Some(attempt.instructions), Some(attempt.notice), Some(attempt.url), error, None))),
     None, Some(true), None, theme, width, height, None, None, title, crate::connect::code_placeholder, value, cursor)
@@ -231,8 +231,8 @@ mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut er
 // OAuthAuto paste DialogPrompt: copy-link hint action, waiting
 // text, error.
 
-pub fn connect_oauth_paste_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut copy_key: Option<_>, mut theme: crate::tui_theme::TuiTheme,
-mut width: i64, mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut error: Option<_>, mut value: _, mut cursor: _) {
+pub fn connect_oauth_paste_image<Arg0, Arg1, Arg2, Arg3>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut copy_key: Option<Arg0>, mut theme: crate::tui_theme::T,
+mut width: i64, mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut error: Option<Arg1>, mut value: Arg2, mut cursor: Arg3){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let copy_key = copy_key.unwrap_or_else(|| crate::connect::copy_key);
     prompt_image(base, new_designs, Some((|width| connect_description_image(theme, width, Some(attempt.instructions), Some(attempt.notice), Some(attempt.url), error, Some(crate::connect::paste_waiting_text)))),
@@ -247,8 +247,8 @@ mut width: i64, mut height: i64, mut title: String, mut attempt: crate::connect:
 
 // Rename account DialogPrompt.
 
-pub fn connect_rename_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut height: i64,
-mut value: _, mut cursor: _) {
+pub fn connect_rename_image<Arg0, Arg1>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+mut value: Arg0, mut cursor: Arg1){
     let new_designs = new_designs.unwrap_or_else(|| true);
     prompt_image(base, new_designs, None, None, None, None, theme, width, height, None, None, crate::connect::rename_title, crate::connect::rename_placeholder,
     value, cursor)
@@ -258,14 +258,14 @@ mut value: _, mut cursor: _) {
 // multiselect/external are DialogSelects; text is DialogPrompt
 // with description/error.
 
-pub fn connect_form_select_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64,
-mut height: i64, mut footer_hovered: Option<_>, mut state: crate::tui_dialog::State) {
+pub fn connect_form_select_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
+mut height: i64, mut footer_hovered: Option<Arg0>, mut state: crate::tui_dialog::State){
     let new_designs = new_designs.unwrap_or_else(|| true);
     select_image(base, new_designs, None, None, theme, width, height, footer_hovered, state)
 }
 
-pub fn connect_form_text_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64,
-mut height: i64, mut title: String, mut placeholder: Option<_>, mut description: Option<String>, mut error: Option<_>, mut value: _, mut cursor: _) {
+pub fn connect_form_text_image<Arg0, Arg1, Arg2, Arg3>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
+mut height: i64, mut title: String, mut placeholder: Option<Arg0>, mut description: Option<String>, mut error: Option<Arg1>, mut value: Arg2, mut cursor: Arg3){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut description = match (description, error) {
@@ -283,9 +283,9 @@ mut height: i64, mut title: String, mut placeholder: Option<_>, mut description:
 // secondary select/confirm/cancel or submit/back while editing.
 // Scrollbox height min(count+descriptions, max(3, h/2-6)).
 
-pub fn connect_string_choice_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::TuiTheme, mut width: i64,
-mut height: i64, mut title: String, mut description: Option<String>, mut rows: i64, mut selected: String, mut editing: _, mut value: CustomText, mut placeholder: Option<_>,
-mut required: _, mut error: Option<_>) {
+pub fn connect_string_choice_image<Arg0, Arg1, Arg2, Arg3>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
+mut height: i64, mut title: String, mut description: Option<String>, mut rows: i64, mut selected: String, mut editing: Arg0, mut value: String, mut placeholder: Option<Arg1>,
+mut required: Arg2, mut error: Option<Arg3>){
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
         let mut bg = theme.dialog_background_base;
@@ -396,8 +396,8 @@ mut required: _, mut error: Option<_>) {
 
 // ---------- component/usage.tsx structured ----------
 
-pub fn usage_view_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut footer_hovered: Option<_>,
-mut view: i64) {
+pub fn usage_view_image<Arg0>(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut footer_hovered: Option<Arg0>,
+mut view: i64){
     match view {
         crate::tui_dialogs::Usage_limits_view {
             description, rows
@@ -413,7 +413,7 @@ mut view: i64) {
 // when short), resets muted, Limits list with the binding limit
 // marked • in warning/error, scope muted paddingLeft 2.
 
-pub fn usage_model_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut detail: crate::tui_dialogs::UsageModelDetail) {
+pub fn usage_model_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut detail: crate::tui_dialogs::UsageModelDetail) {
     {
         let mut bg = theme.dialog_background_base;
         {
@@ -467,7 +467,7 @@ pub fn usage_model_image(mut base: Option<notty_image::Image>, mut theme: crate:
 
 // Toast box geometry for mouse hover/click (top=1 right=2).
 
-pub fn toast_box(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut state: _) {
+pub fn toast_box<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut state: Arg0){
     match toast_image(None, theme, width, state) {
         None => { None },
         Some(img) => {

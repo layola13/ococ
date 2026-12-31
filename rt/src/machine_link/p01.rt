@@ -562,7 +562,7 @@ pub mod join {
     }
 
     // RT-TODO: return type of decode_reach_entry to pin in compile phase.
-    pub fn decode_reach_entry(entry: Entry) {
+    pub fn decode_reach_entry(entry: crate::responses_ws::Entry) {
         match crate::json::find("type".to_string(), entry) {
         Some(crate::json::Json::String("url")) => { (match crate::json::find("url".to_string(), entry) {
         Some(crate::json::Json::String(_)) => { Some(entry) },

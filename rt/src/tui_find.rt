@@ -17,7 +17,7 @@
 // RT-TODO: Message variant/field shapes assumed from lib/message.ml
 // (CompactionStatus, AssistantContent names follow contract PascalCase);
 // shown callback is &dyn Fn(&Part) -> Option<i64> for OCaml ?shown.
-use crate::message::Message;
+use crate::message::T as Message;
 
 #[derive(Clone, Debug)]
 pub struct Part {

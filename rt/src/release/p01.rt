@@ -341,22 +341,27 @@ pub fn parse_latest_metadata(text: RtAny) {
       Some (version, scope)
   | _ -> None
 
-let package_name ~scope ~target = scope ^ "/cli-" ^ target
+}}}}}
+pub fn package_name(scope: RtAny, target: RtAny) {
+ scope ^ "/cli-" ^ target
 
-(* Older clients install the minimum release before they can migrate
+/* Older clients install the minimum release before they can migrate
    package names: a 404 on a requested version retries the legacy
-   @opencode-ai scope. *)
-let legacy_package_name ~target = "@opencode-ai/cli-" ^ target
-
-let tarball_filename ~target ~version =
+   @opencode-ai scope. */
+}
+pub fn legacy_package_name(target: RtAny) {
+  "@opencode-ai/cli-" ^ target
+}
+pub fn tarball_filename(target: RtAny, version: RtAny) {
   Printf.sprintf "cli-%s-%s.tgz" target version
-
-let tarball_url ~registry ~package_name ~target ~version =
+}
+pub fn tarball_url(registry: RtAny, package_name: RtAny, target: RtAny, version: RtAny) {
   Printf.sprintf "%s/%s/-/%s" registry package_name
     (tarball_filename ~target ~version)
 
-(* Registry existence probe: the scope slash is %2f-encoded. *)
-let registry_probe_url ~registry ~package_name ~version =
+/* Registry existence probe: the scope slash is %2f-encoded. */
+}
+pub fn registry_probe_url(registry: RtAny, package_name: RtAny, version: RtAny) {
   let encoded =
     match String.index_opt package_name '/' with
     | Some i ->
@@ -366,8 +371,8 @@ let registry_probe_url ~registry ~package_name ~version =
     | None -> package_name
   in
   Printf.sprintf "%s/%s/%s" registry encoded version
-
-let version_unavailable_message ~version ~target ~package_name =
+}
+pub fn version_unavailable_message(version: RtAny, target: RtAny, package_name: RtAny) {
   Printf.sprintf
     "Error: Version %s is not available for %s\n\
      Available versions: https://www.npmjs.com/package/%s?activeTab=versions"
@@ -378,8 +383,8 @@ let version_unavailable_message ~version ~target ~package_name =
 /* Wrapper package.json (@opencode/cli): bin opencode + opencode2
    legacy command pointing at the same .exe placeholder replaced by
    postinstall, os/cpu, optionalDependencies = binary packages. */
-let wrapper_package_json ~name ~command ~legacy_command ~binary ~version
-    ~license ~binaries =
+}
+pub fn wrapper_package_json(name: RtAny, command: RtAny, legacy_command: RtAny, binary: RtAny, version: RtAny, license: RtAny, binaries: RtAny) {
   let bin_fields =
     [ (command, Json.String ("./bin/" ^ command ^ ".exe")) ]
     @ (match legacy_command {
@@ -415,7 +420,8 @@ let wrapper_package_json ~name ~command ~legacy_command ~binary ~version
       ])
 
 /* Binary package.json (@opencode/cli-<target>). */
-let binary_package_json ~target ~version ~license =
+}}
+pub fn binary_package_json(target: RtAny, version: RtAny, license: RtAny) {
   let executable =
     if starts_with target "windows-" then "opencode.exe" else "opencode"
   in
@@ -430,7 +436,8 @@ let binary_package_json ~target ~version ~license =
     ]
 
 /* pack() tarball name: pkg.name without @, slash -> dash. */
-let pack_tarball_name ~name ~version =
+}
+pub fn pack_tarball_name(name: RtAny, version: RtAny) {
   let stripped =
     if starts_with name "@" then String.sub name 1 (String.length name - 1)
     else name
@@ -443,19 +450,21 @@ let pack_tarball_name ~name ~version =
 /* Standalone archive: linux targets tar.gz, others zip;
    <binary>-<target>.<ext>. The main distribution archives linux
    only; the node distribution archives every target. */
-let archive_filename ~binary ~target =
+}
+pub fn archive_filename(binary: RtAny, target: RtAny) {
   let extension = if starts_with target "linux-" then "tar.gz" else "zip" in
   Printf.sprintf "%s-%s.%s" binary target extension
-
-let archives_target ~node_distribution ~target =
+}
+pub fn archives_target(node_distribution: RtAny, target: RtAny) {
   node_distribution || starts_with target "linux-"
-
-let node_targets =
+}
+pub fn node_targets() {
   [ "darwin-arm64"; "linux-arm64"; "linux-x64"; "windows-arm64";
     "windows-x64" ]
 
 /* packDistribution version agreement checks, verbatim errors. */
-let check_binary_versions ~name ~expected binaries =
+}
+pub fn check_binary_versions(name: RtAny, expected: RtAny, binaries: RtAny) {
   let versions = List.sort_uniq String.compare (List.map snd binaries) in
   match versions {
   [] => Error (Printf.sprintf "No binary packages found for %s" name)
@@ -468,24 +477,23 @@ let check_binary_versions ~name ~expected binaries =
       Error (Printf.sprintf "Binary package versions do not match for %s" name)
 
 /* ---------- install layout (install script) ---------- */
-
-let install_dir home = home ^ "/.opencode/bin"
-
-let installed_binary_name ~os = if os = "windows" then "opencode.exe" else "opencode"
-
-let legacy_shim_name ~os =
+}}
+pub fn install_dir(home: RtAny) {
+  home ^ "/.opencode/bin"
+}
+pub fn installed_binary_name(os: RtAny) {
+  if os = "windows" then "opencode.exe" else "opencode"
+}
+pub fn legacy_shim_name(os: RtAny) {
   if os = "windows" then "opencode2.cmd" else "opencode2"
-
-let legacy_shim_content ~os =
-  if os = "windows" then
+}
+pub fn legacy_shim_content(os: RtAny) {
+  if os == "windows" {
     "@echo off\n\"%~dp0opencode.exe\" %*\nexit /b %errorlevel%\n"
-  } else { "#!/bin/sh\nexec \"$(dirname \"$0\")/opencode\" \"$@\"\n"
+  } else { "#!/bin/sh\nexec \"$(dirname \"$0\")/opencode\" \"$@\"\n" }
 
 /* Shell config candidates per shell, in probe order. */
-
-
-
-}}}}}}
+}
 pub fn shell_config_files(home: RtAny, xdg_config_home: RtAny, zdotdir: RtAny, shell: RtAny) {
   let mut zdotdir = match zdotdir { Some(dir) -> dir | None -> home;
   match shell {
@@ -711,7 +719,7 @@ pub fn macos_sign_targets() {
 
 }
 pub fn cli_entitlements_plist() {
-  {|<?xml version="1.0" encoding="UTF-8"?>
+  r#"<?xml version="1.0" encoding="UTF-8"?>
 <*DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <Dict>
@@ -727,7 +735,7 @@ pub fn cli_entitlements_plist() {
     <true/>
 </dict>
 </plist>
-|}
+"#"
 
 /* identity: first "Developer ID Application: ..." from
    security find-identity -v -p codesigning build.keychain */
@@ -752,31 +760,34 @@ pub fn developer_id_identity(find_identity_output: RtAny) {
   in
   lines (String.split_on_char '\n' find_identity_output)
 
-let codesign_argv ~dry_run ~identity ~entitlements_path ~binary =
+}}}}}}
+pub fn codesign_argv(dry_run: RtAny, identity: RtAny, entitlements_path: RtAny, binary: RtAny) {
   let identity, timestamp =
     if dry_run then ("-", "--timestamp=none")
     else (identity, "--timestamp")
   in
   [ "codesign"; "--force"; timestamp; "--options"; "runtime";
     "--entitlements"; entitlements_path; "--sign"; identity; binary ]
-
-let codesign_verify_argv ~binary =
+}
+pub fn codesign_verify_argv(binary: RtAny) {
   [ "codesign"; "--verify"; "--strict"; "--verbose=2"; binary ]
 
-(* Bundle notarization (sign-macos-bundle.sh): notarytool submit
+/* Bundle notarization (sign-macos-bundle.sh): notarytool submit
    --wait, then stapler staple/validate. The CLI tarballs are only
-   codesigned, not notarized. *)
-let notary_submit_argv ~archive ~key_path ~key_id ~issuer_id =
+   codesigned, not notarized. */
+}
+pub fn notary_submit_argv(archive: RtAny, key_path: RtAny, key_id: RtAny, issuer_id: RtAny) {
   [ "xcrun"; "notarytool"; "submit"; archive; "--key"; key_path; "--key-id";
     key_id; "--issuer"; issuer_id; "--wait" ]
+}
+pub fn stapler_argv(action: RtAny, target: RtAny) {
+ [ "xcrun"; "stapler"; action; target ]
 
-let stapler_argv ~action ~target = [ "xcrun"; "stapler"; action; target ]
-
-(* Windows: Authenticode verification requires a Valid signature and
-   an RFC 3161 timestamp (sign-windows-archive.ps1 -Mode Pack). *)
-let windows_publisher = "Anomaly Innovations, Inc https://anoma.ly/"
-
-let authenticode_error ~path ~status ~has_timestamp =
+/* Windows: Authenticode verification requires a Valid signature and
+   an RFC 3161 timestamp (sign-windows-archive.ps1 -Mode Pack). */
+}
+pub const windows_publisher: &str = "Anomaly Innovations, Inc https://anoma.ly/";
+pub fn authenticode_error(path: RtAny, status: RtAny, has_timestamp: RtAny) {
   if status <> "Valid" then
     Some (Printf.sprintf "Invalid Authenticode signature on %s: %s" path status)
   else if not has_timestamp then
@@ -788,29 +799,31 @@ let authenticode_error ~path ~status ~has_timestamp =
 /* Update-server distributions registered for the cli artifact.
    There is no scoop channel in the original; Windows is winget
    (manifests only, submission paused) plus the npm/install paths. */
-let cli_distributions = [ "npm"; "opencode"; "homebrew"; "aur" ]
-
-let files_base_url ~version =
+}
+pub const cli_distributions: &[&str] = &["npm", "opencode", "homebrew", "aur"];
+pub fn files_base_url(version: RtAny) {
   Printf.sprintf "https://opencode.ai/files/bin/%s" version
 
 /* publish_update body: {channel, name, distribution, version,
-   metadata} POSTed to https://opencode.ai/update/api/publish. *)
-let publish_update_body ~channel ~name ~distribution ~version ~metadata =
+   metadata} POSTed to https://opencode.ai/update/api/publish. */
+}
+pub fn publish_update_body(channel: RtAny, name: RtAny, distribution: RtAny, version: RtAny, metadata: RtAny) {
   Json.Object
     [ ("channel", Json.String channel); ("name", Json.String name);
       ("distribution", Json.String distribution);
       ("version", Json.String version); ("metadata", metadata) ]
-
-let publish_update_url = "https://opencode.ai/update/api/publish"
+}
+pub fn publish_update_url() {
+ "https://opencode.ai/update/api/publish"
 
 /* Homebrew (render-homebrew.sh): Formula opencode-v2 in
    anomalyco/homebrew-tap; macOS archives are the signed zips, Linux
    the build archives; x64 uses the baseline builds. */
-let homebrew_formula ~version ~sha256_darwin_arm64 ~sha256_darwin_x64_baseline
-    ~sha256_linux_arm64 ~sha256_linux_x64_baseline =
+}
+pub fn homebrew_formula(version: RtAny, sha256_darwin_arm64: RtAny, sha256_darwin_x64_baseline: RtAny, sha256_linux_arm64: RtAny, sha256_linux_x64_baseline: RtAny) {
   let base = files_base_url ~version in
   Printf.sprintf
-    {|# typed: false
+    r#"# typed: false
 # frozen_string_literal: true
 
 class OpencodeV2 < Formula
@@ -846,28 +859,28 @@ class OpencodeV2 < Formula
     bin.install "opencode"
   }
 }
-|}
+"#"
     version base sha256_darwin_arm64 base sha256_darwin_x64_baseline base
     sha256_linux_arm64 base sha256_linux_x64_baseline
-
-let homebrew_tap_repo = "git@github.com:anomalyco/homebrew-tap.git"
-let homebrew_formula_path = "opencode-v2.rb"
-
-let homebrew_commit_message ~version =
+// RT-TODO: excess closing braces in body: }}}}}
+pub const homebrew_tap_repo: &str = "git@github.com:anomalyco/homebrew-tap.git";
+pub const homebrew_formula_path: &str = "opencode-v2.rb";
+pub fn homebrew_commit_message(version: RtAny) {
   Printf.sprintf "chore: update opencode-v2 to %s" version
-
-let homebrew_metadata =
+}
+pub fn homebrew_metadata() {
   Json.Object [ ("package", Json.String "anomalyco/tap/opencode-v2") ]
 
 /* AUR (render-aur.sh): opencode-beta installs the published npm
    tarballs; pkgver replaces - with . */
-let aur_pkgver ~version = String.map (fun c -> if c = '-' then '.' else c) version
-
-let aur_pkgbuild ~version ~sha256_license ~sha256_shim ~sha256_x64
-    ~sha256_arm64 =
+}
+pub fn aur_pkgver(version: RtAny) {
+  String.map (fun c -> if c = '-' then '.' else c) version
+}
+pub fn aur_pkgbuild(version: RtAny, sha256_license: RtAny, sha256_shim: RtAny, sha256_x64: RtAny, sha256_arm64: RtAny) {
   let pkgver = aur_pkgver ~version in
   Printf.sprintf
-    {|# Maintainer: Dax <mail@thdxr.com>
+    r#"# Maintainer: Dax <mail@thdxr.com>
 pkgname=opencode-beta
 pkgver=%s
 pkgrel=1
@@ -891,12 +904,11 @@ package() {
   install -Dm755 "$srcdir/opencode2" "$pkgdir/usr/bin/opencode2"
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
-|}
+"#"
     pkgver sha256_license sha256_shim pkgver version sha256_x64 pkgver version
     sha256_arm64
-
-let aur_srcinfo ~version ~sha256_license ~sha256_shim ~sha256_x64 ~sha256_arm64
-    =
+}
+pub fn aur_srcinfo(version: RtAny, sha256_license: RtAny, sha256_shim: RtAny, sha256_x64: RtAny, sha256_arm64: RtAny) {
   let pkgver = aur_pkgver ~version in
   let t = "\t" in
   String.concat ""
@@ -934,16 +946,15 @@ let aur_srcinfo ~version ~sha256_license ~sha256_shim ~sha256_x64 ~sha256_arm64
       t ^ "sha256sums_aarch64 = " ^ sha256_arm64 ^ "\n";
       "\npkgname = opencode-beta\n";
     ]
-
-let aur_repo = "ssh://aur@aur.archlinux.org/opencode-beta.git"
-
-let aur_metadata =
+}
+pub const aur_repo: &str = "ssh://aur@aur.archlinux.org/opencode-beta.git";
+pub fn aur_metadata() {
   Json.Object [ ("package", Json.String "opencode-beta") ]
 
 /* WinGet (render-winget.sh): Anomaly.OpenCode manifests, schema
    1.12.0, uppercase sha256; submission paused in the original. */
-let winget_manifests ~version ~release_date ~sha256_x64_baseline ~sha256_arm64
-    =
+}
+pub fn winget_manifests(version: RtAny, release_date: RtAny, sha256_x64_baseline: RtAny, sha256_arm64: RtAny) {
   let base = files_base_url ~version in
   let header kind =
     Printf.sprintf
@@ -972,23 +983,16 @@ let winget_manifests ~version ~release_date ~sha256_x64_baseline ~sha256_arm64
 
 /* Docker (publish-docker.sh): multi-arch OCI archive copied to
    ghcr.io/anomalyco/opencode:<version> with skopeo, no build. */
-let docker_image_ref ~version =
+}
+pub fn docker_image_ref(version: RtAny) {
   Printf.sprintf "ghcr.io/anomalyco/opencode:%s" version
-
-let docker_copy_argv ~version ~image_tar =
+}
+pub fn docker_copy_argv(version: RtAny, image_tar: RtAny) {
   [ "skopeo"; "copy"; "--all"; "oci-archive:" ^ image_tar;
     "docker://" ^ docker_image_ref ~version ]
 
 /* Dry run gate shared by the publish scripts. */
-let dry_run_of_env value = value = Some("true")
-
 }
-
-}}}}}
-}}}}}
-}}}}}
-}}}}}
-}}}}}
-}}}}}
-}}}}}
-}}}}}
+pub fn dry_run_of_env(value: RtAny) {
+  value = Some("true")
+}

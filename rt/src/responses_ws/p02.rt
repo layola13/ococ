@@ -2,22 +2,22 @@
 
 // RT-STUB helpers: Unix/process/signal surface with no direct std
 // equivalent in this shape; bodies panic loudly (never fake success).
-pub fn rt_stub_unix_write(fd, bytes, offset, len) -> i64 { panic!("RT-STUB: Unix.write"); }
-pub fn rt_stub_unix_read(fd, bytes, offset, len) -> i64 { panic!("RT-STUB: Unix.read"); }
-pub fn rt_stub_unix_close(fd) { panic!("RT-STUB: Unix.close"); }
-pub fn rt_stub_unix_pipe(cloexec, unit_arg) { panic!("RT-STUB: Unix.pipe"); }
-pub fn rt_stub_unix_set_close_on_exec(fd) { panic!("RT-STUB: Unix.set_close_on_exec"); }
-pub fn rt_stub_unix_waitpid(flags, pid) { panic!("RT-STUB: Unix.waitpid"); }
+pub fn rt_stub_unix_write<Arg0, Arg1, Arg2, Arg3>(fd: Arg0, bytes: Arg1, offset: Arg2, len: Arg3)-> i64 { panic!("RT-STUB: Unix.write"); }
+pub fn rt_stub_unix_read<Arg0, Arg1, Arg2, Arg3>(fd: Arg0, bytes: Arg1, offset: Arg2, len: Arg3)-> i64 { panic!("RT-STUB: Unix.read"); }
+pub fn rt_stub_unix_close<Arg0>(fd: Arg0){ panic!("RT-STUB: Unix.close"); }
+pub fn rt_stub_unix_pipe<Arg0, Arg1>(cloexec: Arg0, unit_arg: Arg1){ panic!("RT-STUB: Unix.pipe"); }
+pub fn rt_stub_unix_set_close_on_exec<Arg0>(fd: Arg0){ panic!("RT-STUB: Unix.set_close_on_exec"); }
+pub fn rt_stub_unix_waitpid<Arg0, Arg1>(flags: Arg0, pid: Arg1){ panic!("RT-STUB: Unix.waitpid"); }
 pub fn rt_stub_unix_stderr() { panic!("RT-STUB: Unix.stderr"); }
 pub const rt_stub_unix_wnohang: i64 = 1; // Unix.WNOHANG value
 pub const rt_stub_unix_eintr: i64 = 4; // Unix.EINTR value
-pub fn rt_stub_sys_set_signal(signum, behavior) { panic!("RT-STUB: Sys.set_signal"); }
+pub fn rt_stub_sys_set_signal<Arg0, Arg1>(signum: Arg0, behavior: Arg1){ panic!("RT-STUB: Sys.set_signal"); }
 pub const rt_stub_sys_sigpipe: i64 = 13; // Sys.sigpipe
 pub fn rt_stub_sys_signal_ignore() { panic!("RT-STUB: Sys.Signal_ignore"); }
-pub fn rt_stub_at_exit(f) { panic!("RT-STUB: at_exit"); }
-pub fn rt_stub_platform_process_select(read_fds, write_fds, except_fds, timeout) { panic!("RT-STUB: Platform.Process.select"); }
-pub fn rt_stub_platform_process_create_process(program, args, stdin_fd, stdout_fd, stderr_fd) -> i64 { panic!("RT-STUB: Platform.Process.create_process"); }
-pub fn rt_stub_unix_gettimeofday(unit_arg) -> f64 {
+pub fn rt_stub_at_exit<Arg0>(f: Arg0){ panic!("RT-STUB: at_exit"); }
+pub fn rt_stub_platform_process_select<Arg0, Arg1, Arg2, Arg3>(read_fds: Arg0, write_fds: Arg1, except_fds: Arg2, timeout: Arg3){ panic!("RT-STUB: Platform.Process.select"); }
+pub fn rt_stub_platform_process_create_process<Arg0, Arg1, Arg2, Arg3, Arg4>(program: Arg0, args: Arg1, stdin_fd: Arg2, stdout_fd: Arg3, stderr_fd: Arg4)-> i64 { panic!("RT-STUB: Platform.Process.create_process"); }
+pub fn rt_stub_unix_gettimeofday<Arg0>(unit_arg: Arg0)-> f64 {
   // std equivalent: SystemTime since UNIX_EPOCH as f64 seconds.
   match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
     Ok(d) => { d.as_secs_f64() }
@@ -25,14 +25,14 @@ pub fn rt_stub_unix_gettimeofday(unit_arg) -> f64 {
   }
 }
 
-pub fn close_host(host) {
+pub fn close_host<Arg0>(host: Arg0){
   (match (|| -> Result<_, String> { Ok({ write_line(host.to_host, "{\"close\":true}") }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
   (match (|| -> Result<_, String> { Ok({ rt_stub_unix_close(host.to_host) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
   (match (|| -> Result<_, String> { Ok({ rt_stub_unix_close(host.from_host) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
   (match (|| -> Result<_, String> { Ok({ drop(rt_stub_unix_waitpid(vec![rt_stub_unix_wnohang], host.pid)) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } })
 }
 
-pub fn spawn_host(url, headers, affinity) {
+pub fn spawn_host<Arg0, Arg1, Arg2>(url: Arg0, headers: Arg1, affinity: Arg2){
   match crate::sqrequest::find(()) {
   None => { None
   } Some(sqrequest) => {
@@ -84,7 +84,7 @@ pub const max_frame_bytes: i64 = 16 * 1024 * 1024;
 // Connector connect resolves on open (15s default): wait for the
 // host ready line before sending; error/close/timeout is a connect
 // failure. Non-ready lines queue for the exchange reader.
-pub fn wait_ready(host, timeout_ms) {
+pub fn wait_ready<Arg0, Arg1>(host: Arg0, timeout_ms: Arg1){
   fn go() {
     match read_line(host, timeout_ms) {
       None => { false
@@ -100,7 +100,7 @@ pub fn wait_ready(host, timeout_ms) {
   go(())
 }
 
-pub fn set_entry(session, entry) {
+pub fn set_entry<Arg0, Arg1>(session: Arg0, entry: Arg1){
   mutex::lock(pool_mutex);
   (match entry {
      Some(entry) => { hashtbl::replace(pool, session, entry)
@@ -110,7 +110,7 @@ pub fn set_entry(session, entry) {
 
 // Consecutive socket losses: after 5 a sticky session stays on
 // HTTP (websocket-pool.ts streamFailure). Terminal resets.
-pub fn note_stream_failure(fallback_mode /*RT-TODO optional param type*/, session) {
+pub fn note_stream_failure<Arg0, Arg1>(fallback_mode /*RT-TODO optional param type*/: Arg0, session: Arg1){
   let fallback_mode = fallback_mode.unwrap_or(Sticky);
   mutex::lock(pool_mutex);
   let count =
@@ -124,14 +124,14 @@ pub fn note_stream_failure(fallback_mode /*RT-TODO optional param type*/, sessio
   } }
 }
 
-pub fn reset_stream_failures(session) {
+pub fn reset_stream_failures<Arg0>(session: Arg0){
   mutex::lock(pool_mutex);
   hashtbl::remove(stream_failures, session);
   mutex::unlock(pool_mutex)
 }
 
 // Pool.close/closeAll: forget the session, HTTP fallback included.
-pub fn close(session) {
+pub fn close<Arg0>(session: Arg0){
   mutex::lock(pool_mutex);
   let entry = hashtbl::find_opt(pool, session);
   hashtbl::remove(pool, session);
@@ -162,7 +162,7 @@ pub fn init_responses_ws() { // RT-TODO: top-level initializer
 // Promote the staged checkpoint after the caller consumed a
 // completed exchange; a pending checkpoint that is never completed
 // is dropped (with the old checkpoint) at the next exchange.
-pub fn complete(session) {
+pub fn complete<Arg0>(session: Arg0){
   mutex::lock(pool_mutex);
   (match hashtbl::find_opt(pool, session) {
      Some((Host(host))) => { (
@@ -175,7 +175,7 @@ pub fn complete(session) {
   mutex::unlock(pool_mutex)
 }
 
-pub fn discard_checkpoint(session) {
+pub fn discard_checkpoint<Arg0>(session: Arg0){
   mutex::lock(pool_mutex);
   (match hashtbl::find_opt(pool, session) {
      Some((Host(host))) => {
@@ -186,7 +186,7 @@ pub fn discard_checkpoint(session) {
 }
 
 // Test/observability seam: the promoted checkpoint's response id.
-pub fn checkpoint_response_id(session) {
+pub fn checkpoint_response_id<Arg0>(session: Arg0){
   mutex::lock(pool_mutex);
   let id =
     match hashtbl::find_opt(pool, session) {
@@ -204,7 +204,7 @@ pub fn checkpoint_response_id(session) {
 // rotate on affinity change or age (rotateAfterMs: openai/azure
 // 55m, xai 24m). on_handshake/on_send/on_receive are the pool
 // interceptor hooks.
-pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO optional param type*/, connect_timeout_ms /*RT-TODO optional param type*/, on_handshake /*RT-TODO optional param type*/, on_send /*RT-TODO optional param type*/, on_receive /*RT-TODO optional param type*/, shape /*RT-TODO optional param type*/, fallback_mode /*RT-TODO optional param type*/, openai_beta /*RT-TODO optional param type*/, url_transform /*RT-TODO optional param type*/, request: crate::provider_transport::Request, on_payload) {
+pub fn execute_locked<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9, Arg10, Arg11, Arg12>(session: Arg0, name: Arg1, idle_timeout_ms: Arg2, rotate_after_ms /*RT-TODO optional param type*/: Arg3, connect_timeout_ms /*RT-TODO optional param type*/: Arg4, on_handshake /*RT-TODO optional param type*/: Arg5, on_send /*RT-TODO optional param type*/: Arg6, on_receive /*RT-TODO optional param type*/: Arg7, shape /*RT-TODO optional param type*/: Arg8, fallback_mode /*RT-TODO optional param type*/: Arg9, openai_beta /*RT-TODO optional param type*/: Arg10, url_transform /*RT-TODO optional param type*/: Arg11, request: crate::provider_transport::Request, on_payload: Arg12){
   let rotate_after_ms = rotate_after_ms.unwrap_or(default_rotate_after_ms);
   let connect_timeout_ms = connect_timeout_ms.unwrap_or(default_connect_timeout_ms);
   let fallback_mode = fallback_mode.unwrap_or(Sticky);
@@ -325,7 +325,7 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
                        host.checkpoint = None;
                      }
                      let current_host = Box::new(host);
-                     fn attempt(host, retried) {
+                     fn attempt<Arg0, Arg1>(host: Arg0, retried: Arg1){
                        *current_host = host;
                        let (message, mode) =
                          create(shape, Some(host.checkpoint), channel)
@@ -580,7 +580,7 @@ pub fn execute_locked(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO 
 
 // Concurrent calls on one session serialize; frames never
 // interleave (websocket-pool.ts owner queue).
-pub fn execute(session, name, idle_timeout_ms, rotate_after_ms /*RT-TODO optional param type*/, connect_timeout_ms /*RT-TODO optional param type*/, on_handshake /*RT-TODO optional param type*/, on_send /*RT-TODO optional param type*/, on_receive /*RT-TODO optional param type*/, shape /*RT-TODO optional param type*/, fallback_mode /*RT-TODO optional param type*/, openai_beta /*RT-TODO optional param type*/, url_transform /*RT-TODO optional param type*/, request, on_payload) {
+pub fn execute<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9, Arg10, Arg11, Arg12, Arg13>(session: Arg0, name: Arg1, idle_timeout_ms: Arg2, rotate_after_ms /*RT-TODO optional param type*/: Arg3, connect_timeout_ms /*RT-TODO optional param type*/: Arg4, on_handshake /*RT-TODO optional param type*/: Arg5, on_send /*RT-TODO optional param type*/: Arg6, on_receive /*RT-TODO optional param type*/: Arg7, shape /*RT-TODO optional param type*/: Arg8, fallback_mode /*RT-TODO optional param type*/: Arg9, openai_beta /*RT-TODO optional param type*/: Arg10, url_transform /*RT-TODO optional param type*/: Arg11, request: Arg12, on_payload: Arg13){
   let lock = session_lock(session);
   mutex::lock(lock);
   fun::protect(

@@ -11,7 +11,7 @@ let fields = [ ("action", action_json) ];
     if inspect { fields + [ ("inspect", crate::json::bool true) ] } else { fields;
   let fields =
     match target { /* RT-TODO: match arms/close */ Some(target) => fields + [ ("target", target) ] | None => fields;
-  crate::json::Object fields
+  crate::json::Object Fields
 
 /** Dispatch one action to the session's attached desktop and block for
     its result. [connection_id], when given, pins the request to the
@@ -228,7 +228,7 @@ pub fn target_to_json<T0>(target: T0) {
 crate::json::Object
     [
       ( "resources",
-        crate::json::Array (list_map (|resource| crate::json::String resource) target.resources)
+        crate::json::Array (ListMap (|Resource| crate::json::String Resource) Target.resources)
       ),
       ("key", crate::json::String target.key),
     ]
@@ -236,14 +236,14 @@ crate::json::Object
 pub struct TargetHandle {
     pub connection_id: String,
     pub tab: Option<crate::json::Json>,
-    // RT-TODO: record field /* Two-phase permission: [inspect] asks the desktop what the action
+    /* RT-TODO: record field Two-phase permission: [inspect] asks the desktop what the action
      would touch ({resources, key}) without running it; the caller
      authorizes those resources, then [request] runs the action
      pinned to that target. connection.ts exposes this on
      target(); tools.ts execute does !call it in v2.6.6 (its
      authorize names the operation only), so execute keeps the
-     single-phase path and this handle is the ported API surface. */   inspect : () -> Result<target, error,String>
-    pub request: Box<dyn Fn(crate::json::Json, target, ()) -> Result<crate::json::Json, error,String>>,
+     */ pub inspect: Box<dyn Fn(()) -> Result<Target, Error>>,
+    pub request: Box<dyn Fn(crate::json::Json, Target, ()) -> Result<crate::json::Json, Error>>,
 }/** connection.ts target: select the attachment/tab once; requests go
     to that attachment even if file IO waits — one that closes first
     runs nothing. */
@@ -382,7 +382,7 @@ if (!(valid_tunnel_host host)) || port < 1 || port > 65_535 {
                      egress on every final IP, connect to the checked
                      IP. Disposal/close aborts the connect. */
                   (match
-                     crate::browser_egress::resolve_and_connect policy host port
+                     crate::browser_egress::resolve_and_connect Policy Host Port
                        (|()|                          with_lock t.mutex (|()|                              att.tunnels_disposed || tunnel.evicted))
                        
                          (int_of_float (tunnel_connect_timeout_s * 1000.))
@@ -661,7 +661,7 @@ let att =
       None => None,
       Some(policy) =>           let mut = |mux_ref| None;
           let mux =
-            crate::browser_stream_mux::create_server_mux socket policy
+            crate::browser_stream_mux::create_server_mux Socket Policy
               (|_info|                 let should_detach =
                   with_lock t.mutex (|()|                       match (mux_ref, att.stream) { /* RT-TODO: match arms/close */
                       Some(mux), Some(current) if current == mux =>                           att.stream = None;
@@ -746,7 +746,7 @@ pub fn select_browser_rule<T0>(rules: T0) {
 let ignore_case = crate::platform::is_windows;
   list_fold_left
     (|found (rule : crate::permission::rule)|       if
-        crate::permission::wildcard_match ignore_case "browser" rule.action
+        crate::permission::wildcard_match IgnoreCase "Browser" Rule.action
         && crate::permission::wildcard_match ignore_case operation rule.resource
       { Some(rule) }
       else { found }

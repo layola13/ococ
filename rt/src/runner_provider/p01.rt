@@ -1,5 +1,6 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 01 of runner_provider
+use super::{p02::*, p03::*, p04::*, p05::*, p06::*, p07::*, p08::*, p09::*};
 
 // Real provider wiring for the session runner, aligned with
 // opencode's model selection and request preparation:
@@ -99,7 +100,7 @@ pub struct Config {
     pub getenv: Box<dyn Fn(String) -> Option<String>>,
     pub configured_model: Option<crate::model_ref::ModelRef>,
     pub recent_model: Option<crate::model_ref::ModelRef>,
-    pub tools: crate::provider_openai::Vec<Tool>,
+    pub tools: Vec<crate::provider_openai::Tool>,
     pub prompt_tool_names: Option<Vec<String>>,
     pub request_kind: String,
     pub output_cap: Option<i64>,
@@ -115,7 +116,7 @@ pub struct Config {
     pub on_event: Box<dyn Fn(crate::turn::Event) -> ()>,
     pub oauth_env: Option<crate::oauth_exec::Env>,
     pub credential_lock_dir: Option<String>,
-    pub persist_credential: (String -> crate::credential::Value - Result<(), String>)>,
+    pub persist_credential: Option<Box<dyn Fn(String, crate::credential::Value) -> Result<(), String>>>,
     pub identity_service: Option<crate::identity::Service>,
     pub attachment_paths: Box<dyn Fn(Vec<crate::message::Message>) -> Option<crate::media_lowering::AttachmentPaths>>,
     pub catalog_gates: crate::tool_namespace::Gates,
@@ -124,10 +125,10 @@ pub struct Config {
     pub catalog_video: bool,
     pub catalog_artifact_description: Option<String>,
     pub catalog_state: Option<Vec<(String, crate::json::Json)>>,
-    pub on_catalog_state: (Vec<(String, crate::json::Json)> - ())>,
-    pub catalog_state_on_change: (Vec<String ,  Option<crate::json::Json>> -> Vec<String , Option<String>> -> String -> bool - ())>,
+    pub on_catalog_state: Option<Box<dyn Fn(Vec<(String, crate::json::Json)>) -> ()>>,
+    pub catalog_state_on_change: Option<Box<dyn Fn(Vec<(String, Option<crate::json::Json>)>, Vec<(String, Option<String>)>, String, bool) -> ()>>,
     pub verbatim_system: bool,
-    pub native_safety: Vec<String , Option<String>>,
+    pub native_safety: Vec<(String, Option<String>)>,
     pub directory: String,
     pub claude_storage: Option<crate::claude_agent::Storage>,
 }

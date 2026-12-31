@@ -1,7 +1,7 @@
 // Ported from lib/tui_notty.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn note_terminal_focus(focused: _) {
+pub fn note_terminal_focus(focused: super::RtTodo) {
     {
         if (focused && ((*terminal_focused) != Some(true))) {
             { *focus_repaint_pending = true; };
@@ -38,7 +38,7 @@ pub fn reset_terminal_focus(_unit: ()) {
    CSI ?997;1n dark / ?997;2n light). [None] until the terminal
    reports; theme.mode=system (or absent) follows this, a
    dark/light config lock ignores it.  */
-pub fn color_scheme_mode(_unit: ()) -> Option</* RT-TODO: polymorphic variant [Dark, Light] */ _> {
+pub fn color_scheme_mode(_unit: ()) -> Option</* RT-TODO: polymorphic variant [Dark, Light] */ super::RtTodo> {
     match (*color_scheme_reported) {
         Some(1) => Some(Dark),
         Some(2) => Some(Light),
@@ -46,7 +46,7 @@ pub fn color_scheme_mode(_unit: ()) -> Option</* RT-TODO: polymorphic variant [D
     }
 }
 
-pub fn note_caps_mode(mode: _, ps: _) {
+pub fn note_caps_mode(mode: super::RtTodo, ps: super::RtTodo) {
     {
         let supported = (ps != 0);
         {
@@ -61,7 +61,7 @@ pub fn note_caps_mode(mode: _, ps: _) {
     }
 }
 
-pub fn note_sync_reported(supported: _) {
+pub fn note_sync_reported(supported: super::RtTodo) {
     {
         { *sync_reported = Some(supported); };
         { *caps_answered = true; }
@@ -72,9 +72,9 @@ pub fn note_caps_answered(_unit: ()) {
     { *caps_answered = true; }
 }
 
-pub fn hex_decode(text: _) {
+pub fn hex_decode(text: super::RtTodo) {
     {
-        fn value(c: _) {
+        fn value(c: super::RtTodo) {
             if ((c >= b'0') && (c <= b'9')) {
                 ((c as i64) - (b'0' as i64))
             } else {
@@ -92,7 +92,7 @@ pub fn hex_decode(text: _) {
         {
             let mut buf = String::with_capacity((((text.len() as i64) / 2)) as usize);
             {
-                fn go(i: _) {
+                fn go(i: super::RtTodo) {
                     if ((i + 1) < (text.len() as i64)) {
                         {
                             let hi = (value)(text[(i) as usize]);
@@ -117,7 +117,7 @@ pub fn hex_decode(text: _) {
 
 /* DCS 1 + r <hex key> = <hex value> ; ... : RGB or Tc present
    means 24-bit color.  */
-pub fn note_xtgettcap(body: _) {
+pub fn note_xtgettcap(body: super::RtTodo) {
     {
         { *caps_answered = true; };
         if (((body.len() as i64) > 3) && (body[(0) as usize..((0) + (3)) as usize].to_string() == "1+r")) {
@@ -137,7 +137,7 @@ pub fn note_xtgettcap(body: _) {
 
 /* DCS > | <name> <version>: the terminals the original trusts
    for truecolor by name.  */
-pub fn note_xtversion(body: _) {
+pub fn note_xtversion(body: super::RtTodo) {
     {
         { *caps_answered = true; };
         if (((body.len() as i64) > 2) && (body[(0) as usize..((0) + (2)) as usize].to_string() == ">|")) {
@@ -148,12 +148,12 @@ pub fn note_xtversion(body: _) {
                     {
                         let lower = name.to_ascii_lowercase();
                         {
-                            fn contains(sub: _) {
+                            fn contains(sub: super::RtTodo) {
                                 {
                                     let n = (lower.len() as i64);
                                     let m = (sub.len() as i64);
                                     {
-                                        fn go(i: _) {
+                                        fn go(i: super::RtTodo) {
                                             (((i + m) <= n) && ((lower[(i) as usize..((i) + (m)) as usize].to_string() == sub) || (go)((i + 1))))
                                         }
                                         (go)(0)
@@ -253,7 +253,7 @@ pub fn truecolor_terminal(_unit: ()) {
     }
 }
 
-pub fn quantize_component(v: _) {
+pub fn quantize_component(v: super::RtTodo) {
     if (v < 48) {
         0
     } else {
@@ -265,7 +265,7 @@ pub fn quantize_component(v: _) {
     }
 }
 
-pub fn quantize_rgb(r: _, g: _, b: _) {
+pub fn quantize_rgb(r: super::RtTodo, g: super::RtTodo, b: super::RtTodo) {
     if ((((r == g) && (g == b)) && (r > 8)) && (r < 248)) {
         (232 + ((r - 8) / 10))
     } else {
@@ -273,7 +273,7 @@ pub fn quantize_rgb(r: _, g: _, b: _) {
     }
 }
 
-pub fn quantize_sgr(seq: _) {
+pub fn quantize_sgr(seq: super::RtTodo) {
     if (truecolor_terminal)(()) {
         seq
     } else {
@@ -282,7 +282,7 @@ pub fn quantize_sgr(seq: _) {
             {
                 let parts = body.split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>();
                 {
-                    fn go(__arg: _) {
+                    fn go(__arg: super::RtTodo) {
                         match __arg {
                             /* RT-TODO: cons pattern head/tail */ [kind @ "38" | "48", ..] /* tail: /* RT-TODO: cons pattern head/tail */ ["2", ..] /* tail: /* RT-TODO: cons pattern head/tail */ [r, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [g, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [b, ..] /* tail: rest */ */ */ */ */ => {
                             let n = (quantize_rgb)((r).parse::<i64>().unwrap_or_else(|_| panic!("int_of_string")), (g).parse::<i64>().unwrap_or_else(|_| panic!("int_of_string")), (b).parse::<i64>().unwrap_or_else(|_| panic!("int_of_string")));
@@ -304,7 +304,7 @@ pub fn quantize_sgr(seq: _) {
     }
 }
 
-pub fn dedup_sgr(text: _) {
+pub fn dedup_sgr(text: super::RtTodo) {
     {
         let len = (text.len() as i64);
         {
@@ -312,11 +312,11 @@ pub fn dedup_sgr(text: _) {
             {
                 let mut last = Box::new("");
                 {
-                    fn go(i: _) {
+                    fn go(i: super::RtTodo) {
                         if (i < len) {
                             if (((text[(i) as usize] == '\u{1b}') && ((i + 1) < len)) && (text[((i + 1)) as usize] == b'[')) {
                                 {
-                                    fn skip(j: _) {
+                                    fn skip(j: super::RtTodo) {
                                         if (j < len) {
                                             {
                                                 let c = (text[(j) as usize] as i64);
@@ -388,7 +388,7 @@ pub fn create_frame_diff(_unit: ()) {
     FrameDiff { prev_rows: Vec::new(), prev_size: (0, 0), prev_cursor: None, prev_cursor_style: None, force_full: true }
 }
 
-pub fn invalidate_frame(diff: _) {
+pub fn invalidate_frame(diff: super::RtTodo) {
     { diff.force_full = true; }
 }
 
@@ -396,13 +396,13 @@ pub fn invalidate_frame(diff: _) {
    text run of every row; that clear-to-default-bg is the ghost
    band. The row paints the full frame width, so the erase is
    never needed.  */
-pub fn strip_erase(row: _) {
+pub fn strip_erase(row: super::RtTodo) {
     {
         let len = (row.len() as i64);
         {
             let mut buf = String::with_capacity((len) as usize);
             {
-                fn go(i: _) {
+                fn go(i: super::RtTodo) {
                     if (i < len) {
                         if (((((i + 2) < len) && (row[(i) as usize] == '\u{1b}')) && (row[((i + 1)) as usize] == b'[')) && (row[((i + 2)) as usize] == b'K')) {
                             (go)((i + 3))
@@ -423,7 +423,7 @@ pub fn strip_erase(row: _) {
     }
 }
 
-pub fn frame_rows(width: _, height: _, image: _) {
+pub fn frame_rows(width: super::RtTodo, height: super::RtTodo, image: super::RtTodo) {
     {
         let mut buf = String::with_capacity(((width * 4)) as usize);
         (0..(height)).map(|i| (|y| {
@@ -458,17 +458,17 @@ pub struct RowToken {
     pub escape: bool,
 }
 
-pub fn row_tokens(row: _) {
+pub fn row_tokens(row: super::RtTodo) {
     {
         let len = (row.len() as i64);
         {
-            fn go(i: _, acc: _) {
+            fn go(i: super::RtTodo, acc: super::RtTodo) {
                 if (i >= len) {
                     { let mut v = acc.clone(); v.reverse(); v }
                 } else {
                     if (((row[(i) as usize] == '\u{1b}') && ((i + 1) < len)) && (row[((i + 1)) as usize] == b'[')) {
                         {
-                            fn skip(j: _) {
+                            fn skip(j: super::RtTodo) {
                                 if (j < len) {
                                     {
                                         let c = (row[(j) as usize] as i64);
@@ -541,7 +541,7 @@ pub struct RowCell {
     pub cwide: bool,
 }
 
-pub fn row_cells(row: _, width: _) {
+pub fn row_cells(row: super::RtTodo, width: super::RtTodo) {
     {
         let tokens = (row_tokens)(row);
         {
@@ -595,14 +595,14 @@ pub fn row_cells(row: _, width: _) {
     }
 }
 
-pub fn row_span_output(width: _, y: _, prev: _, row: _) {
+pub fn row_span_output(width: super::RtTodo, y: super::RtTodo, prev: super::RtTodo, row: super::RtTodo) {
     {
         fn full_row(_unit: ()) {
             format!("{}{}", format!("\u{1b}[{};1H", (y + 1)), row)
         }
         match ((row_cells)(prev, width), (row_cells)(row, width)) {
             (Some(prev_cells), Some(cells)) => {
-                fn changed(x: _) {
+                fn changed(x: super::RtTodo) {
                     ((prev_cells[(x) as usize].ctext != cells[(x) as usize].ctext) || (prev_cells[(x) as usize].cstyle != cells[(x) as usize].cstyle))
                 }
                 {
@@ -717,7 +717,7 @@ pub fn row_span_output(width: _, y: _, prev: _, row: _) {
     }
 }
 
-pub fn diff_frame_output(diff: _, width: _, height: _, image: _, cursor: _, cursor_style: _) {
+pub fn diff_frame_output(diff: super::RtTodo, width: super::RtTodo, height: super::RtTodo, image: super::RtTodo, cursor: super::RtTodo, cursor_style: super::RtTodo) {
     {
         let rows = (frame_rows)(width, height, image);
         {
@@ -811,11 +811,11 @@ pub fn diff_frame_output(diff: _, width: _, height: _, image: _, cursor: _, curs
    (EINTR from SIGWINCH, EAGAIN, write returning 0) must make
    the caller invalidate the diff and repaint in full, or the
    unwritten rows are never redrawn and stale text lingers.  */
-pub fn write_frame_blocking(text: _) {
+pub fn write_frame_blocking(text: super::RtTodo) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let bytes = text.as_bytes().to_vec();
         {
-            fn go(offset: _) {
+            fn go(offset: super::RtTodo) {
                 if (offset >= (bytes.len() as i64)) {
                     true
                 } else {

@@ -1,732 +1,598 @@
 // Ported from lib/oauth_exec.ml (ococ 0.1.249)
-/* Non-console OAuth method executors + command methods, mirroring
-   opencode (read as plain text only):
-   - packages/core/src/plugin/provider/{github-copilot,xai,gitlab,
-     chatgpt,openai,google-ai-plan,poe,snowflake-cortex,litellm,
-     digitalocean}.ts authorize/callback/refresh/revoke
-   - packages/core/src/oauth/{loopback,redirect,page,dpop}.ts
-   - packages/core/src/integration.ts oauth/command attempt lifecycle
-     (10 minute attempt lifetime, settle -> credential create,
-     command: spawn argv, stderr is the pending message, stdout
-     trimmed is the key credential)
-   - packages/core/src/wellknown/plugin.ts command registration
-   Transport, clock, sleep, storage and credential persistence are
-   injected; the loopback listener and command spawn are real.
-   No login happens until a caller drives connect/status/complete. */
-
-/* --- injected environment --- */
-
+// /* Non-console OAuth method executors + command methods, mirroring
+//   opencode (read as plain text only):
+//   - packages/core/src/plugin/provider/{github-copilot,xai,gitlab,
+//     chatgpt,openai,google-ai-plan,poe,snowflake-cortex,litellm,
+//     digitalocean}.ts authorize/callback/refresh/revoke
+//   - packages/core/src/oauth/{loopback,redirect,page,dpop}.ts
+//   - packages/core/src/integration.ts oauth/command attempt lifecycle
+//     (10 minute attempt lifetime, settle -> credential create,
+//     command: spawn argv, stderr is the pending message, stdout
+//     trimmed is the key credential)
+//   - packages/core/src/wellknown/plugin.ts command registration
+//   Transport, clock, sleep, storage and credential persistence are
+//   injected; the loopback listener and command spawn are real.
+//   No login happens until a caller drives connect/status/complete. */
+// /* --- injected environment --- */
 pub type RtAny = String; // RT-TODO: placeholder type
 pub struct HttpRequest {
     pub meth: String,
     pub url: String,
-    pub headers: Vec<(String , String)>,
+    pub headers: Vec<(String, String)>, // RT-TODO: orig type Vec<(String , String)>
     pub body: String,
-
 }
 pub struct HttpResponse {
     pub status: i64,
-    pub headers: Vec<(String , String)>,
+    pub headers: Vec<(String, String)>, // RT-TODO: orig type Vec<(String , String)>
     pub body: String,
-
 }
 pub struct Env {
     pub transport: RtAny,
     pub user_agent: String,
     pub now_ms: RtAny,
-    /* Plugin storage (chatgpt host id / expired clients, google
-     reconsent flag). */
+//    /* Plugin storage (chatgpt host id / expired clients, google
+//     reconsent flag). */
     pub storage_get: RtAny,
-    pub storage_set: String, crate::json::Json ,
-    /* Active stored credential, for chatgpt reconnect detection. */
+    pub storage_set: Box<dyn Fn(String, RtAny) -> ()>, // RT-TODO: orig fn-type field String, crate::json::Json ,
+//    /* Active stored credential, for chatgpt reconnect detection. */
     pub active_credential: RtAny,
-    /* Command argv for a command method, from the integration list. */
+//    /* Command argv for a command method, from the integration list. */
     pub command_of: RtAny,
-    /* Configured LiteLLM baseURL (settings), if any. */
+//    /* Configured LiteLLM baseURL (settings), if any. */
     pub litellm_base_url: Option<String>,
-
 }
-pub fn attempt_lifetime_ms() {
-    10 * 60 * 1000
-
-}
-pub fn polling_safety_margin_ms() {
-    3000
-
-
+pub fn attempt_lifetime_ms() -> i64 { 10 * 60 * 1000 }
+pub fn polling_safety_margin_ms() -> i64 { 3000 }
 // RT-TODO: local operator definition
-
-/* --- small helpers --- */
-
-}
-pub fn trim() {
-    String::trim
-
-
-}
-pub fn starts_with(prefix: RtAny, s: RtAny) {
-  String::length s >= String::length prefix
-  && String::sub s 0 (String::length prefix) = prefix
-
-
-}
-pub fn ends_with(suffix: RtAny, s: RtAny) {
-  String::length s >= String::length suffix
-  && String::sub s (String::length s - String::length suffix)
-       (String::length suffix)
-     = suffix
-
-
-}
-pub fn strip_trailing_slashes(s: RtAny) {
-  let n = ref (String::length s);
-  while *n > 0 && s[*n - 1] = b'/' {
-    n -= 1
-  };
-  String::sub s 0 *n
-
-
-}
-pub fn contains(needle: RtAny, haystack: RtAny) {
-  let ln = String::length needle and lh = String::length haystack;
-  pub fn go(i: RtAny) { i + ln <= lh && (String::sub haystack i ln = needle || go (i + 1)) }
-  ln = 0 || go 0
-
-/* URLSearchParams encoding: application/x-www-form-urlencoded. */
-
-}
-pub fn url_encode(s: RtAny) {
-  let buf = buffer::create (String::length s);
-  String::iter
-    (|c|
-      match c {
-      b'A' .. b'Z' | b'a' .. b'z' | b'0' .. b'9' | b'*' | b'-' | b'.' | b'_' => 
-          buffer::add_char buf c
-      b' ' => buffer::add_char buf b'+'
-      c => printf::bprintf buf "%%%02X" (u8::code c))
-    s;
-  buffer::contents buf
-
-
-
-}}
-pub fn url_decode(s: RtAny) {
-  let buf = buffer::create (String::length s);
-  pub fn hex(c: RtAny) {  };
-    match c {
-    b'0' .. b'9' => u8::code c - u8::code b'0'
-    b'a' .. b'f' => u8::code c - u8::code b'a' + 10
-    b'A' .. b'F' => u8::code c - u8::code b'A' + 10
-    _ => -1
-  let loop = |i| {  };
-    if i < String::length s {
-      match s[i] {
-      b'+' => 
-          buffer::add_char buf b' ',
-          loop (i + 1)
-      b'%' if i + 2 < String::length s && hex s[i + 1] >= 0 && hex s[i + 2] >= 0 => 
-          pub buffer: (:add_char buf (u8::chr ((hex s[i + 1], 16) + hex s[i + 2]))),
-          loop (i + 3)
-      c => 
-          buffer::add_char buf c,
-          loop (i + 1)
-  loop 0;
-  buffer::contents buf
-
-
-
-}}}}
-pub fn form_encode(fields: RtAny) {
-  fields
-  /*RT-TODO: pipe |>*/ list::map (|k, v| url_encode k + "=" + url_encode v)
-  /*RT-TODO: pipe |>*/ String::concat "&"
-
-
-}
-pub fn query_params(url: RtAny) {
-  let mut query =
-    match String::index_opt url b'?' {
-    Some(i) => 
-        let mut rest = String::sub url (i + 1) (String::length url - i - 1);
-        (match String::index_opt rest b'#' {
-         Some(j) => String::sub rest 0 j
-         None => rest)
-    None => (
-        /* Implicit-flow fragments carry the token (digitalocean). */
-        match String::index_opt url b'#' {
-        Some(i) => String::sub url (i + 1) (String::length url - i - 1)
-        None => "")
-  if query = "" { []
-  } else {
-    query /*RT-TODO: pipe |>*/ String::split_on_char b'&'
-    /*RT-TODO: pipe |>*/ list::filter_map (|pair|
-           match String::index_opt pair b'=' {
-           Some(i) => 
-               Some
-                 ( url_decode (String::sub pair 0 i),
-                   url_decode
-                     (String::sub pair (i + 1) (String::length pair - i - 1)) )
-           None => Some (url_decode pair, ""))
-
-
-
-
-}}}}}}
-pub fn param(params: RtAny, key: RtAny) {
-    list::assoc_opt key params
-
-
-}
-pub fn origin_of(url: RtAny) {
-  match String::index_opt url b'/' {
-  _ => (
-      let mut scheme_end = 
-        if starts_with /*~*/prefix: "https://" url { 8
-        } else { if starts_with /*~*/prefix: "http://" url { 7
-        } else { 0
-      if scheme_end = 0 { None
-      } else {
-        let mut rest = String::sub url scheme_end (String::length url - scheme_end);
-        let mut host = 
-          match String::index_opt rest b'/' {
-          Some(i) => String::sub rest 0 i
-          None => rest
-        if host = "" { None
-        } else { Some (String::sub url 0 scheme_end + host))
-
-
-
-}}}}}}}
-pub fn host_of(url: RtAny) {
-  match origin_of url {
-  None => None
-  Some(origin) => 
-      let mut scheme_end = if starts_with /*~*/prefix: "https://" origin { 8 } else { 7;
-      Some (String::sub origin scheme_end (String::length origin - scheme_end))
-
-/* --- JSON field access --- */
-
-
-
-}}}
-pub fn json_of_body(body: RtAny) {
-  match crate::json::parse body { Ok(json) -> Some(json) | Error _ -> None
-
-
-
-}}
-pub fn jstring(json: RtAny, key: RtAny) {
-    option::bind (crate::json::find key json) crate::json::as_string
-
-}
-pub fn jint(json: RtAny, key: RtAny) {
-    option::bind (crate::json::find key json) crate::json::as_int
-
-
-}
-pub fn jfloat(json: RtAny, key: RtAny) {
-  match crate::json::find key json {
-  Some(value) => crate::json::as_float value
-  None => None
-
-
-
-}}
-pub fn header(response: RtAny, name: RtAny) {
-  list::find_map
-    (|key, value|
-      if String::lowercase_ascii key = String::lowercase_ascii name {
-        Some(value)
-      } else { None)
-    response.headers
-
-/* --- base64url decode (JWT claims) --- */
-
-
-
-}}
-pub fn base64url_decode(s: RtAny) {
-  let value = |c| {  };
-    match c {
-    b'A' .. b'Z' => u8::code c - u8::code b'A'
-    b'a' .. b'z' => u8::code c - u8::code b'a' + 26
-    b'0' .. b'9' => u8::code c - u8::code b'0' + 52
-    b'-' | b'+' => 62
-    b'_' | b'/' => 63
-    _ => -1
-  let mut buf = buffer::create (String::length s * 3 / 4);
-  let mut acc = ref 0 and bits = ref 0;
-  String::iter
-    (|c|
-      let mut v = value c;
-      if v >= 0 { {
-        acc = (/*acc << 6) | v) & 0xffffff;
-        bits = *bits + 6;
-        if *bits >= 8 { {
-          bits = *bits - 8;
-          buffer::add_char buf (u8::chr (/*acc >> *bits) & 0xff))
-}
-      })
-    s;
-  buffer::contents buf
-
-pub fn jwt_claims(token: RtAny) {
-  match String::split_on_char b'.' token {
-  | _ /*RT-TODO: cons ::*/ , payload /*RT-TODO: cons ::*/ , _ => json_of_body (base64url_decode payload)
-  _ => None
-
-}
-pub fn base64_encode(s: RtAny) {
-  let mut alphabet = 
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  let mut buf = buffer::create ((String::length s + 2) / 3 * 4);
-  let mut n = String::length s;
-  let loop = |i| {  };
-    if i < n { {
-      let mut a = u8::code s[i];
-      let mut b = if i + 1 < n { u8::code s[i + 1] } else { 0;
-      let mut c = if i + 2 < n { u8::code s[i + 2] } else { 0;
-      pub buffer: :add_char buf alphabet[a >> 2],
-      pub buffer: :add_char buf alphabet[((a & 3) << 4) | (b >> 4)],
-      buffer::add_char buf
-        (if i + 1 < n { alphabet[((b & 15) << 2) | (c >> 6)]
-         } else { b'=');
-      buffer::add_char buf (if i + 2 < n { alphabet[c & 63] } else { b'=');
-      loop (i + 3)
-}
-  loop 0;
-  buffer::contents buf
-
-/* --- callback pages (oauth/page.ts, lib/oauth_page.ml) --- */
-
-pub fn page_success(provider: RtAny) {
-    crate::oauth_page::success ?provider ()
-
-}
-pub fn page_error(provider: RtAny, detail: RtAny) {
-    crate::oauth_page::error ?provider detail
-
-}
-pub fn page_cancelled(provider: RtAny) {
-    crate::oauth_page::cancelled ?provider ()
-
-/* digitalocean bootstrap: moves the implicit-flow fragment into a
-   POST to tokenPath (oauth/page.ts bootstrap). */
-}
-pub fn page_bootstrap(token_path: RtAny, provider: RtAny) {
-  crate::oauth_page::bootstrap token_path provider ()
-
-/* --- loopback listener (oauth/loopback.ts) --- */
-
-}
+// /* --- small helpers --- */
+pub fn trim(s: String) -> String { s.trim().to_string() } // RT-TODO: orig fn value String::trim, param added
+//    String::trim
+pub fn starts_with(prefix: RtAny, s: RtAny) { panic!("RT-TODO: oauth_exec::starts_with body not yet ported"); }
+//  String::length s >= String::length prefix
+//  && String::sub s 0 (String::length prefix) = prefix
+pub fn ends_with(suffix: RtAny, s: RtAny) { panic!("RT-TODO: oauth_exec::ends_with body not yet ported"); }
+//  String::length s >= String::length suffix
+//  && String::sub s (String::length s - String::length suffix)
+//       (String::length suffix)
+//     = suffix
+pub fn strip_trailing_slashes(s: RtAny) { panic!("RT-TODO: oauth_exec::strip_trailing_slashes body not yet ported"); }
+//  let n = ref (String::length s);
+//  while *n > 0 && s[*n - 1] = b'/' {
+//    n -= 1
+//  };
+//  String::sub s 0 *n
+pub fn contains(needle: RtAny, haystack: RtAny) { panic!("RT-TODO: oauth_exec::contains body not yet ported"); }
+//  let ln = String::length needle and lh = String::length haystack;
+//  pub fn go(i: RtAny) { i + ln <= lh && (String::sub haystack i ln = needle || go (i + 1)) }
+//  ln = 0 || go 0
+// /* URLSearchParams encoding: application/x-www-form-urlencoded. */
+pub fn url_encode(s: RtAny) { panic!("RT-TODO: oauth_exec::url_encode body not yet ported"); }
+//  let buf = buffer::create (String::length s);
+//  String::iter
+//    (|c|
+//      match c {
+//      b'A' .. b'Z' | b'a' .. b'z' | b'0' .. b'9' | b'*' | b'-' | b'.' | b'_' =>
+//          buffer::add_char buf c
+//      b' ' => buffer::add_char buf b'+'
+//      c => printf::bprintf buf "%%%02X" (u8::code c))
+//    s;
+//  buffer::contents buf
+pub fn url_decode(s: RtAny) { panic!("RT-TODO: oauth_exec::url_decode body not yet ported"); }
+//  let buf = buffer::create (String::length s);
+//  pub fn hex(c: RtAny) {  };
+//    match c {
+//    b'0' .. b'9' => u8::code c - u8::code b'0'
+//    b'a' .. b'f' => u8::code c - u8::code b'a' + 10
+//    b'A' .. b'F' => u8::code c - u8::code b'A' + 10
+//    _ => -1
+//  let loop = |i| {  };
+//    if i < String::length s {
+//      match s[i] {
+//      b'+' =>
+//          buffer::add_char buf b' ',
+//          loop (i + 1)
+//      b'%' if i + 2 < String::length s && hex s[i + 1] >= 0 && hex s[i + 2] >= 0 =>
+//          pub buffer: (:add_char buf (u8::chr ((hex s[i + 1], 16) + hex s[i + 2]))),
+//          loop (i + 3)
+//      c =>
+//          buffer::add_char buf c,
+//          loop (i + 1)
+//  loop 0;
+//  buffer::contents buf
+pub fn form_encode(fields: RtAny) -> RtAny { fields }
+//  /*RT-TODO: pipe |>*/ list::map (|k, v| url_encode k + "=" + url_encode v)
+//  /*RT-TODO: pipe |>*/ String::concat "&"
+pub fn query_params(url: RtAny) { panic!("RT-TODO: oauth_exec::query_params body not yet ported"); }
+//  let mut query =
+//    match String::index_opt url b'?' {
+//    Some(i) =>
+//        let mut rest = String::sub url (i + 1) (String::length url - i - 1);
+//        (match String::index_opt rest b'#' {
+//         Some(j) => String::sub rest 0 j
+//         None => rest)
+//    None => (
+//        /* Implicit-flow fragments carry the token (digitalocean). */
+//        match String::index_opt url b'#' {
+//        Some(i) => String::sub url (i + 1) (String::length url - i - 1)
+//        None => "")
+//  if query = "" { []
+//  } else {
+//    query /*RT-TODO: pipe |>*/ String::split_on_char b'&'
+//    /*RT-TODO: pipe |>*/ list::filter_map (|pair|
+//           match String::index_opt pair b'=' {
+//           Some(i) =>
+//               Some
+//                 ( url_decode (String::sub pair 0 i),
+//                   url_decode
+//                     (String::sub pair (i + 1) (String::length pair - i - 1)) )
+//           None => Some (url_decode pair, ""))
+pub fn param(params: RtAny, key: RtAny) { panic!("RT-TODO: oauth_exec::param body not yet ported"); }
+//    list::assoc_opt key params
+pub fn origin_of(url: RtAny) { panic!("RT-TODO: oauth_exec::origin_of body not yet ported"); }
+//  match String::index_opt url b'/' {
+//  _ => (
+//      let mut scheme_end =
+//        if starts_with /*~*/prefix: "https://" url { 8
+//        } else { if starts_with /*~*/prefix: "http://" url { 7
+//        } else { 0
+//      if scheme_end = 0 { None
+//      } else {
+//        let mut rest = String::sub url scheme_end (String::length url - scheme_end);
+//        let mut host =
+//          match String::index_opt rest b'/' {
+//          Some(i) => String::sub rest 0 i
+//          None => rest
+//        if host = "" { None
+//        } else { Some (String::sub url 0 scheme_end + host))
+pub fn host_of(url: RtAny) { panic!("RT-TODO: oauth_exec::host_of body not yet ported"); }
+//  match origin_of url {
+//  None => None
+//  Some(origin) =>
+//      let mut scheme_end = if starts_with /*~*/prefix: "https://" origin { 8 } else { 7;
+//      Some (String::sub origin scheme_end (String::length origin - scheme_end))
+// /* --- JSON field access --- */
+pub fn json_of_body(body: RtAny) { panic!("RT-TODO: oauth_exec::json_of_body body not yet ported"); }
+//  match crate::json::parse body { Ok(json) -> Some(json) | Error _ -> None
+pub fn jstring(json: RtAny, key: RtAny) { panic!("RT-TODO: oauth_exec::jstring body not yet ported"); }
+//    option::bind (crate::json::find key json) crate::json::as_string
+pub fn jint(json: RtAny, key: RtAny) { panic!("RT-TODO: oauth_exec::jint body not yet ported"); }
+//    option::bind (crate::json::find key json) crate::json::as_int
+pub fn jfloat(json: RtAny, key: RtAny) { panic!("RT-TODO: oauth_exec::jfloat body not yet ported"); }
+//  match crate::json::find key json {
+//  Some(value) => crate::json::as_float value
+//  None => None
+pub fn header(response: RtAny, name: RtAny) { panic!("RT-TODO: oauth_exec::header body not yet ported"); }
+//  list::find_map
+//    (|key, value|
+//      if String::lowercase_ascii key = String::lowercase_ascii name {
+//        Some(value)
+//      } else { None)
+//    response.headers
+// /* --- base64url decode (JWT claims) --- */
+pub fn base64url_decode(s: RtAny) { panic!("RT-TODO: oauth_exec::base64url_decode body not yet ported"); }
+//  let value = |c| {  };
+//    match c {
+//    b'A' .. b'Z' => u8::code c - u8::code b'A'
+//    b'a' .. b'z' => u8::code c - u8::code b'a' + 26
+//    b'0' .. b'9' => u8::code c - u8::code b'0' + 52
+//    b'-' | b'+' => 62
+//    b'_' | b'/' => 63
+//    _ => -1
+//  let mut buf = buffer::create (String::length s * 3 / 4);
+//  let mut acc = ref 0 and bits = ref 0;
+//  String::iter
+//    (|c|
+//      let mut v = value c;
+//      if v >= 0 { {
+//        acc = (/*acc << 6) | v) & 0xffffff;
+//        bits = *bits + 6;
+//        if *bits >= 8 { {
+//          bits = *bits - 8;
+//          buffer::add_char buf (u8::chr (/*acc >> *bits) & 0xff))
+//      })
+//    s;
+//  buffer::contents buf
+pub fn jwt_claims(token: RtAny) { panic!("RT-TODO: oauth_exec::jwt_claims body not yet ported"); }
+//  match String::split_on_char b'.' token {
+//  | _ /*RT-TODO: cons ::*/ , payload /*RT-TODO: cons ::*/ , _ => json_of_body (base64url_decode payload)
+//  _ => None
+pub fn base64_encode(s: RtAny) { panic!("RT-TODO: oauth_exec::base64_encode body not yet ported"); }
+//  let mut alphabet =
+//    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+//  let mut buf = buffer::create ((String::length s + 2) / 3 * 4);
+//  let mut n = String::length s;
+//  let loop = |i| {  };
+//    if i < n { {
+//      let mut a = u8::code s[i];
+//      let mut b = if i + 1 < n { u8::code s[i + 1] } else { 0;
+//      let mut c = if i + 2 < n { u8::code s[i + 2] } else { 0;
+//      pub buffer: :add_char buf alphabet[a >> 2],
+//      pub buffer: :add_char buf alphabet[((a & 3) << 4) | (b >> 4)],
+//      buffer::add_char buf
+//        (if i + 1 < n { alphabet[((b & 15) << 2) | (c >> 6)]
+//         } else { b'=');
+//      buffer::add_char buf (if i + 2 < n { alphabet[c & 63] } else { b'=');
+//      loop (i + 3)
+//  loop 0;
+//  buffer::contents buf
+// /* --- callback pages (oauth/page.ts, lib/oauth_page.ml) --- */
+pub fn page_success(provider: RtAny) { panic!("RT-TODO: oauth_exec::page_success body not yet ported"); }
+//    crate::oauth_page::success ?provider ()
+pub fn page_error(provider: RtAny, detail: RtAny) { panic!("RT-TODO: oauth_exec::page_error body not yet ported"); }
+//    crate::oauth_page::error ?provider detail
+pub fn page_cancelled(provider: RtAny) { panic!("RT-TODO: oauth_exec::page_cancelled body not yet ported"); }
+//    crate::oauth_page::cancelled ?provider ()
+// /* digitalocean bootstrap: moves the implicit-flow fragment into a
+//   POST to tokenPath (oauth/page.ts bootstrap). */
+pub fn page_bootstrap(token_path: RtAny, provider: RtAny) { panic!("RT-TODO: oauth_exec::page_bootstrap body not yet ported"); }
+//  crate::oauth_page::bootstrap token_path provider ()
+// /* --- loopback listener (oauth/loopback.ts) --- */
 pub struct Loopback {
-    pub sock: unix::file_descr,
+    pub sock: RtAny, // RT-TODO: orig type unix::file_descr
     pub port: i64,
     pub closed: bool,
 }
-
-pub fn listen_loopback(host: RtAny, port: RtAny, in_use: RtAny) {
-  let mut sock = unix::socket unix::PF_INET unix::SOCK_STREAM 0;
-  pub unix: :set_close_on_exec sock,
-  pub unix: :setsockopt sock unix::SO_REUSEADDR true,
-  let mut addr = 
-    if host = "localhost" || host = "127.0.0.1" { unix::inet_addr_loopback
-    } else { unix::inet_addr_of_string host
-  match unix::bind sock (unix::ADDR_INET (addr, port)) {
-  exception unix::Unix_error (unix::EADDRINUSE, _, _) => 
-      pub unix: :close sock,
-      Error
-        (match in_use {
-         Some(message) => message port
-         None => format! "Address already in use: %d" port)
-  exception unix::Unix_error (error, _, _) => 
-      pub unix: :close sock,
-      Error (unix::error_message error)
-  () => 
-      pub unix: :listen sock 8,
-      pub unix: :set_nonblock sock,
-      let mut actual = 
-        match unix::getsockname sock {
-        unix::ADDR_INET (_, actual) => actual
-        _ => port
-      Ok { sock; port = actual; closed = false }
-
-}
-pub fn close_loopback(server: RtAny) {
-  if *server.closed { {
-    server.closed <- true;
-    /*RT-TODO: try*/ unix::close server.sock { // RT-TODO: with _ -> ()
-}
-
+pub fn listen_loopback(host: RtAny, port: RtAny, in_use: RtAny) { panic!("RT-TODO: oauth_exec::listen_loopback body not yet ported"); }
+//  let mut sock = unix::socket unix::PF_INET unix::SOCK_STREAM 0;
+//  pub unix: :set_close_on_exec sock,
+//  pub unix: :setsockopt sock unix::SO_REUSEADDR true,
+//  let mut addr =
+//    if host = "localhost" || host = "127.0.0.1" { unix::inet_addr_loopback
+//    } else { unix::inet_addr_of_string host
+//  match unix::bind sock (unix::ADDR_INET (addr, port)) {
+//  exception unix::Unix_error (unix::EADDRINUSE, _, _) =>
+//      pub unix: :close sock,
+//      Error
+//        (match in_use {
+//         Some(message) => message port
+//         None => format! "Address already in use: %d" port)
+//  exception unix::Unix_error (error, _, _) =>
+//      pub unix: :close sock,
+//      Error (unix::error_message error)
+//  () =>
+//      pub unix: :listen sock 8,
+//      pub unix: :set_nonblock sock,
+//      let mut actual =
+//        match unix::getsockname sock {
+//        unix::ADDR_INET (_, actual) => actual
+//        _ => port
+//      Ok { sock; port = actual; closed = false }
+pub fn close_loopback(server: RtAny) { panic!("RT-TODO: oauth_exec::close_loopback body not yet ported"); }
+//  if *server.closed { {
+//    server.closed <- true;
+//    /*RT-TODO: try*/ unix::close server.sock { // RT-TODO: with _ -> ()
 pub struct CallbackRequest {
     pub meth: String,
     pub path: String,
-    pub params: Vec<(String , String)>,
+    pub params: Vec<(String, String)>, // RT-TODO: orig type Vec<(String , String)>
     pub body: String,
-    pub respond: i64 -> String -> String -> (),
+    pub respond: Box<dyn Fn(i64, String, String) -> ()>, // RT-TODO: orig type i64 -> String -> String -> ()
+// /* One non-blocking accept+read; None when nothing is waiting. The
+//   handler answers through [respond status content_type body]; a
+//   held-open response (codeFlow) is just a delayed respond call. */
 }
-
-/* One non-blocking accept+read; None when nothing is waiting. The
-   handler answers through [respond status content_type body]; a
-   held-open response (codeFlow) is just a delayed respond call. */
-pub fn poll_loopback(server: RtAny) {
-  match crate::platform::process::select [ server.sock ] [] [] 0.0 {
-  [], _, _ => None
-  _ => (
-      match unix::accept /*~*/cloexec: true server.sock {
-      exception _ => None
-      client, _ => 
-          let mut buf = buffer::create 4096;
-          let mut chunk = Vec<u8>::create 4096;
-          let mut deadline = unix::gettimeofday () + 2.0;
-          let read_more = || {  };
-            let mut text = buffer::contents buf;
-            let mut header_end = 
-              let find = |i| {  };
-                if i + 3 < String::length text
-                   && String::sub text i 4 = "\r\n\r\n"
-                { Some (i + 4)
-                } else { if i < String::length text { find (i + 1)
-                } else { None
-              find 0
-            let mut complete = 
-              match header_end {
-              None => false
-              Some(offset) => 
-                  let mut headers = String::sub text 0 offset;
-                  let mut length = 
-                    headers /*RT-TODO: pipe |>*/ String::split_on_char b'\n'
-                    /*RT-TODO: pipe |>*/ list::find_map (|line|
-                           let mut line = trim line;
-                           if
-                             String::length line > 15
-                             && String::lowercase_ascii
-                                  (String::sub line 0 15)
-                                = "content-length:"
-                           {
-                             int_of_string_opt
-                               (trim
-                                  (String::sub line 15
-                                     (String::length line - 15)))
-                           } else { None)
-                    /*RT-TODO: pipe |>*/ option::value /*~*/default: 0
-                  String::length text - offset >= length
-            if complete || unix::gettimeofday () > deadline { text
-            } else {
-              match crate::platform::process::select [ client ] [] [] 0.5 {
-              [], _, _ => buffer::contents buf
-              _ => (
-                  match unix::read client chunk 0 (Vec<u8>::length chunk) {
-                  0 => buffer::contents buf
-                  n => 
-                      pub buffer: :add_subbytes buf chunk 0 n,
-                      read_more ()
-                  exception _ => buffer::contents buf)
-          let mut raw = read_more ();
-          let mut lines = String::split_on_char b'\n' raw;
-          let mut request_line = match lines with [] -> "" | line /*RT-TODO: cons ::*/ , _ -> trim line;
-          let meth = |__arg0, target| {  };
-            match String::split_on_char b' ' request_line {
-            | meth /*RT-TODO: cons ::*/ , target /*RT-TODO: cons ::*/ , _ => (meth, target)
-            _ => ("GET", "/")
-          let mut path = 
-            match String::index_opt target b'?' {
-            Some(i) => String::sub target 0 i
-            None => target
-          let mut body = 
-            let find = |i| {  };
-              if i + 3 < String::length raw && String::sub raw i 4 = "\r\n\r\n"
-              { String::sub raw (i + 4) (String::length raw - i - 4)
-              } else { if i < String::length raw { find (i + 1)
-              } else { ""
-            find 0
-          let mut responded = ref false;
-          Some
-            {
-              meth;
-              path;
-              params = query_params target;
-              body;
-              respond =
-                (fun status content_type text ->
-                  if !*responded { {
-                    responded = true;
-                    let mut reason = 
-                      match status {
-                      200 => "OK"
-                      400 => "Bad Request"
-                      404 => "Not Found"
-                      409 => "Conflict"
-                      _ => "Status"
-                    let mut response = 
-                      format!
-                        "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: \
-                         %d\r\nConnection: close\r\n\r\n%s"
-                        status reason content_type (String::length text) text
-                    (/*RT-TODO: try*/
-                       ignore
-                         (unix::write client (Vec<u8>::of_string response) 0
-                            (String::length response))
-                     { // RT-TODO: with _ -> ());
-                    /*RT-TODO: try*/ unix::close client { // RT-TODO: with _ -> ()
-                  });
-            })
-
-/* --- attempt lifecycle (integration.ts) --- */
-
-}
+pub fn poll_loopback(server: RtAny) { panic!("RT-TODO: oauth_exec::poll_loopback body not yet ported"); }
+//  match crate::platform::process::select [ server.sock ] [] [] 0.0 {
+//  [], _, _ => None
+//  _ => (
+//      match unix::accept /*~*/cloexec: true server.sock {
+//      exception _ => None
+//      client, _ =>
+//          let mut buf = buffer::create 4096;
+//          let mut chunk = Vec<u8>::create 4096;
+//          let mut deadline = unix::gettimeofday () + 2.0;
+//          let read_more = || {  };
+//            let mut text = buffer::contents buf;
+//            let mut header_end =
+//              let find = |i| {  };
+//                if i + 3 < String::length text
+//                   && String::sub text i 4 = "\r\n\r\n"
+//                { Some (i + 4)
+//                } else { if i < String::length text { find (i + 1)
+//                } else { None
+//              find 0
+//            let mut complete =
+//              match header_end {
+//              None => false
+//              Some(offset) =>
+//                  let mut headers = String::sub text 0 offset;
+//                  let mut length =
+//                    headers /*RT-TODO: pipe |>*/ String::split_on_char b'\n'
+//                    /*RT-TODO: pipe |>*/ list::find_map (|line|
+//                           let mut line = trim line;
+//                           if
+//                             String::length line > 15
+//                             && String::lowercase_ascii
+//                                  (String::sub line 0 15)
+//                                = "content-length:"
+//                           {
+//                             int_of_string_opt
+//                               (trim
+//                                  (String::sub line 15
+//                                     (String::length line - 15)))
+//                           } else { None)
+//                    /*RT-TODO: pipe |>*/ option::value /*~*/default: 0
+//                  String::length text - offset >= length
+//            if complete || unix::gettimeofday () > deadline { text
+//            } else {
+//              match crate::platform::process::select [ client ] [] [] 0.5 {
+//              [], _, _ => buffer::contents buf
+//              _ => (
+//                  match unix::read client chunk 0 (Vec<u8>::length chunk) {
+//                  0 => buffer::contents buf
+//                  n =>
+//                      pub buffer: :add_subbytes buf chunk 0 n,
+//                      read_more ()
+//                  exception _ => buffer::contents buf)
+//          let mut raw = read_more ();
+//          let mut lines = String::split_on_char b'\n' raw;
+//          let mut request_line = match lines with [] -> "" | line /*RT-TODO: cons ::*/ , _ -> trim line;
+//          let meth = |__arg0, target| {  };
+//            match String::split_on_char b' ' request_line {
+//            | meth /*RT-TODO: cons ::*/ , target /*RT-TODO: cons ::*/ , _ => (meth, target)
+//            _ => ("GET", "/")
+//          let mut path =
+//            match String::index_opt target b'?' {
+//            Some(i) => String::sub target 0 i
+//            None => target
+//          let mut body =
+//            let find = |i| {  };
+//              if i + 3 < String::length raw && String::sub raw i 4 = "\r\n\r\n"
+//              { String::sub raw (i + 4) (String::length raw - i - 4)
+//              } else { if i < String::length raw { find (i + 1)
+//              } else { ""
+//            find 0
+//          let mut responded = ref false;
+//          Some
+//            {
+//              meth;
+//              path;
+//              params = query_params target;
+//              body;
+//              respond =
+//                (fun status content_type text ->
+//                  if !*responded { {
+//                    responded = true;
+//                    let mut reason =
+//                      match status {
+//                      200 => "OK"
+//                      400 => "Bad Request"
+//                      404 => "Not Found"
+//                      409 => "Conflict"
+//                      _ => "Status"
+//                    let mut response =
+//                      format!
+//                        "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: \
+//                         %d\r\nConnection: close\r\n\r\n%s"
+//                        status reason content_type (String::length text) text
+//                    (/*RT-TODO: try*/
+//                       ignore
+//                         (unix::write client (Vec<u8>::of_string response) 0
+//                            (String::length response))
+//                     { // RT-TODO: with _ -> ());
+//                    /*RT-TODO: try*/ unix::close client { // RT-TODO: with _ -> ()
+//                  });
+//            })
+// /* --- attempt lifecycle (integration.ts) --- */
 pub enum Outcome {
-    Settled(Option<String>, crate::credential::value /* label, value */),
+    Settled(Option<String>, RtAny), // RT-TODO: orig payload Option<String>, crate::credential::value
     Failed(String),
-    
 }
 pub struct Pending {
     pub integration_id: String,
     pub method_id: String,
     pub label: Option<String>,
     pub expires_ms: i64,
-    pub outcome: Option<outcome>,
+    pub outcome: Option<Outcome>, // RT-TODO: orig type Option<outcome>
     pub settled: bool,
     pub completing: bool,
-    /* One poll step; returns Some outcome when settled. */
-    pub poll: () -> Option<outcome>,
-    /* Paste-redirect submit (oauth/redirect.ts); Error rejects only
-     this paste, Ok settles through poll. */
-    pub submit: (String -> ((), String) result) option,
-    pub cancel: () -> (),
+//    /* One poll step; returns Some outcome when settled. */
+    pub poll: Box<dyn Fn() -> Option<Outcome>>, // RT-TODO: orig type () -> Option<outcome>
+//    /* Paste-redirect submit (oauth/redirect.ts); Error rejects only
+//     this paste, Ok settles through poll. */
+    pub submit: Option<Box<dyn Fn(String) -> Result<(), String>>>, // RT-TODO: orig type (String -> ((), String) result) option
+    pub cancel: Box<dyn Fn() -> ()>, // RT-TODO: orig type () -> ()
 }
-
 pub struct CommandPending {
     pub command_integration_id: String,
     pub command_label: Option<String>,
     pub command_expires_ms: i64,
-    pub command_outcome: Option<outcome>,
+    pub command_outcome: Option<Outcome>, // RT-TODO: orig type Option<outcome>
     pub command_message: String,
-    pub command_poll: () -> (),
-    pub command_cancel: () -> (),
+    pub command_poll: Box<dyn Fn() -> ()>, // RT-TODO: orig type () -> ()
+    pub command_cancel: Box<dyn Fn() -> ()>, // RT-TODO: orig type () -> ()
 }
-
 pub struct Executor {
-    oauth_connect :
-    pub integration_id: String ->,
-    pub method_id: String ->,
-    pub answer: Option<crate::auth_login::answer> ->,
-    pub label: Option<String> ->,
-    Result<crate::auth_login::attempt, String>;
-    oauth_status :
-    pub integration_id: String ->,
-    pub attempt_id: String ->,
-    Result<crate::auth_login::attempt_status, String>;
-    oauth_complete :
-    pub integration_id: String ->,
-    pub attempt_id: String ->,
-    pub code: String ->,
-    ((), String) result;
-    pub oauth_cancel: integration_id:String, attempt_id:String -> (),
-    command_connect :
-    pub integration_id: String ->,
-    pub method_id: String ->,
-    Result<crate::auth_login::command_attempt, String>;
-    command_status :
-    pub integration_id: String ->,
-    pub attempt_id: String ->,
-    Result<crate::auth_login::command_status, String>;
-    pub command_cancel: integration_id:String, attempt_id:String -> (),
+//    oauth_connect :
+//    pub integration_id: String ->,
+//    pub method_id: String ->,
+//    pub answer: Option<crate::auth_login::answer> ->,
+//    pub label: Option<String> ->,
+    pub oauth_connect: Box<dyn Fn(String, String, Option<RtAny>, Option<String>) -> Result<RtAny, String>>, // RT-TODO: orig fn-type field, see above
+//    Result<crate::auth_login::attempt, String>;
+//    oauth_status :
+//    pub integration_id: String ->,
+//    pub attempt_id: String ->,
+    pub oauth_status: Box<dyn Fn(String, String) -> Result<RtAny, String>>, // RT-TODO: orig fn-type field, see above
+//    Result<crate::auth_login::attempt_status, String>;
+//    oauth_complete :
+//    pub integration_id: String ->,
+//    pub attempt_id: String ->,
+//    pub code: String ->,
+    pub oauth_complete: Box<dyn Fn(String, String, String) -> Result<(), String>>, // RT-TODO: orig fn-type field, see above
+//    ((), String) result;
+    pub oauth_cancel: Box<dyn Fn(String, String) -> ()>, // RT-TODO: orig type integration_id:String, attempt_id:String -> ()
+//    command_connect :
+//    pub integration_id: String ->,
+//    pub method_id: String ->,
+    pub command_connect: Box<dyn Fn(String, String) -> Result<RtAny, String>>, // RT-TODO: orig fn-type field, see above
+//    Result<crate::auth_login::command_attempt, String>;
+//    command_status :
+//    pub integration_id: String ->,
+//    pub attempt_id: String ->,
+    pub command_status: Box<dyn Fn(String, String) -> Result<RtAny, String>>, // RT-TODO: orig fn-type field, see above
+//    Result<crate::auth_login::command_status, String>;
+    pub command_cancel: Box<dyn Fn(String, String) -> ()>, // RT-TODO: orig type integration_id:String, attempt_id:String -> ()
 }
-
-pub fn answer_string(answer: RtAny, key: RtAny) {
-  match answer {
-  Some(fields) => (
-      Vec<match>::assoc_opt key fields {
-      Some (crate::json::String(value)) => Some(value)
-      _ => None)
-  None => None
-
+pub fn answer_string(answer: RtAny, key: RtAny) { panic!("RT-TODO: oauth_exec::answer_string body not yet ported"); }
+//  match answer {
+//  Some(fields) => (
+//      Vec<match>::assoc_opt key fields {
+//      Some (crate::json::String(value)) => Some(value)
+//      _ => None)
+//  None => None
+pub fn oauth_credential(method_id: RtAny, refresh: RtAny, access: RtAny, expires: RtAny, metadata: RtAny) { panic!("RT-TODO: oauth_exec::oauth_credential body not yet ported"); }
+//  crate::credential::OAuth { method_id; refresh; access; expires; metadata }
+pub fn metadata_of(fields: RtAny) { panic!("RT-TODO: oauth_exec::metadata_of body not yet ported"); }
+//    match fields with [] -> None | _ -> Some(fields)
+// /* oauth/redirect.ts pasted: state must match; a provider error in a
+//   valid redirect settles the sign-in, other failures reject only
+//   the paste. */
+pub fn pasted(state: RtAny, text: RtAny) { panic!("RT-TODO: oauth_exec::pasted body not yet ported"); }
+//  let mut text = trim text;
+//  if !(contains /*~*/needle: "://" text) {
+//    Error "Paste the full URL from the browser's address bar"
+//  } else {
+//    /* oauth/redirect.ts reads searchParams only: fragment params
+//       (implicit flow) do not count for a pasted redirect. */
+//    let mut params =
+//      let mut text =
+//        match String::index_opt text b'#' {
+//        Some(i) => String::sub text 0 i
+//        None => text
+//      query_params text
+//    if param params "state" != Some(state) {
+//      Error "This URL belongs to a different sign-in"
+//    } else {
+//      match
+//        (match param params "error_description" {
+//         Some(error) if error != "" => Some(error)
+//         _ => (
+//             match param params "error" {
+//             Some(error) if error != "" => Some(error)
+//             _ => None))
+//      { // RT-TODO: with
+//      Some(error) => Ok (Provider_error (params, error))
+//      None => (
+//          match param params "code" {
+//          Some(code) if code != "" => Ok (Code (params, code))
+//          _ => Error "The URL does not contain an authorization code")
+// /* --- subprocess helpers (openssl for DPoP / RS256 verify) --- */
+pub fn run_capture(argv: RtAny, stdin_text: RtAny) { panic!("RT-TODO: oauth_exec::run_capture body not yet ported"); }
+//  match argv {
+//  [] => (unix::WEXITED 127, "")
+//  | program /*RT-TODO: cons ::*/ , _ ->
+//      let stdin_read = |__arg0, stdin_write| { unix::pipe /*~*/cloexec: true () in };
+//      let stdout_read = |__arg0, stdout_write| { unix::pipe /*~*/cloexec: true () in };
+//      let mut devnull =
+//        unix::openfile crate::platform::process::devnull_path [ unix::O_CLOEXEC; unix::O_WRONLY ] 0
+//      /* Windows CreateProcess failure raises here instead of the
+//         child exiting 127; convert it to that same
+//         [(WEXITED 127, "")] shape. */
+//      match
+//        crate::platform::process::spawn /*~*/prog: program /*~*/argv: (array::of_list argv)
+//          /*~*/stdin: stdin_read /*~*/stdout: stdout_write /*~*/stderr: devnull ()
+//      { // RT-TODO: with
+//      exception unix::Unix_error _ if crate::platform::is_windows =>
+//          list::iter
+//            (|fd| /*RT-TODO: try*/ unix::close fd { // RT-TODO: with _ -> ())
+//            [ stdin_read; stdin_write; stdout_read; stdout_write; devnull ];
+//          (unix::WEXITED 127, "")
+//      pid =>
+//          pub unix: :close stdin_read,
+//          pub unix: :close stdout_write,
+//          pub unix: :close devnull,
+//          let mut writer =
+//            thread::create
+//              (||
+//                (/*RT-TODO: try*/
+//                   let loop = |pos| {  };
+//                     if pos < String::length stdin_text {
+//                       loop
+//                         (pos
+//                         + unix::write_substring stdin_write stdin_text pos
+//                             (String::length stdin_text - pos))
+//                   loop 0
+//                 { // RT-TODO: with unix::Unix_error _ -> ());
+//                /*RT-TODO: try*/ unix::close stdin_write { // RT-TODO: with unix::Unix_error _ -> ())
+//              ()
+//          let mut buf = buffer::create 4096;
+//          let mut chunk = Vec<u8>::create 4096;
+//          let read_all = || {  };
+//            match unix::read stdout_read chunk 0 (Vec<u8>::length chunk) {
+//            0 => ()
+//            n =>
+//                pub buffer: :add_subbytes buf chunk 0 n,
+//                read_all ()
+//            exception _ => ()
+//          read_all ();
+//          pub thread: :join writer,
+//          pub unix: :close stdout_read,
+//          let _ = |__arg0, status| { unix::waitpid [] pid in };
+//          (status, buffer::contents buf)
+pub fn with_temp_file(contents: RtAny, f: RtAny) { panic!("RT-TODO: oauth_exec::with_temp_file body not yet ported"); }
+//  let mut path = filename::temp_file "opencode-oauth-" ".pem";
+//  pub unix: :chmod path 0o600,
+//  let mut oc = open_out_bin path;
+//  output_string oc contents;
+//  close_out oc;
+//  let mut result = /*RT-TODO: try*/ f path { // RT-TODO: with exn -> Error (printexc::to_string exn);
+//  (/*RT-TODO: try*/ sys::remove path { // RT-TODO: with _ -> ());
+//  result
+// /* DPoP device key as JWK (oauth/dpop.ts Key), via openssl. */
+pub struct DpopKey {
+    pub x: String,
+    pub y: String,
+    pub d: String,
 }
-pub fn oauth_credential(method_id: RtAny, refresh: RtAny, access: RtAny, expires: RtAny, metadata: RtAny) {
-  crate::credential::OAuth { method_id; refresh; access; expires; metadata }
-
-}
-pub fn metadata_of(fields: RtAny) {
-    match fields with [] -> None | _ -> Some(fields)
-
-/* oauth/redirect.ts pasted: state must match; a provider error in a
-   valid redirect settles the sign-in, other failures reject only
-   the paste. */
-}
-pub fn pasted(state: RtAny, text: RtAny) {
-  let mut text = trim text;
-  if !(contains /*~*/needle: "://" text) {
-    Error "Paste the full URL from the browser's address bar"
-  } else {
-    /* oauth/redirect.ts reads searchParams only: fragment params
-       (implicit flow) do not count for a pasted redirect. */
-    let mut params = 
-      let mut text = 
-        match String::index_opt text b'#' {
-        Some(i) => String::sub text 0 i
-        None => text
-      query_params text
-    if param params "state" != Some(state) {
-      Error "This URL belongs to a different sign-in"
-    } else {
-      match
-        (match param params "error_description" {
-         Some(error) if error != "" => Some(error)
-         _ => (
-             match param params "error" {
-             Some(error) if error != "" => Some(error)
-             _ => None))
-      { // RT-TODO: with
-      Some(error) => Ok (Provider_error (params, error))
-      None => (
-          match param params "code" {
-          Some(code) if code != "" => Ok (Code (params, code))
-          _ => Error "The URL does not contain an authorization code")
-
-/* --- subprocess helpers (openssl for DPoP / RS256 verify) --- */
-
-}
-pub fn run_capture(argv: RtAny, stdin_text: RtAny) {
-  match argv {
-  [] => (unix::WEXITED 127, "")
-  | program /*RT-TODO: cons ::*/ , _ ->
-      let stdin_read = |__arg0, stdin_write| { unix::pipe /*~*/cloexec: true () in };
-      let stdout_read = |__arg0, stdout_write| { unix::pipe /*~*/cloexec: true () in };
-      let mut devnull = 
-        unix::openfile crate::platform::process::devnull_path [ unix::O_CLOEXEC; unix::O_WRONLY ] 0
-      /* Windows CreateProcess failure raises here instead of the
-         child exiting 127; convert it to that same
-         [(WEXITED 127, "")] shape. */
-      match
-        crate::platform::process::spawn /*~*/prog: program /*~*/argv: (array::of_list argv)
-          /*~*/stdin: stdin_read /*~*/stdout: stdout_write /*~*/stderr: devnull ()
-      { // RT-TODO: with
-      exception unix::Unix_error _ if crate::platform::is_windows => 
-          list::iter
-            (|fd| /*RT-TODO: try*/ unix::close fd { // RT-TODO: with _ -> ())
-            [ stdin_read; stdin_write; stdout_read; stdout_write; devnull ];
-          (unix::WEXITED 127, "")
-      pid => 
-          pub unix: :close stdin_read,
-          pub unix: :close stdout_write,
-          pub unix: :close devnull,
-          let mut writer = 
-            thread::create
-              (||
-                (/*RT-TODO: try*/
-                   let loop = |pos| {  };
-                     if pos < String::length stdin_text {
-                       loop
-                         (pos
-                         + unix::write_substring stdin_write stdin_text pos
-                             (String::length stdin_text - pos))
-                   loop 0
-                 { // RT-TODO: with unix::Unix_error _ -> ());
-                /*RT-TODO: try*/ unix::close stdin_write { // RT-TODO: with unix::Unix_error _ -> ())
-              ()
-          let mut buf = buffer::create 4096;
-          let mut chunk = Vec<u8>::create 4096;
-          let read_all = || {  };
-            match unix::read stdout_read chunk 0 (Vec<u8>::length chunk) {
-            0 => ()
-            n => 
-                pub buffer: :add_subbytes buf chunk 0 n,
-                read_all ()
-            exception _ => ()
-          read_all ();
-          pub thread: :join writer,
-          pub unix: :close stdout_read,
-          let _ = |__arg0, status| { unix::waitpid [] pid in };
-          (status, buffer::contents buf)
-
-}
-pub fn with_temp_file(contents: RtAny, f: RtAny) {
-  let mut path = filename::temp_file "opencode-oauth-" ".pem";
-  pub unix: :chmod path 0o600,
-  let mut oc = open_out_bin path;
-  output_string oc contents;
-  close_out oc;
-  let mut result = /*RT-TODO: try*/ f path { // RT-TODO: with exn -> Error (printexc::to_string exn);
-  (/*RT-TODO: try*/ sys::remove path { // RT-TODO: with _ -> ());
-  result
-
-/* DPoP device key as JWK (oauth/dpop.ts Key), via openssl. */
-}
-pub struct DpopKey { pub x: String, pub y: String, d : String }
-    
-}
-pub fn dpop_key_of_json(json: RtAny) {
-  match (jstring json "x", jstring json "y", jstring json "d") {
-  Some(x), Some(y), Some(d) => Some { x; y; d }
-  _ => None
-
-}
-pub fn dpop_key_to_json(key: RtAny) {
-  crate::json::Object
-    [
-      ("kty", crate::json::String "EC");
-      ("crv", crate::json::String "P-256");
-      ("x", crate::json::String key.x);
-      ("y", crate::json::String key.y);
-      ("d", crate::json::String key.d);
-    ]
-
-/* SEC1 ECPrivateKey DER for P-256 from JWK coordinates. */
-}
-pub fn der_length(n: RtAny) {
-  if n < 128 { String::make 1 (u8::chr n)
-  } else { if n < 256 { String::of_seq (list::to_seq [ '\x81'; u8::chr n ])
-  } else {
-    String::of_seq
-      (list::to_seq [ '\x82'; u8::chr (n / 256); u8::chr (n % 256) ])
-
-}
-pub fn der_tlv(tag: RtAny, body: RtAny) {
-  String::make 1 (u8::chr tag) + der_length (String::length body) + body
-
-}
-pub fn pad32(bytes: RtAny) {
-  let Vec<u8> =
-    if String::length Vec<u8> > 32 {
-      String::sub Vec<u8> (String::length Vec<u8> - 32) 32
-    } else { Vec<u8>
-  String::make (32 - String::length Vec<u8>) '\000' + Vec<u8>
-
-}
-pub fn ec_private_der(key: RtAny) {
-  let mut d = pad32 (base64url_decode key.d);
-  let mut point = 
-    "\x04" + pad32 (base64url_decode key.x) + pad32 (base64url_decode key.y)
-  let mut body = 
-    der_tlv 0x02 "\x01"
-    + der_tlv 0x04 d
-    + der_tlv 0xa0 (der_tlv 0x06 "\x2a\x86\x48\xce\x3d\x03\x01\x07")
-    + der_tlv 0xa1 (der_tlv 0x03 ("\x00" + point))
-  der_tlv 0x30 body
-
-}
-pub fn pem_of_der(label: RtAny, der: RtAny) {
-  let mut encoded = base64_encode der;
-  let mut buf = buffer::create (String::length encoded + 64);
-  pub buffer: :add_string buf ("-----BEGIN " + label + "-----\n"),
-  let lines = |i| {  };
-    if i < String::length encoded { {
-      let mut take = min 64 (String::length encoded - i);
-      pub buffer: :add_substring buf encoded i take,
-      pub buffer: :add_char buf b'\n',
-      lines (i + take)
-}
-  lines 0;
-  pub buffer: :add_string buf ("-----END " + label + "-----\n"),
-  buffer::contents buf
-
-
-}}}}
-}}}}
-}}}}
-}}}}
-}}}}
-}}}}
-}}}}
-}}}}
+pub fn dpop_key_of_json(json: RtAny) { panic!("RT-TODO: oauth_exec::dpop_key_of_json body not yet ported"); }
+//  match (jstring json "x", jstring json "y", jstring json "d") {
+//  Some(x), Some(y), Some(d) => Some { x; y; d }
+//  _ => None
+pub fn dpop_key_to_json(key: RtAny) { panic!("RT-TODO: oauth_exec::dpop_key_to_json body not yet ported"); }
+//  crate::json::Object
+//    [
+//      ("kty", crate::json::String "EC");
+//      ("crv", crate::json::String "P-256");
+//      ("x", crate::json::String key.x);
+//      ("y", crate::json::String key.y);
+//      ("d", crate::json::String key.d);
+//    ]
+// /* SEC1 ECPrivateKey DER for P-256 from JWK coordinates. */
+pub fn der_length(n: RtAny) { panic!("RT-TODO: oauth_exec::der_length body not yet ported"); }
+//  if n < 128 { String::make 1 (u8::chr n)
+//  } else { if n < 256 { String::of_seq (list::to_seq [ '\x81'; u8::chr n ])
+//  } else {
+//    String::of_seq
+//      (list::to_seq [ '\x82'; u8::chr (n / 256); u8::chr (n % 256) ])
+pub fn der_tlv(tag: RtAny, body: RtAny) { panic!("RT-TODO: oauth_exec::der_tlv body not yet ported"); }
+//  String::make 1 (u8::chr tag) + der_length (String::length body) + body
+pub fn pad32(bytes: RtAny) { panic!("RT-TODO: oauth_exec::pad32 body not yet ported"); }
+//  let Vec<u8> =
+//    if String::length Vec<u8> > 32 {
+//      String::sub Vec<u8> (String::length Vec<u8> - 32) 32
+//    } else { Vec<u8>
+//  String::make (32 - String::length Vec<u8>) '\000' + Vec<u8>
+pub fn ec_private_der(key: RtAny) { panic!("RT-TODO: oauth_exec::ec_private_der body not yet ported"); }
+//  let mut d = pad32 (base64url_decode key.d);
+//  let mut point =
+//    "\x04" + pad32 (base64url_decode key.x) + pad32 (base64url_decode key.y)
+//  let mut body =
+//    der_tlv 0x02 "\x01"
+//    + der_tlv 0x04 d
+//    + der_tlv 0xa0 (der_tlv 0x06 "\x2a\x86\x48\xce\x3d\x03\x01\x07")
+//    + der_tlv 0xa1 (der_tlv 0x03 ("\x00" + point))
+//  der_tlv 0x30 body
+pub fn pem_of_der(label: RtAny, der: RtAny) { panic!("RT-TODO: oauth_exec::pem_of_der body not yet ported"); }
+//  let mut encoded = base64_encode der;
+//  let mut buf = buffer::create (String::length encoded + 64);
+//  pub buffer: :add_string buf ("-----BEGIN " + label + "-----\n"),
+//  let lines = |i| {  };
+//    if i < String::length encoded { {
+//      let mut take = min 64 (String::length encoded - i);
+//      pub buffer: :add_substring buf encoded i take,
+//      pub buffer: :add_char buf b'\n',
+//      lines (i + take)
+//  lines 0;
+//  pub buffer: :add_string buf ("-----END " + label + "-----\n"),
+//  buffer::contents buf

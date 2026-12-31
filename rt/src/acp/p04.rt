@@ -10,7 +10,7 @@ let cwd_filter = string_field "cwd" params;
   match cwd_ok { /* RT-TODO: match arms/close */
   Err(e) => Err(e),
   Ok () =>       let sessions =
-        crate::session_store::list server.store crate::session_store::Desc
+        crate::session_store::list Server.store crate::session_store::Desc
           100 ()
         list_filter (|session|                match cwd_filter { /* RT-TODO: match arms/close */
                None => true,
@@ -347,7 +347,7 @@ pub fn method_not_found<T0>(method_: T0) {
 }
 
 /* Handle one decoded message. Returns response lines to write, in
-   order: session/update notifications emitted during a prompt come
+   order: Session/Update Notifications Emitted During A Prompt Come
    before the prompt response, as in the original connection. */
 }
 pub fn handle<T0, T1>(server: T0, message: T1) {

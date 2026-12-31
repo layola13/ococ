@@ -558,7 +558,7 @@ pub fn terminal_types() {
    are tolerated and ignored (forward compatibility). */
 }
 pub fn step<T0, T1>(parser: T0, payload: T1) {
-crate::turn::with_raw parser.include_raw payload (step_inner parser payload)
+crate::turn::with_raw Parser.include_raw Payload (StepInner Parser Payload)
 }
 pub fn parse_sse<T0, T1, T2>(metadata_key: T0, include_raw: T1, body: T2) /* RT-TODO: labelled/optional params */ {
 /* RT-TODO: try/exception => Result match */ { (

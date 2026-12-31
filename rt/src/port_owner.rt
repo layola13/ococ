@@ -5,6 +5,48 @@
 // remedy wording. Unix reads lsof + ps; the Windows parsers are
 // pure so their shapes stay locked on any platform.
 
+
+// RT-STUB: rattle std::process has no Command/Stdio (exit/id/ExitCode
+// only); subprocess spawn is not yet implemented (C shim planned,
+// rt/C-SHIM.md). Loud panic, never fake success. Shapes mirror the
+// Rust API the port was written to.
+#[derive(Drop)]
+pub struct RtStubStdio;
+impl RtStubStdio {
+    pub fn piped() -> RtStubStdio { RtStubStdio }
+    pub fn null() -> RtStubStdio { RtStubStdio }
+    pub fn inherit() -> RtStubStdio { RtStubStdio }
+}
+#[derive(Drop)]
+pub struct RtStubStatus;
+impl RtStubStatus {
+    pub fn success(&self) -> bool { false }
+    pub fn code(&self) -> Option<i32> { None }
+}
+pub struct RtStubOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub status: RtStubStatus,
+}
+#[derive(Drop)]
+pub struct RtStubCommand;
+impl RtStubCommand {
+    pub fn new<S: AsRef<std::ffi::OsStr>>(_program: S) -> RtStubCommand {
+        panic!("RT-STUB: std::process::Command not in rattle std; subprocess spawn not yet implemented")
+    }
+    pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, _arg: S) -> &mut RtStubCommand { self }
+    pub fn args<I, S>(&mut self, _args: I) -> &mut RtStubCommand
+    where I: IntoIterator<Item = S> + Drop, S: AsRef<std::ffi::OsStr> + Drop { self }
+    pub fn env<K: AsRef<std::ffi::OsStr> + Drop, V: AsRef<std::ffi::OsStr> + Drop>(&mut self, _key: K, _value: V) -> &mut RtStubCommand { self }
+    pub fn env_clear(&mut self) -> &mut RtStubCommand { self }
+    pub fn stdin(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn stdout(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn stderr(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
+    pub fn output(&mut self) -> std::io::Result<RtStubOutput> {
+        panic!("RT-STUB: subprocess output not yet implemented")
+    }
+}
+
 pub fn trim(text: &str) -> String {
     text.trim().to_string()
 }
@@ -148,7 +190,7 @@ pub const CONFIGURE_REMEDY: &str = "Configure another port with \
 // since few users know about taskkill.
 // OCaml: remedy ?(platform = Platform.node_platform) owner
 pub fn remedy(platform: Option<&str>, owner: Option<&str>) -> String {
-    let platform = platform.unwrap_or(crate::platform::node_platform);
+    let platform = platform.unwrap_or_else(|| crate::platform::node_platform());
     let holder: Option<(String, Option<String>)> = match owner {
         Some(text) if text.starts_with("PID ") => {
             let rest = &text[4..];
@@ -245,13 +287,13 @@ pub fn run_capture(argv: &[String]) -> String {
             .map(|(key, value)| format!("{}={}", key, value))
             .collect(),
     );
-    let mut command = std::process::Command::new(&argv[0]);
+    let mut command = RtStubCommand::new(&argv[0]);
     command
         .args(&argv[1..])
         .env_clear()
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
+        .stdin(RtStubStdio::null())
+        .stdout(RtStubStdio::piped())
+        .stderr(RtStubStdio::piped());
     for entry in &env {
         if let Some((key, value)) = entry.split_once('=') {
             command.env(key, value);
@@ -264,7 +306,7 @@ pub fn run_capture(argv: &[String]) -> String {
             let mut buf = output.stdout;
             buf.extend_from_slice(&output.stderr);
             buf.truncate(1024 * 1024);
-            trim(&String::from_utf8_lossy(&buf))
+            trim(&String::from_utf8_lossy(&buf[..]))
         }
         _ => String::new(),
     }

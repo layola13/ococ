@@ -1,7 +1,7 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn migrate_v1_new_designs(name: _, resolved: _, mode: _) -> crate::tui_theme::TuiTheme {
+pub fn migrate_v1_new_designs(name: super::RtTodo, resolved: super::RtTodo, mode: super::RtTodo) -> crate::tui_theme::TuiTheme {
     {
         let get = (v1_get)(resolved);
         {
@@ -9,14 +9,14 @@ pub fn migrate_v1_new_designs(name: _, resolved: _, mode: _) -> crate::tui_theme
             {
                 let (by_token, by_hue) = (infer_hues)(resolved);
                 {
-                    fn hue_scale_of(hue_name: _) {
+                    fn hue_scale_of(hue_name: super::RtTodo) {
                         match by_hue.iter().find(|(k, _)| *k == hue_name).map(|(_, v)| v.clone()) {
                             Some(color) => (hue_scale_new)(color, mode, neutral),
                             None => neutral.scale,
                         }
                     }
                     {
-                        fn token_scale(token: _) {
+                        fn token_scale(token: super::RtTodo) {
                             match by_token.iter().find(|(k, _)| *k == token).map(|(_, v)| v.clone()) {
                                 Some(hue) => (hue_scale_of)(hue),
                                 None => neutral.scale,
@@ -38,7 +38,7 @@ pub fn migrate_v1_new_designs(name: _, resolved: _, mode: _) -> crate::tui_theme
                                 }
                             };
                             {
-                                fn neutral_step(step: _) {
+                                fn neutral_step(step: super::RtTodo) {
                                     crate::tui_theme::hue_get(neutral.scale, step)
                                 }
                                 {
@@ -55,7 +55,7 @@ pub fn migrate_v1_new_designs(name: _, resolved: _, mode: _) -> crate::tui_theme
                                         {
                                             let destructive = (selected_foreground)(resolved, (get)("error"));
                                             {
-                                                fn feedback(color: _) {
+                                                fn feedback(color: super::RtTodo) {
                                                     /* RT-TODO: record literal type */ { base: color, muted: color }
                                                 }
                                                 {
@@ -94,7 +94,7 @@ pub fn migrate_v1_new_designs(name: _, resolved: _, mode: _) -> crate::tui_theme
 
 /* migrateV1 / migrateV1NewDesigns: identical opaque backgrounds in
    both modes collapse to the detected single mode.  */
-pub fn resolve_v1(name: _, document: _, mode: _, new_designs: _) {
+pub fn resolve_v1(name: super::RtTodo, document: super::RtTodo, mode: super::RtTodo, new_designs: super::RtTodo) {
     let new_designs = new_designs.unwrap_or(true);
     {
         let migrate = if new_designs {
@@ -129,7 +129,7 @@ pub fn resolve_v1(name: _, document: _, mode: _, new_designs: _) {
 }
 
 // --- v2 theme documents (assets/v2/*.json, custom base documents) ---
-pub fn deep_merge(base: _, overlay: _) {
+pub fn deep_merge(base: super::RtTodo, overlay: super::RtTodo) {
     match (base, overlay) {
         (crate::json::Json::Object(base_fields), crate::json::Json::Object(overlay_fields)) => crate::json::Json::Object(overlay_fields.iter().cloned().fold(base_fields, |acc, x| (|acc, __p1| {
             let (key, value) = __p1;
@@ -151,7 +151,7 @@ pub fn deep_merge(base: _, overlay: _) {
    requested mode falls back to the available one (select.ts).  */
 /* RT-TODO: exception Invalid_theme of String; raises panic with message */
 
-pub fn invalid_theme_value(__arg: _) {
+pub fn invalid_theme_value(__arg: super::RtTodo) {
     match __arg {
         crate::json::Json::String(s) => format!("%S", s),
         crate::json::Json::Number(raw) => raw,
@@ -162,7 +162,7 @@ pub fn invalid_theme_value(__arg: _) {
     }
 }
 
-pub fn invalid(json: _) {
+pub fn invalid(json: super::RtTodo) {
     panic!("{}", (invalid_theme_value)(json)) /* raise Invalid_theme */
 }
 
@@ -170,7 +170,7 @@ pub fn invalid_word(_unit: ()) {
     panic!("{}", "value") /* raise Invalid_theme */
 }
 
-pub fn is_hex_color(s: _) {
+pub fn is_hex_color(s: super::RtTodo) {
     {
         let digits = if (((s.len() as i64) > 0) && (s[(0) as usize] == b'#')) {
             s[(1) as usize..((1) + (((s.len() as i64) - 1))) as usize].to_string()
@@ -181,7 +181,7 @@ pub fn is_hex_color(s: _) {
     }
 }
 
-pub fn check_color_value(json: _) {
+pub fn check_color_value(json: super::RtTodo) {
     match json {
         crate::json::Json::String("transparent") => (),
         crate::json::Json::String(s) if (is_hex_color)(s) => (),
@@ -194,7 +194,7 @@ pub fn hue_step_names() {
     steps.iter().cloned().map(string_of_int).collect::<Vec<_>>()
 }
 
-pub fn check_hue_color_value(json: _) {
+pub fn check_hue_color_value(json: super::RtTodo) {
     match json {
         crate::json::Json::String(s) if (is_hex_color)(s) => (),
         crate::json::Json::String(s) => {
@@ -213,25 +213,25 @@ pub fn check_hue_color_value(json: _) {
     }
 }
 
-pub fn fields_of(json: _) {
+pub fn fields_of(json: super::RtTodo) {
     match json {
         crate::json::Json::Object(fields) => fields,
         _ => (invalid)(json),
     }
 }
 
-pub fn field(fields: _, key: _) {
+pub fn field(fields: super::RtTodo, key: super::RtTodo) {
     fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone())
 }
 
-pub fn require(fields: _, key: _) {
+pub fn require(fields: super::RtTodo, key: super::RtTodo) {
     match (field)(fields, key) {
         Some(value) => value,
         None => panic!("{}", "undefined") /* raise Invalid_theme */,
     }
 }
 
-pub fn check_stateful(complete: _, json: _) {
+pub fn check_stateful(complete: super::RtTodo, json: super::RtTodo) {
     {
         let fields = (fields_of)(json);
         {
@@ -249,7 +249,7 @@ pub fn check_stateful(complete: _, json: _) {
     }
 }
 
-pub fn check_action(complete: _, json: _) {
+pub fn check_action(complete: super::RtTodo, json: super::RtTodo) {
     {
         let fields = (fields_of)(json);
         { for x in vec!["primary", "secondary", "destructive"].iter().cloned() { (|variant| match (field)(fields, variant) {
@@ -261,7 +261,7 @@ pub fn check_action(complete: _, json: _) {
     }
 }
 
-pub fn check_feedback(complete: _, muted: _, json: _) {
+pub fn check_feedback(complete: super::RtTodo, muted: super::RtTodo, json: super::RtTodo) {
     {
         let fields = (fields_of)(json);
         { for x in vec!["error", "warning", "success", "info"].iter().cloned() { (|kind| match (field)(fields, kind) {
@@ -297,11 +297,11 @@ pub fn markdown_tokens() {
     vec!["text", "heading", "link", "linkText", "code", "blockQuote", "emphasis", "strong", "horizontalRule", "listItem", "listEnumeration", "image", "imageText", "codeBlock"]
 }
 
-pub fn check_tokens(complete: _, json: _) {
+pub fn check_tokens(complete: super::RtTodo, json: super::RtTodo) {
     {
         let fields = (fields_of)(json);
         {
-            fn section(key: _, check: _) {
+            fn section(key: super::RtTodo, check: super::RtTodo) {
                 match (field)(fields, key) {
                     Some(value) => (check)(value),
                     None => if complete {
@@ -313,7 +313,7 @@ pub fn check_tokens(complete: _, json: _) {
                 (section)("text", |value| {
                     let text = (fields_of)(value);
                     {
-                        fn color(key: _, required: _) {
+                        fn color(key: super::RtTodo, required: super::RtTodo) {
                             match (field)(text, key) {
                                 Some(value) => (check_color_value)(value),
                                 None => if required {
@@ -427,7 +427,7 @@ pub fn check_tokens(complete: _, json: _) {
                             (section)("diff", |value| {
                                 let diff = (fields_of)(value);
                                 {
-                                    fn group(key: _, keys: _) {
+                                    fn group(key: super::RtTodo, keys: super::RtTodo) {
                                         match (field)(diff, key) {
                                             Some(value) => {
                                                 let fields = (fields_of)(value);
@@ -511,7 +511,7 @@ pub fn check_tokens(complete: _, json: _) {
                                     None => (),
                                 };
                                 {
-                                    fn hue_section(key: _, tokens: _) {
+                                    fn hue_section(key: super::RtTodo, tokens: super::RtTodo) {
                                         (section)(key, |value| {
                                             let fields = (fields_of)(value);
                                             { for x in tokens.iter().cloned() { (|token| match (field)(fields, token) {
@@ -536,7 +536,7 @@ pub fn check_tokens(complete: _, json: _) {
     }
 }
 
-pub fn check_dialog(json: _) {
+pub fn check_dialog(json: super::RtTodo) {
     {
         let fields = (fields_of)(json);
         {
@@ -549,7 +549,7 @@ pub fn check_dialog(json: _) {
     }
 }
 
-pub fn check_categorical(json: _) {
+pub fn check_categorical(json: super::RtTodo) {
     match json {
         crate::json::Json::Array([]) => (invalid)(json),
         crate::json::Json::Array(items) => { for x in items.iter().cloned() { (|__arg| match __arg {
@@ -560,7 +560,7 @@ pub fn check_categorical(json: _) {
     }
 }
 
-pub fn check_hues(json: _) {
+pub fn check_hues(json: super::RtTodo) {
     {
         let fields = (fields_of)(json);
         {
@@ -607,9 +607,9 @@ pub fn check_hues(json: _) {
 
 /* expand.ts defaults injected into a token tree before merging /
    resolving, so references to defaulted tokens resolve too.  */
-pub fn expand_tokens(json: _) {
+pub fn expand_tokens(json: super::RtTodo) {
     {
-        fn set_missing(fields: _, key: _, value: _) {
+        fn set_missing(fields: super::RtTodo, key: super::RtTodo, value: super::RtTodo) {
             if fields.iter().any(|(k, _)| *k == key) {
                 fields
             } else {
@@ -617,14 +617,14 @@ pub fn expand_tokens(json: _) {
             }
         }
         {
-            fn expand_stateful(path: _, json: _) {
+            fn expand_stateful(path: super::RtTodo, json: super::RtTodo) {
                 match json {
                     crate::json::Json::Object(fields) if fields.iter().any(|(k, _)| *k == "base") => crate::json::Json::Object(vec!["disabled", "pressed", "focused", "selected", "hovered"].iter().cloned().fold(fields, |acc, x| (|fields, state| (set_missing)(fields, format!("{}{}", "$", state), crate::json::Json::String(format!("{}{}", "$", format!("{}{}", path, ".base")))))(acc, x))),
                     _ => json,
                 }
             }
             {
-                fn expand_action(path: _, json: _) {
+                fn expand_action(path: super::RtTodo, json: super::RtTodo) {
                     match json {
                         crate::json::Json::Object(fields) => crate::json::Json::Object(fields.iter().cloned().map(|__p0| {
                             let (variant, value) = __p0;

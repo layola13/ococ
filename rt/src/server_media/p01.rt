@@ -176,11 +176,11 @@ pub struct SpaceStream {
 pub struct SpaceState {
     pub db: std::sync::Arc<std::sync::Mutex<Option<crate::sqlite_store::SqliteStore>>>, // RT-TODO ref_
     pub epoch: String,
-    pub rows: (String ,  String, space_row) std::collections::HashMap<String, String>,
+    pub rows: std::collections::HashMap<(String, String), SpaceRow>,
     pub heads: std::collections::HashMap<String, i64>,
     pub floors: std::collections::HashMap<String, i64>,
     pub deletes_since_purge: std::collections::HashMap<String, i64>,
-    pub streams: std::collections::HashMap<String, space_stream>,
+    pub streams: std::collections::HashMap<String, SpaceStream>,
     pub listeners: Vec<Box<dyn Fn(crate::json::Json) -> ()>>,
 }
 
@@ -325,7 +325,7 @@ pub fn space_event<T0, T1>(type_: T0, data: T1) {
 }
 
 
-pub fn space_change_event<T0, T1>(space: T0, key: T1, row: space_row) {
+pub fn space_change_event<T0, T1>(space: T0, key: T1, row: SpaceRow) {
   match row.stored {
   Some(value) =>
       space_event , "experimental.space.updated"

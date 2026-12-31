@@ -518,7 +518,7 @@ rt_stitch( match rt_stitch { _ => {
                                             }
                                             }, Workspace_move(directory) => {
                                             { (match hooks.on_workspace_move((state).clone() /* deref */,
-                                            Move, (crate::worktree::Worktree::Directory(/* RT-TODO: record type */ RtRecord {
+                                            Move, (crate::worktree::Worktree::Directory(/* RT-TODO: record type */ crate::worktree::Directory {
                                             directory: directory, subdirectory: false
                                             }))) { Ok(session) => {
                                             state = crate::tui_app::switch_session(crate::tui_app::AutomationAction {

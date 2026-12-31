@@ -1,7 +1,7 @@
 // Ported from lib/mini.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn layout_entry_lines(width: _, mono: _, layout: _, entry: _) {
+pub fn layout_entry_lines(width: super::RtTodo, mono: super::RtTodo, layout: super::RtTodo, entry: super::RtTodo) {
     {
         let raw = (clean_text)(entry.text);
         {
@@ -66,7 +66,7 @@ pub fn layout_entry_lines(width: _, mono: _, layout: _, entry: _) {
     }
 }
 
-pub fn layout_composer_line(width: _, layout: _, state: _) {
+pub fn layout_composer_line(width: super::RtTodo, layout: super::RtTodo, state: super::RtTodo) {
     (pad)(width, format!("{}{}", crate::tui_theme::style((color_enabled)(state), layout.accent.unwrap_or(mini_theme.text_base), true, layout.composer_prompt), if (state.input == "") {
         (styled)(state, mini_theme.text_muted, layout.placeholder)
     } else {
@@ -74,7 +74,7 @@ pub fn layout_composer_line(width: _, layout: _, state: _) {
     }))
 }
 
-pub fn layout_footer_line(width: _, layout: _, model: _, provider: _, agent: _, directory: _, version: _, tokens: _) {
+pub fn layout_footer_line(width: super::RtTodo, layout: super::RtTodo, model: super::RtTodo, provider: super::RtTodo, agent: super::RtTodo, directory: super::RtTodo, version: super::RtTodo, tokens: super::RtTodo) {
     {
         let subst = (layout_substitute)(model, provider, agent, directory, version, tokens);
         {
@@ -92,7 +92,7 @@ pub fn layout_footer_line(width: _, layout: _, model: _, provider: _, agent: _, 
 
 /* footerPromptLayout: padding 1 when height >= max rows + 4,
    textarea 1..6 rows.  */
-pub fn prompt_padding(height: _) {
+pub fn prompt_padding(height: super::RtTodo) {
     if (height >= ((textarea_max_rows + footer_menu_rows) + 4)) {
         1
     } else {
@@ -100,7 +100,7 @@ pub fn prompt_padding(height: _) {
     }
 }
 
-pub fn prompt_lines(width: _, height: _, state: _) {
+pub fn prompt_lines(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
     {
         let padding = (prompt_padding)(height);
         {
@@ -173,7 +173,7 @@ pub struct OneCellMotion {
 
 // ms per frame
 // initial, final, after ms, duration ms
-pub fn octant_glyph(mask: _) {
+pub fn octant_glyph(mask: super::RtTodo) {
     {
         let reused = vec![(0x00, " "), (0x01, "\\u{1cea8}"), (0x02, "\\u{1ceab}"), (0x03, "\\u{1fb82}"), (0x05, "\\u{2598}"), (0x0a, "\\u{259d}"), (0x0f, "\\u{2580}"), (0x14, "\\u{1fbe6}"), (0x28, "\\u{1fbe7}"), (0x3f, "\\u{1fb85}"), (0x40, "\\u{1cea3}"), (0x50, "\\u{2596}"), (0x55, "\\u{258c}"), (0x5a, "\\u{259e}"), (0x5f, "\\u{259b}"), (0x80, "\\u{1cea0}"), (0xa0, "\\u{2597}"), (0xa5, "\\u{259a}"), (0xaa, "\\u{2590}"), (0xaf, "\\u{259c}"), (0xc0, "\\u{2582}"), (0xf0, "\\u{2584}"), (0xf5, "\\u{2599}"), (0xfa, "\\u{259f}"), (0xfc, "\\u{2586}"), (0xff, "\\u{2588}")];
         match reused.iter().find(|(k, _)| *k == mask).map(|(_, v)| v.clone()) {
@@ -199,13 +199,13 @@ pub fn work_pace() {
     Some(1.2, 0.96, 30_000.0, 30_000.0)
 }
 
-pub fn one_cell_motion_of_name(__arg: _) {
+pub fn one_cell_motion_of_name(__arg: super::RtTodo) {
     match __arg {
         "block-soft-sweep" => OneCellMotion { motion_frames: vec![0x14, 0x14, 0x14, 0x1c, 0x3c, 0x38, 0x28, 0x28, 0x28, 0x38, 0x3c, 0x1c].iter().cloned().map(octant_glyph).collect::<Vec<_>>(), motion_interval: 100, motion_intro: None, motion_once: false, motion_pace: work_pace },
         "block-low-comet" => {
             let lower = vec![2, 3, 5, 7, 6, 4];
             OneCellMotion { motion_frames: lower.iter().cloned().enumerate().map(|(i, x)| (|index, point| {
-                fn at(offset: _) {
+                fn at(offset: super::RtTodo) {
                     lower[(((index + offset) % 6)) as usize].clone()
                 }
                 {
@@ -245,7 +245,7 @@ pub fn one_cell_motion_of_name(__arg: _) {
 /* oneCellFrame(animation, elapsed) glyph: intro clip first,
    pace integrates the changing rate so slowing down does not
    jump or restart the motion.  */
-pub fn one_cell_glyph(motion: _, elapsed_ms: _) {
+pub fn one_cell_glyph(motion: super::RtTodo, elapsed_ms: super::RtTodo) {
     {
         let elapsed = std::cmp::max(0.0, elapsed_ms);
         {
@@ -294,7 +294,7 @@ pub fn one_cell_glyph(motion: _, elapsed_ms: _) {
     }
 }
 
-pub fn work_spinner_glyph(name: _, mono: _, elapsed_ms: _) {
+pub fn work_spinner_glyph(name: super::RtTodo, mono: super::RtTodo, elapsed_ms: super::RtTodo) {
     if mono {
         (one_cell_glyph)(OneCellMotion { motion_frames: vec!["-", "\\", "|", "/"], motion_interval: 120, motion_intro: None, motion_once: false, motion_pace: None }, elapsed_ms)
     } else {
@@ -351,7 +351,7 @@ pub struct StatuslineGroup {
     pub group_parts: Vec<(String, StatuslineTone)>,
 }
 
-pub fn statusline_group_rank(__arg: _) {
+pub fn statusline_group_rank(__arg: super::RtTodo) {
     match __arg {
         Group_spinner => 0,
         Group_status => 1,
@@ -367,7 +367,7 @@ pub fn statusline_group_rank(__arg: _) {
     }
 }
 
-pub fn statusline_text(mono: _, groups: _) {
+pub fn statusline_text(mono: super::RtTodo, groups: super::RtTodo) {
     {
         let separator = if mono {
             " - "
@@ -375,7 +375,7 @@ pub fn statusline_text(mono: _, groups: _) {
             " \\u{b7} "
         };
         {
-            fn go(previous: _, __arg: _) {
+            fn go(previous: super::RtTodo, __arg: super::RtTodo) {
                 match __arg {
                     [] => "",
                     /* RT-TODO: cons pattern head/tail */ [group, ..] /* tail: rest */ => {
@@ -393,14 +393,14 @@ pub fn statusline_text(mono: _, groups: _) {
     }
 }
 
-pub fn footer_statusline_policy(width: _, mono: _, _unit: (), status: _, escape: _, work: _, model: _, agent: _, context: _, cost: _, provider: _, menu: _, spinner: _) {
+pub fn footer_statusline_policy(width: super::RtTodo, mono: super::RtTodo, _unit: (), status: super::RtTodo, escape: super::RtTodo, work: super::RtTodo, model: super::RtTodo, agent: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, provider: super::RtTodo, menu: super::RtTodo, spinner: super::RtTodo) {
     let work = work.unwrap_or(Vec::new());
     {
-        fn mk_group(id: _, text: _, tone: _) {
+        fn mk_group(id: super::RtTodo, text: super::RtTodo, tone: super::RtTodo) {
             StatuslineGroup { group_id: id, group_parts: vec![(text, tone)] }
         }
         {
-            fn action(id: _, value: _, expanded: _) {
+            fn action(id: super::RtTodo, value: super::RtTodo, expanded: super::RtTodo) {
                 StatuslineGroup { group_id: id, group_parts: vec![(value.action_key, Tone_text), (format!("{}{}", " ", if expanded {
                     value.action_expanded.unwrap_or(value.action_label)
                 } else {
@@ -408,7 +408,7 @@ pub fn footer_statusline_policy(width: _, mono: _, _unit: (), status: _, escape:
                 }), Tone_muted)] }
             }
             {
-                fn identity(cells: _) {
+                fn identity(cells: super::RtTodo) {
                     match model {
                         None => None,
                         Some(name, variant) => {
@@ -426,7 +426,7 @@ pub fn footer_statusline_policy(width: _, mono: _, _unit: (), status: _, escape:
                set footer.width.ts uses  */
                                         let taken = crate::tui_util::take_width(name, cells);
                                         {
-                                            fn drop(__arg: _) {
+                                            fn drop(__arg: super::RtTodo) {
                                                 match __arg {
                                                     /* RT-TODO: cons pattern head/tail */ [(cp, _), ..] /* tail: rest */ if crate::fuzzy::is_rust_whitespace(cp) => (drop)(rest),
                                                     rest => rest,
@@ -449,11 +449,11 @@ pub fn footer_statusline_policy(width: _, mono: _, _unit: (), status: _, escape:
                     }
                 }
                 {
-                    fn replace(selected: _, stage: _) {
+                    fn replace(selected: super::RtTodo, stage: super::RtTodo) {
                         { let mut v = { let mut v = vec![stage]; v.extend(selected.iter().cloned().filter(|x| (|g| (g.group_id != stage.group_id))(x.clone())).collect::<Vec<_>>()); v }.clone(); v.sort_by(|a, b| match (|a, b| (compare)((statusline_group_rank)(a.group_id), (statusline_group_rank)(b.group_id)))(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v }
                     }
                     {
-                        fn fits(selected: _) {
+                        fn fits(selected: super::RtTodo) {
                             {
                                 let text = (statusline_text)(mono, selected);
                                 (((text_width)(text) <= width) && (!text.contains(b'\n' as char)))
@@ -504,7 +504,7 @@ pub fn footer_statusline_policy(width: _, mono: _, _unit: (), status: _, escape:
                                             _ => None,
                                         }]); v }); v }); v };
                                         {
-                                            fn go(selected: _, __arg: _) {
+                                            fn go(selected: super::RtTodo, __arg: super::RtTodo) {
                                                 match __arg {
                                                     [] => selected,
                                                     /* RT-TODO: cons pattern head/tail */ [None, ..] /* tail: rest */ => (go)(selected, rest),
@@ -560,7 +560,7 @@ pub fn empty_usage_tracker() {
     UsageTracker { tracker_session_cost: None, tracker_fallback_cost: None, tracker_last: None }
 }
 
-pub fn positive_finite(value: _) {
+pub fn positive_finite(value: super::RtTodo) {
     match value {
         Some(value) if ((value).is_finite() && (value > 0.0)) => Some(value),
         _ => None,
@@ -569,7 +569,7 @@ pub fn positive_finite(value: _) {
 
 /* session.usage.updated: with neither a step measurement nor a
    positive session cost there is nothing to show yet.  */
-pub fn usage_updated(tracker: _, cost: _) {
+pub fn usage_updated(tracker: super::RtTodo, cost: super::RtTodo) {
     {
         let session_cost = (positive_finite)(cost);
         {
@@ -589,7 +589,7 @@ pub fn usage_updated(tracker: _, cost: _) {
    floats, truncated to an integer count; a non-finite or zero
    total clears the step measurement (the cost may still show).
    The cache hit is read only when cache.read > 0.  */
-pub fn usage_step(tracker: _, tokens: crate::message::Tokens, cost: _, limit: _) {
+pub fn usage_step(tracker: super::RtTodo, tokens: crate::message::Tokens, cost: super::RtTodo, limit: super::RtTodo) {
     {
         let total = ((((tokens.input + tokens.output) + tokens.reasoning) + tokens.cache_read) + tokens.cache_write);
         {
@@ -659,7 +659,7 @@ pub fn usage_step(tracker: _, tokens: crate::message::Tokens, cost: _, limit: _)
 
 /* prompt/status.rs context_usage: Locale.number of the tokens,
    then the percent.  */
-pub fn context_usage_text(tokens: _, percent: _) {
+pub fn context_usage_text(tokens: super::RtTodo, percent: super::RtTodo) {
     {
         let value = if (tokens >= 999_950) {
             format!("{:.1}M", ((tokens as f64) / 1_000_000.0))
@@ -679,7 +679,7 @@ pub fn context_usage_text(tokens: _, percent: _) {
 
 /* prompt/status.rs money: Intl USD currency, cents rounded half
    away from zero, a negative that rounds to zero loses its sign.  */
-pub fn money_text(value: _) {
+pub fn money_text(value: super::RtTodo) {
     {
         let cents_float = (((value).abs() * 100.0)).round();
         {
@@ -700,7 +700,7 @@ pub fn money_text(value: _) {
                                 (length % 3)
                             };
                             {
-                                fn go(index: _, acc: _) {
+                                fn go(index: super::RtTodo, acc: super::RtTodo) {
                                     if (index >= length) {
                                         acc
                                     } else {
@@ -739,7 +739,7 @@ pub fn money_text(value: _) {
 /* shell.rs statusline context pair: compact is "N% ctx" when a
    percent is known, else the full base; full appends the cache
    label. Hidden at zero tokens.  */
-pub fn usage_context_pair(usage: _) {
+pub fn usage_context_pair(usage: super::RtTodo) {
     if (usage.usage_tokens <= 0) {
         None
     } else {
@@ -762,7 +762,7 @@ pub fn usage_context_pair(usage: _) {
     }
 }
 
-pub fn usage_cost_text(usage: _) {
+pub fn usage_cost_text(usage: super::RtTodo) {
     (positive_finite)(usage.usage_cost).map(money_text)
 }
 
@@ -772,7 +772,7 @@ pub fn usage_cost_text(usage: _) {
    interrupt hint. Shortcuts are the keybind.ts defaults
    (prompt.clear ctrl+c, session.interrupt escape shown as esc),
    as elsewhere in this frontend.  */
-pub fn status_text(state: _, width: _) {
+pub fn status_text(state: super::RtTodo, width: super::RtTodo) {
     let width = width.unwrap_or(i64::MAX);
     {
         let busy = (state.phase == Running);
@@ -848,7 +848,7 @@ pub fn status_text(state: _, width: _) {
 
 /* footer.view.tsx statusColor: exit error, armed warning, busy /
    notice / state status in text.base, otherwise muted.  */
-pub fn status_color(state: _) {
+pub fn status_color(state: super::RtTodo) {
     if state.exit_armed {
         mini_theme.text_feedback_error.base
     } else {

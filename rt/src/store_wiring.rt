@@ -91,7 +91,7 @@ pub fn db<T0>(store: T0) {
 store.db
 }
 pub fn set_media_blob<T0, T1, T2>(store: T0, enabled: T1, blob_dir: T2) /* RT-TODO: labelled/optional params */ {
-crate::sqlite_store::set_media_blob store.db enabled blob_dir
+crate::sqlite_store::set_media_blob Store.db Enabled BlobDir
 }
 pub fn is_memory<T0>(store: T0) {
 store.path = ":memory:"
@@ -147,7 +147,7 @@ if path == ":memory:" || !(sys_file_exists path) { Ok (Vec::new(), None)
             "-batch",
             "-noheader",
             "-list",
-            crate::sqlite_store::cli_path path,
+            crate::sqlite_store::cli_path Path,
             sql,
           ];
         /* RT-TODO: try/exception => Result match */ {
@@ -163,7 +163,7 @@ if path == ":memory:" || !(sys_file_exists path) { Ok (Vec::new(), None)
             unix_openfile crate::platform::Process.devnull_path
               [ unix_O_RDONLY, unix_O_CLOEXEC ] 0;
           let pid =
-            crate::platform::Process.spawn sqlite3 argv
+            crate::platform::crate::process::Spawn Sqlite3 Argv
               devnull out_write out_write
               ();
           unix_close devnull;
@@ -274,7 +274,7 @@ let /* RT-TODO: let* bind */ _applied = lift (crate::migrations::apply data_dir 
 pub fn install_backend<T0>(store: T0) {
 let db = store.db;
   let live () = !store.closed;
-  crate::session_store::set_backend store.sessions
+  crate::session_store::set_backend Store.sessions
     {
       crate::session_store::load =
         (|session_id|           if !(live ()) { None
@@ -299,7 +299,7 @@ let db = store.db;
                untitled rows stay. */
             let fetch_limit = if subpath != None { max_int } else { limit;
             match
-              crate::sqlite_store::list_sessions db order parent search
+              crate::sqlite_store::list_sessions Db Order Parent Search
                 directory project_id archived fetch_limit ()
             with
             Err(_) => Vec::new(),
@@ -453,7 +453,7 @@ open_store sqlite3 location data_dir
 pub fn close<T0>(store: T0) {
 if !store.closed { {
     store.closed = true;
-    crate::sqlite_store::close store.db
+    crate::sqlite_store::close Store.db
 }
 
 /* --- session adapter (Session_store interface, write-through) ------------- */

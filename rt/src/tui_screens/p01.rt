@@ -1,5 +1,6 @@
 // Ported from lib/tui_screens.ml (ococ 0.1.249)
 // part 01 of tui_screens
+use super::{p02::*, p03::*, p04::*, p05::*, p06::*, p07::*};
 
 // Remaining TUI screens, 1:1 opencode (pure state/step/render;
 // effects return as actions for the caller, as in Tui_dialogs):
@@ -132,18 +133,20 @@ pub fn scroll_step<T0, T1, T2, T3, T4, T5>(page: T0, vim_keys: T1, offset: T2, t
 // the pipe bound only to the last branch, so End landed on
 // [total] and Down/j grew past the bottom unbounded (the
 // render clamped visually, k then had to walk it all back)
-  (match key {
-   crate::tui_dialog::up => Some(offset - 1),
-   crate::tui_dialog::down => Some(offset + 1),
-   crate::tui_dialog::char("k", if, vim_keys) => Some(offset - 1),
-   crate::tui_dialog::char("j", if, vim_keys) => Some(offset + 1),
-   crate::tui_dialog::page_up => Some(offset - page),
-   crate::tui_dialog::page_down => Some(offset + page),
-   crate::tui_dialog::home => Some 0,
-   crate::tui_dialog::} => Some(total),
-   _ => None),
-  }
-  |> crate::option::map((|next| max 0 (min next (max 0 (total - max_height)))))
+  crate::option::map(
+    (|next| max 0 (min next (max 0 (total - max_height)))),
+    match key {
+      crate::tui_dialog::Key::Up => Some(offset - 1),
+      crate::tui_dialog::Key::Down => Some(offset + 1),
+      crate::tui_dialog::Key::Char(ref c) if vim_keys && c == "k" => Some(offset - 1),
+      crate::tui_dialog::Key::Char(ref c) if vim_keys && c == "j" => Some(offset + 1),
+      crate::tui_dialog::Key::Page_up => Some(offset - page),
+      crate::tui_dialog::Key::Page_down => Some(offset + page),
+      crate::tui_dialog::Key::Home => Some(0),
+      crate::tui_dialog::Key::End => Some(total),
+      _ => None,
+    },
+  )
 
 // ---------- DialogOpen ----------
 }
@@ -350,7 +353,7 @@ pub fn open_parse_session_id<T0>(text: T0) {
 }
 
 
-pub fn open_pool_with_matched<T0, T1, T3>(filter: T0, sessions: T1, entries: crate::tui_dialog::Vec<SessionEntry>, projects: T3) {
+pub fn open_pool_with_matched<T0, T1, T3>(filter: T0, sessions: T1, entries: Vec<crate::tui_dialog::SessionEntry>, projects: T3) {
   match open_parse_session_id filter {
   None => (sessions, None),
   Some(id) =>
@@ -902,7 +905,7 @@ pub struct PairInfo {
 pub enum PairLoad {
     Pair_loading,
     Pair_failed(String),
-    Pair_loaded(pair_info),
+    Pair_loaded(PairInfo),
 }
 
 

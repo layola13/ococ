@@ -1,734 +1,685 @@
 pub type RtAny = String; // RT-TODO: placeholder type
-pub fn digitalocean_authorize(env: RtAny) {
-  let state = crate::mcp_remote::base64url (crate::mcp_remote::random_bytes 32);
-  match
-    listen_loopback /*~*/host: "localhost" /*~*/port: 1456
-      /*~*/in_use: 
-        (Some
-           (|port|
-             format!
-               "DigitalOcean login needs local port %d, but it is already in \
-                use. Stop the process using that port and try again."
-               port))
-  { // RT-TODO: with
-  Error _ as error => error
-  Ok(server) => 
-      let mut received = ref None;
-      let handle = |request| {  };
-        if request.meth = "GET" && request.path = "/auth/callback" {
-          request.respond 200 "text/html"
-            (page_bootstrap /*~*/token_path: "/auth/token"
-               /*~*/provider: "DigitalOcean")
-        } else { if request.meth = "POST" && request.path = "/auth/token" {
-          let mut body = json_of_body request.body;
-          let field = |key| { option::bind body (|Json| jstring Json key) }
-          let mut nonempty = match __arg { // RT-TODO: function
-            Some(value) if value != "" => Some(value)
-            _ => None
-          let mut error = 
-            match nonempty (field "error_description") {
-            Some(_) as error => error
-            None => nonempty (field "error")
-          let mut access = nonempty (field "access_token");
-          if error != None || access = None || field "state" != Some(state)
-          { {
-            let mut message = 
-              match error {
-              Some(error) => error
-              None => 
-                  if access != None { "Invalid OAuth state"
-                  } else { "Missing access token"
-            if *received = None { received = Some (Error message);
-            request.respond 400 "application/json"
-              (crate::Json::Jsono_string
-                 (crate::Json::Object [ ("error", crate::Json::String(message)) ]))
-
-          } else { {
-            let mut expires = 
-              /* parseInt semantics: leading integer prefix. */
-              let parse_int = |value| {  };
-                let mut value = trim value;
-                let mut n = String::length value;
-                let mut i = ref 0;
-                if n > 0 && (value[0] = b'-' || value[0] = b'+') {
-                  i = 1;
-                let mut start = *i;
-                while *i < n && value[*i] >= b'0' && value[*i] <= b'9' {
-                  i += 1
-                };
-                if *i = start { None
-                } else { int_of_string_opt (String::sub value 0 *i)
-              Option<Match>::bind (field "expires_in") parse_int {
-              Some(seconds) if seconds > 0 => seconds
-              _ => 60 * 60 * 24 * 30
-            if *received = None {
-              received =
-                Some (Ok (option_::value access /*~*/default: "", Expires));
-            request.respond 200 "application/json" "{\"ok\":true}"
-          }
-        } else { request.respond 404 "text/plain" "Not found"
-      let mut redirect = 
-        format! "http://localhost:%d/auth/callback" server.port
-      let mut url = 
-        "https://cloud.digitalocean.com/v1/oauth/authorize?"
-        + form_encode
-            [
-              ("response_type", "token");
-              ( "client_id",
-                "b1a6c5158156caac821fd1b30253ca8acb52454a48fa744420e41889cb589f82"
-              );
-              ("redirect_uri", Redirect);
-              ("scope", "genai:read inference:query");
-              ("state", State);
-            ]
-      let poll = || {  };
-        let drain = || {  };
-          match poll_loopback server {
-          Some(request) => 
-              handle request;
-              drain ()
-          None => ()
-        drain ();
-        match *received {
-        None => None
-        Some (Error message) => 
-            close_loopback server;
-            Some (Failed message)
-        Some (Ok (access, ExpiresIn)) => 
-            close_loopback server;
-            Some
-              (Settled
-                 ( None,
-                   oauth_credential /*~*/method_id: "browser" /*~*/refresh: "" access
-                     /*~*/expires: (env.now_ms () + (expires_in * 1000))
-                     /*~*/metadata: None ))
-      Ok
-        (authorization url
-           /*~*/instructions: 
-             "Complete authorization in your browser. This window will \
-              close automatically."
-           poll /*~*/cancel: (|| close_loopback server) ())
-
-/* --- opencode console device (opencode.ts) --- */
-
-
-}}}}}}}}}}}}}}}}}
-pub fn console_authorize(env: RtAny, answer: RtAny) {
-  let mut server =
-    option::value (answer_string answer "server")
-      /*~*/default: crate::connect::console_default_server
-  match crate::connect::normalize_server server {
-  Error _ as error => error
-  Ok(server) => (
-      let url = |__arg0, body| { crate::connect::console_device_code_request server }
-      match post_json env url /*~*/headers: (json_headers env) body {
-      Error _ as error => error
-      Ok(response)
-        when response.status < 200 || response.status >= 300 ->
-          Error (format! "Request failed: %d" response.status)
-      Ok(response) => (
-          match json_of_body response.body {
-          Some(Json) => (
-              match
-                ( jstring Json "device_code",
-                  jstring Json "user_code",
-                  jstring Json "verification_uri_complete",
-                  jfloat Json "interval",
-                  jfloat Json "expires_in" )
-              { // RT-TODO: with
-              Some(device_code), Some(user_code), Some(verification),
-                Some(interval_s), Some(_expires_s)
-                when device_code != "" && user_code != "" -> (
-                  match
-                    crate::connect::console_verification_url server verification
-                  { // RT-TODO: with
-                  Error _ as error => error
-                  Ok(url) => 
-                      let mut interval = 
-                        ref (max (int_of_float (interval_s * 1000.)) 1)
-                      /* First token request waits one interval. */
-                      let mut next_poll = ref (env.now_ms () + *interval);
-                      let poll = || {  };
-                        if env.now_ms () < *next_poll { None
-                        } else { {
-                          next_poll = env.now_ms () + *interval;
-                          let url = |__arg0, body| {  };
-                            crate::connect::console_device_token_request server
-                              device_code
-                          match
-                            post_json env url
-                              /*~*/headers: (json_headers env) body
-                          { // RT-TODO: with
-                          Error message => Some (Failed message)
-                          Ok(response) => (
-                              match json_of_body response.body {
-                              None => 
-                                  Some
-                                    (Failed "Device authorization failed")
-                              Some(Json) => (
-                                  match jstring Json "error" {
-                                  Some(error) => (
-                                      match
-                                        crate::connect::device_poll_step
-                                          (Error error)
-                                      { // RT-TODO: with
-                                      crate::connect::Device_pending => None
-                                      crate::connect::Device_slow_down => 
-                                          interval =
-                                            crate::connect::device_next_interval_ms
-                                              /*~*/interval_ms: *interval
-                                              crate::connect::Device_slow_down,
-                                          next_poll =
-                                            env.now_ms () + *interval;
-                                          None
-                                      crate::connect::Device_failed(message) => 
-                                          Some (Failed message)
-                                      crate::connect::Device_token => None)
-                                  None => (
-                                      match
-                                        ( jstring Json "access_token",
-                                          jstring Json "refresh_token",
-                                          jfloat Json "expires_in" )
-                                      { // RT-TODO: with
-                                      Some(access), Some(refresh),
-                                        Some(expires_s)
-                                        when access != ""
-                                             && refresh != "" ->
-                                          let mut headers = 
-                                            [
-                                              ( "authorization",
-                                                "Bearer " + access );
-                                              ( "User-Agent",
-                                                env.user_agent );
-                                            ]
-                                          let mut user = 
-                                            get env
-                                              /*~*/url: 
-                                                (crate::connect::console_user_url
-                                                   server)
-                                              headers
-                                          let mut orgs = 
-                                            get env
-                                              /*~*/url: 
-                                                (crate::connect::console_orgs_url
-                                                   server)
-                                              headers
-                                          (match (user, Orgs) {
-                                           Ok(user), Ok(orgs)
-                                             when user.status >= 200
-                                                  && user.status < 300
-                                                  && orgs.status >= 200
-                                                  && orgs.status < 300 -> (
-                                               match
-                                                 ( json_of_body user.body,
-                                                   json_of_body orgs.body )
-                                               { // RT-TODO: with
-                                               Some(user),
-                                                 Some (crate::Json::Array(items)) -> (
-                                                   let mut org_list = 
-                                                     list::filter_map
-                                                       (|item|
-                                                         match
-                                                           ( jstring item
-                                                               "id",
-                                                             jstring item
-                                                               "name" )
-                                                         { // RT-TODO: with
-                                                         Some(id), Some(name)
-                                                           ->
-                                                             Some (id, Name)
-                                                         _ => None)
-                                                       items
-                                                   match
-                                                     ( jstring user "id",
-                                                       jstring user "email" )
-                                                   { // RT-TODO: with
-                                                   Some(account_id),
-                                                     Some(email) => (
-                                                       match
-                                                         Connect
-                                                         .console_choose_org
-                                                           /*~*/org_id: 
-                                                             (jstring Json
-                                                                "org_id")
-                                                           org_list
-                                                       { // RT-TODO: with
-                                                       Error message => 
-                                                           Some
-                                                             (Failed message)
-                                                       Ok(org) => 
-                                                           let mut metadata = 
-                                                             Connect
-                                                             .console_credential_metadata
-                                                               server
-                                                               account_id
-                                                               email org
-                                                           Some
-                                                             (Settled
-                                                                ( Connect
-                                                                  .console_label
-                                                                    metadata,
-                                                                  oauth_credential
-                                                                    /*~*/method_id: 
-                                                                      Connect
-                                                                      .console_method_id
-                                                                    refresh
-                                                                    access
-                                                                    /*~*/expires: 
-                                                                      (env
-                                                                       .now_ms
-                                                                         ()
-                                                                      + int_of_float
-                                                                          (expires_s
-                                                                          * 1000.))
-                                                                    /*~*/metadata: 
-                                                                      (Some(metadata))
-                                                                )))
-                                                   _ => 
-                                                       Some
-                                                         (Failed
-                                                            "Device \
-                                                             authorization \
-                                                             failed"))
-                                               _ => 
-                                                   Some
-                                                     (Failed
-                                                        "Device \
-                                                         authorization \
-                                                         failed"))
-                                           _ => 
-                                               Some
-                                                 (Failed
-                                                    "Device authorization \
-                                                     failed"))
-                                      _ => 
-                                          Some
-                                            (Failed
-                                               "Device authorization \
-                                                failed"))))
-
-                      Ok
-                        (authorization url
-                           /*~*/instructions: 
-                             (crate::connect::console_instructions user_code)
-                           poll ()))
-              _ => Error "Device authorization failed")
-          None => Error "Device authorization failed"))
-
-/* --- dispatch --- */
-
-
-
-}}}}}}}}}}}}}}}}}}
-pub fn authorize(env: RtAny, integration_id: RtAny, method_id: RtAny, answer: RtAny) {
-  match (integration_id, MethodId) {
-  "github-copilot", "device" => copilot_authorize env answer
-  "xai", ("device" | "browser") => xai_authorize env
-  "gitlab", "pkce" => gitlab_authorize env answer
-  "openai", "chatgpt-token-sharing" => chatgpt_authorize env
-  "openai", "chatgpt-browser" => openai_browser_authorize env
-  "openai", "chatgpt-headless" => openai_headless_authorize env
-  "google-ai-plan", "google" => google_authorize env
-  "poe", "browser" => poe_authorize env
-  "snowflake-cortex", "browser" => snowflake_authorize env answer
-  "litellm", "browser" => litellm_authorize env answer
-  "digitalocean", "browser" => digitalocean_authorize env
-  "opencode", "device" => console_authorize env answer
-  _ => 
-      Error
-        (format! "OAuth method not found: %s/%s" integration_id
-           method_id)
-
-
-
-}}
-pub fn supported(integration_id: RtAny, method_id: RtAny) {
-  match (integration_id, MethodId) {
-  "github-copilot", "device"
-  "xai", ("device" | "browser")
-  "gitlab", "pkce"
-  "openai", ("chatgpt-token-sharing" | "chatgpt-browser" | "chatgpt-headless")
-  "google-ai-plan", "google"
-  "poe", "browser"
-  "snowflake-cortex", "browser"
-  "litellm", "browser"
-  "digitalocean", "browser"
-  "opencode", "device" => 
-      true
-  _ => false
-
-/* --- command methods (integration.ts connectCommand) --- */
-
-
-
-}}
-pub fn spawn_command(argv: RtAny) {
-  match argv {
-  [] => Error "empty command"
-  program /*RT-TODO: cons ::*/ , _ =>
-      let stdout_read = |__arg0, stdout_write| { unix::pipe /*~*/cloexec: true () }
-      let stderr_read = |__arg0, stderr_write| { unix::pipe /*~*/cloexec: true () }
-      let mut devnull = 
-        unix::openfile crate::platform::process::devnull_path [ unix::O_CLOEXEC; unix::O_RDONLY ] 0
-      /* Windows CreateProcess failure raises here instead of the
-         child exiting 127; report it as [Error], this function's
-         spawn-failure shape. */
-      (match
-         crate::platform::process::spawn /*~*/prog: program /*~*/argv: (array::of_list argv) /*~*/stdin: devnull
-           /*~*/stdout: stdout_write /*~*/stderr: stderr_write ()
-       { // RT-TODO: with
-       exception unix::Unix_error (error, _, _) if crate::platform::is_windows => 
-           list::iter
-             (|fd| /*RT-TODO: try*/ unix::close fd { // RT-TODO: with _ -> ())
-             [ stdout_read; stdout_write; stderr_read; stderr_write; devnull ];
-           Error (unix::error_message error)
-       pid => 
-           unix::close stdout_write,
-           unix::close stderr_write,
-           unix::close devnull,
-           crate::platform::process::set_nonblock stdout_read,
-           crate::platform::process::set_nonblock stderr_read,
-           Ok (pid, StdoutRead, StderrRead))
-
-
-
-}}}}
-pub fn create(env: RtAny) {
-  let mut attempts = hashtbl::create 8;
-  let mut command_attempts = 
-    hashtbl::create 8
-  let settle = |pending, outcome| {  };
-    match outcome {
-    Settled (label, Value) => 
-        if pending.settled { crate::auth_login::Complete
-        } else { (
-          pending.settled <- true;
-          let mut label = 
-            match pending.label { Some(_) as label -> label | None -> label
-          match
-            env.save /*~*/integration_id: pending.integration_id label value
-          { // RT-TODO: with
-          Ok () => crate::auth_login::Complete
-          Error message => crate::auth_login::Failed(message))
-    Failed message => crate::auth_login::Failed message
-  let oauth_connect = |integration_id, MethodId, Answer, label| {  };
-    match authorize env integration_id method_id answer {
-    Error _ as error => error
-    Ok(authorization) => 
-        let mut attempt_id = "con_" + crate::message::identifier::ascending ();
-        let mut created = env.now_ms ();
-        let mut expires = 
-          option::value authorization.expires_at
-            /*~*/default: (created + attempt_lifetime_ms)
-        hashtbl::replace attempts attempt_id
-          {
-            integration_id;
-            method_id;
-            label;
-            expires_ms = expires;
-            outcome = None;
-            settled = false;
-            completing = true;
-            poll = authorization.poll;
-            submit = authorization.submit;
-            cancel = authorization.cancel;
-          };
-        Ok
-          {
-            crate::auth_login::AttemptId,
-            url = authorization.url;
-            instructions = authorization.instructions;
-            mode = "auto";
-            paste = authorization.submit != None;
-            notice = authorization.notice;
-            created_ms = created;
-            expires_ms = expires;
-          }
-  let find_attempt = |integration_id, attempt_id| {  };
-    match hashtbl::find_opt attempts attempt_id {
-    Some(pending) if pending.integration_id = integration_id => Some(pending)
-    _ => None
-  let oauth_status = |integration_id, attempt_id| {  };
-    match find_attempt integration_id attempt_id {
-    None => 
-        Error
-          (format! "OAuth attempt not found: %s" attempt_id)
-    Some(pending) => (
-        match pending.outcome {
-        Some(outcome) => Ok (settle pending outcome)
-        None => 
-            if env.now_ms () >= pending.expires_ms { {
-              pending.cancel ();
-              pending.outcome <- Some (Failed "Authorization expired");
-              Ok(crate::auth_login::Expired)
-
-            } else {
-              match pending.poll () {
-              None => Ok(crate::auth_login::Pending)
-              Some(outcome) => 
-                  pending.outcome <- Some(outcome);
-                  /* Attempt scope closes on settlement: a failed
-                     callback must not leak its loopback listener
-                     (fixed ports like DigitalOcean 1456). */
-                  pending.cancel ();
-                  Ok (settle pending outcome))
-  let oauth_complete = |integration_id, AttemptId, code| {  };
-    match find_attempt integration_id attempt_id {
-    None => 
-        Error (format! "OAuth attempt not found: %s" attempt_id)
-    Some(pending) => (
-        match pending.outcome {
-        Some(_) => Ok ()
-        None => (
-            match pending.submit {
-            Some(submit) => submit code
-            None => 
-                Error
-                  (format!
-                     "OAuth attempt does not accept a pasted redirect: %s"
-                     attempt_id)))
-  let oauth_cancel = |integration_id, attempt_id| {  };
-    match find_attempt integration_id attempt_id {
-    Some(pending) => 
-        pending.cancel ();
-        hashtbl::remove attempts attempt_id
-    _ => ()
-  let command_connect = |integration_id, method_id| {  };
-    match env.command_of integration_id method_id {
-    | Some (program /*RT-TODO: cons ::*/ , _ as argv) when program != "" => (
-        match spawn_command argv {
-        Error message => Error message
-        Ok (pid, StdoutRead, StderrRead) => 
-            let mut attempt_id = "con_" + crate::message::identifier::ascending ();
-            let mut created = env.now_ms ();
-            let mut stdout_buf = buffer::create 256;
-            let mut stderr_buf = buffer::create 256;
-            let mut exited = ref None;
-            let drain = |fd, buf| {  };
-              let mut chunk = Vec<u8>::create 4096;
-              let loop = || {  };
-                /* Windows pipes stay blocking ([Platform.Process.set_nonblock]
-                   is a no-op there), so only read when
-                   [Platform.Process.select] reports data or EOF ready; on
-                   Unix this is the EAGAIN exit. */
-                let mut ready = 
-                  match crate::platform::process::select [ fd ] [] [] 0.0 {
-                  [], _, _ => false
-                  _ => true
-                  exception unix::Unix_error _ => false
-                if ready {
-                  match unix::read fd chunk 0 (Vec<u8>::length chunk) {
-                  0 => ()
-                  n => 
-                      buffer::add_subbytes buf chunk 0 n,
-                      loop ()
-                  exception unix::Unix_error (unix::EAGAIN, _, _) => ()
-                  exception _ => ()
-              loop ()
-            let mut pending = 
-              {
-                command_integration_id = integration_id;
-                command_label = None;
-                command_expires_ms = created + attempt_lifetime_ms;
-                command_outcome = None;
-                command_message = "";
-                command_poll =
-                  (||
-                    drain stdout_read stdout_buf;
-                    drain stderr_read stderr_buf;
-                    (match *exited {
-                     Some(_) => ()
-                     None => (
-                         match unix::waitpid [ unix::WNOHANG ] pid {
-                         0, _ => ()
-                         _, status => exited = Some(status)
-                         exception _ => exited = Some (unix::WEXITED 127)));
-                    match *exited {
-                    None => ()
-                    Some(status) => 
-                        drain stdout_read stdout_buf;
-                        drain stderr_read stderr_buf;
-                        (/*RT-TODO: try*/ unix::close stdout_read { // RT-TODO: with _ -> ());
-                        (/*RT-TODO: try*/ unix::close stderr_read { // RT-TODO: with _ -> ());
-                        ignore status);
-                command_cancel =
-                  (||
-                    (/*RT-TODO: try*/ crate::platform::process::kill pid crate::platform::process::Term { // RT-TODO: with _ -> ());
-                    (/*RT-TODO: try*/ unix::close stdout_read { // RT-TODO: with _ -> ());
-                    (/*RT-TODO: try*/ unix::close stderr_read { // RT-TODO: with _ -> ()));
-              }
-            /* Outcome/message accessors close over the buffers; the
-               record copy below shares mutable fields through [self]. */
-            let mut self = ref pending;
-            let poll_with_outcome = || {  };
-              pending.command_poll ();
-              /*self).command_message <- buffer::contents stderr_buf;
-              match *exited {
-              None => ()
-              Some(status) => 
-                  if /*self).command_outcome = None {
-                    let mut exit_code = 
-                      match status {
-                      unix::WEXITED code => code
-                      unix::WSIGNALED signal => 128 + signal
-                      unix::WSTOPPED signal => 128 + signal
-                    /*self).command_outcome <-
-                      Some
-                        (if exit_code != 0 {
-                           let mut message = trim (buffer::contents stderr_buf);
-                           Failed
-                             (if message != "" { message
-                              } else {
-                                format!
-                                  "Authentication command exited %d" exit_code)
-                         } else {
-                           let mut credential = 
-                             trim (buffer::contents stdout_buf)
-                           if credential = "" {
-                             Failed
-                               "Authentication command returned no credential"
-                           } else {
-                             Settled
-                               ( None,
-                                 crate::credential::Key
-                                   { key = credential; metadata = None } ))
-            let mut pending = { pending { // RT-TODO: with command_poll = poll_with_outcome };
-            self = pending;
-            pub hashtbl: :replace command_attempts attempt_id pending,
-            Ok
-              {
-                pub crate: :auth_login::command_attempt_id = attempt_id,
-                command_created_ms = created;
-                command_expires_ms = created + attempt_lifetime_ms;
-              })
-    _ => 
-        Error
-          (format! "Command method not found: %s/%s" integration_id
-             method_id)
-  let find_command = |integration_id, attempt_id| {  };
-    match hashtbl::find_opt command_attempts attempt_id {
-    Some(pending) if pending.command_integration_id = integration_id => 
-        Some(pending)
-    _ => None
-  let command_status = |integration_id, attempt_id| {  };
-    match find_command integration_id attempt_id {
-    None => 
-        Error (format! "Command attempt not found: %s" attempt_id)
-    Some(pending) => (
-        pending.command_poll ();
-        match pending.command_outcome {
-        Some (Settled (label, value)) => (
-            match
-              env.save integration_id label value
-            { // RT-TODO: with
-            Ok () => Ok(crate::auth_login::Command_complete)
-            Error message => Ok (crate::auth_login::Command_failed(message)))
-        Some (Failed message) => Ok (crate::auth_login::Command_failed(message))
-        None => 
-            if env.now_ms () >= pending.command_expires_ms { {
-              pending.command_cancel ();
-              pending.command_outcome <- Some (Failed "Authentication expired");
-              Ok(crate::auth_login::Command_expired)
-            }
-            } else {
-              Ok
-                (crate::auth_login::Command_pending
-                   (if pending.command_message = "" { None
-                    } else { Some(pending).command_message)))
-  let command_cancel = |integration_id, attempt_id| {  };
-    match find_command integration_id attempt_id {
-    Some(pending) if pending.command_outcome = None => 
-        pending.command_cancel ();
-        hashtbl::remove command_attempts attempt_id
-    _ => ()
-  {
-    oauth_connect;
-    oauth_status;
-    oauth_complete;
-    oauth_cancel;
-    command_connect;
-    command_status;
-    command_cancel;
-  }
-
-/* --- generic OAuth refresh/revoke (integration.ts connection.resolve
-   / connection.remove implementationFor dispatch) ---
-   Registered implementations, mirroring each provider plugin:
-   xai (device method; browser credentials were migrated to device),
-   gitlab pkce, openai chatgpt-token-sharing, litellm browser,
-   google-ai-plan google, opencode console device. github-copilot
-   registers neither (its token has expires 0, never expiring).
-   Revoke is best-effort on removal: failures are swallowed and the
-   local credential is still removed (5s timeout in the original;
-   transport timeout is the caller's). */
-
-pub fn metadata_string(metadata: RtAny, key: RtAny) {
-  match metadata {
-  Some(fields) => (
-      Vec<match>::assoc_opt key fields {
-      Some (crate::json::String(value)) => Some(value)
-      _ => None)
-  None => None
-
-}
-pub fn xai_refresh(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { method_id; refresh; metadata; _ } => (
-      match
-        post_form env
-          /*~*/url: (crate::provider_plugins::xai::issuer + "/token")
-          /*~*/headers: (form_headers env)
-          [
-            ("grant_type", "refresh_token");
-            ("refresh_token", refresh);
-            ("client_id", crate::provider_plugins::xai::client_id);
-          ]
-      { // RT-TODO: with
-      Error _ as error => error
-      Ok(response) => 
-          if response.status < 200 || response.status >= 300 {
-            Error
-              (format! "xAI request failed (%d)%s" response.status
-                 (if response.body = "" { "" } else { ": " + response.body))
-          } else {
-            match json_of_body response.body {
-            Some(json) => 
-                xai_credential env method_id json
-                  /*~*/current_refresh: (Some(refresh)) metadata
-            None => Error "xAI token response is missing access_token")
-  _ => Error "credential is not an OAuth credential"
-
-}
-pub fn revoke_post(env: RtAny, url: RtAny, headers: RtAny, fields: RtAny, failure: RtAny) {
-  match post_form env url headers fields {
-  Error _ as error => error
-  Ok(response) => 
-      if response.status >= 200 && response.status < 300 { Ok ()
-      } else { Error (failure response.status)
-
-}
-pub fn xai_revoke(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { refresh; _ } => 
-      revoke_post env
-        /*~*/url: (crate::provider_plugins::xai::issuer + "/revoke")
-        /*~*/headers: (form_headers env)
-        [
-          ("token", refresh);
-          ("token_type_hint", "refresh_token");
-          ("client_id", crate::provider_plugins::xai::client_id);
-        ]
-        /*~*/failure: (|status|
-          format! "xAI revocation failed (%d)" status)
-  _ => Ok ()
-
-}
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn digitalocean_authorize(env: RtAny) { panic!("RT-TODO: oauth_exec::digitalocean_authorize body not yet ported"); }
+//  let state = crate::mcp_remote::base64url (crate::mcp_remote::random_bytes 32);
+//  match
+//    listen_loopback /*~*/host: "localhost" /*~*/port: 1456
+//      /*~*/in_use:
+//        (Some
+//           (|port|
+//             format!
+//               "DigitalOcean login needs local port %d, but it is already in \
+//                use. Stop the process using that port and try again."
+//               port))
+//  { // RT-TODO: with
+//  Error _ as error => error
+//  Ok(server) =>
+//      let mut received = ref None;
+//      let handle = |request| {  };
+//        if request.meth = "GET" && request.path = "/auth/callback" {
+//          request.respond 200 "text/html"
+//            (page_bootstrap /*~*/token_path: "/auth/token"
+//               /*~*/provider: "DigitalOcean")
+//        } else { if request.meth = "POST" && request.path = "/auth/token" {
+//          let mut body = json_of_body request.body;
+//          let field = |key| { option::bind body (|Json| jstring Json key) }
+//          let mut nonempty = match __arg { // RT-TODO: function
+//            Some(value) if value != "" => Some(value)
+//            _ => None
+//          let mut error =
+//            match nonempty (field "error_description") {
+//            Some(_) as error => error
+//            None => nonempty (field "error")
+//          let mut access = nonempty (field "access_token");
+//          if error != None || access = None || field "state" != Some(state)
+//          { {
+//            let mut message =
+//              match error {
+//              Some(error) => error
+//              None =>
+//                  if access != None { "Invalid OAuth state"
+//                  } else { "Missing access token"
+//            if *received = None { received = Some (Error message);
+//            request.respond 400 "application/json"
+//              (crate::Json::Jsono_string
+//                 (crate::Json::Object [ ("error", crate::Json::String(message)) ]))
+//          } else { {
+//            let mut expires =
+//              /* parseInt semantics: leading integer prefix. */
+//              let parse_int = |value| {  };
+//                let mut value = trim value;
+//                let mut n = String::length value;
+//                let mut i = ref 0;
+//                if n > 0 && (value[0] = b'-' || value[0] = b'+') {
+//                  i = 1;
+//                let mut start = *i;
+//                while *i < n && value[*i] >= b'0' && value[*i] <= b'9' {
+//                  i += 1
+//                };
+//                if *i = start { None
+//                } else { int_of_string_opt (String::sub value 0 *i)
+//              Option<Match>::bind (field "expires_in") parse_int {
+//              Some(seconds) if seconds > 0 => seconds
+//              _ => 60 * 60 * 24 * 30
+//            if *received = None {
+//              received =
+//                Some (Ok (option_::value access /*~*/default: "", Expires));
+//            request.respond 200 "application/json" "{\"ok\":true}"
+//        } else { request.respond 404 "text/plain" "Not found"
+//      let mut redirect =
+//        format! "http://localhost:%d/auth/callback" server.port
+//      let mut url =
+//        "https://cloud.digitalocean.com/v1/oauth/authorize?"
+//        + form_encode
+//            [
+//              ("response_type", "token");
+//              ( "client_id",
+//                "b1a6c5158156caac821fd1b30253ca8acb52454a48fa744420e41889cb589f82"
+//              );
+//              ("redirect_uri", Redirect);
+//              ("scope", "genai:read inference:query");
+//              ("state", State);
+//            ]
+//      let poll = || {  };
+//        let drain = || {  };
+//          match poll_loopback server {
+//          Some(request) =>
+//              handle request;
+//              drain ()
+//          None => ()
+//        drain ();
+//        match *received {
+//        None => None
+//        Some (Error message) =>
+//            close_loopback server;
+//            Some (Failed message)
+//        Some (Ok (access, ExpiresIn)) =>
+//            close_loopback server;
+//            Some
+//              (Settled
+//                 ( None,
+//                   oauth_credential /*~*/method_id: "browser" /*~*/refresh: "" access
+//                     /*~*/expires: (env.now_ms () + (expires_in * 1000))
+//                     /*~*/metadata: None ))
+//      Ok
+//        (authorization url
+//           /*~*/instructions:
+//             "Complete authorization in your browser. This window will \
+//              close automatically."
+//           poll /*~*/cancel: (|| close_loopback server) ())
+// /* --- opencode console device (opencode.ts) --- */
+pub fn console_authorize(env: RtAny, answer: RtAny) { panic!("RT-TODO: oauth_exec::console_authorize body not yet ported"); }
+//  let mut server =
+//    option::value (answer_string answer "server")
+//      /*~*/default: crate::connect::console_default_server
+//  match crate::connect::normalize_server server {
+//  Error _ as error => error
+//  Ok(server) => (
+//      let url = |__arg0, body| { crate::connect::console_device_code_request server }
+//      match post_json env url /*~*/headers: (json_headers env) body {
+//      Error _ as error => error
+//      Ok(response)
+//        when response.status < 200 || response.status >= 300 ->
+//          Error (format! "Request failed: %d" response.status)
+//      Ok(response) => (
+//          match json_of_body response.body {
+//          Some(Json) => (
+//              match
+//                ( jstring Json "device_code",
+//                  jstring Json "user_code",
+//                  jstring Json "verification_uri_complete",
+//                  jfloat Json "interval",
+//                  jfloat Json "expires_in" )
+//              { // RT-TODO: with
+//              Some(device_code), Some(user_code), Some(verification),
+//                Some(interval_s), Some(_expires_s)
+//                when device_code != "" && user_code != "" -> (
+//                  match
+//                    crate::connect::console_verification_url server verification
+//                  { // RT-TODO: with
+//                  Error _ as error => error
+//                  Ok(url) =>
+//                      let mut interval =
+//                        ref (max (int_of_float (interval_s * 1000.)) 1)
+//                      /* First token request waits one interval. */
+//                      let mut next_poll = ref (env.now_ms () + *interval);
+//                      let poll = || {  };
+//                        if env.now_ms () < *next_poll { None
+//                        } else { {
+//                          next_poll = env.now_ms () + *interval;
+//                          let url = |__arg0, body| {  };
+//                            crate::connect::console_device_token_request server
+//                              device_code
+//                          match
+//                            post_json env url
+//                              /*~*/headers: (json_headers env) body
+//                          { // RT-TODO: with
+//                          Error message => Some (Failed message)
+//                          Ok(response) => (
+//                              match json_of_body response.body {
+//                              None =>
+//                                  Some
+//                                    (Failed "Device authorization failed")
+//                              Some(Json) => (
+//                                  match jstring Json "error" {
+//                                  Some(error) => (
+//                                      match
+//                                        crate::connect::device_poll_step
+//                                          (Error error)
+//                                      { // RT-TODO: with
+//                                      crate::connect::Device_pending => None
+//                                      crate::connect::Device_slow_down =>
+//                                          interval =
+//                                            crate::connect::device_next_interval_ms
+//                                              /*~*/interval_ms: *interval
+//                                              crate::connect::Device_slow_down,
+//                                          next_poll =
+//                                            env.now_ms () + *interval;
+//                                          None
+//                                      crate::connect::Device_failed(message) =>
+//                                          Some (Failed message)
+//                                      crate::connect::Device_token => None)
+//                                  None => (
+//                                      match
+//                                        ( jstring Json "access_token",
+//                                          jstring Json "refresh_token",
+//                                          jfloat Json "expires_in" )
+//                                      { // RT-TODO: with
+//                                      Some(access), Some(refresh),
+//                                        Some(expires_s)
+//                                        when access != ""
+//                                             && refresh != "" ->
+//                                          let mut headers =
+//                                            [
+//                                              ( "authorization",
+//                                                "Bearer " + access );
+//                                              ( "User-Agent",
+//                                                env.user_agent );
+//                                            ]
+//                                          let mut user =
+//                                            get env
+//                                              /*~*/url:
+//                                                (crate::connect::console_user_url
+//                                                   server)
+//                                              headers
+//                                          let mut orgs =
+//                                            get env
+//                                              /*~*/url:
+//                                                (crate::connect::console_orgs_url
+//                                                   server)
+//                                              headers
+//                                          (match (user, Orgs) {
+//                                           Ok(user), Ok(orgs)
+//                                             when user.status >= 200
+//                                                  && user.status < 300
+//                                                  && orgs.status >= 200
+//                                                  && orgs.status < 300 -> (
+//                                               match
+//                                                 ( json_of_body user.body,
+//                                                   json_of_body orgs.body )
+//                                               { // RT-TODO: with
+//                                               Some(user),
+//                                                 Some (crate::Json::Array(items)) -> (
+//                                                   let mut org_list =
+//                                                     list::filter_map
+//                                                       (|item|
+//                                                         match
+//                                                           ( jstring item
+//                                                               "id",
+//                                                             jstring item
+//                                                               "name" )
+//                                                         { // RT-TODO: with
+//                                                         Some(id), Some(name)
+//                                                           ->
+//                                                             Some (id, Name)
+//                                                         _ => None)
+//                                                       items
+//                                                   match
+//                                                     ( jstring user "id",
+//                                                       jstring user "email" )
+//                                                   { // RT-TODO: with
+//                                                   Some(account_id),
+//                                                     Some(email) => (
+//                                                       match
+//                                                         Connect
+//                                                         .console_choose_org
+//                                                           /*~*/org_id:
+//                                                             (jstring Json
+//                                                                "org_id")
+//                                                           org_list
+//                                                       { // RT-TODO: with
+//                                                       Error message =>
+//                                                           Some
+//                                                             (Failed message)
+//                                                       Ok(org) =>
+//                                                           let mut metadata =
+//                                                             Connect
+//                                                             .console_credential_metadata
+//                                                               server
+//                                                               account_id
+//                                                               email org
+//                                                           Some
+//                                                             (Settled
+//                                                                ( Connect
+//                                                                  .console_label
+//                                                                    metadata,
+//                                                                  oauth_credential
+//                                                                    /*~*/method_id:
+//                                                                      Connect
+//                                                                      .console_method_id
+//                                                                    refresh
+//                                                                    access
+//                                                                    /*~*/expires:
+//                                                                      (env
+//                                                                       .now_ms
+//                                                                         ()
+//                                                                      + int_of_float
+//                                                                          (expires_s
+//                                                                          * 1000.))
+//                                                                    /*~*/metadata:
+//                                                                      (Some(metadata))
+//                                                                )))
+//                                                   _ =>
+//                                                       Some
+//                                                         (Failed
+//                                                            "Device \
+//                                                             authorization \
+//                                                             failed"))
+//                                               _ =>
+//                                                   Some
+//                                                     (Failed
+//                                                        "Device \
+//                                                         authorization \
+//                                                         failed"))
+//                                           _ =>
+//                                               Some
+//                                                 (Failed
+//                                                    "Device authorization \
+//                                                     failed"))
+//                                      _ =>
+//                                          Some
+//                                            (Failed
+//                                               "Device authorization \
+//                                                failed"))))
+//                      Ok
+//                        (authorization url
+//                           /*~*/instructions:
+//                             (crate::connect::console_instructions user_code)
+//                           poll ()))
+//              _ => Error "Device authorization failed")
+//          None => Error "Device authorization failed"))
+// /* --- dispatch --- */
+pub fn authorize(env: RtAny, integration_id: RtAny, method_id: RtAny, answer: RtAny) { panic!("RT-TODO: oauth_exec::authorize body not yet ported"); }
+//  match (integration_id, MethodId) {
+//  "github-copilot", "device" => copilot_authorize env answer
+//  "xai", ("device" | "browser") => xai_authorize env
+//  "gitlab", "pkce" => gitlab_authorize env answer
+//  "openai", "chatgpt-token-sharing" => chatgpt_authorize env
+//  "openai", "chatgpt-browser" => openai_browser_authorize env
+//  "openai", "chatgpt-headless" => openai_headless_authorize env
+//  "google-ai-plan", "google" => google_authorize env
+//  "poe", "browser" => poe_authorize env
+//  "snowflake-cortex", "browser" => snowflake_authorize env answer
+//  "litellm", "browser" => litellm_authorize env answer
+//  "digitalocean", "browser" => digitalocean_authorize env
+//  "opencode", "device" => console_authorize env answer
+//  _ =>
+//      Error
+//        (format! "OAuth method not found: %s/%s" integration_id
+//           method_id)
+pub fn supported(integration_id: RtAny, method_id: RtAny) { panic!("RT-TODO: oauth_exec::supported body not yet ported"); }
+//  match (integration_id, MethodId) {
+//  "github-copilot", "device"
+//  "xai", ("device" | "browser")
+//  "gitlab", "pkce"
+//  "openai", ("chatgpt-token-sharing" | "chatgpt-browser" | "chatgpt-headless")
+//  "google-ai-plan", "google"
+//  "poe", "browser"
+//  "snowflake-cortex", "browser"
+//  "litellm", "browser"
+//  "digitalocean", "browser"
+//  "opencode", "device" =>
+//      true
+//  _ => false
+// /* --- command methods (integration.ts connectCommand) --- */
+pub fn spawn_command(argv: RtAny) { panic!("RT-TODO: oauth_exec::spawn_command body not yet ported"); }
+//  match argv {
+//  [] => Error "empty command"
+//  program /*RT-TODO: cons ::*/ , _ =>
+//      let stdout_read = |__arg0, stdout_write| { unix::pipe /*~*/cloexec: true () }
+//      let stderr_read = |__arg0, stderr_write| { unix::pipe /*~*/cloexec: true () }
+//      let mut devnull =
+//        unix::openfile crate::platform::process::devnull_path [ unix::O_CLOEXEC; unix::O_RDONLY ] 0
+//      /* Windows CreateProcess failure raises here instead of the
+//         child exiting 127; report it as [Error], this function's
+//         spawn-failure shape. */
+//      (match
+//         crate::platform::process::spawn /*~*/prog: program /*~*/argv: (array::of_list argv) /*~*/stdin: devnull
+//           /*~*/stdout: stdout_write /*~*/stderr: stderr_write ()
+//       { // RT-TODO: with
+//       exception unix::Unix_error (error, _, _) if crate::platform::is_windows =>
+//           list::iter
+//             (|fd| /*RT-TODO: try*/ unix::close fd { // RT-TODO: with _ -> ())
+//             [ stdout_read; stdout_write; stderr_read; stderr_write; devnull ];
+//           Error (unix::error_message error)
+//       pid =>
+//           unix::close stdout_write,
+//           unix::close stderr_write,
+//           unix::close devnull,
+//           crate::platform::process::set_nonblock stdout_read,
+//           crate::platform::process::set_nonblock stderr_read,
+//           Ok (pid, StdoutRead, StderrRead))
+pub fn create(env: RtAny) { panic!("RT-TODO: oauth_exec::create body not yet ported"); }
+//  let mut attempts = hashtbl::create 8;
+//  let mut command_attempts =
+//    hashtbl::create 8
+//  let settle = |pending, outcome| {  };
+//    match outcome {
+//    Settled (label, Value) =>
+//        if pending.settled { crate::auth_login::Complete
+//        } else { (
+//          pending.settled <- true;
+//          let mut label =
+//            match pending.label { Some(_) as label -> label | None -> label
+//          match
+//            env.save /*~*/integration_id: pending.integration_id label value
+//          { // RT-TODO: with
+//          Ok () => crate::auth_login::Complete
+//          Error message => crate::auth_login::Failed(message))
+//    Failed message => crate::auth_login::Failed message
+//  let oauth_connect = |integration_id, MethodId, Answer, label| {  };
+//    match authorize env integration_id method_id answer {
+//    Error _ as error => error
+//    Ok(authorization) =>
+//        let mut attempt_id = "con_" + crate::message::identifier::ascending ();
+//        let mut created = env.now_ms ();
+//        let mut expires =
+//          option::value authorization.expires_at
+//            /*~*/default: (created + attempt_lifetime_ms)
+//        hashtbl::replace attempts attempt_id
+//          {
+//            integration_id;
+//            method_id;
+//            label;
+//            expires_ms = expires;
+//            outcome = None;
+//            settled = false;
+//            completing = true;
+//            poll = authorization.poll;
+//            submit = authorization.submit;
+//            cancel = authorization.cancel;
+//          };
+//        Ok
+//          {
+//            crate::auth_login::AttemptId,
+//            url = authorization.url;
+//            instructions = authorization.instructions;
+//            mode = "auto";
+//            paste = authorization.submit != None;
+//            notice = authorization.notice;
+//            created_ms = created;
+//            expires_ms = expires;
+//  let find_attempt = |integration_id, attempt_id| {  };
+//    match hashtbl::find_opt attempts attempt_id {
+//    Some(pending) if pending.integration_id = integration_id => Some(pending)
+//    _ => None
+//  let oauth_status = |integration_id, attempt_id| {  };
+//    match find_attempt integration_id attempt_id {
+//    None =>
+//        Error
+//          (format! "OAuth attempt not found: %s" attempt_id)
+//    Some(pending) => (
+//        match pending.outcome {
+//        Some(outcome) => Ok (settle pending outcome)
+//        None =>
+//            if env.now_ms () >= pending.expires_ms { {
+//              pending.cancel ();
+//              pending.outcome <- Some (Failed "Authorization expired");
+//              Ok(crate::auth_login::Expired)
+//            } else {
+//              match pending.poll () {
+//              None => Ok(crate::auth_login::Pending)
+//              Some(outcome) =>
+//                  pending.outcome <- Some(outcome);
+//                  /* Attempt scope closes on settlement: a failed
+//                     callback must not leak its loopback listener
+//                     (fixed ports like DigitalOcean 1456). */
+//                  pending.cancel ();
+//                  Ok (settle pending outcome))
+//  let oauth_complete = |integration_id, AttemptId, code| {  };
+//    match find_attempt integration_id attempt_id {
+//    None =>
+//        Error (format! "OAuth attempt not found: %s" attempt_id)
+//    Some(pending) => (
+//        match pending.outcome {
+//        Some(_) => Ok ()
+//        None => (
+//            match pending.submit {
+//            Some(submit) => submit code
+//            None =>
+//                Error
+//                  (format!
+//                     "OAuth attempt does not accept a pasted redirect: %s"
+//                     attempt_id)))
+//  let oauth_cancel = |integration_id, attempt_id| {  };
+//    match find_attempt integration_id attempt_id {
+//    Some(pending) =>
+//        pending.cancel ();
+//        hashtbl::remove attempts attempt_id
+//    _ => ()
+//  let command_connect = |integration_id, method_id| {  };
+//    match env.command_of integration_id method_id {
+//    | Some (program /*RT-TODO: cons ::*/ , _ as argv) when program != "" => (
+//        match spawn_command argv {
+//        Error message => Error message
+//        Ok (pid, StdoutRead, StderrRead) =>
+//            let mut attempt_id = "con_" + crate::message::identifier::ascending ();
+//            let mut created = env.now_ms ();
+//            let mut stdout_buf = buffer::create 256;
+//            let mut stderr_buf = buffer::create 256;
+//            let mut exited = ref None;
+//            let drain = |fd, buf| {  };
+//              let mut chunk = Vec<u8>::create 4096;
+//              let loop = || {  };
+//                /* Windows pipes stay blocking ([Platform.Process.set_nonblock]
+//                   is a no-op there), so only read when
+//                   [Platform.Process.select] reports data or EOF ready; on
+//                   Unix this is the EAGAIN exit. */
+//                let mut ready =
+//                  match crate::platform::process::select [ fd ] [] [] 0.0 {
+//                  [], _, _ => false
+//                  _ => true
+//                  exception unix::Unix_error _ => false
+//                if ready {
+//                  match unix::read fd chunk 0 (Vec<u8>::length chunk) {
+//                  0 => ()
+//                  n =>
+//                      buffer::add_subbytes buf chunk 0 n,
+//                      loop ()
+//                  exception unix::Unix_error (unix::EAGAIN, _, _) => ()
+//                  exception _ => ()
+//              loop ()
+//            let mut pending =
+//              {
+//                command_integration_id = integration_id;
+//                command_label = None;
+//                command_expires_ms = created + attempt_lifetime_ms;
+//                command_outcome = None;
+//                command_message = "";
+//                command_poll =
+//                  (||
+//                    drain stdout_read stdout_buf;
+//                    drain stderr_read stderr_buf;
+//                    (match *exited {
+//                     Some(_) => ()
+//                     None => (
+//                         match unix::waitpid [ unix::WNOHANG ] pid {
+//                         0, _ => ()
+//                         _, status => exited = Some(status)
+//                         exception _ => exited = Some (unix::WEXITED 127)));
+//                    match *exited {
+//                    None => ()
+//                    Some(status) =>
+//                        drain stdout_read stdout_buf;
+//                        drain stderr_read stderr_buf;
+//                        (/*RT-TODO: try*/ unix::close stdout_read { // RT-TODO: with _ -> ());
+//                        (/*RT-TODO: try*/ unix::close stderr_read { // RT-TODO: with _ -> ());
+//                        ignore status);
+//                command_cancel =
+//                  (||
+//                    (/*RT-TODO: try*/ crate::platform::process::kill pid crate::platform::process::Term { // RT-TODO: with _ -> ());
+//                    (/*RT-TODO: try*/ unix::close stdout_read { // RT-TODO: with _ -> ());
+//                    (/*RT-TODO: try*/ unix::close stderr_read { // RT-TODO: with _ -> ()));
+//            /* Outcome/message accessors close over the buffers; the
+//               record copy below shares mutable fields through [self]. */
+//            let mut self = ref pending;
+//            let poll_with_outcome = || {  };
+//              pending.command_poll ();
+//              /*self).command_message <- buffer::contents stderr_buf;
+//              match *exited {
+//              None => ()
+//              Some(status) =>
+//                  if /*self).command_outcome = None {
+//                    let mut exit_code =
+//                      match status {
+//                      unix::WEXITED code => code
+//                      unix::WSIGNALED signal => 128 + signal
+//                      unix::WSTOPPED signal => 128 + signal
+//                    /*self).command_outcome <-
+//                      Some
+//                        (if exit_code != 0 {
+//                           let mut message = trim (buffer::contents stderr_buf);
+//                           Failed
+//                             (if message != "" { message
+//                              } else {
+//                                format!
+//                                  "Authentication command exited %d" exit_code)
+//                         } else {
+//                           let mut credential =
+//                             trim (buffer::contents stdout_buf)
+//                           if credential = "" {
+//                             Failed
+//                               "Authentication command returned no credential"
+//                           } else {
+//                             Settled
+//                               ( None,
+//                                 crate::credential::Key
+//                                   { key = credential; metadata = None } ))
+//            let mut pending = { pending { // RT-TODO: with command_poll = poll_with_outcome };
+//            self = pending;
+//            pub hashtbl: :replace command_attempts attempt_id pending,
+//            Ok
+//              {
+//                pub crate: :auth_login::command_attempt_id = attempt_id,
+//                command_created_ms = created;
+//                command_expires_ms = created + attempt_lifetime_ms;
+//              })
+//    _ =>
+//        Error
+//          (format! "Command method not found: %s/%s" integration_id
+//             method_id)
+//  let find_command = |integration_id, attempt_id| {  };
+//    match hashtbl::find_opt command_attempts attempt_id {
+//    Some(pending) if pending.command_integration_id = integration_id =>
+//        Some(pending)
+//    _ => None
+//  let command_status = |integration_id, attempt_id| {  };
+//    match find_command integration_id attempt_id {
+//    None =>
+//        Error (format! "Command attempt not found: %s" attempt_id)
+//    Some(pending) => (
+//        pending.command_poll ();
+//        match pending.command_outcome {
+//        Some (Settled (label, value)) => (
+//            match
+//              env.save integration_id label value
+//            { // RT-TODO: with
+//            Ok () => Ok(crate::auth_login::Command_complete)
+//            Error message => Ok (crate::auth_login::Command_failed(message)))
+//        Some (Failed message) => Ok (crate::auth_login::Command_failed(message))
+//        None =>
+//            if env.now_ms () >= pending.command_expires_ms { {
+//              pending.command_cancel ();
+//              pending.command_outcome <- Some (Failed "Authentication expired");
+//              Ok(crate::auth_login::Command_expired)
+//            } else {
+//              Ok
+//                (crate::auth_login::Command_pending
+//                   (if pending.command_message = "" { None
+//                    } else { Some(pending).command_message)))
+//  let command_cancel = |integration_id, attempt_id| {  };
+//    match find_command integration_id attempt_id {
+//    Some(pending) if pending.command_outcome = None =>
+//        pending.command_cancel ();
+//        hashtbl::remove command_attempts attempt_id
+//    _ => ()
+//  {
+//    oauth_connect;
+//    oauth_status;
+//    oauth_complete;
+//    oauth_cancel;
+//    command_connect;
+//    command_status;
+//    command_cancel;
+// /* --- generic OAuth refresh/revoke (integration.ts connection.resolve
+//   / connection.remove implementationFor dispatch) ---
+//   Registered implementations, mirroring each provider plugin:
+//   xai (device method; browser credentials were migrated to device),
+//   gitlab pkce, openai chatgpt-token-sharing, litellm browser,
+//   google-ai-plan google, opencode console device. github-copilot
+//   registers neither (its token has expires 0, never expiring).
+//   Revoke is best-effort on removal: failures are swallowed and the
+//   local credential is still removed (5s timeout in the original;
+//   transport timeout is the caller's). */
+pub fn metadata_string(metadata: RtAny, key: RtAny) { panic!("RT-TODO: oauth_exec::metadata_string body not yet ported"); }
+//  match metadata {
+//  Some(fields) => (
+//      Vec<match>::assoc_opt key fields {
+//      Some (crate::json::String(value)) => Some(value)
+//      _ => None)
+//  None => None
+pub fn xai_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::xai_refresh body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { method_id; refresh; metadata; _ } => (
+//      match
+//        post_form env
+//          /*~*/url: (crate::provider_plugins::xai::issuer + "/token")
+//          /*~*/headers: (form_headers env)
+//          [
+//            ("grant_type", "refresh_token");
+//            ("refresh_token", refresh);
+//            ("client_id", crate::provider_plugins::xai::client_id);
+//          ]
+//      { // RT-TODO: with
+//      Error _ as error => error
+//      Ok(response) =>
+//          if response.status < 200 || response.status >= 300 {
+//            Error
+//              (format! "xAI request failed (%d)%s" response.status
+//                 (if response.body = "" { "" } else { ": " + response.body))
+//          } else {
+//            match json_of_body response.body {
+//            Some(json) =>
+//                xai_credential env method_id json
+//                  /*~*/current_refresh: (Some(refresh)) metadata
+//            None => Error "xAI token response is missing access_token")
+//  _ => Error "credential is not an OAuth credential"
+pub fn revoke_post(env: RtAny, url: RtAny, headers: RtAny, fields: RtAny, failure: RtAny) { panic!("RT-TODO: oauth_exec::revoke_post body not yet ported"); }
+//  match post_form env url headers fields {
+//  Error _ as error => error
+//  Ok(response) =>
+//      if response.status >= 200 && response.status < 300 { Ok ()
+//      } else { Error (failure response.status)
+pub fn xai_revoke(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::xai_revoke body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { refresh; _ } =>
+//      revoke_post env
+//        /*~*/url: (crate::provider_plugins::xai::issuer + "/revoke")
+//        /*~*/headers: (form_headers env)
+//        [
+//          ("token", refresh);
+//          ("token_type_hint", "refresh_token");
+//          ("client_id", crate::provider_plugins::xai::client_id);
+//        ]
+//        /*~*/failure: (|status|
+//          format! "xAI revocation failed (%d)" status)
+//  _ => Ok ()

@@ -25,7 +25,7 @@ pub fn viewed_after_ms() {
 pub struct Notification {
     pub id: String,
     pub type_: String,
-    // RT-TODO: record field /* turn | form | permission | plugin */   session_id : String
+    pub session_id: String,
     pub directory: String,
     pub time: i64,
     pub title: String,
@@ -57,8 +57,8 @@ pub fn json_bytes<T0>(value: T0) {
 string_length (crate::json::to_string value)
 }
 pub fn fields_of() {
-match _arg { /* RT-TODO: function arms/close */ crate::json::Object fields => fields | _ => Vec::new()
-}}
+pub crate: :json::Object fields => fields | _ => Vec::new(),
+}
 pub fn set_field<T0, T1, T2>(fields: T0, name: T1, value: T2) {
 if list_mem_assoc name fields {
     list_map (|(k, v)| if k = name { (k, value) } else { (k, v)) fields
@@ -253,14 +253,14 @@ pub struct Target {
 pub struct Env {
     pub paused: Box<dyn Fn(()) -> bool>,
     /* RT-TODO: field / * global settings paused */
-  pub targets: Box<dyn Fn(session_id:string) -> target list */>,
+  pub targets: Box<dyn Fn(String) -> Vec<Target>>,
     pub device: Box<dyn Fn(String) -> Option<Target>>,
     pub kv_get: Box<dyn Fn(String) -> Option<crate::json::Json>>,
     pub kv_set: Box<dyn Fn(String, crate::json::Json) -> ()>,
     pub kv_remove: Box<dyn Fn(String) -> ()>,
     pub kv_scan: Box<dyn Fn(String) -> Vec<(String , crate::json::Json)>>,
     /* RT-TODO: field / * POST the sealed box; Ok status, Error transport failure. */
-  pub post: Box<dyn Fn(url:string, body:string) -> (int, string) res */>,
+  pub post: Box<dyn Fn(String, String) -> Result<i64, String>>,
     pub remove_gone: Box<dyn Fn(String, String) -> ()>,
     pub sleep_ms: Box<dyn Fn(i64) -> ()>,
 }
@@ -324,7 +324,7 @@ if env.paused () { ()
            [
              ("sessionID", crate::json::String notification.session_id),
              ( "devices",
-               crate::json::Array (list_map (|id| crate::json::String id) devices) ),
+               crate::json::Array (ListMap (|Id| crate::json::String Id) Devices) ),
            ]);
       let message = message_json notification;
       list_iter
@@ -361,7 +361,7 @@ pub fn clear_session<T0, T1, T2>(env: T0, session_id: T1, time: T2) /* RT-TODO: 
 let ids =
     env.kv_scan "push:sent:"
     list_filter_map (|(key, value)|            match value { /* RT-TODO: match arms/close */
-           crate::json::Object fields
+           crate::json::Object Fields
              when list_assoc_opt "sessionID" fields
                   = Some (crate::json::String session_id) =>                Some
                  (string_sub key 10 (string_length key - 10))
@@ -378,18 +378,17 @@ pub struct SessionInfo {
     pub last_text: Option<String>,
     pub last_message_id: Option<String>,
     /* RT-TODO: field / * (kind, count) of running background jobs */
-  pub background: (String * i64) list,
+  pub background: Vec<(String, i64)>,
     pub subagent_running: bool,
 }
 pub struct WatcherEnv {
     pub has_devices: Box<dyn Fn(()) -> bool>,
     pub lookup: Box<dyn Fn(String) -> Option<SessionInfo>>,
-    pub send: Box<dyn Fn(notification) -> ()>,
+    pub send: Box<dyn Fn(Notification) -> ()>,
     pub clear: Box<dyn Fn(Vec<String>, i64) -> ()>,
     /* RT-TODO: field / * push/send plugin hook: may edit title/body/attention/data or
      skip. None = no hook registered (inline send). */
-  hook :
-    (notification -> (notification option, str */
+  pub hook: Option<Box<dyn Fn(Notification) -> Result<Option<Notification>, String>>>,
     pub now_ms: Box<dyn Fn(()) -> i64>,
 }
 pub struct Watcher {
@@ -562,7 +561,7 @@ let time = watcher.env.now_ms ();
                               crate::json::Object option =>                                   let label = string_field option "label";
                                   let value = string_field option "value";
                                   if label == value {
-                                    crate::json::Object (drop_field option "value")
+                                    crate::json::Object (Option<DropField> "Value")
                                   } else { crate::json::Object option
                               other => other)
                             options))

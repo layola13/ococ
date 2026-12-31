@@ -203,10 +203,10 @@ pub struct PluginEntry {
     pub target: String,
     pub status: String,
     /* RT-TODO: field / * active | inactive | failed */
-  pub error: String option,
+  pub error: Option<String>,
     pub error_ref: Option<String>,
     /* RT-TODO: field / * server failed state.ref */
-  pub version: String option,
+  pub version: Option<String>,
     pub outdated: bool,
     pub updating: bool,
     pub local: bool,
@@ -281,7 +281,7 @@ pub fn plugin_entries_of_infos<T0>(infos: T0) {
 /* dedup first: same id via config + discovery (or two
      installed copies) is one TUI row + one Server row, never
      two identical rows sharing a dialog key */
-  crate::plugin::dedup_infos infos
+  crate::plugin::dedup_infos Infos
   list_concat_map (|(info : crate::plugin::info)|          let target, version, outdated, updating, package_target, local =
            match info.source { /* RT-TODO: match arms/close */
            crate::plugin::Package { target; version; outdated; updating } =>                (target, version, outdated, updating, Some(target), false),
@@ -289,7 +289,7 @@ pub fn plugin_entries_of_infos<T0>(infos: T0) {
                   show the installed version so an update is
                   verifiable in the panel (user 2026-12-30) */
                ( path,
-                 crate::plugin_ocaml::read_version path,
+                 crate::plugin_ocaml::read_version Path,
                  false,
                  false,
                  None,
@@ -495,7 +495,7 @@ let width = max 12 (min 110 (terminal_width - 8));
       if list_for_all (|l| crate::tui::text_width l <= width) lines =>         lines,
     _ => [ number ];
   let calendar =
-    crate::stats_debug::activity_calendar stats.activity
+    crate::stats_debug::activity_calendar Stats.activity
       stats.range_from_ms stats.range_to_ms
       ((width - 4) / 2);
   pub const months_line: &str =
@@ -643,11 +643,11 @@ if notification.remote {
 pub struct Vt {
     pub cols: i64,
     pub rows: i64,
-    pub grid: (String , String) Vec<Array>,
+    pub grid: Vec<Vec<(String, String)>>,
     pub cx: i64,
     pub cy: i64,
     /* RT-TODO: field / * styled rows above the grid, oldest first */
-  pub scrollback: (String * String) array list,
+  pub scrollback: Vec<Vec<(String, String)>>,
     /* RT-TODO: field / * wheel view: rows scrolled back from the live bottom */
   pub view_offset: i64,
     pub pending: String,
@@ -657,7 +657,7 @@ pub struct Vt {
      TerminalView): alternate screen, scroll region, wrap
      pending, application cursor keys, bracketed paste and
      mouse reporting all change what the pane shows or sends */
-  pub alt_grid: (String * String) array array opt,
+  pub alt_grid: Option<Vec<Vec<(String, String)>>>,
     pub saved_cursor: Option<(i64 , i64 , String)>,
     pub scroll_top: i64,
     pub scroll_bottom: i64,
@@ -675,7 +675,7 @@ pub struct Vt {
     /* RT-TODO: field / * OSC 4/10/11 palette state: the theme palette written into
      the embedded terminal, child overrides, and query replies
      owed to the pty */
-  pub palette: Tui_theme.color array option,
+  pub palette: Option<Vec<crate::tui_theme::Color>>,
     pub palette_fg: Option<crate::tui_theme::Color>,
     pub palette_bg: Option<crate::tui_theme::Color>,
     pub responses: Vec<String>,

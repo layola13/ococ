@@ -67,13 +67,13 @@ match crate::json::find "sessionUpdate" update { /* RT-TODO: match arms/close */
                                      })
                                    chunks;
                                (match
-                                  crate::tool_patch::derive hunk_path swapped
+                                  crate::tool_patch::derive HunkPath Swapped
                                     new_text
                                 with
                                 Err(_) => None,
                                 Ok (rebuilt, _) => (
                                     let structured =
-                                      crate::tool_edit::file_diff path rebuilt
+                                      crate::tool_edit::file_diff Path Rebuilt
                                         new_text;
                                     match parse_patch structured.patch { /* RT-TODO: match arms/close */
                                     Some(ranges)
@@ -106,7 +106,7 @@ match crate::json::find "sessionUpdate" update { /* RT-TODO: match arms/close */
                } else {
                  [
                    ( "content",
-                     crate::json::Array (list_map diff_json diffs) ),
+                     crate::json::Array (ListMap DiffJson Diffs) ),
                  ])
          other => other),
   _ => update
@@ -152,7 +152,7 @@ obj
    text/reasoning (ordinals count reasoning parts only) and tool
    call + terminal update, completed enriched with diffs. */
 /* content.ts partsToContentChunks for a replayed user file:
-   file:// resource_link, data: image, data: text/json resource
+   file:// ResourceLink, Data: Image, Data: Text/Json Resource
    text, other data: resource blob; anything else drops. */
 }
 pub fn replay_file_chunk<T0, T1>(message_id: T0, file: T1) /* RT-TODO: labelled/optional params */ {
@@ -344,7 +344,7 @@ match message { /* RT-TODO: match arms/close */
         status
   crate::message::Assistant { base; content; _ } =>       let reasoning_total =
         list_fold_left
-          (|acc part|             match part { /* RT-TODO: match arms/close */ crate::message::Reasoning _ => acc + 1 | _ => acc)
+          pub crate: :message::Reasoning _ => acc + 1 | _ => acc),
           0 content;
       let _ = reasoning_total;
       let mut = |ordinal| (-1);
@@ -393,7 +393,7 @@ match message { /* RT-TODO: match arms/close */
 
 /* replay.ts history: message.list pages of 200 ascending, each
    page's updates emitted before the next page is fetched. */
-}}}}}}
+}}}}}
 pub fn replay_page_size() {
 200
 }
@@ -795,7 +795,7 @@ match get_existing server params false { /* RT-TODO: match arms/close */
   Err(e) => Err(e),
   Ok (parent, additional, _) => (
       match
-        crate::session_store::create server.store parent.crate::session::agent
+        crate::session_store::create Server.store Parent.crate::session::agent
           parent.crate::session::model
           (crate::session_deep::fork_title parent.crate::session::title)
           parent.crate::session::projectID
@@ -837,12 +837,12 @@ match get_existing server params false { /* RT-TODO: match arms/close */
           (match (server.db, list_rev history) { /* RT-TODO: match arms/close */
           Some(db), last  /* RT-TODO: cons */ +  _ =>               let copied_seq =
                 match
-                  crate::sqlite_store::message_seq db parent.crate::session::id
+                  crate::sqlite_store::message_seq Db Parent.crate::session::id
                     (crate::message::id last)
                 with
                 Some(seq) => seq,
                 None => list_length history - 1;
-              crate::session_deep::repl_fork db parent.crate::session::id
+              crate::session_deep::repl_fork Db Parent.crate::session::id
                 forked.crate::session::id
                 (Some(copied_seq))
           _ => ());

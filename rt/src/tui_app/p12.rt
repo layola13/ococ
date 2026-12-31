@@ -471,7 +471,7 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 vec![("close".to_string(), "esc".to_string())],
                 crate::tui_indicator::lines(
                 crate::tui_indicator::all_entries(
-                (super::memory_indicator_enabled.lock().unwrap().clone())(state.screens.plugin_slot_texts),
+                (super::memory_indicator_enabled.lock().clone())(state.screens.plugin_slot_texts),
             ),
             ),
             ),

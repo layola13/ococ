@@ -41,7 +41,7 @@ let n = string_length s and m = string_length sub;
   } else {
     let /* RT-TODO: local rec fn */ go i =
       if i + m > n { false
-      } } else { if string_sub s i m = sub { true
+      } else { if string_sub s i m = sub { true
       } else { go (i + 1);
     go 0
 }}}
@@ -61,7 +61,7 @@ let n = string_length s;
     } else {
       let c = char_code s.[i];
       let step =
-        if c < 0x80 { 1 } } else { if c < 0xE0 { 2 } } else { if c < 0xF0 { 3 } else { 4;
+        if c < 0x80 { 1 } else { if c < 0xE0 { 2 } else { if c < 0xF0 { 3 } else { 4;
       go (i + step) (acc + 1);
   go 0 0
 }}}
@@ -72,7 +72,7 @@ let n = string_length s;
     } else {
       let c = char_code s.[i];
       let step =
-        if c < 0x80 { 1 } } else { if c < 0xE0 { 2 } } else { if c < 0xF0 { 3 } else { 4;
+        if c < 0x80 { 1 } else { if c < 0xE0 { 2 } else { if c < 0xF0 { 3 } else { 4;
       go (min n (i + step)) (k - 1);
   string_sub s 0 (go 0 count)
 }}}
@@ -94,7 +94,7 @@ if from = "" { s
     let n = string_length s and m = string_length from;
     let /* RT-TODO: local rec fn */ go i =
       if i >= n { ()
-      } } else { if i + m <= n && string_sub s i m = from { (
+      } else { if i + m <= n && string_sub s i m = from { (
         buffer_add_string buf repl;
         go (i + m))
       } else { (
@@ -125,7 +125,7 @@ pub struct ModelUsage {
     pub model_id: String,
     pub variant: Option<String>,
     pub steps: i64,
-    pub tokens: tokens,
+    pub tokens: Tokens,
     pub cost: f64,
 }
 pub struct ToolUsage {
@@ -151,21 +151,7 @@ pub struct Activity {
     pub date: String,
     pub steps: i64,
 }
-pub type Stats = {
-  range_from_ms : f64;
-  range_to_ms : f64;
-  sessions : i64;
-  subagents : i64;
-  prompts : i64;
-  steps : i64;
-  tokens : tokens;
-  cost : f64;
-  tools : tools;
-  active_days : i64;
-  streak : i64;
-  activity : Vec<activity>;
-  models : Vec<model_usage>;
-}
+pub struct Stats { pub range_from_ms: f64, pub range_to_ms: f64, pub sessions: i64, pub subagents: i64, pub prompts: i64, pub steps: i64, pub tokens: tokens, pub cost: f64, pub tools: tools, pub active_days: i64, pub streak: i64, pub activity: Vec<activity>, pub models: Vec<model_usage> }
 
 /* ---------- stats: options / range ---------- */;
 pub struct StatsOptions {
@@ -229,7 +215,7 @@ let project = match o.project { /* RT-TODO: match arms/close */ Some "" => None 
             if chosen > 1 { Err "--days, --year, and --all cannot be combined"
             } else { Ok o }
 }}}}}}
-pub type ToolMode = Mode_none | Mode_summary | Mode_detail;
+pub enum ToolMode { Mode_none, Mode_summary, Mode_detail }
 pub fn tool_mode_name() {
 match _arg { /* RT-TODO: function arms/close */
   Mode_none => "none"
@@ -241,7 +227,7 @@ match _arg { /* RT-TODO: function arms/close */
 }}
 pub fn requested_tool_mode(o: _) {
 if o.json || o.tools || o.full { Mode_detail
-  } } else { if o.models || o.cost { Mode_none
+  } else { if o.models || o.cost { Mode_none
   } else { Mode_summary
 }}
 pub fn stats_scope(project: _) {
@@ -303,7 +289,7 @@ pub fn local_midnight_ms(y: _, m: _, d: _) {
     if delta = 0. || tries = 0 { t } else { fix (t + delta) (tries - 1);
   fix t 3 * 1000.
 }}
-pub type StatsRange = { from_ms : Option<f64>; to_ms : f64; label : String }
+pub struct StatsRange { pub from_ms: Option<f64>, pub to_ms: f64, pub label: String }
 
 /* Handler statsRange; [now_ms] is Date.now(). */;
 pub fn stats_range(now_ms: _, o: _) /* RT-TODO: labelled/optional params */ {
@@ -338,7 +324,7 @@ let to_ms = now_ms + 1.;
 pub struct Calendar {
     pub weeks: Vec<Vec<i64>>,
     /* RT-TODO: field / * per week, 7 levels Mon..Sun; -1 outside range */
-  pub months: (String * i64) list,
+  pub months: Vec<(String, i64)>,
     /* RT-TODO: field / * label, span in weeks */
   pub clipped: bool,
 }
@@ -401,7 +387,7 @@ let ordinal_of_ms = |ms|
 
 /* ---------- stats: rendering (handlers/stats.ts renderStats) ---------- */
 }}}}}}}}}}
-pub type Palette = { primary : String; activity : Vec<String> }
+pub struct Palette { pub primary: String, pub activity: Vec<String> }
 
 /* terminalPalette: COLORFGBG last component. */;
 pub fn terminal_palette(colorfgbg: _) {
@@ -436,8 +422,8 @@ let s = printf_sprintf "%.1f" value;
 }}
 pub fn format_number(value: _) {
 if value >= 1_000_000_000. { trim_decimal (value / 1_000_000_000.) + "b"
-  } } else { if value >= 1_000_000. { trim_decimal (value / 1_000_000.) + "m"
-  } } else { if value >= 1_000. { trim_decimal (value / 1_000.) + "k"
+  } else { if value >= 1_000_000. { trim_decimal (value / 1_000_000.) + "m"
+  } else { if value >= 1_000. { trim_decimal (value / 1_000.) + "k"
   } else {
     /* Math.round then en-US grouping */
     let rounded = int_of_float (floor (value + 0.5));
@@ -483,7 +469,7 @@ let colors = terminal_palette o.colorfgbg;
   let paint_activity = |level|
     let glyph = vec!["·"; "░"; "▒"; "▓"; "█"].(level);
     if not o.color { glyph
-    } } else { if level = 0 { printf_sprintf "\x1b[2m%s\x1b[22m" glyph
+    } else { if level = 0 { printf_sprintf "\x1b[2m%s\x1b[22m" glyph
     } else { printf_sprintf "\x1b[%sm%s\x1b[39m" (list_nth colors.activity (level - 1)) glyph;
   let render_activity () =
     let calendar =
@@ -628,7 +614,7 @@ let colors = terminal_palette o.colorfgbg;
       (style o.color "2" (printf_sprintf "· %s · %s" o.label o.scope));
   let lines =
     if details { [ style o.color "2" (printf_sprintf "%s · %s" o.label o.scope) ]
-    } } else { if empty {
+    } else { if empty {
       [ heading; ""; style o.color "2" "no activity in this range"; "";
         style o.color "2" "opencode.ai" ]
     } else {
@@ -878,4 +864,15 @@ if o.json { crate::json::to_string_pretty (stats_json stats)
 /* Handler request failure wording. */
 }
 
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
 }

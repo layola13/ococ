@@ -4,7 +4,7 @@
 /* Parse one CSI sequence body (between ESC [ and the final_
    byte). Returns Some event for kitty forms, None to let
    notty handle the raw bytes.  */
-pub fn parse_kitty_csi(body: _, final_: _) -> Option<crate::notty::unescape::Event> {
+pub fn parse_kitty_csi(body: super::RtTodo, final_: super::RtTodo) -> Option<crate::notty::unescape::Event> {
     {
         let fields = body.split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|field| field.split(b':' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|part| if (part == "") {
             0
@@ -12,7 +12,7 @@ pub fn parse_kitty_csi(body: _, final_: _) -> Option<crate::notty::unescape::Eve
             (-1).unwrap_or((int_of_string_opt)(part))
         }).collect::<Vec<_>>()).collect::<Vec<_>>();
         {
-            fn field(index: _, sub: _) {
+            fn field(index: super::RtTodo, sub: super::RtTodo) {
                 match fields.get((index) as usize).cloned() {
                     Some(parts) => match parts.get((sub) as usize).cloned() {
                         Some(n) => n,
@@ -119,7 +119,7 @@ pub fn parse_kitty_csi(body: _, final_: _) -> Option<crate::notty::unescape::Eve
     }
 }
 
-pub fn is_release_sentinel(__arg: _) {
+pub fn is_release_sentinel(__arg: super::RtTodo) {
     match __arg {
         Key(ASCII('\u{0}'), []) => true,
         _ => false,
@@ -152,7 +152,7 @@ pub fn create_input_decoder(_unit: ()) {
     InputDecoder { filter: crate::notty::unescape::create(()), pending: "", queue_front: Vec::new(), queue_back: Vec::new(), pasting: false }
 }
 
-pub fn decoder_enqueue(decoder: _, event: _) {
+pub fn decoder_enqueue(decoder: super::RtTodo, event: super::RtTodo) {
     { decoder.queue_back = { let mut v = vec![event]; v.extend(decoder.queue_back); v }; }
 }
 
@@ -161,14 +161,14 @@ pub fn decoder_enqueue(decoder: _, event: _) {
    Hover instead of appending, so a motion burst in one read
    becomes one event.  The trailing event is the head of the
    reversed back list during a burst, so this stays O(1).  */
-pub fn decoder_enqueue_hover(decoder: _, pos: _) {
+pub fn decoder_enqueue_hover(decoder: super::RtTodo, pos: super::RtTodo) {
     match decoder.queue_back {
         /* RT-TODO: cons pattern head/tail */ [Hover(_), ..] /* tail: rest */ => { decoder.queue_back = { let mut v = vec![(Hover)(pos)]; v.extend(rest); v }; },
         _ => (decoder_enqueue)(decoder, (Hover)(pos)),
     }
 }
 
-pub fn decoder_feed(decoder: _, bytes: _) {
+pub fn decoder_feed(decoder: super::RtTodo, bytes: super::RtTodo) {
     {
         let text = format!("{}{}", decoder.pending, bytes);
         {
@@ -199,14 +199,14 @@ pub fn decoder_feed(decoder: _, bytes: _) {
                         {
                             let n = (text.len() as i64);
                             {
-                                fn starts_at(i: _, marker: _) {
+                                fn starts_at(i: super::RtTodo, marker: super::RtTodo) {
                                     {
                                         let m = (marker.len() as i64);
                                         (((i + m) <= n) && (text[(i) as usize..((i) + (m)) as usize].to_string() == marker))
                                     }
                                 }
                                 {
-                                    fn go(i: _) {
+                                    fn go(i: super::RtTodo) {
                                         if (i < n) {
                                             if (starts_at)(i, "\u{1b}[200~") {
                                                 {
@@ -264,7 +264,7 @@ pub fn decoder_feed(decoder: _, bytes: _) {
                         {
                             let mut plain_start = Box::new(0);
                             {
-                                fn flush_plain(upto: _) {
+                                fn flush_plain(upto: super::RtTodo) {
                                     if (upto > (*plain_start)) {
                                         {
                                             let chunk = text[((*plain_start)) as usize..(((*plain_start)) + ((upto - (*plain_start)))) as usize].to_string();
@@ -303,7 +303,7 @@ pub fn decoder_feed(decoder: _, bytes: _) {
          tail waits in pending for the rest of the reply.  */
                                                 let kind = text[(((*i) + 1)) as usize];
                                                 {
-                                                    fn find_st(j: _) {
+                                                    fn find_st(j: super::RtTodo) {
                                                         if ((j + 1) >= n) {
                                                             None
                                                         } else {
@@ -360,7 +360,7 @@ pub fn decoder_feed(decoder: _, bytes: _) {
                                                     /* OSC replies (7501 program-status support, 10/11 colors):
          BEL- or ST-terminated; consume so they never reach the key
          decoder. An unterminated tail waits in pending.  */
-                                                    fn find_end(j: _) {
+                                                    fn find_end(j: super::RtTodo) {
                                                         if (j >= n) {
                                                             None
                                                         } else {
@@ -587,7 +587,7 @@ pub fn decoder_feed(decoder: _, bytes: _) {
      it is the whole tail and more bytes may follow — notty
      would otherwise emit Escape immediately. Legacy alt keys
      arrive in one read, so only hold a single trailing ESC.  */
-pub fn decoder_next(decoder: _) {
+pub fn decoder_next(decoder: super::RtTodo) {
     {
         match decoder.queue_front {
             [] => {
@@ -610,7 +610,7 @@ pub fn decoder_next(decoder: _) {
     }
 }
 
-pub fn decoder_pending(decoder: _) {
+pub fn decoder_pending(decoder: super::RtTodo) {
     (((decoder.queue_front != Vec::new()) || (decoder.queue_back != Vec::new())) || crate::notty::unescape::pending(decoder.filter))
 }
 
@@ -621,7 +621,7 @@ pub const kitty_push: &str = "\u{1b}[>3u";
 
 pub const kitty_pop: &str = "\u{1b}[<u";
 
-pub fn write_stdout(text: _) {
+pub fn write_stdout(text: super::RtTodo) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let bytes = text.as_bytes().to_vec();
         { let _ = stub_unix_write(crate::unix::stdout, bytes, 0, (bytes.len() as i64)); }
@@ -657,7 +657,7 @@ pub struct InputReader {
 /* Consecutive exceptional-only select returns (Windows
      non-byte console records discarded, nothing readable):
      the anti-spin guard in reader_event.  */
-pub fn create_input_reader(term: _) {
+pub fn create_input_reader(term: super::RtTodo) {
     {
         let reader = InputReader { decoder: (create_input_decoder)(()), resized: false, pending_size: None, last_size: crate::notty_unix::term::size(term), unwinch: None, exceptional_streak: 0 };
         {
@@ -681,7 +681,7 @@ pub fn create_input_reader(term: _) {
     }
 }
 
-pub fn release_input_reader(reader: _) {
+pub fn release_input_reader(reader: super::RtTodo) {
     {
         match reader.unwinch {
             Some(revert) => {
@@ -703,7 +703,7 @@ pub fn release_input_reader(reader: _) {
    the term's tracked size. Polled as a safety net so a resize
    is still picked up on the idle timeout even if a SIGWINCH
    delivery was coalesced or missed.  */
-pub fn current_size(term: _) {
+pub fn current_size(term: super::RtTodo) {
     match crate::notty_unix::winsize(crate::unix::stdout) {
         Some(size) => size,
         None => crate::notty_unix::term::size(term),
@@ -712,7 +712,7 @@ pub fn current_size(term: _) {
 
 /* Consume a pending resize: [Some (`Resize size)] when the
    size actually changed since the last one reported.  */
-pub fn take_resize(reader: _, term: _) -> Option<TermEvent> {
+pub fn take_resize(reader: super::RtTodo, term: super::RtTodo) -> Option<TermEvent> {
     {
         let size = match reader.pending_size {
             Some(size) => size,
@@ -770,7 +770,7 @@ pub fn stdin_readable_now(_unit: ()) {
     }
 }
 
-pub fn reader_pending(reader: _) {
+pub fn reader_pending(reader: super::RtTodo) {
     {
         (reassert_console_raw_mode)(());
         {

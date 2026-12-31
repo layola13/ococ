@@ -355,7 +355,7 @@ pub struct Retry_refresh_failed(pub String); // RT-STUB: OCaml exception
 
 // RT-TODO: compile-loop fix: extern, labelled arguments, list append, match arms/application
 pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model: RtAny, attempt: RtAny, error: RtAny, body: RtAny, retry: RtAny, delay_ms: RtAny, _unit: ()) -> RtAny {
-      /* Built-in provider retry hooks (plugin/provider/* .ts), applied
+      /* Built-in provider retry hooks (plugin/provider/ * .ts), applied
          before external session.retry plugins as in the original
          registration order: Claude Agent never replays a turn;
          ChatGPT token-sharing refusal codes in the response body are

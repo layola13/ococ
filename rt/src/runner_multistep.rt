@@ -22,10 +22,9 @@
 
 use crate::permission::{Reply, Request};
 use crate::session_runner::{Event as RunnerEvent, Outcome};
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Drop)]
 pub enum Surface {
     Run,
     Tui,
@@ -40,14 +39,15 @@ pub fn surface_to_string(surface: Surface) -> &'static str {
     }
 }
 
+#[derive(Drop)]
 pub enum PermissionMode {
     Noninteractive {
         auto: bool,
     },
     Autoaccept {
-        ask: Box<dyn Fn(&Request) -> (Reply, Option<String>)>,
+        ask: Box<dyn Fn(&Request) -> (Reply, Option<String>) + Send + Sync + Drop>,
     },
-    Interactive(Box<dyn Fn(&Request) -> (Reply, Option<String>)>),
+    Interactive(Box<dyn Fn(&Request) -> (Reply, Option<String>) + Send + Sync + Drop>),
 }
 
 pub enum Event {
@@ -58,7 +58,7 @@ pub enum Event {
     CompactionSkipped { session_id: String },
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Drop)]
 pub struct Stats {
     pub steps: i64,
     pub retries: i64,
@@ -67,30 +67,31 @@ pub struct Stats {
     pub permission_asks: i64,
 }
 
+#[derive(Drop)]
 pub struct CompactionConfig {
     pub settings: crate::compaction::Settings,
     pub limit: crate::compaction::Limit,
     // Produces the summary text for a compaction prompt; None
     // settles as a failed compaction and the drain proceeds.
-    pub summarize: Box<dyn Fn(&str) -> Option<String>>,
+    pub summarize: Box<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>,
 }
 
 // OCaml type t. stats/on_event are shared with the emit closure
-// handed to Session_runner (Rc<RefCell<..>> / Rc<dyn Fn>).
+// handed to Session_runner (Arc<Mutex<..>> / Arc<dyn Fn>).
 pub struct RunnerMultistep {
     pub runner: crate::session_runner::SessionRunner,
     pub store: crate::session_store::SessionStore,
     pub surface: Surface,
-    pub on_event: Rc<dyn Fn(&Event)>,
+    pub on_event: Arc<dyn Fn(&Event) + Send + Sync + Drop>,
     pub compaction: Option<CompactionConfig>,
-    pub stats: Rc<RefCell<Stats>>,
+    pub stats: Arc<Mutex<Stats>>,
     pub last_compaction: Option<(String, String)>,
 }
 
 pub fn ask_of_mode(
-    on_event: Rc<dyn Fn(&Event)>,
+    on_event: Arc<dyn Fn(&Event) + Send + Sync + Drop>,
     mode: PermissionMode,
-) -> Box<dyn Fn(&Request) -> (Reply, Option<String>)> {
+) -> Box<dyn Fn(&Request) -> (Reply, Option<String>) + Send + Sync> {
     match mode {
         PermissionMode::Noninteractive { auto } => Box::new(move |request| {
             on_event(&Event::PermissionAsked(request.clone()));
@@ -127,34 +128,34 @@ pub fn create(
     agents: crate::agent::Registry,
     cwd: String,
     provider: crate::session_runner::Provider,
-    title_provider: Option<Box<dyn Fn(&str) -> Option<String>>>,
-    sleep_ms: Option<Box<dyn Fn(i64)>>,
-    on_event: Option<Box<dyn Fn(&Event)>>,
+    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync>>,
+    on_event: Option<Box<dyn Fn(&Event) + Send + Sync>>,
     compaction: Option<CompactionConfig>,
     formatter: Option<crate::formatter::Formatter>,
     tool_output: Option<crate::tool_output::ToolOutput>,
     tool_hooks: Option<
-        Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks>,
+        Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks + Send + Sync>,
     >,
     permission_mode: PermissionMode,
 ) -> RunnerMultistep {
-    let stats = Rc::new(RefCell::new(Stats {
+    let stats = Arc::new(Mutex::new(Stats {
         steps: 0,
         retries: 0,
         titles: 0,
         compactions: 0,
         permission_asks: 0,
     }));
-    let on_event: Rc<dyn Fn(&Event)> = match on_event {
-        Some(on_event) => Rc::from(on_event),
-        None => Rc::new(|_| {}),
+    let on_event: Arc<dyn Fn(&Event) + Send + Sync + Drop> = match on_event {
+        Some(on_event) => Arc::from(on_event),
+        None => Arc::new(|_| {}),
     };
-    let emit: Rc<dyn Fn(&Event)> = {
+    let emit: Arc<dyn Fn(&Event) + Send + Sync + Drop> = {
         let stats = stats.clone();
         let on_event = on_event.clone();
-        Rc::new(move |event: &Event| {
+        Arc::new(move |event: &Event| {
             {
-                let mut stats = stats.borrow_mut();
+                let mut stats = stats.lock();
                 match event {
                     Event::Runner(RunnerEvent::StepStarted { .. }) => {
                         stats.steps += 1
@@ -206,14 +207,14 @@ pub fn create(
 }
 
 pub fn stats(t: &RunnerMultistep) -> Stats {
-    t.stats.borrow().clone()
+    t.stats.lock().clone()
 }
 
 pub fn last_compaction(t: &RunnerMultistep) -> Option<(String, String)> {
     t.last_compaction.clone()
 }
 
-pub fn interrupt(t: &RunnerMultistep, session_id: &str) {
+pub fn interrupt(t: &RunnerMultistep, session_id: &str) -> bool {
     crate::session_runner::interrupt(&t.runner, session_id)
 }
 
@@ -231,7 +232,7 @@ pub fn pending(
 // ---------- compaction trigger ----------
 
 pub fn entries_of(
-    session: &crate::session::Session,
+    session: &crate::session::T,
 ) -> Vec<crate::compaction::Entry> {
     crate::session::history(session)
         .into_iter()
@@ -241,6 +242,7 @@ pub fn entries_of(
 
 // OCaml polymorphic variants `Skipped / `Compacted summary /
 // `Failed.
+#[derive(Drop)]
 pub enum CompactOutcome {
     Skipped,
     Compacted(String),
@@ -295,18 +297,18 @@ pub fn maybe_compact(
             (t.on_event)(&Event::CompactionStarted {
                 session_id: session_id.to_string(),
                 reason: match reason {
-                    crate::compaction::TriggerReason::AutoTrigger => {
+                    crate::compaction::TriggerReason::Auto_trigger => {
                         "auto".to_string()
                     }
-                    crate::compaction::TriggerReason::OverflowTrigger => {
+                    crate::compaction::TriggerReason::Overflow_trigger => {
                         "overflow".to_string()
                     }
-                    crate::compaction::TriggerReason::ManualTrigger => {
+                    crate::compaction::TriggerReason::Manual_trigger => {
                         "manual".to_string()
                     }
                 },
             });
-            match (config.summarize)(&prompt) {
+            match (config.summarize)(prompt.as_str()) {
                 Some(summary) => {
                     t.last_compaction =
                         Some((session_id.to_string(), summary.clone()));
@@ -326,7 +328,7 @@ pub fn compact_now(t: &mut RunnerMultistep, session_id: &str) -> CompactOutcome 
     maybe_compact(
         t,
         session_id,
-        crate::compaction::TriggerReason::ManualTrigger,
+        crate::compaction::TriggerReason::Manual_trigger,
     )
 }
 
@@ -350,7 +352,7 @@ pub fn prompt(
             let _ = maybe_compact(
                 t,
                 session_id,
-                crate::compaction::TriggerReason::AutoTrigger,
+                crate::compaction::TriggerReason::Auto_trigger,
             );
             crate::session_runner::drain(&t.runner, session_id, None)
         }
@@ -366,7 +368,7 @@ pub fn drain(
     let _ = maybe_compact(
         t,
         session_id,
-        crate::compaction::TriggerReason::AutoTrigger,
+        crate::compaction::TriggerReason::Auto_trigger,
     );
     crate::session_runner::drain(&t.runner, session_id, reach_queue)
 }

@@ -13,13 +13,14 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+#[derive(Drop)]
 pub struct Registration {
-    pub dispose: Box<dyn FnMut()>,
+    pub dispose: Box<dyn FnMut() + Drop>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Failure {
     pub state: String,
     pub message: String,
@@ -28,29 +29,31 @@ pub struct Failure {
 // OCaml type 'a domain. Shared (Rc<RefCell<..>>) because detach
 // thunks capture the domain. A transform mutates the fresh value
 // in place (OCaml: f value, where 'a is a mutable record).
+#[derive(Drop)]
 pub struct Domain<A> {
     pub name: String,
-    pub initial: Box<dyn Fn() -> A>,
-    pub notify: Rc<dyn Fn() -> Result<(), String>>,
-    pub transforms: Vec<(i64, Rc<dyn Fn(&mut A) -> Result<(), String>>)>,
+    pub initial: Box<dyn Fn() -> A + Send + Drop>,
+    pub notify: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
+    pub transforms: Vec<(i64, Rc<dyn Fn(&mut A) -> Result<(), String> + Drop>)>,
     pub value: A,
     pub next_id: i64,
 }
 
+#[derive(Drop)]
 pub struct Group {
     pub on_failure: Box<
-        dyn Fn(&Failure, &dyn Fn() -> Result<(), String>) -> Result<(), String>,
+        dyn Fn(&Failure, &dyn Fn() -> Result<(), String>) -> Result<(), String> + Drop,
     >,
     pub disabled: bool,
-    pub members: Vec<Box<dyn FnMut()>>, // detach thunks
+    pub members: Vec<Box<dyn FnMut() + Drop>>, // detach thunks
     pub domains: Vec<String>,
-    pub notifiers: Vec<(String, Rc<dyn Fn() -> Result<(), String>>)>,
+    pub notifiers: Vec<(String, Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>)>,
 }
 
 pub fn create_domain<A>(
     name: String,
-    initial: Box<dyn Fn() -> A>,
-    notify: Rc<dyn Fn() -> Result<(), String>>,
+    initial: Box<dyn Fn() -> A + Send + Drop>,
+    notify: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
 ) -> Rc<RefCell<Domain<A>>> {
     let value = initial();
     Rc::new(RefCell::new(Domain {
@@ -67,7 +70,7 @@ pub fn get<A: Clone>(domain: &Rc<RefCell<Domain<A>>>) -> A {
     domain.borrow().value.clone()
 }
 
-pub fn rebuild<A>(domain: &Rc<RefCell<Domain<A>>>) -> Result<(), String> {
+pub fn rebuild<A: Drop>(domain: &Rc<RefCell<Domain<A>>>) -> Result<(), String> {
     let (mut value, transforms) = {
         let domain = domain.borrow();
         ((domain.initial)(), domain.transforms.clone())
@@ -81,7 +84,7 @@ pub fn rebuild<A>(domain: &Rc<RefCell<Domain<A>>>) -> Result<(), String> {
 
 pub fn group(
     on_failure: Box<
-        dyn Fn(&Failure, &dyn Fn() -> Result<(), String>) -> Result<(), String>,
+        dyn Fn(&Failure, &dyn Fn() -> Result<(), String>) -> Result<(), String> + Drop,
     >,
 ) -> Rc<RefCell<Group>> {
     Rc::new(RefCell::new(Group {
@@ -93,7 +96,7 @@ pub fn group(
     }))
 }
 
-pub fn refresh_of(g: &Rc<RefCell<Group>>) -> impl Fn() -> Result<(), String> {
+pub fn refresh_of(g: &Rc<RefCell<Group>>) -> impl Fn() -> Result<(), String> + Drop {
     let g = g.clone();
     move || {
         let notifiers = g.borrow().notifiers.clone();
@@ -129,10 +132,10 @@ pub fn disable(g: &Rc<RefCell<Group>>, failure: &Failure) -> Result<(), String> 
 // the group. Returns a dispose thunk. Replay failure of a grouped
 // transform disables the whole group and rebuilds affected domains
 // without the grouped transforms.
-pub fn transform_grouped_opt<A: 'static>(
+pub fn transform_grouped_opt<A: 'static + Drop>(
     group: Option<&Rc<RefCell<Group>>>,
     domain: &Rc<RefCell<Domain<A>>>,
-    f: Rc<dyn Fn(&mut A) -> Result<(), String>>,
+    f: Rc<dyn Fn(&mut A) -> Result<(), String> + Drop>,
 ) -> Result<Registration, String> {
     if let Some(g) = group {
         if g.borrow().disabled {
@@ -156,7 +159,7 @@ pub fn transform_grouped_opt<A: 'static>(
                 .transforms
                 .retain(|(i, _)| *i != id);
             let _ = rebuild(&domain);
-        }) as Box<dyn FnMut()>
+        }) as Box<dyn FnMut() + Drop>
     };
     if let Some(g) = group {
         let mut group = g.borrow_mut();
@@ -193,7 +196,7 @@ pub fn transform_grouped_opt<A: 'static>(
     })
 }
 
-pub fn reload<A>(
+pub fn reload<A: Drop>(
     group: Option<&Rc<RefCell<Group>>>,
     domain: &Rc<RefCell<Domain<A>>>,
 ) -> Result<(), String> {
@@ -204,7 +207,7 @@ pub fn reload<A>(
 }
 
 // Reload where grouped failures disable [g] instead of raising.
-pub fn reload_grouped<A>(
+pub fn reload_grouped<A: Drop>(
     g: &Rc<RefCell<Group>>,
     domain: &Rc<RefCell<Domain<A>>>,
 ) -> Result<(), String> {
@@ -222,17 +225,17 @@ pub fn reload_grouped<A>(
     }
 }
 
-pub fn transform_plain<A: 'static>(
+pub fn transform_plain<A: 'static + Drop>(
     domain: &Rc<RefCell<Domain<A>>>,
-    f: Rc<dyn Fn(&mut A) -> Result<(), String>>,
+    f: Rc<dyn Fn(&mut A) -> Result<(), String> + Drop>,
 ) -> Result<Registration, String> {
     transform_grouped_opt(None, domain, f)
 }
 
-pub fn transform_grouped<A: 'static>(
+pub fn transform_grouped<A: 'static + Drop>(
     g: &Rc<RefCell<Group>>,
     domain: &Rc<RefCell<Domain<A>>>,
-    f: Rc<dyn Fn(&mut A) -> Result<(), String>>,
+    f: Rc<dyn Fn(&mut A) -> Result<(), String> + Drop>,
 ) -> Result<Registration, String> {
     transform_grouped_opt(Some(g), domain, f)
 }
@@ -244,14 +247,14 @@ pub fn transform_grouped<A: 'static>(
 // OCaml: let batch_depth = ref 0
 //        let pending_notifies : (unit -> unit) list ref = ref []
 static BATCH_DEPTH: Mutex<i64> = Mutex::new(0);
-static PENDING_NOTIFIES: Mutex<Vec<Box<dyn Fn() -> Result<(), String> + Send>>> =
+static PENDING_NOTIFIES: Mutex<Vec<Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>>> =
     Mutex::new(Vec::new());
 
-pub fn batch<T, F: FnOnce() -> Result<T, String>>(f: F) -> Result<T, String> {
-    *BATCH_DEPTH.lock().unwrap() += 1;
+pub fn batch<T: Drop, F: FnOnce() -> Result<T, String>>(f: F) -> Result<T, String> {
+    *BATCH_DEPTH.lock() += 1;
     let result = f();
     let depth = {
-        let mut depth = BATCH_DEPTH.lock().unwrap();
+        let mut depth = BATCH_DEPTH.lock();
         *depth -= 1;
         *depth
     };
@@ -260,7 +263,7 @@ pub fn batch<T, F: FnOnce() -> Result<T, String>>(f: F) -> Result<T, String> {
     let result = result?;
     if depth == 0 {
         let mut pending: Vec<_> =
-            std::mem::take(&mut *PENDING_NOTIFIES.lock().unwrap());
+            std::mem::take(&mut *PENDING_NOTIFIES.lock());
         pending.reverse();
         for notify in &pending {
             notify()?;
@@ -270,12 +273,11 @@ pub fn batch<T, F: FnOnce() -> Result<T, String>>(f: F) -> Result<T, String> {
 }
 
 pub fn notify_batched<A>(domain: &Rc<RefCell<Domain<A>>>) -> Result<(), String> {
-    if *BATCH_DEPTH.lock().unwrap() > 0 {
+    if *BATCH_DEPTH.lock() > 0 {
         let notify = domain.borrow().notify.clone();
         PENDING_NOTIFIES
             .lock()
-            .unwrap()
-            .push(Box::new(move || notify()));
+            .push(notify);
         Ok(())
     } else {
         let notify = domain.borrow().notify.clone();

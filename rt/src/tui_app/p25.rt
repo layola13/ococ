@@ -8,6 +8,23 @@
 // RT-TODO: unknown-record-type x2 at source lines 19731,19750
 // RT-TODO: value-decl x2 at source lines 20158,20160
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum PolyPress {
+    Direction(crate::tui_app::notty::Direction),
+    Scroll(String),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Poly {
+    Open,
+    Complete(String),
+    Open_external(String),
+    Drag,
+    Press(PolyPress),
+    Release,
+    Directory,
+    File,
+}
+
 pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate::tui_input::Key) -> (super::State, super::Action) {
     match view {
         super::ConnectView::Connect_accounts { integration_id, dialog, deleting } => {
@@ -44,7 +61,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                     }
                 };
             match key {
-                crate::tui_dialog::Ctrl_c if dialog.filter != "" => {
+                crate::tui_dialog::Key::Ctrl_c if dialog.filter != "" => {
                     let cleared = crate::tui_dialog::with_filter(dialog, "".to_string());
                     let selected = match crate::tui_dialog::selected_option(cleared) {
                         Some(item) => item.value,
@@ -52,15 +69,15 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                     };
                     (refresh(cleared, None, selected), super::Action::Continue)
                 }
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => (super::close_connect(state), super::Action::Continue),
-                crate::tui_dialog::Char("r") if false => (state, super::Action::Continue),
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => (super::close_connect(state), super::Action::Continue),
+                crate::tui_dialog::Key::Char("r") if false => (state, super::Action::Continue),
                 _ => {
                     let selected = match crate::tui_dialog::selected_option(dialog) {
                         Some(item) => item.value,
                         None => "add".to_string(),
                     };
                     match key {
-                        crate::tui_dialog::Ctrl_r => {
+                        crate::tui_dialog::Key::Ctrl_r => {
                             let identity = match super::connect_integration(state, integration_id) {
                                 Some(integration) => {
                                     let members = crate::connect::members(integration, state.integrations);
@@ -96,7 +113,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                                 )
                             }
                         }
-                        crate::tui_dialog::Ctrl_d =>
+                        crate::tui_dialog::Key::Ctrl_d =>
                             if selected == "add" {
                                 (state, super::Action::Continue)
                             } else if deleting != Some(selected) {
@@ -107,11 +124,11 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                         _ => {
                             let (dialog, action) = crate::tui_dialog::step(dialog, key);
                             match action {
-                                crate::tui_dialog::Close => (super::close_connect(state), super::Action::Continue),
-                                crate::tui_dialog::Select(value) =>
+                                crate::tui_dialog::Action::Close => (super::close_connect(state), super::Action::Continue),
+                                crate::tui_dialog::Action::Select(value) =>
                                     if value == "add" {
                                         match super::connect_integration(state, integration_id) {
-                                            Some(integration) => super::open_connect_methods(state, integration),
+                                            Some(integration) => super::open_connect_methods(None, state, integration),
                                             None => (super::close_connect(state), super::Action::Continue),
                                         }
                                     } else {
@@ -127,8 +144,8 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                                             None => (state, super::Action::Continue),
                                             Some(account) =>
                                                 match crate::connect::account_select(account) {
-                                                    crate::connect::Open_status_url(url) => (state, super::Action::Connect_oauth_open(url)),
-                                                    crate::connect::Reconnect(member_id) =>
+                                                    crate::connect::AccountAction::Open_status_url(url) => (state, super::Action::Connect_oauth_open(url)),
+                                                    crate::connect::AccountAction::Reconnect(member_id) =>
                                                         match super::connect_integration(state, integration_id) {
                                                             Some(integration) => {
                                                                 let members =
@@ -141,12 +158,12 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                                                             }
                                                             None => (state, super::Action::Continue),
                                                         },
-                                                    crate::connect::Activate(credential_id) => (state, super::Action::Connect_account_activate(credential_id)),
-                                                    crate::connect::Already_active => (state, super::Action::Continue),
+                                                    crate::connect::AccountAction::Activate(credential_id) => (state, super::Action::Connect_account_activate(credential_id)),
+                                                    crate::connect::AccountAction::Already_active => (state, super::Action::Continue),
                                                 },
                                         }
                                     },
-                                crate::tui_dialog::Continue => {
+                                crate::tui_dialog::Action::Continue => {
                                     let selected = match crate::tui_dialog::selected_option(dialog) {
                                         Some(item) => item.value,
                                         None => selected,
@@ -161,7 +178,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
         }
         super::ConnectView::Connect_methods { integration_id, dialog } =>
             match key {
-                crate::tui_dialog::Ctrl_c if dialog.filter != "" =>
+                crate::tui_dialog::Key::Ctrl_c if dialog.filter != "" =>
                     (
                         super::set_connect_view(
                             state,
@@ -174,12 +191,12 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                         ),
                         super::Action::Continue,
                     ),
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => (super::close_connect(state), super::Action::Continue),
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => (super::close_connect(state), super::Action::Continue),
                 _ => {
                     let (dialog, action) = crate::tui_dialog::step(dialog, key);
                     match action {
-                        crate::tui_dialog::Close => (super::close_connect(state), super::Action::Continue),
-                        crate::tui_dialog::Select(value) =>
+                        crate::tui_dialog::Action::Close => (super::close_connect(state), super::Action::Continue),
+                        crate::tui_dialog::Action::Select(value) =>
                             match super::connect_integration(state, integration_id) {
                                 None => (super::close_connect(state), super::Action::Continue),
                                 Some(integration) => {
@@ -191,7 +208,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                                     }
                                 }
                             },
-                        crate::tui_dialog::Continue =>
+                        crate::tui_dialog::Action::Continue =>
                             (
                                 super::set_connect_view(
                                     state,
@@ -206,7 +223,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
             },
         super::ConnectView::Connect_key(prompt) =>
             match key {
-                crate::tui_dialog::Ctrl_c if prompt.cp_text != "" =>
+                crate::tui_dialog::Key::Ctrl_c if prompt.cp_text != "" =>
                     (
                         super::set_connect_view(
                             state,
@@ -216,8 +233,8 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                         ),
                         super::Action::Continue,
                     ),
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => (super::close_connect(state), super::Action::Continue),
-                crate::tui_dialog::Enter =>
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => (super::close_connect(state), super::Action::Continue),
+                crate::tui_dialog::Key::Enter =>
                     match crate::connect::key_submit(prompt.cp_text) {
                         Some(key_value) => (state, super::Action::Connect_key_submit((prompt.cp_integration, key_value))),
                         None => (state, super::Action::Continue),
@@ -234,18 +251,18 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
             },
         super::ConnectView::Connect_oauth { attempt, .. } =>
             match key {
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => (super::close_connect(state), super::Action::Continue),
-                crate::tui_dialog::Enter if super::new_designs(state) =>
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => (super::close_connect(state), super::Action::Continue),
+                crate::tui_dialog::Key::Enter if super::new_designs(state) =>
                     match attempt {
                         Some(attempt) => (state, super::Action::Connect_oauth_open(attempt.url)),
                         None => (state, super::Action::Continue),
                     },
-                crate::tui_dialog::Char("o") if !super::new_designs(state) =>
+                crate::tui_dialog::Key::Char("o") if !super::new_designs(state) =>
                     match attempt {
                         Some(attempt) => (state, super::Action::Connect_oauth_open(attempt.url)),
                         None => (state, super::Action::Continue),
                     },
-                crate::tui_dialog::Char("c") =>
+                crate::tui_dialog::Key::Char("c") =>
                     match attempt {
                         Some(attempt) => (state, super::Action::Connect_oauth_copy(crate::connect::copy_value(attempt))),
                         None => (state, super::Action::Continue),
@@ -254,7 +271,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
             },
         super::ConnectView::Connect_oauth_code((prompt, attempt)) =>
             match key {
-                crate::tui_dialog::Ctrl_c if prompt.cp_text != "" =>
+                crate::tui_dialog::Key::Ctrl_c if prompt.cp_text != "" =>
                     (
                         super::set_connect_view(
                             state,
@@ -264,8 +281,8 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                         ),
                         super::Action::Continue,
                     ),
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => (super::close_connect(state), super::Action::Continue),
-                crate::tui_dialog::Enter =>
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => (super::close_connect(state), super::Action::Continue),
+                crate::tui_dialog::Key::Enter =>
                     match crate::connect::code_submit(prompt.cp_text) {
                         Some(code) => (state, super::Action::Connect_oauth_complete((prompt.cp_integration, code))),
                         None => (state, super::Action::Continue),
@@ -285,7 +302,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
             },
         super::ConnectView::Connect_oauth_paste((prompt, attempt)) =>
             match key {
-                crate::tui_dialog::Ctrl_c if prompt.cp_text != "" =>
+                crate::tui_dialog::Key::Ctrl_c if prompt.cp_text != "" =>
                     (
                         super::set_connect_view(
                             state,
@@ -295,9 +312,9 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                         ),
                         super::Action::Continue,
                     ),
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => (super::close_connect(state), super::Action::Continue),
-                crate::tui_dialog::Tab => (state, super::Action::Connect_oauth_copy(attempt.url)),
-                crate::tui_dialog::Enter =>
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => (super::close_connect(state), super::Action::Continue),
+                crate::tui_dialog::Key::Tab => (state, super::Action::Connect_oauth_copy(attempt.url)),
+                crate::tui_dialog::Key::Enter =>
                     match crate::connect::paste_submit(prompt.cp_text) {
                         super::Poly::Open => (state, super::Action::Connect_oauth_open(attempt.url)),
                         super::Poly::Complete(code) => (state, super::Action::Connect_oauth_complete((prompt.cp_integration, code))),
@@ -317,7 +334,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
             },
         super::ConnectView::Connect_command(_) =>
             match key {
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => (super::close_connect(state), super::Action::Continue),
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => (super::close_connect(state), super::Action::Continue),
                 _ => (state, super::Action::Continue),
             },
         super::ConnectView::Connect_rename_account(rename) => {
@@ -329,7 +346,7 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                 cp_cursor: rename.cursor,
             };
             match key {
-                crate::tui_dialog::Ctrl_c if rename.text != "" =>
+                crate::tui_dialog::Key::Ctrl_c if rename.text != "" =>
                     (
                         super::set_connect_view(
                             state,
@@ -339,8 +356,8 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
                         ),
                         super::Action::Continue,
                     ),
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => (super::close_connect(state), super::Action::Continue),
-                crate::tui_dialog::Enter =>
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => (super::close_connect(state), super::Action::Continue),
+                crate::tui_dialog::Key::Enter =>
                     match crate::connect::rename_label(rename.text) {
                         Some(label) => (state, super::Action::Connect_account_rename((rename.credential_id, label))),
                         None => (state, super::Action::Continue),
@@ -374,27 +391,27 @@ pub fn step_connect_view(state: super::State, view: super::RtUnknown, key: crate
 //   form selects; OAuthView footer copy/open + link rows;
 //   DialogPrompt Submit/backdrop; StringChoiceField numbered rows
 //   and footer. notty Drag is the hover-move.
-pub fn step_connect_mouse(state: super::State, view: super::RtUnknown, kind: super::RtUnknown, x: i64, y: i64) -> super::RtUnknown {
+pub fn step_connect_mouse(state: super::State, view: super::RtUnknown, kind: super::Poly, x: i64, y: i64) -> super::RtUnknown {
     let w = super::width(state);
     let h = super::height(state);
     let theme = super::tui(state).theme;
     let mouse_kind = match kind {
-        super::Poly::Drag => Some(crate::tui_dialog::Mouse_move),
-        super::Poly::Press(crate::notty::Direction::Left) => Some(crate::tui_dialog::Mouse_down),
-        super::Poly::Release => Some(crate::tui_dialog::Mouse_up),
+        super::Poly::Drag => Some(crate::tui_dialog::MouseKind::Mouse_move),
+        super::Poly::Press(super::PolyPress::Direction(crate::tui_app::notty::Direction::Left)) => Some(crate::tui_dialog::MouseKind::Mouse_down),
+        super::Poly::Release => Some(crate::tui_dialog::MouseKind::Mouse_up),
         _ => None,
     };
     let (state, scroll_delta) = match kind {
-        super::Poly::Press(super::Poly::Scroll(direction)) => {
-            let (state, delta) = super::scroll_step(state, direction);
+        super::Poly::Press(super::PolyPress::Scroll(direction)) => {
+            let (state, delta) = super::scroll_step(None, state, direction);
             (state, Some(delta))
         }
         _ => (state, None),
     };
     // medium prompt/dialog box shared geometry
-    let bw = crate::tui_pixel::box_width(w, crate::tui_dialog::Medium);
+    let bw = crate::tui_pixel::box_width(w, crate::tui_dialog::Size::Medium);
     let box_x = (0).max((w - bw) / 2);
-    let box_y = (crate::float::ceil((h as f64) / 4.0) as i64);
+    let box_y = (((h as f64) / 4.0).ceil() as i64);
     let inner = (0).max(bw - 2 * crate::tui_dialog::dialog_inset);
     let backdrop_close = kind == super::Poly::Release
         && (x < box_x || x >= box_x + bw || y < box_y
@@ -411,7 +428,7 @@ match parts.clone().as_slice() {
         let lay = crate::tui_pixel::prompt_layout(w, h, ());
         let button_y = lay.prompt_button_y + description_height(description_parts);
         match kind {
-            super::Poly::Release if y == button_y && x >= lay.prompt_button_x && x < lay.prompt_button_x + lay.prompt_button_width => super::step_connect_view(state, view, crate::tui_dialog::Enter),
+            super::Poly::Release if y == button_y && x >= lay.prompt_button_x && x < lay.prompt_button_x + lay.prompt_button_width => super::step_connect_view(state, view, crate::tui_dialog::Key::Enter),
             _ if backdrop_close => (super::close_connect(state), super::Action::Continue),
             _ => (state, super::Action::Continue),
         }
@@ -487,14 +504,14 @@ match parts.clone().as_slice() {
                             let view = accounts_view(dialog);
                             let state = super::set_connect_view(state, Some(view));
                             match action {
-                                crate::tui_dialog::Mouse_continue => (state, super::Action::Continue),
-                                crate::tui_dialog::Mouse_close => (super::close_connect(state), super::Action::Continue),
-                                crate::tui_dialog::Mouse_select(_) => super::step_connect_view(state, view, crate::tui_dialog::Enter),
-                                crate::tui_dialog::Mouse_button(_) => (state, super::Action::Continue),
-                                crate::tui_dialog::Mouse_footer(index) =>
+                                crate::tui_dialog::MouseAction::Mouse_continue => (state, super::Action::Continue),
+                                crate::tui_dialog::MouseAction::Mouse_close => (super::close_connect(state), super::Action::Continue),
+                                crate::tui_dialog::MouseAction::Mouse_select(_) => super::step_connect_view(state, view, crate::tui_dialog::Key::Enter),
+                                crate::tui_dialog::MouseAction::Mouse_button(_) => (state, super::Action::Continue),
+                                crate::tui_dialog::MouseAction::Mouse_footer(index) =>
                                     match if index < 0 { None } else { dialog.footer_actions.get(index as usize).cloned() } {
-                                        Some(("rename", _)) => super::step_connect_view(state, view, crate::tui_dialog::Ctrl_r),
-                                        Some(("delete" | "remove account", _)) => super::step_connect_view(state, view, crate::tui_dialog::Ctrl_d),
+                                        Some(("rename", _)) => super::step_connect_view(state, view, crate::tui_dialog::Key::Ctrl_r),
+                                        Some(("delete" | "remove account", _)) => super::step_connect_view(state, view, crate::tui_dialog::Key::Ctrl_d),
                                         _ => (state, super::Action::Continue),
                                     },
                             }
@@ -540,7 +557,7 @@ match parts.clone().as_slice() {
                 }
             },
         super::ConnectView::Connect_command(_) => {
-            let bw = crate::tui_pixel::box_width(w, crate::tui_dialog::Large);
+            let bw = crate::tui_pixel::box_width(w, crate::tui_dialog::Size::Large);
             let box_x = (0).max((w - bw) / 2);
             if kind == super::Poly::Release
                 && (x < box_x || x >= box_x + bw || y < box_y
@@ -616,11 +633,11 @@ match parts.clone().as_slice() {
                                             let state =
                                                 super::set_connect_view(state, Some(super::ConnectView::Connect_form(form)));
                                             match action {
-                                                crate::tui_dialog::Mouse_continue => (state, super::Action::Continue),
-                                                crate::tui_dialog::Mouse_close => (super::close_connect(state), super::Action::Continue),
-                                                crate::tui_dialog::Mouse_select(_) => super::step_connect_form(state, form, crate::tui_dialog::Enter),
-                                                crate::tui_dialog::Mouse_footer(_) => (state, super::Action::Continue),
-                                                crate::tui_dialog::Mouse_button(_) => (state, super::Action::Continue),
+                                                crate::tui_dialog::MouseAction::Mouse_continue => (state, super::Action::Continue),
+                                                crate::tui_dialog::MouseAction::Mouse_close => (super::close_connect(state), super::Action::Continue),
+                                                crate::tui_dialog::MouseAction::Mouse_select(_) => super::step_connect_form(state, form, crate::tui_dialog::Key::Enter),
+                                                crate::tui_dialog::MouseAction::Mouse_footer(_) => (state, super::Action::Continue),
+                                                crate::tui_dialog::MouseAction::Mouse_button(_) => (state, super::Action::Continue),
                                             }
                                         }
                                     },
@@ -660,7 +677,7 @@ match parts.clone().as_slice() {
                                                 super::ConnectForm { cf_selected: index, cf_editing: false, ..form };
                                             let state =
                                                 super::set_connect_view(state, Some(super::ConnectView::Connect_form(form)));
-                                            super::step_connect_form(state, form, crate::tui_dialog::Enter)
+                                            super::step_connect_form(state, form, crate::tui_dialog::Key::Enter)
                                         },
                                     _ if esc_close =>
                                         if form.cf_editing {
@@ -697,7 +714,7 @@ pub fn go_upsell_step_selected(selected: i64, by: super::RtUnknown) -> i64 {
     let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
             [] => 2,
-            [action, _ @ ..] if action == selected => i,
+            [action, ..] if action == selected => i,
             [_, rest @ ..] => find(i + 1, rest),
         };
     find(0, actions)
@@ -711,7 +728,7 @@ match __rt_arg.clone().as_slice() {
 //   dismiss just clears
 pub fn go_upsell_run(state: super::State, action: String) -> (super::State, super::Action) {
     if action == "subscribe" {
-        (super::open_go_upsell_connect(state), super::Action::Go_upsell_action(action))
+        (super::open_go_upsell_connect(None, state), super::Action::Go_upsell_action(action))
     } else {
         (super::close_dialog(state), super::Action::Go_upsell_action(action))
     }
@@ -725,16 +742,18 @@ pub fn go_connect_copy_value(attempt: i64) -> String {
     }
 }
 
-pub static export_rows: std::sync::LazyLock<super::RtUnknown> =
-    std::sync::LazyLock::new(|| crate::tui_screens::export_rows);
+pub fn export_rows<T0>(options: T0) -> Vec<super::RtUnknown> {
+    crate::tui_screens::export_rows(options)
+}
 
-pub static export_change: std::sync::LazyLock<super::RtUnknown> =
-    std::sync::LazyLock::new(|| crate::tui_screens::export_change);
+pub fn export_change<T0, T1>(options: T0, row: T1) -> super::RtUnknown {
+    crate::tui_screens::export_change(options, row)
+}
 
 pub fn export_legacy_order(options: Vec<super::RtUnknown>) -> Vec<super::RtUnknown> {
     super::rt_append(match options.export_format {
-        crate::tui_screens::Export_markdown => vec!["markdown".to_string(), "json".to_string(), "thinking".to_string(), "tools".to_string()],
-        crate::tui_screens::Export_json => vec!["markdown".to_string(), "json".to_string(), "sanitize".to_string()],
+        crate::tui_screens::ExportFormat::Export_markdown => vec!["markdown".to_string(), "json".to_string(), "thinking".to_string(), "tools".to_string()],
+        crate::tui_screens::ExportFormat::Export_json => vec!["markdown".to_string(), "json".to_string(), "sanitize".to_string()],
     }, vec!["copy".to_string(), "export".to_string()])
 }
 
@@ -745,7 +764,7 @@ pub fn cycle_in(order: Vec<super::RtUnknown>, current: Option<String>, by: super
     let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
             [] => 0,
-            [item, _ @ ..] if item == current => i,
+            [item, ..] if item == current => i,
             [_, rest @ ..] => find(i + 1, rest),
         };
     find(0, order)
@@ -766,8 +785,11 @@ pub fn panel_scroll(state: super::State, kind: super::RtUnknown, total: i64, max
 // Rendered text of a feature panel (for mouse label/link
 //   hit-testing; the pixel image is the same one image_of_state
 //   shows, over a blank base)
-pub fn styled(color: Option<super::RtUnknown>, state: super::State) -> super::RtUnknown {
-    crate::tui_theme::style(color.clone().unwrap_or(super::tui(state).color_enabled))
+pub fn styled<T1, T2>(color: Option<super::RtUnknown>, state: super::State, _fg: T1, _bg: T2, text: String) -> String {
+    // RT-TODO: apply crate::tui_theme::style once that shard lands its
+    // colour type; text is preserved verbatim meanwhile.
+    let _ = (color, state);
+    text
 }
 
 // autocomplete/mod.rs refresh()/complete(): a search change or a

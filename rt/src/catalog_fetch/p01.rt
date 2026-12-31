@@ -24,7 +24,7 @@ pub enum Event {
     Refreshed,
 }
 
-pub fn event_to_json(__arg: _) {
+pub fn event_to_json(__arg: super::RtTodo) {
     match __arg {
         Refreshed => crate::json::Json::Object(Vec::new()),
     }
@@ -56,7 +56,7 @@ pub struct Options {
     pub retry_base_ms: i64,
 }
 
-pub fn default_options(app_version: _, user_agent: _, cache_dir: _) {
+pub fn default_options(app_version: super::RtTodo, user_agent: super::RtTodo, cache_dir: super::RtTodo) {
     Options { source: crate::models_catalog::default_source, file: None, fetch_enabled: true, snapshot_enabled: true, app_version, user_agent, cache_dir, bundled: Some(Raw_gzip_base64(crate::catalog_snapshot::gzip_base64)), curl_path: "curl", timeout_seconds: 10, retries: 2, retry_base_ms: 200 }
 }
 
@@ -86,10 +86,10 @@ pub fn utc_day(_unit: ()) {
 }
 
 // --- subprocess capture (temp files, no pipe deadlock) ---
-pub fn run_capture(prog: _, args: _, input: _) {
+pub fn run_capture(prog: super::RtTodo, args: super::RtTodo, input: super::RtTodo) {
     (run_capture_with)(prog, args, input.map(|text, channel| (output_string)(channel, text)))
 }
-pub fn run_capture_with(prog: _, args: _, write_input: _) {
+pub fn run_capture_with(prog: super::RtTodo, args: super::RtTodo, write_input: super::RtTodo) {
     {
         let in_path = /* RT-TODO: stdlib Filename.temp_file */ crate::ocaml_std::filename::temp_file("catalog-fetch-in", ".tmp");
         {
@@ -135,7 +135,7 @@ pub fn run_capture_with(prog: _, args: _, write_input: _) {
                                                 {
                                                     let (_, status) = stub_unix_waitpid(Vec::new(), pid);
                                                     {
-                                                        fn read(path: _) {
+                                                        fn read(path: super::RtTodo) {
                                                             {
                                                                 let channel = (open_in_bin)(path);
                                                                 { let __r = (|()| (really_input_string)(channel, (in_channel_length)(channel)))(); (|()| (close_in_noerr)(channel))(); __r }
@@ -172,13 +172,13 @@ pub fn run_capture_with(prog: _, args: _, write_input: _) {
 // --- base64 (pure) + gzip (system gzip, as sqlite3/curl engines) ---
 pub const base64_alphabet: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-pub fn base64_encode(text: _) {
+pub fn base64_encode(text: super::RtTodo) {
     {
         let length = (text.len() as i64);
         {
             let mut buf = String::with_capacity(((((length + 2) / 3) * 4)) as usize);
             {
-                fn loop_(i: _) {
+                fn loop_(i: super::RtTodo) {
                     if (i < length) {
                         {
                             let a = (text[(i) as usize] as i64);
@@ -229,7 +229,7 @@ pub fn base64_encode(text: _) {
     }
 }
 
-pub fn base64_decode(text: _) {
+pub fn base64_decode(text: super::RtTodo) {
     {
         let value = |__arg| match __arg {
             c @ b'A'..=b'Z' => ((c as i64) - (b'A' as i64)),
@@ -320,10 +320,10 @@ pub fn base64_decode(text: _) {
                         {
                             let mut ok = Box::new(true);
                             {
-                                fn loop_(i: _) {
+                                fn loop_(i: super::RtTodo) {
                                     if ((i < length) && (*ok)) {
                                         {
-                                            fn v(j: _) {
+                                            fn v(j: super::RtTodo) {
                                                 (value)(clean[((i + j)) as usize])
                                             }
                                             {
@@ -381,7 +381,7 @@ pub fn gunzip_program(_unit: ()) {
     }
 }
 
-pub fn gzip_text(text: _) {
+pub fn gzip_text(text: super::RtTodo) {
     match (gzip_program)(()) {
         None => None,
         Some(gzip) => match (run_capture)(gzip, vec!["-cn"], Some(text)) {
@@ -392,7 +392,7 @@ pub fn gzip_text(text: _) {
     }
 }
 
-pub fn gunzip_text(text: _) {
+pub fn gunzip_text(text: super::RtTodo) {
     match (gunzip_program)(()) {
         None => None,
         Some(gzip, args) => match (run_capture)(gzip, args, Some(text)) {
@@ -407,7 +407,7 @@ pub fn gunzip_text(text: _) {
    Models_catalog.stream_members): the gunzipped text, 11 MB for
    the bundled catalog, is never one string. [None] when gzip is
    missing, exits non-zero or [f] gives up.  */
-pub fn gunzip_stream(gz: _, f: fn(InChannel) -> Option<A>) -> Option<A> {
+pub fn gunzip_stream(gz: super::RtTodo, f: fn(InChannel) -> Option<A>) -> Option<A> {
     match (gunzip_program)(()) {
         None => None,
         Some(gzip, args) => {
@@ -477,7 +477,7 @@ pub fn gunzip_stream(gz: _, f: fn(InChannel) -> Option<A>) -> Option<A> {
 /* Cache base exactly as the original KV value: base64 gzipped JSON
    of the normalized snapshot array. Falls back to plain JSON text
    when gzip is unavailable so population never dies on cache write.  */
-pub fn encode_base(catalog: _) {
+pub fn encode_base(catalog: super::RtTodo) {
     {
         /* the JSON goes straight to gzip's input file, one provider at
      a time: neither the whole-catalog Json tree nor the ~9 MB JSON
@@ -497,7 +497,7 @@ pub fn encode_base(catalog: _) {
     }
 }
 
-pub fn decode_base(base: _) {
+pub fn decode_base(base: super::RtTodo) {
     match (base64_decode)(base).and_then(|gz| (gunzip_stream)(gz, crate::models_catalog::catalog_of_json_channel)) {
         streamed @ Some(_) => streamed,
         None => {
@@ -520,7 +520,7 @@ pub fn decode_base(base: _) {
 }
 
 // --- file-backed KV ---
-pub fn kv_filename(key: _) {
+pub fn kv_filename(key: super::RtTodo) {
     format!("{}{}", key.chars().map(|c| (|c| if (((((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'-')) || (c == b'.')) || (c == b'_')) {
         c
     } else {
@@ -528,13 +528,13 @@ pub fn kv_filename(key: _) {
     })(c as u8) as char).collect::<String>(), ".json")
 }
 
-pub fn kv_path(options: _, key: _) {
+pub fn kv_path(options: super::RtTodo, key: super::RtTodo) {
     format!("{}/{}", options.cache_dir, (kv_filename)(key))
 }
 
-pub fn ensure_dir(dir: _) {
+pub fn ensure_dir(dir: super::RtTodo) {
     {
-        fn make(path: _) {
+        fn make(path: super::RtTodo) {
             if (((path != "") && (path != ".")) && (!std::path::Path::new(&path).exists())) {
                 {
                     (make)(std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()));
@@ -575,7 +575,7 @@ pub fn ensure_dir(dir: _) {
    once instead of staying unshared.  */
 pub const decoded_cache_schema: &str = "ocaml-opencode-catalog-v4";
 
-pub fn decoded_cache_path(options: _, payload: _) {
+pub fn decoded_cache_path(options: super::RtTodo, payload: super::RtTodo) {
     {
         let digest = stub_digest_to_hex(stub_digest_string(format!("{}{}", decoded_cache_schema, format!("{}{}", "\n", format!("{}{}", options.app_version, format!("{}{}", "\n", format!("{}{}", (utc_day)(()), format!("{}{}", "\n", payload))))))));
         format!("{}/{}", options.cache_dir, format!("{}{}", "catalog-decoded-", format!("{}{}", digest, ".marshal")))
@@ -587,11 +587,11 @@ pub fn decoded_cache_path(options: _, payload: _) {
    sizes must match this build's record definitions.  */
 pub fn decoded_cache_shape_ok(catalog: crate::models_catalog::Catalog) {
     {
-        fn block(size: _, value: _) {
+        fn block(size: super::RtTodo, value: super::RtTodo) {
             ((stub_obj_is_block(value) && (stub_obj_tag(value) == 0)) && (stub_obj_size(value) == size))
         }
         {
-            fn list_ok(item_ok: _, value: _) {
+            fn list_ok(item_ok: super::RtTodo, value: super::RtTodo) {
                 if stub_obj_is_int(value) {
                     (stub_obj_obj(value) == 0)
                 } else {
@@ -599,12 +599,12 @@ pub fn decoded_cache_shape_ok(catalog: crate::models_catalog::Catalog) {
                 }
             }
             {
-                fn model_ok(value: _) {
+                fn model_ok(value: super::RtTodo) {
                     ((block)(22, value) && (block)(10, stub_obj_field(value, 11)))
                 }
                 {
                     // capabilities is field 11; its block must have 10 fields
-                    fn snapshot_ok(value: _) {
+                    fn snapshot_ok(value: super::RtTodo) {
                         (((block)(3, value) && (block)(10, stub_obj_field(value, 0))) && (list_ok)(model_ok, stub_obj_field(value, 1)))
                     }
                     (list_ok)(snapshot_ok, stub_obj_repr(catalog))
@@ -614,7 +614,7 @@ pub fn decoded_cache_shape_ok(catalog: crate::models_catalog::Catalog) {
     }
 }
 
-pub fn decoded_cache_read(options: _, payload: _) {
+pub fn decoded_cache_read(options: super::RtTodo, payload: super::RtTodo) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let channel = (open_in_bin)((decoded_cache_path)(options, payload));
         { let __r = (|()| {
@@ -644,7 +644,7 @@ pub fn decoded_cache_read(options: _, payload: _) {
     }
 }
 
-pub fn decoded_cache_write(options: _, payload: _, catalog: _) {
+pub fn decoded_cache_write(options: super::RtTodo, payload: super::RtTodo, catalog: super::RtTodo) {
     if ((*crate::models_catalog::snapshot_filter) != None) {
         ()
     } else {
@@ -698,7 +698,7 @@ pub fn decoded_cache_write(options: _, payload: _, catalog: _) {
 
 /* decode_base through the decoded cache: warm starts skip
    base64 + gunzip subprocess + JSON parse + decode entirely.  */
-pub fn decode_base_cached(options: _, base: _) {
+pub fn decode_base_cached(options: super::RtTodo, base: super::RtTodo) {
     match (decoded_cache_read)(options, base) {
         hit @ Some(_) => hit,
         None => {
@@ -714,7 +714,7 @@ pub fn decode_base_cached(options: _, base: _) {
     }
 }
 
-pub fn kv_get(options: _, key: _) {
+pub fn kv_get(options: super::RtTodo, key: super::RtTodo) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let channel = (open_in_bin)((kv_path)(options, key));
         { let __r = (|()| Some((really_input_string)(channel, (in_channel_length)(channel))))(); (|()| (close_in_noerr)(channel))(); __r }
@@ -726,7 +726,7 @@ pub fn kv_get(options: _, key: _) {
     }
 }
 
-pub fn kv_set(options: _, key: _, text: _) {
+pub fn kv_set(options: super::RtTodo, key: super::RtTodo, text: super::RtTodo) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         (ensure_dir)(options.cache_dir);
         {
@@ -739,7 +739,7 @@ pub fn kv_set(options: _, key: _, text: _) {
                         { let __r = (|()| {
                             let bytes = text.as_bytes().to_vec();
                             {
-                                fn write(offset: _) {
+                                fn write(offset: super::RtTodo) {
                                     if (offset < (bytes.len() as i64)) {
                                         (write)((offset + stub_unix_write(fd, bytes, offset, ((bytes.len() as i64) - offset))));
                                     }
@@ -763,7 +763,7 @@ pub fn kv_set(options: _, key: _, text: _) {
     }
 }
 
-pub fn kv_remove(options: _, key: _) {
+pub fn kv_remove(options: super::RtTodo, key: super::RtTodo) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(std::fs::remove_file((kv_path)(options, key)).unwrap_or_else(|_| panic!("Sys.remove"))) })() {
         Ok(__v) => __v,
         Err(__exn) => match __exn {
@@ -772,17 +772,17 @@ pub fn kv_remove(options: _, key: _) {
     }
 }
 
-pub fn cache_key(options: _) {
+pub fn cache_key(options: super::RtTodo) {
     crate::models_catalog::cache_key(options.source)
 }
 
-pub fn meta_key(options: _) {
+pub fn meta_key(options: super::RtTodo) {
     crate::models_catalog::cache_meta_key(options.source)
 }
 
 /* Free the multi-MB rows cached under earlier keys, as layer() does
    on startup: "", v2: .. v7: variants of the v8 key.  */
-pub fn evict_old_keys(options: _) {
+pub fn evict_old_keys(options: super::RtTodo) {
     {
         let key = (cache_key)(options);
         {
@@ -800,23 +800,23 @@ pub fn evict_old_keys(options: _) {
     }
 }
 
-pub fn create(options: _) {
+pub fn create(options: super::RtTodo) {
     {
         (evict_old_keys)(options);
         CatalogFetch { options, pending: None, memory_meta: None, cached: None, bundled_cache: None, get_mutex: stub_mutex_create(()) }
     }
 }
 
-pub fn evict_cache(t: _) {
+pub fn evict_cache(t: super::RtTodo) {
     {
         (kv_remove)(t.options, (cache_key)(t.options));
         (kv_remove)(t.options, (meta_key)(t.options))
     }
 }
 
-pub fn read_meta(t: _) {
+pub fn read_meta(t: super::RtTodo) {
     {
-        fn parse(text: _) {
+        fn parse(text: super::RtTodo) {
             crate::json::parse(text).ok().and_then(crate::models_catalog::cache_meta_of_json)
         }
         match (kv_get)(t.options, (meta_key)(t.options)) {
@@ -826,13 +826,13 @@ pub fn read_meta(t: _) {
     }
 }
 
-pub fn read_entry(t: _) {
+pub fn read_entry(t: super::RtTodo) {
     (kv_get)(t.options, (cache_key)(t.options)).and_then(|text| crate::json::parse(text).ok().and_then(crate::models_catalog::cache_entry_of_json))
 }
 
 /* loadFromCache: invalid entry or version mismatch evicts; a base
    that does not gunzip to a snapshot array evicts.  */
-pub fn load_from_cache(t: _) {
+pub fn load_from_cache(t: super::RtTodo) {
     if (t.options.file != None) {
         None
     } else {
@@ -872,7 +872,7 @@ pub fn load_from_cache(t: _) {
 
 /* writeCache is best-effort: failure keeps metadata in memory so
    refresh TTL/ETag logic still works, and never kills population.  */
-pub fn write_cache(t: _, now_ms: _, catalog: _, etag: _, digest: _, date_costs: _) {
+pub fn write_cache(t: super::RtTodo, now_ms: super::RtTodo, catalog: super::RtTodo, etag: super::RtTodo, digest: super::RtTodo, date_costs: super::RtTodo) {
     let date_costs = date_costs.unwrap_or(Vec::new());
     if ((*crate::models_catalog::snapshot_filter) != None) {
         {
@@ -910,7 +910,7 @@ pub fn write_cache(t: _, now_ms: _, catalog: _, etag: _, digest: _, date_costs: 
 /* Next start loads from KV before bundled; without this it
      gunzips + re-decodes the whole catalog once more before the
      decoded marshal cache exists.  */
-pub fn write_meta(t: _, meta: crate::models_catalog::CacheMeta) {
+pub fn write_meta(t: super::RtTodo, meta: crate::models_catalog::CacheMeta) {
     match t.memory_meta {
         Some(_) => {
             { t.memory_meta = Some(meta); };

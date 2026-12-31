@@ -4,7 +4,7 @@
 // place; execution errors surface as ExecutionError with the
 // callback's message and no stack trace.
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Invocation {
     pub session_id: String,
     pub prompt_text: String,
@@ -12,19 +12,20 @@ pub struct Invocation {
     pub delivery: String,
 }
 
+#[derive(Drop)]
 pub struct Definition {
     pub name: String,
     pub description: Option<String>,
-    pub execute: Box<dyn Fn(&Invocation) -> Result<(), String>>,
+    pub execute: Box<dyn Fn(&Invocation) -> Result<(), String> + Send + Unconditional + Drop>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Info {
     pub name: String,
     pub description: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Error {
     NotFound { command: String, message: String },
     Execution { command: String, message: String },
@@ -46,6 +47,7 @@ pub fn error_message(error: &Error) -> String {
 
 // OCaml type editor = { add : definition -> unit }: the editor
 // borrows the service's definitions for the transform callback.
+#[derive(Drop)]
 pub struct Editor<'a> {
     definitions: &'a mut Vec<Definition>,
 }
@@ -73,6 +75,7 @@ impl<'a> Editor<'a> {
 }
 
 // OCaml type t
+#[derive(Drop)]
 pub struct CommandService {
     pub definitions: Vec<Definition>,
 }

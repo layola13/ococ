@@ -117,7 +117,7 @@ pub struct Watch {
     pub event_type: Option<String>,
     pub arguments: Option<crate::json::Json>,
     /* RT-TODO: field / * The decoded object as Console sent it, for tool output. */
-  pub raw: Json.t,
+  pub raw: crate::json::Json,
 }
 pub struct Event {
     pub id: String,
@@ -200,7 +200,7 @@ let actor = crate::json::find "actor" json;
       string_field json "title",
       string_field json "body",
       string_field json "url",
-      crate::json::find "status" json )
+      crate::json::find "Status" Json )
   with
   ( Some(id),
       Some(watch_id),
@@ -279,7 +279,7 @@ match crate::json::find "types" json { /* RT-TODO: match arms/close */
         match
           ( string_field item "server",
             string_field item "name",
-            crate::json::find "inputSchema" item )
+            crate::json::find "inputSchema" Item )
         with
         Some(server), Some(name), Some (crate::json::Object _ as input_schema) =>             Some
               {
@@ -537,8 +537,8 @@ let number = |value|
 pub struct WakeDecision {
     pub resume: bool,
     pub paused: bool,
-    // RT-TODO: record field /* The streak to store once the synthetic is delivered (never
-     while running, never on a replay conflict). */   next_streak : streak
+    /* RT-TODO: record field The streak to store once the synthetic is delivered (never
+     */ pub next_streak: streak,
 }/* Wakes in 10 minutes, and since the user's last prompt, before
    updates wait for a person. The member's own words count from
    zero, as a prompt does, and so does an update after 30 minutes
@@ -628,16 +628,16 @@ pub struct Held {
     pub last: f64,
 }
 pub struct Settler {
-    pub waiting: std::collections::HashMap<String, held>,
+    pub waiting: std::collections::HashMap<String, Held>,
     pub mutex: std::sync::Mutex<()>,
     /* RT-TODO: field / * Deliver + ack one ready batch; runs on the caller's thread
      for immediate batches and on a timer thread for settled
      ones. */
-  pub send: Box<dyn Fn(event list) -> unit */>,
+  pub send: Box<dyn Fn(Vec<Event>) -> ()>,
     /* RT-TODO: field / * The connection generation; held events of a dead generation
      stay unacknowledged, so the next connection gets them
      again. */
-  pub alive: Box<dyn Fn(unit) -> bool */>,
+  pub alive: Box<dyn Fn(()) -> bool>,
     pub now: Box<dyn Fn(()) -> f64>,
     pub settle_after: f64,
     pub max_settle_after: f64,

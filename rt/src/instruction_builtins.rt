@@ -3,13 +3,13 @@
 // packages/core/src/instructions/builtins.ts
 // (InstructionBuiltIns): core/date and core/environment.
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Cwd {
     pub path: String,
     pub machine: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Local {
     pub directory: String,
     pub project_directory: String,
@@ -18,11 +18,12 @@ pub struct Local {
     pub temporary: String,
 }
 
+#[derive(Drop)]
 pub struct Entry {
     pub key: String,
     pub value: String,
     pub initial: String,
-    pub changed: Box<dyn Fn(&str) -> String>,
+    pub changed: Box<dyn Fn(&str) -> String + Send + Unconditional + Drop>,
 }
 
 pub fn box_lines(lines: &[String]) -> String {
@@ -95,6 +96,7 @@ pub const MONTHS: [&str; 12] = [
 // RT-TODO: Unix.localtime has no std equivalent; broken-down local
 // time via a named stub (libc localtime_r in the fix phase).
 // RT-STUB: Unix.localtime
+#[derive(Clone, Drop)]
 pub struct Tm {
     pub tm_year: i64,
     pub tm_mon: i64,

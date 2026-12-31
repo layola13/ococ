@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub fn set_offered(host: RtAny, names: RtAny) {
     host.offered <- names
 
@@ -741,7 +742,7 @@ pub fn bun_call(host: RtAny, method_name: RtAny, params: RtAny) {
                               /*RT-TODO: cons ::*/ , *entries
                         Some(pattern) => 
                             if
-                              /*only_files || type_ != "directory")
+                              (not only_files || type_ != "directory")
                               && (dot || *hidden)
                               && crate::codemode_path::matches_glob
                                    crate::codemode_path::Posix rel pattern
@@ -765,10 +766,10 @@ pub fn bun_call(host: RtAny, method_name: RtAny, params: RtAny) {
 }
 
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}
+
+
+
+
+
+

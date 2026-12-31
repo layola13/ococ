@@ -1,7 +1,7 @@
 // Ported from bin/pty_daemon_main.ml (ococ 0.1.249)
 
 pub fn rt_main_entry() {
-  exit
-    (crate::ocaml_opencode_lib::pty::persistent::daemon_main
-       (crate::array::to_list(crate)::sys::argv |> crate::list::tl))
+  // RT-TODO: exit / Sys.argv / Array.to_list / List.tl shapes
+  exit(crate::pty::persistent::daemon_main(
+    crate::list::tl(crate::array::to_list(crate::sys::argv))))
 }

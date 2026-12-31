@@ -493,14 +493,14 @@ pub fn instructions_updated(producer: RtAny, session_id: RtAny, delta: RtAny, te
     crate::json::Object
       (base session_id /*RT-TODO: list append @*/ + [ ("delta", Delta) ]
       /*RT-TODO: pipe |>*/ opt_string "text"
-           (if /*initial) && text != "" { Some(text) } else { None))
+           (if (!initial) && text != "" { Some(text) } else { None }))
   let mut metadata = 
     if initial {
       Some
         (crate::json::Object
            [
              ( "instructions",
-               pub crate: :json::Object [ ("initial", crate::json::Bool(true)) ] ),
+               crate::json::Object [ ("initial", crate::json::Bool(true)) ] ),
            ])
     } else { None
   publish_with producer ?metadata /*~*/type_: "session.instructions.updated" data ()
@@ -508,6 +508,7 @@ pub fn instructions_updated(producer: RtAny, session_id: RtAny, delta: RtAny, te
 
 /* session/revert.ts: staged/cleared publish inside the location
    context (envelope location), committed publishes globally. */
+}
 }
 pub fn revert_staged(producer: RtAny, session_id: RtAny, revert: RtAny) {
   publish producer /*~*/type_: "session.revert.staged"
@@ -569,10 +570,11 @@ pub fn enqueued_item_json(item: RtAny) {
   _ => item
 
 }
+}
 pub fn inbox_enqueued(producer: RtAny, location: RtAny, session_id: RtAny, inbox_id: RtAny, item: RtAny) {
   if hashtbl::length producer.enqueued_seen > 1024 {
-    pub hashtbl: :clear producer.enqueued_seen,
-  pub hashtbl: :replace producer.enqueued_seen (session_id, inbox_id) (),
+    hashtbl::clear producer.enqueued_seen,
+  hashtbl::replace producer.enqueued_seen (session_id, inbox_id) (),
   publish_with producer location /*~*/type_: "session.inbox.enqueued"
     /*~*/data: 
       (crate::json::Object
@@ -583,6 +585,7 @@ pub fn inbox_enqueued(producer: RtAny, location: RtAny, session_id: RtAny, inbox
          ])
     ()
 
+}
 }
 pub fn inbox_delivered(producer: RtAny, session_id: RtAny, inbox_id: RtAny) {
   publish producer /*~*/type_: "session.inbox.delivered"
@@ -627,8 +630,7 @@ pub fn execution_failed(producer: RtAny, session_id: RtAny, error: RtAny) {
          /*RT-TODO: list append @*/ + [ ("error", crate::session_cmd::json_of_message_json (crate::message_json::error_to_json error)) ]))
 
 }
-pub fn execution_interrupted(producer: RtAny, session_id: RtAny, reason: Option<RtAny> {
-    "user") () =
+pub fn execution_interrupted(producer: RtAny, session_id: RtAny, reason: Option<RtAny>, _unit: ()) { // RT-TODO: labelled/optional params, reason default "user"
   publish producer /*~*/type_: "session.execution.interrupted"
     /*~*/data: 
       (crate::json::Object (base session_id /*RT-TODO: list append @*/ + [ ("reason", crate::json::String(reason)) ]))
@@ -740,14 +742,4 @@ pub fn step_failed(producer: RtAny, session_id: RtAny, assistant_message_id: RtA
                  (|files|
                    crate::json::Array (list::map (|f| crate::json::String(f)) files))
                  files)))
-
-}
-
-}
-}
-}
-}
-}
-}
-}
 }

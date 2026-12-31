@@ -444,7 +444,7 @@ pub fn anthropic_messages(model: RtAny, support: RtAny, supports: RtAny) {
                } else { efforts_default /*RT-TODO: list append @*/ + [ "xhigh"; "max" ]
              let mut values = 
                list::filter
-                 (|effort| /*info.always) || effort != "none")
+                 (|effort| (!info.always) || effort != "none")
                  (option::value values /*~*/default: defaults)
              efforts values (|effort|
                  if effort = "none" { thinking "disabled" []
@@ -464,6 +464,7 @@ pub fn anthropic_messages(model: RtAny, support: RtAny, supports: RtAny) {
       budgets model min max thinking_budget (Some(anthropic_output_token_max))
 
 }
+}}}}}}}}}
 pub fn cloudflare_ai_gateway(model: RtAny, support: RtAny, supports: RtAny) {
   let mut id = model_id model;
   if starts_with id "openai/" { openai_responses model support supports
@@ -471,6 +472,7 @@ pub fn cloudflare_ai_gateway(model: RtAny, support: RtAny, supports: RtAny) {
   } else { openai_chat model support supports
 
 }
+}}
 pub fn deepseek_chat(_model: RtAny, support: RtAny, _supports: RtAny) {
   match support {
   Effort values => 
@@ -483,6 +485,7 @@ pub fn deepseek_chat(_model: RtAny, support: RtAny, _supports: RtAny) {
   Budget_tokens _ => []
 
 }
+}}
 pub fn nvidia_chat(model: RtAny, support: RtAny, supports: RtAny) {
   let mut id = String::lowercase_ascii (model_id model);
   if contains id "deepseek-v4" {
@@ -535,6 +538,7 @@ pub fn nvidia_chat(model: RtAny, support: RtAny, supports: RtAny) {
 /* Workers AI ignores or rejects reasoning_effort "none" on most
    models; both template keys are sent. */
 }
+}}}}}}}}}}
 pub fn workers_ai_template(enabled: RtAny) {
   body_overlay
     [
@@ -554,6 +558,7 @@ pub fn workers_ai_chat(_model: RtAny, support: RtAny, _supports: RtAny) {
   Budget_tokens _ => []
 
 }
+}}
 pub fn baseten_template(enable: RtAny) {
   body_overlay [ ("chat_template_args", crate::json::Object [ ("enable_thinking", bool enable) ]) ]
 
@@ -576,6 +581,7 @@ pub fn baseten_chat(model: RtAny, support: RtAny, _supports: RtAny) {
   Budget_tokens _ => []
 
 }
+}}}
 pub fn deepinfra_chat(model: RtAny, support: RtAny, supports: RtAny) {
   let mut id = String::lowercase_ascii (model_id model);
   /* /kimi[-.]?k2[.-]7-code/i */
@@ -594,10 +600,12 @@ pub fn deepinfra_chat(model: RtAny, support: RtAny, supports: RtAny) {
     Budget_tokens _ => []
 
 }
+}}
 pub fn openai_compatible(model: RtAny, support: RtAny, supports: RtAny) {
   if model.provider_id = "nvidia" { nvidia_chat model support supports
   } else { openai_chat model support supports
 
+}
 }
 pub fn venice_chat(_model: RtAny, support: RtAny, _supports: RtAny) {
   match support {
@@ -606,6 +614,7 @@ pub fn venice_chat(_model: RtAny, support: RtAny, _supports: RtAny) {
   Toggle => toggle (reasoning_enabled false) (reasoning_enabled true)
   Budget_tokens _ => []
 
+}
 }
 pub fn moonshot_chat(model: RtAny, support: RtAny, _supports: RtAny) {
   let mut id = String::lowercase_ascii (model_id model);
@@ -626,6 +635,7 @@ pub fn moonshot_chat(model: RtAny, support: RtAny, _supports: RtAny) {
     _ => []
 
 }
+}}}}
 pub fn alibaba_chat(model: RtAny, support: RtAny, _supports: RtAny) {
   let mut id = String::lowercase_ascii (model_id model);
   let mut fixed = 
@@ -653,6 +663,7 @@ pub fn alibaba_chat(model: RtAny, support: RtAny, _supports: RtAny) {
         (Some(alibaba_thinking_budget_max))
 
 }
+}}}}
 pub fn zai_chat(model: RtAny, support: RtAny, _supports: RtAny) {
   let mut id = String::lowercase_ascii (model_id model);
   /* /glm-?(\d+)(?:(?:[.-]|p)(\d+))?/ */
@@ -686,7 +697,7 @@ pub fn zai_chat(model: RtAny, support: RtAny, _supports: RtAny) {
   let mut effort = major = 5 && minor = 2;
   if
     support = Toggle
-    || (/*latest) && /*effort)
+    || ((!latest) && (!effort)
         && (match support with Effort None -> true | _ -> false))
   {
     if latest { []
@@ -712,6 +723,7 @@ pub fn zai_chat(model: RtAny, support: RtAny, _supports: RtAny) {
     _ => []
 
 }
+}}}}}}}}}}}}
 pub fn minimax_messages(model: RtAny, support: RtAny, _supports: RtAny) {
   let mut id = String::lowercase_ascii (model_id model);
   /* /minimax[-.]?m2(?:[.-]|$)/i */
@@ -734,6 +746,7 @@ pub fn minimax_messages(model: RtAny, support: RtAny, _supports: RtAny) {
     } else { toggle (thinking "disabled" []) (thinking "adaptive" [])
 
 }
+}}}}
 pub fn moonshot_messages(model: RtAny, support: RtAny, _supports: RtAny) {
   let mut id = String::lowercase_ascii (model_id model);
   /* /kimi[-.]?k2/i */
@@ -746,6 +759,7 @@ pub fn moonshot_messages(model: RtAny, support: RtAny, _supports: RtAny) {
         (|effort| settings_overlay [ ("effort", str effort) ])
   _ => []
 
+}
 }
 pub fn alibaba_messages(model: RtAny, support: RtAny, _supports: RtAny) {
   let mut id = String::lowercase_ascii (model_id model);
@@ -766,11 +780,10 @@ pub fn alibaba_messages(model: RtAny, support: RtAny, _supports: RtAny) {
 
 }
 
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
-}}}}}}
+}}}
+
+
+
+
+
+

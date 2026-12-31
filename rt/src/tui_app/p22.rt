@@ -82,7 +82,7 @@ pub fn rt_stub_sys_set_signal<F: Fn(i64)>(_handler: F) {
 pub fn drive(shared_state: Option<super::RtRef<super::State>>, on_render: Option<impl Fn(super::State)>, ask: Option<super::RtUnknown>, poll_interrupt: Option<super::RtUnknown>, poll_event: Option<super::RtUnknown>, on_pending_action: Option<super::RtUnknown>, on_settle: Option<super::RtUnknown>, transport: super::RtUnknown, state: super::State, prompt: String) -> (super::State, super::RtUnknown) {
     let shared_state = match shared_state { Some(ref_) => ref_, None => super::rt_ref(state) };
     let (session, live) = super::with_state_lock(
-        |_| (super::tui(shared_state.lock().unwrap().clone()).session, (shared_state.lock().unwrap().clone()).live),
+        |_| (super::tui((*shared_state.lock()).clone()).session, ((*shared_state.lock()).clone()).live),
     );
     let result = super::drive_impl(
         shared_state,
@@ -97,46 +97,46 @@ pub fn drive(shared_state: Option<super::RtRef<super::State>>, on_render: Option
         live,
         prompt,
     );
-    (shared_state.lock().unwrap().clone(), result)
+    ((*shared_state.lock()).clone(), result)
 }
 
 // --- notty event -> prompt key ---
 // Session-tab bindings (config/keybind.ts): ctrl+tab/alt+down
 //   next, ctrl+shift+tab/alt+up previous, alt+shift+down/up unread,
 //   ctrl+shift+t reopen, ctrl+i history forward.
-pub fn tab_key_of_event(event: crate::notty::unescape::Event) -> Option<crate::tui_sidebar::TabAction> {
+pub fn tab_key_of_event(event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_sidebar::TabAction> {
     match event {
-        crate::notty::Event::Key((crate::notty::Key::Tab, mods)) if crate::tui_notty::has_mod(mods, crate::notty::Mod::Ctrl) =>
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Tab, mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) =>
             Some(
-                if crate::tui_notty::has_mod(mods, crate::notty::Mod::Shift) {
-                crate::tui_sidebar::Ctrl_shift_tab
+                if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) {
+                crate::tui_sidebar::Key::Ctrl_shift_tab
             } else {
-                crate::tui_sidebar::Ctrl_tab
+                crate::tui_sidebar::Key::Ctrl_tab
             },
             ),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Down), mods)) if crate::tui_notty::has_mod(mods, crate::notty::Mod::Meta) =>
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Down), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) =>
             Some(
-                if crate::tui_notty::has_mod(mods, crate::notty::Mod::Shift) {
-                crate::tui_sidebar::Alt_shift_down
+                if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) {
+                crate::tui_sidebar::Key::Alt_shift_down
             } else {
-                crate::tui_sidebar::Alt_down
+                crate::tui_sidebar::Key::Alt_down
             },
             ),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Up), mods)) if crate::tui_notty::has_mod(mods, crate::notty::Mod::Meta) =>
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Up), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) =>
             Some(
-                if crate::tui_notty::has_mod(mods, crate::notty::Mod::Shift) {
-                crate::tui_sidebar::Alt_shift_up
+                if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) {
+                crate::tui_sidebar::Key::Alt_shift_up
             } else {
-                crate::tui_sidebar::Alt_up
+                crate::tui_sidebar::Key::Alt_up
             },
             ),
-        crate::notty::Event::Key((crate::notty::Key::ASCII(c), mods)) if crate::tui_notty::has_mod(mods, crate::notty::Mod::Ctrl) && c >= b'0' && c <= b'9' => Some(crate::tui_sidebar::Leader_digit(if c == b'0' { 10 } else { (c as i64) - (b'0' as i64) })),
-        crate::notty::Event::Key((crate::notty::Key::ASCII(b'i' | b'I'), mods)) if crate::tui_notty::has_mod(mods, crate::notty::Mod::Ctrl)
-            && !crate::tui_notty::has_mod(mods, crate::notty::Mod::Meta) => Some(crate::tui_sidebar::Ctrl_i),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(c), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) && c >= b'0' && c <= b'9' => Some(crate::tui_sidebar::Key::Leader_digit(if c == b'0' { 10 } else { (c as i64) - (b'0' as i64) })),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'i' | b'I'), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
+            && !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) => Some(crate::tui_sidebar::Key::Ctrl_i),
         _ =>
             if crate::tui_notty::is_ctrl(b't', event) {
                 match event {
-                    crate::notty::Event::Key((crate::notty::Key::ASCII(_), mods)) if crate::tui_notty::has_mod(mods, crate::notty::Mod::Shift) => Some(crate::tui_sidebar::Ctrl_shift_t),
+                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(_), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) => Some(crate::tui_sidebar::Key::Ctrl_shift_t),
                     _ => None,
                 }
             } else {
@@ -148,47 +148,47 @@ pub fn tab_key_of_event(event: crate::notty::unescape::Event) -> Option<crate::t
 // Canonical keybind key string for a terminal event
 //   (config/keybind.ts notation: ctrl+p, shift+tab, alt+down,
 //   return, escape, pageup, plain characters).
-pub fn event_key_string(event: crate::notty::unescape::Event) -> Option<String> {
-    let mods_prefix = |mods| format!("{}{}{}", if crate::tui_notty::has_mod(mods, crate::notty::Mod::Ctrl) { "ctrl+".to_string() } else { "".to_string() }, if crate::tui_notty::has_mod(mods, crate::notty::Mod::Meta) { "alt+".to_string() } else { "".to_string() }, if crate::tui_notty::has_mod(mods, crate::notty::Mod::Shift) { "shift+".to_string() } else { "".to_string() });
+pub fn event_key_string(event: crate::tui_app::notty::unescape::Event) -> Option<String> {
+    let mods_prefix = |mods| format!("{}{}{}", if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) { "ctrl+".to_string() } else { "".to_string() }, if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) { "alt+".to_string() } else { "".to_string() }, if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) { "shift+".to_string() } else { "".to_string() });
     match event {
-        crate::notty::Event::Key((crate::notty::Key::ASCII(b'M' | b'm'), mods)) if crate::tui_notty::has_mod(mods, crate::notty::Mod::Ctrl)
-            && !crate::tui_notty::has_mod(mods, crate::notty::Mod::Meta)
-            && !crate::tui_notty::has_mod(mods, crate::notty::Mod::Shift) => Some("return".to_string()),
-        crate::notty::Event::Key((crate::notty::Key::ASCII(c), mods)) => {
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'M' | b'm'), mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
+            && !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta)
+            && !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift) => Some("return".to_string()),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(c), mods)) => {
             let base = if c == b' ' {
                 "space".to_string()
-            } else if crate::tui_notty::has_mod(mods, crate::notty::Mod::Ctrl)
-                || crate::tui_notty::has_mod(mods, crate::notty::Mod::Meta) {
+            } else if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
+                || crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) {
                 std::iter::repeat(c.to_ascii_lowercase() as char).take(1 as usize).collect::<String>()
             } else {
                 std::iter::repeat(c as char).take(1 as usize).collect::<String>()
             };
             // shift is carried by the character itself for plain text
-            let mods = if !crate::tui_notty::has_mod(mods, crate::notty::Mod::Ctrl)
-                && !crate::tui_notty::has_mod(mods, crate::notty::Mod::Meta) {
+            let mods = if !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
+                && !crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Meta) {
                 mods.clone()
-        .into_iter().filter(|__rt_x| { let m = __rt_x.clone(); m != crate::notty::Mod::Shift })
+        .into_iter().filter(|__rt_x| { let m = __rt_x.clone(); m != crate::tui_app::notty::Mod::Shift })
             .collect::<Vec<_>>()
             } else {
                 mods
             };
             Some(format!("{}{}", mods_prefix(mods), base))
         }
-        crate::notty::Event::Key((crate::notty::Key::Uchar(u), mods)) => Some(format!("{}{}", mods_prefix(mods), crate::tui_notty::utf8_of_uchar(u))),
-        crate::notty::Event::Key((crate::notty::Key::Enter, mods)) => Some(format!("{}{}", mods_prefix(mods), "return")),
-        crate::notty::Event::Key((crate::notty::Key::Escape, mods)) => Some(format!("{}{}", mods_prefix(mods), "escape")),
-        crate::notty::Event::Key((crate::notty::Key::Tab, mods)) => Some(format!("{}{}", mods_prefix(mods), "tab")),
-        crate::notty::Event::Key((crate::notty::Key::Backspace, mods)) => Some(format!("{}{}", mods_prefix(mods), "backspace")),
-        crate::notty::Event::Key((crate::notty::Key::Delete, mods)) => Some(format!("{}{}", mods_prefix(mods), "delete")),
-        crate::notty::Event::Key((crate::notty::Key::Home, mods)) => Some(format!("{}{}", mods_prefix(mods), "home")),
-        crate::notty::Event::Key((crate::notty::Key::End, mods)) => Some(format!("{}{}", mods_prefix(mods), "end")),
-        crate::notty::Event::Key((crate::notty::Key::Page(crate::notty::Direction::Up), mods)) => Some(format!("{}{}", mods_prefix(mods), "pageup")),
-        crate::notty::Event::Key((crate::notty::Key::Page(crate::notty::Direction::Down), mods)) => Some(format!("{}{}", mods_prefix(mods), "pagedown")),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Up), mods)) => Some(format!("{}{}", mods_prefix(mods), "up")),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Down), mods)) => Some(format!("{}{}", mods_prefix(mods), "down")),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Left), mods)) => Some(format!("{}{}", mods_prefix(mods), "left")),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Right), mods)) => Some(format!("{}{}", mods_prefix(mods), "right")),
-        crate::notty::Event::Key((crate::notty::Key::Function(n), mods)) => Some(format!("{}{}{}", mods_prefix(mods), "f", n.to_string())),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Uchar(u), mods)) => Some(format!("{}{}", mods_prefix(mods), crate::tui_notty::utf8_of_uchar(u))),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Enter, mods)) => Some(format!("{}{}", mods_prefix(mods), "return")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, mods)) => Some(format!("{}{}", mods_prefix(mods), "escape")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Tab, mods)) => Some(format!("{}{}", mods_prefix(mods), "tab")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Backspace, mods)) => Some(format!("{}{}", mods_prefix(mods), "backspace")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Delete, mods)) => Some(format!("{}{}", mods_prefix(mods), "delete")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Home, mods)) => Some(format!("{}{}", mods_prefix(mods), "home")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::End, mods)) => Some(format!("{}{}", mods_prefix(mods), "end")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Page(crate::tui_app::notty::Direction::Up), mods)) => Some(format!("{}{}", mods_prefix(mods), "pageup")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Page(crate::tui_app::notty::Direction::Down), mods)) => Some(format!("{}{}", mods_prefix(mods), "pagedown")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Up), mods)) => Some(format!("{}{}", mods_prefix(mods), "up")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Down), mods)) => Some(format!("{}{}", mods_prefix(mods), "down")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Left), mods)) => Some(format!("{}{}", mods_prefix(mods), "left")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Right), mods)) => Some(format!("{}{}", mods_prefix(mods), "right")),
+        crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Function(n), mods)) => Some(format!("{}{}{}", mods_prefix(mods), "f", n.to_string())),
         _ => None,
     }
 }
@@ -295,15 +295,15 @@ pub static global_bound_commands: std::sync::LazyLock<Vec<String>> =
 // bound() runs dozens of times per keypress against the same
 //   event value; memoize its key string on physical identity so
 //   each press pays event_key_string once.
-pub static bound_event_key_cache: std::sync::LazyLock<super::RtRef<Option<(crate::notty::unescape::Event, Option<String>)>>> =
+pub static bound_event_key_cache: std::sync::LazyLock<super::RtRef<Option<(crate::tui_app::notty::unescape::Event, Option<String>)>>> =
     std::sync::LazyLock::new(|| super::rt_ref(None));
 
-pub fn bound(state: super::State, name: String, event: crate::notty::unescape::Event) -> bool {
-    let key = match super::bound_event_key_cache.lock().unwrap().clone() {
+pub fn bound(state: super::State, name: String, event: crate::tui_app::notty::unescape::Event) -> bool {
+    let key = match (*super::bound_event_key_cache.lock()).clone() {
         Some((cached_event, key)) if cached_event == event => key,
         _ => {
             let key = super::event_key_string(event);
-            *super::bound_event_key_cache.lock().unwrap() = Some((event, key));
+            *super::bound_event_key_cache.lock() = Some((event, key));
             key
         }
     };
@@ -339,7 +339,7 @@ pub static tab_binding_commands: std::sync::LazyLock<Vec<String>> =
         "session.tab.history.forward".to_string(),
     ]);
 
-pub fn tab_command_of_event(state: super::State, event: crate::notty::unescape::Event) -> Option<crate::tui_sidebar::TabAction> {
+pub fn tab_command_of_event(state: super::State, event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_sidebar::TabAction> {
     if !state.session_tabs_enabled {
         None
     } else {
@@ -363,31 +363,31 @@ pub fn leader_bound(state: super::State, name: String, key: crate::tui_input::Ke
 //   binds in the tab components; up/down/select/interrupt resolve
 //   through the composer.* keybinds for the active tab, so a user
 //   override rebinds or disables ("none") them.
-pub fn composer_key_of_event(state: super::State, event: crate::notty::unescape::Event) -> Option<crate::tui_input::Key> {
+pub fn composer_key_of_event(state: super::State, event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_input::Key> {
     let tab = state.composer.active_tab;
     let (up, down, select, interrupt) = match tab {
-        crate::tui_sidebar::Subagents =>
+        crate::tui_sidebar::ComposerTabId::Subagents =>
             (
                 "composer.subagent.up".to_string(),
                 "composer.subagent.down".to_string(),
                 Some("composer.subagent.select".to_string()),
                 Some("composer.subagent.interrupt".to_string()),
             ),
-        crate::tui_sidebar::Shell =>
+        crate::tui_sidebar::ComposerTabId::Shell =>
             (
                 "composer.shell.up".to_string(),
                 "composer.shell.down".to_string(),
                 Some("composer.shell.select".to_string()),
                 Some("composer.shell.kill".to_string()),
             ),
-        crate::tui_sidebar::Jobs =>
+        crate::tui_sidebar::ComposerTabId::Jobs =>
             (
                 "composer.script.up".to_string(),
                 "composer.script.down".to_string(),
                 None,
                 Some("composer.script.cancel".to_string()),
             ),
-        crate::tui_sidebar::Terminals =>
+        crate::tui_sidebar::ComposerTabId::Terminals =>
             (
                 "composer.terminal.up".to_string(),
                 "composer.terminal.down".to_string(),
@@ -396,23 +396,23 @@ pub fn composer_key_of_event(state: super::State, event: crate::notty::unescape:
             ),
     };
     if super::bound(state, up, event) {
-        crate::tui_sidebar::Up
+        crate::tui_sidebar::ComposerKey::Up
     } else if super::bound(state, down, event) {
-        crate::tui_sidebar::Down
+        crate::tui_sidebar::ComposerKey::Down
     } else if match select { Some(id) => super::bound(state, id, event), None => false } {
-        crate::tui_sidebar::Return
+        crate::tui_sidebar::ComposerKey::Return
     } else if match interrupt { Some(id) => super::bound(state, id, event), None => false } {
-        crate::tui_sidebar::Ctrl_d
+        crate::tui_sidebar::ComposerKey::Ctrl_d
     } else if crate::tui_notty::is_ctrl(b'a', event) {
-        crate::tui_sidebar::Ctrl_a
+        crate::tui_sidebar::ComposerKey::Ctrl_a
     } else if crate::tui_notty::is_ctrl(b'c', event) {
-        crate::tui_sidebar::Composer_ctrl_c
+        crate::tui_sidebar::ComposerKey::Composer_ctrl_c
     } else {
         match event {
-            crate::notty::Event::Key((crate::notty::Key::Escape, [])) => crate::tui_sidebar::Composer_escape,
-            crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Left), [])) => crate::tui_sidebar::Left,
-            crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Right), [])) => crate::tui_sidebar::Right,
-            _ => crate::tui_sidebar::Other_composer_key,
+            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, [])) => crate::tui_sidebar::ComposerKey::Composer_escape,
+            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Left), [])) => crate::tui_sidebar::ComposerKey::Left,
+            crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Right), [])) => crate::tui_sidebar::ComposerKey::Right,
+            _ => crate::tui_sidebar::ComposerKey::Other_composer_key,
         }
     }
 }
@@ -429,7 +429,7 @@ pub fn composer_key_of_event(state: super::State, event: crate::notty::unescape:
 //   component/prompt/index.tsx (escape and empty-prompt ctrl+c exit
 //   shell mode, backspace at offset 0 exits shell mode) are not
 //   keybind-configurable and stay as fallbacks.
-pub fn input_key_of_event_with(bindings: super::RtUnknown, input: crate::tui_input::State, event: crate::notty::unescape::Event) -> Option<crate::tui_input::Key> {
+pub fn input_key_of_event_with(bindings: super::RtUnknown, input: crate::tui_input::State, event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_input::Key> {
     let matches = |name| match super::event_key_string(event) {
             Some(key) => crate::tui_keybind::matches(bindings, name, key),
             None => false,
@@ -453,20 +453,20 @@ pub fn input_key_of_event_with(bindings: super::RtUnknown, input: crate::tui_inp
         ("input.move.right".to_string(), crate::tui_input::Right),
         ("input.move.up".to_string(), crate::tui_input::Move_up),
         ("input.move.down".to_string(), crate::tui_input::Move_down),
-        ("input.select.left".to_string(), crate::tui_input::Select_left),
-        ("input.select.right".to_string(), crate::tui_input::Select_right),
-        ("input.select.up".to_string(), crate::tui_input::Select_up),
-        ("input.select.down".to_string(), crate::tui_input::Select_down),
+        ("input.select.left".to_string(), crate::tui_input::Key::Select_left),
+        ("input.select.right".to_string(), crate::tui_input::Key::Select_right),
+        ("input.select.up".to_string(), crate::tui_input::Key::Select_up),
+        ("input.select.down".to_string(), crate::tui_input::Key::Select_down),
         ("input.line.home".to_string(), crate::tui_input::Line_home),
         ("input.line.end".to_string(), crate::tui_input::Line_end),
-        ("input.select.line.home".to_string(), crate::tui_input::Select_line_home),
-        ("input.select.line.end".to_string(), crate::tui_input::Select_line_end),
+        ("input.select.line.home".to_string(), crate::tui_input::Key::Select_line_home),
+        ("input.select.line.end".to_string(), crate::tui_input::Key::Select_line_end),
         ("input.visual.line.home".to_string(), crate::tui_input::Visual_line_home),
         ("input.visual.line.end".to_string(), crate::tui_input::Visual_line_end),
         ("input.select.visual.line.home".to_string(), crate::tui_input::Select_visual_line_home),
         ("input.select.visual.line.end".to_string(), crate::tui_input::Select_visual_line_end),
-        ("input.buffer.home".to_string(), crate::tui_input::Buffer_home),
-        ("input.buffer.end".to_string(), crate::tui_input::Buffer_end),
+        ("input.buffer.home".to_string(), crate::tui_input::Key::Buffer_home),
+        ("input.buffer.end".to_string(), crate::tui_input::Key::Buffer_end),
         ("input.select.buffer.home".to_string(), crate::tui_input::Select_buffer_home),
         ("input.select.buffer.end".to_string(), crate::tui_input::Select_buffer_end),
         ("input.delete.line".to_string(), crate::tui_input::Delete_line),
@@ -479,8 +479,8 @@ pub fn input_key_of_event_with(bindings: super::RtUnknown, input: crate::tui_inp
         ("input.redo".to_string(), crate::tui_input::Redo),
         ("input.word.forward".to_string(), crate::tui_input::Word_forward),
         ("input.word.backward".to_string(), crate::tui_input::Word_backward),
-        ("input.select.word.forward".to_string(), crate::tui_input::Select_word_forward),
-        ("input.select.word.backward".to_string(), crate::tui_input::Select_word_backward),
+        ("input.select.word.forward".to_string(), crate::tui_input::Key::Select_word_forward),
+        ("input.select.word.backward".to_string(), crate::tui_input::Key::Select_word_backward),
         ("input.delete.word.forward".to_string(), crate::tui_input::Delete_word_forward),
         ("input.delete.word.backward".to_string(), crate::tui_input::Delete_word_backward),
         ("input.select.all".to_string(), crate::tui_input::Select_all),
@@ -502,20 +502,20 @@ pub fn input_key_of_event_with(bindings: super::RtUnknown, input: crate::tui_inp
     };
     if crate::tui_input::autocomplete_destructive_selected(input)
         && super::event_key_string(event) == Some("ctrl+d".to_string()) {
-        crate::tui_input::Ctrl_d
+        crate::tui_input::Key::Ctrl_d
     } else {
         match table.clone()
         .into_iter().find(|(name, _)| matches(name)) {
             Some((_, key)) => key,
             None =>
                 match event {
-                    crate::notty::Event::Key((crate::notty::Key::Escape, [])) if input.mode == crate::tui_input::Shell => crate::tui_input::Escape,
-                    crate::notty::Event::Key((crate::notty::Key::Backspace, [])) if input.mode == crate::tui_input::Shell && input.cursor == 0 => crate::tui_input::Backspace,
-                    _ if crate::tui_notty::is_ctrl(b'c', event) && input.mode == crate::tui_input::Shell && input.text == "" => crate::tui_input::Ctrl_c,
+                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, [])) if input.mode == crate::tui_input::Mode::Shell => crate::tui_input::Escape,
+                    crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Backspace, [])) if input.mode == crate::tui_input::Mode::Shell && input.cursor == 0 => crate::tui_input::Backspace,
+                    _ if crate::tui_notty::is_ctrl(b'c', event) && input.mode == crate::tui_input::Mode::Shell && input.text == "" => crate::tui_input::Ctrl_c,
                     _ =>
                         match crate::tui_notty::text_of_event(event) {
-                            Some(text) => crate::tui_input::Char(text),
-                            None => crate::tui_input::Other,
+                            Some(text) => crate::tui_input::Key::Char(text),
+                            None => crate::tui_input::Key::Other,
                         },
                 },
         }
@@ -523,7 +523,7 @@ pub fn input_key_of_event_with(bindings: super::RtUnknown, input: crate::tui_inp
 }
 
 // Default-bindings form (tests / callers without a config).
-pub fn input_key_of_event(event: crate::notty::unescape::Event) -> crate::tui_input::Key {
+pub fn input_key_of_event(event: crate::tui_app::notty::unescape::Event) -> crate::tui_input::Key {
     super::input_key_of_event_with(
         crate::tui_keybind::resolve(crate::json::Json::Object(vec![])),
         crate::tui_input::create(()),
@@ -536,7 +536,7 @@ pub fn input_key_of_event(event: crate::notty::unescape::Event) -> crate::tui_in
 //   per session, tabs/dialogs stay reachable and returning
 //   re-shows it). Leader sequences open dialogs / switch
 //   tabs; tab-cycle bindings switch directly.
-pub fn form_navigation_key(state: super::State, event: crate::notty::unescape::Event) -> bool {
+pub fn form_navigation_key(state: super::State, event: crate::tui_app::notty::unescape::Event) -> bool {
     super::leader_pending(state) || super::bound(state, "leader".to_string(), event)
         || (vec![
         "command.palette.show".to_string(),
@@ -592,7 +592,7 @@ pub fn current_input_mode(state: super::State) -> String {
     } else if state.input.autocomplete != None { "autocomplete".to_string() } else { "base".to_string() }
 }
 
-pub fn plugin_command_for_key(state: super::State, event: crate::notty::unescape::Event) -> Option<String> {
+pub fn plugin_command_for_key(state: super::State, event: crate::tui_app::notty::unescape::Event) -> Option<String> {
     match super::event_key_string(event) {
         None => None,
         Some(key) => {
@@ -615,10 +615,10 @@ pub fn plugin_command_for_key(state: super::State, event: crate::notty::unescape
                     c.shortcut != "" && crate::tui_keybind::key_equal(c.shortcut, key)
                 }
             });
-            (|__rt_arg| match __rt_arg.clone().as_slice() { [] => None, [command, _ @ ..] => Some(command) })(
+            (|__rt_arg| match __rt_arg.clone().as_slice() { [] => None, [command, ..] => Some(command) })(
                 { let mut __rt_v = state.commands.clone()
                     .into_iter().filter(|__rt_x| matches(__rt_x.clone()))
-                        .collect::<Vec<_>>(); __rt_v.sort_by(|__a, __b| match (|a: crate::tui_dialog::Command, b: crate::tui_dialog::Command| compare(b.layer_priority, a.layer_priority))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v },
+                        .collect::<Vec<_>>(); __rt_v.sort_by(|__a, __b| match (|a: crate::tui_dialog::Command, b: crate::tui_dialog::Command| super::rt_compare(b.layer_priority, a.layer_priority))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v },
             )
         }
     }
@@ -646,10 +646,10 @@ pub fn step_tabs_key(state: super::State, key: crate::tui_input::Key) -> (super:
         };
         let state = super::sync_tab_window(crate::tui_sidebar::TabsState { tabs: tabs, ..state });
         match action {
-            crate::tui_sidebar::Activate(session_id) => (state, super::Action::Activate_session(session_id)),
-            crate::tui_sidebar::Reopened(session_id) => (state, super::Action::Activate_session(session_id)),
-            crate::tui_sidebar::Closed(session_id) => super::after_tab_close(state, session_id),
-            crate::tui_sidebar::No_tab_action => (state, super::Action::Continue),
+            crate::tui_sidebar::TabAction::Activate(session_id) => (state, super::Action::Activate_session(session_id)),
+            crate::tui_sidebar::TabAction::Reopened(session_id) => (state, super::Action::Activate_session(session_id)),
+            crate::tui_sidebar::TabAction::Closed(session_id) => super::after_tab_close(state, session_id),
+            crate::tui_sidebar::TabAction::No_tab_action => (state, super::Action::Continue),
         }
     }
 }
@@ -681,10 +681,9 @@ pub fn run_tab_menu_action(state: super::State, index: i64) -> (super::State, su
                         }
                         2 =>
                             (
-                                super::show_toast(
-                                    state,
+                                super::show_toast(None, state,
                                     crate::tui_screens::toast_make(
-                                    crate::tui_screens::Toast_info,
+                                    crate::tui_screens::ToastVariant::Toast_info,
                                     "Session ID copied to clipboard".to_string(),
                                 ),
                                 ),

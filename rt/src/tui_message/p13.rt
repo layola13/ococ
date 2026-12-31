@@ -154,7 +154,7 @@ pub fn tool_part_lines_cont1() {
               tool name, spinner while streaming/running. */
            let args =
              /* primitiveInputSummary: Object.entries order */
-             crate::json::js_entries input
+             crate::json::js_entries Input
              filter_map_tail (|(key, value)|                     match value { /* RT-TODO: match arms/close */
                     crate::message::String s => Some (key + "=" + s),
                     crate::message::Int i => Some (key + "=" + string_of_int i),

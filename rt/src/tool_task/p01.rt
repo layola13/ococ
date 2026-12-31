@@ -36,12 +36,13 @@ pub fn string_field<T0, T1>(name: T0, json: T1) {
 
 pub fn optional_string_field<T0, T1>(name: T0, json: T1) {
   match crate::json::find(name, json) {
-  None => Ok None,
+  None => Ok(None),
   Some(crate::json::string(value)) => Ok(Some(value)),
   Some(_) => Err(name  /*RT-TODO concat*/ +  " must be a string_"),
 }}
 
-let ( let* ) = crate::result::bind
+// RT-TODO: let ( let /*RT-TODO let* bind*/ ) = crate::result::bind -- operator alias has no
+// Rattle item shape; let /*RT-TODO let* bind*/ use sites lowered to plain let below.
 
 // Effect Schema input issues (tool/runtime.ts formatInputIssues):
 // (path, message) pairs, all collected (errors: "all"), with the
@@ -49,7 +50,7 @@ let ( let* ) = crate::result::bind
 // boolean / Expected an array / Expected an object.
 
 
-pub type Issue = String ,  String;
+pub type Issue = (String, String);
 
 
 pub struct Failure {
@@ -97,21 +98,21 @@ pub fn validate_optional_string<T0, T1, T2, T3>(issues: T0, fields: T1, path: T2
 
 
 pub mod subagent {
-    pub fn name() {
+    pub fn name() -> &'static str {
      "subagent"
     } // RT-TODO: value binding, call-site shape
 
-    pub fn id() {
+    pub fn id() -> &'static str {
      "opencode.tool.subagent"
     } // RT-TODO: value binding, call-site shape
 
-    pub fn codemode() {
+    pub fn codemode() -> bool {
      false
 
     // experimental.subagent_depth default (session/subagent-depth.ts).
     } // RT-TODO: value binding, call-site shape
 
-    pub fn default_depth_limit() {
+    pub fn default_depth_limit() -> i64 {
      2
 
     // experimental.subagent_depth from config: a non-negative
@@ -206,6 +207,7 @@ pub mod subagent {
         ]
     }
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn background_result<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(wait = false)*/, arg1: T1 /*RT-TODO pattern ?(join = false)*/, session_id: T2) {
       {
         session_id;
@@ -242,6 +244,7 @@ pub mod subagent {
     // The execute.before hook: empty model/sessionID are deleted.
     }
 
+    }} // RT-TODO: close previous declaration (part-split shape)
     pub fn normalize_input<T0>(input: T0) {
       {
         input /*RT-TODO with*/
@@ -294,10 +297,10 @@ pub mod subagent {
 }}
 
     pub fn input_of_json<T0>(json: T0) {
-      match validate json {
+      match validate(json) {
       Ok(input) => Ok(input),
       Err((path, message) /*RT-TODO cons*/ :: _) => Err(path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message),
-      Err Vec::new() => Err "invalid input",
+      Err Vec::new() => Err("invalid input"),
 }}
 
     pub fn output_to_json<T0>(output: T0) {
@@ -343,7 +346,7 @@ pub mod subagent {
 }}
 
     pub fn permission_request(agent: crate::agent::Info) {
-      { action:  name, resources:  [ agent.id ], save:  Some [ agent.id ] }
+      super::PermissionRequest { action: name(), resources: vec![agent.id], save: Some(vec![agent.id]) }
 
     // SubagentDepth.reached: the configured limit if another
 // generation of children would exceed it. A missing ancestor
@@ -366,7 +369,8 @@ pub mod subagent {
       go 0 parent
     }
 
-    pub fn model_ref_of_agent<T1, T2>(ref: crate::model_ref::ModelRef, arg1: T1 /*RT-TODO pattern :*/, arg2: T2 /*RT-TODO pattern Message.model_ref*/) {
+    } // RT-TODO: close previous declaration (part-split shape)
+    pub fn model_ref_of_agent<T1, T2>(ref_: crate::model_ref::ModelRef, arg1: T1 /*RT-TODO pattern :*/, arg2: T2 /*RT-TODO pattern Message.model_ref*/) {
       { id:  ref_.model_id; providerID:  ref_.provider_id; variant:  ref_.variant }
 
     // A subagent is an independent conversation; don't implicitly
@@ -394,14 +398,13 @@ pub mod subagent {
         pub description: String,
     }
 
-    let execute_typed store agents authorize parent_session_id
-        ?(depth_limit = default_depth_limit) ?(wait = false) ?(join = false)
-        ?(resolve_model =
-          |input|
-            crate::result::map(model_ref_of_agent, (crate::model_ref::parse(input))))
-        ?(is_running = |_| false) ?(on_progress = |_| ())
-        ?(admit = |_| Ok()) ?(start_job = |_| ())
-        ?switch ?create_child input =
+    // RT-TODO: optional params in original: ?(depth_limit =
+    // default_depth_limit) ?(wait = false) ?(join = false)
+    // ?(resolve_model = fun input -> Result.map model_ref_of_agent
+    // (Model_ref.parse input)) ?(is_running = fun _ -> false)
+    // ?(on_progress = fun _ -> ()) ?(admit = fun _ -> Ok ())
+    // ?(start_job = fun _ -> ()) ?switch ?create_child
+    pub fn execute_typed<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(store: T0, agents: T1, authorize: T2, parent_session_id: T3, depth_limit: T4, wait: T5, join: T6, resolve_model: T7, is_running: T8, on_progress: T9, admit: T10, start_job: T11, switch: T12, create_child: T13, input: T14) {
       let input = normalize_input input ;
       match crate::session_store::get(store, parent_session_id) {
       None =>
@@ -432,7 +435,7 @@ pub mod subagent {
                   } else {
                     let existing =
                       match input.session_id {
-                      None => Ok None,
+                      None => Ok(None),
                       Some(session_id) => (
                           match crate::session_store::get(store, session_id) {
                           None =>
@@ -443,7 +446,7 @@ pub mod subagent {
                           },
                       }
                     ;
-                    let* existing = existing ;
+                    let /*RT-TODO let* bind*/ existing = existing ;
                     match existing {
                     | Some(session)
                       if /*RT-TODO guard*/ session.crate::session::parentID != Some parent_session_id ->
@@ -454,9 +457,9 @@ pub mod subagent {
                                session"
                                 session.id))
                     _ =>
-                        let* override =
+                        let /*RT-TODO let* bind*/ override =
                           match input.model {
-                          None => Ok None,
+                          None => Ok(None),
                           Some(model) =>
                               resolve_model model
                               |> crate::result::map(crate)::option::some
@@ -467,7 +470,7 @@ pub mod subagent {
 // child; an explicit model wins over the agent's
 // configured model, which wins over the
 // inherited one.
-                        let* () =
+                        let /*RT-TODO let* bind*/ () =
                           match existing {
                           None => Ok(),
                           Some(session) =>
@@ -541,11 +544,11 @@ pub mod subagent {
                               },
                           }
                         ;
-                        let* child = child ;
+                        let /*RT-TODO let* bind*/ child = child ;
                         let running =
                           existing != None && is_running child.id
                         ;
-                        on_progress child.id;
+                        on_progress(child.id);
                         let admission =
                           {
                             session_id:  child.id,
@@ -558,7 +561,7 @@ pub mod subagent {
                             resume:  (if running { None } else { Some(false));
                           }
                         ;
-                        let* () =
+                        let /*RT-TODO let* bind*/ () =
                           admit admission
                           |> crate::result::map_error((|_|)
                                  unknown_failure
@@ -592,6 +595,7 @@ pub mod subagent {
               },
           },
       }
+    }}}}}} // RT-TODO: close previous declaration (part-split shape)
     pub fn execute<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(store: T0, agents: T1, authorize: T2, parent_session_id: T3, depth_limit: T4, wait: T5, join: T6, resolve_model: T7, is_running: T8, on_progress: T9, admit: T10, start_job: T11, switch: T12, create_child: T13, input: T14) {
       execute_typed store agents authorize parent_session_id ?depth_limit
         ?wait ?join ?resolve_model ?is_running ?on_progress ?admit ?start_job
@@ -600,19 +604,19 @@ pub mod subagent {
     }
 
     // ---------- question ----------
-}}
+} // close subagent module
 
 
 pub mod question {
-    pub fn name() {
+    pub fn name() -> &'static str {
      "question"
     } // RT-TODO: value binding, call-site shape
 
-    pub fn id() {
+    pub fn id() -> &'static str {
      "opencode.tool.question"
     } // RT-TODO: value binding, call-site shape
 
-    pub fn codemode() {
+    pub fn codemode() -> bool {
      false
 
     // core/src/tool/plugin/question.ts description, v2.6.6 wording
@@ -620,7 +624,7 @@ pub mod question {
 // reverted it)
     } // RT-TODO: value binding, call-site shape
 
-    pub fn description() {
+    pub fn description() -> &'static str {
       r#"Use this tool when you need to ask the user questions during execution. This allows you to:
 1. Gather user preferences or requirements
 2. Clarify ambiguous instructions
@@ -642,7 +646,7 @@ Usage notes:
         pub question: String,
         pub header: String,
         pub options: Vec<Option>,
-        pub multiple: Option<bool>,
+        pub multiple: std::option::Option<bool>,
     }
 
     pub struct Input {
@@ -650,7 +654,7 @@ Usage notes:
     }
 
     pub struct Output {
-        pub answers: Vec<String> list_,
+        pub answers: Vec<Vec<String>>,
     }
 
     pub struct Result {
@@ -661,12 +665,12 @@ Usage notes:
 
     pub struct Cancelled(); // RT-TODO: exception type_
 
-    pub fn cancelled_message() {
+    pub fn cancelled_message() -> &'static str {
      "The user dismissed this question"
     } // RT-TODO: value binding, call-site shape
 
     pub fn permission_request() {
-      { action:  "question"; resources:  [ "*" ]; save:  None }
+      super::PermissionRequest { action: "question".to_string(), resources: vec!["*".to_string()], save: None }
     } // RT-TODO: value binding, call-site shape
 
     pub fn to_model_content<T0, T1>(questions: T0, answers: T1) {
@@ -694,11 +698,11 @@ Usage notes:
         pub title: String,
         pub description: String,
         pub type_: String,
-        pub options: Vec<String ,  String ,  String>,
+        pub options: Vec<(String, String, String)>,
         pub custom: bool,
     }
 
-    pub fn to_field<T1>(question: prompt, index: T1) {
+    pub fn to_field<T1>(question: Prompt, index: T1) {
       {
         key:  "q"  /*RT-TODO concat*/ +  string_of_int index,
         title:  question.header,
@@ -758,7 +762,7 @@ Usage notes:
 
     pub fn execute<T0, T1, T2, T3, T4, T5, T6>(authorize: T0, ask: T1, session_id: T2, message_id: T3, parent_id: T4, call_id: T5, input: T6) {
       if !(authorize permission_request) {
-        Err "Permission denied: question"
+        Err("Permission denied: question")
       } else {
         match
           ask (form_request session_id ?message_id ?parent_id call_id input)
@@ -800,6 +804,7 @@ Usage notes:
 // questions[0].options[1].label and friends, all collected.
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn validate<T0>(json: T0) {
       match json {
       crate::json::object(fields) =>
@@ -905,13 +910,12 @@ Usage notes:
 }}
 
     pub fn input_of_json<T0>(json: T0) {
-      match validate json {
+      match validate(json) {
       Ok(input) => Ok(input),
       Err((path, message) /*RT-TODO cons*/ :: _) => Err(path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message),
-      Err Vec::new() => Err "invalid input",
+      Err Vec::new() => Err("invalid input"),
 }}
 
     // ---------- todowrite ----------
 }}
 
-}

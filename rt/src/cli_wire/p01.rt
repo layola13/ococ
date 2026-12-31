@@ -20,7 +20,7 @@ pub fn entries_configs(entries: Vec<crate::config_load::Entry>) -> Vec<crate::co
 
 /* experimental flag resolution (Server_seed.resolve_flags is the
    flag registry port); channel is the build channel.  */
-pub fn flag_enabled(entries: _, key: _, channel: _) {
+pub fn flag_enabled(entries: super::RtTodo, key: super::RtTodo, channel: super::RtTodo) {
     let channel = channel.unwrap_or("latest");
     false.unwrap_or(crate::server_seed::resolve_flags(channel, entries).iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()).map(|state| state.enabled))
 }
@@ -33,7 +33,7 @@ pub fn flag_enabled(entries: _, key: _, channel: _) {
    original layers read their tables at startup. Idempotent for
    the deep state already attached to the same database handle in
    load_context.  */
-pub fn attach_serve_db(deep: _, db: _, directory: _, project_id: _) {
+pub fn attach_serve_db(deep: super::RtTodo, db: super::RtTodo, directory: super::RtTodo, project_id: super::RtTodo) {
     {
         crate::server_gap::configure(directory, project_id, db, ());
         match db {
@@ -51,7 +51,7 @@ pub fn attach_serve_db(deep: _, db: _, directory: _, project_id: _) {
    compaction per session), not a synthetic message. Returns the
    admitted/pending item; conflict and unknown session admit
    nothing.  */
-pub fn compact_admission(deep: _, store: _, session_id: _) {
+pub fn compact_admission(deep: super::RtTodo, store: super::RtTodo, session_id: super::RtTodo) {
     match crate::session_deep::admit_compaction(deep, store, session_id, ()) {
         crate::session_deep::Compaction_admitted(item) => Some(item),
         crate::session_deep::Compaction_conflict(_) | crate::session_deep::Compaction_session_not_found => None,
@@ -61,7 +61,7 @@ pub fn compact_admission(deep: _, store: _, session_id: _) {
 // ---------- identity service (core/src/identity.ts) ----------
 /* Latest saved credential value for an integration (credentials.list
    order, last wins), the shape Identity.create_service reads.  */
-pub fn latest_credential_value(credentials: _, integration_id: _) {
+pub fn latest_credential_value(credentials: super::RtTodo, integration_id: super::RtTodo) {
     match crate::credential::list(credentials, integration_id) {
         [] => None,
         rows => Some(rows[(((rows.len() as i64) - 1)) as usize].clone().value),
@@ -70,17 +70,17 @@ pub fn latest_credential_value(credentials: _, integration_id: _) {
 
 /* Identity token service fed from config entries; [save] persists a
    renewed/invalidated credential under its integration id.  */
-pub fn identity_service(env: _, entries: _, credentials: _, save: _) {
+pub fn identity_service(env: super::RtTodo, entries: super::RtTodo, credentials: super::RtTodo, save: super::RtTodo) {
     crate::identity_wire::service(env, (entries_configs)(entries), (latest_credential_value)(credentials), save)
 }
 
 /* /connect registration: identity sign-ins onto the integration
    list (config/plugin/identity.ts + integration offered).  */
-pub fn connect_integrations(entries: _, credentials: _, integrations: _) {
+pub fn connect_integrations(entries: super::RtTodo, credentials: super::RtTodo, integrations: super::RtTodo) {
     crate::identity_wire::register_connect((entries_configs)(entries), (flag_enabled)(entries, "identity_status"), (latest_credential_value)(credentials), crate::credential::list(credentials), integrations)
 }
 
-pub fn auth_integrations(entries: _, credentials: _, integrations: _) {
+pub fn auth_integrations(entries: super::RtTodo, credentials: super::RtTodo, integrations: super::RtTodo) {
     (connect_integrations)(entries, credentials, integrations.iter().cloned().map(crate::connect::of_auth_login).collect::<Vec<_>>()).iter().cloned().map(crate::connect::to_auth_login).collect::<Vec<_>>()
 }
 
@@ -90,24 +90,24 @@ pub fn mcp_identity_provider() {
 }
 
 // ---------- formatter feed (formatter.ts service) ----------
-pub fn formatter_of_config(directory: _, config: _) {
+pub fn formatter_of_config(directory: super::RtTodo, config: super::RtTodo) {
     crate::formatter::of_config(directory, config)
 }
 
 /* Session runner with the location formatter fed in, so
    edit/write/patch format after writing (FileWrite.commit).  */
-pub fn session_runner(store: _, agents: _, cwd: _, provider: _, _unit: (), title_provider: _, sleep_ms: _, on_event: _, ask: _, formatter: _, tool_output: _, tool_hooks: _) {
+pub fn session_runner(store: super::RtTodo, agents: super::RtTodo, cwd: super::RtTodo, provider: super::RtTodo, _unit: (), title_provider: super::RtTodo, sleep_ms: super::RtTodo, on_event: super::RtTodo, ask: super::RtTodo, formatter: super::RtTodo, tool_output: super::RtTodo, tool_hooks: super::RtTodo) {
     crate::session_runner::create(store, agents, cwd, provider, title_provider, sleep_ms, on_event, ask, formatter, tool_output, tool_hooks, ())
 }
 
-pub fn multistep_runner(surface: _, store: _, agents: _, cwd: _, provider: _, permission_mode: _, _unit: (), title_provider: _, sleep_ms: _, on_event: _, compaction: _, formatter: _, tool_output: _, tool_hooks: _) {
+pub fn multistep_runner(surface: super::RtTodo, store: super::RtTodo, agents: super::RtTodo, cwd: super::RtTodo, provider: super::RtTodo, permission_mode: super::RtTodo, _unit: (), title_provider: super::RtTodo, sleep_ms: super::RtTodo, on_event: super::RtTodo, compaction: super::RtTodo, formatter: super::RtTodo, tool_output: super::RtTodo, tool_hooks: super::RtTodo) {
     crate::runner_multistep::create(surface, store, agents, cwd, provider, title_provider, sleep_ms, on_event, compaction, formatter, tool_output, tool_hooks, permission_mode, ())
 }
 
 // ---------- goal plugin real ops (plugin/goal.ts ctx) ----------
 /* Plugin storage namespace (plugin/host.ts storage): kv keys are
    plugin:<hex of plugin id, 4 digits per char>:<key>.  */
-pub fn plugin_storage_namespace(plugin_id: _) {
+pub fn plugin_storage_namespace(plugin_id: super::RtTodo) {
     {
         let mut buffer = String::with_capacity((64) as usize);
         {
@@ -129,7 +129,7 @@ pub const goal_plugin_id: &str = "opencode.goal";
    in-memory table otherwise (the original always has the kv
    service; the fallback keeps --standalone in-memory runs working
    for the process lifetime).  */
-pub fn goal_storage(db: _, _unit: ()) -> crate::goal_wire::Storage {
+pub fn goal_storage(db: super::RtTodo, _unit: ()) -> crate::goal_wire::Storage {
     {
         let namespace = (plugin_storage_namespace)(goal_plugin_id);
         match db {
@@ -267,7 +267,7 @@ pub fn install_timers(_unit: ()) {
 }
 
 // Windows has no SIGALRM: poll due timers on a thread.
-pub fn arm_timer(session_id: _, delay_ms: _, callback: _) {
+pub fn arm_timer(session_id: super::RtTodo, delay_ms: super::RtTodo, callback: super::RtTodo) {
     {
         (install_timers)(());
         {
@@ -280,7 +280,7 @@ pub fn arm_timer(session_id: _, delay_ms: _, callback: _) {
     }
 }
 
-pub fn disarm_timer(session_id: _) {
+pub fn disarm_timer(session_id: super::RtTodo) {
     {
         { timers.entries = timers.entries.iter().cloned().filter(|x| (|__p0| {
             let (id, _, _) = __p0;
@@ -292,7 +292,7 @@ pub fn disarm_timer(session_id: _) {
     }
 }
 
-pub fn has_timer(session_id: _) {
+pub fn has_timer(session_id: super::RtTodo) {
     timers.entries.iter().cloned().any(|__p0| {
         let (id, _, _) = __p0;
         (id == session_id)
@@ -304,7 +304,7 @@ pub fn boot_id() {
     /* RT-TODO: lazy thunk */ (|| {
         let random = /* RT-TODO: stdlib Random.State.make_self_init */ crate::ocaml_std::random::make_self_init(());
         {
-            fn hex(n: _) {
+            fn hex(n: super::RtTodo) {
                 (0..(n)).map(|i| (|_| "0123456789abcdef"[(/* RT-TODO: stdlib Random.State.int */ crate::ocaml_std::random::int(random, 16)) as usize])(i) as char).collect::<String>()
             }
             format!("{}-{}-4{}-{}-{}", (hex)(8), (hex)(4), (hex)(3), {
@@ -328,9 +328,9 @@ pub fn disarm_all_timers(_unit: ()) {
     }
 }
 
-pub fn goal_ops(store: _, db: _, generate: _, emit_changed: _, persist: _, compact: _, _unit: (), deep: _, wake: _, on_enqueued: _, on_title_changed: _) -> crate::goal_wire::Ops {
+pub fn goal_ops(store: super::RtTodo, db: super::RtTodo, generate: super::RtTodo, emit_changed: super::RtTodo, persist: super::RtTodo, compact: super::RtTodo, _unit: (), deep: super::RtTodo, wake: super::RtTodo, on_enqueued: super::RtTodo, on_title_changed: super::RtTodo) -> crate::goal_wire::Ops {
     {
-        fn append(session_id: _, message: _) {
+        fn append(session_id: super::RtTodo, message: super::RtTodo) {
             match crate::session_store::get(store, session_id) {
                 Some(session) => {
                     { let _ = crate::session::add_message(session, message); };
@@ -345,7 +345,7 @@ pub fn goal_ops(store: _, db: _, generate: _, emit_changed: _, persist: _, compa
                 crate::session_runner::Queue => "queue",
             };
             {
-                fn metadata_json(metadata: _) {
+                fn metadata_json(metadata: super::RtTodo) {
                     crate::json::Json::Object(metadata.iter().cloned().map(|__p0| {
                         let (name, value) = __p0;
                         (name, crate::runner_provider::json_of_message_json(value))
@@ -361,7 +361,7 @@ pub fn goal_ops(store: _, db: _, generate: _, emit_changed: _, persist: _, compa
      drain another thread owns -- idle callers drive the turn
      themselves (TUI/mini/ACP transport, serve handler wake,
      goal idle recursion), so waking here too would double-drive.  */
-                    fn admit(session_id: _, kind: _, payload: _, delivery: _) {
+                    fn admit(session_id: super::RtTodo, kind: super::RtTodo, payload: super::RtTodo, delivery: super::RtTodo) {
                         match deep {
                             None => None,
                             Some(deep) => {
@@ -386,7 +386,7 @@ pub fn goal_ops(store: _, db: _, generate: _, emit_changed: _, persist: _, compa
                         }
                     }
                     {
-                        fn staged_revert(deep: _, session_id: _, session: _) {
+                        fn staged_revert(deep: super::RtTodo, session_id: super::RtTodo, session: super::RtTodo) {
                             ((crate::session_deep::revert_of(deep, session_id) != None) || match session {
                                 Some(session) => (session.revert != None),
                                 None => false,
@@ -431,7 +431,7 @@ pub fn goal_ops(store: _, db: _, generate: _, emit_changed: _, persist: _, compa
                                         None => (),
                                     },
                                     None => {
-                                        fn convert(items: _) {
+                                        fn convert(items: super::RtTodo) {
                                             match items {
                                                 [] => None,
                                                 items => Some(items.iter().cloned().map(crate::runner_provider::message_json_of_json).collect::<Vec<_>>()),
@@ -472,7 +472,7 @@ pub fn goal_ops(store: _, db: _, generate: _, emit_changed: _, persist: _, compa
     }
 }
 
-pub fn goal_create(store: _, db: _, generate: _, emit_changed: _, persist: _, compact: _, _unit: (), deep: _, wake: _, on_enqueued: _, on_title_changed: _) {
+pub fn goal_create(store: super::RtTodo, db: super::RtTodo, generate: super::RtTodo, emit_changed: super::RtTodo, persist: super::RtTodo, compact: super::RtTodo, _unit: (), deep: super::RtTodo, wake: super::RtTodo, on_enqueued: super::RtTodo, on_title_changed: super::RtTodo) {
     {
         let goal = crate::goal_wire::create((goal_ops)(deep, wake, on_enqueued, on_title_changed, store, db, generate, emit_changed, persist, compact, ()));
         {
@@ -513,7 +513,7 @@ pub fn agent_seed_json(agent: crate::agent::Info) {
    built only if a plugin actually reads that domain (describe
    needsState) or a transform lands on it. Model JSON is built
    once and shared between the provider and model slices.  */
-pub fn plugin_seed_thunks(agents: _, catalog: _, commands: _) -> crate::plugin_transform::SeedThunks {
+pub fn plugin_seed_thunks(agents: super::RtTodo, catalog: super::RtTodo, commands: super::RtTodo) -> crate::plugin_transform::SeedThunks {
     {
         let model_jsons = /* RT-TODO: lazy thunk */ (|| catalog.iter().cloned().map(|snapshot| (snapshot.provider.id, snapshot.models.iter().cloned().map(|model| (model.id, crate::models_catalog::model_to_json(model))).collect::<Vec<_>>())).collect::<Vec<_>>());
         /* RT-TODO: record literal type */ { agent_seed: |()| crate::json::Json::Object({ let mut v = vec![("agents", crate::json::Json::Object(agents.agents.iter().cloned().map(|agent| (agent.id, (agent_seed_json)(agent))).collect::<Vec<_>>()))]; v.extend(match agents.default {
@@ -535,11 +535,11 @@ pub fn plugin_seed_thunks(agents: _, catalog: _, commands: _) -> crate::plugin_t
     }
 }
 
-pub fn string_field(name: _, value: _) {
+pub fn string_field(name: super::RtTodo, value: super::RtTodo) {
     crate::json::find(name, value).and_then(crate::json::as_string)
 }
 
-pub fn bool_field(name: _, value: _) {
+pub fn bool_field(name: super::RtTodo, value: super::RtTodo) {
     match crate::json::find(name, value) {
         Some(crate::json::Json::Bool(flag)) => Some(flag),
         _ => None,
@@ -553,7 +553,7 @@ pub fn bool_field(name: _, value: _) {
    Providers/models: snapshot records replace by id, missing
    providers/models were removed. Commands replace by name.
    Returns (agents, catalog, commands, default_model).  */
-pub fn merge_transforms(agents: _, catalog: _, commands: _, transforms: _) {
+pub fn merge_transforms(agents: super::RtTodo, catalog: super::RtTodo, commands: super::RtTodo, transforms: super::RtTodo) {
     {
         let agents = match crate::json::find("agent", transforms) {
             None => agents,
@@ -660,7 +660,7 @@ pub fn merge_transforms(agents: _, catalog: _, commands: _, transforms: _) {
    planned = no host spawned, registries unchanged.  */
 /* RT-TODO: global ref plugin_generation_cache; Mutex cell */ pub static plugin_generation_cache: std::sync::Mutex<_> = std::sync::Mutex::new(None);
 
-pub fn load_plugins(install: _, config_directories: _, config_directory: _, entries: _, agents: _, catalog: _, commands: _) {
+pub fn load_plugins(install: super::RtTodo, config_directories: super::RtTodo, config_directory: super::RtTodo, entries: super::RtTodo, agents: super::RtTodo, catalog: super::RtTodo, commands: super::RtTodo) {
     {
         let plan = crate::plugin_wiring::plan(config_directories, config_directory, entries);
         {
@@ -719,7 +719,7 @@ pub fn load_plugins(install: _, config_directories: _, config_directory: _, entr
                             None => {
                                 let mut buffer = String::with_capacity((4096) as usize);
                                 {
-                                    fn add_json(value: _) {
+                                    fn add_json(value: super::RtTodo) {
                                         {
                                             { buffer.push_str(&stub_digest_to_hex(stub_digest_string(crate::json::to_string(value)))); };
                                             { buffer.push(b'\n' as char); }
@@ -851,7 +851,7 @@ pub fn load_plugins(install: _, config_directories: _, config_directory: _, entr
                                                                 Ok(edited) => match crate::json::find("skip", edited) {
                                                                     Some(crate::json::Json::Bool(true)) => Ok(None),
                                                                     _ => {
-                                                                        fn string(name: _, fallback: _) {
+                                                                        fn string(name: super::RtTodo, fallback: super::RtTodo) {
                                                                             match crate::json::find(name, edited) {
                                                                                 Some(crate::json::Json::String(value)) => value,
                                                                                 _ => fallback,
@@ -886,7 +886,7 @@ pub fn load_plugins(install: _, config_directories: _, config_directory: _, entr
 }
 
 // ---------- worktree start command (project row commands.start) ----------
-pub fn worktree_project(db: _, id: _, worktree: _) -> crate::worktree::Project {
+pub fn worktree_project(db: super::RtTodo, id: super::RtTodo, worktree: super::RtTodo) -> crate::worktree::Project {
     {
         let start_command = match db {
             None => None,
@@ -903,7 +903,7 @@ pub fn worktree_project(db: _, id: _, worktree: _) -> crate::worktree::Project {
 }
 
 // ---------- v1 migration startup (V1Migration.layer) ----------
-pub fn resolve_directory(directory: _) -> Option<crate::v1_migration::ResolvedDirectory> {
+pub fn resolve_directory(directory: super::RtTodo) -> Option<crate::v1_migration::ResolvedDirectory> {
     if (!(std::path::Path::new(&directory).exists() && std::path::Path::new(&directory).is_dir())) {
         None
     } else {
@@ -917,12 +917,12 @@ pub fn resolve_directory(directory: _) -> Option<crate::v1_migration::ResolvedDi
     }
 }
 
-pub fn v1_options(data_dir: _) {
+pub fn v1_options(data_dir: super::RtTodo) {
     { resolve_directory, on_warning: |message| eprintln!("{}", format!("{}{}", "V1 migration warning: ", message)), ..crate::v1_migration::default_options(data_dir).clone() }
 }
 
 // Synchronous run (tests, and the forked child below).
-pub fn run_v1_migration(db_path: _, data_dir: _) {
+pub fn run_v1_migration(db_path: super::RtTodo, data_dir: super::RtTodo) {
     if (db_path == ":memory:") {
         Ok(crate::v1_migration::Completed)
     } else {

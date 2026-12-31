@@ -20,7 +20,7 @@ pub struct Request {
     /* RT-TODO: field / * The live session the prompt was admitted to. Transports must
      run against this object, never a startup-captured session:
      after /new the captured object is the old conversation. */
-  pub session: Session.t,
+  pub session: crate::session::Session,
     pub prompt: String,
     pub files: Vec<crate::tui_input::FileChip>,
     pub shell: bool,
@@ -29,12 +29,12 @@ pub struct Request {
     pub delivery: crate::mini_service::Delivery,
 }
 pub type Ask = Box<dyn Fn(crate::permission::request) -> crate::permission::reply , Option<String>>;
-pub type Transport = Box<dyn Fn(request, (crate::turn::event, ()), ask) -> Result<(), String,String>
+pub type Transport = Box<dyn Fn(Request, (crate::turn::Event, ()), Ask) -> Result<(), String>>;
 
 /* As Tui_live: the structured SessionError beside the bare
-   transport message, for the settled assistant message. */>;
+   transport message, for the settled assistant message. */
 pub fn structured_error() {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn set_structured_error<T0>(error: T0) {
 structured_error = error
@@ -54,10 +54,10 @@ pub struct PermissionDecision {
     pub request_id: String,
     pub action: String,
     pub resources: Vec<String>,
-    // RT-TODO: record field /* once | always | reject | cancel (interrupt-cancelled
-     waiter; the reply itself is still Reject) */   decision : String
+    /* RT-TODO: record field once | always | reject | cancel (interrupt-cancelled
+     */ pub decision: String,
     pub actor: String,
-    // RT-TODO: record field /* user | guardian */   message : Option<String>
+    pub message: Option<String>,
 }/* footer.prompt.tsx catalog + footer.command.tsx panel data,
    installed by the host (commands None = not loaded yet, a typed
    slash submit waits with "loading commands"; providers None =
@@ -104,7 +104,7 @@ context_limit_hook = hook
    completion/palette stays out of their way */
 }
 pub fn completion_enabled() {
-std::sync::Arc::new(std::sync::Mutex::new(true))
+std::sync::Arc::new(crate::sync::Mutex::new(True))
 }
 pub fn set_completion_enabled<T0>(enabled: T0) {
 completion_enabled = enabled
@@ -136,7 +136,7 @@ pub struct Panel {
     pub panel_query: String,
     pub panel_menu: crate::mini_service::MenuState,
     /* RT-TODO: field / * footer.menu.tsx groupOffset state for the grouped window */
-  pub panel_group: Mini_service.group_state,
+  pub panel_group: crate::mini_service::GroupState,
     pub panel_entries: Vec<crate::mini_service::PanelEntry>,
     /* RT-TODO: field / * query-filtered */
   pub panel_total: i64,
@@ -147,18 +147,18 @@ pub struct State {
     pub panel: Option<Panel>,
     /* RT-TODO: field / * @mention parts selected from the completion menu, carried
      into the next submit (footer.prompt.tsx draft parts) */
-  pub mentions: Tui_input.mention list,
+  pub mentions: Vec<crate::tui_input::Mention>,
     pub permission_decisions: Vec<PermissionDecision>,
     pub queue: crate::mini_service::QueueState,
     /* RT-TODO: field / * Durable admitted prompts (runtime.queue Admit): shown in the
      footer as "N pending" until promoted after the active turn. */
-  pub pending: Mini_service.queued_prompt list,
+  pub pending: Vec<crate::mini_service::QueuedPrompt>,
     pub turn: Option<crate::turn::State>,
     pub permission: Option<(crate::permission::request , crate::mini_service::permission_state)>,
     pub form: Option<(crate::mini_service::form , crate::mini_service::form_state)>,
     /* RT-TODO: field / * Form_present view installed by the async engine's presenter
      (question/form footer); permission still wins over it. */
-  pub form_view: Form_present.view option,
+  pub form_view: Option<crate::form_present::View>,
     /* RT-TODO: field / * footer.form.tsx scrollbox offset over the form content
      (pgup/pgdn page it, selection changes reveal the row) */
   pub form_scroll: i64,
@@ -172,11 +172,11 @@ pub struct State {
      many detail lines are scrolled up from the sticky bottom;
      [subagent_active] is the select menu's active/inactive
      toggle (tab), reset to active on every open. */
-  pub subagent_tabs: (Mini_service.subagent_tab * M,
+  pub subagent_tabs: Vec<(crate::mini_service::SubagentTab, Vec<crate::mini::Entry>)>,
     pub inspector: Option<(String , i64)>,
     pub subagent_active: bool,
     /* RT-TODO: field / * statusline context/cost usage (replay.rs Usage tracker) */
-  pub usage: Mini.usage_tracker,
+  pub usage: crate::mini::UsageTracker,
     pub frame: i64,
     pub started_at: Option<f64>,
     pub last_error: Option<String>,
@@ -482,7 +482,7 @@ let mini =
       mode = (if prompt.shell { crate::mini::Shell } else { crate::mini::Normal);
     };
   let mini, _ =
-    crate::mini::submit prompt.crate::mini_service::message_id
+    crate::mini::submit Prompt.crate::mini_service::message_id
       prompt.crate::mini_service::admitted_at
       prompt.crate::mini_service::mentions mini;
   let mini =
@@ -513,7 +513,7 @@ pub fn on_turn_event<T0, T1>(state: T0, event: T1) {
    toFixed(1) tie up), shared with Tui_message.duration_ms. */
 }}
 pub fn format_duration<T0>(seconds: T0) {
-crate::tui_message::duration_ms (int_of_float (seconds * 1000.))
+crate::tui_message::duration_ms (IntOfFloat (Seconds, 1000.))
 
 /* turn_summary (default show): "agent \xc2\xb7 model \xc2\xb7 duration"
    appended after a model turn settles; shell turns never get one. */
@@ -557,13 +557,13 @@ pub fn settle<T0, T1, T2, T3, T4, T5, T6>(now: T0, nix: T1, gettimeofday: T2, st
     Some(tokens) =>         {
           state with
           usage =
-            crate::mini::usage_step state.usage tokens cost
+            crate::mini::usage_step State.usage Tokens Cost
               (context_limit_hook state.mini);
         };
   let structured =
     match error { /* RT-TODO: match arms/close */ Some(text) => take_structured_error text | None => None;
   /* Steers promoted at a step boundary are already history
-     rows: their user entry lands ahead of the settled assistant
+     rows: Their User Entry Lands Ahead Of The Settled Assistant
      entries and they leave the pending list, so promote_next
      does not drive them a second time. Queued prompts (not in
      history) stay pending for their own turn. */
@@ -638,7 +638,7 @@ pub fn settle<T0, T1, T2, T3, T4, T5, T6>(now: T0, nix: T1, gettimeofday: T2, st
 pub fn promote_next_locals<T0>(state: T0) {
 match state.pending { /* RT-TODO: match arms/close */
   next  /* RT-TODO: cons */ +  rest =>       let prompt =
-        crate::mini_service::prompt next.crate::mini_service::delivery
+        crate::mini_service::prompt Next.crate::mini_service::delivery
           next.crate::mini_service::files
           next.crate::mini_service::mentions
           next.crate::mini_service::message_id

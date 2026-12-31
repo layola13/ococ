@@ -121,8 +121,7 @@ pub struct TranscriptEntry {
     pub te_footer: bool,
     /* RT-TODO: field / * rows.ts turn-usage row: the turn's assistant steps plus
      the previous turn's last cache usage (read, model) */
-  te_turn_usage :
-    (Message.t list * (float * Mess */
+  pub te_turn_usage: Option<(Vec<crate::message::Message>, Option<(f64, crate::message::ModelRef)>)>,
 }
 pub enum TranscriptNode {
     TEntry(transcript_entry),
@@ -145,13 +144,13 @@ match _arg { /* RT-TODO: function arms/close */
           Some (crate::message::Object fields) => (
               match list_assoc_opt "paths" fields { /* RT-TODO: match arms/close */
               Some (crate::message::Array items) =>                   filter_map_tail,
-                    (match _arg { /* RT-TODO: function arms/close */ crate::message::String path => Some(path) | _ => None)
+                    pub crate: :message::String path => Some(path) | _ => None),
                     items
               _ => Vec::new()),
           _ => Vec::new()),
       None => Vec::new()),
   _ => Vec::new()
-}}}}}}
+}}}}}
 pub fn part_group_path<T0, T1>(verbosity: T0, part: T1) /* RT-TODO: labelled/optional params */ {
 match part { /* RT-TODO: match arms/close */
   crate::message::Text(_) | crate::message::Compaction_part _ => Vec::new()
@@ -350,7 +349,7 @@ let muted = theme.crate::tui_theme::text_muted;
                   total - tokens.cache_read,
                   tokens.cache_read,
                   (match
-                     crate::tui_util::cache_hit_percent tokens.input
+                     crate::tui_util::cache_hit_percent Tokens.input
                        tokens.cache_read
                        tokens.cache_write
                    with
@@ -363,7 +362,7 @@ let muted = theme.crate::tui_theme::text_muted;
                      tool-call row itself takes the base fg */
                   if verbose {
                     list_filter
-                      (match _arg { /* RT-TODO: function arms/close */ crate::message::Tool _ => true | _ => false)
+                      pub crate: :message::Tool _ => true | _ => false),
                       content
                   } else { Vec::new()  }
         _ => None)
@@ -465,7 +464,7 @@ let muted = theme.crate::tui_theme::text_muted;
                             /* TurnTokenToolCalls: the summary text
                                is muted + DIM, name muted + BOLD */
                             let summary_line = |line|
-                              crate::tui_theme::style color muted
+                              crate::tui_theme::style Color Muted
                                 true line;
                             list_mapi
                               (|index line|                                 if index = 0 {
@@ -500,7 +499,7 @@ let muted = theme.crate::tui_theme::text_muted;
    renders above the divider, and grouping/shownError/turn
    flushing all see the reordered sequence.  Already-ordered
    histories (the common case) pass through unallocated. */
-}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}
 pub fn running_compaction_message() {
 match _arg { /* RT-TODO: function arms/close */
   crate::message::Compaction { status: crate::message::Compaction_running _, _ } => true,
@@ -802,7 +801,7 @@ is_group_hover_key key
   || subagent_hover_child key != None
 
 /* Rows whose hover box is the whole span, not just its first
-   line: a wrapped InlineTool label, a subagent row, and an
+   line: A Wrapped InlineTool Label, A Subagent Row, And An
    execute call with its expanded input details (the
    onMouseOver sits on the row's box in each case).  Group
    headers, the compaction divider, turn-usage and the notice

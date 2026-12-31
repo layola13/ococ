@@ -74,7 +74,7 @@ pub fn open_file_preview(state: super::State, path: String) -> (super::State, su
                             super::State {
                             screens: crate::tui_screens::Data {
                                 images: vec![
-                                    crate::tui_screens::TuiScreens {
+                                    crate::tui_screens::ImageItem {
                                         uri: format!("{}{}", "file://", path),
                                         mention: None,
                                     },
@@ -151,7 +151,7 @@ pub fn open_file_list(state: super::State) -> (super::State, super::Action) {
 //   dialog is open is not cut back to the last byte page on every
 //   poll. A read error keeps the shown output, as the original's
 //   output signal does.
-pub fn shell_view_of_job(accum: Option<super::RtUnknown>, job: crate::background_jobs::Job) -> (crate::tui_screens::TuiScreens, super::RtUnknown) {
+pub fn shell_view_of_job(accum: Option<super::RtUnknown>, job: crate::background_jobs::Job) -> (crate::tui_screens::ShellView, super::RtUnknown) {
     let page = crate::tui_screens::shell_page_bytes;
     let (output, omitted, error, accum) = match job.path {
         None => (Some("".to_string()), false, None, None),
@@ -243,7 +243,7 @@ pub fn shell_view_of_job(accum: Option<super::RtUnknown>, job: crate::background
                 } } },
             },
     };
-    let exit_code = match job.notice_metadata.lock().unwrap().clone().iter()
+    let exit_code = match job.notice_metadata.lock().clone().iter()
         .find(|(__k, _)| *__k == "exit").map(|(_, __v)| __v.clone()) {
         Some(crate::json::Json::Number(text)) => text.parse::<i64>().ok(),
         _ => None,
@@ -254,7 +254,7 @@ pub fn shell_view_of_job(accum: Option<super::RtUnknown>, job: crate::background
         crate::background_jobs::Completed | crate::background_jobs::Error_status => crate::tui_screens::Shell_exited(exit_code),
     };
     (
-        crate::tui_screens::TuiScreens {
+        crate::tui_screens::ShellView {
             shell_command: job.command.clone().unwrap_or("".to_string()),
             shell_status: status,
             shell_output: output,
@@ -682,7 +682,7 @@ pub fn open_alert(state: super::State, title: String, message: String) -> super:
 pub fn open_export(default_thinking: bool, state: super::State) -> super::State {
     super::open_panel(
         super::State {
-        export_options: crate::tui_screens::TuiScreens {
+        export_options: crate::tui_screens::ExportOptions {
             export_format: crate::tui_screens::Export_markdown,
             export_location: crate::tui_screens::Export_project,
             export_thinking: default_thinking,

@@ -58,19 +58,19 @@ pub struct Timeout {
 }
 
 pub fn no_timeout<R>() -> R /* RT-TODO: signature types */ {
-  RtRecord {
+  Timeout {
     startup: None, catalog: None, execution: None
   }
   /* client.ts DEFAULT_*_TIMEOUT */
 }
 
-pub fn default_startup_timeout<R>() -> R /* RT-TODO: signature types */ {
+pub fn default_startup_timeout() -> i64 { 
   30_000
-}
+ }
 
-pub fn default_catalog_timeout<R>() -> R /* RT-TODO: signature types */ {
+pub fn default_catalog_timeout() -> i64 { 
   30_000
-}
+ }
 
 pub fn default_execution_timeout<R>() -> R /* RT-TODO: signature types */ {
   (((12 *60) *60) *1_000)
@@ -135,7 +135,7 @@ pub struct Config {
 }
 
 pub fn empty_config<R>() -> R /* RT-TODO: signature types */ {
-  RtRecord {
+  Config {
     timeout: None, servers: vec![]
   }
 }
@@ -242,7 +242,7 @@ pub fn apply_codemode_defaults<T0, R>(servers: T0) -> R /* RT-TODO: signature ty
                   RtCons("executor", RtCons("mcp", _)) => true, _ => false
                 }
                 {
-                  Local(RtRecord {
+                  Local(Local {
                     codemode: Some(false), ..local
                   })
                 } else {
@@ -266,7 +266,7 @@ pub fn apply_codemode_defaults<T0, R>(servers: T0) -> R /* RT-TODO: signature ty
                         } else {
                           remote.headers
                         };
-                        (name, Remote(RtRecord {
+                        (name, Remote(Remote {
                           codemode, headers, ..remote
                         }))
                       }
@@ -299,7 +299,7 @@ pub fn resolve_timeout<T0, T1, R>(global: T0, server: T1) -> R /* RT-TODO: signa
         })
       }
     };
-    RtRecord {
+    Timeout {
       startup: Some((pick((|t|{
         t.startup
       }), default_startup_timeout))), catalog: Some((pick((|t|{
@@ -353,7 +353,7 @@ pub fn positive_int<R>() -> R /* RT-TODO: signature types */ {
 pub fn decode_timeout<R>() -> R /* RT-TODO: signature types */ {
   match _arg {
     value @ crate::json::Number(_) => option_map((|ms|{
-      RtRecord {
+      Timeout {
         startup: Some(ms), catalog: Some(ms), execution: Some(ms)
       }
     }), (positive_int(value))), crate::json::Object(fields) => {
@@ -362,7 +362,7 @@ pub fn decode_timeout<R>() -> R /* RT-TODO: signature types */ {
           Some(value) => positive_int(value), None => None
         }
       };
-      Some(RtRecord {
+      Some(Timeout {
         startup: field("startup"), catalog: field("catalog"), execution: field("execution")
       })
     }, _ => None
@@ -397,7 +397,7 @@ pub fn decode_oauth<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
         value @ Some(_) => value, None => string_field(fields, snake)
       }
     };
-    RtRecord {
+    Oauth {
       client_id: pick("client_id", "clientId"), client_secret: pick("client_secret", "clientSecret"), scope: string_field(fields,
       "scope"), callback_port:(match (list_assoc_opt("callbackPort", fields), list_assoc_opt("callback_port",
       fields)) {
@@ -428,7 +428,7 @@ pub fn decode_server<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
           if (list_length(command) != list_length(items)) {
             None
           } else {
-            Some((Local(RtRecord {
+            Some((Local(Local {
               command, cwd: string_field(fields, "cwd"), environment: string_map_field(fields, "environment"),
               disabled: disabled_field(fields), codemode: bool_field(fields, "codemode"), timeout: timeout_field(fields),
               protocol: protocol_field(fields), pool: bool_field(fields, "pool")
@@ -436,7 +436,7 @@ pub fn decode_server<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
           }
         }, _ => None
       }), Some("remote") => (match string_field(fields, "url") {
-        Some(url) => Some((Remote(RtRecord {
+        Some(url) => Some((Remote(Remote {
           url, headers: string_map_field(fields, "headers"), oauth: oauth_field(fields), identity: string_field(fields,
           "identity"), disabled: disabled_field(fields), codemode: bool_field(fields, "codemode"), timeout: timeout_field(fields),
           protocol: protocol_field(fields), pool: bool_field(fields, "pool")
@@ -491,7 +491,7 @@ pub fn decode_config<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
             }))) /* RT-TODO: pipe */, |kept|{
               (kept + native)
             }) /* RT-TODO: pipe */;
-            RtRecord {
+            Config {
               timeout, servers
             }
           }
@@ -614,7 +614,7 @@ pub fn render_list<T0, R>(servers: T0) -> R /* RT-TODO: signature types */ {
               Needs_auth(_) => "needs authentication", Failed(error) => ("failed: " + error), status => status_to_string(status)
             };
             rt_pipe(rt_pipe(rt_pipe(servers, list_map((|server|{
-              format!("%s %-*s  %s", (icon(server.status)), width, server.name, (describe(server.status)))
+              format!("{} {:<width$}  {}", (icon(server.status)), width, server.name, (describe(server.status)))
             }))) /* RT-TODO: pipe */, string_concat("\n")) /* RT-TODO: pipe */, |text|{
               (text + "\n")
             }) /* RT-TODO: pipe */
@@ -661,10 +661,10 @@ pub fn add_server<T0, R>(input: T0) -> R /* RT-TODO: signature types */ {
         Some(_) if has_command => Error("Provide either --url <url> or a command after --, not both"), None if (!has_command) =>
         Error("Provide either --url <url> or a command after --"), Some(url) if (!(url_can_parse(url))) => Error((("Invalid URL: " + url))),
         Some(_) if (input.environment != None) => Error("--env is only valid for local MCP servers"), None if (input.headers != None) =>
-        Error("--header is only valid for remote MCP servers"), Some(url) => Ok((Remote(RtRecord {
+        Error("--header is only valid for remote MCP servers"), Some(url) => Ok((Remote(Remote {
           url, headers: input.headers, oauth: Oauth_default, identity: None, disabled: None, codemode: None,
           timeout: None, protocol: None, pool: None
-        }))), None => Ok((Local(RtRecord {
+        }))), None => Ok((Local(Local {
           command: input.command, cwd: None, environment: input.environment, disabled: None, codemode: None,
           timeout: None, protocol: None, pool: None
         })))
@@ -740,7 +740,7 @@ pub fn add_to_config_text<T0, T1, T2, R>(text: T0, name: T1, server: T2) -> R /*
 }
 
 pub fn added_message<T0, T1, R>(name: T0, config_path: T1) -> R /* RT-TODO: signature types */ {
-  format!("MCP server \"%s\" added to %s\n", name, config_path) /* ---------- tool naming and permission ---------- */ /* runtime.ts normalizedName */
+  format!("MCP server \"{}\" added to {}\n", name, config_path) /* ---------- tool naming and permission ---------- */ /* runtime.ts normalizedName */
 }
 
 pub fn normalized_name<T0, R>(name: T0) -> R /* RT-TODO: signature types */ {

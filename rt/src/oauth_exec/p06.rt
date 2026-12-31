@@ -1,715 +1,626 @@
 pub type RtAny = String; // RT-TODO: placeholder type
-pub fn gitlab_instance_url(env: RtAny, metadata: RtAny) {
-  match metadata_string metadata "instanceUrl" {
-  Some(url) if trim url != "" => trim url
-  _ => (
-      match env.getenv "GITLAB_INSTANCE_URL" {
-      Some(url) if trim url != "" => trim url
-      _ => "https://gitlab.com")
-
-
-
-}}}
-pub fn gitlab_client_id(env: RtAny, metadata: RtAny) {
-  match metadata_string metadata "clientID" {
-  Some(client_id) if trim client_id != "" => trim client_id
-  _ => (
-      match env.getenv "GITLAB_OAUTH_CLIENT_ID" {
-      Some(client_id) if trim client_id != "" => trim client_id
-      _ => crate::provider_plugins::gitlab::LegacyClientId)
-
-
-
-}}}
-pub fn gitlab_refresh_failure(detail: RtAny, client_id: RtAny) {
-  format!
-    "%s\n\nThe GitLab refresh token was revoked, expired, or issued to a \
-     different OAuth application (%s). Sign in to GitLab again."
-    detail (gitlab_describe_client client_id)
-
-/* GitLab rotates the refresh token on every refresh; successes are
-   retained 60s so a caller holding the pre-rotation credential joins
-   the same exchange instead of spending the used token again
-   (gitlab.ts singleFlight). */
-
-}
-pub fn gitlab_refresh_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, Credential.value * int)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
-  hashtbl::create 4
-
-
-}
-pub fn gitlab_refresh(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { refresh; metadata; _ } => 
-      let mut instance_url = gitlab_instance_url env metadata;
-      let mut client_id = gitlab_client_id env metadata;
-      let mut key = instance_url + "\000" + refresh;
-      hashtbl::filter_map_inplace
-        (fun _ (cached, Until) ->
-          if env.now_ms () < until { Some (cached, Until) } else { None)
-        gitlab_refresh_cache;
-      (match hashtbl::find_opt gitlab_refresh_cache key {
-      Some (cached, Until) if env.now_ms () < until => Ok(cached)
-      _ => (
-          match
-            gitlab_exchange env instance_url client_id
-              /*~*/describe: gitlab_refresh_failure
-              [
-                ("grant_type", "refresh_token");
-                ("refresh_token", Refresh);
-                ("redirect_uri", crate::provider_plugins::gitlab::RedirectUri);
-              ]
-          { // RT-TODO: with
-          Ok (_, Credential) => 
-              hashtbl::replace gitlab_refresh_cache key
-                (credential, env.now_ms () + 60_000);
-              Ok(credential)
-          Error _ as error => error))
-  _ => Error "credential is not an OAuth credential"
-
-
-
-}}}}}
-pub fn gitlab_revoke(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { refresh; metadata; _ } => 
-      revoke_post env
-        /*~*/url: (gitlab_instance_url env metadata + "/oauth/revoke")
-        /*~*/headers: 
-          [ ("Content-Type", "application/x-www-form-urlencoded") ]
-        [
-          ("token", Refresh);
-          ("token_type_hint", "refresh_token");
-          ("client_id", gitlab_client_id env metadata);
-        ]
-        /*~*/failure: (|status|
-          format! "GitLab revocation failed: HTTP %d" status)
-  _ => Ok ()
-
-
-
-}}
-pub fn chatgpt_refresh(env: RtAny, value: RtAny) {
-  match chatgpt_metadata (Some(value)) {
-  None => 
-      Error
-        "This ChatGPT connection has no registered client ID. Connect \
-         again."
-  Some (client_id, _email) => (
-      match value {
-      crate::credential::OAuth { refresh; metadata; _ } => (
-          let mut headers = 
-            [
-              ("Content-Type", "application/x-www-form-urlencoded");
-              ("User-Agent", env.user_agent);
-            ]
-          match
-            post_form env /*~*/url: crate::provider_plugins::chatgpt::token_url headers
-              [
-                ("grant_type", "refresh_token");
-                ("client_id", ClientId);
-                ("refresh_token", Refresh);
-                ("resource", crate::provider_plugins::chatgpt::Resource);
-              ]
-          { // RT-TODO: with
-          Error _ as error => error
-          Ok(response) => 
-              if response.status < 200 || response.status >= 300 {
-                let error = |__arg0, _| { oauth_error_fields response.body }
-                if error = Some("invalid_grant") { {
-                  /* Remember the rejected client so a later sign-in
-                     reconnects it (chatgpt.ts expiredClients). */
-                  let mut expired = 
-                    match
-                      env.storage_get
-                        crate::provider_plugins::chatgpt::expired_storage_key
-                    { // RT-TODO: with
-                    Some (crate::json::Array(items)) => 
-                        list::filter_map crate::json::as_string items
-                    _ => []
-                  if !(list_::mem client_id expired) {
-                    env.storage_set
-                      crate::provider_plugins::chatgpt::expired_storage_key
-                      (crate::json::Array
-                         (list_::map
-                            (|id| crate::json::String(id))
-                            (expired /*RT-TODO: list append @*/ + [ client_id ])));
-                  Error
-                    "This ChatGPT sign-in has expired or was revoked. \
-                     Connect again."
-
-                } else {
-                  Error (format! "Request failed: %d" response.status)
-              } else {
-                match json_of_body response.body {
-                Some(json) => (
-                    match
-                      ( jstring json "access_token",
-                        jstring json "refresh_token" )
-                    { // RT-TODO: with
-                    Some(access), Some(refresh)
-                      when access != "" && refresh != "" ->
-                        let mut expires = 
-                          env.now_ms ()
-                          + int_of_float
-                              (option_::value (jfloat json "expires_in")
-                                 /*~*/default: 3600.
-                              * 1000.)
-                        /* chatgpt.ts rebuilds metadata on refresh:
-                           clientID, scopes (new ?? old ?? []),
-                           email when non-empty; other fields drop. */
-                        let mut old_scopes = 
-                          match metadata {
-                          Some(fields) => (
-                              Vec<Match>::assoc_opt "scopes" fields {
-                              Some (crate::json::Array(items)) => 
-                                  list::filter_map crate::json::as_string items
-                              _ => [])
-                          None => []
-                        let mut scopes = 
-                          match jstring json "scope" {
-                          Some(scope) => 
-                              scope /*RT-TODO: pipe |>*/ String::split_on_char b' '
-                              /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
-                          None => old_scopes
-                        let mut email = metadata_string metadata "email";
-                        let mut metadata = 
-                          Some
-                            ([ ("clientID", crate::json::String(client_id));
-                               ( "scopes",
-                                 crate::json::Array
-                                   (list_::map
-                                      (|s| crate::json::String(s))
-                                      scopes) ) ]
-                            /*RT-TODO: list append @*/ +
-                            match email {
-                            Some(email) if email != "" => 
-                                [ ("email", crate::json::String(email)) ]
-                            _ => [])
-                        Ok
-                          (oauth_credential
-                             /*~*/method_id: "chatgpt-token-sharing" refresh
-                             access expires metadata)
-                    _ => 
-                        Error
-                          (format! "Request failed: %d"
-                             response.status))
-                None => 
-                    Error
-                      (format! "Request failed: %d" response.status))
-      _ => Error "credential is not an OAuth credential")
-
-
-}}}}}}}}}}}}}}}
-pub fn chatgpt_revoke(env: RtAny, value: RtAny) {
-  match chatgpt_metadata (Some(value)) {
-  None => Error "This ChatGPT connection has no registered client ID."
-  Some (client_id, _email) => (
-      match value {
-      crate::credential::OAuth { refresh; _ } => 
-          revoke_post env /*~*/url: crate::provider_plugins::chatgpt::revoke_url
-            /*~*/headers: 
-              [
-                ("Content-Type", "application/x-www-form-urlencoded");
-                ("User-Agent", env.user_agent);
-              ]
-            [
-              ("token", Refresh);
-              ("token_type_hint", "refresh_token");
-              ("client_id", ClientId);
-            ]
-            /*~*/failure: (|status|
-              format! "Revocation failed: %d" status)
-      _ => Ok ())
-
-
-
-}}}
-pub fn litellm_sign(metadata: RtAny) {
-  /* litellm.ts SignIn requires baseURL too; without it the
-     credential is not a browser sign-in and must not renew/revoke. */
-  match
-    ( metadata_string metadata "clientID",
-      metadata_string metadata "tokenEndpoint",
-      metadata_string metadata "revocationEndpoint",
-      metadata_string metadata "resource",
-      metadata_string metadata "baseURL" )
-  { // RT-TODO: with
-  Some(client_id), Some(token_endpoint), Some(revocation_endpoint), Some(resource),
-    Some(base_url)
-    when client_id != "" && token_endpoint != "" && revocation_endpoint != ""
-         && resource != "" && base_url != "" ->
-      Some (client_id, TokenEndpoint, RevocationEndpoint, Resource)
-  _ => None
-
-
-
-}}
-pub fn litellm_refresh(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { refresh; metadata; _ } => (
-      match litellm_sign metadata {
-      None => 
-          Error
-            "LiteLLM refused to renew your sign-in (the sign-in is \
-             missing its LiteLLM details). Sign in with LiteLLM again."
-      Some (client_id, TokenEndpoint, _revocation, Resource) => (
-          match
-            litellm_post env /*~*/url: token_endpoint /*~*/json: None
-              /*~*/form: 
-                (Some
-                   [
-                     ("grant_type", "refresh_token");
-                     ("refresh_token", Refresh);
-                     ("client_id", ClientId);
-                     ("resource", Resource);
-                   ])
-          { // RT-TODO: with
-          Error message => 
-              /* invalid_grant renewal refusal (litellm.ts
-                 RenewalRefused); litellm_post surfaces the reason. */
-              if contains /*~*/needle: "invalid_grant" message {
-                Error
-                  (format!
-                     "LiteLLM refused to renew your sign-in (%s). Sign \
-                      in with LiteLLM again."
-                     message)
-              } else { Error message
-          Ok(response) => (
-              match json_of_body response.body {
-              Some(json) => (
-                  match
-                    ( jstring json "access_token",
-                      jstring json "refresh_token",
-                      jint json "expires_in" )
-                  { // RT-TODO: with
-                  Some(access), Some(refresh), Some(expires_in)
-                    when access != "" && refresh != "" && expires_in > 0 ->
-                      let mut fields = 
-                        option::value metadata /*~*/default: []
-                      let mut fields = 
-                        match jstring json "user_id" {
-                        Some(user_id) if user_id != "" => 
-                            list::filter
-                              (|name, _| name != "userID")
-                              fields
-                            /*RT-TODO: list append @*/ + [ ("userID", crate::json::String(user_id)) ]
-                        _ => fields
-                      let mut fields = 
-                        match jstring json "team_id" {
-                        Some(team_id) if team_id != "" => 
-                            list::filter
-                              (|name, _| name != "teamID")
-                              fields
-                            /*RT-TODO: list append @*/ + [ ("teamID", crate::json::String(team_id)) ]
-                        _ => fields
-                      Ok
-                        (oauth_credential /*~*/method_id: "browser" refresh
-                           access
-                           /*~*/expires: (env.now_ms () + (expires_in * 1000))
-                           /*~*/metadata: (Some(fields)))
-                  _ => 
-                      Error
-                        "LiteLLM refused the sign-in: invalid token \
-                         response")
-              None => 
-                  Error
-                    "LiteLLM refused the sign-in: invalid token response")))
-  _ => Error "credential is not an OAuth credential"
-
-
-
-}}}}}}}}}
-pub fn litellm_revoke(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { refresh; metadata; _ } => (
-      match litellm_sign metadata {
-      None => Ok ()
-      Some (client_id, _token, RevocationEndpoint, _resource) => (
-          match
-            litellm_post env /*~*/url: revocation_endpoint /*~*/json: None
-              /*~*/form: 
-                (Some
-                   [
-                     ("token", Refresh);
-                     ("token_type_hint", "refresh_token");
-                     ("client_id", ClientId);
-                   ])
-          { // RT-TODO: with
-          Ok(_) => Ok ()
-          Error _ as error => error))
-  _ => Ok ()
-
-
-
-}}}}
-pub fn google_revoke(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { refresh; _ } => (
-      match
-        post_form env /*~*/url: "https://oauth2.googleapis.com/revoke"
-          /*~*/headers: 
-            [ ("Content-Type", "application/x-www-form-urlencoded") ]
-          [ ("token", Refresh) ]
-      { // RT-TODO: with
-      Error _ as error => error
-      Ok(response) => 
-          if response.status = 200 { Ok ()
-          } else {
-            Error
-              (format! "Google revoke failed: HTTP %d"
-                 response.status))
-  _ => Ok ()
-
-
-
-}}}}
-pub fn console_refresh(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { method_id; refresh; metadata; _ } => (
-      let mut server = 
-        crate::connect::console_server (option_::value metadata /*~*/default: [])
-      let url = |__arg0, body| {  };
-        crate::connect::console_refresh_request server refresh
-      match post_json env url /*~*/headers: (json_headers env) body {
-      Error _ as error => error
-      Ok(response) => 
-          if response.status = 400 {
-            let error = |__arg0, _| { oauth_error_fields response.body }
-            if error = Some("invalid_grant") {
-              Error (crate::connect::console_signed_out_message + ".")
-            } else {
-              Error (format! "Request failed: %d" response.status)
-          } else { if response.status < 200 || response.status >= 300 {
-            Error (format! "Request failed: %d" response.status)
-          } else {
-            match json_of_body response.body {
-            Some(json) => (
-                match
-                  ( jstring json "access_token",
-                    jstring json "refresh_token",
-                    jint json "expires_in" )
-                { // RT-TODO: with
-                Some(access), Some(refresh), Some(expires_in) => 
-                    let mut metadata = 
-                      crate::connect::console_refresh_metadata
-                        /*~*/metadata: (option_::value metadata /*~*/default: [])
-                        /*~*/org_id: (jstring json "org_id")
-                    Ok
-                      (oauth_credential method_id refresh access
-                         /*~*/expires: (env.now_ms () + (expires_in * 1000))
-                         /*~*/metadata: (metadata_of metadata))
-                _ => 
-                    Error
-                      (format! "Request failed: %d" response.status))
-            None => 
-                Error (format! "Request failed: %d" response.status))
-  _ => Error "credential is not an OAuth credential"
-
-
-
-}}}}}}}}
-pub fn console_revoke(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { refresh; metadata; _ } => 
-      let mut server = 
-        crate::connect::console_server (option_::value metadata /*~*/default: [])
-      let url = |__arg0, fields| { crate::connect::console_revoke_request server refresh }
-      revoke_post env url
-        /*~*/headers: [ ("Content-Type", "application/x-www-form-urlencoded") ]
-        fields
-        /*~*/failure: (|status|
-          format! "Request failed: %d" status)
-  _ => Ok ()
-
-/* implementationFor: refresh/revoke by (integrationID, methodID).
-   None means no implementation registered, as in the original. */
-
-
-}}
-pub fn snowflake_refresh(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { refresh; metadata; _ } => 
-      /* Env-token override must work even when the saved OAuth
-         login has expired (snowflake-cortex.ts refresh wrapper). */
-      let mut env_token = 
-        match env.getenv "SNOWFLAKE_CORTEX_TOKEN" {
-        Some(token) if trim token != "" => true
-        _ => (
-            match env.getenv "SNOWFLAKE_CORTEX_PAT" {
-            Some(token) if trim token != "" => true
-            _ => false)
-      if env_token { Ok(value)
-      } else {
-        let mut account = 
-          snowflake_normalize_account
-            (option_::value (metadata_string metadata "account") /*~*/default: "")
-        (match
-           snowflake_token env account
-             [ ("grant_type", "refresh_token"); ("refresh_token", Refresh) ]
-         { // RT-TODO: with
-        Ok (_, Credential) => Ok(credential)
-        Error _ as error => error)
-  _ => Error "credential is not an OAuth credential"
-
-
-
-}}}}}}
-pub fn poe_refresh(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { expires; _ } => 
-      if expires > env.now_ms () { Ok(value)
-      } else { Error crate::provider_plugins::poe::refresh_error
-  _ => Error "credential is not an OAuth credential"
-
-
-
-}}}
-pub fn digitalocean_revoke(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { access; _ } => 
-      revoke_post env
-        /*~*/url: "https://cloud.digitalocean.com/v1/oauth/revoke"
-        /*~*/headers: 
-          [
-            ("Authorization", "Bearer " + access);
-            ("Content-Type", "application/x-www-form-urlencoded");
-          ]
-        [ ("token", Access) ]
-        /*~*/failure: (|_| "DigitalOcean revocation failed")
-  _ => Ok ()
-
-
-
-}}
-pub fn openai_legacy_refresh(env: RtAny, value: RtAny) {
-  match value {
-  crate::credential::OAuth { method_id; refresh; metadata; _ } => (
-      match
-        post_form env /*~*/url: (openai_issuer + "/oauth/token")
-          /*~*/headers: 
-            [
-              ("Content-Type", "application/x-www-form-urlencoded");
-              ("User-Agent", env.user_agent);
-            ]
-          [
-            ("grant_type", "refresh_token");
-            ("refresh_token", Refresh);
-            ("client_id", OpenaiClientId);
-          ]
-      { // RT-TODO: with
-      Error _ as error => error
-      Ok(response) => 
-          if response.status < 200 || response.status >= 300 {
-            Error (format! "Request failed: %d" response.status)
-          } else {
-            match json_of_body response.body {
-            Some(json) => (
-                match openai_credential env method_id json {
-                Ok (crate::credential::OAuth(next)) => 
-                    /* Keep old metadata when the refreshed token
-                       carries no accountID (openai.ts refresh). */
-                    Ok
-                      (crate::credential::OAuth
-                         {
-                           next { // RT-TODO: with
-                           metadata =
-                             (match next.metadata {
-                              Some(_) as metadata => metadata
-                              None => metadata);
-                         })
-                Ok(_) as ok => ok
-                Error _ as error => error)
-            None => 
-                Error (format! "Request failed: %d" response.status))
-  _ => Error "credential is not an OAuth credential"
-
-
-
-}}}}}}}}
-pub fn refresh_impl(env: RtAny, integration_id: RtAny, value: RtAny) {
-  match (integration_id, Value) {
-  "xai", crate::credential::OAuth { method_id = "device" | "browser"; _ } => 
-      Some (xai_refresh env value)
-  "gitlab", crate::credential::OAuth { method_id = "pkce"; _ } => 
-      Some (gitlab_refresh env value)
-  "openai", crate::credential::OAuth { method_id = "chatgpt-token-sharing"; _ } => 
-      Some (chatgpt_refresh env value)
-  "openai",
-    crate::credential::OAuth
-      { method_id = ("chatgpt-browser" | "chatgpt-headless"); _ } ->
-      Some (openai_legacy_refresh env value)
-  "litellm", crate::credential::OAuth { method_id = "browser"; _ } => 
-      Some (litellm_refresh env value)
-  "google-ai-plan", crate::credential::OAuth { method_id = "google"; _ } => 
-      Some (google_refresh env value)
-  "opencode", crate::credential::OAuth { method_id = "device"; _ } => 
-      Some (console_refresh env value)
-  "snowflake-cortex", crate::credential::OAuth { method_id = "browser"; _ } => 
-      Some (snowflake_refresh env value)
-  "poe", crate::credential::OAuth { method_id = "browser"; _ } => 
-      Some (poe_refresh env value)
-  _ => None
-
-
-
-}}
-pub fn revoke_impl(env: RtAny, integration_id: RtAny, value: RtAny) {
-  match (integration_id, Value) {
-  "xai", crate::credential::OAuth { method_id = "device" | "browser"; _ } => 
-      Some (xai_revoke env value)
-  "gitlab", crate::credential::OAuth { method_id = "pkce"; _ } => 
-      Some (gitlab_revoke env value)
-  "openai", crate::credential::OAuth { method_id = "chatgpt-token-sharing"; _ } => 
-      Some (chatgpt_revoke env value)
-  "litellm", crate::credential::OAuth { method_id = "browser"; _ } => 
-      Some (litellm_revoke env value)
-  "google-ai-plan", crate::credential::OAuth { method_id = "google"; _ } => 
-      Some (google_revoke env value)
-  "opencode", crate::credential::OAuth { method_id = "device"; _ } => 
-      Some (console_revoke env value)
-  "digitalocean", crate::credential::OAuth { method_id = "browser"; _ } => 
-      Some (digitalocean_revoke env value)
-  _ => None
-
-/* connection.resolve: refresh only when an implementation exists and
-   the token is expiring, through the credential refresh lock. */
-
-
-}}
-pub fn resolve_credential(env: RtAny, store: RtAny, lock_dir: Option<RtAny>, id: RtAny) {
-  match crate::credential::get store id {
-  None => Ok(None)
-  Some(entry) => 
-      crate::oauth_refresh::resolve store ?lock_dir
-        /*~*/now_ms: (|| env.now_ms ())
-        id
-        /*~*/refresh_impl: 
-          (match entry.crate::credential::value {
-          crate::credential::OAuth { method_id; _ } => 
-              if
-                not
-                  (list_::mem (entry.integration_id, MethodId)
-                     [
-                       ("xai", "device");
-                       ("xai", "browser");
-                       ("gitlab", "pkce");
-                       ("openai", "chatgpt-token-sharing");
-                       ("openai", "chatgpt-browser");
-                       ("openai", "chatgpt-headless");
-                       ("litellm", "browser");
-                       ("google-ai-plan", "google");
-                       ("opencode", "device");
-                       ("snowflake-cortex", "browser");
-                       ("poe", "browser");
-                     ])
-              { None
-              } else {
-                Some
-                  (|current|
-                    match
-                      refresh_impl env
-                        /*~*/integration_id: entry.integration_id current
-                    { // RT-TODO: with
-                    Some(result) => result
-                    None => Ok(current))
-          _ => None)
-        ()
-
-/* connection.remove: revoke first (best-effort), then remove local. */
-
-
-}}}}}
-pub fn remove_credential(env: RtAny, store: RtAny, id: RtAny) {
-  (match crate::credential::get store id {
-  Some(entry) => (
-      match entry.crate::credential::value { crate::credential::OAuth _ as value => 
-          let mut _ = (revoke_impl env /*~*/integration_id: entry.integration_id value)
-      _ => ())
-  None => ()), crate::credential::remove store id
-
-/* Http_engine transport shared by the CLI and server executors:
-   status, headers and body from one request; proxy CONNECT / 1xx
-   header blocks are skipped. Body goes over stdin, never argv.
-   No redirects (LiteLLM posts must not replay codes). */
- }
-
-}}
-pub fn curl_transport(request: HttpRequest) {
-  pub fn curl_argv(_config: RtAny) {  };
-    [ "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; request.meth;
-      request.url ]
-    /*RT-TODO: list append @*/ + list::concat_map (|k, v| [ "-H"; k + ": " + v ]) request.headers
-    /*RT-TODO: list append @*/ + (if request.body = "" {
-         /* Bodyless POST/PUT/PATCH sends Content-Length: 0 like
-            fetch (2.6.1 #72112); curl -X POST alone sends none. */
-         match String::uppercase_ascii request.meth {
-         "POST" | "PUT" | "PATCH" => [ "-H"; "content-length: 0" ]
-         _ => []
-       } else { [ "--data-binary"; "@-" ])
-  match
-    crate::http_engine::request /*~*/method_: request.meth /*~*/url: request.url
-      /*~*/headers: request.headers
-      /*~*/body: (if request.body = "" { None } else { Some(request).body)
-      /*~*/redirects: 0 curl_argv
-      /*~*/deadline: (unix::gettimeofday () + 30.0)
-      ()
-  { // RT-TODO: with
-  Error _ => Error "request failed"
-  Ok(collected) => (
-      match collected.status {
-      unix::WEXITED 0 => 
-          let mut text = collected.raw;
-           let split_blocks = |text| {  };
-             let find = |i| {  };
-               if i + 3 < String::length text
-                  && String::sub text i 4 = "\r\n\r\n"
-               { Some(i)
-               } else { if i < String::length text { find (i + 1)
-               } else { None
-             match find 0 {
-             None => (text, "")
-             Some(i) => 
-                 let mut head = String::sub text 0 i;
-                 let mut rest = 
-                   String::sub text (i + 4) (String::length text - i - 4)
-                 let mut first = 
-                   match String::split_on_char b'\n' head {
-                   | line /*RT-TODO: cons ::*/ , _ => trim line
-                   [] => ""
-                 if
-                   String::length first > 12
-                   && String::sub first 0 12 = "HTTP/1.1 200"
-                   && String::length rest > 5
-                   && String::sub rest 0 5 = "HTTP/"
-                 { split_blocks rest
-                 } else { (head, Rest)
-           let head = |__arg0, body| { split_blocks text }
-           let mut lines = String::split_on_char b'\n' head;
-           let mut status = 
-             match lines {
-             | first /*RT-TODO: cons ::*/ , _ => (
-                 match String::split_on_char b' ' (trim first) {
-                 _ /*RT-TODO: cons ::*/ , code /*RT-TODO: cons ::*/ , _ =>
-                     option::value (int_of_string_opt code) /*~*/default: 0
-                 _ => 0)
-             [] => 0
-           let mut headers = 
-             list::filter_map
-               (|line|
-                 match String::index_opt line b':' {
-                 Some(i) => 
-                     Some
-                       ( trim (String::sub line 0 i),
-                         trim
-                           (String::sub line (i + 1)
-                              (String::length line - i - 1)) )
-                 None => None)
-               (match lines { _ /*RT-TODO: cons ::*/ , rest -> rest | [] -> [])
-           Ok { status; headers; body }
-       _ => Error "request failed")
-
-
-
-
-}}}}}}}}}}}}}}}
+use super::p01::HttpRequest;
+pub fn gitlab_instance_url(env: RtAny, metadata: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_instance_url body not yet ported"); }
+//  match metadata_string metadata "instanceUrl" {
+//  Some(url) if trim url != "" => trim url
+//  _ => (
+//      match env.getenv "GITLAB_INSTANCE_URL" {
+//      Some(url) if trim url != "" => trim url
+//      _ => "https://gitlab.com")
+pub fn gitlab_client_id(env: RtAny, metadata: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_client_id body not yet ported"); }
+//  match metadata_string metadata "clientID" {
+//  Some(client_id) if trim client_id != "" => trim client_id
+//  _ => (
+//      match env.getenv "GITLAB_OAUTH_CLIENT_ID" {
+//      Some(client_id) if trim client_id != "" => trim client_id
+//      _ => crate::provider_plugins::gitlab::LegacyClientId)
+pub fn gitlab_refresh_failure(detail: RtAny, client_id: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_refresh_failure body not yet ported"); }
+//  format!
+//    "%s\n\nThe GitLab refresh token was revoked, expired, or issued to a \
+//     different OAuth application (%s). Sign in to GitLab again."
+//    detail (gitlab_describe_client client_id)
+// /* GitLab rotates the refresh token on every refresh; successes are
+//   retained 60s so a caller holding the pre-rotation credential joins
+//   the same exchange instead of spending the used token again
+//   (gitlab.ts singleFlight). */
+pub fn gitlab_refresh_cache(__arg0: RtAny, __arg1: RtAny, __arg2: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_refresh_cache body not yet ported"); }
+// pub fn gitlab_refresh_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, Credential.value * int)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
+//  hashtbl::create 4
+pub fn gitlab_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_refresh body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { refresh; metadata; _ } =>
+//      let mut instance_url = gitlab_instance_url env metadata;
+//      let mut client_id = gitlab_client_id env metadata;
+//      let mut key = instance_url + "\000" + refresh;
+//      hashtbl::filter_map_inplace
+//        (fun _ (cached, Until) ->
+//          if env.now_ms () < until { Some (cached, Until) } else { None)
+//        gitlab_refresh_cache;
+//      (match hashtbl::find_opt gitlab_refresh_cache key {
+//      Some (cached, Until) if env.now_ms () < until => Ok(cached)
+//      _ => (
+//          match
+//            gitlab_exchange env instance_url client_id
+//              /*~*/describe: gitlab_refresh_failure
+//              [
+//                ("grant_type", "refresh_token");
+//                ("refresh_token", Refresh);
+//                ("redirect_uri", crate::provider_plugins::gitlab::RedirectUri);
+//              ]
+//          { // RT-TODO: with
+//          Ok (_, Credential) =>
+//              hashtbl::replace gitlab_refresh_cache key
+//                (credential, env.now_ms () + 60_000);
+//              Ok(credential)
+//          Error _ as error => error))
+//  _ => Error "credential is not an OAuth credential"
+pub fn gitlab_revoke(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::gitlab_revoke body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { refresh; metadata; _ } =>
+//      revoke_post env
+//        /*~*/url: (gitlab_instance_url env metadata + "/oauth/revoke")
+//        /*~*/headers:
+//          [ ("Content-Type", "application/x-www-form-urlencoded") ]
+//        [
+//          ("token", Refresh);
+//          ("token_type_hint", "refresh_token");
+//          ("client_id", gitlab_client_id env metadata);
+//        ]
+//        /*~*/failure: (|status|
+//          format! "GitLab revocation failed: HTTP %d" status)
+//  _ => Ok ()
+pub fn chatgpt_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::chatgpt_refresh body not yet ported"); }
+//  match chatgpt_metadata (Some(value)) {
+//  None =>
+//      Error
+//        "This ChatGPT connection has no registered client ID. Connect \
+//         again."
+//  Some (client_id, _email) => (
+//      match value {
+//      crate::credential::OAuth { refresh; metadata; _ } => (
+//          let mut headers =
+//            [
+//              ("Content-Type", "application/x-www-form-urlencoded");
+//              ("User-Agent", env.user_agent);
+//            ]
+//          match
+//            post_form env /*~*/url: crate::provider_plugins::chatgpt::token_url headers
+//              [
+//                ("grant_type", "refresh_token");
+//                ("client_id", ClientId);
+//                ("refresh_token", Refresh);
+//                ("resource", crate::provider_plugins::chatgpt::Resource);
+//              ]
+//          { // RT-TODO: with
+//          Error _ as error => error
+//          Ok(response) =>
+//              if response.status < 200 || response.status >= 300 {
+//                let error = |__arg0, _| { oauth_error_fields response.body }
+//                if error = Some("invalid_grant") { {
+//                  /* Remember the rejected client so a later sign-in
+//                     reconnects it (chatgpt.ts expiredClients). */
+//                  let mut expired =
+//                    match
+//                      env.storage_get
+//                        crate::provider_plugins::chatgpt::expired_storage_key
+//                    { // RT-TODO: with
+//                    Some (crate::json::Array(items)) =>
+//                        list::filter_map crate::json::as_string items
+//                    _ => []
+//                  if !(list_::mem client_id expired) {
+//                    env.storage_set
+//                      crate::provider_plugins::chatgpt::expired_storage_key
+//                      (crate::json::Array
+//                         (list_::map
+//                            (|id| crate::json::String(id))
+//                            (expired /*RT-TODO: list append @*/ + [ client_id ])));
+//                  Error
+//                    "This ChatGPT sign-in has expired or was revoked. \
+//                     Connect again."
+//                } else {
+//                  Error (format! "Request failed: %d" response.status)
+//              } else {
+//                match json_of_body response.body {
+//                Some(json) => (
+//                    match
+//                      ( jstring json "access_token",
+//                        jstring json "refresh_token" )
+//                    { // RT-TODO: with
+//                    Some(access), Some(refresh)
+//                      when access != "" && refresh != "" ->
+//                        let mut expires =
+//                          env.now_ms ()
+//                          + int_of_float
+//                              (option_::value (jfloat json "expires_in")
+//                                 /*~*/default: 3600.
+//                              * 1000.)
+//                        /* chatgpt.ts rebuilds metadata on refresh:
+//                           clientID, scopes (new ?? old ?? []),
+//                           email when non-empty; other fields drop. */
+//                        let mut old_scopes =
+//                          match metadata {
+//                          Some(fields) => (
+//                              Vec<Match>::assoc_opt "scopes" fields {
+//                              Some (crate::json::Array(items)) =>
+//                                  list::filter_map crate::json::as_string items
+//                              _ => [])
+//                          None => []
+//                        let mut scopes =
+//                          match jstring json "scope" {
+//                          Some(scope) =>
+//                              scope /*RT-TODO: pipe |>*/ String::split_on_char b' '
+//                              /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
+//                          None => old_scopes
+//                        let mut email = metadata_string metadata "email";
+//                        let mut metadata =
+//                          Some
+//                            ([ ("clientID", crate::json::String(client_id));
+//                               ( "scopes",
+//                                 crate::json::Array
+//                                   (list_::map
+//                                      (|s| crate::json::String(s))
+//                                      scopes) ) ]
+//                            /*RT-TODO: list append @*/ +
+//                            match email {
+//                            Some(email) if email != "" =>
+//                                [ ("email", crate::json::String(email)) ]
+//                            _ => [])
+//                        Ok
+//                          (oauth_credential
+//                             /*~*/method_id: "chatgpt-token-sharing" refresh
+//                             access expires metadata)
+//                    _ =>
+//                        Error
+//                          (format! "Request failed: %d"
+//                             response.status))
+//                None =>
+//                    Error
+//                      (format! "Request failed: %d" response.status))
+//      _ => Error "credential is not an OAuth credential")
+pub fn chatgpt_revoke(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::chatgpt_revoke body not yet ported"); }
+//  match chatgpt_metadata (Some(value)) {
+//  None => Error "This ChatGPT connection has no registered client ID."
+//  Some (client_id, _email) => (
+//      match value {
+//      crate::credential::OAuth { refresh; _ } =>
+//          revoke_post env /*~*/url: crate::provider_plugins::chatgpt::revoke_url
+//            /*~*/headers:
+//              [
+//                ("Content-Type", "application/x-www-form-urlencoded");
+//                ("User-Agent", env.user_agent);
+//              ]
+//            [
+//              ("token", Refresh);
+//              ("token_type_hint", "refresh_token");
+//              ("client_id", ClientId);
+//            ]
+//            /*~*/failure: (|status|
+//              format! "Revocation failed: %d" status)
+//      _ => Ok ())
+pub fn litellm_sign(metadata: RtAny) { panic!("RT-TODO: oauth_exec::litellm_sign body not yet ported"); }
+//  /* litellm.ts SignIn requires baseURL too; without it the
+//     credential is not a browser sign-in and must not renew/revoke. */
+//  match
+//    ( metadata_string metadata "clientID",
+//      metadata_string metadata "tokenEndpoint",
+//      metadata_string metadata "revocationEndpoint",
+//      metadata_string metadata "resource",
+//      metadata_string metadata "baseURL" )
+//  { // RT-TODO: with
+//  Some(client_id), Some(token_endpoint), Some(revocation_endpoint), Some(resource),
+//    Some(base_url)
+//    when client_id != "" && token_endpoint != "" && revocation_endpoint != ""
+//         && resource != "" && base_url != "" ->
+//      Some (client_id, TokenEndpoint, RevocationEndpoint, Resource)
+//  _ => None
+pub fn litellm_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::litellm_refresh body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { refresh; metadata; _ } => (
+//      match litellm_sign metadata {
+//      None =>
+//          Error
+//            "LiteLLM refused to renew your sign-in (the sign-in is \
+//             missing its LiteLLM details). Sign in with LiteLLM again."
+//      Some (client_id, TokenEndpoint, _revocation, Resource) => (
+//          match
+//            litellm_post env /*~*/url: token_endpoint /*~*/json: None
+//              /*~*/form:
+//                (Some
+//                   [
+//                     ("grant_type", "refresh_token");
+//                     ("refresh_token", Refresh);
+//                     ("client_id", ClientId);
+//                     ("resource", Resource);
+//                   ])
+//          { // RT-TODO: with
+//          Error message =>
+//              /* invalid_grant renewal refusal (litellm.ts
+//                 RenewalRefused); litellm_post surfaces the reason. */
+//              if contains /*~*/needle: "invalid_grant" message {
+//                Error
+//                  (format!
+//                     "LiteLLM refused to renew your sign-in (%s). Sign \
+//                      in with LiteLLM again."
+//                     message)
+//              } else { Error message
+//          Ok(response) => (
+//              match json_of_body response.body {
+//              Some(json) => (
+//                  match
+//                    ( jstring json "access_token",
+//                      jstring json "refresh_token",
+//                      jint json "expires_in" )
+//                  { // RT-TODO: with
+//                  Some(access), Some(refresh), Some(expires_in)
+//                    when access != "" && refresh != "" && expires_in > 0 ->
+//                      let mut fields =
+//                        option::value metadata /*~*/default: []
+//                      let mut fields =
+//                        match jstring json "user_id" {
+//                        Some(user_id) if user_id != "" =>
+//                            list::filter
+//                              (|name, _| name != "userID")
+//                              fields
+//                            /*RT-TODO: list append @*/ + [ ("userID", crate::json::String(user_id)) ]
+//                        _ => fields
+//                      let mut fields =
+//                        match jstring json "team_id" {
+//                        Some(team_id) if team_id != "" =>
+//                            list::filter
+//                              (|name, _| name != "teamID")
+//                              fields
+//                            /*RT-TODO: list append @*/ + [ ("teamID", crate::json::String(team_id)) ]
+//                        _ => fields
+//                      Ok
+//                        (oauth_credential /*~*/method_id: "browser" refresh
+//                           access
+//                           /*~*/expires: (env.now_ms () + (expires_in * 1000))
+//                           /*~*/metadata: (Some(fields)))
+//                  _ =>
+//                      Error
+//                        "LiteLLM refused the sign-in: invalid token \
+//                         response")
+//              None =>
+//                  Error
+//                    "LiteLLM refused the sign-in: invalid token response")))
+//  _ => Error "credential is not an OAuth credential"
+pub fn litellm_revoke(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::litellm_revoke body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { refresh; metadata; _ } => (
+//      match litellm_sign metadata {
+//      None => Ok ()
+//      Some (client_id, _token, RevocationEndpoint, _resource) => (
+//          match
+//            litellm_post env /*~*/url: revocation_endpoint /*~*/json: None
+//              /*~*/form:
+//                (Some
+//                   [
+//                     ("token", Refresh);
+//                     ("token_type_hint", "refresh_token");
+//                     ("client_id", ClientId);
+//                   ])
+//          { // RT-TODO: with
+//          Ok(_) => Ok ()
+//          Error _ as error => error))
+//  _ => Ok ()
+pub fn google_revoke(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::google_revoke body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { refresh; _ } => (
+//      match
+//        post_form env /*~*/url: "https://oauth2.googleapis.com/revoke"
+//          /*~*/headers:
+//            [ ("Content-Type", "application/x-www-form-urlencoded") ]
+//          [ ("token", Refresh) ]
+//      { // RT-TODO: with
+//      Error _ as error => error
+//      Ok(response) =>
+//          if response.status = 200 { Ok ()
+//          } else {
+//            Error
+//              (format! "Google revoke failed: HTTP %d"
+//                 response.status))
+//  _ => Ok ()
+pub fn console_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::console_refresh body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { method_id; refresh; metadata; _ } => (
+//      let mut server =
+//        crate::connect::console_server (option_::value metadata /*~*/default: [])
+//      let url = |__arg0, body| {  };
+//        crate::connect::console_refresh_request server refresh
+//      match post_json env url /*~*/headers: (json_headers env) body {
+//      Error _ as error => error
+//      Ok(response) =>
+//          if response.status = 400 {
+//            let error = |__arg0, _| { oauth_error_fields response.body }
+//            if error = Some("invalid_grant") {
+//              Error (crate::connect::console_signed_out_message + ".")
+//            } else {
+//              Error (format! "Request failed: %d" response.status)
+//          } else { if response.status < 200 || response.status >= 300 {
+//            Error (format! "Request failed: %d" response.status)
+//          } else {
+//            match json_of_body response.body {
+//            Some(json) => (
+//                match
+//                  ( jstring json "access_token",
+//                    jstring json "refresh_token",
+//                    jint json "expires_in" )
+//                { // RT-TODO: with
+//                Some(access), Some(refresh), Some(expires_in) =>
+//                    let mut metadata =
+//                      crate::connect::console_refresh_metadata
+//                        /*~*/metadata: (option_::value metadata /*~*/default: [])
+//                        /*~*/org_id: (jstring json "org_id")
+//                    Ok
+//                      (oauth_credential method_id refresh access
+//                         /*~*/expires: (env.now_ms () + (expires_in * 1000))
+//                         /*~*/metadata: (metadata_of metadata))
+//                _ =>
+//                    Error
+//                      (format! "Request failed: %d" response.status))
+//            None =>
+//                Error (format! "Request failed: %d" response.status))
+//  _ => Error "credential is not an OAuth credential"
+pub fn console_revoke(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::console_revoke body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { refresh; metadata; _ } =>
+//      let mut server =
+//        crate::connect::console_server (option_::value metadata /*~*/default: [])
+//      let url = |__arg0, fields| { crate::connect::console_revoke_request server refresh }
+//      revoke_post env url
+//        /*~*/headers: [ ("Content-Type", "application/x-www-form-urlencoded") ]
+//        fields
+//        /*~*/failure: (|status|
+//          format! "Request failed: %d" status)
+//  _ => Ok ()
+// /* implementationFor: refresh/revoke by (integrationID, methodID).
+//   None means no implementation registered, as in the original. */
+pub fn snowflake_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::snowflake_refresh body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { refresh; metadata; _ } =>
+//      /* Env-token override must work even when the saved OAuth
+//         login has expired (snowflake-cortex.ts refresh wrapper). */
+//      let mut env_token =
+//        match env.getenv "SNOWFLAKE_CORTEX_TOKEN" {
+//        Some(token) if trim token != "" => true
+//        _ => (
+//            match env.getenv "SNOWFLAKE_CORTEX_PAT" {
+//            Some(token) if trim token != "" => true
+//            _ => false)
+//      if env_token { Ok(value)
+//      } else {
+//        let mut account =
+//          snowflake_normalize_account
+//            (option_::value (metadata_string metadata "account") /*~*/default: "")
+//        (match
+//           snowflake_token env account
+//             [ ("grant_type", "refresh_token"); ("refresh_token", Refresh) ]
+//         { // RT-TODO: with
+//        Ok (_, Credential) => Ok(credential)
+//        Error _ as error => error)
+//  _ => Error "credential is not an OAuth credential"
+pub fn poe_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::poe_refresh body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { expires; _ } =>
+//      if expires > env.now_ms () { Ok(value)
+//      } else { Error crate::provider_plugins::poe::refresh_error
+//  _ => Error "credential is not an OAuth credential"
+pub fn digitalocean_revoke(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::digitalocean_revoke body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { access; _ } =>
+//      revoke_post env
+//        /*~*/url: "https://cloud.digitalocean.com/v1/oauth/revoke"
+//        /*~*/headers:
+//          [
+//            ("Authorization", "Bearer " + access);
+//            ("Content-Type", "application/x-www-form-urlencoded");
+//          ]
+//        [ ("token", Access) ]
+//        /*~*/failure: (|_| "DigitalOcean revocation failed")
+//  _ => Ok ()
+pub fn openai_legacy_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::openai_legacy_refresh body not yet ported"); }
+//  match value {
+//  crate::credential::OAuth { method_id; refresh; metadata; _ } => (
+//      match
+//        post_form env /*~*/url: (openai_issuer + "/oauth/token")
+//          /*~*/headers:
+//            [
+//              ("Content-Type", "application/x-www-form-urlencoded");
+//              ("User-Agent", env.user_agent);
+//            ]
+//          [
+//            ("grant_type", "refresh_token");
+//            ("refresh_token", Refresh);
+//            ("client_id", OpenaiClientId);
+//          ]
+//      { // RT-TODO: with
+//      Error _ as error => error
+//      Ok(response) =>
+//          if response.status < 200 || response.status >= 300 {
+//            Error (format! "Request failed: %d" response.status)
+//          } else {
+//            match json_of_body response.body {
+//            Some(json) => (
+//                match openai_credential env method_id json {
+//                Ok (crate::credential::OAuth(next)) =>
+//                    /* Keep old metadata when the refreshed token
+//                       carries no accountID (openai.ts refresh). */
+//                    Ok
+//                      (crate::credential::OAuth
+//                         {
+//                           next { // RT-TODO: with
+//                           metadata =
+//                             (match next.metadata {
+//                              Some(_) as metadata => metadata
+//                              None => metadata);
+//                         })
+//                Ok(_) as ok => ok
+//                Error _ as error => error)
+//            None =>
+//                Error (format! "Request failed: %d" response.status))
+//  _ => Error "credential is not an OAuth credential"
+pub fn refresh_impl(env: RtAny, integration_id: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::refresh_impl body not yet ported"); }
+//  match (integration_id, Value) {
+//  "xai", crate::credential::OAuth { method_id = "device" | "browser"; _ } =>
+//      Some (xai_refresh env value)
+//  "gitlab", crate::credential::OAuth { method_id = "pkce"; _ } =>
+//      Some (gitlab_refresh env value)
+//  "openai", crate::credential::OAuth { method_id = "chatgpt-token-sharing"; _ } =>
+//      Some (chatgpt_refresh env value)
+//  "openai",
+//    crate::credential::OAuth
+//      { method_id = ("chatgpt-browser" | "chatgpt-headless"); _ } ->
+//      Some (openai_legacy_refresh env value)
+//  "litellm", crate::credential::OAuth { method_id = "browser"; _ } =>
+//      Some (litellm_refresh env value)
+//  "google-ai-plan", crate::credential::OAuth { method_id = "google"; _ } =>
+//      Some (google_refresh env value)
+//  "opencode", crate::credential::OAuth { method_id = "device"; _ } =>
+//      Some (console_refresh env value)
+//  "snowflake-cortex", crate::credential::OAuth { method_id = "browser"; _ } =>
+//      Some (snowflake_refresh env value)
+//  "poe", crate::credential::OAuth { method_id = "browser"; _ } =>
+//      Some (poe_refresh env value)
+//  _ => None
+pub fn revoke_impl(env: RtAny, integration_id: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::revoke_impl body not yet ported"); }
+//  match (integration_id, Value) {
+//  "xai", crate::credential::OAuth { method_id = "device" | "browser"; _ } =>
+//      Some (xai_revoke env value)
+//  "gitlab", crate::credential::OAuth { method_id = "pkce"; _ } =>
+//      Some (gitlab_revoke env value)
+//  "openai", crate::credential::OAuth { method_id = "chatgpt-token-sharing"; _ } =>
+//      Some (chatgpt_revoke env value)
+//  "litellm", crate::credential::OAuth { method_id = "browser"; _ } =>
+//      Some (litellm_revoke env value)
+//  "google-ai-plan", crate::credential::OAuth { method_id = "google"; _ } =>
+//      Some (google_revoke env value)
+//  "opencode", crate::credential::OAuth { method_id = "device"; _ } =>
+//      Some (console_revoke env value)
+//  "digitalocean", crate::credential::OAuth { method_id = "browser"; _ } =>
+//      Some (digitalocean_revoke env value)
+//  _ => None
+// /* connection.resolve: refresh only when an implementation exists and
+//   the token is expiring, through the credential refresh lock. */
+pub fn resolve_credential(env: RtAny, store: RtAny, lock_dir: Option<RtAny>, id: RtAny) { panic!("RT-TODO: oauth_exec::resolve_credential body not yet ported"); }
+//  match crate::credential::get store id {
+//  None => Ok(None)
+//  Some(entry) =>
+//      crate::oauth_refresh::resolve store ?lock_dir
+//        /*~*/now_ms: (|| env.now_ms ())
+//        id
+//        /*~*/refresh_impl:
+//          (match entry.crate::credential::value {
+//          crate::credential::OAuth { method_id; _ } =>
+//              if
+//                not
+//                  (list_::mem (entry.integration_id, MethodId)
+//                     [
+//                       ("xai", "device");
+//                       ("xai", "browser");
+//                       ("gitlab", "pkce");
+//                       ("openai", "chatgpt-token-sharing");
+//                       ("openai", "chatgpt-browser");
+//                       ("openai", "chatgpt-headless");
+//                       ("litellm", "browser");
+//                       ("google-ai-plan", "google");
+//                       ("opencode", "device");
+//                       ("snowflake-cortex", "browser");
+//                       ("poe", "browser");
+//                     ])
+//              { None
+//              } else {
+//                Some
+//                  (|current|
+//                    match
+//                      refresh_impl env
+//                        /*~*/integration_id: entry.integration_id current
+//                    { // RT-TODO: with
+//                    Some(result) => result
+//                    None => Ok(current))
+//          _ => None)
+//        ()
+// /* connection.remove: revoke first (best-effort), then remove local. */
+pub fn remove_credential(env: RtAny, store: RtAny, id: RtAny) { panic!("RT-TODO: oauth_exec::remove_credential body not yet ported"); }
+//  (match crate::credential::get store id {
+//  Some(entry) => (
+//      match entry.crate::credential::value { crate::credential::OAuth _ as value =>
+//          let mut _ = (revoke_impl env /*~*/integration_id: entry.integration_id value)
+//      _ => ())
+//  None => ()), crate::credential::remove store id
+// /* Http_engine transport shared by the CLI and server executors:
+//   status, headers and body from one request; proxy CONNECT / 1xx
+//   header blocks are skipped. Body goes over stdin, never argv.
+//   No redirects (LiteLLM posts must not replay codes). */
+pub fn curl_transport(request: HttpRequest) { panic!("RT-TODO: oauth_exec::curl_transport body not yet ported"); }
+//  pub fn curl_argv(_config: RtAny) {  };
+//    [ "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; request.meth;
+//      request.url ]
+//    /*RT-TODO: list append @*/ + list::concat_map (|k, v| [ "-H"; k + ": " + v ]) request.headers
+//    /*RT-TODO: list append @*/ + (if request.body = "" {
+//         /* Bodyless POST/PUT/PATCH sends Content-Length: 0 like
+//            fetch (2.6.1 #72112); curl -X POST alone sends none. */
+//         match String::uppercase_ascii request.meth {
+//         "POST" | "PUT" | "PATCH" => [ "-H"; "content-length: 0" ]
+//         _ => []
+//       } else { [ "--data-binary"; "@-" ])
+//  match
+//    crate::http_engine::request /*~*/method_: request.meth /*~*/url: request.url
+//      /*~*/headers: request.headers
+//      /*~*/body: (if request.body = "" { None } else { Some(request).body)
+//      /*~*/redirects: 0 curl_argv
+//      /*~*/deadline: (unix::gettimeofday () + 30.0)
+//      ()
+//  { // RT-TODO: with
+//  Error _ => Error "request failed"
+//  Ok(collected) => (
+//      match collected.status {
+//      unix::WEXITED 0 =>
+//          let mut text = collected.raw;
+//           let split_blocks = |text| {  };
+//             let find = |i| {  };
+//               if i + 3 < String::length text
+//                  && String::sub text i 4 = "\r\n\r\n"
+//               { Some(i)
+//               } else { if i < String::length text { find (i + 1)
+//               } else { None
+//             match find 0 {
+//             None => (text, "")
+//             Some(i) =>
+//                 let mut head = String::sub text 0 i;
+//                 let mut rest =
+//                   String::sub text (i + 4) (String::length text - i - 4)
+//                 let mut first =
+//                   match String::split_on_char b'\n' head {
+//                   | line /*RT-TODO: cons ::*/ , _ => trim line
+//                   [] => ""
+//                 if
+//                   String::length first > 12
+//                   && String::sub first 0 12 = "HTTP/1.1 200"
+//                   && String::length rest > 5
+//                   && String::sub rest 0 5 = "HTTP/"
+//                 { split_blocks rest
+//                 } else { (head, Rest)
+//           let head = |__arg0, body| { split_blocks text }
+//           let mut lines = String::split_on_char b'\n' head;
+//           let mut status =
+//             match lines {
+//             | first /*RT-TODO: cons ::*/ , _ => (
+//                 match String::split_on_char b' ' (trim first) {
+//                 _ /*RT-TODO: cons ::*/ , code /*RT-TODO: cons ::*/ , _ =>
+//                     option::value (int_of_string_opt code) /*~*/default: 0
+//                 _ => 0)
+//             [] => 0
+//           let mut headers =
+//             list::filter_map
+//               (|line|
+//                 match String::index_opt line b':' {
+//                 Some(i) =>
+//                     Some
+//                       ( trim (String::sub line 0 i),
+//                         trim
+//                           (String::sub line (i + 1)
+//                              (String::length line - i - 1)) )
+//                 None => None)
+//               (match lines { _ /*RT-TODO: cons ::*/ , rest -> rest | [] -> [])
+//           Ok { status; headers; body }
+//       _ => Error "request failed")

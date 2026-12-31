@@ -11,14 +11,14 @@
 // ---- Keccak-f[1600] ----
 
 pub fn keccak_rc() {
-  vec![ 0x0000000000000001L, 0x0000000000008082L, 0x800000000000808aL,
-     0x8000000080008000L, 0x000000000000808bL, 0x0000000080000001L,
-     0x8000000080008081L, 0x8000000000008009L, 0x000000000000008aL,
-     0x0000000000000088L, 0x0000000080008009L, 0x000000008000000aL,
-     0x000000008000808bL, 0x800000000000008bL, 0x8000000000008089L,
-     0x8000000000008003L, 0x8000000000008002L, 0x8000000000000080L,
-     0x000000000000800aL, 0x800000008000000aL, 0x8000000080008081L,
-     0x8000000000008080L, 0x0000000080000001L, 0x8000000080008008L ]
+  vec![ 0x0000000000000001u64, 0x0000000000008082u64, 0x800000000000808au64,
+     0x8000000080008000u64, 0x000000000000808bu64, 0x0000000080000001u64,
+     0x8000000080008081u64, 0x8000000000008009u64, 0x000000000000008au64,
+     0x0000000000000088u64, 0x0000000080008009u64, 0x000000008000000au64,
+     0x000000008000808bu64, 0x800000000000008bu64, 0x8000000000008089u64,
+     0x8000000000008003u64, 0x8000000000008002u64, 0x8000000000000080u64,
+     0x000000000000800au64, 0x800000008000000au64, 0x8000000080008081u64,
+     0x8000000000008080u64, 0x0000000080000001u64, 0x8000000080008008u64 ]
 
 // rotation offsets r[x][y], lane index x + 5*y
 } // RT-TODO: value binding, call-site shape
@@ -109,7 +109,7 @@ pub fn sponge<T0, T1, T4, T5>(rate: T0, suffix: T1, input: String, out_len: i64,
   st.(last / 8) =
     Int64.(
       logxor st.(last / 8)
-        (shift_left 0x80L (8 * (last % 8))));
+        (shift_left 0x80u64 (8 * (last % 8))));
   keccak_f1600 st;
   let out = crate::bytes::make(out_len) '\000' ;
   let produced = 0 ;
@@ -119,7 +119,7 @@ pub fn sponge<T0, T1, T4, T5>(rate: T0, suffix: T1, input: String, out_len: i64,
       let lane = i / 8 and sh = 8 * (i % 8) ;
       crate::bytes::set(out, (produced + i))
         (crate::char::chr
-           Int64.(to_int (logand (shift_right_logical st.(lane) sh) 0xffL)))
+           Int64.(to_int (logand (shift_right_logical st.(lane) sh) 0xffu64)))
     };
     produced:  produced + take;
     if produced < out_len { keccak_f1600 st
@@ -188,7 +188,7 @@ pub fn zeta_pow<T0>(i: T0) {
   acc
 }
 
-pub fn ntt<T1, T2>(f: poly, arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
+pub fn ntt<T1, T2>(f: Poly, arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
   let f = crate::array::copy(f) ;
   let len = 128 and kk = 1 ;
   while len >= 2 { /*RT-TODO do*/
@@ -208,7 +208,7 @@ pub fn ntt<T1, T2>(f: poly, arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
   f
 }
 
-pub fn ntt_inv<T1, T2>(f: poly, arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
+pub fn ntt_inv<T1, T2>(f: Poly, arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
   let f = crate::array::copy(f) ;
   let len = 2 and kk = 127 ;
   while len <= 128 { /*RT-TODO do*/
@@ -228,7 +228,7 @@ pub fn ntt_inv<T1, T2>(f: poly, arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
   crate::array::map((|x| (x * 3303) % q), f)
 }
 
-pub fn mul_ntt<T2, T3>(a: poly, b: poly, arg2: T2 /*RT-TODO pattern :*/, poly: T3) {
+pub fn mul_ntt<T2, T3>(a: Poly, b: Poly, arg2: T2 /*RT-TODO pattern :*/, poly: T3) {
   let c = poly_zero () ;
   for i = 0 to 127 { /*RT-TODO do*/
     let gamma =
@@ -314,7 +314,7 @@ pub fn decompress<T0, T1>(d: T0, y: T1) {
 // ByteEncode_d / ByteDecode_d, d in {1,4,10,12}.
 }
 
-pub fn byte_encode<T0, T2, T3>(d: T0, f: poly, arg2: T2 /*RT-TODO pattern :*/, string_: T3) {
+pub fn byte_encode<T0, T2, T3>(d: T0, f: Poly, arg2: T2 /*RT-TODO pattern :*/, string_: T3) {
   let out = crate::bytes::make((32 * d)) '\000' ;
   let bitpos = 0 ;
   for i = 0 to 255 { /*RT-TODO do*/

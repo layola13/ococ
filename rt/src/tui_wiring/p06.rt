@@ -1,6 +1,9 @@
 // Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 06 of 14,
 // source lines 3068-9688 (fragment of run; stitch with neighbouring parts in compile phase).
 // Copy phase: script-assisted OCaml -> Rattle transliteration;
+
+// Anonymous-record payload of tui_attention Execution_failed (lib/tui_attention.ml).
+pub struct ExecutionFailed { pub session_id: String, pub error_type: String, pub message: String }
 // RT-TODO marks untranslatable shapes for the compile/fix loop.
 use super::*;
 
@@ -186,7 +189,7 @@ pub fn run_part06_stitch() {
                                             }, None => { ("", "Session failed")
                                             }
                                             }
-                                            }; emit((crate::tui_attention::TuiAttention::Execution_failed(/* RT-TODO: record type */ RtRecord {
+                                            }; emit((crate::tui_attention::TuiAttention::Execution_failed(/* RT-TODO: record type */ ExecutionFailed {
                                             session_id: id, error_type: error_type, message: message
                                             })))
                                             }

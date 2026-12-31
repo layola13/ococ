@@ -853,3 +853,5 @@ pub fn run_remote(endpoint: RtAny, options: Run_cmdOptions, sink: RtAny, directo
                                                                   else "reject")) ]
                                                           @
 } // RT-TODO: giant decl split, see continuation
+} // RT-TODO stitch: giant decl continuation in next part
+} // RT-TODO stitch close

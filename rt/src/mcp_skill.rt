@@ -47,7 +47,7 @@ pub fn parse_file_path(value: crate::json::Json) {
 // known by path and digest. Files outside the skill's folder, or
 // with paths that aren't safe, aren't part of it.
 // RT-TODO: return type of parse_entry to pin in compile phase.
-pub fn parse_entry(server: Server /* ~server */, entry: crate::mcp::Skill) {
+pub fn parse_entry(server: String /* ~server */, entry: crate::mcp::Skill) {
     let rejected = |reason| { Rejected(Record /* RT-TODO record type */ { server: server.clone(), uri: entry.uri, reason: reason.clone() }) }; /* RT-TODO inner recursive fn -> closure */
     match entry.resources {
     Dynamic => { rejected(Dynamic) },
@@ -94,7 +94,7 @@ pub fn accept(entries: String) {
 // A server name as an ID's first part, which can't hold a path
 // separator: uber/gateway becomes uber%2Fgateway.
 // RT-TODO: return type of label to pin in compile phase.
-pub fn label(server: Server) {
+pub fn label(server: String) {
     server.split(b'/' as char).map(|_s| _s.to_string()).collect::<Vec<_>>().join(&"%2F".to_string()).split(b'\\' as char).map(|_s| _s.to_string()).collect::<Vec<_>>().join(&"%5C".to_string())
 }
 
@@ -173,12 +173,12 @@ pub struct Registry {
 // The ID each skill registered under, by server and URI.
 // mcp.readSkill / mcp.getSkill, injected by the host wiring.
 // RT-TODO: return type of key to pin in compile phase.
-pub fn key(server: Server, uri: String) {
+pub fn key(server: String, uri: String) {
     ((server + " ".to_string()) + uri)
 }
 
 // RT-TODO: return type of cache_key to pin in compile phase.
-pub fn cache_key(skill: Skill, digest: String, file: String) {
+pub fn cache_key(skill: crate::mcp::Skill, digest: String, file: String) {
     ((((((skill.server + " ".to_string()) + skill.entry.uri) + " ".to_string()) + file.clone().unwrap_or_else(|| manifest_name)) + " ".to_string()) + digest)
 }
 
@@ -209,7 +209,7 @@ pub fn registrations(registry: Registry) {
 // otherwise confirmed skills of that server clear and the listed
 // set is replaced. Returns whether a reload is needed.
 // RT-TODO: return type of skills_changed to pin in compile phase.
-pub fn skills_changed(mut registry: Registry, server: Server /* ~server */, entries: String) {
+pub fn skills_changed(mut registry: Registry, server: String /* ~server */, entries: String) {
     let (listed, _) = accept(entries);
     let next = listed.iter().cloned().filter(|_x| (|skill| { (skill.server == server) })(_x.clone())).collect::<Vec<_>>();
     let before = registry.listed.iter().cloned().filter(|_x| (|skill| { (skill.server == server) })(_x.clone())).collect::<Vec<_>>().iter().cloned().map((|skill| { skill.version })).collect::<Vec<_>>();
@@ -223,7 +223,7 @@ pub fn skills_changed(mut registry: Registry, server: Server /* ~server */, entr
 // Read one verified file, cached by server/skill/digest. Errors
 // carry the LoadError reason shape.
 // RT-TODO: return type of read to pin in compile phase.
-pub fn read(registry: Registry, skill: Skill, id: String, digest: String, file: String) {
+pub fn read(registry: Registry, skill: crate::mcp::Skill, id: String, digest: String, file: String) {
     let cache_key = cache_key(skill, digest, file);
     match registry.cache.get(&cache_key).cloned() {
     Some(cached) => { Ok(cached) },

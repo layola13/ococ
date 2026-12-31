@@ -8,7 +8,7 @@
    (media parts and tool-result file content); the runner wiring
    that feeds real requests through [bound_media] is a later
    section.  */
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Kind {
     Image,
     Pdf,
@@ -16,20 +16,20 @@ pub enum Kind {
     Audio,
 }
 
-pub fn kinds() {
-    vec![Image, Pdf, Video, Audio]
+pub fn kinds() -> Vec<Kind> {
+    vec![Kind::Image, Kind::Pdf, Kind::Video, Kind::Audio]
 }
 
-pub fn kind_name<Tg0>(__arg: Tg0) {
+pub fn kind_name(__arg: Kind) -> &'static str {
     match __arg {
-        Image => "image",
-        Pdf => "pdf",
-        Video => "video",
-        Audio => "audio",
+        Kind::Image => "image",
+        Kind::Pdf => "pdf",
+        Kind::Video => "video",
+        Kind::Audio => "audio",
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Counts {
     pub image: i64,
     pub pdf: i64,
@@ -37,26 +37,26 @@ pub struct Counts {
     pub audio: i64,
 }
 
-pub fn zero_counts() {
+pub fn zero_counts() -> Counts {
     Counts { image: 0, pdf: 0, video: 0, audio: 0 }
 }
 
-pub fn count_of<Tg0, Tg1>(counts: Tg0, __arg: Tg1) {
+pub fn count_of(counts: Counts, __arg: Kind) -> i64 {
     match __arg {
-        Image => counts.image,
-        Pdf => counts.pdf,
-        Video => counts.video,
-        Audio => counts.audio,
+        Kind::Image => counts.image,
+        Kind::Pdf => counts.pdf,
+        Kind::Video => counts.video,
+        Kind::Audio => counts.audio,
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Window {
     pub trigger: i64,
     pub target: i64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Bounds {
     pub counts: Vec<(Kind, Window)>,
     pub total_bytes: Option<Window>,
@@ -67,32 +67,33 @@ pub struct Bounds {
    MAX_COUNT_PATTERNS and KIND_PATTERNS, case-insensitive like the
    /i flag. A matcher maps a position to every (end, capture) it
    can reach.  */
-pub type Matcher = fn(String, i64) -> Vec<(i64, Option<String>)>;
+pub type Matcher = std::rc::Rc<dyn Fn(String, i64) -> Vec<(i64, Option<String>)> + Drop>;
 
-pub fn is_word_char<Tg0>(c: Tg0) {
+pub fn is_word_char(c: u8) -> bool {
     (((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'_'))
 }
 
-pub fn is_space<Tg0>(c: Tg0) {
+pub fn is_space(c: u8) -> bool {
     ((((((c == b' ') || (c == b'\t')) || (c == b'\n')) || (c == b'\r')) || (c == b'\x0b')) || (c == b'\x0c'))
 }
 
-pub fn lit<Tg0>(text: Tg0) -> Matcher {
-    |input, pos| {
+pub fn lit(text: &str) -> Matcher {
+    let text = text.to_string();
+    std::rc::Rc::new(move |input: String, pos: i64| {
         let len = (text.len() as i64);
         if (((pos + len) <= (input.len() as i64)) && (input[(pos) as usize..((pos) + (len)) as usize].to_string().to_ascii_lowercase() == text.to_ascii_lowercase())) {
             vec![((pos + len), None)]
         } else {
             Vec::new()
         }
-    }
+    })
 }
 
-pub fn boundary<Tg0, Tg1>(input: Tg0, pos: Tg1) -> Matcher {
+pub fn boundary(input: String, pos: i64) -> Vec<(i64, Option<String>)> {
     {
-        let before = ((pos > 0) && (is_word_char)(input[((pos - 1)) as usize]));
+        let before = ((pos > 0) && (is_word_char)(input.as_bytes()[((pos - 1)) as usize]));
         {
-            let after = ((pos < (input.len() as i64)) && (is_word_char)(input[(pos) as usize]));
+            let after = ((pos < (input.len() as i64)) && (is_word_char)(input.as_bytes()[(pos) as usize]));
             if (before != after) {
                 vec![(pos, None)]
             } else {
@@ -102,118 +103,120 @@ pub fn boundary<Tg0, Tg1>(input: Tg0, pos: Tg1) -> Matcher {
     }
 }
 
-pub fn seq<Tg0>(matchers: Tg0) -> Matcher {
-    |input, pos| matchers.iter().cloned().fold(vec![(pos, None)], |acc, x| (|states, matcher| states.iter().cloned().flat_map(|__p0| {
-        let (pos, capture) = __p0;
-        (matcher)(input, pos).iter().cloned().map(|__p0| {
-            let (next, found) = __p0;
-            (next, match found {
-                Some(_) => found,
-                None => capture,
-            })
+pub fn seq(matchers: Vec<Matcher>) -> Matcher {
+    std::rc::Rc::new(move |input: String, pos: i64| matchers.iter().cloned().fold(vec![(pos, None)], |acc, matcher| {
+        acc.iter().cloned().flat_map(|__p0| {
+            let (pos, capture) = __p0;
+            (matcher)(input.clone(), pos).iter().cloned().map(|__p0| {
+                let (next, found) = __p0;
+                (next, match found {
+                    Some(_) => found,
+                    None => capture.clone(),
+                })
+            }).collect::<Vec<_>>()
         }).collect::<Vec<_>>()
-    }).collect::<Vec<_>>())(acc, x))
+    }))
 }
 
-pub fn alt<Tg0>(matchers: Tg0) -> Matcher {
-    |input, pos| matchers.iter().cloned().flat_map(|matcher| (matcher)(input, pos)).collect::<Vec<_>>()
+pub fn alt(matchers: Vec<Matcher>) -> Matcher {
+    std::rc::Rc::new(move |input: String, pos: i64| matchers.iter().cloned().flat_map(|matcher| (matcher)(input.clone(), pos)).collect::<Vec<_>>())
 }
 
-pub fn opt<Tg0>(matcher: Tg0) -> Matcher {
-    |input, pos| { let mut v = vec![(pos, None)]; v.extend((matcher)(input, pos)); v }
+pub fn opt(matcher: Matcher) -> Matcher {
+    std::rc::Rc::new(move |input: String, pos: i64| { let mut v = vec![(pos, None)]; v.extend((matcher)(input, pos)); v })
 }
 
-pub fn plus<Tg0>(predicate: Tg0) -> Matcher {
-    |input, pos| {
-        fn go<Tg0, Tg1>(pos: Tg0, acc: Tg1) {
-            if ((pos < (input.len() as i64)) && (predicate)(input[(pos) as usize])) {
-                (go)((pos + 1), { let mut v = vec![((pos + 1), None)]; v.extend(acc); v })
-            } else {
-                acc
-            }
+pub fn plus(predicate: fn(u8) -> bool) -> Matcher {
+    std::rc::Rc::new(move |input: String, pos: i64| {
+        let mut acc = Vec::new();
+        let mut pos = pos;
+        while ((pos < (input.len() as i64)) && (predicate)(input.as_bytes()[(pos) as usize])) {
+            pos += 1;
+            acc.push((pos, None));
         }
-        (go)(pos, Vec::new())
-    }
+        acc.reverse();
+        acc
+    })
 }
 
 // Greedy first, like a regex quantifier.
-pub fn ws_plus() {
+pub fn ws_plus() -> Matcher {
     (plus)(is_space)
 }
 
-pub fn ws_star<Tg0, Tg1>(input: Tg0, pos: Tg1) -> Matcher {
-    { let mut v = vec![(pos, None)]; v.extend((plus)(is_space, input, pos)); v }
+pub fn ws_star(input: String, pos: i64) -> Vec<(i64, Option<String>)> {
+    { let mut v = vec![(pos, None)]; v.extend((ws_plus())(input, pos)); v }
 }
 
-pub fn non_ws_plus() {
+pub fn non_ws_plus() -> Matcher {
     (plus)(|c| (!(is_space)(c)))
 }
 
-pub fn capture_digits<Tg0, Tg1>(input: Tg0, pos: Tg1) -> Matcher {
-    (plus)(|c| ((c >= b'0') && (c <= b'9')), input, pos).iter().cloned().map(|__p0| {
+pub fn capture_digits(input: String, pos: i64) -> Vec<(i64, Option<String>)> {
+    ((plus)(|c| ((c >= b'0') && (c <= b'9'))))(input.clone(), pos).iter().cloned().map(|__p0| {
         let (next, _) = __p0;
         (next, Some(input[(pos) as usize..((pos) + ((next - pos))) as usize].to_string()))
     }).collect::<Vec<_>>()
 }
 
-pub fn capture_word<Tg0>(word: Tg0) -> Matcher {
-    |input, pos| (lit)(word, input, pos).iter().cloned().map(|__p0| {
+pub fn capture_word(word: &str) -> Matcher {
+    let word = word.to_string();
+    std::rc::Rc::new(move |input: String, pos: i64| (lit)(&word)(input, pos).iter().cloned().map(|__p0| {
         let (next, _) = __p0;
-        (next, Some(word))
-    }).collect::<Vec<_>>()
+        (next, Some(word.clone()))
+    }).collect::<Vec<_>>())
 }
 
-pub fn search<Tg0, Tg1>(matcher: Tg0, input: Tg1) {
-    {
-        fn go<Tg0>(pos: Tg0) {
-            if (pos > (input.len() as i64)) {
-                None
-            } else {
-                match (matcher)(input, pos) {
-                    [(_, capture), _ @ ..] => Some(capture),
-                    [] => (go)((pos + 1)),
-                }
-            }
+pub fn search(matcher: Matcher, input: String) -> Option<Option<String>> {
+    let mut pos = 0;
+    loop {
+        if (pos > (input.len() as i64)) {
+            return None;
         }
-        (go)(0)
+        let results = (matcher)(input.clone(), pos);
+        if results.is_empty() {
+            pos += 1;
+        } else {
+            return Some(results[0].1.clone());
+        }
     }
 }
 
-pub fn kind_word() {
+pub fn kind_word() -> Matcher {
     (alt)(vec![(seq)(vec![(lit)("image"), (opt)((lit)("s"))]), (seq)(vec![(lit)("pdf"), (opt)((lit)("s"))]), (seq)(vec![(lit)("document"), (opt)((lit)("s"))]), (seq)(vec![(lit)("video"), (opt)((lit)("s"))]), (seq)(vec![(lit)("audio"), (opt)((lit)("s"))])])
 }
 
-pub fn kind_patterns() {
-    vec![(Pdf, (alt)(vec![(seq)(vec![boundary, (lit)("pdf"), (opt)((lit)("s")), boundary]), (seq)(vec![boundary, (lit)("document"), (opt)((lit)("s")), boundary]), (seq)(vec![boundary, (lit)("too_many_pdfs"), boundary])])), (Video, (alt)(vec![(seq)(vec![boundary, (lit)("video"), (opt)((lit)("s")), boundary]), (seq)(vec![boundary, (lit)("too_many_videos"), boundary])])), (Audio, (alt)(vec![(seq)(vec![boundary, (lit)("audio"), (opt)((lit)("s")), boundary]), (seq)(vec![boundary, (lit)("too_many_audios"), boundary])])), (Image, (alt)(vec![(seq)(vec![boundary, (lit)("image"), (opt)((lit)("s")), boundary]), (seq)(vec![boundary, (lit)("too_many_images"), boundary])]))]
+pub fn kind_patterns() -> Vec<(Kind, Matcher)> {
+    vec![(Kind::Pdf, (alt)(vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("pdf"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("document"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("too_many_pdfs"), std::rc::Rc::new(boundary) as Matcher])])), (Kind::Video, (alt)(vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("video"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("too_many_videos"), std::rc::Rc::new(boundary) as Matcher])])), (Kind::Audio, (alt)(vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("audio"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("too_many_audios"), std::rc::Rc::new(boundary) as Matcher])])), (Kind::Image, (alt)(vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("image"), (opt)((lit)("s")), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("too_many_images"), std::rc::Rc::new(boundary) as Matcher])]))]
 }
 
-pub fn max_count_patterns() {
-    vec![(seq)(vec![boundary, (lit)("max"), (opt)((lit)("imum")), (opt)((seq)(vec![ws_plus, (lit)("allowed")])), (opt)((seq)(vec![ws_plus, (opt)((seq)(vec![(lit)("number"), ws_plus, (lit)("of"), ws_plus])), kind_word])), (opt)((seq)(vec![ws_plus, (lit)("for"), ws_plus, (lit)("model"), ws_plus, non_ws_plus])), (opt)((seq)(vec![ws_plus, (alt)(vec![(lit)("of"), (lit)("is")])])), (alt)(vec![(seq)(vec![ws_star, (lit)(":"), ws_star]), (seq)(vec![ws_star, (lit)("("), ws_star]), ws_plus]), capture_digits, boundary]), (seq)(vec![boundary, (lit)("at most "), capture_digits, (lit)(" "), (opt)((lit)("new ")), (alt)(vec![(lit)("image"), (lit)("pdf"), (lit)("document"), (lit)("video"), (lit)("audio")]), (opt)((alt)(vec![(lit)("s"), (lit)("(s)")])), boundary]), (seq)(vec![boundary, (alt)(vec![(plus)(|c| ((c >= b'0') && (c <= b'9'))), kind_word, (seq)(vec![(lit)("page"), (opt)((lit)("s"))])]), ws_star, (lit)(">"), ws_star, capture_digits, boundary]), (seq)(vec![boundary, (lit)("limit"), ws_star, (alt)(vec![(seq)(vec![(lit)("of"), ws_plus]), (seq)(vec![(lit)("("), ws_star])]), capture_digits, boundary]), (seq)(vec![boundary, (lit)("may include "), (alt)(vec![(capture_word)("one"), capture_digits]), (lit)(" "), kind_word, boundary])]
+pub fn max_count_patterns() -> Vec<Matcher> {
+    vec![(seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("max"), (opt)((lit)("imum")), (opt)((seq)(vec![ws_plus(), (lit)("allowed")])), (opt)((seq)(vec![ws_plus(), (opt)((seq)(vec![(lit)("number"), ws_plus(), (lit)("of"), ws_plus()])), kind_word()])), (opt)((seq)(vec![ws_plus(), (lit)("for"), ws_plus(), (lit)("model"), ws_plus(), non_ws_plus()])), (opt)((seq)(vec![ws_plus(), (alt)(vec![(lit)("of"), (lit)("is")])])), (alt)(vec![(seq)(vec![std::rc::Rc::new(ws_star) as Matcher, (lit)(":"), std::rc::Rc::new(ws_star) as Matcher]), (seq)(vec![std::rc::Rc::new(ws_star) as Matcher, (lit)("("), std::rc::Rc::new(ws_star) as Matcher]), ws_plus()]), std::rc::Rc::new(capture_digits) as Matcher, std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("at most "), std::rc::Rc::new(capture_digits) as Matcher, (lit)(" "), (opt)((lit)("new ")), (alt)(vec![(lit)("image"), (lit)("pdf"), (lit)("document"), (lit)("video"), (lit)("audio")]), (opt)((alt)(vec![(lit)("s"), (lit)("(s)")])), std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (alt)(vec![(plus)(|c| ((c >= b'0') && (c <= b'9'))), kind_word(), (seq)(vec![(lit)("page"), (opt)((lit)("s"))])]), std::rc::Rc::new(ws_star) as Matcher, (lit)(">"), std::rc::Rc::new(ws_star) as Matcher, std::rc::Rc::new(capture_digits) as Matcher, std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("limit"), std::rc::Rc::new(ws_star) as Matcher, (alt)(vec![(seq)(vec![(lit)("of"), ws_plus()]), (seq)(vec![(lit)("("), std::rc::Rc::new(ws_star) as Matcher])]), std::rc::Rc::new(capture_digits) as Matcher, std::rc::Rc::new(boundary) as Matcher]), (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("may include "), (alt)(vec![(capture_word)("one"), std::rc::Rc::new(capture_digits) as Matcher]), (lit)(" "), kind_word(), std::rc::Rc::new(boundary) as Matcher])]
 }
 
-pub fn scoped_cap_pattern() {
-    (seq)(vec![boundary, (lit)("per "), (alt)(vec![(lit)("turn"), (lit)("message")]), boundary])
+pub fn scoped_cap_pattern() -> Matcher {
+    (seq)(vec![std::rc::Rc::new(boundary) as Matcher, (lit)("per "), (alt)(vec![(lit)("turn"), (lit)("message")]), std::rc::Rc::new(boundary) as Matcher])
 }
 
 /** Extracts which media kind(s) and optional numeric cap a
     provider media-limit error reported.  */
-pub fn parse_media_count_limit<Tg0>(message: Tg0) {
+pub fn parse_media_count_limit(message: String) -> (Vec<Kind>, Option<i64>) {
     {
-        let matched = kind_patterns.iter().cloned().filter_map(|__p0| {
+        let matched = kind_patterns().iter().cloned().filter_map(|__p0| {
             let (kind, pattern) = __p0;
-            match (search)(pattern, message) {
+            match (search)(pattern, message.clone()) {
                 Some(_) => Some(kind),
                 None => None,
             }
         }).collect::<Vec<_>>();
         {
             let found_kinds = if (matched == Vec::new()) {
-                kinds
+                kinds()
             } else {
                 matched
             };
             {
-                let raw = max_count_patterns.iter().cloned().find_map(|pattern| match (search)(pattern, message) {
+                let raw = max_count_patterns().iter().cloned().find_map(|pattern| match (search)(pattern, message.clone()) {
                     Some(Some(value)) => Some(value),
                     _ => None,
                 });
@@ -231,7 +234,7 @@ pub fn parse_media_count_limit<Tg0>(message: Tg0) {
 }
 
 // --- boundMedia / measureMedia (model-request.ts) ---
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum MediaSource {
     Base64(String),
     Bytes(String),
@@ -239,41 +242,41 @@ pub enum MediaSource {
 }
 
 // url / provider ref: no local payload
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ToolContent {
     Tool_text(String),
     Tool_file { uri: String, mime: String, name: Option<String> },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Part {
     Text(String),
     Media { mime: String, name: Option<String>, source: MediaSource },
     Tool_result(Vec<ToolContent>),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Message {
     pub role: String,
     pub content: Vec<Part>,
 }
 
-pub fn mime_to_modality<Tg0>(mime: Tg0) {
+pub fn mime_to_modality(mime: String) -> Option<Kind> {
     {
-        fn starts<Tg0>(prefix: Tg0) {
+        fn starts(mime: &str, prefix: &str) -> bool {
             (((mime.len() as i64) >= (prefix.len() as i64)) && (mime[(0) as usize..((0) + ((prefix.len() as i64))) as usize].to_string() == prefix))
         }
-        if (starts)("image/") {
-            Some(Image)
+        if (starts)(&mime, "image/") {
+            Some(Kind::Image)
         } else {
-            if (starts)("audio/") {
-                Some(Audio)
+            if (starts)(&mime, "audio/") {
+                Some(Kind::Audio)
             } else {
-                if (starts)("video/") {
-                    Some(Video)
+                if (starts)(&mime, "video/") {
+                    Some(Kind::Video)
                 } else {
                     if (mime == "application/pdf") {
-                        Some(Pdf)
+                        Some(Kind::Pdf)
                     } else {
                         None
                     }
@@ -283,22 +286,22 @@ pub fn mime_to_modality<Tg0>(mime: Tg0) {
     }
 }
 
-pub fn media_kind<Tg0>(mime: Tg0) {
+pub fn media_kind(mime: String) -> Option<Kind> {
     (mime_to_modality)(crate::mime::essence(mime))
 }
 
 pub const image_removed: &str = "[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]";
 
-pub fn removed_note<Tg0, Tg1>(mime: Tg0, name: Tg1) {
+pub fn removed_note(mime: String, name: Option<String>) -> String {
     match (media_kind)(mime) {
-        Some(Image) => image_removed,
+        Some(Kind::Image) => image_removed.to_string(),
         kind => {
             let label = match kind {
-                Some(Pdf) => "PDF",
+                Some(Kind::Pdf) => "PDF",
                 Some(kind) => (kind_name)(kind),
                 None => "attachment",
             };
-            format!("[This {} was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read {} again or ask the user to attach it again.]", label, name.unwrap_or("the file"))
+            format!("[This {} was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read {} again or ask the user to attach it again.]", label, name.unwrap_or("the file".to_string()))
         },
     }
 }
@@ -307,49 +310,49 @@ pub fn removed_note<Tg0, Tg1>(mime: Tg0, name: Tg1) {
    a string's length is its size without scanning it. Remote and
    provider-referenced media carry no local payload and never
    count toward the inline budget.  */
-pub fn media_bytes<Tg0>(__arg: Tg0) {
+pub fn media_bytes(__arg: MediaSource) -> i64 {
     match __arg {
-        Base64(data) => (data.len() as i64),
-        Bytes(data) => ((((data.len() as i64) + 2) / 3) * 4),
-        Remote => 0,
+        MediaSource::Base64(data) => (data.len() as i64),
+        MediaSource::Bytes(data) => ((((data.len() as i64) + 2) / 3) * 4),
+        MediaSource::Remote => 0,
     }
 }
 
-pub fn for_each_media<Tg0, Tg1>(messages: Tg0, visit: Tg1) {
-    { for x in messages.iter().cloned() { (|message| { for x in message.content.iter().cloned() { (|__arg| match __arg {
-        Media { mime, source, .. } => (visit)(mime, (media_bytes)(source)),
-        Tool_result(content) => { for x in content.iter().cloned() { (|__arg| match __arg {
-            Tool_file { uri, mime, .. } => (visit)(mime, if (((uri.len() as i64) >= 5) && (uri[(0) as usize..((0) + (5)) as usize].to_string() == "data:")) {
+pub fn for_each_media<F: FnMut(String, i64) + Drop>(messages: Vec<Message>, mut visit: F) {
+    { for x in messages.iter().cloned() { (|message: Message| { for x in message.content.iter().cloned() { (|__arg| match __arg {
+        Part::Media { mime, source, .. } => (visit)(mime, (media_bytes)(source)),
+        Part::Tool_result(content) => { for x in content.iter().cloned() { (|__arg| match __arg {
+            ToolContent::Tool_file { uri, mime, .. } => (visit)(mime, if (((uri.len() as i64) >= 5) && (uri[(0) as usize..((0) + (5)) as usize].to_string() == "data:")) {
                 (uri.len() as i64)
             } else {
                 0
             }),
-            Tool_text(_) => (),
+            ToolContent::Tool_text(_) => (),
         })(x); } },
-        Text(_) => (),
+        Part::Text(_) => (),
     })(x); } })(x); } }
 }
 
 /** Counts sendable media parts per kind and sums their inline
     byte size in [bound_media] units.  */
-pub fn measure_media<Tg0>(messages: Tg0) {
+pub fn measure_media(messages: Vec<Message>) -> (Counts, i64) {
     {
-        let mut counts = Box::new(zero_counts);
+        let mut counts = Box::new(zero_counts());
         let mut bytes = Box::new(0);
         {
             (for_each_media)(messages, |mime, size| match (media_kind)(mime) {
                 None => (),
                 Some(kind) => {
                     { *counts = match kind {
-                        Image => { image: ((*counts).image + 1), ..(*counts).clone() },
-                        Pdf => { pdf: ((*counts).pdf + 1), ..(*counts).clone() },
-                        Video => { video: ((*counts).video + 1), ..(*counts).clone() },
-                        Audio => { audio: ((*counts).audio + 1), ..(*counts).clone() },
+                        Kind::Image => Counts { image: ((*counts).image + 1), ..(*counts).clone() },
+                        Kind::Pdf => Counts { pdf: ((*counts).pdf + 1), ..(*counts).clone() },
+                        Kind::Video => Counts { video: ((*counts).video + 1), ..(*counts).clone() },
+                        Kind::Audio => Counts { audio: ((*counts).audio + 1), ..(*counts).clone() },
                     }; };
                     { *bytes = ((*bytes) + size); }
                 },
             });
-            ((*counts), (*bytes))
+            ((*counts).clone(), (*bytes))
         }
     }
 }
@@ -357,46 +360,46 @@ pub fn measure_media<Tg0>(messages: Tg0) {
 /* Replaces media with a note; system messages are left alone,
    matching replaceMedia. [replace] receives mime/name/size and
    returns the note text, or None to keep the part.  */
-pub fn replace_media<Tg0, Tg1>(messages: Tg0, replace: Tg1) {
+pub fn replace_media<F: FnMut(String, Option<String>, i64) -> Option<String> + Drop>(messages: Vec<Message>, mut replace: F) -> Vec<Message> {
     messages.iter().cloned().map(|message| if (message.role == "system") {
         message
     } else {
-        { content: message.content.iter().cloned().map(|__arg| match __arg {
-            part @ Media { mime, name, source } => match (replace)(mime, name, (media_bytes)(source)) {
-                Some(note) => Text(note),
-                None => part,
+        Message { content: message.content.iter().cloned().map(|__arg| match __arg {
+            Part::Media { mime, name, source } => match (replace)(mime.clone(), name.clone(), (media_bytes)(source.clone())) {
+                Some(note) => Part::Text(note),
+                None => Part::Media { mime, name, source },
             },
-            Tool_result(content) => Tool_result(content.iter().cloned().map(|__arg| match __arg {
-                item @ Tool_file { uri, mime, name } => {
+            Part::Tool_result(content) => Part::Tool_result(content.iter().cloned().map(|__arg| match __arg {
+                ToolContent::Tool_file { uri, mime, name } => {
                     let size = if (((uri.len() as i64) >= 5) && (uri[(0) as usize..((0) + (5)) as usize].to_string() == "data:")) {
                         (uri.len() as i64)
                     } else {
                         0
                     };
-                    match (replace)(mime, name, size) {
-                        Some(note) => Tool_text(note),
-                        None => item,
+                    match (replace)(mime.clone(), name.clone(), size) {
+                        Some(note) => ToolContent::Tool_text(note),
+                        None => ToolContent::Tool_file { uri, mime, name },
                     }
                 },
-                item @ Tool_text(_) => item,
+                ToolContent::Tool_text(text) => ToolContent::Tool_text(text),
             }).collect::<Vec<_>>()),
-            part @ Text(_) => part,
+            Part::Text(text) => Part::Text(text),
         }).collect::<Vec<_>>(), ..message.clone() }
     }).collect::<Vec<_>>()
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Budget {
     pub bytes: i64,
     pub count: Option<i64>,
 }
 
-pub fn bound<Tg0, Tg1, Tg2, Tg3>(messages: Tg0, matches: Tg1, trigger: Tg2, target: Tg3) {
+pub fn bound<F: Fn(String) -> bool + Drop>(messages: Vec<Message>, matches: F, trigger: Budget, target: Budget) -> Vec<Message> {
     {
         let mut sizes = Box::new(Vec::new());
         {
-            (for_each_media)(messages, |mime, size| if (matches)(mime) {
-                { *sizes = { let mut v = vec![size]; v.extend((*sizes)); v }; };
+            (for_each_media)(messages.clone(), |mime, size| if (matches)(mime) {
+                { *sizes = { let mut v = vec![size]; v.extend((*sizes).clone()); v }; };
             });
             {
                 let sizes = { let mut v = (*sizes).clone(); v.reverse(); v }.clone();
@@ -413,9 +416,9 @@ pub fn bound<Tg0, Tg1, Tg2, Tg3>(messages: Tg0, matches: Tg1, trigger: Tg2, targ
                         let mut cut = Box::new(0);
                         let mut kept = Box::new(0);
                         {
-                            fn over<Tg0, Tg1>(budget: Tg0, index: Tg1) {
-                                (((*kept) > budget.bytes) || match budget.count {
-                                    Some(count) => (((index + 1) - (*cut)) > count),
+                            fn over(kept: i64, cut: i64, budget: &Budget, index: i64) -> bool {
+                                ((kept > budget.bytes) || match budget.count {
+                                    Some(count) => (((index + 1) - cut) > count),
                                     None => false,
                                 })
                             }
@@ -423,8 +426,8 @@ pub fn bound<Tg0, Tg1, Tg2, Tg3>(messages: Tg0, matches: Tg1, trigger: Tg2, targ
                                 for index in 0..=((sizes.len() as i64) - 1) {
                                     {
                                         { *kept = ((*kept) + sizes[(index) as usize]); };
-                                        if (over)(trigger, index) {
-                                            while (over)(target, index) {
+                                        if (over)((*kept), (*cut), &trigger, index) {
+                                            while (over)((*kept), (*cut), &target, index) {
                                                 {
                                                     { *kept = ((*kept) - sizes[((*cut)) as usize]); };
                                                     { *cut += 1; }
@@ -438,7 +441,7 @@ pub fn bound<Tg0, Tg1, Tg2, Tg3>(messages: Tg0, matches: Tg1, trigger: Tg2, targ
                                 } else {
                                     {
                                         let mut index = Box::new(0);
-                                        (replace_media)(messages, |mime, name, size| if (!(matches)(mime)) {
+                                        (replace_media)(messages, |mime, name, size| if (!(matches)(mime.clone())) {
                                             None
                                         } else {
                                             {
@@ -470,12 +473,12 @@ pub fn bound<Tg0, Tg1, Tg2, Tg3>(messages: Tg0, matches: Tg1, trigger: Tg2, targ
 
 /* Remote media in the trimmed prefix only helps satisfy
                a count limit.  */
-pub fn image_bytes_trigger() {
+pub fn image_bytes_trigger() -> i64 {
     ((25 * 1024) * 1024)
 }
 
 // 25 MiB
-pub fn image_bytes_target() {
+pub fn image_bytes_target() -> i64 {
     ((15 * 1024) * 1024)
 }
 
@@ -483,28 +486,28 @@ pub fn image_bytes_target() {
 /* Audio and video are larger and fewer, so they keep a few of the
    newest within a budget of their own. Together with the image
    budget a request stays under Gemini's 100 MB inline limit.  */
-pub fn audio_video_trigger() {
+pub fn audio_video_trigger() -> Budget {
     Budget { bytes: ((60 * 1024) * 1024), count: Some(4) }
 }
 
-pub fn audio_video_target() {
+pub fn audio_video_target() -> Budget {
     Budget { bytes: ((30 * 1024) * 1024), count: Some(2) }
 }
 
 /** Keeps the newest media within default and learned budgets,
     replacing older items with a note to read them again.  */
-pub fn bound_media<Tg0, Tg1>(messages: Tg0, overrides: Tg1) {
+pub fn bound_media(messages: Vec<Message>, overrides: Option<Bounds>) -> Vec<Message> {
     {
-        let base = (bound)((bound)(messages, |mime| ((media_kind)(mime) == Some(Image)), Budget { bytes: image_bytes_trigger, count: None }, Budget { bytes: image_bytes_target, count: None }), |mime| match (media_kind)(mime) {
-            Some(Audio) | Some(Video) => true,
+        let base = (bound)((bound)(messages, |mime| ((media_kind)(mime) == Some(Kind::Image)), Budget { bytes: image_bytes_trigger(), count: None }, Budget { bytes: image_bytes_target(), count: None }), |mime| match (media_kind)(mime) {
+            Some(Kind::Audio) | Some(Kind::Video) => true,
             _ => false,
-        }, audio_video_trigger, audio_video_target);
+        }, audio_video_trigger(), audio_video_target());
         match overrides {
             None => base,
             Some(overrides) => {
-                let counted = kinds.iter().cloned().fold(base, |acc, x| (|current, kind| match overrides.counts.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone()) {
+                let counted = kinds().iter().cloned().fold(base, |acc, x| (|current, kind| match overrides.counts.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone()) {
                     None => current,
-                    Some(cap) => (bound)(current, |mime| ((media_kind)(mime) == Some(kind)), Budget { bytes: i64::MAX, count: Some(cap.trigger) }, Budget { bytes: i64::MAX, count: Some(cap.target) }),
+                    Some(cap) => (bound)(current, |mime| ((media_kind)(mime) == Some(kind.clone())), Budget { bytes: i64::MAX, count: Some(cap.trigger) }, Budget { bytes: i64::MAX, count: Some(cap.target) }),
                 })(acc, x));
                 match overrides.total_bytes {
                     None => counted,
@@ -518,23 +521,23 @@ pub fn bound_media<Tg0, Tg1>(messages: Tg0, overrides: Tg1) {
 // --- learned caps service (media-limit.ts layer) ---
 /* Leaves ~25% headroom below a learned count cap so following
    turns keep the provider's prompt cache warm.  */
-pub fn to_window<Tg0>(trigger: Tg0) {
+pub fn to_window(trigger: i64) -> Window {
     Window { trigger, target: if (trigger <= 1) {
         trigger
     } else {
-        std::cmp::max(1, ((floor)(((trigger as f64) * 0.75)) as i64))
+        std::cmp::max(1, ((((trigger as f64) * 0.75).floor()) as i64))
     } }
 }
 
-pub fn merge_counts<Tg0, Tg1>(route: Tg0, session: Tg1) {
+pub fn merge_counts(route: Option<Vec<(Kind, Window)>>, session: Option<Vec<(Kind, Window)>>) -> Option<Vec<(Kind, Window)>> {
     match (route, session) {
         (None, session) => session,
         (route, None) => route,
-        (Some(route), Some(session)) => Some(kinds.iter().cloned().fold(route, |acc, x| (|merged, kind| match session.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone()) {
-            Some(window) if match merged.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone()) {
+        (Some(route), Some(session)) => Some(kinds().iter().cloned().fold(route, |acc, x| (|merged: Vec<(Kind, Window)>, kind: Kind| match session.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone()) {
+            Some(window) if match merged.iter().find(|(k, _): &&(Kind, Window)| *k == kind).map(|(_, v)| v.clone()) {
                 None => true,
                 Some(existing) => (window.trigger < existing.trigger),
-            } => { let mut v = vec![(kind, window)]; v.extend(merged.iter().cloned().filter(|x| (|__p0| {
+            } => { let mut v = vec![(kind.clone(), window)]; v.extend(merged.iter().cloned().filter(|x| (|__p0| {
                 let (key, _) = __p0;
                 (key != kind)
             })(x.clone())).collect::<Vec<_>>()); v },
@@ -543,16 +546,16 @@ pub fn merge_counts<Tg0, Tg1>(route: Tg0, session: Tg1) {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum CapUpdate {
     Reuse,
     Explicit(i64),
     Halved(i64),
 }
 
-pub fn next_cap<Tg0, Tg1, Tg2>(count: Tg0, max_cap: Tg1, prev: Tg2) {
+pub fn next_cap(count: i64, max_cap: Option<i64>, prev: i64) -> Option<CapUpdate> {
     if ((prev < count) && ((max_cap == None) || (max_cap.unwrap_or_else(|| panic!("Invalid_argument Option.get")) >= prev))) {
-        Some(Reuse)
+        Some(CapUpdate::Reuse)
     } else {
         if match max_cap {
             /* Another concurrent session may have already lowered the route
@@ -560,7 +563,7 @@ pub fn next_cap<Tg0, Tg1, Tg2>(count: Tg0, max_cap: Tg1, prev: Tg2) {
             Some(max) => ((max < count) && (max < prev)),
             None => false,
         } {
-            Some(Explicit(max_cap.unwrap_or_else(|| panic!("Invalid_argument Option.get"))))
+            Some(CapUpdate::Explicit(max_cap.unwrap_or_else(|| panic!("Invalid_argument Option.get"))))
         } else {
             {
                 let halved = if (count <= 1) {
@@ -577,7 +580,7 @@ pub fn next_cap<Tg0, Tg1, Tg2>(count: Tg0, max_cap: Tg1, prev: Tg2) {
                     Some(halved) => if (halved >= prev) {
                         None
                     } else {
-                        Some(Halved(halved))
+                        Some(CapUpdate::Halved(halved))
                     },
                 }
             }
@@ -585,13 +588,13 @@ pub fn next_cap<Tg0, Tg1, Tg2>(count: Tg0, max_cap: Tg1, prev: Tg2) {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Service {
-    pub route_counts: crate::hashtbl::Hashtbl<String, Vec<(Kind, Window)>>,
-    pub sessions: crate::hashtbl::Hashtbl<String, crate::hashtbl::Hashtbl<String, Bounds>>,
+    pub route_counts: std::collections::HashMap<String, Vec<(Kind, Window)>>,
+    pub sessions: std::collections::HashMap<String, std::collections::HashMap<String, Bounds>>,
 }
 
-pub fn make_service(_unit: ()) {
+pub fn make_service(_unit: ()) -> Service {
     Service { route_counts: std::collections::HashMap::new(), sessions: std::collections::HashMap::new() }
 }
 
@@ -599,56 +602,43 @@ pub fn make_service(_unit: ()) {
    (provider/model/baseURL). Fallback halving, per-turn/per-message
    caps, and payload byte caps stay scoped to (session, route) so
    model switches don't inherit another route's limit.  */
-pub fn route_key<Tg0, Tg1, Tg2>(provider_id: Tg0, model_id: Tg1, base_url: Tg2) {
-    format!("{}{}", provider_id, format!("{}{}", "/", format!("{}{}", model_id, format!("{}{}", "/", base_url.unwrap_or("")))))
+pub fn route_key(provider_id: String, model_id: String, base_url: Option<String>) -> String {
+    format!("{}{}", provider_id, format!("{}{}", "/", format!("{}{}", model_id, format!("{}{}", "/", base_url.unwrap_or("".to_string())))))
 }
 
-pub fn session_bounds<Tg0, Tg1, Tg2>(service: Tg0, session_id: Tg1, key: Tg2) {
+pub fn session_bounds(service: &Service, session_id: String, key: String) -> Option<Bounds> {
     match service.sessions.get(&session_id).cloned() {
         None => None,
         Some(by_route) => by_route.get(&key).cloned(),
     }
 }
 
-pub fn set_session<Tg0, Tg1, Tg2, Tg3>(service: Tg0, session_id: Tg1, key: Tg2, patch: Tg3) {
-    {
-        let by_route = match service.sessions.get(&session_id).cloned() {
-            Some(by_route) => by_route,
-            None => {
-                let mut by_route = std::collections::HashMap::new();
-                {
-                    { service.sessions.insert(session_id, by_route); };
-                    by_route
-                }
-            },
-        };
-        {
-            let existing = by_route.get(&key).cloned();
-            { by_route.insert(key, Bounds { counts: if (patch.counts == Vec::new()) {
-                match existing {
-                    Some(bounds) => bounds.counts,
-                    None => Vec::new(),
-                }
-            } else {
-                patch.counts
-            }, total_bytes: match patch.total_bytes {
-                value @ Some(_) => value,
-                None => match existing {
-                    Some(bounds) => bounds.total_bytes,
-                    None => None,
-                },
-            } }); }
+pub fn set_session(service: &mut Service, session_id: String, key: String, patch: Bounds) {
+    let by_route = service.sessions.entry(session_id).or_insert_with(std::collections::HashMap::new);
+    let existing = by_route.get(&key).cloned();
+    by_route.insert(key, Bounds { counts: if (patch.counts == Vec::new()) {
+        match existing.clone() {
+            Some(bounds) => bounds.counts,
+            None => Vec::new(),
         }
-    }
+    } else {
+        patch.counts
+    }, total_bytes: match patch.total_bytes {
+        value @ Some(_) => value,
+        None => match existing {
+            Some(bounds) => bounds.total_bytes,
+            None => None,
+        },
+    } });
 }
 
 /** Returns learned per-route and per-session media caps, or None
     when none apply.  */
-pub fn bounds<Tg0, Tg1, Tg2>(service: Tg0, session_id: Tg1, route: Tg2) {
+pub fn bounds(service: &Service, session_id: String, route: String) -> Option<Bounds> {
     {
-        let session = (session_bounds)(service, session_id, route);
+        let session = (session_bounds)(service, session_id, route.clone());
         {
-            let counts = (merge_counts)(service.route_counts.get(&route).cloned(), session.map(|bounds| bounds.counts));
+            let counts = (merge_counts)(service.route_counts.get(&route).cloned(), session.clone().map(|bounds| bounds.counts));
             {
                 let total_bytes = match session {
                     Some(bounds) => bounds.total_bytes,
@@ -666,103 +656,74 @@ pub fn bounds<Tg0, Tg1, Tg2>(service: Tg0, session_id: Tg1, route: Tg2) {
 
 /** Records a provider media-count rejection; returns true when
     the retry will send fewer items.  */
-pub fn record_count_failure<Tg0, Tg1, Tg2, Tg3, Tg4>(service: Tg0, session_id: Tg1, route: Tg2, message: Tg3, sent: Tg4) {
-    {
-        let (parsed_kinds, parsed_max) = (parse_media_count_limit)(message);
-        {
-            let current_route = service.route_counts.get(&route).cloned();
-            {
-                let current_session = (session_bounds)(service, session_id, route).map(|bounds| bounds.counts);
-                {
-                    let share_across_route = ((parsed_max != None) && ((search)(scoped_cap_pattern, message) == None));
-                    {
-                        let mut next_route = Box::new(current_route);
-                        {
-                            let mut next_session = Box::new(current_session);
-                            {
-                                let mut will_shrink = Box::new(false);
-                                {
-                                    fn set_window<Tg0, Tg1, Tg2>(target: Tg0, kind: Tg1, cap: Tg2) {
-                                        {
-                                            let existing = (*target).unwrap_or(Vec::new());
-                                            { *target = Some({ let mut v = vec![(kind, (to_window)(cap))]; v.extend(existing.iter().cloned().filter(|x| (|__p0| {
-                                                let (key, _) = __p0;
-                                                (key != kind)
-                                            })(x.clone())).collect::<Vec<_>>()); v }); }
-                                        }
-                                    }
-                                    {
-                                        { for x in parsed_kinds.iter().cloned() { (|kind| {
-                                            let sent_count = (count_of)(sent, kind);
-                                            if (sent_count != 0) {
-                                                {
-                                                    fn trigger_of<Tg0>(counts: Tg0) {
-                                                        match counts {
-                                                            None => i64::MAX,
-                                                            Some(counts) => match counts.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone()) {
-                                                                Some(window) => window.trigger,
-                                                                None => i64::MAX,
-                                                            },
-                                                        }
-                                                    }
-                                                    {
-                                                        let prev = std::cmp::min((trigger_of)(current_route), (trigger_of)(current_session));
-                                                        match (next_cap)(sent_count, parsed_max, prev) {
-                                                            None => (),
-                                                            Some(Reuse) => { *will_shrink = true; },
-                                                            Some(Explicit(cap)) => {
-                                                                { *will_shrink = true; };
-                                                                if share_across_route {
-                                                                    (set_window)(next_route, kind, cap)
-                                                                } else {
-                                                                    (set_window)(next_session, kind, cap)
-                                                                }
-                                                            },
-                                                            Some(Halved(cap)) => {
-                                                                { *will_shrink = true; };
-                                                                (set_window)(next_session, kind, cap)
-                                                            },
-                                                        }
-                                                    }
-                                                };
-                                            }
-                                        })(x); } };
-                                        if (!(*will_shrink)) {
-                                            false
-                                        } else {
-                                            {
-                                                match (*next_route) {
-                                                    Some(counts) if ((*next_route) != current_route) => { service.route_counts.insert(route, counts); },
-                                                    _ => (),
-                                                };
-                                                {
-                                                    match (*next_session) {
-                                                        Some(counts) if ((*next_session) != current_session) => (set_session)(service, session_id, route, Bounds { counts, total_bytes: None }),
-                                                        _ => (),
-                                                    };
-                                                    true
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+fn set_window(target: &mut Option<Vec<(Kind, Window)>>, kind: Kind, cap: i64) {
+    let existing = target.clone().unwrap_or(Vec::new());
+    *target = Some({ let mut v = vec![(kind.clone(), (to_window)(cap))]; v.extend(existing.iter().cloned().filter(|x| x.0 != kind).collect::<Vec<_>>()); v });
+}
+
+fn trigger_of(counts: &Option<Vec<(Kind, Window)>>, kind: Kind) -> i64 {
+    match counts {
+        None => i64::MAX,
+        Some(counts) => match counts.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone()) {
+            Some(window) => window.trigger,
+            None => i64::MAX,
+        },
+    }
+}
+
+pub fn record_count_failure(service: &mut Service, session_id: String, route: String, message: String, sent: Counts) -> bool {
+    let (parsed_kinds, parsed_max) = (parse_media_count_limit)(message.clone());
+    let current_route = service.route_counts.get(&route).cloned();
+    let current_session = (session_bounds)(service, session_id.clone(), route.clone()).map(|bounds| bounds.counts);
+    let share_across_route = ((parsed_max != None) && ((search)(scoped_cap_pattern(), message) == None));
+    let mut next_route = current_route.clone();
+    let mut next_session = current_session.clone();
+    let mut will_shrink = false;
+    for kind in parsed_kinds.iter().cloned() {
+        let sent_count = (count_of)(sent.clone(), kind.clone());
+        if (sent_count != 0) {
+            let prev = std::cmp::min((trigger_of)(&current_route, kind.clone()), (trigger_of)(&current_session, kind.clone()));
+            match (next_cap)(sent_count, parsed_max, prev) {
+                None => (),
+                Some(CapUpdate::Reuse) => { will_shrink = true; },
+                Some(CapUpdate::Explicit(cap)) => {
+                    will_shrink = true;
+                    if share_across_route {
+                        (set_window)(&mut next_route, kind, cap)
+                    } else {
+                        (set_window)(&mut next_session, kind, cap)
                     }
-                }
+                },
+                Some(CapUpdate::Halved(cap)) => {
+                    will_shrink = true;
+                    (set_window)(&mut next_session, kind, cap)
+                },
             }
         }
+    }
+    if (!will_shrink) {
+        false
+    } else {
+        match next_route.clone() {
+            Some(counts) if (next_route != current_route) => { service.route_counts.insert(route.clone(), counts); },
+            _ => (),
+        };
+        match next_session.clone() {
+            Some(counts) if (next_session != current_session) => (set_session)(service, session_id, route, Bounds { counts, total_bytes: None }),
+            _ => (),
+        };
+        true
     }
 }
 
 /** Tightens the session's inline media byte budget for this route
     after a payload-too-large rejection.  */
-pub fn record_payload_failure<Tg0, Tg1, Tg2, Tg3>(service: Tg0, session_id: Tg1, route: Tg2, sent_bytes: Tg3) {
+pub fn record_payload_failure(service: &mut Service, session_id: String, route: String, sent_bytes: i64) -> bool {
     if (sent_bytes <= 0) {
         false
     } else {
         {
-            let prev = match (session_bounds)(service, session_id, route) {
+            let prev = match (session_bounds)(service, session_id.clone(), route.clone()) {
                 Some(Bounds { total_bytes: Some(window), .. }) => Some(window.trigger),
                 _ => None,
             };
@@ -786,6 +747,6 @@ pub fn record_payload_failure<Tg0, Tg1, Tg2, Tg3>(service: Tg0, session_id: Tg1,
 
 /** Clears a session's learned per-session media caps after
     compaction shrinks its history.  */
-pub fn clear_session<Tg0, Tg1>(service: Tg0, session_id: Tg1) {
+pub fn clear_session(service: &mut Service, session_id: String) {
     { service.sessions.remove(&session_id); }
 }

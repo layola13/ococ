@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub fn execute_call(host: RtAny, run: RtAny, entry: RtAny, method_name: RtAny, params: RtAny) {
   let mut outcome =
     match method_name {
@@ -529,10 +530,10 @@ pub fn new_run_id() {
   uuid_counter += 1;
   let mut seed = 
     int_of_float (unix::gettimeofday () * 1000.)
-    ^ (unix::getpid () << 16) ^ /*uuid_counter * 2654435761)
+    ^ (unix::getpid () << 16) ^ (*uuid_counter * 2654435761)
   let mut state = ref seed;
   let next = || {  };
-    state = /*state * 1103515245 + 12345) & 0x7fffffff;
+    state = (*state * 1103515245 + 12345) & 0x7fffffff;
     *state
   format! "%04x%04x-%04x-4%03x-%04x-%04x%04x%04x" (next () & 0xffff)
     (next () & 0xffff) (next () & 0xffff) (next () & 0xfff)
@@ -543,7 +544,7 @@ pub fn new_run_id() {
 pub fn seed_of_run_id(run_id: RtAny) {
   let mut hash = ref 2166136261;
   String::iter
-    (|c| hash = /*hash ^ u8::code c) * 16777619 & 0xffffffff)
+    (|c| hash = (*hash ^ u8::code c) * 16777619 & 0xffffffff)
     run_id;
   if *hash = 0 { 1 } else { *hash
 
@@ -554,6 +555,7 @@ pub fn seed_of_run_id(run_id: RtAny) {
 
 /* fetch.ts response shape for the OCaml surface: the streaming
    response's data fields plus the body text (json_of_string it). */
+}
 }
 pub fn merge_headers(headers: RtAny) {
   list::fold_left
@@ -569,9 +571,9 @@ pub fn merge_headers(headers: RtAny) {
    once collected (journal replay / settled), [__handle] names the
    live body for fetch_read/fetch_text/fetch_cancel. */
 }
-pub fn fetch_response_json(reason: Option<RtAny> {
-    "") ?handle status headers url
-    redirected body () =
+}
+pub fn fetch_response_json(reason: Option<RtAny>, handle: Option<RtAny>, status: RtAny, headers: RtAny, url: RtAny, redirected: RtAny, body: Option<RtAny>) {
+    // RT-TODO: signature spill: ?(reason = "") ?handle ~status ~headers ~url ~redirected ?body () =
   crate::message::Object
     ([
        ("status", crate::message::Int(status));
@@ -595,6 +597,7 @@ pub fn fetch_response_json(reason: Option<RtAny> {
     Some(handle) => [ ("__handle", crate::message::String(handle)) ]
     None => [])
 }
+}}}
 pub fn fetch_init(args: RtAny) {
   let url = |__arg0, init| {  };
     match args {
@@ -673,6 +676,7 @@ pub fn fetch_init(args: RtAny) {
 /* Resolve a redirect Location against the current URL (RFC 3986
    subset: absolute, scheme-relative, absolute-path, relative). */
 }
+}}}}}}}}}}}
 pub fn resolve_location(base: RtAny, location: RtAny) {
   if crate::codemode_fetch::scheme_of location != None { location
   } else {
@@ -698,7 +702,8 @@ pub fn resolve_location(base: RtAny, location: RtAny) {
    (assertNotDenied), 30s timeout, redirected() method/header
    rules. [check ~url ~redirected_from] is the per-hop gate. */
 }
-pub fn perform_fetch(host: RtAny, (check : RtAny, (url : RtAny, (method_ : RtAny, (headers : RtAny, (body : RtAny, (redirect : RtAny, __arg7: RtAny /*RT-TODO: pattern :*/, __arg8: RtAny /*RT-TODO: pattern (Message.json, diagnostic)*/, result: RtAny) {
+}}}}}
+pub fn perform_fetch(host: RtAny, check: RtAny, url: RtAny, method_: RtAny, headers: RtAny, body: RtAny, redirect: RtAny, __arg7: RtAny, __arg8: RtAny, result: RtAny) { // RT-TODO: pattern params (check, (url, (method_, (headers, (body, (redirect, _, (Message.json, diagnostic), result))))))
   let mut deadline = 
     unix::gettimeofday () + (float_of_int crate::codemode_fetch::timeout_ms / 1000.)
   let loop = |redirects, target, method_, headers, body| {  };
@@ -838,3 +843,4 @@ pub fn perform_fetch(host: RtAny, (check : RtAny, (url : RtAny, (method_ : RtAny
 }
 }
 }
+}}}}}

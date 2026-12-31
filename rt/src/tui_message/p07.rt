@@ -21,7 +21,7 @@ let md = theme.crate::tui_theme::markdown;
     None => "",
     Some(resolve) =>         if !(contains s ".") { ""
         } else {
-          crate::file_preview::candidates s
+          crate::file_preview::candidates S
           list_map (|(_, _, cand)|                  cand + "="
                  + option_value (resolve cand) "-")
           string_concat "\000"
@@ -37,7 +37,7 @@ let md = theme.crate::tui_theme::markdown;
     None => "",
     Some(label_of) =>         if !(contains s "ses_") { ""
         } else {
-          crate::session_mention::mentions s
+          crate::session_mention::mentions S
           list_map (|m|                  m.crate::session_mention::id + "="
                  + option_value (label_of m.id) "-")
           string_concat "\000"
@@ -52,7 +52,7 @@ let md = theme.crate::tui_theme::markdown;
     char_wrap width line
     map_tail (|segment| syntax_line lang color theme segment);
   let verbatim_wrap_lines ?(fg = base_fg) line =
-    crate::tui_util::wrap_rows width line
+    crate::tui_util::wrap_rows Width Line
     map_tail (|(start, stop)|            let segment = string_sub line start (stop - start);
            let mut = |len| (string_length segment);
            while len > 0 && segment[len - 1] == ' ' {
@@ -357,9 +357,9 @@ let md = theme.crate::tui_theme::markdown;
         let closer = if opener = '(' { ')' } else { opener;
         let /* RT-TODO: local rec fn */ go q =
           if q >= len { None
-          } } else { if s.[q] = '\\' && q + 1 < len { go (q + 2)
-          } } else { if opener = '(' && s.[q] = '(' { None
-          } } else { if s.[q] = closer { Some (q + 1)
+          } else { if s.[q] = '\\' && q + 1 < len { go (q + 2)
+          } else { if opener = '(' && s.[q] = '(' { None
+          } else { if s.[q] = closer { Some (q + 1)
           } else { go (q + 1);
         go (pos + 1)
       } else { None;
@@ -367,23 +367,23 @@ let md = theme.crate::tui_theme::markdown;
     /* destination at [pos] in [s]; index just past it */
     let len = string_length s;
     if pos >= len { None
-    } } else { if s.[pos] = '<' {
+    } else { if s.[pos] = '<' {
       let /* RT-TODO: local rec fn */ go q =
         if q >= len { None
-        } } else { if s.[q] = '\\' && q + 1 < len { go (q + 2)
-        } } else { if s.[q] = '<' { None
-        } } else { if s.[q] = '>' { Some (q + 1)
+        } else { if s.[q] = '\\' && q + 1 < len { go (q + 2)
+        } else { if s.[q] = '<' { None
+        } else { if s.[q] = '>' { Some (q + 1)
         } else { go (q + 1);
       go (pos + 1)
     } else {
       let /* RT-TODO: local rec fn */ go q depth =
         if q >= len || s.[q] = ' ' || s.[q] = '\t' {
           if q > pos && depth = 0 { Some q } else { None
-        } } else { if s.[q] = '\\' && q + 1 < len { go (q + 2) depth
-        } } else { if s.[q] = '(' { go (q + 1) (depth + 1)
-        } } else { if s.[q] = ')' {
+        } else { if s.[q] = '\\' && q + 1 < len { go (q + 2) depth
+        } else { if s.[q] = '(' { go (q + 1) (depth + 1)
+        } else { if s.[q] = ')' {
           if depth = 0 { None } else { go (q + 1) (depth - 1 }
-        } } else { if char_code s.[q] < 0x20 || s.[q] = '<' || s.[q] = '>' { None
+        } else { if char_code s.[q] < 0x20 || s.[q] = '<' || s.[q] = '>' { None
         } else { go (q + 1) depth;
       go pos 0;
   let ref_skip_ws = |s, pos|
@@ -399,7 +399,7 @@ let md = theme.crate::tui_theme::markdown;
     None => `Invalid
     Some after =>         let q = ref_skip_ws s after;
         if q >= string_length s { `Title_next
-        } } else { if q = after { `Invalid
+        } else { if q = after { `Invalid
         } else { (
           match ref_title_end s q { /* RT-TODO: match arms/close */
           Some title_after
@@ -412,9 +412,9 @@ let md = theme.crate::tui_theme::markdown;
     } else {
       let /* RT-TODO: local rec fn */ label_end q =
         if q >= len { None
-        } } else { if line.[q] = '\\' && q + 1 < len { label_end (q + 2)
-        } } else { if line.[q] = '[' { None
-        } } else { if line.[q] = ']' { Some q
+        } else { if line.[q] = '\\' && q + 1 < len { label_end (q + 2)
+        } else { if line.[q] = '[' { None
+        } else { if line.[q] = ']' { Some q
         } else { label_end (q + 1);
       match label_end (indent + 1) { /* RT-TODO: match arms/close */
       Some close
@@ -552,7 +552,7 @@ let md = theme.crate::tui_theme::markdown;
                                            (title_after - q))
                                         "\n") =>                              Some (consumed title_after)
                          _ => None)
-                      } } else { if label_multiline && line_clean after {
+                      } else { if label_multiline && line_clean after {
                         Some (consumed after)
                       } else { None }
            _ => None);
@@ -563,7 +563,7 @@ let md = theme.crate::tui_theme::markdown;
     && setext_level line = None && not (starts_with ">" t)
     && not (is_ref_def line) && html_block_start line = None;
   /* a line that continues a paragraph instead of interrupting
-     it: paragraph text, plus a list item that does not start an
+     it: Paragraph Text, Plus Vec<A> Item That Does Not Start An
      ordered list at 1, or an empty list item of either kind
      (CommonMark list interruption rules; a lone "-" is a setext
      underline first, not an empty bullet).  A line indented 4+
@@ -664,10 +664,10 @@ let md = theme.crate::tui_theme::markdown;
           } else {
             let /* RT-TODO: local rec fn */ label_end q =
               if q >= len { None
-              } } else { if line.[q] = '\\' && q + 1 < len {
+              } else { if line.[q] = '\\' && q + 1 < len {
                 label_end (q + 2)
-              } } else { if line.[q] = '[' { None
-              } } else { if line.[q] = ']' { Some q
+              } else { if line.[q] = '[' { None
+              } else { if line.[q] = ']' { Some q
               } else { label_end (q + 1);
             match label_end (indent + 1) { /* RT-TODO: match arms/close */
             Some close
@@ -698,9 +698,9 @@ let md = theme.crate::tui_theme::markdown;
           let indent = leading_spaces s;
           let /* RT-TODO: local rec fn */ label_end q =
             if q >= len { None
-            } } else { if s.[q] = '\\' && q + 1 < len { label_end (q + 2)
-            } } else { if s.[q] = '[' { None
-            } } else { if s.[q] = ']' { Some q
+            } else { if s.[q] = '\\' && q + 1 < len { label_end (q + 2)
+            } else { if s.[q] = '[' { None
+            } else { if s.[q] = ']' { Some q
             } else { label_end (q + 1);
           match label_end (indent + 1) { /* RT-TODO: match arms/close */
           Some close when close + 1 < len && s.[close + 1] = ':' =>               let label =
@@ -714,19 +714,19 @@ let md = theme.crate::tui_theme::markdown;
                  which [ref_dest_end] rejects */
               let dest_end =
                 if pos >= len { None
-                } } else { if s.[pos] = '<' { ref_dest_end s pos
+                } else { if s.[pos] = '<' { ref_dest_end s pos
                 } else {
                   let /* RT-TODO: local rec fn */ go q depth =
                     if
                       q >= len || s.[q] = ' ' || s.[q] = '\t'
                       || s.[q] = '\n'
                     then if q > pos && depth = 0 { Some q } else { None
-                    } } else { if s.[q] = '\\' && q + 1 < len {
+                    } else { if s.[q] = '\\' && q + 1 < len {
                       go (q + 2) depth
-                    } } else { if s.[q] = '(' { go (q + 1) (depth + 1)
-                    } } else { if s.[q] = ')' {
+                    } else { if s.[q] = '(' { go (q + 1) (depth + 1)
+                    } else { if s.[q] = ')' {
                       if depth = 0 { None } else { go (q + 1) (depth - 1 }
-                    } } else { if
+                    } else { if
                       char_code s.[q] < 0x20 || s.[q] = '<'
                       || s.[q] = '>'
                     then None
@@ -803,5 +803,31 @@ let md = theme.crate::tui_theme::markdown;
 
 /* RT-TODO: markdown_lines continues in next part */
 
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}

@@ -379,7 +379,7 @@ pub fn set_fork_pending(state: super::State, pending: bool) -> super::State {
     super::State { fork_pending: pending, ..state }
 }
 
-pub fn fork_settled(restored_entry: Option<super::RtUnknown>, state: super::State, session: crate::session::Session, restored_prompt: super::RtUnknown) -> super::State {
+pub fn fork_settled(restored_entry: Option<super::RtUnknown>, state: super::State, session: crate::session::T, restored_prompt: super::RtUnknown) -> super::State {
     // dialog-fork.tsx: navigate, then dialog.clear()
     let state = super::close_dialog(super::switch_session(super::State { fork_pending: false, ..state }, session));
     let state = match (restored_entry, restored_prompt) {

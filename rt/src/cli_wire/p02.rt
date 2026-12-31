@@ -9,7 +9,7 @@
    make all subsequent waitpid calls fail with ECHILD (git
    discovery, curl, sqlite3, shell tools).  On Windows it runs the
    migration on a thread in-process instead.  */
-pub fn start_v1_migration(db_path: _, data_dir: _) {
+pub fn start_v1_migration(db_path: super::RtTodo, data_dir: super::RtTodo) {
     if ((db_path != ":memory:") && std::path::Path::new(&db_path).exists()) {
         crate::platform::process::fork_detached(|()| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({ let _ = (run_v1_migration)(db_path, data_dir); }) })() {
             Ok(__v) => __v,
@@ -21,7 +21,7 @@ pub fn start_v1_migration(db_path: _, data_dir: _) {
 }
 
 // experimental.migration.v1.status over the real database.
-pub fn v1_status_json(db_path: _) {
+pub fn v1_status_json(db_path: super::RtTodo) {
     if ((db_path == ":memory:") || (!std::path::Path::new(&db_path).exists())) {
         crate::v1_migration::status_to_json(crate::v1_migration::Completed)
     } else {
@@ -45,12 +45,12 @@ pub fn v1_status_json(db_path: _) {
 /* schema/machine.ts isRelayUrl: http(s) URL, no controls/backslash,
    authority without userinfo, valid host labels / IPv4 / bracketed
    IPv6, port 1..65535.  */
-pub fn relay_url_valid(value: _) {
+pub fn relay_url_valid(value: super::RtTodo) {
     {
         let len = (value.len() as i64);
         {
             let bad_char = {
-                fn go(i: _) {
+                fn go(i: super::RtTodo) {
                     ((i < len) && {
                         let c = value[(i) as usize];
                         ((((c <= b' ') || (c == b'\x7f')) || (c == b'\\')) || (go)((i + 1)))
@@ -73,7 +73,7 @@ pub fn relay_url_valid(value: _) {
                     Some(_) if ((len == 0) || bad_char) => false,
                     Some(rest) => {
                         let authority = {
-                            fn find(i: _) {
+                            fn find(i: super::RtTodo) {
                                 if (i >= (rest.len() as i64)) {
                                     rest
                                 } else {
@@ -87,21 +87,21 @@ pub fn relay_url_valid(value: _) {
                             (find)(0)
                         };
                         {
-                            fn port_valid(port: _) {
+                            fn port_valid(port: super::RtTodo) {
                                 (((port != "") && port.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) && match (int_of_string_opt)(port) {
                                     Some(n) => ((n >= 1) && (n <= 65535)),
                                     None => false,
                                 })
                             }
                             {
-                                fn label_valid(label: _) {
+                                fn label_valid(label: super::RtTodo) {
                                     {
                                         let n = (label.len() as i64);
                                         (((((n >= 1) && (n <= 63)) && (label[(0) as usize] != b'-')) && (label[((n - 1)) as usize] != b'-')) && label.bytes().all(|c| (((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'-'))))
                                     }
                                 }
                                 {
-                                    fn host_valid(host: _) {
+                                    fn host_valid(host: super::RtTodo) {
                                         if (host == "") {
                                             false
                                         } else {
@@ -164,7 +164,7 @@ pub fn relay_url_valid(value: _) {
    original's failed read does.  */
 pub fn machine_relays_of_entries(entries: Vec<crate::config_load::Entry>) -> crate::machine_iroh::Relays {
     {
-        fn last(__arg: _) {
+        fn last(__arg: super::RtTodo) {
             match __arg {
                 [] => None,
                 /* RT-TODO: cons pattern head/tail */ [crate::config_load::Document(/* RT-TODO: record pattern type */ { info, _ }), ..] /* tail: rest */ => match info.extra.iter().find(|(k, _)| *k == "experimental").map(|(_, v)| v.clone()) {
@@ -220,7 +220,7 @@ pub fn machine_relays_of_entries(entries: Vec<crate::config_load::Entry>) -> cra
 /* PersistentPty.Handoff schema decode of the inherited env value;
    [None] on any mismatch (the caller logs the original warning and
    persistent terminals start fresh).  */
-pub fn pty_handoff_of_string(text: _) {
+pub fn pty_handoff_of_string(text: super::RtTodo) {
     match crate::json::parse(text) {
         Ok(value @ crate::json::Json::Object(_)) => match (crate::json::find("directory", value), crate::json::find("instanceID", value), crate::json::find("ticket", value), crate::json::find("expiresAt", value)) {
             (Some(crate::json::Json::String(_)), Some(crate::json::Json::String(_)), Some(crate::json::Json::String(_)), Some(crate::json::Json::Number(_))) => Some(value),
@@ -239,7 +239,7 @@ pub const pty_handoff_warning: &str = "Ignoring invalid PTY restart handoff; per
    same values here select the same identity (preview channel from
    the branch name, preview version 0.0.0-<channel>-<build>).
    Defaults are the aligned release: latest / 2.6.6.  */
-pub fn release_identity(_unit: (), env_channel: _, env_version: _, branch: _, run_number: _, run_attempt: _, now_iso: _) {
+pub fn release_identity(_unit: (), env_channel: super::RtTodo, env_version: super::RtTodo, branch: super::RtTodo, run_number: super::RtTodo, run_attempt: super::RtTodo, now_iso: super::RtTodo) {
     let branch = branch.unwrap_or("latest");
     let now_iso = now_iso.unwrap_or("");
     {
@@ -261,7 +261,7 @@ pub fn release_identity(_unit: (), env_channel: _, env_version: _, branch: _, ru
 /* An uncaught handler failure prints the pretty cause to stderr:
    "Error: <message>" followed by indented stack frames. Frames are
    the OCaml backtrace slots, rendered in the same shape.  */
-pub fn handler_error_pretty(exn: _, backtrace: _) {
+pub fn handler_error_pretty(exn: super::RtTodo, backtrace: super::RtTodo) {
     {
         let message = match exn {
             Failure(message) => message,
@@ -276,18 +276,18 @@ pub fn handler_error_pretty(exn: _, backtrace: _) {
 }
 
 // RT-STUB: Digest.string
-pub fn stub_digest_string(_a0: _) -> _ { panic!("RT-STUB: Digest.string") }
+pub fn stub_digest_string(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Digest.string") }
 // RT-STUB: Digest.to_hex
-pub fn stub_digest_to_hex(_a0: _) -> _ { panic!("RT-STUB: Digest.to_hex") }
+pub fn stub_digest_to_hex(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Digest.to_hex") }
 // RT-STUB: Marshal.to_string
-pub fn stub_marshal_to_string(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Marshal.to_string") }
+pub fn stub_marshal_to_string(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Marshal.to_string") }
 // RT-STUB: Sys.Signal_handle
-pub fn stub_sys_Signal_handle(_a0: _) -> _ { panic!("RT-STUB: Sys.Signal_handle") }
+pub fn stub_sys_Signal_handle(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Sys.Signal_handle") }
 // RT-STUB: Sys.set_signal
-pub fn stub_sys_set_signal(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Sys.set_signal") }
+pub fn stub_sys_set_signal(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Sys.set_signal") }
 // RT-STUB: Thread.create
-pub fn stub_thread_create(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Thread.create") }
+pub fn stub_thread_create(_a0: super::RtTodo, _a1: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Thread.create") }
 // RT-STUB: Thread.delay
-pub fn stub_thread_delay(_a0: _) -> _ { panic!("RT-STUB: Thread.delay") }
+pub fn stub_thread_delay(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Thread.delay") }
 // RT-STUB: Unix.alarm
-pub fn stub_unix_alarm(_a0: _) -> _ { panic!("RT-STUB: Unix.alarm") }
+pub fn stub_unix_alarm(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.alarm") }

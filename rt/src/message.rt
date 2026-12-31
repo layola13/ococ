@@ -15,13 +15,13 @@ pub type RtAny = String; // RT-TODO: placeholder type
 pub mod identifier {
   /* identifier.ts: 26 chars, 12 hex chars of time/counter then
      14 base62 random chars. ascending for msg_, descending for ses_. */
-  pub const CHARS: RtAny =
+  pub const CHARS: &str =
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
   pub static LAST_TIMESTAMP: i64 = 0;
   pub static COUNTER: i64 = 0;
 
-  let create = |descending| {  };
+  pub fn create(descending: bool) {
     let mut timestamp = 
       i64::of_float (unix::gettimeofday () * 1000.)
     if timestamp != *last_timestamp { {
@@ -45,13 +45,13 @@ pub mod identifier {
     let mut random = 
       String::init 14 (|_| chars[random::i64 62])
     time + random
+  }}}}
+  pub fn ascending() { create /*~*/descending: false }
+  pub fn descending() { create /*~*/descending: true }
 
-  let ascending = || { create /*~*/descending: false };
-  let descending = || { create /*~*/descending: true };
 
 
-
-}}}}
+}
 pub fn init() {
     random::self_init ()
 
@@ -254,7 +254,7 @@ pub enum AssistantContent {
   Tool {
       id: String,
       name: String,
-      executed: Option<Bool>,
+      executed: Option<bool>,
       native: Option<Vec<(String , Json)>>,
       state: ToolState,
       time_created: i64,
@@ -295,7 +295,7 @@ pub fn now_ms() {
 
 }
 pub fn base(id: Option<RtAny>, metadata: Option<RtAny>, time_created: Option<RtAny>, extra: Option<RtAny>) {
-    []) () =
+    // RT-TODO: signature spill: ?(extra = []) () =
   {
     id = option::value id /*~*/default: (create_id ());
     metadata;
@@ -400,7 +400,7 @@ pub struct AssistantSnapshot {
 
 }
 pub struct AssistantRetry {
-     pub attempt: i64, pub at: i64, pub error: error }
+     pub attempt: i64, pub at: i64, pub error: Error }
     
 pub enum T {
     User {
@@ -429,8 +429,8 @@ pub enum T {
       time_streamed: Option<i64>,
       time_completed: Option<i64>,
     },
-  System { pub base: base, pub text: String, pub description: Option<String> },
-  Synthetic { pub base: base, pub text: String, pub description: Option<String> },
+  System { base: Base, text: String, description: Option<String> },
+  Synthetic { base: Base, text: String, description: Option<String> },
   AgentSelected {
       base: Base,
       agent: String,
@@ -441,10 +441,10 @@ pub enum T {
       model: ModelRef,
       previous: Option<ModelRef>,
     },
-  Idle { pub base: base, pub outcome: String, pub error: Option<Error> }
+  Idle { base: Base, outcome: String, error: Option<Error> },
   Compaction {
       base: Base,
-      pub reason: String, /* auto | manual */
+      reason: String, /* auto | manual */
       status: CompactionStatus,
     },
   LocationSwitched {
@@ -452,15 +452,15 @@ pub enum T {
       location: LocationRef,
       projectID: Option<String>,
       subpath: Option<String>,
-      previous: Option<(location_ref , Option<String> , Option<String>)>,
+      previous: Option<(LocationRef , Option<String> , Option<String>)>,
         /* previous location, projectID, subpath */
     },
-  Skill { pub base: base, pub skill: String, pub name: String, pub text: String }
+  Skill { base: Base, skill: String, name: String, text: String },
   Shell {
       base: Base,
       shellID: String,
       command: String,
-      pub status: String, /* running | exited | timeout | killed */
+      status: String, /* running | exited | timeout | killed */
       exit: Option<f64>,
       output: Option<ShellOutput>,
       time_completed: Option<i64>,

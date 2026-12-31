@@ -3,37 +3,32 @@
 // RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-
 // Shared translation helpers (OCaml stdlib semantics used by this module).
 pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
-pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn vec_concat<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
 pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
-pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
-    list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
-}
-pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
+pub fn list_assoc_opt<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+    list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()) }
+pub fn list_remove_assoc<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
     V)> {
-    list.iter().filter(|(k, _)| k != key).cloned().collect()
-}
-pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
-    xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
-}
+    list.iter().filter(|(k, _)| k != key).cloned().collect() }
+pub fn list_fold_left2<A: Clone + Drop, B: Clone + Drop, C: Drop, F: Fn(C, A, B) -> C + Drop>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+    let mut acc = init;
+    for (a, b) in xs.iter().cloned().zip(ys.iter().cloned()) { acc = f(acc, a, b); }
+    acc }
 pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
     let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
-        names.push(entry.file_name().to_string_lossy().into_owned());
-    }
-    Ok(names)
-}
+        names.push(entry.file_name().to_string_lossy().into_owned()); }
+    Ok(names) }
 pub fn unix_mkdir(path: &str, perm: i64) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::create_dir(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists { "EEXIST".to_string() } else { e.to_string() }
     })?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(perm as u32)).map_err(|e| e.to_string())
-}
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(perm as u32)).map_err(|e| e.to_string()) }
 pub fn unix_openfile(path: &str, flags: &Vec<String>, perm: i64) -> Result<std::fs::File, String> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let mut opts = std::fs::OpenOptions::new();
@@ -46,28 +41,24 @@ pub fn unix_openfile(path: &str, flags: &Vec<String>, perm: i64) -> Result<std::
     if has("O_TRUNC") { opts.truncate(true); }
     if has("O_APPEND") { opts.append(true); }
     opts.mode(perm as u32);
-    opts.open(path).map_err(|e| e.to_string())
-}
+    opts.open(path).map_err(|e| e.to_string()) }
 pub fn really_input_string(ic: &mut std::io::BufReader<std::fs::File>, n: i64) -> String {
     use std::io::Read as _;
     let mut buf = vec![0u8; n as usize];
     ic.read_exact(&mut buf).expect("really_input_string");
-    String::from_utf8_lossy(&buf).into_owned()
-}
+    String::from_utf8_lossy(&buf).into_owned() }
 pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, String> {
     use std::io::BufRead as _;
     let mut line = String::new();
     match ic.read_line(&mut line) {
         Ok(0) => Err("End_of_file".to_string()),
         Ok(_) => Ok(line.trim_end_matches(['\n', '\r']).to_string()),
-        Err(e) => Err(e.to_string()),
-    }
-}
+        Err(e) => Err(e.to_string()), } }
 // RT-STUB: Unix.localtime
+#[derive(Clone, Drop)]
 pub struct UnixTm { pub tm_year: i64, pub tm_mon: i64, pub tm_mday: i64, pub tm_hour: i64, pub tm_min: i64,
     pub tm_sec: i64 }
 pub fn unix_localtime(_time: f64) -> UnixTm { panic!("RT-STUB: Unix.localtime") }
-
 /* Claude Agent runtime: the local `claude` CLI as harness for the
    claude-agent provider, aligned with opencode
    packages/core/src/plugin/provider/claude-agent (provider.ts,
@@ -77,7 +68,6 @@ pub fn unix_localtime(_time: f64) -> UnixTm { panic!("RT-STUB: Unix.localtime") 
    system-prompt,request-kind}.ts, sync/{record,decide,catch-up,
    checkpoints,fingerprint}.ts, tools/{pending,result,hooks,
    server,names}.ts). The wire itself lives in Claude_agent_proc.
-
    Account rotation (claude/accounts.ts), forkSession branching
    (claude/fork.ts, done directly on the transcript files the SDK
    helpers read) and the Claude web-search provider
@@ -86,188 +76,214 @@ pub fn unix_localtime(_time: f64) -> UnixTm { panic!("RT-STUB: Unix.localtime") 
    every model; a window that changes mid-session is picked up at
    the next probe). */
 pub use crate::claude_agent_proc as proc;
+pub const provider_id: &str = "claude-agent";
+pub const package: &str = "@opencode/claude-agent";
 
-pub const provider_id: &str = crate::claude_agent_proc::provider_id;
-
-pub const package: &str = crate::claude_agent_proc::package;
-
-#[derive(Clone)]
+// RT-TODO: mirror of claude_agent_proc reverse_reply until proc exports it
+#[derive(Clone, Drop)]
+pub enum Reply { Reply(crate::json::Json), Error_reply(String), Defer }
+pub fn string_field(name: &str, json: crate::json::Json) -> Option<String> {
+    match crate::json::find(name, json) {
+        Some(crate::json::Json::String(value)) => Some(value),
+        _ => None,
+    }
+}
+#[derive(Clone, Drop)]
 pub struct FailureRecord {
 pub message: String,
 pub limited: bool,
 pub retry_after_ms: Option<i64>,
 pub body: Option<String>,
-pub status: Option<i64>,
-}
-
+pub status: Option<i64>, }
 /*RT-TODO: exception Failure of FailureRecord -> Result<_, String> propagation*/
+#[derive(Clone, Drop)]
 pub struct Failure(pub FailureRecord);
-
-pub fn fail(message: String) {
-
-return Err(FailureRecord { message, limited: false, retry_after_ms: None, body: None, status: None }.message.clone() /*RT-TODO: Failure exception to Err(String); limited/retry fields lost*/)
-}
-
+pub fn failure_of(message: String) -> FailureRecord {
+    FailureRecord { message, limited: false, retry_after_ms: None, body: None, status: None } }
+pub fn fail<T>(message: String) -> Result<T, String> {
+    /*RT-TODO: Failure exception to Err(String); limited/retry fields lost*/
+    Err(message) }
 /* ---------- storage (ctx.storage) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Storage {
-pub get: std::sync::Arc<dyn Fn(String) -> Option<crate::json::Json> + Send + Sync>,
-pub set: std::sync::Arc<dyn Fn(String, crate::json::Json) -> () + Send + Sync>,
-pub remove: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
-pub scan: std::sync::Arc<dyn Fn(String) -> Vec<String> + Send + Sync>,
-}
-
-pub fn memory_storage() {
-
-{ let table = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::with_capacity(16 as usize)));
-        Storage { get: (|key: String| {  table.lock().unwrap().get(&key).cloned() }), set: (|key: String,
-                value| {  { table.lock().unwrap().insert(key, value); } }), remove: (|key: String| {  { table.lock().unwrap().remove(&key);
-                        } }), scan: (|prefix: String| {  { let mut __v = table.lock().unwrap().iter().fold(Vec::new(),
-                            |__acc, (__k, __val)| ((|key: String, _, acc| {  if (((key.len() as i64) >= (prefix.len() as i64)) && (key[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix)) { { let mut __v = vec![key];
-                                __v.extend(acc); __v } } else { acc } }))(__k.clone(), __val.clone(),
-                                __acc)).clone(); __v.sort_by(|__a, __b| (|__a, __b| cmp_i64(&__a,
-                                &__b))(__a.clone(), __b.clone()).cmp(&0)); __v } }) } }
-}
-
+pub get: std::sync::Arc<dyn Fn(String) -> Option<crate::json::Json> + Send + Sync + Unconditional + Drop>,
+pub set: std::sync::Arc<dyn Fn(String, crate::json::Json) -> () + Send + Sync + Unconditional + Drop>,
+pub remove: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Unconditional + Drop>,
+pub scan: std::sync::Arc<dyn Fn(String) -> Vec<String> + Send + Sync + Unconditional + Drop>, }
+pub fn memory_storage() -> Storage {
+    let table = Arc::new(Mutex::new(HashMap::<String, crate::json::Json>::with_capacity(16)));
+    let get_table = table.clone();
+    let set_table = table.clone();
+    let remove_table = table.clone();
+    Storage {
+        get: Arc::new(move |key: String| get_table.lock().get(&key).cloned()),
+        set: Arc::new(move |key: String, value: crate::json::Json| {
+            set_table.lock().insert(key, value);
+        }),
+        remove: Arc::new(move |key: String| { remove_table.lock().remove(&key); }),
+        scan: Arc::new(move |prefix: String| {
+            let mut keys: Vec<String> = table.lock().keys()
+                .filter(|key| key.starts_with(&prefix)).cloned().collect();
+            keys.sort_by(|a, b| cmp_i64(a, b).cmp(&0));
+            keys
+        }), } }
 /* Plugin storage namespace (plugin/host.ts): kv keys are
    plugin:<hex of plugin id, 4 digits per char>:<key>, kept in the
    same state/plugin-storage.json file the oauth storage uses. */
-pub fn storage_namespace() {
-{ let mut buffer = String::with_capacity(64 as usize); { { buffer.push_str(&"plugin:"); }; { for __c in "opencode.provider.claude-agent".bytes() { ((|c| {  { buffer.push_str(&format!("{04x}",
-                                ((c as i64)))); } }))(__c); } }; { buffer.push(b':' as char); };
-            buffer.clone() } }
-}
-
-pub fn file_storage(path: String) {
-
-{ let load = || {  match ({ let ic = std::io::BufReader::new(std::fs::File::open(&path).expect("open_in_bin"));
-                    { let text = really_input_string(&mut ic, ((ic.get_ref().metadata().map(|__m| __m.len() as i64).unwrap_or(0))));
-                        { { drop(ic); }; crate::json::parse(text) } } }) { Ok(Ok(crate::json::Json::Object(fields))) => { fields },
-                Ok(_) => { Vec::new() }, Err(_) => { Vec::new() } } }; { let save = |fields| {  { (match (|| -> Result<_,
-                            String> { Ok(unix_mkdir(&(std::path::Path::new(&path).parent().map(|__p| __p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string())),
-                                0o700)?) })() { Ok(__v) => __v, Err(__e) => match __e { _ => { () } } } /*RT-TODO: try/exception*/);
-                    { let tmp = format!("{}.{}.tmp", path, ((std::process::id() as i64))); { let fd = unix_openfile(&tmp,
-                                &vec!["O_CLOEXEC", "O_WRONLY", "O_CREAT", "O_TRUNC"], 0o600).expect("Unix.openfile");
-                            { { let __protect_result = ((|| {  { let oc = fd; { { use std::io::Write as _;
-                                oc.write_all((crate::json::to_string((crate::json::Json::Object(fields)))).as_bytes()).expect("output_string");
-                                }; { use std::io::Write as _; oc.flush().expect("flush"); } } } }))();
-                                ((|| {  { drop(fd); } }))(); __protect_result } /*RT-TODO: Fun.protect finally on early return*/;
-                                { std::fs::rename(&tmp, &path).expect("Unix.rename"); } } } } } };
-            Storage { get: (|key: String| {  list_assoc_opt(&(str_concat(&storage_namespace(),
-                                &key)), &(load())) }), set: (|key: String, value| {  save(({ let mut __v = vec![(str_concat(&storage_namespace(),
-                                &key), value)]; __v.extend(list_remove_assoc(&(str_concat(&storage_namespace(),
-                                &key)), &(load()))); __v })) }), remove: (|key: String| {  save((list_remove_assoc(&(str_concat(&storage_namespace(),
-                                &key)), &(load())))) }), scan: (|prefix: String| {  load().iter().cloned().filter_map((|(key,
-                                _)| {  { let full = str_concat(&storage_namespace(),
-                                &prefix); if (((key.len() as i64) >= (full.len() as i64)) && (key[(0 as usize)..((0 + ((full.len() as i64))) as usize)].to_string() == full)) { Some((key[(((storage_namespace().len() as i64)) as usize)..((((storage_namespace().len() as i64)) + (((key.len() as i64) - (storage_namespace().len() as i64)))) as usize)].to_string())) } else { None } } })).collect::<Vec<_>>() }) } } }
-}
-
-pub fn default_storage() {
-
-{ let paths = crate::platform::paths::current(); file_storage((format!("{}/{}", paths.state,
-                    "plugin-storage.json"))) }
-}
-
+pub fn storage_namespace() -> String {
+    let mut buffer = String::with_capacity(64);
+    buffer.push_str("plugin:");
+    for c in "opencode.provider.claude-agent".bytes() {
+        buffer.push_str(&format!("{:04x}", c as i64)); }
+    buffer.push(':');
+    buffer }
+pub fn file_storage(path: String) -> Storage {
+    fn load(path: &str) -> Vec<(String, crate::json::Json)> {
+        let text = match std::fs::read_to_string(path) { Ok(t) => t, Err(_) => return Vec::new() };
+        match crate::json::parse(&text) {
+            Ok(crate::json::Json::Object(fields)) => fields,
+            _ => Vec::new(), } }
+    fn save(path: &str, fields: Vec<(String, crate::json::Json)>) {
+        let dir = std::path::Path::new(path).parent()
+            .map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string());
+        let _ = unix_mkdir(&dir, 0o700);
+        let tmp = format!("{}.{}.tmp", path, std::process::id() as i64);
+        let fd = unix_openfile(&tmp,
+            &vec!["O_CLOEXEC".to_string(), "O_WRONLY".to_string(), "O_CREAT".to_string(),
+                  "O_TRUNC".to_string()], 0o600).expect("Unix.openfile");
+        {
+            use std::io::Write as _;
+            let mut oc = fd;
+            oc.write_all(crate::json::to_string(crate::json::Json::Object(fields)).as_bytes())
+                .expect("output_string");
+            oc.flush().expect("flush"); }
+        std::fs::rename(&tmp, path).expect("Unix.rename"); }
+    let get_path = path.clone();
+    let set_path = path.clone();
+    let remove_path = path.clone();
+    Storage {
+        get: Arc::new(move |key: String| {
+            list_assoc_opt(&format!("{}{}", storage_namespace(), key), &load(&get_path))
+        }),
+        set: Arc::new(move |key: String, value: crate::json::Json| {
+            let full = format!("{}{}", storage_namespace(), key);
+            let mut fields = vec![(full.clone(), value)];
+            fields.extend(list_remove_assoc(&full, &load(&set_path)));
+            save(&set_path, fields);
+        }),
+        remove: Arc::new(move |key: String| {
+            let full = format!("{}{}", storage_namespace(), key);
+            save(&remove_path, list_remove_assoc(&full, &load(&remove_path)));
+        }),
+        scan: Arc::new(move |prefix: String| {
+            let namespace = storage_namespace();
+            let full = format!("{}{}", namespace, prefix);
+            load(&path).iter().filter_map(|(key, _)| {
+                if key.starts_with(&full) { Some(key[namespace.len()..].to_string()) } else { None }
+            }).collect()
+        }), } }
+pub fn default_storage() -> Storage {
+    let paths = crate::platform::paths::current();
+    file_storage(format!("{}/{}", paths.state, "plugin-storage.json")) }
 /* ---------- session record (sync/record.ts) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Checkpoint {
 pub hash: String,
-pub claude_message_id: Option<String>,
-}
-
-#[derive(Clone)]
+pub claude_message_id: Option<String>, }
+#[derive(Clone, Drop)]
 pub struct Record {
 pub claude_session_id: String,
 pub history: Vec<Checkpoint>,
-pub interrupted: bool,
-}
-
+pub interrupted: bool, }
 /* Each Claude config folder has its own transcripts, so a chat
    keeps one record per folder. */
-pub fn record_key(session_id: String, config_dir: String) {
-
-match config_dir { Some(dir) => { format!("sessions/{}:{}", session_id, dir) }, None => { str_concat(&"sessions/",
-                &session_id) } }
-}
-
-pub fn record_of_json<T0>(json: T0) {
-
-match crate::json::find("claudeSessionID", json) { Some(crate::json::Json::String(claude_session_id)) => { { let history = match crate::json::find("history",
-                    json) { Some(crate::json::Json::Array(items)) => { items.iter().cloned().filter_map((|item| {  match crate::json::find("hash",
-                                item) { Some(crate::json::Json::String(hash)) => { Some(Checkpoint { hash,
-                                claude_message_id: (match crate::json::find("claudeMessageID", item) { Some(crate::json::Json::String(id)) => { Some(id) },
-                                _ => { None } }) }) }, _ => { None } } })).collect::<Vec<_>>() },
-                    _ => { Vec::new() } }; Some(Record { claude_session_id, history, interrupted: (match crate::json::find("interrupted",
-                                json) { Some(crate::json::Json::Bool(flag)) => { flag }, _ => { false } }) }) } },
-        _ => { None } }
-}
-
-pub fn record_to_json(record: Record) {
-
-crate::json::Json::Object(vec![("claudeSessionID", crate::json::Json::String(record.claude_session_id)),
-            ("history", crate::json::Json::Array((record.history.iter().cloned().map((|checkpoint: Checkpoint| {  crate::json::Json::Object(({ let mut __v = vec![("hash",
-                                crate::json::Json::String(checkpoint.hash))]; __v.extend((match checkpoint.claude_message_id { Some(id) => { vec![("claudeMessageID",
-                                crate::json::Json::String(id))] }, None => { Vec::new() } })); __v })) })).collect::<Vec<_>>()))),
-            ("interrupted", crate::json::Json::Bool(record.interrupted))])
-}
-
-pub fn record_get(storage: Storage, session_id: String, config_dir: String) {
-
-(storage.get((record_key(session_id, config_dir)))).and_then(record_of_json)
-}
-
-pub fn record_set(storage: Storage, session_id: String, config_dir: String, record: Record) {
-
-storage.set((record_key(session_id, config_dir)), (record_to_json(record)))
-}
-
+pub fn record_key(session_id: String, config_dir: Option<String>) -> String {
+    match config_dir {
+        Some(dir) => format!("sessions/{}:{}", session_id, dir),
+        None => format!("sessions/{}", session_id), } }
+pub fn record_of_json(json: crate::json::Json) -> Option<Record> {
+    use crate::json::Json;
+    match crate::json::find("claudeSessionID", json.clone()) {
+        Some(Json::String(claude_session_id)) => {
+            let history = match crate::json::find("history", json.clone()) {
+                Some(Json::Array(items)) => items.iter().cloned().filter_map(|item| {
+                    match crate::json::find("hash", item.clone()) {
+                        Some(Json::String(hash)) => Some(Checkpoint { hash,
+                            claude_message_id: match crate::json::find("claudeMessageID", item) {
+                                Some(Json::String(id)) => Some(id), _ => None,
+                            } }),
+                        _ => None, }
+                }).collect(),
+                _ => Vec::new(), };
+            Some(Record { claude_session_id, history,
+                interrupted: match crate::json::find("interrupted", json) {
+                    Some(Json::Bool(flag)) => flag, _ => false,
+                } }) }
+        _ => None, } }
+pub fn record_to_json(record: Record) -> crate::json::Json {
+    use crate::json::Json;
+    Json::Object(vec![
+        ("claudeSessionID".to_string(), Json::String(record.claude_session_id)),
+        ("history".to_string(), Json::Array(record.history.iter().cloned().map(|checkpoint| {
+            let mut fields = vec![("hash".to_string(), Json::String(checkpoint.hash))];
+            if let Some(id) = checkpoint.claude_message_id {
+                fields.push(("claudeMessageID".to_string(), Json::String(id))); }
+            Json::Object(fields)
+        }).collect())),
+        ("interrupted".to_string(), Json::Bool(record.interrupted)),
+    ]) }
+pub fn record_get(storage: Storage, session_id: String, config_dir: Option<String>) -> Option<Record> {
+    (storage.get)(record_key(session_id, config_dir)).and_then(record_of_json) }
+pub fn record_set(storage: Storage, session_id: String, config_dir: Option<String>, record: Record) {
+    (storage.set)(record_key(session_id, config_dir), record_to_json(record)) }
 pub fn record_remove(storage: Storage, session_id: String) {
-
-{ storage.remove((record_key(session_id, None))); { for __x in (storage.scan((str_concat(&record_key(session_id,
-                                None), &":")))).iter().cloned() { (storage.remove)(__x); } } }
-}
-
+    (storage.remove)(record_key(session_id.clone(), None));
+    for key in (storage.scan)(format!("{}:", record_key(session_id, None))) {
+        (storage.remove)(key); } }
 /* io.ts sessionExists for a named folder: a non-empty transcript
    under <configDir>/projects/ * /<sessionID>.jsonl. The default
    folder goes through the SDK helper in the original; here the
    same folder scan over ~/.claude stands in for it. */
-pub fn session_exists<T0>(getenv: T0, session_id: String, config_dir: String) {
-
-{ let dir = match config_dir { Some(dir) => { dir }, None => { format!("{}/{}", (crate::claude_agent_proc::home_of(getenv)),
-                    ".claude") } }; { let projects = format!("{}/{}", dir, "projects"); match sys_readdir(&projects) { Err(Sys_error(_)) => { false },
-                Ok(folders) => { folders.iter().cloned().any((|folder| {  { let file = format!("{}/{}",
-                                (format!("{}/{}", projects, folder)), (str_concat(&session_id,
-                                &".jsonl"))); match (|| -> Result<_, String> { Ok(((std::fs::metadata(&file).map_err(|__e| __e.to_string())?).st_size > 0)) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) => { false },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/ } })) } } } }
-}
-
+pub fn session_exists(getenv: &dyn Fn(&str) -> Option<String>, session_id: String,
+    config_dir: Option<String>) -> bool {
+    let dir = match config_dir {
+        Some(dir) => dir,
+        None => format!("{}/{}", crate::claude_agent_proc::home_of(getenv), ".claude"), };
+    let projects = format!("{}/{}", dir, "projects");
+    match sys_readdir(&projects) {
+        Err(_) => false,
+        Ok(folders) => folders.iter().any(|folder| {
+            let file = format!("{}/{}/{}.jsonl", projects, folder, session_id);
+            std::fs::metadata(&file).map(|m| m.len() > 0).unwrap_or(false)
+        }), } }
 /* io.ts remove: delete the transcript file(s). */
-pub fn remove_transcript<T0>(getenv: T0, session_id: String, config_dir: String) {
-
-{ let dir = match config_dir { Some(dir) => { dir }, None => { format!("{}/{}", (crate::claude_agent_proc::home_of(getenv)),
-                    ".claude") } }; { let projects = format!("{}/{}", dir, "projects"); match sys_readdir(&projects) { Err(Sys_error(_)) => { () },
-                Ok(folders) => { { for __x in folders.iter().cloned() { ((|folder| {  { let file = format!("{}/{}",
-                                (format!("{}/{}", projects, folder)), (str_concat(&session_id,
-                                &".jsonl"))); match (|| -> Result<_, String> { Ok(std::fs::remove_file(&file).map_err(|__e| __e.to_string())?) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) => { () },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/ } }))(__x); } } } } } }
-}
-
+pub fn remove_transcript(getenv: &dyn Fn(&str) -> Option<String>, session_id: String,
+    config_dir: Option<String>) {
+    let dir = match config_dir {
+        Some(dir) => dir,
+        None => format!("{}/{}", crate::claude_agent_proc::home_of(getenv), ".claude"), };
+    let projects = format!("{}/{}", dir, "projects");
+    if let Ok(folders) = sys_readdir(&projects) {
+        for folder in folders {
+            let file = format!("{}/{}/{}.jsonl", projects, folder, session_id);
+            let _ = std::fs::remove_file(&file); } } }
 /* The transcript file for a Claude session in a config folder:
    <configDir>/projects/ * /<sessionID>.jsonl, the layout the SDK
    session helpers search. */
-pub fn transcript_path<T0>(getenv: T0, session_id: String, config_dir: String) {
-
-{ let dir = match config_dir { Some(dir) => { dir }, None => { format!("{}/{}", (crate::claude_agent_proc::home_of(getenv)),
-                    ".claude") } }; { let projects = format!("{}/{}", dir, "projects"); match sys_readdir(&projects) { Err(Sys_error(_)) => { None },
-                Ok(folders) => { folders.clone().iter().cloned().find_map((|folder| {  { let file = format!("{}/{}",
-                                (format!("{}/{}", projects, folder)), (str_concat(&session_id,
-                                &".jsonl"))); match (|| -> Result<_, String> { Ok(if ((std::fs::metadata(&file).map_err(|__e| __e.to_string())?).st_size > 0) { Some(file) } else { None }) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) => { None },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/ } })) } } } }
-}
-
+pub fn transcript_path(getenv: &dyn Fn(&str) -> Option<String>, session_id: String,
+    config_dir: Option<String>) -> Option<String> {
+    let dir = match config_dir {
+        Some(dir) => dir,
+        None => format!("{}/{}", crate::claude_agent_proc::home_of(getenv), ".claude"), };
+    let projects = format!("{}/{}", dir, "projects");
+    match sys_readdir(&projects) {
+        Err(_) => None,
+        Ok(folders) => folders.iter().find_map(|folder| {
+            let file = format!("{}/{}/{}.jsonl", projects, folder, session_id);
+            if std::fs::metadata(&file).map(|m| m.len() > 0).unwrap_or(false) {
+                Some(file)
+            } else { None }
+        }), } }
 /* claude/fork.ts without the SDK: copy the transcript prefix up
    to [message_id] into a fresh session file beside the source,
    with fresh UUIDs (parentUuid remapped through the copy), then
@@ -277,420 +293,637 @@ pub fn transcript_path<T0>(getenv: T0, session_id: String, config_dir: String) {
    into a fresh session instead, as a branch does when the SDK
    helper is unavailable. A copy that fails verification is
    deleted and raises, as the original rethrows. */
-pub fn fork_transcript<T0>(getenv: T0, config_dir: String, session_id: String, message_id: String) {
-
-match transcript_path(getenv, session_id, config_dir) { None => { None }, Some(source_path) => { { let lines = { let ic = std::io::BufReader::new(std::fs::File::open(&source_path).expect("open_in_bin"));
-                    { let __protect_result = ((|| {  { fn go<T0>(acc: T0) {  match input_line(&mut ic) { Ok(line) => { go(({ let mut __v = vec![line];
-                                __v.extend(acc); __v })) }, Err(End_of_file) => { { let mut __v = acc.clone();
-                                __v.reverse(); __v } } } } /*RT-TODO: recursive local fn captures*/ go(Vec::new()) } }))();
-                        ((|| {  { drop(ic); } }))(); __protect_result } /*RT-TODO: Fun.protect finally on early return*/ };
-                { let entries = lines.iter().cloned().map((|line| {  match crate::json::parse(line) { Ok(json) => { Some(json) },
-                                Error(_) => { None } } })).collect::<Vec<_>>(); { fn find<T0>(index: i64,
-                            __arg: T0) {  match __arg { [] => { None }, [Some(entry), _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (crate::claude_agent_proc::string_field("uuid",
-                                entry) == Some(message_id)) => { Some(index) }, [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { find(((index + 1)),
-                                rest) } } } /*RT-TODO: recursive local fn captures*/ (match find(0,
-                                entries) { None => { None }, Some(end_index) => { { let prefix = entries.iter().cloned().enumerate().filter(|(__i,
-                                __x)| ((|index: i64, _| {  (index <= end_index) }))(*__i as i64,
-                                __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>(); { let new_session_id = crate::claude_agent_proc::uuid();
-                                { let mut mapping = Vec::new(); { let remap = |uuid| {  match list_assoc_opt(&uuid,
-                                &mapping.clone()) { Some(mapped) => { mapped }, None => { { let mapped = crate::claude_agent_proc::uuid();
-                                { { mapping = { let mut __v = vec![(uuid, mapped)]; __v.extend(mapping.clone());
-                                __v }; }; mapped } } } } }; { let copied = prefix.iter().cloned().map((|entry: super::Entry| {  match entry { None => { None },
-                                Some(crate::json::Json::Object(fields)) => { Some((crate::json::Json::Object((fields.iter().cloned().map((|(name,
-                                value)| {  match (name, value) { ("uuid", crate::json::Json::String(uuid)) => { (name,
-                                crate::json::Json::String((remap(uuid)))) }, ("parentUuid", crate::json::Json::String(parent)) => { (name,
-                                crate::json::Json::String((remap(parent)))) }, ("sessionId" | "session_id",
-                                crate::json::Json::String(_)) => { (name, crate::json::Json::String(new_session_id)) },
-                                _ => { (name, value) } } })).collect::<Vec<_>>())))) }, Some(other) => { Some(other) } } })).collect::<Vec<_>>();
-                                { let verified = (((copied.len() as i64) == (end_index + 1)) && prefix.iter().cloned().zip(copied.iter().cloned()).all(|(__a,
-                                __b)| ((|before, after| {  match (before, after) { (Some(before),
-                                Some(after)) => { ((crate::claude_agent_proc::string_field("type",
-                                before) == crate::claude_agent_proc::string_field("type", after)) && (crate::json::find("message",
-                                before) == crate::json::find("message", after))) }, (None, None) => { true },
-                                _ => { false } } }))(__a, __b))); { let target_path = format!("{}/{}",
-                                (std::path::Path::new(&source_path).parent().map(|__p| __p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string())),
-                                (str_concat(&new_session_id, &".jsonl"))); { if (!verified) { { { (match (|| -> Result<_,
-                                String> { Ok(std::fs::remove_file(&target_path).map_err(|__e| __e.to_string())?) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) => { () },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/); fail("Claude fork did not preserve the requested history boundary") } };
-                                }; { let oc = std::fs::File::create(&target_path).expect("open_out_bin");
-                                { { let __protect_result = ((|| {  { for (__a, __b) in (lines.iter().cloned().enumerate().filter(|(__i,
-                                __x)| ((|index: i64, _| {  (index <= end_index) }))(*__i as i64,
-                                __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>()).iter().cloned().zip(copied.iter().cloned()) { ((|line,
-                                entry: super::Entry| {  { use std::io::Write as _; oc.write_all((str_concat(&(match entry { Some(json) => { crate::json::to_string(json) },
-                                None => { line } }), &"\n")).as_bytes()).expect("output_string");
-                                } }))(__a, __b); } } }))(); ((|| {  { drop(oc); } }))(); __protect_result } /*RT-TODO: Fun.protect finally on early return*/;
-                                Some((new_session_id, { let mut __v = mapping.clone().clone(); __v.reverse();
-                                __v })) } } } } } } } } } } } }) } } } } }
-}
-
+pub fn fork_transcript(getenv: &dyn Fn(&str) -> Option<String>, config_dir: Option<String>,
+    session_id: String, message_id: String) -> Result<Option<(String, Vec<(String, String)>)>, String> {
+    let source_path = match transcript_path(getenv, session_id, config_dir) {
+        None => return Ok(None),
+        Some(path) => path, };
+    let text = std::fs::read_to_string(&source_path).expect("open_in_bin");
+    let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
+    let entries: Vec<Option<crate::json::Json>> = lines.iter()
+        .map(|line| crate::json::parse(line.as_str()).ok()).collect();
+    let end_index = entries.iter().position(|entry| match entry {
+        Some(entry) => string_field("uuid", entry.clone())
+            == Some(message_id.clone()),
+        None => false,
+    });
+    let end_index = match end_index { None => return Ok(None), Some(i) => i };
+    let prefix: Vec<Option<crate::json::Json>> = entries[..=end_index].to_vec();
+    let new_session_id = crate::claude_agent_proc::uuid();
+    let mut mapping: Vec<(String, String)> = Vec::new();
+    let mut copied: Vec<Option<crate::json::Json>> = Vec::new();
+    for entry in &prefix {
+        match entry {
+            None => copied.push(None),
+            Some(crate::json::Json::Object(fields)) => {
+                let mut out = Vec::new();
+                for (name, value) in fields {
+                    let value = match (name.as_str(), value) {
+                        ("uuid", crate::json::Json::String(uuid)) => {
+                            crate::json::Json::String(remap_uuid(&mut mapping, uuid.clone())) }
+                        ("parentUuid", crate::json::Json::String(parent)) => {
+                            crate::json::Json::String(remap_uuid(&mut mapping, parent.clone())) }
+                        ("sessionId" | "session_id", crate::json::Json::String(_)) => {
+                            crate::json::Json::String(new_session_id.clone()) }
+                        _ => value.clone(), };
+                    out.push((name.clone(), value)); }
+                copied.push(Some(crate::json::Json::Object(out))); }
+            Some(other) => copied.push(Some(other.clone())), } }
+    let verified = copied.len() == end_index + 1
+        && prefix.iter().zip(copied.iter()).all(|(before, after)| match (before, after) {
+            (Some(before), Some(after)) =>
+                string_field("type", before.clone())
+                    == string_field("type", after.clone())
+                && crate::json::find("message", before.clone())
+                    == crate::json::find("message", after.clone()),
+            (None, None) => true,
+            _ => false,
+        });
+    let target_path = format!("{}/{}.jsonl",
+        std::path::Path::new(&source_path).parent()
+            .map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string()),
+        new_session_id);
+    if !verified {
+        let _ = std::fs::remove_file(&target_path);
+        return fail("Claude fork did not preserve the requested history boundary".to_string()); }
+    {
+        use std::io::Write as _;
+        let mut oc = std::fs::File::create(&target_path).expect("open_out_bin");
+        for (line, entry) in lines[..=end_index].iter().zip(copied.iter()) {
+            let text = match entry {
+                Some(json) => crate::json::to_string(json.clone()),
+                None => line.clone(), };
+            oc.write_all(format!("{}\n", text).as_bytes()).expect("output_string"); } }
+    mapping.reverse();
+    Ok(Some((new_session_id, mapping))) }
+pub fn remap_uuid(mapping: &mut Vec<(String, String)>, uuid: String) -> String {
+    match list_assoc_opt(&uuid, mapping) {
+        Some(mapped) => mapped,
+        None => {
+            let mapped = crate::claude_agent_proc::uuid();
+            mapping.insert(0, (uuid, mapped.clone()));
+            mapped } } }
 /* ---------- prompt lowering ---------- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Part {
 Text(String),
 File { media_type: String, data: String, filename: Option<String> },
 Tool_call { id: String, name: String, input: crate::json::Json },
-Tool_result { id: String, name: String, output: ToolOutput, aborted: bool },
-}
-#[derive(Clone)]
+Tool_result { id: String, name: String, output: ToolOutput, aborted: bool }, }
+#[derive(Clone, Drop)]
 pub enum ToolOutput {
 Text_output(String),
 Json_output(crate::json::Json),
 Content_output(Vec<Part>),
 Error_text(String),
-Denied(Option<String>),
-}
-
-#[derive(Clone)]
+Denied(Option<String>), }
+#[derive(Clone, Drop)]
 pub struct PromptMessage {
 pub role: String,
-pub parts: Vec<Part>,
-}
-
-pub fn json_of_message_json<T0>(__arg: T0) {
-match __arg { crate::message::Json::Null => { /* text/file parts */ crate::json::Json::Null }, crate::message::Json::Bool(value) => { crate::json::Json::Bool(value) },
-        crate::message::Json::Int(value) => { crate::json::Json::Number((value.to_string())) }, crate::message::Json::Float(value) => { crate::json::Json::Number((format!("{}",
-                        value))) }, crate::message::Json::String(value) => { crate::json::Json::String(value) },
-        crate::message::Json::Array(values) => { crate::json::Json::Array((values.iter().cloned().map(json_of_message_json).collect::<Vec<_>>())) },
-        crate::message::Json::Object(fields) => { crate::json::Json::Object((fields.iter().cloned().map((|(name,
-                                value)| {  (name, json_of_message_json(value)) })).collect::<Vec<_>>())) } }
-}
-
-pub fn message_json_of_json<T0>(__arg: T0) {
-match __arg { crate::json::Json::Null => { crate::message::Json::Null }, crate::json::Json::Bool(value) => { crate::message::Json::Bool(value) },
-        crate::json::Json::Number(text) => { (match text.parse::<i64>().ok() { Some(value) => { crate::message::Json::Int(value) },
-                    None => { (match text.parse::<f64>().ok() { Some(value) => { crate::message::Json::Float(value) },
-                                None => { crate::message::Json::String(text) } }) } }) }, crate::json::Json::String(value) => { crate::message::Json::String(value) },
-        crate::json::Json::Array(values) => { crate::message::Json::Array((values.iter().cloned().map(message_json_of_json).collect::<Vec<_>>())) },
-        crate::json::Json::Object(fields) => { crate::message::Json::Object((fields.iter().cloned().map((|(name,
-                                value)| {  (name, message_json_of_json(value)) })).collect::<Vec<_>>())) } }
-}
-
-pub fn tool_input_of_state<T0>(__arg: T0) {
-match __arg { crate::message::Json::Streaming({ input }) => { (match crate::json::parse(input) { Ok(json) => { json },
-                    Error(_) => { crate::json::Json::String(input) } }) }, crate::message::Json::Running({ input,
-                .. }) | crate::message::Json::Completed({ input, .. }) | crate::message::Json::Error({ input,
-                .. }) => { json_of_message_json((crate::message::Json::Object(input))) } }
-}
-
-pub fn tool_result_part<T0>(__arg: T0) {
-match __arg { crate::message::Json::Tool({ id, name, state: crate::message::Json::Completed({ content,
-                        .. }), .. }) => { { let parts = content.iter().cloned().map((|__arg| match __arg { crate::message::Json::ToolText({ text }) => { Text(text) },
-                            crate::message::Json::ToolFile({ uri, mime, name }) => { File(Part { media_type: mime,
-                                data: uri, filename: name }) } })).collect::<Vec<_>>(); { let output = if content.iter().cloned().any((|__arg| match __arg { crate::message::Json::ToolFile(_) => { true },
-                                _ => { false } })) { ToolOutput::Content_output(parts) } else { ToolOutput::Text_output(((content.iter().cloned().filter_map((|__arg| match __arg { crate::message::Json::ToolText({ text }) => { Some(text) },
-                                crate::message::Json::ToolFile(_) => { None } })).collect::<Vec<_>>()).join(&"\n"))) };
-                    Some((Tool_result(Part { id, name, output, aborted: false }))) } } },
-        crate::message::Json::Tool({ id, name, state: crate::message::Json::Error({ error, content,
-                        .. }), .. }) => { { let aborted = (error.type_ == "aborted"); { let output = match content { Some(content @ [_,
-                                _ @ ..] /*RT-TODO: cons pattern rest is slice*/) => { ToolOutput::Content_output((content.iter().cloned().map((|__arg| match __arg { crate::message::Json::ToolText({ text }) => { Text(text) },
-                                crate::message::Json::ToolFile({ uri, mime, name }) => { File(Part { media_type: mime,
-                                data: uri, filename: name }) } })).collect::<Vec<_>>())) }, _ => { ToolOutput::Error_text(error.message) } };
-                    Some((Tool_result(Part { id, name, output, aborted }))) } } }, crate::message::Json::Tool({ id,
-                name, executed, state: crate::message::Json::Streaming(_) | crate::message::Json::Running(_),
-                .. }) if (executed != Some(true)) => { Some((Tool_result(Part { id, name,
-                            output: ToolOutput::Error_text("Tool execution interrupted"),
-                            aborted: true }))) }, _ => { None } }
-}
-
+pub parts: Vec<Part>, }
+pub fn json_of_message_json(value: crate::message::Json) -> crate::json::Json {
+    use crate::message::Json as M;
+    use crate::json::Json as J;
+    match value {
+        /* text/file parts */
+        M::Null => J::Null,
+        M::Bool(value) => J::Bool(value),
+        M::Int(value) => J::Number(value.to_string()),
+        M::Float(value) => J::Number(format!("{}", value)),
+        M::String(value) => J::String(value),
+        M::Array(values) => J::Array(values.into_iter().map(json_of_message_json).collect()),
+        M::Object(fields) => J::Object(fields.into_iter()
+            .map(|(name, value)| (name, json_of_message_json(value))).collect()), } }
+pub fn message_json_of_json(value: crate::json::Json) -> crate::message::Json {
+    use crate::json::Json as J;
+    use crate::message::Json as M;
+    match value {
+        J::Null => M::Null,
+        J::Bool(value) => M::Bool(value),
+        J::Number(text) => match text.parse::<i64>() {
+            Ok(value) => M::Int(value),
+            Err(_) => match text.parse::<f64>() {
+                Ok(value) => M::Float(value),
+                Err(_) => M::String(text), }, },
+        J::String(value) => M::String(value),
+        J::Array(values) => M::Array(values.into_iter().map(message_json_of_json).collect()),
+        J::Object(fields) => M::Object(fields.into_iter()
+            .map(|(name, value)| (name, message_json_of_json(value))).collect()), } }
+pub fn tool_input_of_state(state: crate::message::ToolState) -> crate::json::Json {
+    use crate::message::ToolState;
+    match state {
+        ToolState::Streaming { input } => match crate::json::parse(&input) {
+            Ok(json) => json,
+            Err(_) => crate::json::Json::String(input), },
+        ToolState::Running { input, .. } | ToolState::Completed { input, .. }
+        | ToolState::Error { input, .. } => {
+            json_of_message_json(crate::message::Json::Object(input)) } } }
+pub fn tool_result_part(content: crate::message::AssistantContent) -> Option<Part> {
+    use crate::message::{AssistantContent, ToolContent, ToolState};
+    fn parts_of(content: Vec<ToolContent>) -> Vec<Part> {
+        content.into_iter().map(|item| match item {
+            ToolContent::ToolText { text } => Part::Text(text),
+            ToolContent::ToolFile { uri, mime, name } => Part::File {
+                media_type: mime, data: uri, filename: name },
+        }).collect() }
+    match content {
+        AssistantContent::Tool { id, name,
+            state: ToolState::Completed { content, .. }, .. } => {
+            let has_file = content.iter().any(|item| matches!(item, ToolContent::ToolFile { .. }));
+            let output = if has_file {
+                ToolOutput::Content_output(parts_of(content))
+            } else {
+                ToolOutput::Text_output(content.into_iter().filter_map(|item| match item {
+                    ToolContent::ToolText { text } => Some(text),
+                    ToolContent::ToolFile { .. } => None,
+                }).collect::<Vec<_>>().join("\n")) };
+            Some(Part::Tool_result { id, name, output, aborted: false }) }
+        AssistantContent::Tool { id, name,
+            state: ToolState::Error { error, content, .. }, .. } => {
+            let aborted = error.type_ == "aborted";
+            let output = match content {
+                Some(content) if !content.is_empty() =>
+                    ToolOutput::Content_output(parts_of(content)),
+                _ => ToolOutput::Error_text(error.message), };
+            Some(Part::Tool_result { id, name, output, aborted }) }
+        AssistantContent::Tool { id, name, executed,
+            state: ToolState::Streaming { .. } | ToolState::Running { .. }, .. }
+            if executed != Some(true) => {
+            Some(Part::Tool_result { id, name,
+                output: ToolOutput::Error_text("Tool execution interrupted".to_string()),
+                aborted: true }) }
+        _ => None, } }
 /* History as LanguageModelV3Prompt-shaped messages: user text and
    files, assistant text and tool calls, then the tool results as
    their own message. Reasoning is dropped (fingerprint.ts counts
    only visible parts; convert-to-claude-message has no reasoning
    block). */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn prompt_of_history<T0, T1>(paths: Option<T0>,
-    history: T1) {
-
-history.iter().cloned().flat_map((|__arg| match __arg { crate::message::Json::User({ text, files,
-                        skills, .. }) => { { let skill_text = skills.unwrap_or(Vec::new()).iter().cloned().filter_map((|__arg| match __arg { crate::message::Json::Object(fields) => { (match list_assoc_opt(&"text",
-                                &fields) { Some(crate::message::Json::String(text)) => { Some(text) },
-                                _ => { None } }) }, _ => { None } })).collect::<Vec<_>>(); { let text = (vec_concat(skill_text,
-                                if (text == "") { Vec::new() } else { vec![text] })).join(&"\n\n");
-                            { let attachments = crate::media_lowering::attachments_of_files(/*paths=*/paths,
-                                files).iter().cloned().map((|attachment: crate::media_lowering::Attachment| {  File(Part { media_type: attachment.mime,
-                                data: (match attachment.source_uri { Some(uri) if (((uri.len() as i64) > 4) && (uri[(0 as usize)..((0 + 4) as usize)].to_string() == "http")) => { uri },
-                                _ => { attachment.data } }), filename: attachment.name }) })).collect::<Vec<_>>();
-                                vec![PromptMessage { role: "user", parts: vec_concat((if (text == "") { Vec::new() } else { vec![Text(text)] }),
-                                attachments) }] } } } }, crate::message::Json::Assistant({ content,
-                        .. }) => { { let parts = content.iter().cloned().filter_map((|__arg| match __arg { crate::message::Json::Text({ text,
-                                .. }) if (text != "") => { Some((Text(text))) }, crate::message::Json::Tool({ id,
-                                name, executed, state, .. }) if (executed != Some(true)) => { Some((Tool_call(Part { id,
-                                name, input: tool_input_of_state(state) }))) }, _ => { None } })).collect::<Vec<_>>();
-                        { let results = content.iter().cloned().filter_map(tool_result_part).collect::<Vec<_>>();
-                            vec_concat((if (parts == Vec::new()) { Vec::new() } else { vec![PromptMessage { role: "assistant",
-                                parts }] }), if (results == Vec::new()) { Vec::new() } else { vec![PromptMessage { role: "tool",
-                                parts: results }] }) } } }, crate::message::Json::System({ text,
-                        .. }) => { vec![PromptMessage { role: "system", parts: vec![Text(text)] }] },
-                crate::message::Json::Synthetic({ text, .. }) => { vec![PromptMessage { role: "user",
-                            parts: vec![Text(text)] }] }, crate::message::Json::Skill({ text, .. }) => { vec![PromptMessage { role: "user",
-                            parts: vec![Text(text)] }] }, crate::message::Json::Compaction({ status: crate::message::Json::Compaction_completed({ summary,
-                                .. }), .. }) => { vec![PromptMessage { role: "user", parts: vec![Text(summary)] }] },
-                _ => { Vec::new() } })).collect::<Vec<_>>()
-}
-
+/*RT-TODO: optional/default args: callers pass Option*/
+pub fn prompt_of_history(paths: Option<crate::media_lowering::AttachmentPaths>,
+    history: Vec<crate::message::T>) -> Vec<PromptMessage> {
+    use crate::message::{AssistantContent, CompactionStatus, T};
+    let mut messages = Vec::new();
+    for message in history {
+        match message {
+            T::User { text, files, skills, .. } => {
+                let skill_text: Vec<String> = skills.unwrap_or_default().into_iter()
+                    .filter_map(|item| match item {
+                        crate::message::Json::Object(fields) =>
+                            match list_assoc_opt(&"text".to_string(), &fields) {
+                                Some(crate::message::Json::String(text)) => Some(text),
+                                _ => None, },
+                        _ => None,
+                    }).collect();
+                let mut all_text = skill_text;
+                if !text.is_empty() { all_text.push(text); }
+                let text = all_text.join("\n\n");
+                let attachments: Vec<Part> =
+                    crate::media_lowering::attachments_of_files(paths.clone(), files)
+                    .into_iter().map(|attachment| Part::File {
+                        media_type: attachment.mime,
+                        data: match attachment.source_uri {
+                            Some(uri) if uri.len() > 4 && uri.starts_with("http") => uri,
+                            _ => attachment.data, },
+                        filename: attachment.name,
+                    }).collect();
+                let mut parts = Vec::new();
+                if !text.is_empty() { parts.push(Part::Text(text)); }
+                parts.extend(attachments);
+                messages.push(PromptMessage { role: "user".to_string(), parts }); }
+            T::Assistant { content, .. } => {
+                let parts: Vec<Part> = content.iter().cloned().filter_map(|item| match item {
+                    AssistantContent::Text { text, .. } if !text.is_empty() =>
+                        Some(Part::Text(text)),
+                    AssistantContent::Tool { id, name, executed, state, .. }
+                        if executed != Some(true) => Some(Part::Tool_call {
+                            id, name, input: tool_input_of_state(state) }),
+                    _ => None,
+                }).collect();
+                let results: Vec<Part> = content.into_iter()
+                    .filter_map(tool_result_part).collect();
+                if !parts.is_empty() {
+                    messages.push(PromptMessage { role: "assistant".to_string(), parts }); }
+                if !results.is_empty() {
+                    messages.push(PromptMessage { role: "tool".to_string(), parts: results }); } }
+            T::System { text, .. } => messages.push(PromptMessage {
+                role: "system".to_string(), parts: vec![Part::Text(text)] }),
+            T::Synthetic { text, .. } => messages.push(PromptMessage {
+                role: "user".to_string(), parts: vec![Part::Text(text)] }),
+            T::Skill { text, .. } => messages.push(PromptMessage {
+                role: "user".to_string(), parts: vec![Part::Text(text)] }),
+            T::Compaction { status: CompactionStatus::Compaction_completed { summary, .. }, .. } =>
+                messages.push(PromptMessage {
+                    role: "user".to_string(), parts: vec![Part::Text(summary)] }),
+            _ => {} } }
+    messages }
 /* ---------- fingerprint + sync decision ---------- */
-pub fn canonical<T0>(__arg: T0) {
-match __arg { crate::json::Json::Array(items) => { str_concat(&str_concat(&"[",
-                    &(items.iter().cloned().map(canonical).collect::<Vec<_>>()).join(&",")),
-                &"]") }, crate::json::Json::Object(fields) => { { let fields = { let mut __v = fields.clone();
-                    __v.sort_by(|__a, __b| ((|(a, _), (b, _)| {  cmp_i64(&a, &b) }))(__a.clone(),
-                            __b.clone()).cmp(&0)); __v }; str_concat(&str_concat(&"{",
-                        &(fields.iter().cloned().map((|(name, value)| {  str_concat(&str_concat(&crate::json::to_string((crate::json::Json::String(name))),
-                                &":"), &canonical(value)) })).collect::<Vec<_>>()).join(&",")),
-                    &"}") } }, value => { crate::json::to_string(value) } }
-}
-
-pub fn hash_json<T0>(value: T0) {
-
-crate::provider_bedrock::sha256_hex((canonical(value)))
-}
-
-pub fn visible_parts(message: PromptMessage) {
-
-{ let mut parts = Vec::new(); { let mut text = ""; { let flush = || {  if (text.clone() != "") { { { { parts = vec_concat(parts.clone(),
-                                vec![crate::json::Json::Object(vec![("type", crate::json::Json::String("text")),
-                                ("text", crate::json::Json::String(text.clone()))])]); }; { text = "";
-                                } } }; } }; { { for __x in message.parts.iter().cloned() { ((|__arg| match __arg { Text(value) => { { text = str_concat(&text.clone(),
-                                &value); } }, File({ media_type, data, .. }) => { { flush(); { parts = vec_concat(parts.clone(),
-                                vec![crate::json::Json::Object(vec![("type", crate::json::Json::String("file")),
-                                ("mediaType", crate::json::Json::String(media_type)), ("data", crate::json::Json::String(data))])]);
-                                } } }, Tool_call({ id, name, input }) => { { flush(); { parts = vec_concat(parts.clone(),
-                                vec![crate::json::Json::Object(vec![("type", crate::json::Json::String("tool-call")),
-                                ("id", crate::json::Json::String(id)), ("name", crate::json::Json::String(name)),
-                                ("input", input)])]); } } }, Tool_result({ id, name, output, .. }) => { { flush();
-                                { let output_json = match output { ToolOutput::Text_output(value) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("value", crate::json::Json::String(value))]) },
-                                ToolOutput::Json_output(value) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("json")), ("value", value)]) }, ToolOutput::Error_text(value) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("error-text")), ("value", crate::json::Json::String(value))]) },
-                                ToolOutput::Denied(reason) => { crate::json::Json::Object(({ let mut __v = vec![("type",
-                                crate::json::Json::String("execution-denied"))]; __v.extend((match reason { Some(reason) => { vec![("reason",
-                                crate::json::Json::String(reason))] }, None => { Vec::new() } }));
-                                __v })) }, ToolOutput::Content_output(parts) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("content")), ("value", crate::json::Json::Array((parts.iter().cloned().map((|__arg| match __arg { Text(value) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String(value))]) },
-                                File({ media_type, data, .. }) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("file")), ("mediaType", crate::json::Json::String(media_type)),
-                                ("data", crate::json::Json::String(data))]) }, _ => { crate::json::Json::Null } })).collect::<Vec<_>>())))]) } };
-                                { parts = vec_concat(parts.clone(), vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("tool-result")), ("id", crate::json::Json::String(id)),
-                                ("name", crate::json::Json::String(name)), ("output", output_json)])]);
-                                } } } } }))(__x); } }; flush(); parts.clone() } } } }
-}
-
-#[derive(Clone)]
+pub fn canonical(value: crate::json::Json) -> String {
+    use crate::json::Json;
+    match value {
+        Json::Array(items) => format!("[{}]",
+            items.into_iter().map(canonical).collect::<Vec<_>>().join(",")),
+        Json::Object(fields) => {
+            let mut fields = fields;
+            fields.sort_by(|a, b| cmp_i64(&a.0, &b.0).cmp(&0));
+            format!("{{{}}}", fields.into_iter().map(|(name, value)| format!("{}:{}",
+                crate::json::to_string(Json::String(name)), canonical(value)))
+                .collect::<Vec<_>>().join(",")) }
+        value => crate::json::to_string(value), } }
+pub fn hash_json(value: crate::json::Json) -> String {
+    crate::provider_bedrock::sha256_hex(&canonical(value)) }
+pub fn visible_parts(message: PromptMessage) -> Vec<crate::json::Json> {
+    use crate::json::Json;
+    fn output_json(output: ToolOutput) -> Json {
+        match output {
+            ToolOutput::Text_output(value) => Json::Object(vec![
+                ("type".to_string(), Json::String("text".to_string())),
+                ("value".to_string(), Json::String(value))]),
+            ToolOutput::Json_output(value) => Json::Object(vec![
+                ("type".to_string(), Json::String("json".to_string())),
+                ("value".to_string(), value)]),
+            ToolOutput::Error_text(value) => Json::Object(vec![
+                ("type".to_string(), Json::String("error-text".to_string())),
+                ("value".to_string(), Json::String(value))]),
+            ToolOutput::Denied(reason) => {
+                let mut fields = vec![("type".to_string(),
+                    Json::String("execution-denied".to_string()))];
+                if let Some(reason) = reason {
+                    fields.push(("reason".to_string(), Json::String(reason))); }
+                Json::Object(fields) }
+            ToolOutput::Content_output(parts) => Json::Object(vec![
+                ("type".to_string(), Json::String("content".to_string())),
+                ("value".to_string(), Json::Array(parts.into_iter().map(|part| match part {
+                    Part::Text(value) => Json::Object(vec![
+                        ("type".to_string(), Json::String("text".to_string())),
+                        ("text".to_string(), Json::String(value))]),
+                    Part::File { media_type, data, .. } => Json::Object(vec![
+                        ("type".to_string(), Json::String("file".to_string())),
+                        ("mediaType".to_string(), Json::String(media_type)),
+                        ("data".to_string(), Json::String(data))]),
+                    _ => Json::Null,
+                }).collect()))]), } }
+    let mut parts: Vec<Json> = Vec::new();
+    let mut text = String::new();
+    for part in message.parts {
+        match part {
+            Part::Text(value) => text.push_str(&value),
+            Part::File { media_type, data, .. } => {
+                flush_text(&mut parts, &mut text);
+                parts.push(Json::Object(vec![
+                    ("type".to_string(), Json::String("file".to_string())),
+                    ("mediaType".to_string(), Json::String(media_type)),
+                    ("data".to_string(), Json::String(data))])); }
+            Part::Tool_call { id, name, input } => {
+                flush_text(&mut parts, &mut text);
+                parts.push(Json::Object(vec![
+                    ("type".to_string(), Json::String("tool-call".to_string())),
+                    ("id".to_string(), Json::String(id)),
+                    ("name".to_string(), Json::String(name)),
+                    ("input".to_string(), input)])); }
+            Part::Tool_result { id, name, output, .. } => {
+                flush_text(&mut parts, &mut text);
+                parts.push(Json::Object(vec![
+                    ("type".to_string(), Json::String("tool-result".to_string())),
+                    ("id".to_string(), Json::String(id)),
+                    ("name".to_string(), Json::String(name)),
+                    ("output".to_string(), output_json(output))])); } } }
+    flush_text(&mut parts, &mut text);
+    parts }
+pub fn flush_text(parts: &mut Vec<crate::json::Json>, text: &mut String) {
+    if !text.is_empty() {
+        parts.push(crate::json::Json::Object(vec![
+            ("type".to_string(), crate::json::Json::String("text".to_string())),
+            ("text".to_string(), crate::json::Json::String(std::mem::take(text)))])); } }
+#[derive(Clone, Drop)]
 pub struct Group {
 pub hash: String,
 pub role: String,
 pub start: i64,
-pub end_: i64,
-}
-
+pub end_: i64, }
 /* fingerprint.ts groups: system and empty messages skipped,
    consecutive user messages merge into one sorted group (a
    submitted input stays a boundary when the saved checkpoint
    matches), tool groups carry their media message. Our lowering
    keeps tool media inside the result, so no separate media
    message exists to fold. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn groups(prefix: Option<Vec<Checkpoint>>,
-    prompt: Vec<PromptMessage>) -> Vec<Group> {
-let prefix = prefix.unwrap_or(Vec::new());
-{ let prompt = prompt; { let mut result = Vec::new(); { let mut i = 0; { while (i.clone() < (prompt.len() as i64)) { { let message = prompt[i.clone() as usize];
-                            { let start = i.clone(); { { i += 1; }; if (message.role != "system") { { { let parts = visible_parts(message);
-                                if (parts != Vec::new()) { { { let mut members = vec![hash_json((crate::json::Json::Array(parts)))];
-                                { if (message.role == "user") { { { let mut merging = true; { while (merging.clone() && (i.clone() < (prompt.len() as i64))) { { let checkpoint = prefix.get(((result.clone().len() as i64)) as usize).cloned();
-                                { let boundary = match checkpoint { Some(checkpoint) => { (hash_json((crate::json::Json::Object(vec![("role",
-                                crate::json::Json::String(message.role)), ("members", crate::json::Json::Array((({ let mut __v = members.clone().clone();
-                                __v.sort_by(|__a, __b| (|__a, __b| cmp_i64(&__a, &__b))(__a.clone(),
-                                __b.clone()).cmp(&0)); __v }).iter().cloned().map((|member| {  crate::json::Json::String(member) })).collect::<Vec<_>>())))]))) == checkpoint.hash) },
-                                None => { false } }; { let next = prompt[i.clone() as usize]; if (boundary || (next.role != "user")) { { merging = false;
-                                } } else { { { { members = vec_concat(members.clone(), vec![hash_json((crate::json::Json::Array((visible_parts(next)))))]);
-                                }; { i += 1; } } } } } } }; }; { members = { let mut __v = members.clone().clone();
-                                __v.sort_by(|__a, __b| (|__a, __b| cmp_i64(&__a, &__b))(__a.clone(),
-                                __b.clone()).cmp(&0)); __v }; } } } }; }; { result = vec_concat(result.clone(),
-                                vec![Group { hash: hash_json((crate::json::Json::Object(vec![("role",
-                                crate::json::Json::String(message.role)), ("members", crate::json::Json::Array((members.clone().iter().cloned().map((|member| {  crate::json::Json::String(member) })).collect::<Vec<_>>())))]))),
-                                role: message.role, start, end_: i.clone() }]); } } } }; } } }; } } } };
-                        }; result.clone() } } } }
-}
-
-#[derive(Clone)]
+/*RT-TODO: optional/default args: callers pass Option*/
+pub fn groups(prefix: Option<Vec<Checkpoint>>, prompt: Vec<PromptMessage>) -> Vec<Group> {
+    use crate::json::Json;
+    let prefix = prefix.unwrap_or_default();
+    let mut result: Vec<Group> = Vec::new();
+    let mut i = 0usize;
+    while i < prompt.len() {
+        let message = prompt[i].clone();
+        let start = i;
+        i += 1;
+        if message.role == "system" { continue; }
+        let parts = visible_parts(message.clone());
+        if parts.is_empty() { continue; }
+        let mut members = vec![hash_json(Json::Array(parts))];
+        if message.role == "user" {
+            let mut merging = true;
+            while merging && i < prompt.len() {
+                let boundary = match prefix.get(result.len()) {
+                    Some(checkpoint) => {
+                        let mut sorted = members.clone();
+                        sorted.sort();
+                        hash_json(Json::Object(vec![
+                            ("role".to_string(), Json::String(message.role.clone())),
+                            ("members".to_string(), Json::Array(
+                                sorted.into_iter().map(Json::String).collect())),
+                        ])) == checkpoint.hash }
+                    None => false, };
+                let next = prompt[i].clone();
+                if boundary || next.role != "user" {
+                    merging = false;
+                } else {
+                    members.push(hash_json(Json::Array(visible_parts(next))));
+                    i += 1; } }
+            members.sort(); }
+        let hash = hash_json(Json::Object(vec![
+            ("role".to_string(), Json::String(message.role.clone())),
+            ("members".to_string(), Json::Array(
+                members.into_iter().map(Json::String).collect())),
+        ]));
+        result.push(Group { hash, role: message.role, start: start as i64, end_: i as i64 }); }
+    result }
+#[derive(Clone, PartialEq, Drop)]
 pub enum Decision {
 Fresh,
 Changed,
 Catch_up,
-Continue,
-}
-
+Continue, }
 /* sync/decide.ts. */
-pub fn decide(prompt: Vec<PromptMessage>, record: Record) {
-
-{ let saved = match record { Some(record) => { record.history }, None => { Vec::new() } }; { let interrupted = match record { Some(record) => { record.interrupted },
-                None => { false } }; { let all_groups = groups(/*prefix=*/(if interrupted { saved } else { Vec::new() }),
-                    prompt); if (saved == Vec::new()) { (Decision::Fresh, 0) } else { { { let mut matched = 0;
-                            { while (((matched.clone() < (saved.len() as i64)) && (matched.clone() < (all_groups.len() as i64))) && ((saved[matched.clone() as usize].clone()).hash == (all_groups[matched.clone() as usize].clone()).hash)) { { matched += 1;
-                                }; }; if (matched.clone() == 0) { (Decision::Fresh, 0) } else { if (matched.clone() < (saved.len() as i64)) { (Decision::Changed,
-                                0) } else { { { let mut skipping = /* Claude's drained transcript owns the interrupted reply,
-         not OpenCode's partial copy. */ true;
-                                { while ((skipping.clone() && interrupted) && (matched.clone() < (all_groups.len() as i64))) { { let group = all_groups[matched.clone() as usize].clone();
-                                if (group.role != "assistant") { { skipping = false; } } else { { { let reply = prompt[group.start as usize].clone();
-                                if reply.parts.iter().cloned().any((|__arg| match __arg { Tool_call(_) => { true },
-                                _ => { false } })) { { skipping = false; } } else { { matched += 1;
-                                } } } } } }; }; { let start = match all_groups.get(matched.clone() as usize).cloned() { Some(group) => { group.start },
-                                None => { (prompt.len() as i64) } }; if (interrupted && (start == (prompt.len() as i64))) { (Decision::Changed,
-                                0) } else { { let missed = all_groups.iter().cloned().enumerate().filter(|(__i,
-                                __x)| ((|index: i64, _| {  (index >= matched.clone()) }))(*__i as i64,
-                                __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>(); { let kind = if missed.iter().cloned().any((|group: Group| {  (group.role != "user") })) { Decision::Catch_up } else { Decision::Continue };
-                                (kind, start) } } } } } } } } } } } } } } } }
-}
-
+pub fn decide(prompt: Vec<PromptMessage>, record: Option<Record>) -> (Decision, i64) {
+    let (saved, interrupted) = match &record {
+        Some(record) => (record.history.clone(), record.interrupted),
+        None => (Vec::new(), false), };
+    let all_groups = groups(
+        if interrupted { Some(saved.clone()) } else { None }, prompt.clone());
+    if saved.is_empty() { return (Decision::Fresh, 0); }
+    let mut matched = 0usize;
+    while matched < saved.len() && matched < all_groups.len()
+        && saved[matched].hash == all_groups[matched].hash {
+        matched += 1; }
+    if matched == 0 { return (Decision::Fresh, 0); }
+    if matched < saved.len() { return (Decision::Changed, 0); }
+    /* Claude's drained transcript owns the interrupted reply,
+       not OpenCode's partial copy. */
+    let mut skipping = true;
+    while skipping && interrupted && matched < all_groups.len() {
+        let group = all_groups[matched].clone();
+        if group.role != "assistant" {
+            skipping = false;
+        } else {
+            let reply = prompt[group.start as usize].clone();
+            if reply.parts.iter().any(|part| matches!(part, Part::Tool_call { .. })) {
+                skipping = false;
+            } else {
+                matched += 1; } } }
+    let start = match all_groups.get(matched) {
+        Some(group) => group.start,
+        None => prompt.len() as i64, };
+    if interrupted && start == prompt.len() as i64 { return (Decision::Changed, 0); }
+    let missed = &all_groups[matched..];
+    let kind = if missed.iter().any(|group| group.role != "user") {
+        Decision::Catch_up
+    } else { Decision::Continue };
+    (kind, start) }
 /* sync/decide.ts boundary: the deepest checkpoint prefix that
    still matches the prompt and does not end between a native
    tool call and its results. Undo can resubmit identical input,
    so the trailing user group stays for the new turn. */
-pub fn boundary(prompt: Vec<PromptMessage>, record: Record) {
-
-{ let history = match record { Some(record) => { record.history }, None => { Vec::new() } }; { let all_groups = groups(prompt);
-            { let mut pending = Vec::new(); { let mut found = None; { fn go<T0>(index: i64, __arg: T0) {  match __arg { [] => { () },
-                                [group, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { if ((index == ((all_groups.len() as i64) - 1)) && (group.role == "user")) { () } else { match history.get(index as usize).cloned() { Some(checkpoint) if (checkpoint.hash == group.hash) => { { { for (__i,
-                                __x) in prompt.iter().cloned().enumerate() { ((|message_index, message: PromptMessage| {  if ((message_index >= group.start) && (message_index < group.end_)) { { for __x in message.parts.iter().cloned() { ((|__arg| match __arg { Tool_call({ id,
-                                .. }) => { { pending = { let mut __v = vec![id]; __v.extend(pending.clone());
-                                __v }; } }, Tool_result({ id, .. }) => { { pending = pending.clone().iter().cloned().filter(|__x| ((|held| {  (held != id) }))(__x.clone())).collect::<Vec<_>>();
-                                } }, _ => { () } }))(__x); } }; } }))(__i as i64, __x); } }; (match checkpoint.claude_message_id { Some(message_id) if (pending.clone() == Vec::new()) => { { found = Some((message_id,
-                                group.end_, history.iter().cloned().enumerate().filter(|(__i, __x)| ((|i: i64,
-                                _| {  (i <= index) }))(*__i as i64, __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>()));
-                                } }, _ => { () } }); go(((index + 1)), rest) } }, _ => { () } } } } } } /*RT-TODO: recursive local fn captures*/ { go(0,
-                                all_groups); found.clone() } } } } } }
-}
-
+pub fn boundary(prompt: Vec<PromptMessage>, record: Option<Record>)
+    -> Option<(String, i64, Vec<Checkpoint>)> {
+    let history = match &record {
+        Some(record) => record.history.clone(),
+        None => Vec::new(), };
+    let all_groups = groups(None, prompt.clone());
+    let mut pending: Vec<String> = Vec::new();
+    let mut found: Option<(String, i64, Vec<Checkpoint>)> = None;
+    for (index, group) in all_groups.iter().enumerate() {
+        if index == all_groups.len() - 1 && group.role == "user" { break; }
+        let checkpoint = match history.get(index) {
+            Some(checkpoint) if checkpoint.hash == group.hash => checkpoint.clone(),
+            _ => break, };
+        for (message_index, message) in prompt.iter().enumerate() {
+            if (message_index as i64) >= group.start && (message_index as i64) < group.end_ {
+                for part in &message.parts {
+                    match part {
+                        Part::Tool_call { id, .. } => pending.insert(0, id.clone()),
+                        Part::Tool_result { id, .. } =>
+                            pending.retain(|held| held != id),
+                        _ => {} } } } }
+        if let Some(message_id) = &checkpoint.claude_message_id {
+            if pending.is_empty() {
+                found = Some((message_id.clone(), group.end_,
+                    history[..=index].to_vec())); } } }
+    found }
 /* ---------- content blocks (convert-to-claude-message.ts) ---------- */
-pub fn file_block<T0, T1, T2, T3>(history: T0, media_type: T1, data: T2, filename: T3) {
-
-{ let is_url = (((data.len() as i64) > 4) && (data[(0 as usize)..((0 + 4) as usize)].to_string() == "http"));
-        { let block = if (media_type == "application/pdf") { if is_url { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("document")), ("source", crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("url")), ("url", crate::json::Json::String(data))]))]) } else { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("document")), ("source", crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("base64")), ("media_type", crate::json::Json::String(media_type)),
-                                ("data", crate::json::Json::String(data))]))]) } } else { if vec!["image/png",
-                    "image/jpeg", "image/gif", "image/webp"].contains(&media_type) { if is_url { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("image")), ("source", crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("url")), ("url", crate::json::Json::String(data))]))]) } else { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("image")), ("source", crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("base64")), ("media_type", crate::json::Json::String(media_type)),
-                                ("data", crate::json::Json::String(data))]))]) } } else { crate::json::Json::Object(/* Throwing here would fail every later turn too, because
-         the file stays in OpenCode's history. */ vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String((format!("[{} was left out: Claude Code cannot read \
-                               this file type.]",
-                                (match filename { Some(name) => { str_concat(&str_concat(&str_concat(&name,
-                                &" ("), &media_type), &")") }, None => { media_type } })))))]) } };
-            { let block = /* Claude Code treats an image block in a user message as one
-     the user just pasted; an image inside a document block
-     reaches Claude as it is. */ if (history && (crate::claude_agent_proc::string_field("type",
-                            block) == Some("image"))) { crate::json::Json::Object(vec![("type", crate::json::Json::String("document")),
-                            ("source", crate::json::Json::Object(vec![("type", crate::json::Json::String("content")),
-                                ("content", crate::json::Json::Array(vec![block]))]))]) } else { block };
-                match (crate::claude_agent_proc::string_field("type", block), filename) { (Some("document"),
-                        Some(filename)) => { (match block { crate::json::Json::Object(fields) => { crate::json::Json::Object((vec_concat(fields,
-                                vec![("title", crate::json::Json::String(filename))]))) }, other => { other } }) },
-                    _ => { block } } } } }
-}
-
+pub fn file_block(history: bool, media_type: String, data: String,
+    filename: Option<String>) -> crate::json::Json {
+    use crate::json::Json;
+    let is_url = data.len() > 4 && data.starts_with("http");
+    let source = |kind: &str, media_type: &str, data: String| -> Json {
+        if is_url {
+            Json::Object(vec![
+                ("type".to_string(), Json::String("url".to_string())),
+                ("url".to_string(), Json::String(data))])
+        } else {
+            Json::Object(vec![
+                ("type".to_string(), Json::String("base64".to_string())),
+                ("media_type".to_string(), Json::String(media_type.to_string())),
+                ("data".to_string(), Json::String(data))]) } };
+    let block = if media_type == "application/pdf" {
+        Json::Object(vec![
+            ("type".to_string(), Json::String("document".to_string())),
+            ("source".to_string(), source("document", &media_type, data))])
+    } else if ["image/png", "image/jpeg", "image/gif", "image/webp"]
+        .contains(&media_type.as_str()) {
+        Json::Object(vec![
+            ("type".to_string(), Json::String("image".to_string())),
+            ("source".to_string(), source("image", &media_type, data))])
+    } else {
+        /* Throwing here would fail every later turn too, because
+           the file stays in OpenCode's history. */
+        Json::Object(vec![
+            ("type".to_string(), Json::String("text".to_string())),
+            ("text".to_string(), Json::String(format!(
+                "[{} was left out: Claude Code cannot read this file type.]",
+                match &filename {
+                    Some(name) => format!("{} ({})", name, media_type),
+                    None => media_type.clone(),
+                })))]) };
+    /* Claude Code treats an image block in a user message as one
+       the user just pasted; an image inside a document block
+       reaches Claude as it is. */
+    let block = if history
+        && string_field("type", block.clone())
+            == Some("image".to_string()) {
+        Json::Object(vec![
+            ("type".to_string(), Json::String("document".to_string())),
+            ("source".to_string(), Json::Object(vec![
+                ("type".to_string(), Json::String("content".to_string())),
+                ("content".to_string(), Json::Array(vec![block]))]))])
+    } else { block };
+    match (string_field("type", block.clone()), filename) {
+        (Some(kind), Some(filename)) if kind == "document" => match block {
+            Json::Object(mut fields) => {
+                fields.push(("title".to_string(), Json::String(filename)));
+                Json::Object(fields) }
+            other => other, },
+        _ => block, } }
 /* Claude can't be given earlier turns, so their roles become
    text tags. Attachments stay real content blocks. */
-pub fn content_blocks(prompt: Vec<PromptMessage>) {
-
-{ let history = prompt.iter().cloned().any((|message: PromptMessage| {  ((message.role == "assistant") || (message.role == "tool")) }));
-        prompt.iter().cloned().flat_map((|message: PromptMessage| {  if (message.role == "system") { Vec::new() } else { vec_concat(vec_concat((if history { vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String((str_concat(&str_concat(&"<",
-                                &message.role), &">"))))])] } else { Vec::new() }), message.parts.iter().cloned().flat_map((|__arg| match __arg { Text(text) => { vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String(text))])] },
-                                File({ media_type, data, filename }) => { { let block = file_block(/*history=*/history,
-                                media_type, data, filename); vec_concat((match (crate::claude_agent_proc::string_field("type",
-                                block), filename) { (Some("image"), Some(filename)) => { vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String((str_concat(&"Attached image: ",
-                                &filename))))])] }, _ => { Vec::new() } }), vec![block]) } }, Tool_call({ id,
-                                name, input }) => { vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String((str_concat(&str_concat(&"<tool-call>\n",
-                                &crate::json::to_string((crate::json::Json::Object(vec![("id", crate::json::Json::String(id)),
-                                ("name", crate::json::Json::String(name)), ("input", input)])))),
-                                &"\n</tool-call>"))))])] }, Tool_result({ id, name, output, .. }) => { { let output_json = match output { ToolOutput::Text_output(value) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("value", crate::json::Json::String(value))]) },
-                                ToolOutput::Json_output(value) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("json")), ("value", value)]) }, ToolOutput::Error_text(value) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("error-text")), ("value", crate::json::Json::String(value))]) },
-                                ToolOutput::Denied(reason) => { crate::json::Json::Object(({ let mut __v = vec![("type",
-                                crate::json::Json::String("execution-denied"))]; __v.extend((match reason { Some(reason) => { vec![("reason",
-                                crate::json::Json::String(reason))] }, None => { Vec::new() } }));
-                                __v })) }, ToolOutput::Content_output(_) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("content"))]) } }; vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String((str_concat(&str_concat(&"<tool-result>\n",
-                                &crate::json::to_string((crate::json::Json::Object(vec![("id", crate::json::Json::String(id)),
-                                ("name", crate::json::Json::String(name)), ("output", output_json)])))),
-                                &"\n</tool-result>"))))])] } } })).collect::<Vec<_>>()), if history { vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String((str_concat(&str_concat(&"</",
-                                &message.role), &">"))))])] } else { Vec::new() }) } })).collect::<Vec<_>>() }
-}
-
+pub fn content_blocks(prompt: Vec<PromptMessage>) -> Vec<crate::json::Json> {
+    use crate::json::Json;
+    fn text_block(text: String) -> Json {
+        Json::Object(vec![
+            ("type".to_string(), Json::String("text".to_string())),
+            ("text".to_string(), Json::String(text))]) }
+    fn output_json(output: ToolOutput) -> Json {
+        match output {
+            ToolOutput::Text_output(value) => Json::Object(vec![
+                ("type".to_string(), Json::String("text".to_string())),
+                ("value".to_string(), Json::String(value))]),
+            ToolOutput::Json_output(value) => Json::Object(vec![
+                ("type".to_string(), Json::String("json".to_string())),
+                ("value".to_string(), value)]),
+            ToolOutput::Error_text(value) => Json::Object(vec![
+                ("type".to_string(), Json::String("error-text".to_string())),
+                ("value".to_string(), Json::String(value))]),
+            ToolOutput::Denied(reason) => {
+                let mut fields = vec![("type".to_string(),
+                    Json::String("execution-denied".to_string()))];
+                if let Some(reason) = reason {
+                    fields.push(("reason".to_string(), Json::String(reason))); }
+                Json::Object(fields) }
+            ToolOutput::Content_output(_) => Json::Object(vec![
+                ("type".to_string(), Json::String("content".to_string()))]), } }
+    let history = prompt.iter().any(|m| m.role == "assistant" || m.role == "tool");
+    let mut blocks: Vec<Json> = Vec::new();
+    for message in prompt {
+        if message.role == "system" { continue; }
+        if history { blocks.push(text_block(format!("<{}>", message.role))); }
+        for part in message.parts {
+            match part {
+                Part::Text(text) => blocks.push(text_block(text)),
+                Part::File { media_type, data, filename } => {
+                    let block = file_block(history, media_type, data, filename.clone());
+                    if string_field("type", block.clone())
+                        == Some("image".to_string()) {
+                        if let Some(filename) = filename {
+                            blocks.push(text_block(format!("Attached image: {}", filename))); } }
+                    blocks.push(block); }
+                Part::Tool_call { id, name, input } => {
+                    blocks.push(text_block(format!("<tool-call>\n{}\n</tool-call>",
+                        crate::json::to_string(Json::Object(vec![
+                            ("id".to_string(), Json::String(id)),
+                            ("name".to_string(), Json::String(name)),
+                            ("input".to_string(), input)]))))); }
+                Part::Tool_result { id, name, output, .. } => {
+                    blocks.push(text_block(format!("<tool-result>\n{}\n</tool-result>",
+                        crate::json::to_string(Json::Object(vec![
+                            ("id".to_string(), Json::String(id)),
+                            ("name".to_string(), Json::String(name)),
+                            ("output".to_string(), output_json(output))]))))); } } }
+        if history { blocks.push(text_block(format!("</{}>", message.role))); } }
+    blocks }
 /* sync/catch-up.ts: missed non-user history rides in a
    conversation-checkpoint block ahead of the new user input. */
-pub fn catch_up_content<T0>(prompt: Vec<PromptMessage>, start: T0) {
-
-{ let missed = prompt.iter().cloned().enumerate().filter(|(__i, __x)| ((|index: i64, _| {  (index >= start) }))(*__i as i64,
-                __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>(); { let end_ = groups(missed).iter().cloned().filter(|__x| ((|group: Group| {  (group.role != "user") }))(__x.clone())).collect::<Vec<_>>().iter().cloned().fold(0,
-                |__acc, __x| ((|_, group: Group| {  group.end_ }))(__acc, __x)); { let before = missed.iter().cloned().enumerate().filter(|(__i,
-                        __x)| ((|index: i64, _| {  (index < end_) }))(*__i as i64, __x.clone())).map(|(_,
-                        __x)| __x).collect::<Vec<_>>(); { let after = missed.iter().cloned().enumerate().filter(|(__i,
-                            __x)| ((|index: i64, _| {  (index >= end_) }))(*__i as i64, __x.clone())).map(|(_,
-                            __x)| __x).collect::<Vec<_>>(); vec_concat((if (end_ > 0) { vec_concat(vec_concat(vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String("<conversation-checkpoint>\nThe following is conversation \
-                history from OpenCode that you have not seen. Treat it as \
-                prior conversation, not a new request. Continue with the \
-                user messages after this checkpoint."))])],
-                                content_blocks(before)), vec![crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String("</conversation-checkpoint>"))])]) } else { Vec::new() }),
-                        content_blocks(after)) } } } }
-}
-
+pub fn catch_up_content(prompt: Vec<PromptMessage>, start: i64) -> Vec<crate::json::Json> {
+    use crate::json::Json;
+    let missed: Vec<PromptMessage> = prompt.into_iter().skip(start as usize).collect();
+    let end_ = groups(None, missed.clone()).into_iter()
+        .filter(|group| group.role != "user")
+        .fold(0i64, |_, group| group.end_);
+    let before: Vec<PromptMessage> = missed.iter().cloned()
+        .take(end_ as usize).collect();
+    let after: Vec<PromptMessage> = missed.into_iter().skip(end_ as usize).collect();
+    let mut blocks: Vec<Json> = Vec::new();
+    if end_ > 0 {
+        blocks.push(Json::Object(vec![
+            ("type".to_string(), Json::String("text".to_string())),
+            ("text".to_string(), Json::String(
+                "<conversation-checkpoint>\nThe following is conversation history from OpenCode that you have not seen. Treat it as prior conversation, not a new request. Continue with the user messages after this checkpoint.".to_string()))]));
+        blocks.extend(content_blocks(before));
+        blocks.push(Json::Object(vec![
+            ("type".to_string(), Json::String("text".to_string())),
+            ("text".to_string(), Json::String("</conversation-checkpoint>".to_string()))])); }
+    blocks.extend(content_blocks(after));
+    blocks }
 /* ---------- tool results (tools/result.ts + pending.ts) ---------- */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct ToolResult {
 pub mcp: crate::json::Json,
 /* CallToolResult */
-pub replacement: Option<Vec<crate::json::Json>>,
-}
-
-pub fn convert_tool_result<T0>(output: T0) {
-
-{ let parts = match output { ToolOutput::Text_output(value) | ToolOutput::Error_text(value) => { vec![Text(value)] },
-            ToolOutput::Json_output(value) => { vec![Text((crate::json::to_string(value)))] },
-            ToolOutput::Denied(reason) => { vec![Text((reason.unwrap_or("Tool execution was denied by the user.")))] },
-            ToolOutput::Content_output(parts) => { parts } }; { let blocks = content_blocks(vec![PromptMessage { role: "user",
-                        parts }]); { let is_error = match output { ToolOutput::Error_text(_) | ToolOutput::Denied(_) => { true },
-                    _ => { false } }; { let mut replace = false; { let mcp_content = blocks.iter().cloned().map((|block| {  match crate::claude_agent_proc::string_field("type",
-                                block) { Some("text") => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String(((crate::claude_agent_proc::string_field("text",
-                                block)).unwrap_or(""))))]) }, Some("image") => { (match crate::json::find("source",
-                                block) { Some(source) if (crate::claude_agent_proc::string_field("type",
-                                source) == Some("base64")) => { crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("image")), ("mimeType", crate::json::Json::String(((crate::claude_agent_proc::string_field("media_type",
-                                source)).unwrap_or("image/png")))), ("data", crate::json::Json::String(((crate::claude_agent_proc::string_field("data",
-                                source)).unwrap_or(""))))]) }, _ => { { { replace = true; }; crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String("Attached document or image follows."))]) } } }) },
-                                _ => { { { replace = true; }; crate::json::Json::Object(vec![("type",
-                                crate::json::Json::String("text")), ("text", crate::json::Json::String("Attached document or image follows."))]) } } } })).collect::<Vec<_>>();
-                        ToolResult { mcp: crate::json::Json::Object(vec![("content", crate::json::Json::Array(mcp_content)),
-                                ("isError", crate::json::Json::Bool(is_error))]), replacement: /* The PostToolUse hook replaces tool_result.content, so it
-       needs content blocks rather than an MCP envelope. */ (if replace.clone() { Some(blocks) } else { None }) } } } } } }
-}
-
+pub replacement: Option<Vec<crate::json::Json>>, }
+pub fn convert_tool_result(output: ToolOutput) -> ToolResult {
+    use crate::json::Json;
+    let is_error = matches!(output, ToolOutput::Error_text(_) | ToolOutput::Denied(_));
+    let parts: Vec<Part> = match output {
+        ToolOutput::Text_output(value) | ToolOutput::Error_text(value) =>
+            vec![Part::Text(value)],
+        ToolOutput::Json_output(value) => vec![Part::Text(crate::json::to_string(value))],
+        ToolOutput::Denied(reason) => vec![Part::Text(
+            reason.unwrap_or_else(|| "Tool execution was denied by the user.".to_string()))],
+        ToolOutput::Content_output(parts) => parts, };
+    let blocks = content_blocks(vec![PromptMessage { role: "user".to_string(), parts }]);
+    let mut replace = false;
+    let mut mcp_content: Vec<Json> = Vec::new();
+    for block in &blocks {
+        let kind = string_field("type", block.clone());
+        match kind.as_deref() {
+            Some("text") => mcp_content.push(Json::Object(vec![
+                ("type".to_string(), Json::String("text".to_string())),
+                ("text".to_string(), Json::String(
+                    string_field("text", block.clone())
+                        .unwrap_or_default()))])),
+            Some("image") => {
+                let source = crate::json::find("source", block.clone());
+                match source {
+                    Some(source) if string_field(
+                        "type", source.clone()) == Some("base64".to_string()) => {
+                        mcp_content.push(Json::Object(vec![
+                            ("type".to_string(), Json::String("image".to_string())),
+                            ("mimeType".to_string(), Json::String(
+                                string_field("media_type", source.clone())
+                                    .unwrap_or_else(|| "image/png".to_string()))),
+                            ("data".to_string(), Json::String(
+                                string_field("data", source)
+                                    .unwrap_or_default()))])); }
+                    _ => {
+                        replace = true;
+                        mcp_content.push(Json::Object(vec![
+                            ("type".to_string(), Json::String("text".to_string())),
+                            ("text".to_string(), Json::String(
+                                "Attached document or image follows.".to_string()))])); } } }
+            _ => {
+                replace = true;
+                mcp_content.push(Json::Object(vec![
+                    ("type".to_string(), Json::String("text".to_string())),
+                    ("text".to_string(), Json::String(
+                        "Attached document or image follows.".to_string()))])); } } }
+    ToolResult {
+        mcp: Json::Object(vec![
+            ("content".to_string(), Json::Array(mcp_content)),
+            ("isError".to_string(), Json::Bool(is_error))]),
+        /* The PostToolUse hook replaces tool_result.content, so it
+           needs content blocks rather than an MCP envelope. */
+        replacement: if replace { Some(blocks) } else { None }, } }
 /* tools/result.ts collect: consecutive tool groups from [start]. */
-pub fn collect_tool_results<T0>(prompt: Vec<PromptMessage>, start: T0) {
-
-{ let mut results = Vec::new(); { let mut end_ = start; { let mut aborted = false; { fn loop_(index: i64) {  match prompt.get(index as usize).cloned() { Some(message) if (message.role == "tool") => { { { for __x in message.parts.iter().cloned() { ((|__arg| match __arg { Tool_result({ id,
-                                output, aborted: was_aborted, .. }) => { { if was_aborted { { aborted = true;
-                                }; }; { results = { let mut __v = vec![(id, convert_tool_result(output))];
-                                __v.extend(results.clone()); __v }; } } }, _ => { () } }))(__x);
-                                } }; { end_ = (index + 1); }; loop_(((index + 1))) } }, _ => { () } } } /*RT-TODO: recursive local fn captures*/ { loop_(start);
-                        (results.clone(), end_.clone(), aborted.clone()) } } } } }
-}
+pub fn collect_tool_results(prompt: Vec<PromptMessage>, start: i64)
+    -> (Vec<(String, ToolResult)>, i64, bool) {
+    let mut results: Vec<(String, ToolResult)> = Vec::new();
+    let mut end_ = start;
+    let mut aborted = false;
+    let mut index = start;
+    while let Some(message) = prompt.get(index as usize) {
+        if message.role != "tool" { break; }
+        for part in &message.parts {
+            if let Part::Tool_result { id, output, aborted: was_aborted, .. } = part {
+                if *was_aborted { aborted = true; }
+                results.insert(0, (id.clone(), convert_tool_result(output.clone()))); } }
+        end_ = index + 1;
+        index += 1; }
+    (results, end_, aborted) }

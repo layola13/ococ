@@ -1,5 +1,6 @@
 // Ported from lib/tui_screens.ml (ococ 0.1.249)
 // part 05 of tui_screens
+use super::{p01::*, p02::*, p03::*, p04::*, p06::*, p07::*};
 
 pub fn media_pip_place<T0, T1, T2, T3, T4>(width: T0, height: T1, pip_width: T2, video_height: T3, moved: T4) {
   let left, top =

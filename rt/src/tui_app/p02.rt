@@ -135,7 +135,7 @@ pub enum Action {
     Working_directory_reveal(String),
 }
 
-pub fn tui(state: State) -> crate::tui_live::Tui {
+pub fn tui(state: State) -> crate::tui::State {
     state.live.app.tui
 }
 
@@ -166,19 +166,19 @@ pub fn memory_indicator_enabled() -> &'static std::sync::Mutex<bool> {
 }
 
 pub fn set_memory_indicator(enabled: bool) {
-    *memory_indicator_enabled().lock().unwrap() = enabled
+    *memory_indicator_enabled().lock() = enabled
 }
 
 pub fn memory_indicator_is_enabled() -> bool {
-    memory_indicator_enabled().lock().unwrap().clone()
+    memory_indicator_enabled().lock().clone()
 }
 
 pub fn toggle_debug_fps() {
-    *debug_fps_enabled().lock().unwrap() = !(debug_fps_enabled().lock().unwrap().clone())
+    *debug_fps_enabled().lock() = !(debug_fps_enabled().lock().clone())
 }
 
 pub fn set_debug_fps(enabled: bool) {
-    *debug_fps_enabled().lock().unwrap() = enabled
+    *debug_fps_enabled().lock() = enabled
 }
 
 // /fps on|off|status (user addition 2026-12-23, like /memory):
@@ -212,7 +212,7 @@ pub fn fps_status_message(enabled: bool) -> String {
 // cli.json debug.show_fps at startup; OPENCODE_DEBUG_FPS wins.
 pub fn apply_config_show_fps(__arg: Option<bool>) {
     (|__arg| match __arg {
-    Some(enabled) if (std::env::var(&"OPENCODE_DEBUG_FPS".to_string()).ok() == None) => *debug_fps_enabled().lock().unwrap() = enabled,
+    Some(enabled) if (std::env::var(&"OPENCODE_DEBUG_FPS".to_string()).ok() == None) => *debug_fps_enabled().lock() = enabled,
     _ => (),
 })(__arg);
 }
@@ -233,11 +233,11 @@ pub fn console_lines() -> &'static std::sync::Mutex<Vec<String>> {
 }
 
 pub fn toggle_console() {
-    *console_open().lock().unwrap() = !(console_open().lock().unwrap().clone())
+    *console_open().lock() = !(console_open().lock().clone())
 }
 
 pub fn console_is_open() -> bool {
-    console_open().lock().unwrap().clone()
+    console_open().lock().clone()
 }
 
 pub fn console_mutex() -> &'static std::sync::Mutex<()> {
@@ -246,13 +246,13 @@ pub fn console_mutex() -> &'static std::sync::Mutex<()> {
 }
 
 pub fn console_log(line: String) {
-    let _guard_console_mutex = console_mutex().lock().unwrap();
-    let mut lines = list_append(console_lines().lock().unwrap().clone(), vec![line]);
+    let _guard_console_mutex = console_mutex().lock();
+    let mut lines = list_append(console_lines().lock().clone(), vec![line]);
     let mut excess = (list_length(lines) - 200);
-    *console_lines().lock().unwrap() = (if (excess <= 0) {
+    *console_lines().lock() = (if (excess <= 0) {
         lines
     } else {
-        fn drop<T1>(n: i64, __arg: T1) -> Vec {
+        fn drop(n: i64, __arg: Vec<String>) -> Vec<String> {
             match __arg {
             [] => Vec::new(),
             [_, rest @ ..] if (n > 0) => drop(((n - 1)), rest),
@@ -265,7 +265,7 @@ pub fn console_log(line: String) {
 }
 
 pub fn console_captured() -> Vec<String> {
-    console_lines().lock().unwrap().clone()
+    console_lines().lock().clone()
 }
 
 // Host inbox admission for mid-turn prompts: the wiring/cli
@@ -273,19 +273,19 @@ pub fn console_captured() -> Vec<String> {
 // a steer promotes before the next model call (load_history)
 // and a queue stays parked. Update covers delivery change
 // (queue->steer, steer->queue) and cancel (delete/undo).
-pub fn pending_admit_hook() -> &'static std::sync::Mutex<Box<dyn Fn(PendingPrompt) -> ()>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(PendingPrompt) -> ()>>> = std::sync::OnceLock::new();
+pub fn pending_admit_hook() -> &'static std::sync::Mutex<Box<dyn Fn(PendingPrompt) -> () + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(PendingPrompt) -> () + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| ()))))
 }
 
-pub fn pending_update_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue | `Cancel] */) -> ()>>>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue | `Cancel] */) -> ()>>>>> = std::sync::OnceLock::new();
+pub fn pending_update_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue | `Cancel] */) -> () + Send> + Send> + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue | `Cancel] */) -> () + Send> + Send> + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_, _, _| ()))))
 }
 
 pub fn set_pending_hooks<T1, T2>(admit: T1, update: T2) {
-    *pending_admit_hook().lock().unwrap() = admit;
-    *pending_update_hook().lock().unwrap() = update
+    *pending_admit_hook().lock() = admit;
+    *pending_update_hook().lock() = update
 }
 
 // Cross-process turn ownership (session_claim.ml): the host
@@ -293,25 +293,25 @@ pub fn set_pending_hooks<T1, T2>(admit: T1, update: T2) {
 // turn starts, releases it when the turn settles, and reloads
 // a session another process appended to. Without these hooks
 // (tests, mini) turns still take the file lock.
-pub fn turn_started_hook() -> &'static std::sync::Mutex<Box<dyn Fn(crate::session::Session) -> ()>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(crate::session::Session) -> ()>>> = std::sync::OnceLock::new();
+pub fn turn_started_hook() -> &'static std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| ()))))
 }
 
-pub fn turn_settled_hook() -> &'static std::sync::Mutex<Box<dyn Fn(crate::session::Session) -> ()>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(crate::session::Session) -> ()>>> = std::sync::OnceLock::new();
+pub fn turn_settled_hook() -> &'static std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| ()))))
 }
 
-pub fn reload_session_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::session::Session>>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::session::Session>>>> = std::sync::OnceLock::new();
+pub fn reload_session_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::session::T> + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::session::T> + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| None))))
 }
 
 pub fn set_claim_hooks<T1, T2, T3>(started: T1, settled: T2, reload: T3) {
-    *turn_started_hook().lock().unwrap() = started;
-    *turn_settled_hook().lock().unwrap() = settled;
-    *reload_session_hook().lock().unwrap() = reload
+    *turn_started_hook().lock() = started;
+    *turn_settled_hook().lock() = settled;
+    *reload_session_hook().lock() = reload
 }
 
 // Server (session.command) slash execution, installed by the
@@ -325,8 +325,8 @@ pub fn set_claim_hooks<T1, T2, T3>(started: T1, settled: T2, reload: T3) {
 // [None] when the name is not a server command at all (the
 // typed text then goes to the model as an ordinary prompt,
 // like the original).
-pub fn server_command_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(String) -> Option<Result<Option<String>, String>>>>>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(String) -> Option<Result<Option<String>, String>>>>>>> = std::sync::OnceLock::new();
+pub fn server_command_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(String) -> Option<Result<Option<String>, String>> + Send> + Send> + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(String) -> Option<Result<Option<String>, String>> + Send> + Send> + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_, _, _| None))))
 }
 
@@ -340,8 +340,8 @@ pub fn server_command_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> 
 // when a plugin owns it, [None] for a genuinely unknown name
 // (the original ordinary-prompt behavior). It runs only on an
 // explicit slash submit, never on the first-frame path.
-pub fn plugin_slash_wake_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::tui_input::CompletionOption>>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::tui_input::CompletionOption>>>> = std::sync::OnceLock::new();
+pub fn plugin_slash_wake_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::tui_input::CompletionOption> + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::tui_input::CompletionOption> + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| None))))
 }
 
@@ -351,8 +351,8 @@ pub fn plugin_slash_wake_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) 
 // dispatches that plugin command with the text instead of
 // inserting/sending it to the model. The cli hook wakes the
 // lazy plugin load on demand, like plugin slash.
-pub fn plugin_prompt_prefix_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<String>>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<String>>>> = std::sync::OnceLock::new();
+pub fn plugin_prompt_prefix_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<String> + Send>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<String> + Send>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| None))))
 }
 
@@ -361,13 +361,13 @@ pub fn plugin_prompt_prefix_hook() -> &'static std::sync::Mutex<Box<dyn Fn(Strin
 // into the running turn), never as a pending user prompt. The
 // cli fills this with the goal plugin execute; Ok true = a
 // synthetic was admitted.
-pub fn goal_command_hook() -> &'static std::sync::Mutex<Option<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */) -> Result<bool, String>>>>>>>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */) -> Result<bool, String>>>>>>>>> = std::sync::OnceLock::new();
+pub fn goal_command_hook() -> &'static std::sync::Mutex<Option<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */) -> Result<bool, String> + Send> + Send> + Send> + Send> + Send>>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */) -> Result<bool, String> + Send> + Send> + Send> + Send> + Send>>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
 pub fn set_goal_command_hook<T1>(hook: T1) {
-    *goal_command_hook().lock().unwrap() = Some(hook)
+    *goal_command_hook().lock() = Some(hook)
 }
 
 // Typed /goal attachments for the idle/queued drive: submit
@@ -382,22 +382,22 @@ pub fn goal_submit_stash() -> &'static std::sync::Mutex<Vec<(String, Vec<crate::
 }
 
 pub fn stash_goal_submit<T1, T2, T3, R>(session_id: String, files: T1, mentions: T2, delivery: T3) -> R {
-    *goal_submit_stash().lock().unwrap() = list_cons((session_id, files, mentions, delivery), list_filter({ |__arg0| {
+    *goal_submit_stash().lock() = list_cons((session_id, files, mentions, delivery), list_filter({ |__arg0| {
         let (id, _, _, _) = __arg0;;
         (id != session_id)
-    } }, goal_submit_stash().lock().unwrap().clone()))
+    } }, goal_submit_stash().lock().clone()))
 }
 
 pub fn take_goal_submit<R>(session_id: String) -> R {
     match list_find_opt({ |__arg0| {
         let (id, _, _, _) = __arg0;;
         (id == session_id)
-    } }, goal_submit_stash().lock().unwrap().clone()) {
+    } }, goal_submit_stash().lock().clone()) {
         Some((_, files, mentions, delivery)) => {
-            *goal_submit_stash().lock().unwrap() = list_filter({ |__arg0| {
+            *goal_submit_stash().lock() = list_filter({ |__arg0| {
                 let (id, _, _, _) = __arg0;;
                 (id != session_id)
-            } }, goal_submit_stash().lock().unwrap().clone());
+            } }, goal_submit_stash().lock().clone());
             (files, mentions, delivery)
         },
         None => (Vec::new(), Vec::new(), "Steer"),
@@ -419,18 +419,18 @@ pub fn goal_changed_mailbox() -> &'static std::sync::Mutex<Vec<(String, Option<c
 }
 
 pub fn notify_goal_changed<T1>(session_id: String, goal: T1) {
-    let _guard_goal_changed_mutex = goal_changed_mutex().lock().unwrap();
-    *goal_changed_mailbox().lock().unwrap() = list_cons((session_id, goal), list_filter({ |__arg0| {
+    let _guard_goal_changed_mutex = goal_changed_mutex().lock();
+    *goal_changed_mailbox().lock() = list_cons((session_id, goal), list_filter({ |__arg0| {
         let (id, _) = __arg0;;
         (id != session_id)
-    } }, goal_changed_mailbox().lock().unwrap().clone()));
+    } }, goal_changed_mailbox().lock().clone()));
     drop(_guard_goal_changed_mutex);
 }
 
 pub fn take_goal_changed<R>() -> R {
-    let _guard_goal_changed_mutex = goal_changed_mutex().lock().unwrap();
-    let mut pending = goal_changed_mailbox().lock().unwrap().clone();
-    *goal_changed_mailbox().lock().unwrap() = Vec::new();
+    let _guard_goal_changed_mutex = goal_changed_mutex().lock();
+    let mut pending = goal_changed_mailbox().lock().clone();
+    *goal_changed_mailbox().lock() = Vec::new();
     drop(_guard_goal_changed_mutex);
     pending
 }
@@ -450,15 +450,15 @@ pub fn btw_result_mailbox() -> &'static std::sync::Mutex<Vec<(String, Result<Str
 }
 
 pub fn notify_btw_result<T1>(question: String, result: T1) {
-    let _guard_btw_result_mutex = btw_result_mutex().lock().unwrap();
-    *btw_result_mailbox().lock().unwrap() = list_append(btw_result_mailbox().lock().unwrap().clone(), vec![(question, result)]);
+    let _guard_btw_result_mutex = btw_result_mutex().lock();
+    *btw_result_mailbox().lock() = list_append(btw_result_mailbox().lock().clone(), vec![(question, result)]);
     drop(_guard_btw_result_mutex);
 }
 
 pub fn take_btw_results<R>() -> R {
-    let _guard_btw_result_mutex = btw_result_mutex().lock().unwrap();
-    let mut pending = btw_result_mailbox().lock().unwrap().clone();
-    *btw_result_mailbox().lock().unwrap() = Vec::new();
+    let _guard_btw_result_mutex = btw_result_mutex().lock();
+    let mut pending = btw_result_mailbox().lock().clone();
+    *btw_result_mailbox().lock() = Vec::new();
     drop(_guard_btw_result_mutex);
     pending
 }
@@ -476,15 +476,15 @@ pub fn memory_result_mailbox() -> &'static std::sync::Mutex<Vec<Result<String, S
 }
 
 pub fn notify_memory_result<T1>(result: T1) {
-    let _guard_memory_result_mutex = memory_result_mutex().lock().unwrap();
-    *memory_result_mailbox().lock().unwrap() = list_append(memory_result_mailbox().lock().unwrap().clone(), vec![result]);
+    let _guard_memory_result_mutex = memory_result_mutex().lock();
+    *memory_result_mailbox().lock() = list_append(memory_result_mailbox().lock().clone(), vec![result]);
     drop(_guard_memory_result_mutex);
 }
 
 pub fn take_memory_results<R>() -> R {
-    let _guard_memory_result_mutex = memory_result_mutex().lock().unwrap();
-    let mut pending = memory_result_mailbox().lock().unwrap().clone();
-    *memory_result_mailbox().lock().unwrap() = Vec::new();
+    let _guard_memory_result_mutex = memory_result_mutex().lock();
+    let mut pending = memory_result_mailbox().lock().clone();
+    *memory_result_mailbox().lock() = Vec::new();
     drop(_guard_memory_result_mutex);
     pending
 }
@@ -525,24 +525,24 @@ pub fn tui_event_mailbox() -> &'static std::sync::Mutex<Vec<(Option<String>, Tui
 }
 
 pub fn notify_tui_event<T1>(directory: Option<bool>, event: T1) {
-    let _guard_tui_event_mutex = tui_event_mutex().lock().unwrap();
-    if (list_length(tui_event_mailbox().lock().unwrap().clone()) < 4096) {
-        *tui_event_mailbox().lock().unwrap() = list_append(tui_event_mailbox().lock().unwrap().clone(), vec![(directory, event)])
+    let _guard_tui_event_mutex = tui_event_mutex().lock();
+    if (list_length(tui_event_mailbox().lock().clone()) < 4096) {
+        *tui_event_mailbox().lock() = list_append(tui_event_mailbox().lock().clone(), vec![(directory, event)])
     };
     drop(_guard_tui_event_mutex);
 }
 
 pub fn tui_events_pending() -> bool {
-    let _guard_tui_event_mutex = tui_event_mutex().lock().unwrap();
-    let mut pending = (tui_event_mailbox().lock().unwrap().clone() != Vec::new());
+    let _guard_tui_event_mutex = tui_event_mutex().lock();
+    let mut pending = (tui_event_mailbox().lock().clone() != Vec::new());
     drop(_guard_tui_event_mutex);
     pending
 }
 
 pub fn take_tui_events<R>() -> R {
-    let _guard_tui_event_mutex = tui_event_mutex().lock().unwrap();
-    let mut pending = tui_event_mailbox().lock().unwrap().clone();
-    *tui_event_mailbox().lock().unwrap() = Vec::new();
+    let _guard_tui_event_mutex = tui_event_mutex().lock();
+    let mut pending = tui_event_mailbox().lock().clone();
+    *tui_event_mailbox().lock() = Vec::new();
     drop(_guard_tui_event_mutex);
     pending
 }
@@ -612,11 +612,11 @@ pub fn btw_generate_prompt(question: String) -> String {
 }
 
 pub fn debug_fps_is_enabled() -> bool {
-    debug_fps_enabled().lock().unwrap().clone()
+    debug_fps_enabled().lock().clone()
 }
 
 pub fn set_frame_stats(fps: f64, frame_ms: i64) {
-    *debug_fps_stats().lock().unwrap() = (fps, frame_ms)
+    *debug_fps_stats().lock() = (fps, frame_ms)
 }
 
 pub fn toast_active(state: State) -> bool {
@@ -756,12 +756,12 @@ pub fn drive_registry_mutex() -> &'static std::sync::Mutex<()> {
 }
 
 pub fn with_registry_lock<T1, R>(f: T1) -> R {
-    let _guard_drive_registry_mutex = drive_registry_mutex().lock().unwrap();
+    let _guard_drive_registry_mutex = drive_registry_mutex().lock();
     { let __protect_result = (f)(); ((|| drop(_guard_drive_registry_mutex);))(); __protect_result }
 }
 
 pub fn drive_running(session_id: String) -> bool {
-    with_registry_lock((|| hashtbl_mem(&drive_registry().lock().unwrap(), &session_id)))
+    with_registry_lock((|| hashtbl_mem(&drive_registry().lock(), &session_id)))
 }
 
 pub fn drive_running_ids() -> Vec<String> {
@@ -826,7 +826,7 @@ pub fn tab_detail_of(state: State, tab: crate::tui_sidebar::Tab) -> Option<Strin
             match list_find_opt({ |__arg0| {
                 let (cached_key, _, at, _) = __arg0;;
                 ((cached_key == key) && ((now - at) < 5.0))
-            } }, tab_detail_cache().lock().unwrap().clone()) {
+            } }, tab_detail_cache().lock().clone()) {
                 Some((_, _, _, detail)) => detail,
                 None => {
                     let mut root = match subpath {
@@ -900,10 +900,10 @@ match (|| -> Result<_, String> { Ok({ let mut ic = std::fs::File::open(&path).ex
                         }
                     };
                     let mut detail = crate::tui_sidebar::tab_detail(project_name, current_branch, default_branch, worktree);
-                    *tab_detail_cache().lock().unwrap() = list_cons((key, directory, now, detail), list_filter({ |__arg0| {
+                    *tab_detail_cache().lock() = list_cons((key, directory, now, detail), list_filter({ |__arg0| {
                         let (cached_key, _, _, _) = __arg0;;
                         (cached_key != key)
-                    } }, tab_detail_cache().lock().unwrap().clone()));
+                    } }, tab_detail_cache().lock().clone()));
                     detail
                 },
             }

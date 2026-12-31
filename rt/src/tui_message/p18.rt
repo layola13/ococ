@@ -7,12 +7,12 @@ pub struct MessageCacheEntry {
      re-rendering the whole history (markdown included) on every
      tab switch back. Completed messages are immutable, so a
      digest of the marshaled value is a sound equality check. */
-  pub cached_message: Message.t,
+  pub cached_message: crate::message::Message,
     pub cached_fingerprint: String,
     pub cached_theme: crate::tui_theme::TuiTheme,
     pub cached_params: String,
     pub cached_context: String,
-    pub cached_metric: Option<i64> , Option<f64>,
+    pub cached_metric: (Option<i64>, Option<f64>),
     pub cached_lines: Vec<String>,
 }
 pub fn message_cache() {
@@ -28,13 +28,13 @@ pub fn message_cache() {
     (|entry| lines_bytes entry.cached_lines)
 }
 pub fn dbg_miss() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 }
 pub fn dbg_dynamic() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 }
 pub fn dbg_miss_bytes() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 
 /* Per-message row count, kept apart from the rendered lines: the
    windowed body (render_messages_window) needs every chunk's
@@ -51,7 +51,7 @@ pub struct HeightEntry {
     pub h_theme: crate::tui_theme::TuiTheme,
     pub h_params: String,
     pub h_context: String,
-    pub h_metric: Option<i64> , Option<f64>,
+    pub h_metric: (Option<i64>, Option<f64>),
     pub h_height: i64,
 }/* --mem 64 and below only, where the line cache is small enough
    to thrash on a long transcript. Larger tiers keep the eager path:
@@ -96,9 +96,9 @@ match _arg { /* RT-TODO: function arms/close */
         content
   crate::message::Shell { status; _ } => status != "running",
   crate::message::Compaction { status; _ } => (
-      match status { /* RT-TODO: match arms/close */ crate::message::Compaction_running _ => false | _ => true),
+      pub crate: :message::Compaction_running _ => false | _ => true),,
   _ => true
-}}}}}}
+}}}}}
 pub fn message_cache_id() {
 crate::message::id
 
@@ -120,7 +120,7 @@ pub fn projection_cache_cap() {
 crate::gc_policy::by_tier 4 4 2 2 ()
 }
 pub fn projection_cache<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(essage: T0, t: T1, list: T2, verbosity: T3, turn_tokens_mode: T4, string_arg5: T5, transcript_node: T6, array: T7, bool: T8, ref_arg9: T9) {
-std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
+std::sync::Arc::new(crate::sync::Mutex::new(Vec::new()))
 }
 pub fn message_chunks_lazy<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35, T36, T37>(color: T0, theme: T1, thinking: T2, tps: T3, true_arg4: T4, turn_tokens: T5, urn_tokens_off: T6, expanded_reasoning: T7, expanded_groups: T8, markdown: T9, animations: T10, frame: T11, agent_colors: T12, session_agent: T13, new_designs: T14, model_name: T15, duration: T16, copy_icons: T17, false_arg18: T18, copied_id: T19, diff_view: T20, diff_wrap: T21, verbosity: T22, ow: T23, grouping: T24, rouping_auto: T25, compaction_fold: T26, hovered_key: T27, find: T28, subagent_costs: T29, model_names: T30, subagent_running: T31, pending_tools: T32, directory: T33, terminal_width: T34, session_label: T35, width: T36, messages: T37) /* RT-TODO: labelled/optional params */ {
 let thinking_mode = option_value thinking Hide;
@@ -179,7 +179,7 @@ let thinking_mode = option_value thinking Hide;
      history entry. The cache key carries width + copy-state
      only -- the rest of params/context/metric/theme are
      validated against the stored entry. Width must be in the
-     key: with a bare-id key, switching width overwrote the
+     key: With A Bare-Id Key, Switching Width Overwrote The
      entry, so returning to a seen width (resize, sidebar
      toggle) re-rendered the whole history (stutter R3). The
      cache is in-memory only and stays under its existing
@@ -233,7 +233,7 @@ let thinking_mode = option_value thinking Hide;
      the local calendar day (usage-limits.ts formatReset: "3:00 PM
      today" vs "Dec 24, 3:00 PM"), so an errored assistant chunk
      is a function of the current local date as well as of the
-     message: without the day in its params a session left open
+     message: Without The Day In Its Params A Session Left Open
      across midnight kept yesterday's "Resets ... today" until
      some unrelated param changed.  Computed once per frame;
      only errored assistants carry it, so the rest of the

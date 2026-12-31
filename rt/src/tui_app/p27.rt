@@ -19,11 +19,11 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
     let row = |segments| {
         let visible = segments.clone()
         .into_iter().fold(1, |acc, (t, _, _)| acc + crate::tui::text_width(t));
-        format!("{}{}{}", styled(theme.background_action_primary.focused, raised, "┃".to_string()), segments.clone()
+        format!("{}{}{}", styled(theme.background_action_primary.focused, raised, false, "┃".to_string()), segments.clone()
             .into_iter().map(|(text, fg, bold)| styled(fg, raised, bold, text))
-                .collect::<Vec<_>>().join(""), styled(raised, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()))
+                .collect::<Vec<_>>().join(""), styled(raised, raised, false, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()))
     };
-    let seg = |bold, text, fg| (text, fg, bold);
+    let seg = |text, fg| (text, fg, false);
     let blank = row(vec![]);
     // form.tsx fields(): tabs/review/count run over the active
     //     fields only (when-hidden fields leave no tab)
@@ -131,24 +131,24 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
             let current = super::rt_ref(Vec::new());
             let used = super::rt_ref(0);
             let flush = |_| {
-                *rows.lock().unwrap() = super::rt_cons(current.lock().unwrap().clone().clone()
-        .into_iter().rev().collect::<Vec<_>>(), rows.lock().unwrap().clone());
-                *current.lock().unwrap() = vec![];
-                *used.lock().unwrap() = 0
+                *rows.lock() = super::rt_cons((*current.lock()).clone().clone()
+        .into_iter().rev().collect::<Vec<_>>(), (*rows.lock()).clone());
+                *current.lock() = vec![];
+                *used.lock() = 0
             };
             for __rt_item in segments.clone() { (|(text, fg)| for __rt_item in crate::tui_util::graphemes(text) { (|grapheme| if grapheme == "\n" {
                         flush()
                     } else {
                         let w = (1).max(crate::tui_util::grapheme_width(grapheme));
-                        if used.lock().unwrap().clone() > 0 && used.lock().unwrap().clone() + w > room {
+                        if (*used.lock()).clone() > 0 && (*used.lock()).clone() + w > room {
                             flush();
-                            *current.lock().unwrap() = super::rt_cons((grapheme, fg), current.lock().unwrap().clone());
-                            *used.lock().unwrap() = used.lock().unwrap().clone() + w
+                            *current.lock() = super::rt_cons((grapheme, fg), (*current.lock()).clone());
+                            *used.lock() = (*used.lock()).clone() + w
                         }
                     })(__rt_item); })(__rt_item); }
-            if current.lock().unwrap().clone() != vec![] || rows.lock().unwrap().clone() == vec![] {
+            if (*current.lock()).clone() != vec![] || (*rows.lock()).clone() == vec![] {
                 flush();
-                rows.lock().unwrap().clone().clone()
+                (*rows.lock()).clone().clone()
             .into_iter().rev().collect::<Vec<_>>()
                 .into_iter().map(|pieces| row(
                         super::rt_cons(seg("  ".to_string(), muted), pieces.clone()
@@ -401,7 +401,7 @@ pub fn clamp_form_review_scroll(state: super::State, view: super::RtUnknown) -> 
 //   replaces the prompt at the bottom of the session column
 //   (content_lines_inner bottom + trailing pad row), inside the
 //   session padding and right of any vertical tab strip.
-pub fn form_mouse_step_action(state: super::State, kind: super::RtUnknown, x: i64, y: i64) -> (super::State, Option<super::RtUnknown>, Option<super::RtUnknown>) {
+pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y: i64) -> (super::State, Option<super::RtUnknown>, Option<super::RtUnknown>) {
     match super::visible_form(state) {
         None => (state, None, None),
         Some(view) => {
@@ -550,15 +550,15 @@ match __rt_arg.clone().as_slice() {
                     };
                 let apply = |view, outcome| (super::State { form_prompt: Some(view), ..state }, outcome, None);
                 match kind {
-                    super::Poly::Drag | super::Poly::Press(crate::notty::Direction::Left) =>
+                    super::Poly::Drag | super::Poly::Press(super::PolyPress::Direction(crate::tui_app::notty::Direction::Left)) =>
                         match option_at() {
                             Some(index) => apply(crate::form_present::select_option(view, index), None),
                             None => (state, None, None),
                         },
-                    super::Poly::Press(super::Poly::Scroll(direction)) =>
+                    super::Poly::Press(super::PolyPress::Scroll(direction)) =>
                         if crate::form_present::confirm(view) {
                             let delta =
-                                match direction { crate::notty::Direction::Down => 1, crate::notty::Direction::Up => -1 };
+                                match direction.as_str() { "Down" => 1, "Up" => -1, _ => 0 };
                             apply(
                                 super::clamp_form_review_scroll(
                                 state,
@@ -577,17 +577,17 @@ match __rt_arg.clone().as_slice() {
                             Some("enter") =>
                                 if crate::form_present::confirm(view) || crate::form_present::external_field(view) != None {
                                     let (view, outcome) =
-                                        crate::form_present::step_view(view, crate::form_present::Enter_key);
+                                        crate::form_present::step_view(view, crate::form_present::ViewKey::Enter_key);
                                     apply(view, outcome)
                                 } else {
                                     (state, None, None)
                                 },
                             Some("copy") => {
                                 let (view, outcome) =
-                                    crate::form_present::step_view(view, crate::form_present::Char_key("c".to_string()));
+                                    crate::form_present::step_view(view, crate::form_present::ViewKey::Char_key("c".to_string()));
                                 apply(view, outcome)
                             }
-                            Some("esc") => (state, Some(crate::form_present::Cancelled), None),
+                            Some("esc") => (state, Some(crate::form_present::Outcome::Cancelled), None),
                             Some("view") =>
                                 match state.form_owner {
                                     Some(owner) => (state, None, Some(super::Action::Activate_session(owner))),
@@ -632,7 +632,7 @@ match __rt_arg.clone().as_slice() {
     }
 }
 
-pub fn form_mouse_step(state: super::State, kind: super::RtUnknown, x: i64, y: i64) -> (super::State, super::RtUnknown) {
+pub fn form_mouse_step(state: super::State, kind: super::Poly, x: i64, y: i64) -> (super::State, super::RtUnknown) {
     let (state, outcome, _action) = super::form_mouse_step_action(state, kind, x, y);
     (state, outcome)
 }
@@ -664,12 +664,7 @@ match super::queued_for_current(state).as_slice() {
             );
             let label_shown =
                 if crate::tui::text_width(visible) <= crate::tui::text_width(label) { visible } else { label };
-            let rendered = format!("{}{}", super::styled(color, state, theme.text_base, label_shown), super::styled(
-                color,
-                state,
-                theme.text_muted,
-                visible[(label_shown.len() as i64) as usize..((label_shown.len() as i64) + (visible.len() as i64) - (label_shown.len() as i64)) as usize].to_string(),
-            ));
+            let rendered = format!("{}{}", super::styled(color, state, None::<String>, theme.text_base, label_shown), super::styled(color, state, None::<String>, theme.text_muted, visible[(label_shown.len() as i64) as usize..((label_shown.len() as i64) + (visible.len() as i64) - (label_shown.len() as i64)) as usize].to_string()));
             // QueuedPromptDock: hover deepens the raised background
             //         (theme.decrease), onMouseUp opens the queued dialog
             let bg = if state.queued_hovered {
@@ -677,20 +672,10 @@ match super::queued_for_current(state).as_slice() {
             } else {
                 theme.background_raised_base
             };
-            let border_row = format!("{}{}", super::styled(color, state, theme.border_base, "┃".to_string()), super::styled(
-                color,
-                state,
-                bg,
-                std::iter::repeat(b' ' as char).take((0).max(width - 1) as usize).collect::<String>(),
-            ));
+            let border_row = format!("{}{}", super::styled(color, state, None::<String>, theme.border_base, "┃".to_string()), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(width - 1) as usize).collect::<String>()));
             vec![
                 border_row,
-                format!("{}{}", super::styled(color, state, theme.border_base, "┃".to_string()), super::styled(
-                    color,
-                    state,
-                    bg,
-                    format!("{}{}{}{}", "  ", rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) as usize).collect::<String>(), "  "),
-                )),
+                format!("{}{}", super::styled(color, state, None::<String>, theme.border_base, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}{}", "  ", rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) as usize).collect::<String>(), "  "))),
                 border_row,
                 crate::tui::pad(width, "".to_string()),
             ]
@@ -716,12 +701,7 @@ pub fn location_missing_lines(color: Option<super::RtUnknown>, terminal_width: O
         .into_iter().fold(1, |acc, (t, _)| acc + crate::tui::text_width(t));
         format!("{}{}{}", super::styled(color, state, theme.background_action_primary.focused, bg, "┃".to_string()), segments.clone()
             .into_iter().map(|(text, fg)| super::styled(color, state, fg, bg, text))
-                .collect::<Vec<_>>().join(""), super::styled(
-            color,
-            state,
-            bg,
-            std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>(),
-        ))
+                .collect::<Vec<_>>().join(""), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()))
     };
     let base = theme.text_base;
     let muted = theme.text_muted;
@@ -745,19 +725,14 @@ pub fn location_missing_lines(color: Option<super::RtUnknown>, terminal_width: O
     let hint_visible = "enter confirm".to_string();
     let hint =
         format!("{}{}", super::styled(color, state, base, actions_bg, "enter ".to_string()), super::styled(color, state, muted, actions_bg, "confirm".to_string()));
-    let actions_row = |segments, visible| format!("{}{}{}", super::styled(color, state, theme.background_action_primary.focused, actions_bg, "┃".to_string()), segments.join(""), super::styled(
-            color,
-            state,
-            actions_bg,
-            std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>(),
-        ));
+    let actions_row = |segments, visible| format!("{}{}{}", super::styled(color, state, theme.background_action_primary.focused, actions_bg, "┃".to_string()), segments.join(""), super::styled(color, state, None::<String>, actions_bg, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()));
     let footer = if narrow {
         vec![
             row(actions_bg, vec![]),
-            actions_row(vec![super::styled(color, state, actions_bg, "  ".to_string()), option], 1 + 2 + option_visible),
+            actions_row(vec![super::styled(color, state, None::<String>, actions_bg, "  ".to_string()), option], 1 + 2 + option_visible),
             row(actions_bg, vec![]),
             actions_row(
-                vec![super::styled(color, state, actions_bg, "  ".to_string()), hint],
+                vec![super::styled(color, state, None::<String>, actions_bg, "  ".to_string()), hint],
                 1 + 2 + (hint_visible.len() as i64),
             ),
             row(actions_bg, vec![]),
@@ -768,14 +743,9 @@ pub fn location_missing_lines(color: Option<super::RtUnknown>, terminal_width: O
             row(actions_bg, vec![]),
             actions_row(
                 vec![
-                super::styled(color, state, actions_bg, "  ".to_string()),
+                super::styled(color, state, None::<String>, actions_bg, "  ".to_string()),
                 option,
-                super::styled(
-                    color,
-                    state,
-                    actions_bg,
-                    std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(),
-                ),
+                super::styled(color, state, None::<String>, actions_bg, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>()),
                 hint,
             ],
                 1 + 2 + option_visible + gap + (hint_visible.len() as i64),
@@ -809,7 +779,7 @@ pub fn compaction_queued_lines(color: Option<super::RtUnknown>, width: i64, stat
         .map(|_| "─").collect::<Vec<_>>().join("");
         vec![
             "".to_string(),
-            format!("{}{}{}", super::styled(color, state, theme.border_base, rule(side)), super::styled(color, state, theme.text_muted, label), super::styled(color, state, theme.border_base, rule(right))),
+            format!("{}{}{}", super::styled(color, state, None::<String>, theme.border_base, rule(side)), super::styled(color, state, None::<String>, theme.text_muted, label), super::styled(color, state, None::<String>, theme.border_base, rule(right))),
         ]
     }
 }

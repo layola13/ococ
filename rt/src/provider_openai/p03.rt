@@ -1,6 +1,6 @@
 // Ported from lib/provider_openai.ml (ococ 0.1.249), part 3 of 3.
 
-pub fn create_parser(metadata_key /*RT-TODO optional param type*/, require_finish_reason /*RT-TODO optional param type*/, include_raw /*RT-TODO optional param type*/, custom_tools /*RT-TODO optional param type*/, reasoning_field /*RT-TODO optional param type*/) {
+pub fn create_parser<Arg0, Arg1, Arg2, Arg3, Arg4>(metadata_key /*RT-TODO optional param type*/: Arg0, require_finish_reason /*RT-TODO optional param type*/: Arg1, include_raw /*RT-TODO optional param type*/: Arg2, custom_tools /*RT-TODO optional param type*/: Arg3, reasoning_field /*RT-TODO optional param type*/: Arg4){
   let metadata_key = metadata_key.unwrap_or("openai");
   let require_finish_reason = require_finish_reason.unwrap_or(true);
   let include_raw = include_raw.unwrap_or(false);
@@ -27,7 +27,7 @@ pub fn create_parser(metadata_key /*RT-TODO optional param type*/, require_finis
   }
 }
 
-pub fn map_finish_reason(__arg) {
+pub fn map_finish_reason<Arg0>(__arg: Arg0){
   match __arg {
   "stop" | "end" => { Ok(crate::turn::Stop)
   } "length" | "model_context_window_exceeded" => { Ok(crate::turn::Length)
@@ -53,20 +53,20 @@ pub fn map_finish_reason(__arg) {
   } _ => { Ok(crate::turn::Unknown) } }
 }
 
-pub fn sum_tokens(values) {
+pub fn sum_tokens<Arg0>(values: Arg0){
   let present = list::filter_map((|v| v), values);
   match present {
     [] => { None
   } _ => { Some((list::fold_left((+), 0., present))) } }
 }
 
-pub fn map_usage(usage_json) {
+pub fn map_usage<Arg0>(usage_json: Arg0){
   match usage_json {
   None | Some(crate::message::Null) => { None
   } Some(usage) => {
     let input = float_field("prompt_tokens", usage);
     let completion = float_field("completion_tokens", usage);
-    fn details(name) { field(name, usage) }
+    fn details<Arg0>(name: Arg0){ field(name, usage) }
     let cached =
       match details("prompt_tokens_details") {
         Some(d) => { (
@@ -141,8 +141,8 @@ pub fn map_usage(usage_json) {
       }) } }
 }
 
-pub fn reasoning_delta(configured /*RT-TODO optional param type*/, delta) {
-  fn pick(name) {
+pub fn reasoning_delta<Arg0, Arg1>(configured /*RT-TODO optional param type*/: Arg0, delta: Arg1){
+  fn pick<Arg0>(name: Arg0){
     match string_field(name, delta) {
       Some(text) if text != "" => { Some((name, text))
     } _ => { None
@@ -162,7 +162,7 @@ pub fn reasoning_delta(configured /*RT-TODO optional param type*/, delta) {
 // win over the scalar field; Kimi bare summary is hidden when
 // scalar reasoning text was observed (it duplicates
 // reasoning_content).
-pub fn reasoning_detail_text(details, hide_summary) {
+pub fn reasoning_detail_text<Arg0, Arg1>(details: Arg0, hide_summary: Arg1){
   let texts =
     list::filter_map(
       (|item|
@@ -181,7 +181,7 @@ pub fn reasoning_detail_text(details, hide_summary) {
 // reasoningMetadata: native continuation under the route
 // metadata key; [full] carries details/opaque at reasoning end.
 }
-pub fn reasoning_native(parser, full) {
+pub fn reasoning_native<Arg0, Arg1>(parser: Arg0, full: Arg1){
   let fields =
     (match parser.reasoning_field {
        Some(field) => { vec![("reasoningField", str(field))]
@@ -200,7 +200,7 @@ pub fn reasoning_native(parser, full) {
   } else { Some(vec![(parser.metadata_key, obj(fields))]) }
 }
 
-pub fn finish_tool_events(parser, tool) {
+pub fn finish_tool_events<Arg0, Arg1>(parser: Arg0, tool: Arg1){
   let id = option::value(tool.id, "");
   let name = option::value(tool.name, "");
 // OpenAIFreeform.close: a custom call's JSON fragment closes
@@ -309,11 +309,11 @@ pub fn finish_tool_events(parser, tool) {
         events) } }
 }
 }
-pub fn sorted_tools(parser) {
+pub fn sorted_tools<Arg0>(parser: Arg0){
   list::map(snd, list::sort((|(a, _), (b, _)| compare(a, b)), hashtbl::fold((|index, tool, acc| vec![(index, tool)] + acc), parser.tools, vec![])))
 }
 
-pub fn finish_events(parser) {
+pub fn finish_events<Arg0>(parser: Arg0){
   if parser.finish == None && parser.require_finish_reason {
   Error(
     Error {
@@ -342,7 +342,7 @@ pub fn finish_events(parser) {
     })
   } else { {
   let events = Box::new(vec![]);
-  fn push(e) { *events = vec![e] + *events }
+  fn push<Arg0>(e: Arg0){ *events = vec![e] + *events }
   let incomplete_tools =
     match parser.finish {
       Some crate::turn::FinishDetails { reason: crate::turn::Length | crate::turn::Content_filter, .. } => { true
@@ -408,7 +408,7 @@ pub fn finish_events(parser) {
   } } }
 }
 }
-pub fn step_inner(parser, payload) {
+pub fn step_inner<Arg0, Arg1>(parser: Arg0, payload: Arg1){
   if payload == "[DONE]" { finish_events(parser)
   } else {
   match crate::stream::json::parse_opt(payload) {
@@ -481,7 +481,7 @@ pub fn step_inner(parser, payload) {
             Error(e) => { Error(e)
           } Ok(()) => {
               let events = Box::new(vec![]);
-              fn push(e) { *events = vec![e] + *events }
+              fn push<Arg0>(e: Arg0){ *events = vec![e] + *events }
               let delta =
                 option::value(option::bind(choice, (|c| field("delta", c))), crate::message::Object(vec![]))
               ;
@@ -786,18 +786,18 @@ pub fn step_inner(parser, payload) {
 // Parse a whole SSE body (framing.sseWithDone) into neutral events.
 }}}}}}}}}}}}}}}
 }}
-pub fn step(parser, payload) {
+pub fn step<Arg0, Arg1>(parser: Arg0, payload: Arg1){
   crate::turn::with_raw(parser.include_raw, payload, (step_inner(parser, payload)))
 }
 
-pub fn parse_sse(metadata_key /*RT-TODO optional param type*/, require_finish_reason /*RT-TODO optional param type*/, include_raw /*RT-TODO optional param type*/, custom_tools /*RT-TODO optional param type*/, body) {
+pub fn parse_sse<Arg0, Arg1, Arg2, Arg3, Arg4>(metadata_key /*RT-TODO optional param type*/: Arg0, require_finish_reason /*RT-TODO optional param type*/: Arg1, include_raw /*RT-TODO optional param type*/: Arg2, custom_tools /*RT-TODO optional param type*/: Arg3, body: Arg4){
   { /*try*/ (
   let parser =
     create_parser(metadata_key, require_finish_reason, include_raw,
       custom_tools, ())
   ;
   let payloads = crate::stream::parse_all(true, body);
-  fn go(acc, __arg) { match __arg {
+  fn go<Arg0, Arg1>(acc: Arg0, __arg: Arg1){ match __arg {
       [] => {
         if parser.finished { Ok((list::rev(acc)))
         } else {

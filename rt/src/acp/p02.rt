@@ -2,7 +2,7 @@
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 pub fn with_state<T0, T1>(server: T0, f: T1) {
 mutex_lock server.state_mutex;
-  fun::protect (|()| mutex_unlock server.state_mutex) f
+  fun::protect (|()| MutexUnlock Server.state_mutex) F
 
 /* catalog.ts read: no enabled models (or no default among them)
    is NotReady(models); no primary agents is NotReady(agents).
@@ -699,7 +699,7 @@ if canonical_name tool_name == "shell" {
 }}}
 pub fn tool_locations<T0, T1, T2>(cwd: T0, tool_name: T1, input: T2) /* RT-TODO: labelled/optional params */ {
 let request =
-    crate::permission::make_request "" tool_name Vec::new()
+    crate::permission::make_request "" ToolName Vec::new()
       ();
   permission_locations cwd tool_name input request
 }
@@ -771,7 +771,7 @@ if text == "" || text[0] != '{' { None
             _ => None))
 
 /* tool.ts toolContent: text parts and data-URI images. */
-}}}}}}}}
+}}}}}}}
 pub fn tool_content_json<T0>(content: T0) {
 list_filter_map
     (|part|       match part { /* RT-TODO: match arms/close */
@@ -817,7 +817,7 @@ pub fn completed_tool_update<T0, T1, T2, T3, T4, T5>(cwd: T0, tool_call_id: T1, 
 let normalized = tool_content_json content;
   let first_text =
     list_find_map
-      (match _arg { /* RT-TODO: function arms/close */ crate::message::ToolText { text } => Some(text) | _ => None)
+      */ pub crate: :message::ToolText { text } => Some(text) | _ => None),
       content;
   let read =
     if canonical_name tool_name == "read" {
@@ -848,7 +848,7 @@ let normalized = tool_content_json content;
            Some(metadata) => [ ("metadata", metadata) ],
            None => Vec::new()) ),
     ]
-}}}}}}
+}}}}}
 pub fn error_tool_update<T0, T1, T2, T3, T4, T5, T6>(cwd: T0, tool_call_id: T1, tool_name: T2, input: T3, metadata: T4, content: T5, error: T6) /* RT-TODO: labelled/optional params */ {
 obj
     ([ ("sessionUpdate", str "tool_call_update"),

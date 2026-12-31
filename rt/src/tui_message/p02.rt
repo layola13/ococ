@@ -162,7 +162,7 @@ if !animations { styled color theme.crate::tui_theme::text_muted "[\u{22ef}]"
     let composite = |alpha, brightness|
       let bright = |channel|
         min 255 (int_of_float (float_round (float_of_int channel * brightness)));
-      crate::tui_theme::tint theme.crate::tui_theme::background_base
+      crate::tui_theme::tint Theme.crate::tui_theme::background_base
         (crate::tui_theme::rgb (bright fg.r) (bright fg.g) (bright fg.b))
         alpha;
     list_init knight_rider_width (|i|         let dist = if forward { pos - i } else { i - pos;
@@ -228,7 +228,7 @@ let n = string_length s;
         go (i + 1)
       },
   go 0,
-  crate::tui::text_width (buffer_contents buf)
+  crate::tui::text_width (BufferContents Buf)
 
 /* ANSI-aware word wrap: [s] is already inline-rendered (styled
    spans are self-contained SGR..reset), so wrap by visible width
@@ -252,7 +252,7 @@ let width = max 1 width,
      output lines are live. Output is byte-identical to the
      atom version. */
   /* width of one codepoint as [Tui.text_width] of the single
-     character: ZWJ/keycap/regional-indicator take the grapheme
+     character: ZWJ/Keycap/Regional-Indicator Take The Grapheme
      path and measure 2 even alone */
   let char_width = |cp|
     if cp == 0x200D || cp = 0x20E3 || (cp >= 0x1F1E6 && cp <= 0x1F1FF) { 2
@@ -501,22 +501,22 @@ let width = max 1 width,
    around emphasis, and *a *b* c* nests.  Code spans, raw HTML
    and link labels are atoms, so a delimiter inside one of them
    never closes emphasis outside it.  Links may not contain
-   links: when a label holds an inline/full-reference link (or an
+   links: When A Label Holds An Inline/Full-Reference Link (Or An
    autolink), the inner link wins and the outer brackets are
    literal text; an image in a label is not a link and stays. */
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 }}}}}}}}}
-pub type InlineCtx = crate::tui_theme::color , bool , bool , bool , bool,
+pub type InlineCtx = (crate::tui_theme::Color, bool, bool, bool, bool);
 pub enum InlineNode {
-    INAtom(String , (inline_ctx -> String)),
+    INAtom(String, Box<dyn Fn(InlineCtx) -> String>),
     INEm(String , Vec<InlineNode>),
     INStrong(String , Vec<InlineNode>),
-    INDelim(u8 , i64 ref , bool , bool),
+    INDelim(u8, std::sync::Arc<std::sync::Mutex<i64>>, bool, bool),
 }
-pub type InlineDll<A> = {
-  mutable dll_node : String,
-  mutable dll_prev : _ Option<InlineDll>,
-  mutable dll_next : _ Option<InlineDll>,
+pub struct InlineDll {
+  pub dll_node: String,
+  pub dll_prev: Option<InlineDll>,
+  pub dll_next: Option<InlineDll>,
 }
 
 /* session-link.ts labelOf: [Some label] paints the mention as
@@ -524,14 +524,14 @@ pub type InlineDll<A> = {
    [None] (current/archived/missing session) stays a plain ID.
    Only the markdown mounts the original attaches
    useSessionLinks to (assistant text part, compaction body)
-   pass a resolver; every other caller renders IDs plain. */,
-pub type SessionLabel = Box<dyn Fn(String) -> Option<String>
+   pass a resolver; every other caller renders IDs plain. */
+pub type SessionLabel = Box<dyn Fn(String) -> Option<String>>;
 
 /* File-path click preview (user addition): [Some path] paints
    the candidate as a link to the resolved absolute [path];
    [None] (missing file, URL) stays plain text. Only mounts
-   that pass a resolver link paths. */>,
-pub type FileLink = Box<dyn Fn(String) -> Option<String>>,
+   that pass a resolver link paths. */
+pub type FileLink = Box<dyn Fn(String) -> Option<String>>;
 pub fn dest_is_punct<T0>(c: T0) {
 string_contains "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~" c
 
@@ -610,13 +610,13 @@ let len = string_length dest,
   buffer_contents buf
 
 /* Link reference definitions collected for one markdown
-   document: normalized label -> decoded destination, first
+   document: Normalized Label -> Decoded Destination, First
    definition wins (CommonMark).  Normalization collapses
    internal whitespace (soft/hard break sentinels included) to
    one space, trims, and ASCII case-folds, so [The  Report],
    [the report] and a label spanning lines all match. */
 }}}}}}}}}}}}}}}}}}
-pub type LinkRefs = Vec<(String , String)>,
+pub type LinkRefs = Vec<(String , String)>;
 pub fn normalize_ref_label<T0>(label: T0) {
 let buf = buffer_create (string_length label),
   let mut = |pending_space| false,

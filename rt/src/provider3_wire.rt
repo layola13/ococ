@@ -6,7 +6,7 @@
 // settings/body config, and effort-update markers derived from
 // model-switched history (core to-llm-message.ts modelSwitched +
 // ai effort-updates.ts).
-pub fn json_of_message(__arg) {
+pub fn json_of_message<Arg0>(__arg: Arg0){
   match __arg {
   crate::message::Null => { crate::json::Null
   } crate::message::Bool(b) => { crate::json::Bool(b)
@@ -18,7 +18,7 @@ pub fn json_of_message(__arg) {
     crate::json::Object((list::map((|(k, v)| (k, json_of_message(v))), fields))) } }
 }
 
-pub fn message_of_json(__arg) {
+pub fn message_of_json<Arg0>(__arg: Arg0){
   match __arg {
   crate::json::Null => { crate::message::Null
   } crate::json::Bool(b) => { crate::message::Bool(b)
@@ -47,8 +47,8 @@ pub fn dedupe_tools(tools: Vec<crate::provider_openai::Tool>) {
 
 // Explicit sanitizer: settings.compatibility.sanitizer (model
 // compatibility merged into settings) or settings.sanitizer.
-pub fn sanitizer_of_settings(settings) {
-  fn field(name, __arg) { match __arg {
+pub fn sanitizer_of_settings<Arg0>(settings: Arg0){
+  fn field<Arg0, Arg1>(name: Arg0, __arg: Arg1){ match __arg {
       Some((crate::json::Object(fields))) => { list::assoc_opt(name, fields)
     } _ => { None
   } } }
@@ -58,7 +58,7 @@ pub fn sanitizer_of_settings(settings) {
   } None => { as_string((field("sanitizer", settings))) } }
 }
 
-pub fn project_tools(sanitizer /*RT-TODO optional param type*/, protocol_sanitizer /*RT-TODO optional param type*/, model_id, tools) {
+pub fn project_tools<Arg0, Arg1, Arg2, Arg3>(sanitizer /*RT-TODO optional param type*/: Arg0, protocol_sanitizer /*RT-TODO optional param type*/: Arg1, model_id: Arg2, tools: Arg3){
   dedupe_tools(tools)
   |> list::map((|tool: crate::provider_openai::Tool|
          crate::provider_openai::Tool {
@@ -81,7 +81,7 @@ pub enum HostedRoute {
   Bedrock_tool_config,
 }
 
-pub fn append_hosted(route, body, hosted) {
+pub fn append_hosted<Arg0, Arg1, Arg2>(route: Arg0, body: Arg1, hosted: Arg2){
   if hosted == vec![] { body
   } else {
   match (route, body) {
@@ -131,7 +131,7 @@ pub const reasoning_efforts: &[&str] = &["none", "minimal", "low", "medium", "hi
 // variantEffort: undefined/default -> effort undefined (Some None);
 // openai persistent -> disabled; known effort -> itself; anything
 // else -> no marker at all (None).
-pub fn variant_effort(variant, provider_id) {
+pub fn variant_effort<Arg0, Arg1>(variant: Arg0, provider_id: Arg1){
   match variant {
   None | Some("default") => { Some(None)
   } Some("persistent") if provider_id == "openai" => { Some((Some("disabled")))
@@ -157,7 +157,7 @@ pub fn effort_marker(message: crate::message::Message, model: crate::message::Mo
     _ => { None }
   }
 }
-pub fn effort_markers(history, model) {
+pub fn effort_markers<Arg0, Arg1>(history: Arg0, model: Arg1){
   list::filter_map((|message| effort_marker(message, model)), history)
 }
 
@@ -166,7 +166,7 @@ pub fn effort_markers(history, model) {
 // markers and keep the current effort on top; supported routes
 // freeze the top level at the first marker's previous effort, and
 // a last marker disagreeing with the current effort strips all.
-pub fn effort_plan(protocol, model_id, updates_override /*RT-TODO optional param type*/, thinking /*RT-TODO optional param type*/, context_management /*RT-TODO optional param type*/, reasoning_mode /*RT-TODO optional param type*/, body_reasoning_mode /*RT-TODO optional param type*/, persistent_reasoning /*RT-TODO optional param type*/, current, history, model) {
+pub fn effort_plan<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9, Arg10>(protocol: Arg0, model_id: Arg1, updates_override /*RT-TODO optional param type*/: Arg2, thinking /*RT-TODO optional param type*/: Arg3, context_management /*RT-TODO optional param type*/: Arg4, reasoning_mode /*RT-TODO optional param type*/: Arg5, body_reasoning_mode /*RT-TODO optional param type*/: Arg6, persistent_reasoning /*RT-TODO optional param type*/: Arg7, current: Arg8, history: Arg9, model: Arg10){
   let persistent_reasoning = persistent_reasoning.unwrap_or(false);
   let markers = effort_markers(history, model);
   if markers == vec![] { (false, current)
@@ -200,12 +200,12 @@ pub struct ResponsesNative {
   pub persistent_requested: bool,
 }
 
-pub fn responses_native(settings, overlay) {
-  fn field(name, __arg) { match __arg {
+pub fn responses_native<Arg0, Arg1>(settings: Arg0, overlay: Arg1){
+  fn field<Arg0, Arg1>(name: Arg0, __arg: Arg1){ match __arg {
     Some((crate::json::Object(fields))) => { list::assoc_opt(name, fields)
   } _ => { None
   } } }
-  fn pick(name) {
+  fn pick<Arg0>(name: Arg0){
   match field(name, overlay) {
     value @ Some(_) => { value
   } None => { field(name, settings)
@@ -245,8 +245,8 @@ pub fn validate_persistent_deadline(native: ResponsesNative) {
 }
 
 // http.body.reasoning.mode (supportsEffortUpdates body check)
-pub fn body_reasoning_mode(overlay) {
-  fn field(name, __arg) { match __arg {
+pub fn body_reasoning_mode<Arg0>(overlay: Arg0){
+  fn field<Arg0, Arg1>(name: Arg0, __arg: Arg1){ match __arg {
       Some((crate::json::Object(fields))) => { list::assoc_opt(name, fields)
     } _ => { None
   } } }
@@ -258,8 +258,8 @@ pub fn body_reasoning_mode(overlay) {
 // Hosted tool declarations from settings/body config: a hostedTools
 // array, or tools entries whose type is not function. Overlay wins
 // over settings.
-pub fn hosted_declarations(settings, overlay) {
-  fn field(name, __arg) { match __arg {
+pub fn hosted_declarations<Arg0, Arg1>(settings: Arg0, overlay: Arg1){
+  fn field<Arg0, Arg1>(name: Arg0, __arg: Arg1){ match __arg {
       Some((crate::json::Object(fields))) => { list::assoc_opt(name, fields)
     } _ => { None
   } } }
@@ -270,7 +270,7 @@ pub fn hosted_declarations(settings, overlay) {
         } _ => { None } })
     } _ => { None
   } };
-  fn from(json) {
+  fn from<Arg0>(json: Arg0){
     match field("hostedTools", json) {
       Some((crate::json::Array(items))) => { list::map(message_of_json, items)
     } _ => { (
@@ -284,7 +284,7 @@ pub fn hosted_declarations(settings, overlay) {
   match from(overlay) { [] => { from(settings) } hosted => { hosted } }
 }
 
-pub fn strip_hosted_overlay(overlay) {
+pub fn strip_hosted_overlay<Arg0>(overlay: Arg0){
   match overlay {
   Some((crate::json::Object(fields))) => {
     Some(
@@ -315,7 +315,7 @@ pub fn strip_hosted_overlay(overlay) {
 // for that provider family (openai/alibaba/meta/...); a native
 // tool without this family's key is unsupported on the route
 // (open-responses lowerTool invalidRequest wording).
-pub fn hosted_of_tools(key, protocol_name, tools) {
+pub fn hosted_of_tools<Arg0, Arg1, Arg2>(key: Arg0, protocol_name: Arg1, tools: Arg2){
   list::filter_map(
   (|tool: crate::provider_openai::Tool|
     match tool.native {
@@ -349,7 +349,7 @@ pub enum HostedKind {
   Hosted_cohere,
 }
 
-pub fn hosted_type(tool) {
+pub fn hosted_type<Arg0>(tool: Arg0){
   match tool {
   crate::message::Object(fields) => { (
     match list::assoc_opt("type", fields) {
@@ -358,7 +358,7 @@ pub fn hosted_type(tool) {
   } _ => { None } }
 }
 
-pub fn hosted_name(tool) {
+pub fn hosted_name<Arg0>(tool: Arg0){
   match tool {
   crate::message::Object(fields) => { (
     match list::assoc_opt("name", fields) {
@@ -371,13 +371,13 @@ pub fn hosted_name(tool) {
 // function tools get schema projection recursively, deeper levels
 // flatten to leaf names, description falls back to the generic
 // namespace text.
-pub fn project_namespace(model_id, sanitizer /*RT-TODO optional param type*/, protocol_sanitizer /*RT-TODO optional param type*/, tool) {
+pub fn project_namespace<Arg0, Arg1, Arg2, Arg3>(model_id: Arg0, sanitizer /*RT-TODO optional param type*/: Arg1, protocol_sanitizer /*RT-TODO optional param type*/: Arg2, tool: Arg3){
   match tool {
     crate::message::Object(fields) => {
       let name = option::value(hosted_name(tool), "");
       match list::assoc_opt("tools", fields) {
         Some(crate::message::Array(entries)) => {
-          fn leaves(__arg) {
+          fn leaves<Arg0>(__arg: Arg0){
             match __arg {
               [] => { vec![] }
               _ => {
@@ -457,7 +457,7 @@ pub fn project_namespace(model_id, sanitizer /*RT-TODO optional param type*/, pr
     _ => { tool }
   }
 }
-pub fn anthropic_server_tool(type_) {
+pub fn anthropic_server_tool<Arg0>(type_: Arg0){
   let n = string::length(type_);
   n > 9
   && type_[n - 9] == '_'
@@ -468,7 +468,7 @@ pub fn anthropic_server_tool(type_) {
 // for one protocol. Protocols without provider-defined tools
 // reject them with the original wording instead of appending the
 // declaration raw.
-pub fn validate_hosted(kind, model_id, sanitizer /*RT-TODO optional param type*/, protocol_sanitizer /*RT-TODO optional param type*/, hosted) {
+pub fn validate_hosted<Arg0, Arg1, Arg2, Arg3, Arg4>(kind: Arg0, model_id: Arg1, sanitizer /*RT-TODO optional param type*/: Arg2, protocol_sanitizer /*RT-TODO optional param type*/: Arg3, hosted: Arg4){
   list::map(
   (|tool|
     match kind {
@@ -577,11 +577,11 @@ pub fn validate_hosted(kind, model_id, sanitizer /*RT-TODO optional param type*/
 // Effort override feeding: catalog/config capability wins; a
 // settings compatibility.supportsEffortUpdates is the same flag
 // spelled in merged settings.
-pub fn effort_override(model: crate::models_catalog::ModelInfo, settings) {
+pub fn effort_override<Arg0>(model: crate::models_catalog::ModelInfo, settings: Arg0){
   match model.capabilities.reasoning_updates {
   value @ Some(_) => { value
   } None => {
-    fn field(name, __arg) { match __arg {
+    fn field<Arg0, Arg1>(name: Arg0, __arg: Arg1){ match __arg {
         Some((crate::json::Object(fields))) => { list::assoc_opt(name, fields)
       } _ => { None
     } } }

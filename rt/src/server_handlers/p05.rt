@@ -20,12 +20,12 @@
 }}
 */
 pub type RtAny = String; // RT-TODO: placeholder type
-let session_wait ctx params =
+pub fn session_wait(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       crate::session_execution::AwaitIdle session_id;
       Ok(no_content))
-
-let session_background ctx params =
+}
+pub fn session_background(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let backgrounded = crate::background_jobs::BackgroundAll session_id in
       if backgrounded <> [] then
@@ -45,8 +45,8 @@ let session_background ctx params =
       Ok(no_content))
 
 /* SessionEnvironment global service; cleared on session remove. */
-
-let session_environment ctx request params =
+}
+pub fn session_environment(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       let* payload = parse_body request in
       match crate::json::Find "variables" payload {
@@ -64,8 +64,8 @@ let session_environment ctx request params =
       _ =>
           Error
             (invalid_request ~field:"variables" "variables is required"))
-
-let session_view ctx request params =
+}}}
+pub fn session_view(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let* payload = parse_body request in
       match crate::json::Find "idle" payload {
@@ -90,23 +90,23 @@ let session_view ctx request params =
           None =>
               Error (invalid_request ~field:"idle" "idle must be a number"))
       None => Error (invalid_request ~field:"idle" "idle is required"))
-
-let context_messages session =
+}}}
+pub fn context_messages(session: RtAny) {
   /* Active context: messages after the latest completed compaction
      checkpoint, mirroring Compaction.window_history. */
   crate::compaction::WindowHistory (crate::session::History session)
-
-let session_context ctx params =
+}
+pub fn session_context(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun _session_id session ->
       Ok
         (data_response
            (Json.Array
               (List.map crate::session_cmd::PublicMessageJson (context_messages session)))))
-
-let message_chars message =
+}
+pub fn message_chars(message: RtAny) {
   String.length (crate::json::ToString (crate::session_cmd::JsonOfMessageJson (crate::message_json::ToJson message)))
-
-let session_context_usage ctx request params =
+}
+pub fn session_context_usage(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let top_items =
         Option.value
@@ -145,8 +145,8 @@ let session_context_usage ctx request params =
                 ("buckets", Json.Array []);
                 ("steps", Json.Array []);
               ])))
-
-let session_context_raw ctx params =
+}}
+pub fn session_context_raw(ctx: RtAny, params: RtAny) {
   with_session ctx params (fun session_id session ->
       let messages = context_messages session in
       let parts =
@@ -184,8 +184,8 @@ let session_context_raw ctx params =
                 ("measuredPrompt", Json.Number "0");
                 ("parts", Json.Array parts);
               ])))
-
-let session_asset_info (row : crate::sqlite_store::AssetRow) =
+}}
+pub fn session_asset_info(row: crate::sqlite_store::AssetRow) {
   let opt name value fields =
     match value {
     Some(value) => fields @ [ (name, Json.String value) ]
@@ -251,7 +251,8 @@ let session_asset_info (row : crate::sqlite_store::AssetRow) =
    cursor (seq.position), limit default 100, counts over the
    distinct set. Rows come from the write-time index; a staged
    revert hides its message onward (sqlite query). */
-let session_asset ctx request params =
+}}}}
+pub fn session_asset(ctx: RtAny, request: RtAny, params: RtAny) {
   if not (crate::server_gap::FlagEnabled crate::server_gap::DefaultState "session_asset")
   then
     Error
@@ -410,8 +411,8 @@ let session_asset ctx request params =
                    ("cursor", Cursor);
                  ]
                 @ counts))))
-
-let session_log_frame session_id (pub event: crate::sqlite_store::DurableEvent) =
+}}}}}}}}}}}
+pub fn session_log_frame(session_id: RtAny, event: crate::sqlite_store::DurableEvent) {
   "data: "
   ^ crate::json::ToString
       (Json.Object
@@ -427,7 +428,8 @@ let session_log_frame session_id (pub event: crate::sqlite_store::DurableEvent) 
 
 /* Replay frames + watermark for session.log; the serve loop's
    follow tail reuses the frame shape for live durable rows. */
-let session_log_replay session_id after =
+}
+pub fn session_log_replay(session_id: RtAny, after: RtAny) {
   match crate::server_gap::DbOf crate::server_gap::DefaultState {
   None => ([], None)
   Some(db) =>
@@ -448,8 +450,8 @@ let session_log_replay session_id after =
              _ => read last.crate::sqlite_store::Seq acc)
       in
       (read after [], Watermark)
-
-let session_log_synced_frame session_id watermark =
+}}}}
+pub fn session_log_synced_frame(session_id: RtAny, watermark: RtAny) {
   "data: "
   ^ crate::json::ToString
       (Json.Object
@@ -463,8 +465,8 @@ let session_log_synced_frame session_id watermark =
              [ ("seq", Json.Number (string_of_int seq)) ]
          _ => []))
   ^ "\n\n"
-
-let session_log ctx request params =
+}}
+pub fn session_log(ctx: RtAny, request: RtAny, params: RtAny) {
   with_session ctx params (fun session_id _session ->
       /* bus.ts log: replay durable rows with seq > after (default
          -1) through the captured watermark, then one log.synced
@@ -491,8 +493,8 @@ let session_log ctx request params =
             [ ("content-type", "text/event-stream"); ("x-chunked", "") ];
           body = synced;
         })
-
-let stats_local_date timezone ms =
+}
+pub fn stats_local_date(timezone: RtAny, ms: RtAny) {
   /* Activity day in the requested zone: TZ env + localtime. */
   let previous = Sys.getenv_opt "TZ" in
   Unix.putenv "TZ" timezone;
@@ -502,8 +504,8 @@ let stats_local_date timezone ms =
    None => Unix.putenv "TZ" "UTC");
   Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
     (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
-
-let session_stats ctx request =
+}}
+pub fn session_stats(ctx: RtAny, request: RtAny) {
   let timezone =
     Option.value (crate::http_server::QueryParam request "timezone")
       ~default:"UTC"
@@ -953,7 +955,4 @@ let session_stats ctx request =
                                    ~default:0.
                                in
                                add_tokens
-
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}

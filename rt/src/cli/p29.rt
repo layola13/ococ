@@ -853,5 +853,6 @@ pub fn root_tui_cont1() -> RtAny {
                      the turn runs, so another terminal sees the
                      active turn and a dead owner leaves a resumable
                      claim (original store.claim) */
-                  /* another terminal may have driven this session
+                  /* another terminal may have driven this session */
 }
+} // RT-TODO stitch: giant decl continuation in next part

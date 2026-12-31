@@ -478,8 +478,8 @@ pub fn mini_live_terminal_cont3() -> RtAny {
               };
               0
             }
-}
-}
+// RT-TODO stitch: }
+// RT-TODO stitch: }
 
 pub fn plugin_frontend_entry() -> RtAny {
      ref false

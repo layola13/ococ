@@ -73,7 +73,7 @@ let timeout_json (timeout : Option<crate::mcp::timeout>) =
            + [
                ("plane", crate::json::String "host"),
                ( "command",
-                 crate::json::Array (list_map (|part| crate::json::String part) local.command) ),
+                 crate::json::Array (ListMap (|Part| crate::json::String Part) Local.command) ),
                ("cwd", opt_string cwd),
                ("environment", fingerprint local.environment),
                ("codemode", crate::json::Null),
@@ -92,7 +92,7 @@ match _arg { /* RT-TODO: function arms/close */
 pub struct PoolSlot {
     pub s_key: String,
     pub s_connection: Connection,
-    pub s_holders: Vec<(t , server_state)>,
+    pub s_holders: Vec<(T , ServerState)>,
     pub s_tools: Vec<crate::mcp::Tool>,
     pub s_prompts: Vec<crate::mcp::Prompt>,
     pub s_prompts_stale: bool,
@@ -131,8 +131,8 @@ pub struct PoolOpening {
     pub outcome: Option<PoolOutcome>,
     /* RT-TODO: field / * pool.ts outcome carries the refusal so waiting holders fail
      the same way the opener did. */
-  pub failure_refusal: Mcp.connect_refusal option,
-    pub holders: Vec<(t , server_state)>,
+  pub failure_refusal: Option<crate::mcp::ConnectRefusal>,
+    pub holders: Vec<(T , ServerState)>,
     pub condition: std::sync::Condvar,
 }
 pub fn pool_openings() {
@@ -485,7 +485,7 @@ pub fn connect_pooled_open<T0, T1, T2, T3>(registry: T0, server: T1, key: T2, op
         match server.config { /* RT-TODO: match arms/close */
         crate::mcp::Local local => (
             match
-              crate::mcp::connect_local_ex registry.version
+              crate::mcp::connect_local_ex Registry.version
                 shared_elicitation on_tools_changed
                 on_prompts_changed on_resources_changed
                 on_local_close false
@@ -502,9 +502,9 @@ pub fn connect_pooled_open<T0, T1, T2, T3>(registry: T0, server: T1, key: T2, op
                 else {
                   Ok
                     ( Local_client(client),
-                      crate::mcp::server_title client,
-                      crate::mcp::instructions client,
-                      crate::mcp::tools_list codemode timeout client ))
+                      crate::mcp::server_title Client,
+                      crate::mcp::instructions Client,
+                      crate::mcp::tools_list Codemode Timeout Client ))
         crate::mcp::Remote remote => (
             server.credential_id =
               (match credentials_integration server { /* RT-TODO: match arms/close */
@@ -513,7 +513,7 @@ pub fn connect_pooled_open<T0, T1, T2, T3>(registry: T0, server: T1, key: T2, op
                      (latest_credential registry integration_id)
                None => None);
             match
-              crate::mcp_remote::connect_remote_ex registry.version
+              crate::mcp_remote::connect_remote_ex Registry.version
                 (auth_provider registry server)
                 shared_elicitation on_tools_changed
                 on_prompts_changed on_resources_changed false
@@ -529,8 +529,8 @@ pub fn connect_pooled_open<T0, T1, T2, T3>(registry: T0, server: T1, key: T2, op
                 else {
                   Ok
                     ( Remote_client(client),
-                      crate::mcp_remote::server_title client,
-                      crate::mcp_remote::instructions client,
+                      crate::mcp_remote::server_title Client,
+                      crate::mcp_remote::instructions Client,
                       result_map_error crate::mcp_remote::error_to_string
                         (crate::mcp_remote::tools_list codemode timeout
                            client) ));
@@ -654,7 +654,7 @@ let codemode = crate::mcp::server_codemode server.config;
         Some(protocol) => { local with crate::mcp::protocol = Some(protocol) },
         None => local;
       match
-        crate::mcp::connect_local_ex registry.version elicitation
+        crate::mcp::connect_local_ex Registry.version Elicitation
           on_tools_changed on_prompts_changed on_resources_changed
           on_local_close true true
           registry.apps
@@ -683,7 +683,7 @@ let codemode = crate::mcp::server_codemode server.config;
       /* Unshared remote handshakes take turns per endpoint
          (connection.ts endpointLoads). */
       with_endpoint_load remote.url (|()|       match
-        crate::mcp_remote::connect_remote_ex registry.version
+        crate::mcp_remote::connect_remote_ex Registry.version
           (auth_provider registry server) elicitation
           on_tools_changed on_prompts_changed on_resources_changed
           true true registry.apps
@@ -696,7 +696,7 @@ let codemode = crate::mcp::server_codemode server.config;
           Err (crate::mcp_remote::error_to_string failure.crate::mcp_remote::error)
       Ok(client) => (
           match
-            crate::mcp_remote::tools_list codemode
+            crate::mcp_remote::tools_list Codemode
               (catalog_timeout_of registry server) client
           with
           Ok(tools) =>               finish (Remote_client(client)) (crate::mcp_remote::server_title client)
@@ -803,7 +803,7 @@ let now = int64_to_int (crate::sqlite_store::now_ms ());
 
 /* handlers/mcp.ts connect: an explicit connect enables even a
    config-disabled server (verified vs v2.5.1: connect on a
-   disabled:true server brings it to connected). */
+   disabled:True Server Brings It To Connected). */
 }}
 pub fn connect_one<T0, T1>(registry: T0, name: T1) {
 match find registry name { /* RT-TODO: match arms/close */

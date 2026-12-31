@@ -632,11 +632,11 @@ pub fn wizard_with_raw(f: RtAny) -> RtAny {
           f
 }
 
-// RT-TODO: type decl
-(RtAny, RtAny) wizard_action =
-  | WBeep
-  | WNext of RtAny
-  | WSubmit of RtAny
+pub enum WizardAction {
+    WBeep,
+    WNext(RtAny),
+    WSubmit(RtAny),
+}
 
 /* runLoop: draw, read a key, clear + redraw, submit line. */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application

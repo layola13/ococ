@@ -50,7 +50,7 @@ pub mod h { // RT-TODO functor Hashtbl.Make
    provider is decoded, so the unshared ~12.7 MB catalog never
    exists at once (startup peak, --mem 64 and below). */
 // RT-TODO: compile-loop fix: match arms/application
-pub fn sharer(arg0: RtAny /* pattern: size = 65536 */, _unit: ()) -> Obj -> Obj {
+pub fn sharer(arg0: RtAny /* pattern: size = 65536 */, _unit: ()) -> RtAny { // RT-TODO curried Obj -> Obj
       let table = crate::h::create size ;
       let go (o : crate::obj::t) : crate::obj::t =
         if not ( crate_::obj::is_block o) then o

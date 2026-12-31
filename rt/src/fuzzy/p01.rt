@@ -6,16 +6,16 @@ use std::sync::{Arc, Mutex};
 
 // Shared translation helpers (OCaml stdlib semantics used by this module).
 pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
-pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn vec_concat<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
 pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
-pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+pub fn list_assoc_opt<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
     list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
-pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
+pub fn list_remove_assoc<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
     V)> {
     list.iter().filter(|(k, _)| k != key).cloned().collect()
 }
-pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+pub fn list_fold_left2<A: Clone + Drop, B: Clone + Drop, C: Drop, F: Fn(C, A, B) -> C + Drop>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
     xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
 }
 pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
@@ -143,22 +143,25 @@ pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, 
    Scores handed to [score_fn] are fuzzysort's normalized scores:
    1 is a perfect match, 0 is no match; [threshold] and [limit]
    behave as fuzzysort's options of the same name. */
-pub fn neg() {
+pub fn neg() -> f64 {
 f64::NEG_INFINITY
 }
 
 /* --- UTF-8 decode / encode, JS whitespace, lowercase --- */
-pub fn decode<T0>(__x: T0) { (crate::tui_util::decode)(__x) } /*RT-TODO: alias wrapper arity/type*/
+pub fn decode(s: String, i: i64) -> (i64, i64) { (crate::tui_util::decode)(s, i) }
 
-pub fn codepoints<T0>(s: T0) {
-
-{ fn go<T0>(i: i64, acc: T0) {  if (i >= (s.len() as i64)) { { let mut __v = acc.clone(); __v.reverse();
-                    __v } } else { { let (cp, step) = decode(s, i); go(((i + step)), ({ let mut __v = vec![cp];
-                                __v.extend(acc); __v })) } } } /*RT-TODO: recursive local fn captures*/ go(0,
-            Vec::new()) }
+pub fn codepoints(s: String) -> Vec<i64> {
+    let mut acc = Vec::new();
+    let mut i = 0;
+    while i < (s.len() as i64) {
+        let (cp, step) = decode(s.clone(), i);
+        acc.push(cp);
+        i += step;
+    }
+    acc
 }
 
-pub fn encode_cp<T0, T1>(buf: T0, cp: T1) {
+pub fn encode_cp(buf: &mut String, cp: i64) {
 
 if (cp < 0x80) { { buf.push(((cp as u8)) as char); } } else { if (cp < 0x800) { { { { buf.push(((((0xC0 | ((cp >> 6)))) as u8)) as char);
                         }; { buf.push(((((0x80 | ((cp & 0x3F)))) as u8)) as char); } } } } else { if (cp < 0x10000) { { { { buf.push(((((0xE0 | ((cp >> 12)))) as u8)) as char);
@@ -170,7 +173,7 @@ if (cp < 0x80) { { buf.push(((cp as u8)) as char); } } else { if (cp < 0x800) { 
 }
 
 /* JavaScript white space, as \s and String.prototype.trim see it. */
-pub fn is_js_whitespace<T0>(cp: T0) {
+pub fn is_js_whitespace(cp: i64) -> bool {
 
 (((((((((((((cp >= 0x09) && (cp <= 0x0D))) || (cp == 0x20)) || (cp == 0xA0)) || (cp == 0x1680)) || (((cp >= 0x2000) && (cp <= 0x200A)))) || (cp == 0x2028)) || (cp == 0x2029)) || (cp == 0x202F)) || (cp == 0x205F)) || (cp == 0x3000)) || (cp == 0xFEFF))
 }
@@ -184,7 +187,7 @@ pub fn is_js_whitespace<T0>(cp: T0) {
    The one multi-code-point mapping is the dotted capital I.
    Contextual final sigma is not reproduced: U+03A3 folds to
    U+03C3 in both needle and title. */
-pub fn lowercase_ranges() {
+pub fn lowercase_ranges() -> Vec<(i64, i64, i64, i64)> {
 vec![(0x41, 0x5a, 32, 1), (0xc0, 0xd6, 32, 1), (0xd8, 0xde, 32, 1), (0x100, 0x12e, 1, 2), (0x132,
             0x136, 1, 2), (0x139, 0x147, 1, 2), (0x14a, 0x176, 1, 2), (0x178, 0x178, (-121), 1),
         (0x179, 0x17d, 1, 2), (0x181, 0x181, 210, 1), (0x182, 0x184, 1, 2), (0x186, 0x186, 206, 1),
@@ -239,13 +242,30 @@ vec![(0x41, 0x5a, 32, 1), (0xc0, 0xd6, 32, 1), (0xd8, 0xde, 32, 1), (0x100, 0x12
         (0x1e900, 0x1e921, 34, 1)]
 }
 
-pub fn lowercase_cp<T0>(cp: T0) {
-
-if (cp == 0x130) { vec![0x69, 0x307] } else { { { fn find<T0, T1>(lo: T0, hi: T1) {  if (lo > hi) { cp } else { { { let mid = (((lo + hi)) / 2);
-                                { let (first, last, delta, step) = lowercase_ranges()[mid as usize];
-                                if (cp < first) { find(lo, ((mid - 1))) } else { if (cp > last) { find(((mid + 1)),
-                                hi) } else { if ((((cp - first)) % step) == 0) { (cp + delta) } else { cp } } } } } } } } /*RT-TODO: recursive local fn captures*/ vec![find(0,
-                        (((lowercase_ranges().len() as i64) - 1)))] } } }
+pub fn lowercase_cp(cp: i64) -> Vec<i64> {
+    if (cp == 0x130) {
+        vec![0x69, 0x307]
+    } else {
+        let ranges = lowercase_ranges();
+        let mut lo = 0;
+        let mut hi = (ranges.len() as i64) - 1;
+        let mut result = cp;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let (first, last, delta, step) = ranges[mid as usize];
+            if (cp < first) {
+                hi = mid - 1;
+            } else if (cp > last) {
+                lo = mid + 1;
+            } else {
+                if (((cp - first) % step) == 0) {
+                    result = cp + delta;
+                }
+                break;
+            }
+        }
+        vec![result]
+    }
 }
 
 /* Rust str::to_lowercase / JS toLowerCase are context-sensitive
@@ -269,7 +289,7 @@ if (cp == 0x130) { vec![0x69, 0x307] } else { { { fn find<T0, T1>(lo: T0, hi: T1
    few combining blocks, so a mark outside them (a Devanagari
    nukta, a Hebrew point past the listed ranges) broke the scan
    instead of being skipped. */
-pub fn cased_ranges() {
+pub fn cased_ranges() -> Vec<(i64, i64)> {
 vec![(0x41, 0x5a), (0x61, 0x7a), (0xaa, 0xaa), (0xb5, 0xb5), (0xba, 0xba), (0xc0, 0xd6), (0xd8, 0xf6),
         (0xf8, 0x1ba), (0x1bc, 0x1bf), (0x1c4, 0x293), (0x295, 0x2b8), (0x2c0, 0x2c1), (0x2e0, 0x2e4),
         (0x345, 0x345), (0x370, 0x373), (0x376, 0x377), (0x37a, 0x37d), (0x37f, 0x37f), (0x386, 0x386),
@@ -304,7 +324,7 @@ vec![(0x41, 0x5a), (0x61, 0x7a), (0xaa, 0xaa), (0xb5, 0xb5), (0xba, 0xba), (0xc0
             0x1f149), (0x1f150, 0x1f169), (0x1f170, 0x1f189)]
 }
 
-pub fn case_ignorable_ranges() {
+pub fn case_ignorable_ranges() -> Vec<(i64, i64)> {
 vec![(0x27, 0x27), (0x2e, 0x2e), (0x3a, 0x3a), (0xad, 0xad), (0xb7, 0xb7), (0x2b0, 0x2c1), (0x2c6,
             0x2d1), (0x2e0, 0x2e4), (0x2ec, 0x2ec), (0x2ee, 0x2ee), (0x300, 0x36f), (0x374, 0x374),
         (0x37a, 0x37a), (0x387, 0x387), (0x483, 0x489), (0x559, 0x559), (0x591, 0x5bd), (0x5bf, 0x5bf),
@@ -391,38 +411,80 @@ vec![(0x27, 0x27), (0x2e, 0x2e), (0x3a, 0x3a), (0xad, 0xad), (0xb7, 0xb7), (0x2b
         (0xe0020, 0xe007f), (0xe0100, 0xe01ef)]
 }
 
-pub fn in_ranges<T0, T1>(ranges: T0, cp: T1) {
-
-{ fn find<T0, T1>(lo: T0, hi: T1) {  if (lo > hi) { false } else { { { let mid = (((lo + hi)) / 2);
-                        { let (first, last) = ranges[mid as usize]; if (cp < first) { find(lo, ((mid - 1))) } else { if (cp > last) { find(((mid + 1)),
-                                hi) } else { true } } } } } } } /*RT-TODO: recursive local fn captures*/ find(0,
-            (((ranges.len() as i64) - 1))) }
+pub fn in_ranges(ranges: Vec<(i64, i64)>, cp: i64) -> bool {
+    let mut lo = 0;
+    let mut hi = (ranges.len() as i64) - 1;
+    while lo <= hi {
+        let mid = (lo + hi) / 2;
+        let (first, last) = ranges[mid as usize];
+        if (cp < first) {
+            hi = mid - 1;
+        } else if (cp > last) {
+            lo = mid + 1;
+        } else {
+            return true;
+        }
+    }
+    false
 }
 
-pub fn is_cased_cp<T0>(cp: T0) {
+pub fn is_cased_cp(cp: i64) -> bool {
 
 in_ranges(cased_ranges(), cp)
 }
 
-pub fn is_case_ignorable_cp<T0>(cp: T0) {
+pub fn is_case_ignorable_cp(cp: i64) -> bool {
 
 in_ranges(case_ignorable_ranges(), cp)
 }
 
-pub fn lowercase_cps<T0>(cps: T0) {
-
-if (!(cps.contains(&0x3A3))) { cps.iter().cloned().flat_map(lowercase_cp).collect::<Vec<_>>() } else { { { let arr = cps;
-                { let count = (arr.len() as i64); { let cased_before = |index: i64| {  { fn go<T0>(at: T0) {  if (at < 0) { false } else { if is_case_ignorable_cp(arr[at as usize]) { go(((at - 1))) } else { is_cased_cp(arr[at as usize]) } } } /*RT-TODO: recursive local fn captures*/ go(((index - 1))) } };
-                        { let cased_after = |index: i64| {  { fn go<T0>(at: T0) {  if (at >= count) { false } else { if is_case_ignorable_cp(arr[at as usize]) { go(((at + 1))) } else { is_cased_cp(arr[at as usize]) } } } /*RT-TODO: recursive local fn captures*/ go(((index + 1))) } };
-                            (cps.iter().cloned().enumerate().map(|(__i, __x)| ((|index: i64, cp| {  if (((cp == 0x3A3) && cased_before(index)) && (!(cased_after(index)))) { vec![0x3C2] } else { lowercase_cp(cp) } }))(__i as i64,
-                                __x)).collect::<Vec<_>>()).concat() } } } } } }
+pub fn lowercase_cps(cps: Vec<i64>) -> Vec<i64> {
+    if (!(cps.contains(&0x3A3))) {
+        cps.iter().cloned().flat_map(lowercase_cp).collect::<Vec<_>>()
+    } else {
+        let count = (cps.len() as i64);
+        let mut out = Vec::new();
+        for index in 0..count {
+            let cp = cps[index as usize];
+            if (cp == 0x3A3) {
+                let mut cased_before = false;
+                let mut at = index - 1;
+                while at >= 0 {
+                    if is_case_ignorable_cp(cps[at as usize]) {
+                        at -= 1;
+                    } else {
+                        cased_before = is_cased_cp(cps[at as usize]);
+                        break;
+                    }
+                }
+                let mut cased_after = false;
+                let mut at = index + 1;
+                while at < count {
+                    if is_case_ignorable_cp(cps[at as usize]) {
+                        at += 1;
+                    } else {
+                        cased_after = is_cased_cp(cps[at as usize]);
+                        break;
+                    }
+                }
+                if (cased_before && (!cased_after)) {
+                    out.push(0x3C2);
+                } else {
+                    out.extend(lowercase_cp(cp));
+                }
+            } else {
+                out.extend(lowercase_cp(cp));
+            }
+        }
+        out
+    }
 }
 
 /* Rust char::to_uppercase, for dialogs/model.rs modality: the
    full mappings that expand or have no lowercase counterpart,
    else the smallest code point whose lowercase is this one
    (so the digraphs take their all-caps form, not titlecase). */
-pub fn uppercase_cp<T0>(cp: T0) {
+pub fn uppercase_cp(cp: i64) -> Vec<i64> {
 
 match cp { 0xDF => { vec![0x53, 0x53] }, 0x3C2 => { /* sharp s -> SS */ vec![0x3A3] }, 0xB5 => { /* final sigma */ vec![0x39C] },
         0x17F => { /* micro sign -> Mu */ vec![0x53] }, 0x131 => { /* long s */ vec![0x49] }, 0x1F0 => { /* dotless i */ vec![0x4A,
@@ -431,7 +493,7 @@ match cp { 0xDF => { vec![0x53, 0x53] }, 0x3C2 => { /* sharp s -> SS */ vec![0x3
         0x149 => { /* Armenian ech-yiwn */ vec![0x2BC, 0x4E] }, 0x1E9B => { /* n preceded by apostrophe */ vec![0x1E60] },
         0xFB00 => { /* long s with dot above */ vec![0x46, 0x46] }, 0xFB01 => { vec![0x46, 0x49] },
         0xFB02 => { vec![0x46, 0x4C] }, 0xFB03 => { vec![0x46, 0x46, 0x49] }, 0xFB04 => { vec![0x46,
-                0x46, 0x4C] }, 0xFB05 | 0xFB06 => { vec![0x53, 0x54] }, _ => { { let mut best = None;
+                0x46, 0x4C] }, 0xFB05 | 0xFB06 => { vec![0x53, 0x54] }, _ => { { let mut best: Option<i64> = None;
                 { { for __x in lowercase_ranges().iter().cloned() { ((|(first, last, delta,
                                 step)| {  { let source = (cp - delta); if (((source >= first) && (source <= last)) && ((((source - first)) % step) == 0)) { match best.clone() { Some(kept) if (kept <= source) => { () },
                                 _ => { { best = Some(source); } } }; } } }))(__x); } }; (match best.clone() { Some(source) => { vec![source] },

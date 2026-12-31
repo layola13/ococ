@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub struct Program {
     pub entries: Vec<ToolEntry>,
     pub handler: Handler,
@@ -11,31 +12,21 @@ pub struct Program {
     pub limits: Limits,
     pub seed: i64,
     pub kinds: Option<RtAny>,
-    api_authorize :
-    (url:String ->
-    pub method_: RtAny,
-    pub path: RtAny,
-    ((), String) result)
-    option;
+    pub api_authorize: Option<RtAny>, // RT-TODO: (url:String -> method_:String -> path:String -> ((), String) result) option
     pub file_authorize: Option<RtAny>,
-    pub repl_store: (String, Vec<(String , crate::codemode_ocaml::Value)>) Option<RtAny>,
+    pub repl_store: Option<RtAny>, // RT-TODO: (String, Vec<(String, crate::codemode_ocaml::Value)>) hashtbl option
     pub repl_mutex: Option<RtAny>,
     pub directory: String,
     pub repl_db: Option<crate::sqlite_store::SqliteStore>,
     pub resume_state: Option<SuspendedState>,
     pub mutex: RtAny,
-    pub cond: condition::t,
+    pub cond: RtAny, // RT-TODO: condition::t
     pub status: ProgramStatus,
     pub interrupt_requested: bool,
 
 }
-pub fn make_program(entries: RtAny, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>) {
-    crate::codemode::PlainMode)
-    session_id: RtAny ?run_id limits: RtAny ?bindings
-    hooks: RtAny snapshot_hooks: RtAny ?agent_durable
-    ?fetch_authorize ?fetch_assert_not_denied ?api_authorize ?file_authorize
-    ?repl_store ?repl_mutex directory: RtAny ?repl_db
-    diffs: RtAny) code =
+pub fn make_program(entries: RtAny, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, session_id: RtAny, run_id: Option<RtAny>, limits: Option<RtAny>, bindings: Option<RtAny>, hooks: Option<RtAny>, snapshot_hooks: Option<RtAny>, agent_durable: Option<RtAny>, fetch_authorize: Option<RtAny>, fetch_assert_not_denied: Option<RtAny>, api_authorize: Option<RtAny>, file_authorize: Option<RtAny>, repl_store: Option<RtAny>, repl_mutex: Option<RtAny>, directory: RtAny, repl_db: Option<RtAny>, diffs: Option<RtAny>, code: RtAny) {
+    // RT-TODO: signature spill: ?(mode = crate::codemode::PlainMode) ~session_id ?run_id ?(limits) ?bindings ?(hooks) ?(snapshot_hooks) ?agent_durable ?fetch_authorize ?fetch_assert_not_denied ?api_authorize ?file_authorize ?repl_store ?repl_mutex ~directory ?repl_db ?(diffs) code =
   validate_limits limits;
   let run_id = option::value run_id /*~*/default: (new_run_id ());
   {
@@ -87,11 +78,8 @@ pub fn program_tool_kind(program: RtAny, path: RtAny) {
 
 
 }}
-pub fn resume_program(entries: RtAny, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, hooks: Option<RtAny>) {
-    no_hooks)
-    snapshot_hooks: RtAny ?agent_durable ?fetch_authorize
-    ?fetch_assert_not_denied ?api_authorize ?file_authorize ?repl_store
-    ?repl_mutex directory: RtAny ?repl_db (state : SuspendedState) =
+pub fn resume_program(entries: RtAny, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, hooks: Option<RtAny>, snapshot_hooks: Option<RtAny>, agent_durable: Option<RtAny>, fetch_authorize: Option<RtAny>, fetch_assert_not_denied: Option<RtAny>, api_authorize: Option<RtAny>, file_authorize: Option<RtAny>, repl_store: Option<RtAny>, repl_mutex: Option<RtAny>, directory: RtAny, repl_db: Option<RtAny>, state: SuspendedState) {
+    // RT-TODO: signature spill: ?(hooks = no_hooks) ?(snapshot_hooks) ?agent_durable ?fetch_authorize ?fetch_assert_not_denied ?api_authorize ?file_authorize ?repl_store ?repl_mutex ~directory ?repl_db (state : SuspendedState) =
   {
     entries;
     handler;

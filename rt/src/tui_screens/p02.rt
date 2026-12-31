@@ -1,5 +1,6 @@
 // Ported from lib/tui_screens.ml (ococ 0.1.249)
 // part 02 of tui_screens
+use super::{p01::*, p03::*, p04::*, p05::*, p06::*, p07::*};
 
 pub fn pair_ipv4<T0>(host: T0) {
   let parts = crate::string::split_on_char('.', host) ;
@@ -522,10 +523,12 @@ pub fn update_panel<T0, T1, T2, T3>(theme: T0, color_enabled: T1, active: T2, st
 
 
 }}
+pub enum NoticeKind { Available, Installed } // RT-TODO: OCaml polymorphic variant [Available | Installed]
+pub enum NoticeSource { Client, Server } // RT-TODO: OCaml polymorphic variant [Client | Server]
 pub struct UpdateNotice {
-    pub notice_kind: [ Available | Installed ],
+    pub notice_kind: NoticeKind,
     pub notice_version: String,
-    pub notice_source: [ Client | Server ],
+    pub notice_source: NoticeSource,
     pub notice_remote: bool,
 }
 
@@ -935,7 +938,7 @@ pub struct MigrationProgress {
 
 
 pub enum MigrationStatus {
-    Migration_running(migration_progress),
+    Migration_running(MigrationProgress),
     Migration_completed,
     Migration_required,
     Migration_error(String),

@@ -156,7 +156,7 @@ pub fn stateful(hovered: Option<RtAny>, focused: Option<RtAny>, pressed: Option<
 
 
 }
-pub struct Feedback { pub base: Color, pub muted: color  }
+pub struct Feedback { pub base: Color, pub muted: Color  }
     
 pub struct Diff {
     pub text_added: Color,
@@ -596,10 +596,9 @@ pub fn bg_code(c: RtAny) {
 
 
 }}
-pub fn style(enabled: Option<RtAny>) {
-    true) ?fg ?bg bold: RtAny dim: RtAny
-    italic: RtAny underline: RtAny strike: RtAny text =
-  if /*enabled) || text = "" { text
+pub fn style(enabled: Option<RtAny>, fg: Option<RtAny>, bg: Option<RtAny>, bold: Option<RtAny>, dim: Option<RtAny>, italic: Option<RtAny>, underline: Option<RtAny>, strike: Option<RtAny>, text: RtAny) {
+    // RT-TODO: signature spill: ?(enabled = true) ?fg ?bg ?(bold = false) ?(dim = false) ?(italic) ?(underline) ?(strike) text =
+  if (not enabled) || text = "" { text
   } else {
     /* Buffer-built SGR, byte-identical to the Printf/list form:
        style runs per segment per frame (sidebar, footer, prompt,
@@ -646,7 +645,8 @@ pub fn style(enabled: Option<RtAny>) {
    the original, SGR truecolor mapping here. --- */
 
 /* rgbToOklch hue/chroma (theme package oklch conversion). */
-pub fn oklch_hue_chroma(c: color) {
+}}}}}}}}}}}
+pub fn oklch_hue_chroma(c: Color) {
   let lin = |v| {  };
     let mut v = float_of_int v / 255.;
     if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055) ** 2.4
@@ -665,6 +665,7 @@ pub fn oklch_hue_chroma(c: color) {
   ((if hue < 0. { hue + 360. } else { hue), chroma)
 
 }
+}}}
 pub fn terminal_hue(theme: RtAny, target: RtAny) {
   let mut scales = 
     [
@@ -699,7 +700,8 @@ pub fn terminal_hue(theme: RtAny, target: RtAny) {
    in /theme, keep the original theme-derived palette
    untouched (last theme selection wins). */
 }
-pub fn cxu_terminal_mode_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (float * ((float * int) option * (float * int) option) * string option)*/, ref: RtAny) {
+}}}
+pub fn cxu_terminal_mode_cache(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (float * ((float * int) option * (float * int) option) * string option)*/, ref_: RtAny) {
   ref (0., (None, None), None)
 
 }
@@ -763,6 +765,7 @@ pub fn cxu_terminal_mode() {
       cxu_terminal_mode_cache = (now, stamp', mode');
       mode'
 
+}}}}}}}}}}}}}}
 pub fn cli_terminal_palette() {
   let hex = |value| {  };
     let pair = |i| { int_of_string ("0x" + String::sub value i 2) in };
@@ -813,6 +816,7 @@ and terminal_palette_of_theme theme =
    foreground, OSC 11 background, ST-terminated, written into the
    embedded terminal on mount/theme change/checkpoint restore */
 }
+}}}}
 pub fn terminal_palette_osc(theme: RtAny) {
   let palette = |__arg0, __arg1, bg| { terminal_palette theme in };
   let hex = |color| { to_hex { color { // RT-TODO: with a = 255 } in };
@@ -831,8 +835,8 @@ pub fn terminal_palette_osc(theme: RtAny) {
 }
 }
 }
-}
-}
-}
-}
-}
+
+
+
+
+

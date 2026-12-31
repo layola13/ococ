@@ -531,7 +531,7 @@ pub fn turn_finish(publisher: RtAny, outcome: RtAny) {
          let mut uncalled = 
            hashtbl::fold
              (fun id tool acc ->
-               if /*tool.settled) && *tool.called { id /*RT-TODO: cons ::*/ , acc
+               if (!tool.settled) && *tool.called { id /*RT-TODO: cons ::*/ , acc
                } else { acc)
              publisher.tools []
          list::iter
@@ -555,13 +555,15 @@ pub fn turn_finish(publisher: RtAny, outcome: RtAny) {
 /* --- handler wrapper --- */
 
 }
+}}}}}}}}}}}
 pub fn response_data(response: RtAny) {
   match crate::json::parse response.crate::http_server::body {
   Ok(json) => crate::json::find "data" json
   Error _ => None
 
 }
-pub fn handler(ctx: RtAny, producer: RtAny, request: Http_server.request, route: Protocol.route, params: RtAny) {
+}
+pub fn handler(ctx: RtAny, producer: RtAny, request: crate::http_server::Request, route: crate::protocol::Route, params: RtAny) {
   let mut session_id = list::assoc_opt "sessionID" params;
   let mut before = 
     match session_id {
@@ -724,14 +726,4 @@ pub fn handler(ctx: RtAny, producer: RtAny, request: Http_server.request, route:
   response
 
 /* --- serve --- */
-
-}
-
-}}}}}}}}}}
-}}}}}}}}}}
-}}}}}}}}}}
-}}}}}}}}}}
-}}}}}}}}}}
-}}}}}}}}}}
-}}}}}}}}}}
-}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

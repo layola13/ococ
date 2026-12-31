@@ -244,7 +244,7 @@ pub fn simulated_permission_list(tools: RtAny) -> RtAny {
 pub struct FrontendContext {
     pub definitions: Vec<tool>,
     pub instruction: Option<String>,
-    pub handler: fn(String) -> MessageJson -> Result<String, String>,
+    pub handler: fn(String, MessageJson) -> Result<String, String>,
 }
 
 pub fn frontend_context_host(arg0: RtAny /* hook type: RtAny /* pattern: String -> Option<frontend_context> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
@@ -280,7 +280,7 @@ pub fn pending_frontend(arg0: RtAny /* pattern: String * string * Option<Json> *
 pub struct CatalogSingleton {
     pub fetch: Catalog_fetch,
     pub options: Catalog_fetchOptions,
-    pub callbacks: (Models_catalogCatalog -> ()) RtRef<Vec<RtAny>>,
+    pub callbacks: RtRef<Vec<RtAny>>, // RT-TODO was (catalog -> ()) ref list
     pub thread_started: bool,
 }
 
@@ -871,12 +871,11 @@ pub fn agent_documents(entries: RtAny) -> RtAny {
    overlay (the Console config entry). */
 pub struct DiscoveryState {
     pub signature: String,
-    pub overlay: Vec<snapshot>,
-    pub base: Vec<snapshot>,
-    pub fetch: Vec<snapshot> ->
-    Vec<snapshot> * Vec<String> * String,
+    pub overlay: Vec<Snapshot>,
+    pub base: Vec<Snapshot>,
+    pub fetch: fn(Vec<Snapshot>) -> (Vec<Snapshot>, Vec<String>, String),
     pub notify_key: String,
-    pub callbacks: (Vec<snapshot> -> ()) list,
+    pub callbacks: Vec<fn(Vec<Snapshot>)>,
     pub started: bool,
     // RT-TODO field: /* Gateway model lists refresh on the SharedCache interval
     // RT-TODO field cont: (ten minutes fro

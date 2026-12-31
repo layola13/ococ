@@ -14,8 +14,8 @@
 // RT-TODO: recursive-closure x7 at source lines 25617,25708,25738,25746,25824,25827,25897
 // RT-TODO: unknown-record-type x2 at source lines 25590,25774
 
-pub fn diff_mouse_hit(state: super::State, kind: super::RtUnknown, x: i64, y: i64) -> Option<super::RtUnknown> {
-    if !super::diff_panel_open(state) || state.dialog != None {
+pub fn diff_mouse_hit(state: super::State, kind: super::TermMouseKind, x: i64, y: i64) -> Option<super::DiffMouseHit> {
+    if !super::diff_panel_open(state) || state.dialog.is_some() {
         None
     } else {
         let w = super::width(state);
@@ -46,7 +46,7 @@ pub fn diff_mouse_hit(state: super::State, kind: super::RtUnknown, x: i64, y: i6
         let (body, file_anchors, _) = super::diff_body(pane_w, state);
         let max_scroll = (0).max((body.len() as i64) - view_height);
         let scroll = (0).max((state.diff_scroll).min(max_scroll));
-        let plain_click = kind == super::Poly::Release
+        let plain_click = kind == super::TermMouseKind::Release
             && (match state.mouse_press { Some((px, py)) => (x - px).abs() <= 2 && (y - py).abs() <= 1, None => false });
         let in_pane = x >= pane_x && x < pane_x + pane_w;
         let count_width = {
@@ -59,7 +59,7 @@ pub fn diff_mouse_hit(state: super::State, kind: super::RtUnknown, x: i64, y: i6
         match state.diff_menu {
             Some((_, menu_x, menu_y)) =>
                 match kind {
-                    super::Poly::Press(super::Poly::Scroll(_)) => Some(super::DiffMouseHit::Diff_noop),
+                    super::TermMouseKind::Press(super::PressKind::Scroll(_)) => Some(super::DiffMouseHit::Diff_noop),
                     _ => {
                         let menu_w = (19).min(w);
                         let left = (0).max((menu_x).min((0).max(w - menu_w)));
@@ -73,7 +73,7 @@ pub fn diff_mouse_hit(state: super::State, kind: super::RtUnknown, x: i64, y: i6
                 },
             None =>
                 match kind {
-                    super::Poly::Press(super::Poly::Scroll(_)) if in_pane =>
+                    super::TermMouseKind::Press(super::PressKind::Scroll(_)) if in_pane =>
                         if state.diff_help {
                             Some(super::DiffMouseHit::Diff_help_wheel)
                         } else if y < body_y || y >= body_y + view_height {
@@ -87,7 +87,7 @@ pub fn diff_mouse_hit(state: super::State, kind: super::RtUnknown, x: i64, y: i6
                         } else {
                             Some(super::DiffMouseHit::Diff_wheel)
                         },
-                    super::Poly::Press(crate::notty::Direction::Right) if in_pane && y >= body_y && y < body_y + view_height && !state.diff_help => {
+                    super::TermMouseKind::Press(super::PressKind::Right) if in_pane && y >= body_y && y < body_y + view_height && !state.diff_help => {
                         let row = y - body_y;
                         if x < pane_x + tree_w {
                             let row = y - strip - 3;
@@ -109,7 +109,7 @@ pub fn diff_mouse_hit(state: super::State, kind: super::RtUnknown, x: i64, y: i6
                 .into_iter().find_map(|(index, anchor)| if anchor == line { Some(super::DiffMouseHit::Diff_heading(index)) } else { None })
                         }
                     }
-                    super::Poly::Release if plain_click && in_pane =>
+                    super::TermMouseKind::Release if plain_click && in_pane =>
                         if state.diff_help {
                             Some(super::DiffMouseHit::Diff_help_close)
                         } else if y == strip + (if show_tree { 1 } else { header_rows - 1 }) {
@@ -131,7 +131,7 @@ pub fn diff_mouse_hit(state: super::State, kind: super::RtUnknown, x: i64, y: i6
                         } else if compact && y == h - 1 {
                             let help_width = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()).as_slice() {
-                                [key, _ @ ..] => Some((key.len() as i64) + 9),
+                                [key, ..] => Some((key.len() as i64) + 9),
                                 [] => None,
                             };
                             match help_width {
@@ -199,8 +199,8 @@ pub struct PromptMouseGeom {
     pub pm_visual: super::PromptVisual,
 }
 
-pub fn prompt_mouse_geometry(state: super::State) -> Option<super::RtUnknown> {
-    if state.dialog != None || state.panel != None || state.connect_view != None || state.find_open
+pub fn prompt_mouse_geometry(state: super::State) -> Option<PromptMouseGeom> {
+    if state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some() || state.find_open
         || super::visible_form(state) != None
         || super::awaiting_visible_permission(state)
         || super::location_unavailable(state) != None
@@ -258,7 +258,7 @@ pub fn prompt_mouse_geometry(state: super::State) -> Option<super::RtUnknown> {
                 (0).max((super::slot_compose(state, "home.footer".to_string(), vec!["".to_string()]).len() as i64) - 1)
             };
             let block =
-                logo + 2 + update_rows + composer + shown + 4 + strip_rows + footer_rows + (if state.reply_target != None { 2 } else { 0 });
+                logo + 2 + update_rows + composer + shown + 4 + strip_rows + footer_rows + (if state.reply_target.is_some() { 2 } else { 0 });
             let home_footer_rows = if super::builtin_disabled(state, "opencode.home.footer".to_string()) {
                 0
             } else if super::height(state) >= 16 && super::width(state) >= 44 {
@@ -269,7 +269,7 @@ pub fn prompt_mouse_geometry(state: super::State) -> Option<super::RtUnknown> {
             let top = (slack).min(if slack <= 3 { slack } else { (slack - 2) / 2 + 3 });
             let total = top + block + slack - top + slot_lines + home_footer_rows;
             (
-                strip + top + logo + 2 + update_rows + composer + (if state.reply_target != None { 2 } else { 0 }) + strip_rows + 1 + visible_index,
+                strip + top + logo + 2 + update_rows + composer + (if state.reply_target.is_some() { 2 } else { 0 }) + strip_rows + 1 + visible_index,
                 (0).max(total - body_height),
             )
         } else {
@@ -281,11 +281,11 @@ pub fn prompt_mouse_geometry(state: super::State) -> Option<super::RtUnknown> {
         let text_y = cursor_row - visible_index;
         let text_x = layout.tabs_width + session_pad + prompt_left + 1 + padding;
         Some(
-            super::RtUnknown /* RT-TODO: record type */ {
+            PromptMouseGeom {
             pm_text_x: text_x,
             pm_text_y: text_y,
             pm_box_x: text_x - 1 - padding,
-            pm_box_y: text_y - 1 - strip_rows - (if state.reply_target != None { 2 } else { 0 }),
+            pm_box_y: text_y - 1 - strip_rows - (if state.reply_target.is_some() { 2 } else { 0 }),
             pm_width: prompt_width,
             pm_visual: visual,
         },
@@ -294,11 +294,11 @@ pub fn prompt_mouse_geometry(state: super::State) -> Option<super::RtUnknown> {
 }
 
 // Cell -> editor offset inside the textarea visual rows.
-pub fn prompt_offset_at(geom: super::RtUnknown, state: super::State, x: i64, y: i64) -> super::RtUnknown {
+pub fn prompt_offset_at(geom: PromptMouseGeom, state: super::State, x: i64, y: i64) -> i64 {
     let inner = super::input_width_of(super::width(state), geom.pm_width);
     let text = state.input.text;
     let ranges = crate::tui_util::wrap_rows(inner, text);
-    let ranges = if ranges == vec![] { vec![(0, 0)] } else { ranges };
+    let ranges = if ranges.is_empty() { vec![(0, 0)] } else { ranges };
     let row = ((ranges.len() as i64) - 1).min((0).max(geom.pm_visual.pv_start + y - geom.pm_text_y));
     let (row_lo, row_hi) = ranges[row as usize].clone();
     let col = (0).max((inner).min(x - geom.pm_text_x));
@@ -308,7 +308,7 @@ match __rt_arg.clone().as_slice() {
             [] => row_hi,
             [g, rest @ ..] => {
                 let w = (1).max(crate::tui_util::grapheme_width(g));
-                if col <= cell + w / 2 { pos } else { walk(pos + (g.len() as i64), cell + w, rest) }
+                if col <= cell + w / 2 { pos } else { walk(pos + (g.len() as i64), cell + w, rest.to_vec()) }
             }
         };
     walk(row_lo, 0, crate::tui_util::graphemes(text[row_lo as usize..(row_lo + row_hi - row_lo) as usize].to_string()))
@@ -320,7 +320,7 @@ match __rt_arg.clone().as_slice() {
 //   rows prompt_lines reserved; a tile whose picture cannot be
 //   decoded stays blank in the text layer (legacy "No preview"
 //   is the dialog footer text, not painted here)
-pub fn draft_strip_geometry(state: super::State) -> Option<super::RtUnknown> {
+pub fn draft_strip_geometry(state: super::State) -> Option<(i64, i64, super::DraftStrip)> {
     match super::prompt_mouse_geometry(state) {
         None => None,
         Some(geom) => {
@@ -332,7 +332,7 @@ pub fn draft_strip_geometry(state: super::State) -> Option<super::RtUnknown> {
                     Some(
                         (
                         geom.pm_box_x + 1 + padding,
-                        geom.pm_box_y + (if state.reply_target != None { 2 } else { 0 }),
+                        geom.pm_box_y + (if state.reply_target.is_some() { 2 } else { 0 }),
                         strip,
                     ),
                     ),
@@ -341,7 +341,7 @@ pub fn draft_strip_geometry(state: super::State) -> Option<super::RtUnknown> {
     }
 }
 
-pub fn draft_strip_hit(state: super::State, x: i64, y: i64) -> Option<super::RtUnknown> {
+pub fn draft_strip_hit(state: super::State, x: i64, y: i64) -> Option<i64> {
     match super::draft_strip_geometry(state) {
         None => None,
         Some((x0, y0, strip)) =>
@@ -360,7 +360,7 @@ pub fn draft_strip_hit(state: super::State, x: i64, y: i64) -> Option<super::RtU
 
 pub fn autocomplete_mouse_row(state: super::State, x: i64, y: i64) -> Option<i64> {
     match (state.input.autocomplete, super::prompt_mouse_geometry(state)) {
-        (Some(ac), Some(geom)) if ac.options != vec![] => {
+        (Some(ac), Some(geom)) if !ac.options.is_empty() => {
             let total = (ac.options.len() as i64);
             let strip = if super::layout(state).tabs_horizontal { 1 } else { 0 };
             let max_rows = (0).max(geom.pm_box_y - strip);
@@ -378,11 +378,11 @@ pub fn autocomplete_mouse_row(state: super::State, x: i64, y: i64) -> Option<i64
 
 // Editor multi-click spans (opentui textarea word/line
 //   selection behaviors) as byte-offset ranges in the draft.
-pub fn editor_span_at(text: String, offset: i64, behavior: super::RtUnknown) -> Option<super::RtUnknown> {
+pub fn editor_span_at(text: String, offset: i64, behavior: &'static str) -> Option<(i64, i64)> {
     let n = (text.len() as i64);
     let offset = (0).max((n).min(offset));
     match behavior {
-        super::Poly::Line => {
+        "Line" => {
             let lo = match text.as_bytes()[..=offset - 1 as usize].iter().rposition(|__rt_b| *__rt_b == b'\n')
         .map(|__rt_i| __rt_i as i64) {
                 Some(i) => i + 1,
@@ -395,7 +395,7 @@ pub fn editor_span_at(text: String, offset: i64, behavior: super::RtUnknown) -> 
             };
             if lo == hi { None } else { Some((lo, hi)) }
         }
-        super::Poly::Word => {
+        "Word" => {
             // grapheme at the offset (the one starting there, else
             //         the one ending there)
             let spans = {
@@ -404,7 +404,7 @@ pub fn editor_span_at(text: String, offset: i64, behavior: super::RtUnknown) -> 
 match __rt_arg.clone().as_slice() {
                     [] => acc.clone()
                 .into_iter().rev().collect::<Vec<_>>(),
-                    [g, rest @ ..] => go(pos + (g.len() as i64), super::rt_cons((pos, g), acc), rest),
+                    [g, rest @ ..] => go(pos + (g.len() as i64), super::rt_cons((pos, g), acc), rest.to_vec()),
                 };
             go(0, vec![], crate::tui_util::graphemes(text))
         };
@@ -415,13 +415,13 @@ match __rt_arg.clone().as_slice() {
                     // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match spans.clone()
                         .into_iter().rev().collect::<Vec<_>>().as_slice() {
-                        [(pos, g), _ @ ..] if offset == pos + (g.len() as i64) => Some((pos, g)),
+                        [(pos, g), ..] if offset == pos + (g.len() as i64) => Some((pos, g)),
                         _ => None,
                     },
             };
             match at {
                 None => None,
-                Some((_, g)) if super::cell_class(g) == super::Poly::Space => None,
+                Some((_, g)) if super::cell_class(g) == "Space".to_string() => None,
                 Some((pos, g)) => {
                     let cls = super::cell_class(g);
                     let before =
@@ -434,7 +434,7 @@ match spans.clone()
                     // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
                     let go = |acc| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
-                            [(p, gg), rest @ ..] if super::cell_class(gg) == cls => go(p, rest),
+                            [(p, gg), rest @ ..] if super::cell_class(gg) == cls => go(p, rest.to_vec()),
                             _ => acc,
                         };
                     go(pos, before)
@@ -443,7 +443,7 @@ match __rt_arg.clone().as_slice() {
                     // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
                     let go = |acc| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
-                            [(p, gg), rest @ ..] if super::cell_class(gg) == cls => go(p + (gg.len() as i64), rest),
+                            [(p, gg), rest @ ..] if super::cell_class(gg) == cls => go(p + (gg.len() as i64), rest.to_vec()),
                             _ => acc,
                         };
                     go(pos + (g.len() as i64), spans.clone()
@@ -455,7 +455,7 @@ match __rt_arg.clone().as_slice() {
                 }
             }
         }
-        super::Poly::Cell => None,
+        "Cell" => None,
     }
 }
 
@@ -472,7 +472,7 @@ pub fn autocomplete_move_to(state: super::State, index: i64) -> super::State {
                 super::State {
                     input: crate::tui_input::State {
                         autocomplete: Some(
-                            super::RtUnknown /* RT-TODO: record type */ { selected: index, confirming: confirming, ..ac },
+                            crate::tui_input::Autocomplete { selected: index, confirming: confirming, ..ac },
                         ),
                         ..state.input
                     },
@@ -520,7 +520,7 @@ pub fn location_hit(state: super::State, x: i64, y: i64) -> bool {
         if label == "" {
             false
         } else {
-            let lines = super::render_lines(false, w, h, state);
+            let lines = super::render_lines(Some(false), w, h, state);
             // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
             let find = |index, best| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
@@ -541,7 +541,7 @@ match __rt_arg.clone().as_slice() {
                             }
                             None => best,
                         };
-                        find(index + 1, best, rest)
+                        find(index + 1, best, rest.to_vec())
                     }
                 };
             find(0, None, lines) == Some(y)
@@ -561,8 +561,8 @@ pub enum ComposerMouseHit {
     Composer_entries_hit,
 }
 
-pub fn composer_mouse_hit(state: super::State, x: i64, y: i64) -> Option<super::RtUnknown> {
-    if !super::composer_visible(state) || state.dialog != None || state.panel != None || state.connect_view != None
+pub fn composer_mouse_hit(state: super::State, x: i64, y: i64) -> Option<(crate::tui_sidebar::Composer, ComposerMouseHit)> {
+    if !super::composer_visible(state) || state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some()
         || super::is_home(state) {
         None
     } else {
@@ -617,7 +617,7 @@ match __rt_arg.clone().as_slice() {
                 let row = y - (top + 3);
                 if row < 0 || row >= visible {
                     None
-                } else if entries == vec![] {
+                } else if entries.is_empty() {
                     Some((composer, super::ComposerMouseHit::Composer_entries_hit))
                 } else {
                     Some((composer, super::ComposerMouseHit::Composer_row_hit(composer.scroll + row)))
@@ -644,9 +644,9 @@ pub fn append_paste_chunk(state: super::State, text: String) -> super::State {
 // RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
 //   ?now = super::rt_now_secs()
 //   ?hover = false
-pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: crate::tui_notty::TermEvent) -> Option<(super::State, super::Action)> {
+pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: super::TermEvent) -> Option<(super::State, super::Action)> {
     match event {
-        super::Poly::Resize((width, height)) =>
+        super::TermEvent::Resize((width, height)) =>
             Some(
                 {
             let state = super::clear_message_navigation(state);
@@ -694,8 +694,8 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: crat
             (state, super::Action::Continue)
         },
             ),
-        crate::notty::Event::Key((crate::notty::Key::Function(6), [])) if state.split != None => Some(super::split_focus_other(state)),
-        crate::notty::Event::Key((crate::notty::Key::Function(8), [])) if state.split != None =>
+        super::TermEvent::Key((crate::tui_app::notty::Key::Function(6), [])) if state.split.is_some() => Some(super::split_focus_other(state)),
+        super::TermEvent::Key((crate::tui_app::notty::Key::Function(8), [])) if state.split.is_some() =>
             Some(
                 super::apply_layout_request(
                 state,
@@ -714,14 +714,14 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: crat
             ),
             ),
             ),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Right), [crate::notty::Mod::Meta])) if state.split != None =>
+        super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Right), [crate::tui_app::notty::Mod::Meta])) if state.split.is_some() =>
             Some(
                 super::apply_layout_request(
                 state,
                 crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("resize-grow".to_string()))]),
             ),
             ),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Left), [crate::notty::Mod::Meta])) if state.split != None =>
+        super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Left), [crate::tui_app::notty::Mod::Meta])) if state.split.is_some() =>
             Some(
                 super::apply_layout_request(
                 state,
@@ -730,14 +730,14 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: crat
             ),
             ),
             ),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Down), [crate::notty::Mod::Meta])) if state.split != None =>
+        super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Down), [crate::tui_app::notty::Mod::Meta])) if state.split.is_some() =>
             Some(
                 super::apply_layout_request(
                 state,
                 crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("resize-grow".to_string()))]),
             ),
             ),
-        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Up), [crate::notty::Mod::Meta])) if state.split != None =>
+        super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(crate::tui_app::notty::Direction::Up), [crate::tui_app::notty::Mod::Meta])) if state.split.is_some() =>
             Some(
                 super::apply_layout_request(
                 state,
@@ -746,23 +746,23 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: crat
             ),
             ),
             ),
-        crate::notty::Event::Key((crate::notty::Key::Page(crate::notty::Direction::Up), [crate::notty::Mod::Meta])) if state.split != None =>
+        super::TermEvent::Key((crate::tui_app::notty::Key::Page(crate::tui_app::notty::Direction::Up), [crate::tui_app::notty::Mod::Meta])) if state.split.is_some() =>
             Some(
                 super::apply_layout_request(
                 state,
                 crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("scroll-up".to_string()))]),
             ),
             ),
-        crate::notty::Event::Key((crate::notty::Key::Page(crate::notty::Direction::Down), [crate::notty::Mod::Meta])) if state.split != None =>
+        super::TermEvent::Key((crate::tui_app::notty::Key::Page(crate::tui_app::notty::Direction::Down), [crate::tui_app::notty::Mod::Meta])) if state.split.is_some() =>
             Some(
                 super::apply_layout_request(
                 state,
                 crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("scroll-down".to_string()))]),
             ),
             ),
-        crate::notty::Key::End => Some((state, super::Action::Exit)),
-        super::Poly::ColorScheme(mode) => Some((super::apply_terminal_color_scheme(state, mode), super::Action::Continue)),
-        super::Poly::Hover((x, y)) =>
+        crate::tui_app::notty::Key::End => Some((state, super::Action::Exit)),
+        super::TermEvent::ColorScheme(mode) => Some((super::apply_terminal_color_scheme(state, mode), super::Action::Continue)),
+        super::TermEvent::Hover((x, y)) =>
             Some(
                 {
             let sanitized = super::State {
@@ -784,7 +784,7 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: crat
                 now,
                 true,
                 sanitized,
-                crate::notty::Event::Mouse((super::Poly::Drag, (x, y), vec![])),
+                super::TermEvent::Mouse((super::TermMouseKind::Drag, (x, y), vec![])),
             );
             let unchanged = action == super::Action::Continue && next.tab_hovered == state.tab_hovered
                 && next.tab_close_hold == state.tab_close_hold
@@ -829,12 +829,12 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: crat
             if unchanged { (state, super::Action::Continue) } else { (next, action) }
         },
             ),
-        crate::notty::Event::Mouse((kind, (x, y), _)) if !hover && (kind == super::Poly::Drag || kind == super::Poly::Release) && state.mouse_press == None
-            && state.tab_dragging == None
-            && state.scrollbar_drag == None
-            && state.sidebar_drag == None
-            && state.perm_drag == None
-            && !state.text_selecting => Some(super::step_term_event(now, state, super::Poly::Hover((x, y)))),
+        super::TermEvent::Mouse((kind, (x, y), _)) if !hover && (kind == super::TermMouseKind::Drag || kind == super::TermMouseKind::Release) && state.mouse_press.is_none()
+            && state.tab_dragging.is_none()
+            && state.scrollbar_drag.is_none()
+            && state.sidebar_drag.is_none()
+            && state.perm_drag.is_none()
+            && !state.text_selecting => Some(super::step_term_event(now, false, state, super::TermEvent::Hover((x, y)))),
         // Motion/release with no press behind it: the release was
         //         lost outside the window or the terminal reports plain
         //         movement as button-held. It is hover, never a selection

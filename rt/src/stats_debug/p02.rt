@@ -94,7 +94,7 @@ match value { /* RT-TODO: match arms/close */
 /* debug config: pretty JSON of redacted config entries. */
 }}}}
 pub fn debug_config_output<T0>(entries: T0) {
-crate::json::to_string_pretty (redact_config entries)
+crate::json::to_string_pretty (RedactConfig Entries)
 
 /* debug agents: sorted by id (localeCompare), pretty. */
 }

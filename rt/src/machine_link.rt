@@ -105,3 +105,6 @@ pub mod p04;
 pub use p04::*;
 pub mod p05;
 pub use p05::*;
+// RT-TODO: OCaml machine/home params are unannotated records; pin exact types in compile phase.
+pub type Machine = String;
+pub type Home = String;

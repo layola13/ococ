@@ -135,7 +135,7 @@ pub fn row(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut img: not
     exact(bg, width, 1, img)
 }
 
-pub fn vcat_exact(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut images: Vec<_>) {
+pub fn vcat_exact<Arg0>(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut images: Vec<Arg0>){
     exact(bg, width, (images.into_iter().fold(0, (|n, i| (n + notty_image::height(i))))), (notty_image::vcat(images)))
 }
 
@@ -196,7 +196,7 @@ pub fn scrollbar_geometry(mut height: i64, mut total: i64, mut view: i64, mut of
                         (start, thumb)
                     }}}}}}
 
-pub fn scrollbar_image(mut theme: crate::tui_theme::Tui_theme, mut height: i64, mut total: i64, mut view: i64, mut offset: i64) {
+pub fn scrollbar_image(mut theme: crate::tui_theme::T, mut height: i64, mut total: i64, mut view: i64, mut offset: i64) {
     {
         let mut track = crate::tui_theme::decrease(theme, theme.background_raised_base, 1);
         {
@@ -228,7 +228,7 @@ pub fn hard_wrap(mut width: i64, mut s: String) {
     }
     else {
         {
-            fn go(mut s: String, mut acc: Vec<_>) {
+            fn go<Arg0>(mut s: String, mut acc: Vec<Arg0>){
                 if (crate::tui::text_width(s) <= width) {
                     {
                         let mut __v = (cons(s, acc));
@@ -279,9 +279,9 @@ pub fn box_width(mut width: i64, mut size: i64) {
 // and the close label, close label right, space-between with
 // [gap] minimum. A new-designs description renders muted below.
 
-pub fn header_image(mut new_designs: Option<bool>, mut close_label: Option<String>, mut description: Option<String>, mut description_always: Option<bool>,
-mut extra: Option<_>, mut gap: Option<i64>, mut title_bold: Option<bool>, mut title_prefix: Option<_>, mut theme: crate::tui_theme::Tui_theme, mut width: i64,
-mut title: String) {
+pub fn header_image<Arg0, Arg1>(mut new_designs: Option<bool>, mut close_label: Option<String>, mut description: Option<String>, mut description_always: Option<bool>,
+mut extra: Option<Arg0>, mut gap: Option<i64>, mut title_bold: Option<bool>, mut title_prefix: Option<Arg1>, mut theme: crate::tui_theme::T, mut width: i64,
+mut title: String){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let close_label = close_label.unwrap_or_else(|| "esc".to_string());
     let description_always = description_always.unwrap_or_else(|| false);
@@ -339,7 +339,7 @@ mut title: String) {
 // with background/text.action.primary.focused, inactive muted on
 // the dialog background. No brackets.
 
-pub fn buttons_image(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut hints: Option<Vec<_>>, mut active: bool, mut labels: Vec<_>) {
+pub fn buttons_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut hints: Option<Vec<Arg0>>, mut active: bool, mut labels: Vec<Arg1>){
     let hints = hints.unwrap_or_else(|| vec![]);
     {
         let mut bg = theme.dialog_background_base;
@@ -387,8 +387,8 @@ pub fn footer_action(mut color: Option<crate::tui_theme::Color>, mut title: Stri
         action_title: title, action_key: key, action_color: color
     }}
 
-pub fn footer_band_actions_image(mut theme: crate::tui_theme::Tui_theme, mut box_width: i64, mut children: Option<Vec<_>>, mut secondary: Option<Vec<_>>,
-mut primary: Option<_>, mut hovered: Option<bool>, mut band_inset: Option<_>) {
+pub fn footer_band_actions_image<Arg0, Arg1, Arg2, Arg3>(mut theme: crate::tui_theme::T, mut box_width: i64, mut children: Option<Vec<Arg0>>, mut secondary: Option<Vec<Arg1>>,
+mut primary: Option<Arg2>, mut hovered: Option<bool>, mut band_inset: Option<Arg3>){
     let secondary = secondary.unwrap_or_else(|| vec![]);
     let primary = primary.unwrap_or_else(|| vec![]);
     let band_inset = band_inset.unwrap_or_else(|| (inset - 1));
@@ -450,8 +450,8 @@ mut primary: Option<_>, mut hovered: Option<bool>, mut band_inset: Option<_>) {
                                         notty_image::vcat(vec![fill(box_width, 1, band), row(Some(band), box_width, content), fill(box_width, 1, band)])
                                     }}}}}}}}}}
 
-pub fn footer_band_image(mut theme: crate::tui_theme::Tui_theme, mut box_width: i64, mut children: Option<Vec<_>>, mut secondary: Option<Vec<_>>, mut primary: Option<_>,
-mut hovered: Option<bool>, mut band_inset: Option<_>) {
+pub fn footer_band_image<Arg0, Arg1, Arg2, Arg3>(mut theme: crate::tui_theme::T, mut box_width: i64, mut children: Option<Vec<Arg0>>, mut secondary: Option<Vec<Arg1>>, mut primary: Option<Arg2>,
+mut hovered: Option<bool>, mut band_inset: Option<Arg3>){
     let secondary = secondary.unwrap_or_else(|| vec![]);
     let primary = primary.unwrap_or_else(|| vec![]);
     footer_band_actions_image(theme, box_width, children, Some((secondary.into_iter().map((|(t, k)| footer_action(None, t, k))).collect::<Vec<_>>())), Some((primary.into_iter().map((|(t, k)| footer_action(None, t, k))).collect::<Vec<_>>())),
@@ -463,8 +463,8 @@ mut hovered: Option<bool>, mut band_inset: Option<_>) {
 // secondary stacks in a column when the terminal is narrow
 // (width < 60). [width] is the row width inside the inset.
 
-pub fn legacy_footer_actions_image(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut terminal_width: Option<i64>, mut secondary: Option<Vec<_>>,
-mut primary: Option<_>) {
+pub fn legacy_footer_actions_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut terminal_width: Option<i64>, mut secondary: Option<Vec<Arg0>>,
+mut primary: Option<Arg1>){
     let terminal_width = terminal_width.unwrap_or_else(|| width);
     let secondary = secondary.unwrap_or_else(|| vec![]);
     let primary = primary.unwrap_or_else(|| vec![]);
@@ -511,7 +511,7 @@ mut primary: Option<_>) {
                             row(bg, width, (notty_image::hcat(vec![left, fill(gap, 1, bg), right])))
                         }}}}}}}
 
-pub fn legacy_footer_image(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut terminal_width: Option<i64>, mut secondary: Option<Vec<_>>, mut primary: Option<_>) {
+pub fn legacy_footer_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut terminal_width: Option<i64>, mut secondary: Option<Vec<Arg0>>, mut primary: Option<Arg1>){
     let secondary = secondary.unwrap_or_else(|| vec![]);
     let primary = primary.unwrap_or_else(|| vec![]);
     legacy_footer_actions_image(theme, width, terminal_width, Some((secondary.into_iter().map((|(t, k)| footer_action(None, t, k))).collect::<Vec<_>>())),
@@ -523,8 +523,8 @@ pub fn legacy_footer_image(mut theme: crate::tui_theme::Tui_theme, mut width: i6
 // focused background+text when active, otherwise the given
 // inactive colors on the dialog background.
 
-pub fn legacy_button(mut theme: crate::tui_theme::Tui_theme, mut padding: _, mut active: bool, mut inactive_bg: Option<_>, mut inactive_fg: Option<_>, mut bold: Option<bool>,
-mut label: String) {
+pub fn legacy_button<Arg0, Arg1, Arg2>(mut theme: crate::tui_theme::T, mut padding: Arg0, mut active: bool, mut inactive_bg: Option<Arg1>, mut inactive_fg: Option<Arg2>, mut bold: Option<bool>,
+mut label: String){
     let bold = bold.unwrap_or_else(|| false);
     {
         let mut bg = theme.dialog_background_base;
@@ -550,7 +550,7 @@ mut label: String) {
 // Right-aligned legacy button row (justifyContent flex-end,
 // gap between buttons).
 
-pub fn legacy_buttons_row(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut gap: i64, mut buttons: Vec<_>) {
+pub fn legacy_buttons_row<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut gap: i64, mut buttons: Vec<Arg0>){
     {
         let mut bg = theme.dialog_background_base;
         {
@@ -577,11 +577,11 @@ pub fn legacy_buttons_row(mut theme: crate::tui_theme::Tui_theme, mut width: i64
 // until the terminal resizes (here: derived from the non-tight
 // content height, so it cannot flip back at the same height).
 
-pub fn dialog_tight(mut fit: bool, mut height: i64, mut content_height: _) {
+pub fn dialog_tight<Arg0>(mut fit: bool, mut height: i64, mut content_height: Arg0){
     (fit && (content_height > height))
 }
 
-pub fn dialog_top(mut fit: bool, mut centered: bool, mut height: i64, mut content_height: _, mut tight: bool) {
+pub fn dialog_top<Arg0>(mut fit: bool, mut centered: bool, mut height: i64, mut content_height: Arg0, mut tight: bool){
     if centered {
         std::cmp::max(0, ((((height - content_height)) / 2)))
     }
@@ -602,10 +602,10 @@ pub fn dialog_top(mut fit: bool, mut centered: bool, mut height: i64, mut conten
                     std::cmp::max(0, (std::cmp::min(base, ((height - ((content_height - trailing)))))))
                 }}}}}
 
-pub fn dialog_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut close_label: Option<String>, mut description: Option<String>,
-mut description_always: Option<bool>, mut header_extra: Option<_>, mut header_gap: Option<_>, mut title_bold: Option<bool>, mut title_prefix: Option<_>,
-mut bleed_body: Option<_>, mut footer_gap: Option<_>, mut legacy_footer: Option<_>, mut legacy_footer_custom: Option<_>, mut fit: Option<bool>, mut theme: crate::tui_theme::Tui_theme,
-mut width: i64, mut height: i64, mut size: i64, mut centered: bool, mut title: String, mut body: _, mut footer: Option<_>, mut buttons: Option<Vec<_>>) {
+pub fn dialog_image<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut close_label: Option<String>, mut description: Option<String>,
+mut description_always: Option<bool>, mut header_extra: Option<Arg0>, mut header_gap: Option<Arg1>, mut title_bold: Option<bool>, mut title_prefix: Option<Arg2>,
+mut bleed_body: Option<Arg3>, mut footer_gap: Option<Arg4>, mut legacy_footer: Option<Arg5>, mut legacy_footer_custom: Option<Arg6>, mut fit: Option<bool>, mut theme: crate::tui_theme::T,
+mut width: i64, mut height: i64, mut size: i64, mut centered: bool, mut title: String, mut body: Arg7, mut footer: Option<Arg8>, mut buttons: Option<Vec<Arg9>>){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let description_always = description_always.unwrap_or_else(|| false);
     let bleed_body = bleed_body.unwrap_or_else(|| false);
@@ -700,7 +700,7 @@ pub fn pair_horizontal(mut width: i64) {
 
 pub const pair_left_width: i64 = 29;
 
-pub fn pair_body_image(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut scroll: Option<i64>, mut load: _) {
+pub fn pair_body_image<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut scroll: Option<i64>, mut load: Arg0){
     let scroll = scroll.unwrap_or_else(|| 0);
     {
         let mut bg = theme.dialog_background_base;

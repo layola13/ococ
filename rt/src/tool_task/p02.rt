@@ -2,21 +2,21 @@
 // part 02 of tool_task
 
 pub mod todo {
-    pub fn name() {
+    pub fn name() -> &'static str {
      "todowrite"
     } // RT-TODO: value binding, call-site shape
 
-    pub fn id() {
+    pub fn id() -> &'static str {
      "opencode.tool.todo"
     } // RT-TODO: value binding, call-site shape
 
-    pub fn codemode() {
+    pub fn codemode() -> bool {
      false
 
     // tool/todowrite.txt, verbatim.
     } // RT-TODO: value binding, call-site shape
 
-    pub fn description() {
+    pub fn description() -> &'static str {
       r#"Create and update a todo list_ for the current session. The user sees it as your working plan.
 
 Use it proactively when a task has 3 or more distinct steps, or when the user gives several tasks or asks for a todo list_. Skip it for a single simple task or a purely conversational request. When in doubt, use it.
@@ -75,7 +75,7 @@ Use it proactively when a task has 3 or more distinct steps, or when the user gi
     }
 
     pub fn permission_request() {
-      { action:  name; resources:  [ "*" ]; save:  Some [ "*" ] }
+      super::PermissionRequest { action: name().to_string(), resources: vec!["*".to_string()], save: Some(vec!["*".to_string()]) }
     } // RT-TODO: value binding, call-site shape
 
     pub fn summarize(todos: Vec<Info>) {
@@ -111,7 +111,8 @@ Use it proactively when a task has 3 or more distinct steps, or when the user gi
           } else { ". In progress: "  /*RT-TODO concat*/ +  crate::string::concat(", ", active),
 }}
 
-    pub fn info_to_json(todo: info) {
+    }}} // RT-TODO: close previous declaration (part-split shape)
+    pub fn info_to_json(todo: Info) {
       crate::json::object
         [
           ("content", crate::json::string(todo.content)),
@@ -131,12 +132,12 @@ Use it proactively when a task has 3 or more distinct steps, or when the user gi
     }
 
     pub fn create_state() {
-     { current:  Vec::new() }
+     State { current: Vec::new() }
     }
 
     pub fn execute<T0, T1, T2>(authorize: T0, state: T1, input: T2) {
       if !(authorize permission_request) {
-        Err "Unable to update todos"
+        Err("Unable to update todos")
       } else { {
         (match state { Some(state) => state.current = input.todos, None => () });
         let output = { todos:  input.todos } ;
@@ -150,6 +151,7 @@ Use it proactively when a task has 3 or more distinct steps, or when the user gi
     // Input schema decode with Effect issue paths/messages.
     }
 
+    } // RT-TODO: close previous declaration (part-split shape)
     pub fn validate<T0>(json: T0) {
       match json {
       crate::json::object(fields) =>
@@ -168,7 +170,7 @@ Use it proactively when a task has 3 or more distinct steps, or when the user gi
                         issues /*RT-TODO append*/ + [ (path  /*RT-TODO concat*/ +  ".status", "Missing key") ];
                       None,
                   Some(crate::json::string(text)) => (
-                      match status_of_string text {
+                      match status_of_string(text) {
                       Some(status) => Some(status),
                       None =>
                           issues: 
@@ -223,8 +225,8 @@ Use it proactively when a task has 3 or more distinct steps, or when the user gi
 }}
 
     pub fn input_of_json<T0>(json: T0) {
-      match validate json {
+      match validate(json) {
       Ok(input) => Ok(input),
       Err((path, message) /*RT-TODO cons*/ :: _) => Err(path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message),
-      Err Vec::new() => Err "invalid input",
-}}}}}}}
+      Err Vec::new() => Err("invalid input"),
+}}}

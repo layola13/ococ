@@ -74,7 +74,7 @@ if exit_code != Some(0) { None
       [ slug ] => Some (Artifact_comments slug)
       _ => None
     }
-    } } else { if
+    } else { if
       list_exists
         (|offset| after_words command offset [ "pr"; "create" ] != None)
         (command_matches ~boundaries:" \t\n\r;&|(" command "gh")
@@ -388,22 +388,22 @@ pub struct Host {
     pub storage_scan: Box<dyn Fn(String, i64) -> Vec<(String , crate::json::Json)>>,
     /* RT-TODO: field /* [None] when the session never lived here; otherwise whether
      it is mid-run and its parent, for the root walk. */
-  session : string -> (bool * string option) option */
+  session : String -> Option<(bool, Option<String>)> */
     /* RT-TODO: field /* Admit a synthetic steer; [false] when the id already made a
      message (SyntheticConflictError). [resume] wakes an idle
      session; held updates are admitted without it. */
   synthetic :
-    session_id:string ->
-    id:string - */
+    session_id:String ->
+    id:String - */
     /* RT-TODO: field /* One Console request: status + headers + body, or a
      transport error. */
   http :
-    method_:string ->
-    url:string ->
+    method_:String ->
+    url:String ->
     h */
 }
 pub fn host_ref() {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn install_host<T0>(host: T0) {
 host_ref = Some(host)
@@ -423,10 +423,10 @@ pub struct Member {
     pub generation: i64,
 }
 pub fn current() {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn generation_counter() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 }
 pub fn state_mutex() {
 mutex_create ()
@@ -566,7 +566,7 @@ let ids = list_map (|event| event.id) events;
                    [
                      ("source", crate::json::String "console.watch"),
                      ( "events",
-                       crate::json::Array (list_map (|id| crate::json::String id) ids) ),
+                       crate::json::Array (ListMap (|Id| crate::json::String Id) Ids) ),
                    ])
               "steer" decision.resume;
           /* A held update counts toward the 30 minutes too; a
@@ -651,7 +651,7 @@ match current { /* RT-TODO: match arms/close */
 /* tool.hook("execute.after") for shell: watch what the command
    started, off the tool call's path. A refusal, such as a
    GitHub sign-in the member hasn't made, is told once per
-   reason: the ID repeats with it. */
+   reason: The ID Repeats With It. */
 }}}}
 pub fn on_shell<T0, T1, T2, T3>(session_id: T0, command: T1, exit_code: T2, output: T3) /* RT-TODO: labelled/optional params */ {
 match current { /* RT-TODO: match arms/close */
@@ -690,7 +690,7 @@ match current { /* RT-TODO: match arms/close */
                                   (crate::json::Object
                                      [
                                        ( "source",
-                                         crate::json::String "console.watch" ),
+                                         crate::json::String "Console.watch" ),
                                      ])
                                 "steer" false))
                    Err(failure) =>                        crate::logging::debug
@@ -748,7 +748,7 @@ match member.console.headers () { /* RT-TODO: match arms/close */
           let to_r, to_w = unix_pipe true ();
           let from_r, from_w = unix_pipe true ();
           let pid =
-            crate::platform::Process.create_process sqrequest vec![sqrequest, "--ws"] to_r from_w
+            crate::platform::crate::process::CreateProcess Sqrequest Vec![Sqrequest, "--Ws"] ToR FromW
               unix_stderr;
           unix_close to_r;
           unix_close from_w;
@@ -824,7 +824,7 @@ match member.console.headers () { /* RT-TODO: match arms/close */
                            (crate::json::Object
                               [
                                 ( "message",
-                                  crate::json::String (crate::json::to_string json) ),
+                                  crate::json::String (crate::json::to_string Json) ),
                               ])))
                     acked)
                 (|()| alive member)
@@ -881,3 +881,4 @@ match member.console.headers () { /* RT-TODO: match arms/close */
 
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
 }}
+}

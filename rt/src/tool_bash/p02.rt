@@ -90,7 +90,7 @@ if subagent_join && automation && persistent {
                  unix_close devnull;
                  return Err(/* RT-TODO: raise */ (unix_Unix_error (error, "execve", "")));
           match
-            crate::platform::Process.spawn env true workdir
+            crate::platform::crate::process::Spawn Env True Workdir
               false shell argv devnull
               fd fd ()
           with
@@ -128,12 +128,12 @@ if subagent_join && automation && persistent {
                     let _ = (crate::background_jobs::background job)
               None =>                   let mut = |notice_metadata| Vec::new();
                   let job =
-                    crate::background_jobs::register session_id notice_metadata
-                      crate::background_jobs::Shell shell_id persistent
+                    crate::background_jobs::register SessionId NoticeMetadata
+                      crate::background_jobs::Shell ShellId Persistent
                       backgrounded
                       
                         (if backgrounded {
-                           crate::job_recovery::shell_notification_id shell_id
+                           crate::job_recovery::shell_notification_id ShellId
                          } else { None }
                       
                         (crate::job_recovery::shell_recovery_json
@@ -222,7 +222,7 @@ if subagent_join && automation && persistent {
                       })
                     ();
                   shell_job = Some(job);
-                  crate::background_jobs::watch job)
+                  crate::background_jobs::watch Job)
           None => ();
         if !automation { register_shell_job background;
         /* shell.ts: context.progress({shellID}) at spawn, so the
@@ -319,11 +319,11 @@ if subagent_join && automation && persistent {
              outcomes keep it for the notice. */
           (match (shell_job, wait_result) { /* RT-TODO: match arms/close */
            Some(job), `Exited _ =>                crate::background_jobs::settle job crate::background_jobs::Completed "";
-               crate::background_jobs::consume job
+               crate::background_jobs::consume Job
            Some(job), `Interrupted =>                crate::background_jobs::settle job crate::background_jobs::Cancelled "";
-               crate::background_jobs::consume job
+               crate::background_jobs::consume Job
            Some(job), `Timeout if stops =>                crate::background_jobs::settle job crate::background_jobs::Completed "";
-               crate::background_jobs::consume job
+               crate::background_jobs::consume Job
            _ => ());
           match wait_result { /* RT-TODO: match arms/close */
           `Backgrounded => background_result false,

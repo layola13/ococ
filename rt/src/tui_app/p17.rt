@@ -4,6 +4,13 @@
 // part 2 are in p18). Split at a match-arm boundary so each
 // part stays under 1000 lines.
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum PasteOutcome {
+    Text(String),
+    Handled,
+    Error(String),
+}
+
 pub fn after_tab_close(state: super::State, closed_id: String) -> (super::State, super::Action) {
     let state = super::sync_tab_window(super::forget_tab_scroll(state, closed_id));
     if closed_id != crate::session::id(super::tui(state).session) {
@@ -80,23 +87,23 @@ pub fn dispatch_command_a(state: &super::State, command: String) -> Option<(supe
             }
         },
             ),
-        "session.timeline" => Some((super::open_dialog(state, super::DialogKind::Timeline), super::Action::Continue)),
-        "session.fork" => Some((super::open_dialog(state, super::DialogKind::Fork), super::Action::Continue)),
+        "session.timeline" => Some((super::open_dialog(None, None, state, super::DialogKind::Timeline), super::Action::Continue)),
+        "session.fork" => Some((super::open_dialog(None, None, state, super::DialogKind::Fork), super::Action::Continue)),
         "session.undo" =>
             Some(
                 {
             let mut session = super::tui(state).session;
             if crate::session_claim::foreign_active(crate::session::id(session)) {
-                { let _ = match super::rt_try(|| (super::reload_session_hook.lock().unwrap().clone())(crate::session::id(session))) {
+                { let _ = match super::rt_try(|| (*super::reload_session_hook().lock())(crate::session::id(session))) {
                     Ok(__rt_v) => __rt_v,
                     Err(_) => None,
                 }; }
                 let pending = if session.revert != None {
                     None
                 } else {
-                    (|__rt_arg| match __rt_arg.clone().as_slice() { [entry, _ @ ..] => Some(entry), [] => None })(
+                    (|__rt_arg| match __rt_arg.clone().as_slice() { [entry, ..] => Some(entry), [] => None })(
                         super::pending_for_current(state)
-        .into_iter().map(|__rt_a0| snd(__rt_a0)).collect::<Vec<_>>()
+        .into_iter().map(|__rt_a0| (__rt_a0).1).collect::<Vec<_>>()
             .into_iter().filter(|__rt_x| { let entry = __rt_x.clone(); crate::fuzzy::trim_js(entry.pending_text) != "" })
                 .collect::<Vec<_>>().into_iter().rev()
                     .collect::<Vec<_>>(),
@@ -146,11 +153,10 @@ match __rt_arg.clone().as_slice() {
                         match last_user(0, history) {
                             None =>
                                 (
-                                    super::show_toast(
-                                        state,
+                                    super::show_toast(None, state,
                                         crate::tui_screens::toast_make(
                                         3000,
-                                        crate::tui_screens::Toast_error,
+                                        crate::tui_screens::ToastVariant::Toast_error,
                                         "Nothing to undo".to_string(),
                                     ),
                                     ),
@@ -178,8 +184,9 @@ match __rt_arg.clone().as_slice() {
                                     (
                                         super::warn_missing_restored_media(
                                             super::revert_settled(
-                                            state,
                                             Some(crate::prompt_attach::restored_prompt_entry(message)),
+                                            false,
+                                            state,
                                             crate::tui_feature::restored_prompt_text(message),
                                         ),
                                             message,
@@ -227,7 +234,7 @@ match __rt_arg.clone().as_slice() {
                             crate::session::id(session),
                             // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match session.messages_rev.clone().as_slice() {
-                                [last, _ @ ..] => Some(crate::message::id(last)),
+                                [last, ..] => Some(crate::message::id(last)),
                                 [] => None,
                             },
                         ),
@@ -253,7 +260,7 @@ match session.messages_rev.clone().as_slice() {
                 if state.plugin_disabled.contains(&"opencode.plugins".to_string()) {
                 (state, super::Action::Continue)
             } else {
-                (super::open_plugins_dialog(state), super::Action::Continue)
+                (super::open_plugins_dialog(None, state), super::Action::Continue)
             },
             ),
         "stats.open" =>
@@ -320,7 +327,7 @@ match session.messages_rev.clone().as_slice() {
                 if super::queued_for_current(state) == vec![] {
                 (state, super::Action::Continue)
             } else {
-                (super::open_dialog(state, super::DialogKind::Queued_prompts), super::Action::Continue)
+                (super::open_dialog(None, None, state, super::DialogKind::Queued_prompts), super::Action::Continue)
             },
             ),
         "model.cycle_recent" => Some(super::cycle_model(state, false, 1)),
@@ -336,12 +343,12 @@ match session.messages_rev.clone().as_slice() {
             let anchors = super::timeline_anchors_of(state);
             let boundary = |message| {
                 let eligible = match message {
-                    crate::message::User(_) => crate::fuzzy::trim_js(crate::message::text_of(message)) != "",
+                    crate::message::T::User(_) => crate::fuzzy::trim_js(crate::message::text_of(message)) != "",
                     crate::message::Assistant { content, .. } =>
                         !user_only
                             && content.clone()
                         .into_iter().any(|__rt_arg| match __rt_arg {
-                            crate::message::Text { text, .. } => crate::fuzzy::trim_js(text) != "",
+                            crate::message::AssistantContent::Text { text, .. } => crate::fuzzy::trim_js(text) != "",
                             _ => false,
                         }),
                     _ => false,
@@ -376,7 +383,7 @@ match session.messages_rev.clone().as_slice() {
                     let index = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
                             [] => None,
-                            [(id, _, _), _ @ ..] if id == current => Some(i),
+                            [(id, _, _), ..] if id == current => Some(i),
                             [_, rest @ ..] => index(i + 1, rest),
                         };
                     match index(0, boundaries) {
@@ -417,23 +424,23 @@ match __rt_arg.clone().as_slice() {
                 (super::close_dialog(state), super::Action::Continue)
             },
             ),
-        "command.palette.show" => Some((super::open_dialog(state, super::DialogKind::Palette), super::Action::Continue)),
+        "command.palette.show" => Some((super::open_dialog(None, None, state, super::DialogKind::Palette), super::Action::Continue)),
         "model.list" =>
             Some(
                 (
-                super::open_dialog(
+                super::open_dialog(None, None,
                     super::State { model_integration: None, model_discover_until: None, ..state },
                     super::DialogKind::Models,
                 ),
                 super::Action::Continue,
             ),
             ),
-        "agent.list" => Some((super::open_dialog(state, super::DialogKind::Agents), super::Action::Continue)),
-        "session.list" => Some((super::open_dialog(state, super::DialogKind::Sessions), super::Action::Continue)),
-        "theme.switch" => Some((super::open_dialog(state, super::DialogKind::Themes), super::Action::Continue)),
+        "agent.list" => Some((super::open_dialog(None, None, state, super::DialogKind::Agents), super::Action::Continue)),
+        "session.list" => Some((super::open_dialog(None, None, state, super::DialogKind::Sessions), super::Action::Continue)),
+        "theme.switch" => Some((super::open_dialog(None, None, state, super::DialogKind::Themes), super::Action::Continue)),
         "provider.connect" =>
             Some(
-                (super::open_dialog(state, super::DialogKind::Connect), super::Action::Connect_selected("".to_string())),
+                (super::open_dialog(None, None, state, super::DialogKind::Connect), super::Action::Connect_selected("".to_string())),
             ),
         "docs.open" => Some((state, super::Action::Open_url("https://opencode.ai/docs".to_string()))),
         "app.console" =>
@@ -451,10 +458,9 @@ match __rt_arg.clone().as_slice() {
                 (state, super::Action::Continue)
             } else if super::is_home(state) {
                 (
-                    super::show_toast(
-                        state,
+                    super::show_toast(None, state,
                         crate::tui_screens::toast_make(
-                        crate::tui_screens::Toast_warning,
+                        crate::tui_screens::ToastVariant::Toast_warning,
                         "Open a session first".to_string(),
                     ),
                     ),
@@ -471,7 +477,7 @@ match __rt_arg.clone().as_slice() {
                 None => (state, false),
                 Some(ac) =>
                     match ac.options.get(ac.selected as usize).cloned() {
-                        Some(opt) if ac.mode == crate::tui_input::Command && opt.queueable => {
+                        Some(opt) if ac.mode == crate::tui_input::AutocompleteMode::Command && opt.queueable => {
                             let (input, _) = crate::tui_input::autocomplete_select(state.input);
                             (super::sync_input(super::State { input: input, ..state }), false)
                         }
@@ -485,13 +491,12 @@ match __rt_arg.clone().as_slice() {
                 let text = crate::tui_input::trim_unicode(state.input.text);
                 if text == "" {
                     (state, super::Action::Continue)
-                } else if state.input.mode == crate::tui_input::Shell || text == "exit" || text == "quit" || text == ":q"
+                } else if state.input.mode == crate::tui_input::Mode::Shell || text == "exit" || text == "quit" || text == ":q"
                     || super::argument_slash(state, raw) {
                     (
-                        super::show_toast(
-                            state,
+                        super::show_toast(None, state,
                             crate::tui_screens::toast_make(
-                            crate::tui_screens::Toast_warning,
+                            crate::tui_screens::ToastVariant::Toast_warning,
                             "This prompt cannot be queued".to_string(),
                         ),
                         ),
@@ -499,10 +504,9 @@ match __rt_arg.clone().as_slice() {
                     )
                 } else if super::editor_pending_selection(state) != None {
                     (
-                        super::show_toast(
-                            state,
+                        super::show_toast(None, state,
                             crate::tui_screens::toast_make(
-                            crate::tui_screens::Toast_warning,
+                            crate::tui_screens::ToastVariant::Toast_warning,
                             "Editor context cannot be queued".to_string(),
                         ),
                         ),
@@ -535,7 +539,7 @@ match __rt_arg.clone().as_slice() {
                 } else {
                     let expanded = match crate::tui_input::slash_head_js(raw) {
                         Some((name, raw_args)) if name != "" =>
-                            match (super::server_command_hook.lock().unwrap().clone())(
+                            match (*super::server_command_hook().lock())(
                                 crate::session::id(super::tui(state).session),
                                 name,
                                 raw_args,
@@ -551,11 +555,10 @@ match __rt_arg.clone().as_slice() {
                         super::PasteOutcome::Handled => (state, super::Action::Continue),
                         super::PasteOutcome::Error(message) =>
                             (
-                                super::show_toast(
-                                    state,
+                                super::show_toast(None, state,
                                     crate::tui_screens::toast_make(
                                     crate::i18n::tr("Failed to run command".to_string()),
-                                    crate::tui_screens::Toast_error,
+                                    crate::tui_screens::ToastVariant::Toast_error,
                                     message,
                                 ),
                                 ),
@@ -587,7 +590,7 @@ match __rt_arg.clone().as_slice() {
                             } else {
                                 let entry = state.queued.clone().into_iter().rev().collect::<Vec<_>>()[0].clone();
                                 if !super::is_goal_command_text(text) {
-                                    super::admit_user(entry.pending_id, files, entry.pending_admitted_at, state, text);
+                                    super::admit_user(Some(entry.pending_id), Some(files), Some(entry.pending_admitted_at), state, text);
                                     let live = crate::tui_live::begin_turn(state.live, text);
                                     (super::State { live: live, ..state }, super::Action::Submit(text))
                                 }
@@ -604,16 +607,16 @@ match __rt_arg.clone().as_slice() {
                 (state, super::Action::Continue)
             } else {
                 let key = match command.as_str() {
-                    "session.tab.close" => crate::tui_sidebar::Leader_w,
-                    "session.tab.reopen" => crate::tui_sidebar::Ctrl_shift_t,
-                    "session.tab.next" => crate::tui_sidebar::Ctrl_tab,
-                    "session.tab.previous" => crate::tui_sidebar::Ctrl_shift_tab,
-                    "session.tab.next_unread" => crate::tui_sidebar::Alt_shift_down,
-                    "session.tab.previous_unread" => crate::tui_sidebar::Alt_shift_up,
-                    "session.tab.history.back" => crate::tui_sidebar::History_back,
-                    "session.tab.history.forward" => crate::tui_sidebar::Ctrl_i,
+                    "session.tab.close" => crate::tui_sidebar::Key::Leader_w,
+                    "session.tab.reopen" => crate::tui_sidebar::Key::Ctrl_shift_t,
+                    "session.tab.next" => crate::tui_sidebar::Key::Ctrl_tab,
+                    "session.tab.previous" => crate::tui_sidebar::Key::Ctrl_shift_tab,
+                    "session.tab.next_unread" => crate::tui_sidebar::Key::Alt_shift_down,
+                    "session.tab.previous_unread" => crate::tui_sidebar::Key::Alt_shift_up,
+                    "session.tab.history.back" => crate::tui_sidebar::Key::History_back,
+                    "session.tab.history.forward" => crate::tui_sidebar::Key::Ctrl_i,
                     select =>
-                        crate::tui_sidebar::Leader_digit(
+                        crate::tui_sidebar::Key::Leader_digit(
                             select[19 as usize..(19 + (select.len() as i64) - 19) as usize].to_string().parse::<i64>().unwrap(),
                         ),
                 };
@@ -628,10 +631,10 @@ match __rt_arg.clone().as_slice() {
                 };
                 let state = super::sync_tab_window(crate::tui_sidebar::TabsState { tabs: tabs, ..state });
                 match action {
-                    crate::tui_sidebar::Activate(session_id) => (state, super::Action::Activate_session(session_id)),
-                    crate::tui_sidebar::Reopened(session_id) => (state, super::Action::Activate_session(session_id)),
-                    crate::tui_sidebar::Closed(session_id) => super::after_tab_close(state, session_id),
-                    crate::tui_sidebar::No_tab_action => (state, super::Action::Continue),
+                    crate::tui_sidebar::TabAction::Activate(session_id) => (state, super::Action::Activate_session(session_id)),
+                    crate::tui_sidebar::TabAction::Reopened(session_id) => (state, super::Action::Activate_session(session_id)),
+                    crate::tui_sidebar::TabAction::Closed(session_id) => super::after_tab_close(state, session_id),
+                    crate::tui_sidebar::TabAction::No_tab_action => (state, super::Action::Continue),
                 }
             },
             ),
@@ -640,22 +643,21 @@ match __rt_arg.clone().as_slice() {
             Some(
                 if state.variants == vec![] {
                 (
-                    super::show_toast(
-                        state,
+                    super::show_toast(None, state,
                         crate::tui_screens::toast_make(
                         "No variants available".to_string(),
-                        crate::tui_screens::Toast_info,
+                        crate::tui_screens::ToastVariant::Toast_info,
                         "The current model does not support any variants.".to_string(),
                     ),
                     ),
                     super::Action::Continue,
                 )
             } else {
-                (super::open_dialog(state, super::DialogKind::Variants), super::Action::Continue)
+                (super::open_dialog(None, None, state, super::DialogKind::Variants), super::Action::Continue)
             },
             ),
-        "mcp.list" => Some((super::open_dialog(state, super::DialogKind::Mcps), super::Action::Continue)),
-        "prompt.skills" => Some((super::open_dialog(state, super::DialogKind::Skills), super::Action::Continue)),
+        "mcp.list" => Some((super::open_dialog(None, None, state, super::DialogKind::Mcps), super::Action::Continue)),
+        "prompt.skills" => Some((super::open_dialog(None, None, state, super::DialogKind::Skills), super::Action::Continue)),
         "prompt.stash" =>
             Some(
                 if state.input.text == "" {
@@ -677,12 +679,12 @@ match __rt_arg.clone().as_slice() {
                 if state.screens.stash_entries == vec![] {
                 (state, super::Action::Continue)
             } else {
-                (super::open_dialog(state, super::DialogKind::Stash), super::Action::Continue)
+                (super::open_dialog(None, None, state, super::DialogKind::Stash), super::Action::Continue)
             },
             ),
-        "opencode.settings" => Some((super::open_dialog(state, super::DialogKind::Settings), super::Action::Continue)),
-        "open.menu" => Some((super::open_dialog(state, super::DialogKind::Open), super::Action::Continue)),
-        "session.move" => Some((super::open_dialog(state, super::DialogKind::Workspaces), super::Action::Continue)),
+        "opencode.settings" => Some((super::open_dialog(None, None, state, super::DialogKind::Settings), super::Action::Continue)),
+        "open.menu" => Some((super::open_dialog(None, None, state, super::DialogKind::Open), super::Action::Continue)),
+        "session.move" => Some((super::open_dialog(None, None, state, super::DialogKind::Workspaces), super::Action::Continue)),
         "automations.list" =>
             Some(
                 {
@@ -694,7 +696,7 @@ match __rt_arg.clone().as_slice() {
                 av_scroll: 0,
             };
             (
-                super::open_dialog(super::State { automations: Some(view), ..state }, super::DialogKind::Automations),
+                super::open_dialog(None, None, super::State { automations: Some(view), ..state }, super::DialogKind::Automations),
                 super::Action::Automations_fetch(directory),
             )
         },
@@ -706,7 +708,7 @@ match __rt_arg.clone().as_slice() {
             } else {
                 let directory = super::tui(state).directory;
                 (
-                    super::open_dialog(
+                    super::open_dialog(None, None,
                         super::State { working_directory_path: Some(directory), ..state },
                         super::DialogKind::Working_directory,
                     ),
@@ -782,10 +784,10 @@ match __rt_arg.clone().as_slice() {
                                         crate::message::Assistant(m) =>
                                             Some(
                                                 crate::fuzzy::trim_js(
-                                                m.content.clone().into_iter().filter_map(|__rt_arg| match __rt_arg { crate::message::Text(t) => Some(t.text), _ => None }).collect::<Vec<_>>().join("\n"),
+                                                m.content.clone().into_iter().filter_map(|__rt_arg| match __rt_arg { crate::message::AssistantContent::Text(t) => Some(t.text), _ => None }).collect::<Vec<_>>().join("\n"),
                                             ),
                                             ),
-                                        crate::message::Compaction { status: crate::message::Compaction_completed { summary, .. }, .. } if crate::fuzzy::trim_js(summary) != "" => Some(crate::fuzzy::trim_js(summary)),
+                                        crate::message::Compaction { status: crate::message::CompactionStatus::Compaction_completed { summary, .. }, .. } if crate::fuzzy::trim_js(summary) != "" => Some(crate::fuzzy::trim_js(summary)),
                                         _ => None,
                                     },
                             }
@@ -794,10 +796,9 @@ match __rt_arg.clone().as_slice() {
             match last(0, history) {
                 None =>
                     (
-                        super::show_toast(
-                            state,
+                        super::show_toast(None, state,
                             crate::tui_screens::toast_make(
-                            crate::tui_screens::Toast_error,
+                            crate::tui_screens::ToastVariant::Toast_error,
                             "No assistant messages found".to_string(),
                         ),
                         ),
@@ -805,10 +806,9 @@ match __rt_arg.clone().as_slice() {
                     ),
                 Some("") =>
                     (
-                        super::show_toast(
-                            state,
+                        super::show_toast(None, state,
                             crate::tui_screens::toast_make(
-                            crate::tui_screens::Toast_error,
+                            crate::tui_screens::ToastVariant::Toast_error,
                             "No text content found in last assistant message".to_string(),
                         ),
                         ),
@@ -833,10 +833,9 @@ match __rt_arg.clone().as_slice() {
             match last {
                 None =>
                     (
-                        super::show_toast(
-                            state,
+                        super::show_toast(None, state,
                             crate::tui_screens::toast_make(
-                            crate::tui_screens::Toast_error,
+                            crate::tui_screens::ToastVariant::Toast_error,
                             "No assistant messages found".to_string(),
                         ),
                         ),
@@ -874,13 +873,12 @@ match __rt_arg.clone().as_slice() {
             )
         },
             ),
-        "session.export" => Some((super::open_export(state), super::Action::Continue)),
+        "session.export" => Some((super::open_export(false, state), super::Action::Continue)),
         "session.rename" if super::is_home(state) =>
             Some(
                 (
-                super::show_toast(
-                    state,
-                    crate::tui_screens::toast_make(crate::tui_screens::Toast_warning, "Open a session first".to_string()),
+                super::show_toast(None, state,
+                    crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
                 ),
                 super::Action::Continue,
             ),
@@ -901,18 +899,18 @@ match __rt_arg.clone().as_slice() {
             Some(
                 {
             let next = match state.theme_mode {
-                crate::tui_theme::Dark => crate::tui_theme::Light,
-                crate::tui_theme::Light => crate::tui_theme::Dark,
+                crate::tui_theme::Mode::Dark => crate::tui_theme::Mode::Light,
+                crate::tui_theme::Mode::Light => crate::tui_theme::Mode::Dark,
             };
             if crate::tui_themes::supports_mode(state.themes, state.theme_name, next) {
                 let (state, _action) = super::toggle_theme_mode(state);
                 super::toggle_setting(
                     state,
                     "theme.mode".to_string(),
-                    crate::tui_dialogs::SString(
+                    crate::tui_dialogs::SettingValue::SString(
                     match next {
-                    crate::tui_theme::Dark => "dark".to_string(),
-                    crate::tui_theme::Light => "light".to_string(),
+                    crate::tui_theme::Mode::Dark => "dark".to_string(),
+                    crate::tui_theme::Mode::Light => "light".to_string(),
                 },
                 ),
                 )
@@ -925,52 +923,52 @@ match __rt_arg.clone().as_slice() {
             Some(
                 {
             let locked = match super::stored_setting(state, vec!["theme".to_string(), "mode".to_string()]) {
-                Some(crate::tui_dialogs::SString("dark" | "light")) => true,
+                Some(crate::tui_dialogs::SettingValue::SString("dark" | "light")) => true,
                 _ => false,
             };
             let next = if locked {
                 "system".to_string()
             } else {
                 match state.theme_mode {
-                    crate::tui_theme::Dark => "dark".to_string(),
-                    crate::tui_theme::Light => "light".to_string(),
+                    crate::tui_theme::Mode::Dark => "dark".to_string(),
+                    crate::tui_theme::Mode::Light => "light".to_string(),
                 }
             };
             let state = if locked { super::apply_system_theme_mode(state) } else { state };
-            super::toggle_setting(state, "theme.mode".to_string(), crate::tui_dialogs::SString(next))
+            super::toggle_setting(state, "theme.mode".to_string(), crate::tui_dialogs::SettingValue::SString(next))
         },
             ),
         "app.toggle.animations" =>
             Some(
                 {
             let mut current = match super::stored_setting(state, vec!["animations".to_string()]) {
-                Some(crate::tui_dialogs::SBool(value)) => value,
+                Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                 _ => true,
             };
-            super::toggle_setting(state, "animations".to_string(), crate::tui_dialogs::SBool(!current))
+            super::toggle_setting(state, "animations".to_string(), crate::tui_dialogs::SettingValue::SBool(!current))
         },
             ),
         "app.toggle.file_context" =>
             Some(
                 {
             let mut current = match super::stored_setting(state, vec!["prompt".to_string(), "editor".to_string()]) {
-                Some(crate::tui_dialogs::SBool(value)) => value,
+                Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                 _ => true,
             };
-            super::toggle_setting(state, "prompt.editor".to_string(), crate::tui_dialogs::SBool(!current))
+            super::toggle_setting(state, "prompt.editor".to_string(), crate::tui_dialogs::SettingValue::SBool(!current))
         },
             ),
         "app.toggle.paste_summary" =>
             Some(
                 {
             let enabled = match super::stored_setting(state, vec!["prompt".to_string(), "paste".to_string()]) {
-                Some(crate::tui_dialogs::SString("full")) => false,
+                Some(crate::tui_dialogs::SettingValue::SString("full")) => false,
                 _ => true,
             };
             super::toggle_setting(
                 state,
                 "prompt.paste".to_string(),
-                crate::tui_dialogs::SString(if enabled { "full".to_string() } else { "compact".to_string() }),
+                crate::tui_dialogs::SettingValue::SString(if enabled { "full".to_string() } else { "compact".to_string() }),
             )
         },
             ),
@@ -978,10 +976,10 @@ match __rt_arg.clone().as_slice() {
             Some(
                 {
             let mut current = match super::stored_setting(state, vec!["terminal".to_string(), "title".to_string()]) {
-                Some(crate::tui_dialogs::SBool(value)) => value,
+                Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                 _ => true,
             };
-            super::toggle_setting(state, "terminal.title".to_string(), crate::tui_dialogs::SBool(!current))
+            super::toggle_setting(state, "terminal.title".to_string(), crate::tui_dialogs::SettingValue::SBool(!current))
         },
             ),
         _ => None,

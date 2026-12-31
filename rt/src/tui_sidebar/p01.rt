@@ -1,5 +1,6 @@
 // Ported from lib/tui_sidebar.ml (ococ 0.1.249)
 // part 01 of tui_sidebar
+use super::{p02::*, p03::*, p04::*, p05::*};
 
 // TUI sidebar, session tabs and composer mirroring opencode.
 // Evidence (original source, read as plain text):
@@ -373,7 +374,7 @@ pub struct Sidebar {
     pub limit_danger: bool,
     pub mcp: Vec<McpServer>,
     pub mcp_open: bool,
-    pub host_rows: Vec<String , Vec<HostLevel>>,
+    pub host_rows: Vec<(String, Vec<HostLevel>)>,
     pub host_open: bool,
     pub todos: Vec<Todo>,
     pub todo_open: bool,
@@ -386,18 +387,20 @@ pub struct Sidebar {
     pub color_enabled: bool,
 }
 
-let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animations = true)
-    ?(title = "Untitled session")
-    ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
-    ?(cold_start = false) ?(cost = 0.0) ?usage_detail ?session_id
-    ?(usage_open = true) ?(compaction_open = true)
-    ?compaction_copied ?(subagent_cost = 0.0)
-    ?limit_left
-    ?(limit_danger = false) ?(mcp = Vec::new()) ?(mcp_open = true)
-    ?(host_rows = Vec::new()) ?(host_open = true) ?(todos = Vec::new())
-    ?(todo_open = true) ?(onboarding = false) ?(scroll = 0) ?directory
-    ?(directory_hovered = false) ?(disabled_sections = Vec::new())
-    ?(theme = crate::tui_theme::default) ?(color_enabled = true) () =
+// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
+// let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animations = true)
+//     ?(title = "Untitled session")
+//     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
+//     ?(cold_start = false) ?(cost = 0.0) ?usage_detail ?session_id
+//     ?(usage_open = true) ?(compaction_open = true)
+//     ?compaction_copied ?(subagent_cost = 0.0)
+//     ?limit_left
+//     ?(limit_danger = false) ?(mcp = Vec::new()) ?(mcp_open = true)
+//     ?(host_rows = Vec::new()) ?(host_open = true) ?(todos = Vec::new())
+//     ?(todo_open = true) ?(onboarding = false) ?(scroll = 0) ?directory
+//     ?(directory_hovered = false) ?(disabled_sections = Vec::new())
+//     ?(theme = crate::tui_theme::default) ?(color_enabled = true) () =
+pub fn create_sidebar<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32>(visible: T0, open_: T1, locked: T2, animations: T3, title: T4, title_pending: T5, tokens: T6, raw_tokens: T7, percent: T8, cached_percent: T9, cold_start: T10, cost: T11, usage_detail: T12, session_id: T13, usage_open: T14, compaction_open: T15, compaction_copied: T16, subagent_cost: T17, limit_left: T18, limit_danger: T19, mcp: T20, mcp_open: T21, host_rows: T22, host_open: T23, todos: T24, todo_open: T25, onboarding: T26, scroll: T27, directory: T28, directory_hovered: T29, disabled_sections: T30, theme: T31, color_enabled: T32) {
   {
     visible;
     open_;
@@ -442,6 +445,7 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
 // and the auto setting shows it only when wide.
 
 
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn sidebar_shown<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern _*/, config_hide: T1, wide: T2, s: T3) {
   s.locked || s.open_ || ((!config_hide) && wide)
 
@@ -464,7 +468,7 @@ pub fn has_connected_provider<T0, T1>(connections: T0, models: T1) {
 }
 
 
-pub fn styled<T0>(color: T0, s: sidebar) {
+pub fn styled<T0>(color: T0, s: Sidebar) {
   crate::tui_theme::style
     , (crate::option::value(color) , s.color_enabled)
 
@@ -750,7 +754,7 @@ pub fn compaction_time_label<T0>(ms: T0) {
 }
 
 
-pub fn compaction_copy_text<T0>(title: T0, entry: compaction_entry) {
+pub fn compaction_copy_text<T0>(title: T0, entry: CompactionEntry) {
   title  /*RT-TODO concat*/ +  " \u{00b7} "  /*RT-TODO concat*/ +  compaction_time_label entry.comp_time_ms
    /*RT-TODO concat*/ +  "\n\n"  /*RT-TODO concat*/ +  entry.comp_summary
 

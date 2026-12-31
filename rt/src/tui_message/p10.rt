@@ -102,7 +102,7 @@ let patch = normalize_line_endings patch;
     let label =
       if no <= 0 { string_make digits ' '
       } else { printf_sprintf "%*d" digits no;
-    crate::tui_theme::style color d.line_number_text bg
+    crate::tui_theme::style Color D.line_number_text Bg
       (" " + label + " ");
   /* wrapMode="word": break at spaces, hard-break over-long words,
      preserve leading indentation (wrap_rows ranges); "none" is
@@ -238,7 +238,7 @@ pub fn no_find() {
 { fv_query: "", fv_current: None, fv_found: None, fv_counts: Vec::new() }
 
 /* find-view.tsx paintMatch/paintCurrent over already-rendered
-   lines: occurrences in the line's joined plain text get the
+   lines: Occurrences In The Line'S Joined Plain Text Get The
    find background (the current one also its foreground), then
    the segment's active SGR codes are restored. Occurrence
    counting follows the rendered text -- the same shown count
@@ -335,7 +335,7 @@ match crate::tui_find::pattern find.fv_query { /* RT-TODO: match arms/close */
                                        current_occurrence
                                        = Some(range_index)
                                      {
-                                       crate::tui_theme::style true
+                                       crate::tui_theme::style True
                                          
                                            theme.Tui_theme
                                              .find_text_current
@@ -343,7 +343,7 @@ match crate::tui_find::pattern find.fv_query { /* RT-TODO: match arms/close */
                                            theme.Tui_theme
                                              .find_background_current piece
                                      } else {
-                                       crate::tui_theme::style true
+                                       crate::tui_theme::style True
                                          
                                            theme.Tui_theme
                                              .find_background_match piece),
@@ -405,7 +405,7 @@ match mode { /* RT-TODO: match arms/close */
    same answer, O(1). */
 }}}
 pub fn reasoning_content_cache<T0, T1, T2>(string_arg0: T0, option_arg1: T1, ref_arg2: T2) {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn reasoning_content<T0>(text: T0) {
 match reasoning_content_cache { /* RT-TODO: match arms/close */
@@ -498,7 +498,7 @@ match part { /* RT-TODO: match arms/close */
         let warning = theme.crate::tui_theme::text_feedback_warning.base,
         /* warning at 0.6 alpha over the background */
         let dim =
-          crate::tui_theme::tint theme.crate::tui_theme::background_base warning 0.6,
+          crate::tui_theme::tint Theme.crate::tui_theme::background_base Warning 0.6,
         /* message-parts.tsx ReasoningHeader fg: open (shown or
            expanded) is warning at 0.6 alpha, collapsed hide-mode
            is full warning, streaming included */
@@ -520,7 +520,7 @@ match part { /* RT-TODO: match arms/close */
               Some(t), Some(d) => ": " + t + " · " + duration_ms d,
             styled color header_fg (toggle + "Thought" + suffix),
         let border_fg =
-          crate::tui_theme::decrease theme theme.crate::tui_theme::background_base 1,
+          crate::tui_theme::decrease Theme Theme.crate::tui_theme::background_base 1,
         let header_line =
           if open_ {
             "   " + styled color border_fg "┃" + " " + header

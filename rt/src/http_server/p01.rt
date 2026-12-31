@@ -33,12 +33,12 @@ pub struct Response {
 pub type Handler = Box<dyn Fn(Request, crate::protocol::Route, Vec<(String, String)>) -> Option<Response>>;
 
 
-pub fn header<T1>(request: request, name: T1) {
+pub fn header<T1>(request: Request, name: T1) {
   crate::list::assoc_opt((crate::string::lowercase_ascii(name)), request.headers)
 }
 
 
-pub fn query_param<T1>(request: request, name: T1) {
+pub fn query_param<T1>(request: Request, name: T1) {
  crate::list::assoc_opt(name, request.query)
 }
 
@@ -187,7 +187,7 @@ pub fn percent_decode_path<T0>(s: T0) {
 
 
 }}}}}
-pub fn bad_path_segment(request: request) {
+pub fn bad_path_segment(request: Request) {
   let path =
     crate::option::value((header request "x-raw-path")) , request.path
   ;
@@ -915,7 +915,7 @@ pub fn cookie_authorized<T0, T1>(request: T0, expected: T1) {
 }}
 
 
-pub fn remote_loopback(request: request) {
+pub fn remote_loopback(request: Request) {
   crate::list::assoc_opt("x-ococ-remote-loopback", request.headers)
   = Some "1"
 }

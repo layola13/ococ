@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub fn fetch_handle_of(host: RtAny, args: RtAny) {
   match args {
   [ crate::message::String handle ] => hashtbl::find_opt host.fetch_handles handle
@@ -660,9 +661,8 @@ pub fn execute_ocaml_journaled(host: RtAny, run: RtAny, session_id: RtAny, mode:
 
 
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn execute(host: RtAny, session_id: RtAny, mode: Option<RtAny>) {
-    crate::codemode::PlainMode) ?bindings ?diffs
-    code =
+pub fn execute(host: RtAny, session_id: RtAny, mode: Option<RtAny>, bindings: Option<RtAny>, diffs: Option<RtAny>, code: RtAny) {
+    // RT-TODO: signature spill: ?(mode = crate::codemode::PlainMode) ?bindings ?diffs code =
   host.seed_bindings <-
     (match bindings {
      Some (crate::message::Object(fields)) => 
@@ -718,15 +718,15 @@ pub struct SuspendedState {
 
 }
 pub enum ProgramOutcome {
-    Completed(outcome),
-    Suspended(suspended_state),
+    Completed(Outcome),
+    Suspended(SuspendedState),
     Interrupted,
     
 
 }
 pub enum ProgramStatus {
     Not_started,
-    Running(host, RunState, f64),
+    Running(Host, RunState, f64),
     Ended(Result<ProgramOutcome, SnapshotError>),
     
 

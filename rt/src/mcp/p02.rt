@@ -2,7 +2,7 @@
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 
 pub fn permission_request<T0, T1, T2, R>(server: T0, tool: T1, input: T2) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  RtRecord {
+  PermissionRequest {
     action: tool_name(server, tool), resources: vec!["*"], save: vec!["*"], metadata_input: input
   }
   /* ---------- JSON-RPC stdio client ---------- */
@@ -98,13 +98,13 @@ pub enum ResourceContentPart {
   /* RT-TODO: field } */
 }
 
-pub fn global_elicitation_session_id<R>() -> R /* RT-TODO: signature types */ {
+pub fn global_elicitation_session_id() -> String { 
   "global"
-}
+ }
 
-pub fn url_elicitation_field_key<R>() -> R /* RT-TODO: signature types */ {
+pub fn url_elicitation_field_key() -> String { 
   "elicitation"
-}
+ }
 
 pub struct FormRequest {
   pub id: Option<String>,
@@ -173,9 +173,9 @@ pub fn to_elicitation_field<T0, T1, T2, R>(key: T0, property: T1, required: T2) 
                   }
                 };
                 match opt_string("type") {
-                  Some("boolean") => RtRecord {
+                  Some("boolean") => crate::auth_login::FormField {
                     r#default: list_assoc_opt("default", fields), ..base
-                  }, Some((kind @ "number"|"integer")) => RtRecord {
+                  }, Some((kind @ "number"|"integer")) => crate::auth_login::FormField {
                     field_type: kind, minimum: opt_float("minimum"), maximum: opt_float("maximum"), r#default: list_assoc_opt("default",
                     fields), ..base
                   }, Some("array") => {
@@ -195,7 +195,7 @@ pub fn to_elicitation_field<T0, T1, T2, R>(key: T0, property: T1, required: T2) 
                           }), values), _ => vec![]
                         })
                       };
-                      RtRecord {
+                      crate::auth_login::FormField {
                         field_type: "multiselect", options, custom: false, min_items: opt_int("minItems"),
                         max_items: opt_int("maxItems"), r#default: list_assoc_opt("default", fields), ..base
                       }
@@ -223,7 +223,7 @@ pub fn to_elicitation_field<T0, T1, T2, R>(key: T0, property: T1, required: T2) 
                         }, _ => vec![]
                       })
                     };
-                    RtRecord {
+                    crate::auth_login::FormField {
                       field_type: "string", format: opt_string("format"), min_length: opt_int("minLength"),
                       max_length: opt_int("maxLength"), r#default: list_assoc_opt("default", fields), options,
                       has_options:(list_mem_assoc("oneOf", fields) ||list_mem_assoc("enum", fields)), custom: false,
@@ -256,7 +256,7 @@ pub fn handle_elicitation<T0, T1, T2, R>(server: T0, handler: T1, params: T2) ->
           Some("url") => {
             let elicitation_id = string_field(fields, "elicitationId");
             {
-              let state = (handler.ask)(RtRecord {
+              let state = (handler.ask)(FormRequest {
                 id: Some(((handler.new_form_id)(()))), session_id: global_elicitation_session_id, title, metadata: crate::json::Object((((vec![("kind",
                 crate::json::String("mcp-elicitation")), ("server", crate::json::String(server))] +(match elicitation_id {
                   Some(id) => vec![("elicitationID", crate::json::String(id))], None => vec![]
@@ -284,7 +284,7 @@ pub fn handle_elicitation<T0, T1, T2, R>(server: T0, handler: T1, params: T2) ->
                     }), items), _ => vec![]
                   };
                   {
-                    let state = (handler.ask)(RtRecord {
+                    let state = (handler.ask)(FormRequest {
                       id: None, session_id: global_elicitation_session_id, title, metadata: crate::json::Object(vec![("kind",
                       crate::json::String("mcp-elicitation")), ("server", crate::json::String(server)), ("message",
                       crate::json::String(message))]), fields: list_map((|(key, property)|{
@@ -331,25 +331,25 @@ pub struct RpcError {
   /* RT-TODO: Unix.file_descr raw fd  */ /* RT-TODO: field } */
 }
 
-pub fn events_extension<R>() -> R /* RT-TODO: signature types */ {
+pub fn events_extension() -> String { 
   "io.modelcontextprotocol/events"
-}
+ }
 
-pub fn skills_extension<R>() -> R /* RT-TODO: signature types */ {
+pub fn skills_extension() -> String { 
   "io.modelcontextprotocol/skills"
-}
+ }
 
-pub fn app_extension<R>() -> R /* RT-TODO: signature types */ {
+pub fn app_extension() -> String { 
   "io.modelcontextprotocol/ui"
-}
+ }
 
-pub fn app_mime<R>() -> R /* RT-TODO: signature types */ {
+pub fn app_mime() -> String { 
   "text/html;profile=mcp-app"
-}
+ }
 
-pub fn subscription_id_key<R>() -> R /* RT-TODO: signature types */ {
+pub fn subscription_id_key() -> String { 
   "io.modelcontextprotocol/subscriptionId"
-}
+ }
 
 pub fn header_mismatch_code<R>() -> R /* RT-TODO: signature types */ {
   (- 32020)
@@ -430,7 +430,7 @@ pub struct EventStream {
 pub fn create_event_stream<T0, R>(name: T0) -> R /* RT-TODO: signature types */ {
   {
     let (wake_r, wake_w) = unix_pipe(/*~cloexec*/ true, ());
-    RtRecord {
+    EventStream {
       stream_name: name, queue: queue_create(()), queue_mutex: std::sync::Mutex::new(()), wake_r, wake_w, silence_ms: 90_000,
       last_heard: unix_gettimeofday(()), terminated: None
     }
@@ -516,21 +516,21 @@ pub struct Client {
   // mutable
 }
 
-pub fn modern_protocol_version<R>() -> R /* RT-TODO: signature types */ {
+pub fn modern_protocol_version() -> String { 
   "2026-07-28"
-}
+ }
 
-pub fn probe_timeout_ms<R>() -> R /* RT-TODO: signature types */ {
+pub fn probe_timeout_ms() -> i64 { 
   5_000
-}
+ }
 
 pub fn max_frame_bytes<R>() -> R /* RT-TODO: signature types */ {
   ((16 *1024) *1024)
 }
 
-pub fn stderr_tail_bytes<R>() -> R /* RT-TODO: signature types */ {
+pub fn stderr_tail_bytes() -> i64 { 
   1_000
-}
+ }
 
 pub fn drain_stderr<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
   /* Windows pipes stay blocking ([Platform.Process.set_nonblock] is a
@@ -627,7 +627,7 @@ pub fn exited_message<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
       };
       {
         let exited = match code {
-          Some(code) => format!("Connection closed: MCP server process exited with code %d", code), None => "Connection closed: MCP server process exited"
+          Some(code) => format!("Connection closed: MCP server process exited with code {}", code), None => "Connection closed: MCP server process exited"
         };
         {
           let output = string_trim(client.stderr_tail);

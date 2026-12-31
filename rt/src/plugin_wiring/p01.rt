@@ -46,7 +46,7 @@ pub struct PlanItem {
     pub options: Vec<(String, Json)>,
     pub kind: target_kind,
     // RT-TODO field: /* Installed package name (plugin/module.ts Host.resolve
-     installed {directo
+    // RT-TODO field cont:installed {directo
     // RT-TODO field: [None] for local targets,
     // RT-TODO field cont: whose manifest name only applies with declared ex
 }
@@ -200,7 +200,7 @@ pub struct Cli {
     // RT-TODO field: /* Generation reuse (plugin supervisor): a retained wiring's
     // RT-TODO field cont: plugin process
     // RT-TODO field: only a superseding
-     generation disposes them. */
+    // RT-TODO field cont:generation disposes them. */
     pub retained: RtRef<bool>,
 }
 
@@ -467,7 +467,7 @@ pub struct SessionHandler {
     pub spawn: fn(Json) -> Result<Json, String>,
     pub status: fn(Json) -> Result<Json, String>,
     pub abort: fn(Json) -> Result<Json, String>,
-    Vec<pub>: Json -> Result<Json, String>,
+    pub artifact: fn(Json) -> Result<Json, String>, // RT-TODO field name was garbled Vec<pub>
 }
 
 pub fn session_handler_slot(session_handler: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {

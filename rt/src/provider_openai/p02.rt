@@ -2,7 +2,7 @@
 
 // Chat cache breakpoints belong on text content parts: a marked
 // message's content becomes [{type:"text", text, cache_control}].
-pub fn text_content(text, marker) {
+pub fn text_content<Arg0, Arg1>(text: Arg0, marker: Arg1){
   match marker {
   None => { str(text)
   } Some(cache_control) => {
@@ -17,7 +17,7 @@ pub fn text_content(text, marker) {
       ]) } }
 }
 
-pub fn lower_message_cached(custom /*RT-TODO optional param type*/, groq /*RT-TODO optional param type*/, replay /*RT-TODO optional param type*/, marker, __arg) {
+pub fn lower_message_cached<Arg0, Arg1, Arg2, Arg3, Arg4>(custom /*RT-TODO optional param type*/: Arg0, groq /*RT-TODO optional param type*/: Arg1, replay /*RT-TODO optional param type*/: Arg2, marker: Arg3, __arg: Arg4){
   let custom = custom.unwrap_or(vec![]);
   let groq = groq.unwrap_or(false);
   let replay = replay.unwrap_or(replay_of_groq(groq));
@@ -75,7 +75,7 @@ pub fn lower_message_cached(custom /*RT-TODO optional param type*/, groq /*RT-TO
 // image/video/audio attachments carry a preceding text part with
 // the file name (parallel tool results stay distinguishable);
 // PDF file parts carry file.filename directly, no label.
-pub fn lower_messages_cached(custom /*RT-TODO optional param type*/, groq /*RT-TODO optional param type*/, replay /*RT-TODO optional param type*/, marker, __arg) {
+pub fn lower_messages_cached<Arg0, Arg1, Arg2, Arg3, Arg4>(custom /*RT-TODO optional param type*/: Arg0, groq /*RT-TODO optional param type*/: Arg1, replay /*RT-TODO optional param type*/: Arg2, marker: Arg3, __arg: Arg4){
   let custom = custom.unwrap_or(vec![]);
   let groq = groq.unwrap_or(false);
   let replay = replay.unwrap_or(replay_of_groq(groq));
@@ -111,7 +111,7 @@ pub fn lower_messages_cached(custom /*RT-TODO optional param type*/, groq /*RT-T
   } message => { vec![lower_message_cached(custom, groq, replay, marker, message)] } }
 }
 
-pub fn has_tool_history(messages) {
+pub fn has_tool_history<Arg0>(messages: Arg0){
   list::exists(
   (|__arg| match __arg {
       Tool_result(_) | Tool_result_content(_) => { true
@@ -120,18 +120,18 @@ pub fn has_tool_history(messages) {
   messages)
 }
 
-pub fn contains_sub(haystack, needle) {
+pub fn contains_sub<Arg0, Arg1>(haystack: Arg0, needle: Arg1){
   let lh = string::length(haystack) ; let ln = string::length(needle);
-  fn go(i) { i + ln <= lh && (string::sub(haystack, i, ln) == needle || go((i + 1))) }
+  fn go<Arg0>(i: Arg0){ i + ln <= lh && (string::sub(haystack, i, ln) == needle || go((i + 1))) }
   ln == 0 || go(0)
 }
 
 // detectMaxTokensField / detectSupportsStore / detectSupportsStrictMode
 // from openai-chat.ts: provider id or baseURL decides.
-pub fn max_tokens_field(request) {
+pub fn max_tokens_field<Arg0>(request: Arg0){
   let p = string::lowercase_ascii(request.provider);
   let url = string::lowercase_ascii(request.base_url);
-  fn hit(providers, urls) {
+  fn hit<Arg0, Arg1>(providers: Arg0, urls: Arg1){
     list::mem(p, providers) || list::exists((contains_sub(url)), urls)
   }
   if
@@ -147,7 +147,7 @@ pub fn max_tokens_field(request) {
   } else { "max_completion_tokens" }
 }
 
-pub fn supports_store(request) {
+pub fn supports_store<Arg0>(request: Arg0){
   let p = string::lowercase_ascii(request.provider);
   let url = string::lowercase_ascii(request.base_url);
   p == "openai" || p == "azure"
@@ -156,7 +156,7 @@ pub fn supports_store(request) {
          ".services.ai.azure.com"])
 }
 
-pub fn supports_strict_mode(request) {
+pub fn supports_strict_mode<Arg0>(request: Arg0){
   let p = string::lowercase_ascii(request.provider);
   let url = string::lowercase_ascii(request.base_url);
   !(
@@ -172,39 +172,39 @@ pub fn supports_strict_mode(request) {
 
 pub use crate::ai_core::Cache_policy as cache;
 
-pub fn explicit_of_request(request) {
+pub fn explicit_of_request<Arg0>(request: Arg0){
   match request.cache_explicit {
   Some(explicit) => { explicit
   } None => {
     let provider = string::lowercase_ascii(request.provider);
     let url = string::lowercase_ascii(request.base_url);
     if provider == "digitalocean" || contains_sub(url, "inference.do-ai.run")
-    { crate::ai_core::Cache_policy::Explicit_all
+    { crate::ai_core::cache_policy::Explicit_all
     } else if provider == "openrouter" || contains_sub(url, "openrouter.ai")
-    { crate::ai_core::Cache_policy::gateway_cache(request.model)
+    { crate::ai_core::cache_policy::gateway_cache(request.model)
     } else if
       provider == "alibaba"
       && string::length(request.model) >= 4
       && string::lowercase_ascii((string::sub(request.model, 0, 4))) == "qwen"
-    { crate::ai_core::Cache_policy::qwen
-    } else { crate::ai_core::Cache_policy::No_explicit } } }
+    { crate::ai_core::cache_policy::qwen
+    } else { crate::ai_core::cache_policy::No_explicit } } }
 }
 
 // Leading System messages are the request system parts; the rest
 // are conversation messages (later System = wrapped update).
-pub fn split_system(messages) {
-  fn go(index, system, __arg) { match __arg {
+pub fn split_system<Arg0>(messages: Arg0){
+  fn go<Arg0, Arg1, Arg2>(index: Arg0, system: Arg1, __arg: Arg2){ match __arg {
       [System(text), rest @ ..] => { go((index + 1), (vec![text] + system), rest)
     } rest => { (list::rev(system), index, rest)
   } } }
   go(0, vec![], messages)
 }
 
-pub fn abstract_part(kind) -> crate::ai_core::Cache_policy::Part {
+pub fn abstract_part<Arg0>(kind: Arg0)-> crate::ai_core::cache_policy::Part {
   crate::ai_core::Part { kind: kind, cache: None }
 }
 
-pub fn abstract_message(system_updates /*RT-TODO optional param type*/, __arg) {
+pub fn abstract_message<Arg0, Arg1>(system_updates /*RT-TODO optional param type*/: Arg0, __arg: Arg1){
   let system_updates = system_updates.unwrap_or(false);
   match __arg {
   System(_) => { crate::ai_core::Message { role: "system", content: vec![abstract_part("text")], marker: false }
@@ -260,7 +260,7 @@ pub fn abstract_message(system_updates /*RT-TODO optional param type*/, __arg) {
 
 // applyCachePolicy over the simplified request; returned manual
 // hints are addressed by original message index.
-pub fn cache_placement(request) -> crate::ai_core::Cache_policy::Manual {
+pub fn cache_placement<Arg0>(request: Arg0)-> crate::ai_core::cache_policy::Manual {
   let (system, offset, rest) = split_system(request.messages);
   let manual =
   crate::ai_core::Manual {
@@ -274,12 +274,12 @@ pub fn cache_placement(request) -> crate::ai_core::Cache_policy::Manual {
   }
   ;
   let applied =
-  crate::ai_core::Cache_policy::apply(
-    (crate::ai_core::Cache_policy::with_manual(
+  crate::ai_core::cache_policy::apply(
+    (crate::ai_core::cache_policy::with_manual(
        crate::ai_core::Request {
          tools:
            list::map(
-             (|tool: Tool| crate::ai_core::Cache_policy::Tool crate::ai_core::Tool { name: tool.name, cache: None }),
+             (|tool: Tool| crate::ai_core::cache_policy::Tool crate::ai_core::Tool { name: tool.name, cache: None }),
              request.tools),
          system: list::map((|_arg1| abstract_part("text")), system),
          messages:
@@ -291,7 +291,7 @@ pub fn cache_placement(request) -> crate::ai_core::Cache_policy::Manual {
        },
        manual)))
   ;
-  let placed = crate::ai_core::Cache_policy::manual_of_applied(applied);
+  let placed = crate::ai_core::cache_policy::manual_of_applied(applied);
   crate::ai_core::Manual {
 
   message_hints:
@@ -306,16 +306,16 @@ pub fn cache_placement(request) -> crate::ai_core::Cache_policy::Manual {
 // one 4-breakpoint budget. Returns (message markers by original
 // index, tool markers). A marker is only spent on parts the
 // lowering writes cache_control for (text / tool-result).
-pub fn cache_markers(request) {
+pub fn cache_markers<Arg0>(request: Arg0){
   let explicit = explicit_of_request(request);
   let writer =
     match request.cache_marker_writer {
       Some(writer) => { writer
-    } None => { explicit != crate::ai_core::Cache_policy::No_explicit
+    } None => { explicit != crate::ai_core::cache_policy::No_explicit
   } };
   if !(writer) { (vec![], list::map((|_arg1| None), request.tools)) } else {
     let placed = cache_placement(request);
-    let breakpoints = crate::ai_core::Cache_policy::new_breakpoints(());
+    let breakpoints = crate::ai_core::cache_policy::new_breakpoints(());
     let (system, offset, _) = split_system(request.messages);
     let message_markers =
       list::mapi(
@@ -335,7 +335,7 @@ pub fn cache_markers(request) {
                 } Assistant_compaction(_) | Effort_update(_) => {
                 | Assistant_hosted(_) None
                 } Assistant_content(parts) | User_content(parts) => {
-                    fn first_text(index, __arg) { match __arg {
+                    fn first_text<Arg0, Arg1>(index: Arg0, __arg: Arg1){ match __arg {
                         [] => { None
                       } crate::ai_core::content_part::Text(_)::_ => { Some(index)
                       } [_, rest @ ..] => { first_text((index + 1), rest)
@@ -346,13 +346,13 @@ pub fn cache_markers(request) {
                   list::assoc_opt((index, part), placed.message_hints)))
           };
           drop(system);
-          (index, crate::ai_core::Cache_policy::cache_control(breakpoints, hint))),
+          (index, crate::ai_core::cache_policy::cache_control(breakpoints, hint))),
         request.messages)
     ;
     let tool_markers =
       list::mapi(
         (|index, _arg1|
-          crate::ai_core::Cache_policy::cache_control(breakpoints, (list::assoc_opt(index, placed.tool_hints)))),
+          crate::ai_core::cache_policy::cache_control(breakpoints, (list::assoc_opt(index, placed.tool_hints)))),
         request.tools)
     ;
     (message_markers, tool_markers)
@@ -367,7 +367,7 @@ pub fn cache_markers(request) {
 // - otherwise a system update merges into the previous user turn
 // (string concat or array append), else stands as its own.
 }
-pub fn blank_assistant(__arg) {
+pub fn blank_assistant<Arg0>(__arg: Arg0){
   match __arg {
   Assistant Assistant { text, tool_calls: [], .. } => { string::trim(text) == ""
   } Assistant_content(parts) => {
@@ -379,16 +379,16 @@ pub fn blank_assistant(__arg) {
   } _ => { false } }
 }
 
-pub fn assemble_messages(request, lowered) {
+pub fn assemble_messages<Arg0, Arg1>(request: Arg0, lowered: Arg1){
   let acc = Box::new(vec![]);
   let pending_calls = Box::new(vec![]);
   let deferred = Box::new(vec![]);
-  fn emit(items) { *acc = list::rev_append(items, *acc) }
+  fn emit<Arg0>(items: Arg0){ *acc = list::rev_append(items, *acc) }
   fn flush_deferred() {
     emit(*deferred);
     *deferred = vec![]
   }
-  fn merge_update(items) {
+  fn merge_update<Arg0>(items: Arg0){
     match (items, *acc) {
       ([item], [previous, rest @ ..]) => {
       if string_field("role", previous) == Some("user")(
@@ -476,7 +476,7 @@ pub fn assemble_messages(request, lowered) {
   list::rev(*acc)
 }
 
-pub fn body(request) {
+pub fn body<Arg0>(request: Arg0){
   let custom = custom_tools(request.tools, request.freeform_formats);
   let replay =
     if !(request.reasoning_replay) {
@@ -700,7 +700,7 @@ pub fn body(request) {
     opt_field("prompt_cache_key", option::map(str, request.prompt_cache_key), fields);
   let fields =
     fields
-    + crate::ai_core::Cache_policy::openai_ttl_fields(explicit_of_request(request), request.cache);
+    + crate::ai_core::cache_policy::openai_ttl_fields(explicit_of_request(request), request.cache);
   let fields =
     opt_field("verbosity", option::map(str, request.verbosity), fields);
   let fields =
@@ -757,7 +757,7 @@ pub struct Error {
 
 // framing.ts decoder failure on a whole SSE body: InvalidOutput,
 // the same settlement send_sse gives the streaming path.
-pub fn framing_error(message) {
+pub fn framing_error<Arg0>(message: Arg0){
   Error {
   message: message,
   problem: "invalid-output",
@@ -770,11 +770,11 @@ pub fn framing_error(message) {
   }
 }
 
-pub fn contains_ci(haystack, needle) {
+pub fn contains_ci<Arg0, Arg1>(haystack: Arg0, needle: Arg1){
   let h = string::lowercase_ascii(haystack);
   let n = string::lowercase_ascii(needle);
   let lh = string::length(h) ; let ln = string::length(n);
-  fn go(i) {
+  fn go<Arg0>(i: Arg0){
     if i + ln > lh { false
     } else if string::sub(h, i, ln) == n { true
     } else { go((i + 1))
@@ -787,7 +787,7 @@ pub fn contains_ci(haystack, needle) {
 // x-should-retry) and the parsed retry-after all feed the
 // decision, as in executor.ts. Callers that only have a streamed
 // error frame pass it as [raw_body].
-pub fn classify(message, status /*RT-TODO optional param type*/, code /*RT-TODO optional param type*/, raw_body /*RT-TODO optional param type*/, url /*RT-TODO optional param type*/, headers /*RT-TODO optional param type*/, retry_after_ms /*RT-TODO optional param type*/, cause /*RT-TODO optional param type*/) {
+pub fn classify<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7>(message: Arg0, status /*RT-TODO optional param type*/: Arg1, code /*RT-TODO optional param type*/: Arg2, raw_body /*RT-TODO optional param type*/: Arg3, url /*RT-TODO optional param type*/: Arg4, headers /*RT-TODO optional param type*/: Arg5, retry_after_ms /*RT-TODO optional param type*/: Arg6, cause /*RT-TODO optional param type*/: Arg7){
   let data = None;
   let http =
   match (status, headers) {
@@ -822,7 +822,7 @@ pub fn classify(message, status /*RT-TODO optional param type*/, code /*RT-TODO 
 // Attach the HTTP context a streamed error frame arrived on
 // (executor withContext): status/headers/url join the retained
 // body; a status the frame itself reported wins.
-pub fn with_http(e: Error, url, status, headers) {
+pub fn with_http<Arg0, Arg1, Arg2>(e: Error, url: Arg0, status: Arg1, headers: Arg2){
   Error {
 
   http:

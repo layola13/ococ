@@ -68,7 +68,9 @@
 // nothing is evictable: the cache is the only store.
 
 
-pub type Error = Not_found of String;
+pub enum Error {
+    Not_found(String),
+}
 
 
 pub enum Order {
@@ -105,7 +107,7 @@ pub struct Entry {
 
 
 pub struct SessionStore {
-    pub table: std::collections::HashMap<String, entry>,
+    pub table: std::collections::HashMap<String, Entry>,
     pub backend: Option<Backend>,
     pub clock: i64,
     pub hydrated_bytes_total: i64,

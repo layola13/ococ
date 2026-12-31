@@ -1,6 +1,11 @@
 // Ported from lib/mcp.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 
+
+// Anonymous-record variant payloads from lib/mcp.ml resource_content.
+pub struct ResourceText { pub uri: String, pub text: String, pub mime_type: Option<String>, pub meta: Option<crate::json::Json> }
+pub struct ResourceBlob { pub uri: String, pub blob: String, pub mime_type: Option<String>, pub meta: Option<crate::json::Json> }
+
 pub fn decode_resource_part<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
   match value {
     crate::json::Object(fields) => ({
@@ -9,10 +14,10 @@ pub fn decode_resource_part<T0, R>(value: T0) -> R /* RT-TODO: signature types *
       };
       match string_field(fields, "uri") {
         None => None, Some(uri) => (match string_field(fields, "text") {
-          Some(text) => Some((Resource_text(RtRecord {
+          Some(text) => Some((Resource_text(ResourceText {
             uri, text, mime_type: string_field(fields, "mimeType"), meta
           }))), None => (match string_field(fields, "blob") {
-            Some(blob) => Some((Resource_blob(RtRecord {
+            Some(blob) => Some((Resource_blob(ResourceBlob {
               uri, blob, mime_type: string_field(fields, "mimeType"), meta
             }))), None => None
           })
@@ -30,11 +35,11 @@ pub fn read_resource<T0, T1, T2, T3, R>(elicitation: T0, timeout_ms: T1, client:
   } else {
     match request_input(/*?elicitation*/ elicitation, client, /*~timeout_ms*/ timeout_ms, "resources/read",
     (crate::json::Object(vec![("uri", crate::json::String(uri))]))) {
-      error @ Error(_) => error, Ok((crate::json::Object(fields))) => Ok((Some(RtRecord {
+      error @ Error(_) => error, Ok((crate::json::Object(fields))) => Ok((Some(ResourceContent {
         server: client.name, uri, contents:(match list_assoc_opt("contents", fields) {
           Some((crate::json::Array(items))) => list_filter_map(decode_resource_part, items), _ => vec![]
         })
-      }))), Ok(_) => Ok((Some(RtRecord {
+      }))), Ok(_) => Ok((Some(ResourceContent {
         server: client.name, uri, contents: vec![]
       })))
     }
@@ -129,11 +134,11 @@ pub fn events_check<T0, T1, T2, T3, R>(timeout_ms: T0, client: T1, name: T2, arg
       arguments))) {
         Ok(())
       } else {
-        Error((Event_rejected(RtRecord {
-          code:(- 32602), message: format!("Arguments for %s do not match its inputSchema", name)
+        Error((Event_rejected(RpcError {
+          code:(- 32602), message: format!("Arguments for {} do not match its inputSchema", name)
         })))
-      }, _ => Error((Event_rejected(RtRecord {
-        code:(- 32023), message: format!("No push event type %s on MCP server %s", name, client.name)
+      }, _ => Error((Event_rejected(RpcError {
+        code:(- 32023), message: format!("No push event type {} on MCP server {}", name, client.name)
       })))
     }
   }
@@ -164,7 +169,7 @@ max_age_ms: T5, on_message: T6) -> R /* RT-TODO: labelled/optional params */ /* 
                 {
                   hashtbl_replace(client.event_streams, id, stream);
                   {
-                    let entry = RtRecord {
+                    let entry = Pending {
                       outcome: None, wake: stream.wake_w
                     };
                     {
@@ -249,7 +254,7 @@ max_age_ms: T5, on_message: T6) -> R /* RT-TODO: labelled/optional params */ /* 
                                           } else {
                                             finish((Error((match error.code {
                                               Some(code) if list_mem(code, vec![(- 32601), (- 32602), (- 32023),
-                                              (- 32024), (- 32026)]) => Event_rejected(RtRecord {
+                                              (- 32024), (- 32026)]) => Event_rejected(RpcError {
                                                 code, message: error.message
                                               }), _ => Event_failed(error.message)
                                             }))))
@@ -261,7 +266,7 @@ max_age_ms: T5, on_message: T6) -> R /* RT-TODO: labelled/optional params */ /* 
                                                 {
                                                   {
                                                     cancel(());
-                                                    finish((Error((Event_failed((format!("MCP server %s stopped sending event stream heartbeats",
+                                                    finish((Error((Event_failed((format!("MCP server {} stopped sending event stream heartbeats",
                                                     client.name)))))))
                                                   }
                                                 }
@@ -345,12 +350,12 @@ ref_: T3) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature typ
           Resource_text {
             uri: part_uri, text, ..
           }
-          if (part_uri == uri) => Some(RtRecord {
+          if (part_uri == uri) => Some(SkillFile {
             uri, text: Some(text), blob: None
           }), Resource_blob {
             uri: part_uri, blob, ..
           }
-          if (part_uri == uri) => Some(RtRecord {
+          if (part_uri == uri) => Some(SkillFile {
             uri, text: None, blob: Some(blob)
           }), _ => None
         }), content.contents);

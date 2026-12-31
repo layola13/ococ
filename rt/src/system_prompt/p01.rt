@@ -421,11 +421,11 @@ pub fn codemode_parallel_line() {
 
 /* session/system-prompt.ts render: guidance lines depend only on
    which tool names are advertised.  */
-pub fn render(prompt: _, tools: _) {
+pub fn render(prompt: super::RtTodo, tools: super::RtTodo) {
     {
         let mut instructions = Box::new(Vec::new());
         {
-            fn push(line: _) {
+            fn push(line: super::RtTodo) {
                 { *instructions = { let mut v = (*instructions).clone(); v.extend(vec![line]); v }; }
             }
             {
@@ -452,7 +452,7 @@ pub fn render(prompt: _, tools: _) {
                                 {
                                     let placeholder = "${OPENCODE_TOOL_GUIDANCE}";
                                     match {
-                                        fn find(i: _) {
+                                        fn find(i: super::RtTodo) {
                                             if ((i + (placeholder.len() as i64)) > (prompt.len() as i64)) {
                                                 None
                                             } else {
@@ -478,7 +478,7 @@ pub fn render(prompt: _, tools: _) {
     }
 }
 
-pub fn make(tools: _) {
+pub fn make(tools: super::RtTodo) {
     (render)(prompt_baseline, tools)
 }
 
@@ -490,12 +490,12 @@ pub enum Mode {
     After_first_line,
 }
 
-pub fn contains(haystack: _, needle: _) {
+pub fn contains(haystack: super::RtTodo, needle: super::RtTodo) {
     {
         let n = (needle.len() as i64);
         let h = (haystack.len() as i64);
         {
-            fn go(i: _) {
+            fn go(i: super::RtTodo) {
                 (((i + n) <= h) && ((haystack[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (go)((i + 1))))
             }
             ((n == 0) || (go)(0))
@@ -503,9 +503,9 @@ pub fn contains(haystack: _, needle: _) {
     }
 }
 
-pub fn trim_end(text: _) {
+pub fn trim_end(text: super::RtTodo) {
     {
-        fn go(i: _) {
+        fn go(i: super::RtTodo) {
             if ((i > 0) && ((((text[((i - 1)) as usize] == b'\n') || (text[((i - 1)) as usize] == b'\r')) || (text[((i - 1)) as usize] == b' ')) || (text[((i - 1)) as usize] == b'\t'))) {
                 (go)((i - 1))
             } else {
@@ -516,7 +516,7 @@ pub fn trim_end(text: _) {
     }
 }
 
-pub fn combine(text: _, rendered: _, __arg: _) {
+pub fn combine(text: super::RtTodo, rendered: super::RtTodo, __arg: super::RtTodo) {
     match __arg {
         Override => rendered,
         Append => format!("{}{}", text, format!("{}{}", "\n\n", rendered)),
@@ -527,7 +527,7 @@ pub fn combine(text: _, rendered: _, __arg: _) {
                 {
                     let tail = text[((newline + 1)) as usize..(((newline + 1)) + ((((text.len() as i64) - newline) - 1))) as usize].to_string();
                     {
-                        fn strip(i: _) {
+                        fn strip(i: super::RtTodo) {
                             if ((i < (tail.len() as i64)) && (tail[(i) as usize] == b'\n')) {
                                 (strip)((i + 1))
                             } else {
@@ -554,11 +554,11 @@ pub fn gpt_6_2_prefixes() {
 }
 
 // gpt-(major)([.-]minor)?-astra with word boundary after astra.
-pub fn astra_version(id: _) {
+pub fn astra_version(id: super::RtTodo) {
     {
         let marker = "gpt-";
         {
-            fn find(i: _) {
+            fn find(i: super::RtTodo) {
                 if ((i + (marker.len() as i64)) > (id.len() as i64)) {
                     None
                 } else {
@@ -613,7 +613,7 @@ pub fn astra_version(id: _) {
     }
 }
 
-pub fn openai_prompt(id: _) {
+pub fn openai_prompt(id: super::RtTodo) {
     if (contains)(id, "gpt-astra-latest") {
         Some(prompt_gpt_astra_6_3)
     } else {
@@ -682,7 +682,7 @@ pub fn rules() {
 /* OptimizePlugin.apply: rules run in registration order over the
    first system part; the caller skips this entirely when the agent
    sets its own system prompt.  */
-pub fn apply_optimize(base: _, model_id: _, tools: _, name: _, family: _) {
+pub fn apply_optimize(base: super::RtTodo, model_id: super::RtTodo, tools: super::RtTodo, name: super::RtTodo, family: super::RtTodo) {
     {
         let id = model_id.to_ascii_lowercase();
         rules.iter().cloned().fold(base, |acc, x| (|text, rule| match (rule.optimize)(id, name, family) {
@@ -694,7 +694,7 @@ pub fn apply_optimize(base: _, model_id: _, tools: _, name: _, family: _) {
 
 // ---------- built-in initial instructions ----------
 // JS Date.toDateString: "Wed Dec 16 2026" in local time.
-pub fn date_string(_unit: (), time: _) {
+pub fn date_string(_unit: (), time: super::RtTodo) {
     let time = time.unwrap_or((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)));
     {
         let tm = stub_unix_localtime(time);
@@ -712,7 +712,7 @@ pub fn platform() {
     crate::platform::node_platform
 }
 
-pub fn environment_block(directory: _, project_directory: _, git: _, platform: _, tmp: _) {
+pub fn environment_block(directory: super::RtTodo, project_directory: super::RtTodo, git: super::RtTodo, platform: super::RtTodo, tmp: super::RtTodo) {
     vec!["<env>", format!("{}{}", "  Working directory: ", directory), format!("{}{}", "  Workspace root folder: ", project_directory), format!("{}{}", "  Is directory a git repo: ", if git {
         "yes"
     } else {
@@ -721,13 +721,13 @@ pub fn environment_block(directory: _, project_directory: _, git: _, platform: _
 }
 
 // instructions/builtins.ts initial renders, in order.
-pub fn builtin_instructions(directory: _, project_directory: _, git: _, tmp: _) {
+pub fn builtin_instructions(directory: super::RtTodo, project_directory: super::RtTodo, git: super::RtTodo, tmp: super::RtTodo) {
     vec![format!("{}{}", "Today's date: ", (date_string)(())), format!("{}{}", "Here is some useful information about the environment you are running in:\n", (environment_block)(directory, project_directory, git, platform, tmp))]
 }
 
-pub fn is_git_directory(directory: _) {
+pub fn is_git_directory(directory: super::RtTodo) {
     {
-        fn up(dir: _) {
+        fn up(dir: super::RtTodo) {
             (std::path::Path::new(&format!("{}/{}", dir, ".git")).exists() || {
                 let parent = std::path::Path::new(&dir).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string());
                 ((parent != dir) && (up)(parent))
@@ -740,9 +740,9 @@ pub fn is_git_directory(directory: _) {
 /* project.ts resolve: first ancestor (starting at [directory])
    holding a .git or .hg marker is the project directory; no
    marker means the directory itself (scratch project).  */
-pub fn project_directory(directory: _) {
+pub fn project_directory(directory: super::RtTodo) {
     {
-        fn up(dir: _) {
+        fn up(dir: super::RtTodo) {
             if (std::path::Path::new(&format!("{}/{}", dir, ".git")).exists() || std::path::Path::new(&format!("{}/{}", dir, ".hg")).exists()) {
                 dir
             } else {
@@ -762,7 +762,7 @@ pub fn project_directory(directory: _) {
 
 /* Built-in instruction sources (instructions/builtins.ts): date and
    environment, each updating independently.  */
-pub fn builtin_sources(date: _, directory: _, project_directory: _, git: _, platform: _, tmp: _) {
+pub fn builtin_sources(date: super::RtTodo, directory: super::RtTodo, project_directory: super::RtTodo, git: super::RtTodo, platform: super::RtTodo, tmp: super::RtTodo) {
     crate::instructions::combine_sources(vec![vec![crate::instructions::make_source("core/date", |value| crate::json::Json::String(value), |__arg| match __arg {
         crate::json::Json::String(value) => Some(value),
         _ => None,
@@ -780,7 +780,7 @@ pub fn builtin_sources(date: _, directory: _, project_directory: _, git: _, plat
    worktree session.move hint trails the environment block
    (tool/plugin/opencode.ts). Shapes transcribed from the
    v2.5.1 request body.  */
-pub fn identity(name: _, provider_id: _, model_id: _) {
+pub fn identity(name: super::RtTodo, provider_id: super::RtTodo, model_id: super::RtTodo) {
     vec!["# Your Model", format!("{}{}", "- Name: ", name), format!("{}{}", "- Provider ID: ", provider_id), format!("{}{}", "- Model ID: ", model_id)].join(&"\n")
 }
 
@@ -799,9 +799,9 @@ pub struct CatalogEntry {
     pub namespace_description: Vec<String>,
 }
 
-pub fn codemode_catalog(entries: _) {
+pub fn codemode_catalog(entries: super::RtTodo) {
     {
-        fn namespace_of(path: _) {
+        fn namespace_of(path: super::RtTodo) {
             match path.find(b'.' as char).map(|i| i as i64) {
                 Some(i) => path[(0) as usize..((0) + (i)) as usize].to_string(),
                 None => path,
@@ -812,7 +812,7 @@ pub fn codemode_catalog(entries: _) {
             {
                 let header = vec!["# Code Mode", "", "The tools listed below, and `search`, cannot be called directly: they only work as OCaml inside the `execute` tool (a confined OCaml subset; JavaScript/TypeScript programs are rejected). Every other tool you have is a normal tool call: call it directly, never inside `execute`.", "", "The catalog is partial. Before calling a tool that is not listed below, find it with the global `search` function. Do not guess tool names. Each result's `path` is the complete call expression: write it out as OCaml code, for example `let r = tools.ns.tool_name { field = value } in return r` (no `await`, no call parentheses; input is a record `{ field = value }`, a JSON literal `{|...|}`, or a plain value). Do not use it as a key such as `tools[path]`. Signatures below describe input/output fields in type notation only; they are not call syntax.", "", "- search \"query\"", "- search { query = \"...\"; namespace = \"...\"; limit = 10; offset = 0 }  (* every field optional; limit > 0, offset >= 0 *)", "  Both return a record: result.items holds { path; description; signature } entries, result.remaining is how many more matched, and result.next is null or { offset } for the next page.", "", "## Code Mode tools (call only inside `execute`)", ""].join(&"\n");
                 {
-                    fn first_sentence(text: _) {
+                    fn first_sentence(text: super::RtTodo) {
                         {
                             let text = (trim_end)(text);
                             match text.find(b'\n' as char).map(|i| i as i64) {
@@ -868,4 +868,4 @@ pub fn codemode_catalog(entries: _) {
 }
 
 // RT-STUB: Unix.localtime
-pub fn stub_unix_localtime(_a0: _) -> _ { panic!("RT-STUB: Unix.localtime") }
+pub fn stub_unix_localtime(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.localtime") }

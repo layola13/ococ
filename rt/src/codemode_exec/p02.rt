@@ -1,4 +1,5 @@
 pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 pub fn starts_with(s: RtAny, prefix: RtAny) {
   String::length s >= String::length prefix
   && String::sub s 0 (String::length prefix) = prefix
@@ -183,8 +184,9 @@ pub fn unknown_tool(entries: RtAny, name: RtAny) {
 }}}}}}}}
 pub struct CallError { pub message: String, pub limit: bool  }
     
-pub fn call_error(limit: Option<RtAny>) {
-    false) message = { message; limit }
+pub fn call_error(limit: Option<RtAny>, message: RtAny) {
+    // RT-TODO: signature spill: ?(limit = false) message =
+  { message; limit }
 
 
 }

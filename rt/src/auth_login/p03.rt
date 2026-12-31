@@ -2,9 +2,9 @@
 
 // JS string length counts UTF-16 code units; minLength/
 // maxLength compare against that, not UTF-8 bytes.
-pub fn utf16_length(text) {
+pub fn utf16_length<Arg0>(text: Arg0){
   let length = string::length(text);
-  fn loop(i, units) {
+  fn loop<Arg0, Arg1>(i: Arg0, units: Arg1){
     if i >= length { units
     } else {
       let byte = char::code(text[i]);
@@ -18,7 +18,7 @@ pub fn utf16_length(text) {
 
 // form.ts validateText + formValidateValue essentials. Returns the
 // bare message; callers prefix "<key>: ".
-pub fn validate_value(field, value) {
+pub fn validate_value<Arg0, Arg1>(field: Arg0, value: Arg1){
   match value {
     None => {
       if field.required { Some("Answer required") } else { None }
@@ -156,10 +156,10 @@ pub fn validate_value(field, value) {
 // errors verbatim; missing values come from [prompt_field] (the
 // interactive prompt in the CLI wiring), hidden fields take their
 // default. [fields = None] with no answers yields [None].
-pub fn answer_form(prompt_field /*RT-TODO optional param type*/, fields, supplied) {
+pub fn answer_form<Arg0, Arg1, Arg2>(prompt_field /*RT-TODO optional param type*/: Arg0, fields: Arg1, supplied: Arg2){
   let prompt_field = prompt_field.unwrap_or(|_arg1| Error("interactive prompt required"));
   let supplied_map = Box::new(vec![]);
-  fn parse(__arg) {
+  fn parse<Arg0>(__arg: Arg0){
     match __arg {
       [] => { Ok(()) }
       _ => {
@@ -195,7 +195,7 @@ pub fn answer_form(prompt_field /*RT-TODO optional param type*/, fields, supplie
       match fields {
         None => { Ok(None) }
         Some(fields) => {
-          fn loop(answer, __arg) {
+          fn loop<Arg0, Arg1>(answer: Arg0, __arg: Arg1){
             match __arg {
               [] => { Ok(Some(list::rev(answer))) }
               _ => {
@@ -240,7 +240,7 @@ pub fn answer_form(prompt_field /*RT-TODO optional param type*/, fields, supplie
                       }
                       _ => { None }
                   };
-                  fn supplied_value(input) {
+                  fn supplied_value<Arg0>(input: Arg0){
                     match crate::json::parse(input) {
                       Ok(value) => {
                         match form_value(value) {
@@ -388,22 +388,22 @@ pub enum Event {
 }
 
 pub struct Client {
-  pub load_integrations: std::sync::Arc<dyn Fn(()) -> Result<Vec<Integration>, String> + Send + Sync>,
+  pub load_integrations: std::sync::Arc<dyn Fn(()) -> Result<Vec<crate::auth_login::Integration>, String> + Send + Sync>,
   pub wellknown_add: std::sync::Arc<dyn Fn(String) -> Result<(), String> + Send + Sync>,
-  pub connect_key: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Option<Answer>) -> Result<(), String> + Send + Sync> + Send + Sync> + Send + Sync>,
-  pub connect_external: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Option<Answer>) -> Result<(), String> + Send + Sync> + Send + Sync> + Send + Sync>,
-  pub oauth_connect: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Option<Answer>) -> std::sync::Arc<dyn Fn(Option<String>) -> Result<Attempt, String> + Send + Sync> + Send + Sync> + Send + Sync> + Send + Sync>,
+  pub connect_key: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Option<crate::auth_login::Answer>) -> Result<(), String> + Send + Sync> + Send + Sync> + Send + Sync>,
+  pub connect_external: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Option<crate::auth_login::Answer>) -> Result<(), String> + Send + Sync> + Send + Sync> + Send + Sync>,
+  pub oauth_connect: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Option<crate::auth_login::Answer>) -> std::sync::Arc<dyn Fn(Option<String>) -> Result<Attempt, String> + Send + Sync> + Send + Sync> + Send + Sync> + Send + Sync>,
   pub oauth_status: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> Result<AttemptStatus, String> + Send + Sync> + Send + Sync>,
   pub oauth_complete: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> Result<(), String> + Send + Sync> + Send + Sync> + Send + Sync>,
   pub oauth_cancel: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync> + Send + Sync>,
   pub command_connect: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> Result<CommandAttempt, String> + Send + Sync> + Send + Sync>,
   pub command_status: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> Result<CommandStatus, String> + Send + Sync> + Send + Sync>,
   pub command_cancel: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync> + Send + Sync>,
-  pub select_integration: std::sync::Arc<dyn Fn(Vec<Choice>) -> Result<String, String> + Send + Sync>,
+  pub select_integration: std::sync::Arc<dyn Fn(Vec<crate::auth_login::Choice>) -> Result<String, String> + Send + Sync>,
   pub select_method: std::sync::Arc<dyn Fn(Vec<(String, String)>) -> Result<String, String> + Send + Sync>,
   pub prompt_secret: std::sync::Arc<dyn Fn(String) -> Result<String, String> + Send + Sync>,
   pub prompt_code: std::sync::Arc<dyn Fn(String) -> Result<String, String> + Send + Sync>,
-  pub prompt_field: std::sync::Arc<dyn Fn(FormField) -> Result<Option<crate::json::Json>, String> + Send + Sync>,
+  pub prompt_field: std::sync::Arc<dyn Fn(crate::auth_login::FormField) -> Result<Option<crate::json::Json>, String> + Send + Sync>,
   pub sleep_ms: std::sync::Arc<dyn Fn(i64) -> () + Send + Sync>,
   pub emit: std::sync::Arc<dyn Fn(Event) -> () + Send + Sync>,
 }
@@ -417,7 +417,7 @@ pub struct LoginInput {
 
 // RT-TODO: operator binding (let*) = result::bind
 
-pub fn require_interactive(input, message) {
+pub fn require_interactive<Arg0, Arg1>(input: Arg0, message: Arg1){
   if input.interactive { Ok(()) } else { Error(message) }
 }
 
@@ -429,7 +429,7 @@ pub fn require_interactive(input, message) {
 // error naming the target, whatever the scheme, and never an
 // integration name; anything else that does not parse, or
 // parses under another scheme, is an integration name.
-pub fn is_web_url(target) {
+pub fn is_web_url<Arg0>(target: Arg0){
   if form_url_non_ascii_host(target) {
     Error(target
        + ": a host name must be ASCII; write an international name in its punycode (xn--) form")
@@ -437,10 +437,10 @@ pub fn is_web_url(target) {
   else {
     let normalized = {
       let len = string::length(target);
-      fn first(i) {
+      fn first<Arg0>(i: Arg0){
         if i < len && target[i] <= ' ' { first(i + 1) } else { i }
       }
-      fn last(i) {
+      fn last<Arg0>(i: Arg0){
         if i > 0 && target[i - 1] <= ' ' { last(i - 1) } else { i }
       }
       let lo = first(0);
@@ -463,7 +463,7 @@ pub fn is_web_url(target) {
     }
   }
 }
-pub fn find_integration(client, input) {
+pub fn find_integration<Arg0, Arg1>(client: Arg0, input: Arg1){
   let () =
     match input.target {
       Some(target) => { (
@@ -496,7 +496,7 @@ pub fn find_integration(client, input) {
         resolve_integration(integrations, id) } } }
 }
 
-pub fn choose_method(client, input, methods) {
+pub fn choose_method<Arg0, Arg1, Arg2>(client: Arg0, input: Arg1, methods: Arg2){
   match input.method_target {
   Some(target) => { resolve_method(methods, target)
   } None => { (
@@ -524,7 +524,7 @@ pub fn choose_method(client, input, methods) {
         resolve_method(methods, id) } }) } }
 }
 
-pub fn with_spinner(client, start, ok_message, fail_message, run) {
+pub fn with_spinner<Arg0, Arg1, Arg2, Arg3, Arg4>(client: Arg0, start: Arg1, ok_message: Arg2, fail_message: Arg3, run: Arg4){
   client.emit((Spinner_start(start)));
   match run(()) {
     Ok(value) => {
@@ -535,7 +535,7 @@ pub fn with_spinner(client, start, ok_message, fail_message, run) {
       error } }
 }
 
-pub fn key_login(client, input, integration, label, answer) {
+pub fn key_login<Arg0, Arg1, Arg2, Arg3, Arg4>(client: Arg0, input: Arg1, integration: Arg2, label: Arg3, answer: Arg4){
   let () =
     require_interactive(input, "API key input requires an interactive terminal")
   ?;
@@ -553,7 +553,7 @@ pub fn key_login(client, input, integration, label, answer) {
         client.connect_key(integration.id, key, answer))) }
 }
 
-pub fn external_login(client, integration, method_id, answer) {
+pub fn external_login<Arg0, Arg1, Arg2, Arg3>(client: Arg0, integration: Arg1, method_id: Arg2, answer: Arg3){
   with_spinner(client, "Saving credential...",
   (printf::sprintf("Connected to %s", integration.name)),
   "Authentication failed",
@@ -562,7 +562,7 @@ pub fn external_login(client, integration, method_id, answer) {
       answer)))
 }
 
-pub fn wait_for_oauth(client, integration_id, attempt_id) {
+pub fn wait_for_oauth<Arg0, Arg1, Arg2>(client: Arg0, integration_id: Arg1, attempt_id: Arg2){
   fn loop() {
     let status = client.oauth_status(integration_id, attempt_id)?;
     match status {
@@ -574,7 +574,7 @@ pub fn wait_for_oauth(client, integration_id, attempt_id) {
   loop(())
 }
 
-pub fn oauth_login(client, input, integration, method_id, answer) {
+pub fn oauth_login<Arg0, Arg1, Arg2, Arg3, Arg4>(client: Arg0, input: Arg1, integration: Arg2, method_id: Arg3, answer: Arg4){
   client.emit(Spinner_start("Starting authorization..."));
   match client.oauth_connect(integration.id, method_id, answer, None) {
     error @ Error(_) => {
@@ -584,7 +584,7 @@ pub fn oauth_login(client, input, integration, method_id, answer) {
     Ok(attempt) => {
       // Finalizer: cancel the attempt on the way out, success or not
       // (login.ts addFinalizer, errors ignored).
-      fn finish(result) {
+      fn finish<Arg0>(result: Arg0){
         client.oauth_cancel(integration.id, attempt.attempt_id);
         result
       }

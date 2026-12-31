@@ -30,13 +30,14 @@
    cli wires durable shell/agent phases and plugin execute hooks
    into the execute host (ensure_codemode). The OCaml evaluator
 }}}
-pub type RtAny = String; // RT-TODO: placeholder type
    exposes tools/search/inputs/session_id/log plus the extension
    globals (fetch always; agent/agent_start/worker_* / llm under
    codemode_agents; bun::* under full codemode), journaled through
    the same reverse calls. Repl mode persists top-level let
    bindings per session on the host (snapshot/restore below);
    closures saved into a snapshot become LostNative placeholders. */
+pub type RtAny = String; // RT-TODO: placeholder type
+use super::*; // RT-TODO: cross-part names (split module)
 
 /* ---------- diagnostics / result (codemode.ts Result) ---------- */
 
@@ -49,8 +50,8 @@ pub struct Diagnostic {
     pub suggestions: Vec<String>,
 
 }
-pub fn diagnostic(line: Option<RtAny>, column: Option<RtAny>, suggestions: Option<RtAny>) {
-    []) kind message =
+pub fn diagnostic(line: Option<RtAny>, column: Option<RtAny>, suggestions: Option<RtAny>, kind: RtAny, message: RtAny) {
+    // RT-TODO: signature spill: ?(suggestions = []) ~kind ~message =
   { kind; message; line; column; suggestions }
 
 
@@ -318,10 +319,8 @@ pub struct ToolEntry {
 /* Build an entry; the signature is generated from the input/output
    JSON Schemas (tool-schema describeTool) unless given. */
 }
-pub fn entry(path: RtAny, description: RtAny, signature: Option<RtAny>) {
-    "") freeform: RtAny
-    ?parameters namespace_description: RtAny ?input_schema ?output_schema
-    pinned: RtAny () =
+pub fn entry(path: RtAny, description: RtAny, signature: Option<RtAny>, freeform: Option<RtAny>, parameters: Option<RtAny>, namespace_description: Option<RtAny>, input_schema: Option<RtAny>, output_schema: Option<RtAny>, pinned: Option<RtAny>) {
+    // RT-TODO: signature spill: ?(signature = "") ?(freeform) ?parameters ?(namespace_description) ?input_schema ?output_schema ?(pinned) () =
   let mut parameters = 
     match parameters {
     Some(parameters) => parameters
@@ -379,7 +378,7 @@ pub struct Handler {
 }
 pub enum CallResult {
     Success_result(crate::message::Json),
-    Failure_result(diagnostic),
+    Failure_result(Diagnostic),
     Interrupted_result,
     
 
@@ -455,7 +454,7 @@ pub struct DurablePhases {
 pub enum CallKind {
     Plain,
     Idempotent,
-    Durable(durable_phases),
+    Durable(DurablePhases),
 
 /* SuspendError: running names each blocking call by key and path
    (tools.x.y, search, fetch). */
@@ -716,23 +715,24 @@ pub fn prefix_matches(index: RtAny, term: RtAny) {
     let mut low = ref 0;
     let mut high = ref (array::length words);
     while *low < *high {
-      let mut middle = /*low + *high) / 2;
+      let mut middle = (*low + *high) / 2;
       if words.(middle) < term { low = middle + 1 } else { high = middle
     };
     let mut matches = ref [];
     let mut i = ref *low;
     while
       *i < array::length words
-      && String::length words./*i) >= String::length term
-      && String::sub words./*i) 0 (String::length term) = term
+      && String::length words.(*i) >= String::length term
+      && String::sub words.(*i) 0 (String::length term) = term
     {
-      if words./*i) != term {
-        matches = (words./*i), prefix_weight) /*RT-TODO: cons ::*/ , *matches;
+      if words.(*i) != term {
+        matches = (words.(*i), prefix_weight) /*RT-TODO: cons ::*/ , *matches;
       i += 1
     };
     list::rev *matches
 
 }
+}}}
 pub fn rank(index: RtAny, scoped: RtAny, query: RtAny) {
   let mut terms = search_words query;
   if terms = [] {
@@ -801,9 +801,9 @@ pub fn rank(index: RtAny, scoped: RtAny, query: RtAny) {
 
 }}}
 }}}
-}}}
-}}}
-}}}
-}}}
-}}}
-}}}
+}
+
+
+
+
+

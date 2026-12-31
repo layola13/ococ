@@ -105,8 +105,8 @@ pub struct Registry {
     pub on_event: RtAny,
 
 }
-pub fn make(on_event: Option<RtAny>) {
-    fun _ _ ) output_dir directory () =
+pub fn make(on_event: Option<RtAny>, output_dir: RtAny, directory: RtAny) {
+    // RT-TODO: signature spill: ?(on_event = fun _ _ -> ()) ~output_dir ~directory () =
   { runs = []; exit_order = []; output_dir; directory; on_event }
 
 
@@ -507,41 +507,33 @@ pub fn output(registry: RtAny, id: RtAny, cursor: RtAny, limit: RtAny) {
                ("truncated", crate::json::Bool(false));
              ])
 
-/* 7-day retention sweep over <data>/shell/<project>/*.out
+/* 7-day retention sweep over <data>/shell/<project>/ *.out
    (shell.ts cleanup + file-retention.ts), skipping running runs. */
-let cleanup registry =
+}}}}}}}}}
+pub fn cleanup(registry: RtAny) {
   poll registry;
-  let cutoff = Unix.gettimeofday () -. retention_seconds in
-  let running_files =
-    registry.runs
-    |> List.filter (fun run -> run.info.status = "running")
-    |> List.map (fun run -> run.info.file)
-  in
-  match Sys.readdir registry.output_dir with
-  | entries ->
-      Array.iter
-        (fun entry ->
-          let path = Filename.concat registry.output_dir entry in
+  let mut cutoff = unix::gettimeofday () -. retention_seconds;
+  let mut running_files =
+    /*RT-TODO: pipe |>*/ list::map (|run| run.info.file)
+      (/*RT-TODO: pipe |>*/ list::filter (|run| run.info.status = "running")
+         registry.runs);
+  match sys::readdir registry.output_dir {
+  entries =>
+      array::iter
+        (|entry| {
+          let mut path = filename::concat registry.output_dir entry;
           if
-            Filename.check_suffix entry ".out"
-            && String.length entry > 15
-            && String.sub entry 0 3 = "sh_"
-            && not (List.mem path running_files)
-          then
-            try
-              let stat = Unix.stat path in
-              if stat.Unix.st_mtime < cutoff then Sys.remove path
-            with _ -> ())
+            filename::check_suffix entry ".out"
+            && String::length entry > 15
+            && String::sub entry 0 3 = "sh_"
+            && not (list::mem path running_files)
+          {
+            /*RT-TODO: try*/ {
+              let mut stat = unix::stat path;
+              if stat.unix::st_mtime < cutoff { sys::remove path }
+            } // RT-TODO: with _ -> ()
+          }
+        })
         entries
-  | exception _ -> ()
-
+  } // RT-TODO: match exception _ -> ()
 }
-
-}}}}}}}}}
-}}}}}}}}}
-}}}}}}}}}
-}}}}}}}}}
-}}}}}}}}}
-}}}}}}}}}
-}}}}}}}}}
-}}}}}}}}}

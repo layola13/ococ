@@ -1,5 +1,6 @@
 // Ported from lib/network_guard.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
 
 /* Test harness network guard (core/test/lib/effect.ts
    refuseNetwork): non-loopback requests are refused with a
@@ -8,7 +9,7 @@ pub fn loopback_hosts() {
     vec!["localhost", "127.0.0.1", "::1"]
 }
 
-pub fn hostname_of_url(url: _) {
+pub fn hostname_of_url(url: RtTodo) {
     {
         let strip_scheme = match url.find(b':' as char).map(|i| i as i64) {
             Some(i) if (((i + 2) < (url.len() as i64)) && (url[((i + 1)) as usize..(((i + 1)) + (2)) as usize].to_string() == "//")) => url[((i + 3)) as usize..(((i + 3)) + ((((url.len() as i64) - i) - 3))) as usize].to_string(),
@@ -40,13 +41,13 @@ pub fn hostname_of_url(url: _) {
     }
 }
 
-pub fn is_loopback_url(url: _) {
+pub fn is_loopback_url(url: RtTodo) {
     loopback_hosts.contains(&(hostname_of_url)(url))
 }
 
 /* [fetch] is the real transport; refused requests never reach it
    and append their violation message.  */
-pub fn refuse_network(violations: _, fetch: _, method_: _, url: _) {
+pub fn refuse_network(violations: RtTodo, fetch: RtTodo, method_: RtTodo, url: RtTodo) {
     if (is_loopback_url)(url) {
         (fetch)(method_, url)
     } else {

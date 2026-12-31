@@ -150,7 +150,7 @@ let n = string_length text;
     let mut = |stop| j;
     while
       stop > i
-      && string_contains ".,;:!?/)" text[stop - 1]
+      && string_contains ".;:!?/)" text[stop - 1]
     {
       stop -= 1
     };
@@ -408,7 +408,7 @@ let n = string_length text;
     let m = string_length needle;
     let /* RT-TODO: local rec fn */ go i =
       if i + m > n { None
-      } } else { if string_sub text i m = needle { Some i
+      } else { if string_sub text i m = needle { Some i
       } else { go (i + 1);
     go start;
   let /* RT-TODO: local rec fn */ go i =
@@ -422,7 +422,7 @@ let n = string_length text;
             go (j + 1)
         None =>             buffer_add_string buf (html_escape "`");
             go (i + 1)
-      } } else { if text.[i] = '[' {
+      } else { if text.[i] = '[' {
         match find_from "](" i { /* RT-TODO: match arms/close */
         Some j => (
             match find_from ")" (j + 2) { /* RT-TODO: match arms/close */
@@ -543,7 +543,7 @@ pub fn registry() {
 hashtbl_create 8
 }
 pub fn counter() {
-std::sync::Arc::new(std::sync::Mutex::new(0))
+std::sync::Arc::new(crate::sync::Mutex::new(0))
 }
 pub fn registry_lock() {
 mutex_create ()
@@ -696,7 +696,7 @@ match route path query { /* RT-TODO: match arms/close */
    route families answer, everything else 404. */
 }}}
 pub fn listener_port() {
-std::sync::Arc::new(std::sync::Mutex::new(None))
+std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn listener_lock() {
 mutex_create ()
@@ -828,7 +828,7 @@ if !(crate::image_web_preview::is_web_container ()) { None
     match ensure_listener () { /* RT-TODO: match arms/close */
     None => None,
     Some(port) =>         let id, token = register file,
-        crate::image_web_preview::preview_url port (preview_path id token)
+        crate::image_web_preview::preview_url Port (PreviewPath Id Token)
 
 /* Same for the image gallery route family (the dialog
    auto-URL): register the shown images, return the URL. */
@@ -839,8 +839,10 @@ if files == Vec::new() || !(crate::image_web_preview::is_web_container ()) { Non
     match ensure_listener () { /* RT-TODO: match arms/close */
     None => None,
     Some(port) =>         let id, token = crate::image_web_preview::register files,
-        crate::image_web_preview::preview_url port
+        crate::image_web_preview::preview_url Port
           (crate::image_web_preview::gallery_path id token)
 }
 
 }}
+}
+}

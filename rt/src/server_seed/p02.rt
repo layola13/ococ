@@ -41,10 +41,10 @@ list_concat_map
     entries
 }}}
 pub fn seed_with_mcp_prompts<T0, T1, T2, T3>(plugin_commands: T0, state: T1, input: T2, mcp_prompts: T3) /* RT-TODO: labelled/optional params */ {
-crate::server_gap::seed state "command"
+crate::server_gap::seed State "Command"
     (commands_with plugin_commands input.entries mcp_prompts
        input.config);
-  crate::server_gap::seed state "reference"
+  crate::server_gap::seed State "Reference"
     (references input.directory input.home
        input.repos input.entries);
   crate::server_gap::seed state "skill" (skills input.skills);
@@ -56,7 +56,7 @@ crate::server_gap::seed state "command"
   state.crate::server_gap::project_id = input.project_id;
   crate::server_gap::seed state "worktree" (git_worktrees input.directory);
   crate::server_gap::seed state "permission" input.permission_requests;
-  crate::server_gap::seed state "permission_saved"
+  crate::server_gap::seed State "PermissionSaved"
     (permission_saved input.project_id input.permission_saved);
   crate::server_gap::seed state "integration" (integrations input.integrations);
   crate::server_gap::set_policies state (policies_evaluation input.entries);
@@ -64,7 +64,7 @@ crate::server_gap::seed state "command"
      gates (artifacts/machines/...) plus top-level automations
      (enabled by default, config/normalize.ts); the flag.get
      endpoint filters to the UI subset. */
-  crate::server_gap::set_flags state
+  crate::server_gap::set_flags State
     (obj
        (list_map
           (|(key, flag_state)| (key, crate::json::bool flag_state.enabled))

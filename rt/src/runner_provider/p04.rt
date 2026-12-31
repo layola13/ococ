@@ -1,20 +1,23 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 04 of runner_provider
+use super::{p01::*, p02::*, p03::*, p05::*, p06::*, p07::*, p08::*, p09::*};
 
 pub fn catalog_denied_actions<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string_: T1, list_: T2, ref_: T3) {
  Vec::new()
 }
 
-let model_tools ?(mode = crate::codemode::plain_mode) ?(wait = false)
-    ?structured_schema ?(execute_denied = false) ?(todo_enabled = false)
-    ?(websearch = false) ?(env_secrets = false) ?(subagent_join = false)
-    ?subagent_description ?model ?(delegate = true) ?(hidden = Vec::new())
-    ?(denied_actions = Vec::new()) ?(gates = crate::tool_namespace::all_gates)
-    ?artifact_description ?(image = false) ?(video = false)
-    ?(machines = false) ?(decision = false) ?(simulated = Vec::new())
-    ?(plugin_tools = Vec::new()) ?(codemode_shell_timeout = false) ?shell_name
-    ?(local = true)
-    ?(local_id = true) () =
+// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
+// let model_tools ?(mode = crate::codemode::plain_mode) ?(wait = false)
+//     ?structured_schema ?(execute_denied = false) ?(todo_enabled = false)
+//     ?(websearch = false) ?(env_secrets = false) ?(subagent_join = false)
+//     ?subagent_description ?model ?(delegate = true) ?(hidden = Vec::new())
+//     ?(denied_actions = Vec::new()) ?(gates = crate::tool_namespace::all_gates)
+//     ?artifact_description ?(image = false) ?(video = false)
+//     ?(machines = false) ?(decision = false) ?(simulated = Vec::new())
+//     ?(plugin_tools = Vec::new()) ?(codemode_shell_timeout = false) ?shell_name
+//     ?(local = true)
+//     ?(local_id = true) () =
+pub fn model_tools<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24>(mode: T0, wait: T1, structured_schema: T2, execute_denied: T3, todo_enabled: T4, websearch: T5, env_secrets: T6, subagent_join: T7, subagent_description: T8, model: T9, delegate: T10, hidden: T11, denied_actions: T12, gates: T13, artifact_description: T14, image: T15, video: T16, machines: T17, decision: T18, simulated: T19, plugin_tools: T20, codemode_shell_timeout: T21, shell_name: T22, local: T23, local_id: T24) {
   let policy_hidden =
     crate::codemode::model_tools_hidden ?model websearch , mode.full ()
   ;
@@ -193,6 +196,7 @@ let model_tools ?(mode = crate::codemode::plain_mode) ?(wait = false)
 
 
 }}}}}}}}}}}}
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn default_tools() {
  lazy (model_tools ())
 
@@ -210,39 +214,42 @@ pub fn default_tools() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn agent_shape_tools() {
+pub fn agent_shape_tools_value() { // RT-TODO: lazy value, force wrapper below
   lazy
     (crate::list::filter_map
        (|name| crate::option::map(direct_tool, (crate::tool_loop::find(name))))
        [ "edit", "glob", "grep", "read", "shell", "write" ])
-} // RT-TODO: value binding, call-site shape
+// RT-TODO: value binding, call-site shape
+} // RT-TODO: brace balance, missing close
 
 
 pub fn agent_shape_tools() {
- crate::lazy::force(agent_shape_tools)
+ crate::lazy::force(agent_shape_tools_value)
 }
 
-let create catalog credentials ?(getenv = crate::provider_env::getenv)
-    ?configured_model ?recent_model ?(tools = crate::lazy::force(default_tools))
-    ?prompt_tool_names ?timeouts
-    ?(curl_path = "curl") ?(app_name = "opencode") ?(app_version = "unknown")
-    ?(app_channel = "unknown") ?project_id ?parent_session_id
-    ?fork_session_id ?upstream_session_id ?(on_event = |_| ()) ?oauth_env
-    ?credential_lock_dir ?persist_credential ?identity_service
-    ?config_entries ?attachment_paths
-    ?(catalog_gates =
-      {
-        crate::tool_namespace::machines = false;
-        automations:  true;
-        artifacts:  false;
-        session_search:  false;
-        browser:  false;
-        console_watch:  false;
-      })
-    ?(catalog_mode = crate::codemode::plain_mode) ?(catalog_image = true)
-    ?(catalog_video = true) ?catalog_artifact_description ?catalog_state ?on_catalog_state
-    ?catalog_state_on_change ?(request_kind = "primary") ?output_cap
-    ?(verbatim_system = false) ?native_safety ?directory ?claude_storage () =
+// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
+// let create catalog credentials ?(getenv = crate::provider_env::getenv)
+//     ?configured_model ?recent_model ?(tools = crate::lazy::force(default_tools))
+//     ?prompt_tool_names ?timeouts
+//     ?(curl_path = "curl") ?(app_name = "opencode") ?(app_version = "unknown")
+//     ?(app_channel = "unknown") ?project_id ?parent_session_id
+//     ?fork_session_id ?upstream_session_id ?(on_event = |_| ()) ?oauth_env
+//     ?credential_lock_dir ?persist_credential ?identity_service
+//     ?config_entries ?attachment_paths
+//     ?(catalog_gates =
+//       {
+//         crate::tool_namespace::machines = false;
+//         automations:  true;
+//         artifacts:  false;
+//         session_search:  false;
+//         browser:  false;
+//         console_watch:  false;
+//       })
+//     ?(catalog_mode = crate::codemode::plain_mode) ?(catalog_image = true)
+//     ?(catalog_video = true) ?catalog_artifact_description ?catalog_state ?on_catalog_state
+//     ?catalog_state_on_change ?(request_kind = "primary") ?output_cap
+//     ?(verbatim_system = false) ?native_safety ?directory ?claude_storage () =
+pub fn create<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35, T36>(catalog: T0, credentials: T1, getenv: T2, configured_model: T3, recent_model: T4, tools: T5, prompt_tool_names: T6, timeouts: T7, curl_path: T8, app_name: T9, app_version: T10, app_channel: T11, project_id: T12, parent_session_id: T13, fork_session_id: T14, upstream_session_id: T15, on_event: T16, oauth_env: T17, credential_lock_dir: T18, persist_credential: T19, identity_service: T20, config_entries: T21, attachment_paths: T22, catalog_gates: T23, catalog_mode: T24, catalog_image: T25, catalog_video: T26, catalog_artifact_description: T27, catalog_state: T28, on_catalog_state: T29, catalog_state_on_change: T30, request_kind: T31, output_cap: T32, verbatim_system: T33, native_safety: T34, directory: T35, claude_storage: T36) {
   {
     catalog;
     credentials;
@@ -311,6 +318,7 @@ let create catalog credentials ?(getenv = crate::provider_env::getenv)
 
 
 }}
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn make_provider_error<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(code: T0, raw_message: T1, arg2: T2 /*RT-TODO pattern ?(retryable = false)*/, type_: T3, message: T4, status: T5, retry_after_ms: T6, body: T7, http: T8, delivery: T9) {
   crate::session_runner::provider_error ?code ?raw_message retryable ?body ?http
     ?delivery
@@ -451,6 +459,7 @@ pub fn body_string_field<T0, T1>(body: T0, name: T1) {
 
 
 }}}}
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn host_of_url<T0>(url: T0) {
   let authority =
     match
@@ -604,6 +613,7 @@ pub fn session_error_of<T0, T1, T2, T3, T4, T5>(problem: T0, message: T1, body: 
 
 
 }}}}}}
+}}}}}} // RT-TODO: brace balance, missing close(s) before next item
 pub fn error_of_transport(error: crate::provider_transport::Error) {
   // to-session-error.ts providerError: status is reason.http.status
 // and retryAfterMs exists only on QuotaExceeded / RateLimit /
@@ -933,6 +943,7 @@ pub fn model_unavailable<T0, T1>(provider_id: T0, model_id: T1) {
 
 
 }
+} // RT-TODO: brace balance, missing close(s) before next item
 pub fn last_history_model<T0>(history: T0) {
   crate::list::rev(history)
   |> crate::list::find_map((match arg0 {)

@@ -499,7 +499,7 @@ pub struct DialogOption {
     pub title_view: Option<String>,
     pub title_suffix: Option<String>,
     // RT-TODO field: /* dialogs/worktrees.rs subdirectory rows: the muted title
-         span is the 
+    // RT-TODO field cont:span is the
     pub removing: bool,
     pub value: selection,
     pub category: String,

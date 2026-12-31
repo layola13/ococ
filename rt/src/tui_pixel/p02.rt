@@ -8,7 +8,7 @@
 // Part p02 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
 
-pub fn pair_content_image(mut theme: crate::tui_theme::Tui_theme, mut terminal_width: i64, mut width: i64, mut info: _) {
+pub fn pair_content_image<Arg0>(mut theme: crate::tui_theme::T, mut terminal_width: i64, mut width: i64, mut info: Arg0){
     {
         let mut bg = theme.dialog_background_base;
         {
@@ -66,8 +66,8 @@ pub fn pair_content_image(mut theme: crate::tui_theme::Tui_theme, mut terminal_w
                                         notty_image::vcat(vec![left, fill(width, 2, bg), qr_centered])
                                     }}}}}}}}}}
 
-pub fn pair_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
-mut scroll: Option<i64>, mut load: _) {
+pub fn pair_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+mut scroll: Option<i64>, mut load: Arg0){
     let new_designs = new_designs.unwrap_or_else(|| true);
     let scroll = scroll.unwrap_or_else(|| 0);
     {
@@ -100,7 +100,7 @@ mut scroll: Option<i64>, mut load: _) {
 
 // ---------- component/dialog-update.tsx ----------
 
-pub fn update_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut active: bool, mut state: _) {
+pub fn update_image<Arg0>(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut active: bool, mut state: Arg0){
     {
         let mut bg = theme.dialog_background_base;
         {
@@ -132,7 +132,7 @@ pub fn update_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_
 // marginTop 1, affordance marginLeft 2 (› label or x, muted;
 // hovered: action.primary.base, bold when it has an action).
 
-pub fn toast_image(mut hovered: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut state: _) {
+pub fn toast_image<Arg0>(mut hovered: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut state: Arg0){
     let hovered = hovered.unwrap_or_else(|| false);
     match state.current {
         None => { None },
@@ -244,7 +244,7 @@ pub fn toast_image(mut hovered: Option<bool>, mut theme: crate::tui_theme::Tui_t
 // below dialogs — the caller skips it while a dialog is open).
 // Base cells outside the box survive untouched.
 
-pub fn overlay_toast_image(mut hovered: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut state: _, mut base: notty_image::Image) {
+pub fn overlay_toast_image<Arg0>(mut hovered: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut state: Arg0, mut base: notty_image::Image){
     match toast_image(hovered, theme, width, state) {
         None => { exact(None, width, height, base) },
         Some(toast) => {
@@ -274,7 +274,7 @@ pub fn image_fit(mut width: i64, mut height: i64, mut src_width: i64, mut src_he
 // [cols] x [rows*2] samples, alpha-composited over [bg]; returns
 // (r,g,b) per sample, row-major.
 
-pub fn sample_pixels(mut bg: crate::tui_theme::Color, mut src_width: i64, mut src_height: i64, mut cols: i64, mut rows: i64, mut pixels: _) {
+pub fn sample_pixels<Arg0>(mut bg: crate::tui_theme::Color, mut src_width: i64, mut src_height: i64, mut cols: i64, mut rows: i64, mut pixels: Arg0){
     {
         let sample = |sx0, sx1, sy0, sy1| {
             let mut r = std::cell::RefCell::new(0.0);
@@ -327,7 +327,7 @@ pub fn sample_pixels(mut bg: crate::tui_theme::Color, mut src_width: i64, mut sr
 
 // Halfblock image: ▀ with fg = top pixel, bg = bottom pixel.
 
-pub fn halfblock_image(mut bg: crate::tui_theme::Color, mut src_width: i64, mut src_height: i64, mut width: i64, mut height: i64, mut pixels: _) {
+pub fn halfblock_image<Arg0>(mut bg: crate::tui_theme::Color, mut src_width: i64, mut src_height: i64, mut width: i64, mut height: i64, mut pixels: Arg0){
     {
         let mut (cols, rows) = image_fit(width, height, src_width, src_height);
         if (cols == 0) {
@@ -493,7 +493,7 @@ pub fn image_cache() -> &'static std::sync::Mutex<std::collections::HashMap<Stri
 // or None when the source cannot be read/decoded (the original
 // then shows (I18n.tr "No preview") in the footer). Cached per uri+box.
 
-pub fn image_of_uri(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut uri: String) {
+pub fn image_of_uri(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut uri: String) {
     {
         let mut key = format!("{}|{}x{}|{}", uri, width, height, (crate::tui_theme::to_hex(theme.dialog_background_base)));
         match image_cache().lock().unwrap().get(&key).cloned() {
@@ -526,7 +526,7 @@ pub fn image_of_uri(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut 
                             result
                         };}}},}}}
 
-pub fn image_of_item(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut item: _) {
+pub fn image_of_item<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut item: Arg0){
     match media_image_source(item) {
         Some(source) => { image_of_uri(theme, width, height, source) },
         None => {
@@ -538,7 +538,7 @@ pub fn image_of_item(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut
 // (error-colored (I18n.tr "No preview") on failure) and previous/next
 // primary actions when there is more than one image.
 
-pub fn image_preview_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+pub fn image_preview_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
 mut failed: bool, mut index: i64, mut images: Vec<crate::tui_screens::ImageItem>) {
     let new_designs = new_designs.unwrap_or_else(|| true);
     {
@@ -637,7 +637,7 @@ mut failed: bool, mut index: i64, mut images: Vec<crate::tui_screens::ImageItem>
 
 pub const kitty_image_id: i64 = 4242;
 
-pub fn image_preview_graphics(mut protocol: Option<_>, mut width: i64, mut height: i64, mut failed: bool, mut index: i64, mut images: Vec<crate::tui_screens::ImageItem>) {
+pub fn image_preview_graphics<Arg0>(mut protocol: Option<Arg0>, mut width: i64, mut height: i64, mut failed: bool, mut index: i64, mut images: Vec<crate::tui_screens::ImageItem>){
     {
         let mut protocol = match protocol {
             Some(p) => { p },
@@ -736,8 +736,8 @@ pub fn image_preview_graphics(mut protocol: Option<_>, mut width: i64, mut heigh
 // its play mark and the transport carries the playback state
 // (position/playing/muted/loop) the keys drive.
 
-pub fn media_transport_row(mut theme: crate::tui_theme::TuiTheme, mut bg: crate::tui_theme::Color, mut width: i64, mut gap: i64, mut playing: bool, mut position: i64,
-mut duration: i64, mut muted: _, mut loop_: _, mut has_audio: _) {
+pub fn media_transport_row<Arg0, Arg1, Arg2>(mut theme: crate::tui_theme::T, mut bg: crate::tui_theme::Color, mut width: i64, mut gap: i64, mut playing: bool, mut position: i64,
+mut duration: i64, mut muted: Arg0, mut loop_: Arg1, mut has_audio: Arg2){
     {
         let mut play = if playing {
             "⏸".to_string()
@@ -808,7 +808,7 @@ mut duration: i64, mut muted: _, mut loop_: _, mut has_audio: _) {
                                                             vec![gap_img, control(loop_, "↻".to_string())])))))))
                                                         }}}}}}}}}}}}}}}
 
-pub fn media_failure_box(mut theme: crate::tui_theme::TuiTheme, mut bg: crate::tui_theme::Color, mut width: i64, mut height: i64, mut lines: Vec<_>) {
+pub fn media_failure_box<Arg0>(mut theme: crate::tui_theme::T, mut bg: crate::tui_theme::Color, mut width: i64, mut height: i64, mut lines: Vec<Arg0>){
     {
         let mut inner = std::cmp::max(1, ((std::cmp::min(64, width) - 6)));
         {

@@ -1,272 +1,226 @@
 pub type RtAny = String; // RT-TODO: placeholder type
-pub fn persist_shell(db: Option<RtAny>, record: ShellRecord) {
-  match db {
-  None => 
-      with_memory (||
-          hashtbl::replace shell_memory record.shell_notification_id
-            record);
-      true
-  Some(db) => (
-      match crate::sqlite_store::exec db (shell_upsert_sql record) {
-      Ok(_) => true
-      Error _ => false)
-
-
-
-}}}
-pub fn delete_shell(db: Option<RtAny>, notification_id: RtAny) {
-  match db {
-  None => 
-      with_memory (|| hashtbl::remove shell_memory notification_id);
-      true
-  Some(_) => delete db notification_id
-
-
-
-}}
-pub fn shell_record_of_row(row: RtAny) {
-  match row {
-  [
-      Some(notification_id);
-      Some(_id);
-      Some(_session_id);
-      _child_session_id;
-      Some(kind);
-      _title;
-      Some(status);
-      output;
-      error;
-      Some(recovery_raw);
-      Some(time_created);
-      Some(time_updated);
-    ] ->
-      if kind != "shell" { None
-      } else { (
-        match
-          ( status_of_string status,
-            (match crate::json::parse recovery_raw {
-             Ok(json) => shell_recovery_of_json json
-             Error _ => None),
-            i64::of_string_opt time_created,
-            i64::of_string_opt time_updated )
-        { // RT-TODO: with
-        Some(shell_status), Some(shell_recovery), Some(shell_time_created),
-          Some(shell_time_updated) =>
-            Some
-              {
-                shell_notification_id = notification_id;
-                shell_status;
-                shell_output = output;
-                shell_error = error;
-                shell_recovery;
-                shell_time_created;
-                shell_time_updated;
-              }
-        _ => None)
-  _ => None
-
-/* pendingBackground shell rows, oldest first; undecodable rows
-   drop from the result, not the table. */
-
-
-}}}}}
-pub fn pending_shell(db: Option<RtAny>) {
-  match db {
-  None => 
-      with_memory (||
-          hashtbl::fold (fun _ record acc -> record /*RT-TODO: cons ::*/ , Acc) shell_memory [])
-      /*RT-TODO: pipe |>*/ list::sort (fun a b ->
-             match
-               i64::compare a.shell_time_created b.shell_time_created
-             { // RT-TODO: with
-             0 => 
-                 String::compare a.shell_notification_id
-                   b.shell_notification_id
-             order => order)
-  Some(db) => (
-      match
-        crate::sqlite_store::query db
-          [
-            "notification_id";
-            "id";
-            "session_id";
-            "child_session_id";
-            "kind";
-            "title";
-            "status";
-            "output";
-            "error";
-            "recovery";
-            "time_created";
-            "time_updated";
-          ]
-          "FROM job ORDER BY time_created ASC, notification_id ASC"
-      { // RT-TODO: with
-      Ok(rows) => list::filter_map shell_record_of_row rows
-      Error _ => [])
-
-/* The durable row of a live backgrounded shell job, written by
-   the Background_jobs persist hook on background/settle/cancel.
-   A claimed (wait read it inline) or quiet-cancelled job deletes
-   its row instead of resurrecting a terminal one. */
-
-
-}}}}
-pub fn persist_shell_job(db: Option<RtAny>, job: crate::background_jobs::Job) {
-  match (job.kind, job.notification_id, job.recovery) {
-  crate::background_jobs::Shell, Some(notification_id), Some(recovery_json) => (
-      match shell_recovery_of_json recovery_json {
-      None => ()
-      Some(shell_recovery) => 
-          if job.claimed || job.quiet_cancelled {
-            let mut _ = (delete_shell db notification_id)
-          } else {
-            let mut shell_status = 
-              match job.status {
-              crate::background_jobs::Running => Running
-              crate::background_jobs::Completed => Completed
-              crate::background_jobs::Error_status => Error_status
-              crate::background_jobs::Cancelled => Cancelled
-            ignore
-              (persist_shell db
-                 {
-                   shell_notification_id = notification_id;
-                   shell_status;
-                   shell_output =
-                     (if shell_status = Completed { Some(job).body
-                      } else { None);
-                   shell_error =
-                     (if shell_status = Error_status { Some(job).body
-                      } else { None);
-                   shell_recovery;
-                   shell_time_created =
-                     pub i64: (:of_float (job.started_at, 1000.)),
-                   shell_time_updated = crate::message::now_ms ();
-                 }))
-  _ => ()
-
-
-
-}}}}}}}
-pub fn complete_shell_job(db: Option<RtAny>, job: crate::background_jobs::Job) {
-  match (job.kind, job.notification_id) {
-  crate::background_jobs::Shell, Some(notification_id) => 
-      let mut _ = (delete_shell db notification_id)
-  _ => ()
-
-/* Install the durable-row hooks against [db] (memory fallback
-   when [None], rows then live only in this process). Idempotent;
-   the host calls it once the store is wired, before shells run. */
-
-
-}}
-pub fn attached_db(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Sqlite_store.t*/, option_: RtAny, option_: RtAny, ref_: RtAny) {
-    ref None
-
-
-}
-pub fn attach(db: Option<RtAny>) {
-  attached_db = Some(db);
-  crate::background_jobs::persist_hook = Some (persist_shell_job db),
-  crate::background_jobs::complete_hook = Some (complete_shell_job db)
-
-/* Reconnect (shell.ts reconnect): the notification id of the
-   shell's existing durable row, if a previous server left one. */
-
-}
-pub fn shell_notification_id(shell_id: RtAny) {
-  match *attached_db {
-  None => None
-  Some(db) => 
-      pending_shell db
-      /*RT-TODO: pipe |>*/ list::find_opt (|record|
-             record.shell_recovery.shell_id = shell_id)
-      /*RT-TODO: pipe |>*/ option::map (|record| record.shell_notification_id)
-
-/* restartMessage shell body/state. */
-
-
-}}
-pub fn shell_body_of_record(record: ShellRecord) {
-  match record.shell_status {
-  Running => "Command cancelled because the server restarted"
-  Completed => option::value record.shell_output /*~*/default: "Command completed"
-  Error_status => option::value record.shell_error /*~*/default: "Command failed"
-  Cancelled => "Command cancelled"
-
-
-
-}}
-pub fn shell_state_of_record(record: ShellRecord) {
-  match record.shell_status {
-  Running => "cancelled"
-  status => status_to_string status
-
-
-
-}}
+use super::p01::ShellRecord;
+use super::p01::Target;
+pub fn persist_shell(db: Option<RtAny>, record: ShellRecord) { panic!("RT-TODO: job_recovery::persist_shell body not yet ported"); }
+//  match db {
+//  None =>
+//      with_memory (||
+//          hashtbl::replace shell_memory record.shell_notification_id
+//            record);
+//      true
+//  Some(db) => (
+//      match crate::sqlite_store::exec db (shell_upsert_sql record) {
+//      Ok(_) => true
+//      Error _ => false)
+pub fn delete_shell(db: Option<RtAny>, notification_id: RtAny) { panic!("RT-TODO: job_recovery::delete_shell body not yet ported"); }
+//  match db {
+//  None =>
+//      with_memory (|| hashtbl::remove shell_memory notification_id);
+//      true
+//  Some(_) => delete db notification_id
+pub fn shell_record_of_row(row: RtAny) { panic!("RT-TODO: job_recovery::shell_record_of_row body not yet ported"); }
+//  match row {
+//  [
+//      Some(notification_id);
+//      Some(_id);
+//      Some(_session_id);
+//      _child_session_id;
+//      Some(kind);
+//      _title;
+//      Some(status);
+//      output;
+//      error;
+//      Some(recovery_raw);
+//      Some(time_created);
+//      Some(time_updated);
+//    ] ->
+//      if kind != "shell" { None
+//      } else { (
+//        match
+//          ( status_of_string status,
+//            (match crate::json::parse recovery_raw {
+//             Ok(json) => shell_recovery_of_json json
+//             Error _ => None),
+//            i64::of_string_opt time_created,
+//            i64::of_string_opt time_updated )
+//        { // RT-TODO: with
+//        Some(shell_status), Some(shell_recovery), Some(shell_time_created),
+//          Some(shell_time_updated) =>
+//            Some
+//              {
+//                shell_notification_id = notification_id;
+//                shell_status;
+//                shell_output = output;
+//                shell_error = error;
+//                shell_recovery;
+//                shell_time_created;
+//                shell_time_updated;
+//        _ => None)
+//  _ => None
+// /* pendingBackground shell rows, oldest first; undecodable rows
+//   drop from the result, not the table. */
+pub fn pending_shell(db: Option<RtAny>) { panic!("RT-TODO: job_recovery::pending_shell body not yet ported"); }
+//  match db {
+//  None =>
+//      with_memory (||
+//          hashtbl::fold (fun _ record acc -> record /*RT-TODO: cons ::*/ , Acc) shell_memory [])
+//      /*RT-TODO: pipe |>*/ list::sort (fun a b ->
+//             match
+//               i64::compare a.shell_time_created b.shell_time_created
+//             { // RT-TODO: with
+//             0 =>
+//                 String::compare a.shell_notification_id
+//                   b.shell_notification_id
+//             order => order)
+//  Some(db) => (
+//      match
+//        crate::sqlite_store::query db
+//          [
+//            "notification_id";
+//            "id";
+//            "session_id";
+//            "child_session_id";
+//            "kind";
+//            "title";
+//            "status";
+//            "output";
+//            "error";
+//            "recovery";
+//            "time_created";
+//            "time_updated";
+//          ]
+//          "FROM job ORDER BY time_created ASC, notification_id ASC"
+//      { // RT-TODO: with
+//      Ok(rows) => list::filter_map shell_record_of_row rows
+//      Error _ => [])
+// /* The durable row of a live backgrounded shell job, written by
+//   the Background_jobs persist hook on background/settle/cancel.
+//   A claimed (wait read it inline) or quiet-cancelled job deletes
+//   its row instead of resurrecting a terminal one. */
+pub fn persist_shell_job(db: Option<RtAny>, job: RtAny) { panic!("RT-TODO: job_recovery::persist_shell_job body not yet ported"); }
+// pub fn persist_shell_job(db: Option<RtAny>, job: crate::background_jobs::Job) {
+//  match (job.kind, job.notification_id, job.recovery) {
+//  crate::background_jobs::Shell, Some(notification_id), Some(recovery_json) => (
+//      match shell_recovery_of_json recovery_json {
+//      None => ()
+//      Some(shell_recovery) =>
+//          if job.claimed || job.quiet_cancelled {
+//            let mut _ = (delete_shell db notification_id)
+//          } else {
+//            let mut shell_status =
+//              match job.status {
+//              crate::background_jobs::Running => Running
+//              crate::background_jobs::Completed => Completed
+//              crate::background_jobs::Error_status => Error_status
+//              crate::background_jobs::Cancelled => Cancelled
+//            ignore
+//              (persist_shell db
+//                 {
+//                   shell_notification_id = notification_id;
+//                   shell_status;
+//                   shell_output =
+//                     (if shell_status = Completed { Some(job).body
+//                      } else { None);
+//                   shell_error =
+//                     (if shell_status = Error_status { Some(job).body
+//                      } else { None);
+//                   shell_recovery;
+//                   shell_time_created =
+//                     pub i64: (:of_float (job.started_at, 1000.)),
+//                   shell_time_updated = crate::message::now_ms ();
+//                 }))
+//  _ => ()
+pub fn complete_shell_job(db: Option<RtAny>, job: RtAny) { panic!("RT-TODO: job_recovery::complete_shell_job body not yet ported"); }
+// pub fn complete_shell_job(db: Option<RtAny>, job: crate::background_jobs::Job) {
+//  match (job.kind, job.notification_id) {
+//  crate::background_jobs::Shell, Some(notification_id) =>
+//      let mut _ = (delete_shell db notification_id)
+//  _ => ()
+// /* Install the durable-row hooks against [db] (memory fallback
+//   when [None], rows then live only in this process). Idempotent;
+//   the host calls it once the store is wired, before shells run. */
+pub fn attached_db(__arg0: RtAny, __arg1: RtAny, option_: RtAny, option__2: RtAny, ref_: RtAny) { panic!("RT-TODO: job_recovery::attached_db body not yet ported"); }
+// pub fn attached_db(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Sqlite_store.t*/, option_: RtAny, option_: RtAny, ref_: RtAny) {
+//    ref None
+pub fn attach(db: Option<RtAny>) { panic!("RT-TODO: job_recovery::attach body not yet ported"); }
+//  attached_db = Some(db);
+//  crate::background_jobs::persist_hook = Some (persist_shell_job db),
+//  crate::background_jobs::complete_hook = Some (complete_shell_job db)
+// /* Reconnect (shell.ts reconnect): the notification id of the
+//   shell's existing durable row, if a previous server left one. */
+pub fn shell_notification_id(shell_id: RtAny) { panic!("RT-TODO: job_recovery::shell_notification_id body not yet ported"); }
+//  match *attached_db {
+//  None => None
+//  Some(db) =>
+//      pending_shell db
+//      /*RT-TODO: pipe |>*/ list::find_opt (|record|
+//             record.shell_recovery.shell_id = shell_id)
+//      /*RT-TODO: pipe |>*/ option::map (|record| record.shell_notification_id)
+// /* restartMessage shell body/state. */
+pub fn shell_body_of_record(record: ShellRecord) { panic!("RT-TODO: job_recovery::shell_body_of_record body not yet ported"); }
+//  match record.shell_status {
+//  Running => "Command cancelled because the server restarted"
+//  Completed => option::value record.shell_output /*~*/default: "Command completed"
+//  Error_status => option::value record.shell_error /*~*/default: "Command failed"
+//  Cancelled => "Command cancelled"
+pub fn shell_state_of_record(record: ShellRecord) { panic!("RT-TODO: job_recovery::shell_state_of_record body not yet ported"); }
+//  match record.shell_status {
+//  Running => "cancelled"
+//  status => status_to_string status
 pub struct ShellSweepOps {
     pub shell_session_exists: RtAny,
-    /* Reattach a running shell still known to the registry under
-     its existing notification id; [false] when it is gone. */
+//    /* Reattach a running shell still known to the registry under
+//     its existing notification id; [false] when it is gone. */
     pub reattach: RtAny,
     pub deliver_shell: RtAny,
-
 }
-pub fn sweep_shell((db : RtAny, ops: RtAny)) {
-  list::iter
-    (|record|
-      let deliver_and_ack = || {  };
-        match
-          ops.deliver_shell record
-            /*~*/state: (shell_state_of_record record)
-            /*~*/body: (shell_body_of_record record)
-        { // RT-TODO: with
-        Delivered | Session_gone => 
-            let mut _ = (delete_shell db record.shell_notification_id)
-        Conflict | Failed => ()
-      if !(ops.shell_session_exists record.shell_recovery.shell_session_id)
-      {
-        /* The owner is gone; the notice is owed to nobody. */
-        let mut _ = (delete_shell db record.shell_notification_id)
-      } else {
-        match record.shell_status {
-        Running => 
-            if ops.reattach record {
-              /* Watched again; its row stays until the notice is
-                 admitted. */
-              ()
-            } else { deliver_and_ack ()
-        Completed | Error_status | Cancelled => deliver_and_ack ())
-    (pending_shell db)
-
-/* ---------- video track authorization plan
-   (video-generate.ts track + restart.ts recoverVideoJob) ----------
-
-   The per-file re-authorization a background video copy runs,
-   decided from the recovery target alone -- never from whatever
-   tool call happens to be in flight when the copy settles. The
-   invocation context is the original generate_video call's
-   {sessionID, agent, messageID, callID} (agent resolved by the
-   caller: target.agent ?? session.agent ?? default), resources
-   resolve against target.base, an already-authorized external
-   directory only re-checks for a deny, and the edit assert asks
-   only when a sibling (index > 0) replaces an existing file. */
-
-
-
-}}}}}
+pub fn sweep_shell(db: RtAny, ops: RtAny) { panic!("RT-TODO: job_recovery::sweep_shell body not yet ported"); }
+// pub fn sweep_shell((db : RtAny, ops: RtAny)) {
+//  list::iter
+//    (|record|
+//      let deliver_and_ack = || {  };
+//        match
+//          ops.deliver_shell record
+//            /*~*/state: (shell_state_of_record record)
+//            /*~*/body: (shell_body_of_record record)
+//        { // RT-TODO: with
+//        Delivered | Session_gone =>
+//            let mut _ = (delete_shell db record.shell_notification_id)
+//        Conflict | Failed => ()
+//      if !(ops.shell_session_exists record.shell_recovery.shell_session_id)
+//      {
+//        /* The owner is gone; the notice is owed to nobody. */
+//        let mut _ = (delete_shell db record.shell_notification_id)
+//      } else {
+//        match record.shell_status {
+//        Running =>
+//            if ops.reattach record {
+//              /* Watched again; its row stays until the notice is
+//                 admitted. */
+//              ()
+//            } else { deliver_and_ack ()
+//        Completed | Error_status | Cancelled => deliver_and_ack ())
+//    (pending_shell db)
+// /* ---------- video track authorization plan
+//   (video-generate.ts track + restart.ts recoverVideoJob) ----------
+//   The per-file re-authorization a background video copy runs,
+//   decided from the recovery target alone -- never from whatever
+//   tool call happens to be in flight when the copy settles. The
+//   invocation context is the original generate_video call's
+//   {sessionID, agent, messageID, callID} (agent resolved by the
+//   caller: target.agent ?? session.agent ?? default), resources
+//   resolve against target.base, an already-authorized external
+//   directory only re-checks for a deny, and the edit assert asks
+//   only when a sibling (index > 0) replaces an existing file. */
 pub enum AuthorizeMode {
     Assert,
     Assert_not_denied,
 }
-
 pub struct AuthorizeRequest {
     pub mode: AuthorizeMode,
     pub action: String,
     pub resources: Vec<String>,
     pub save: Option<Vec<String>>,
-
 }
 pub struct AuthorizeContext {
     pub session_id: String,
@@ -275,62 +229,52 @@ pub struct AuthorizeContext {
     pub call_id: String,
     pub base_directory: String,
     pub cwd: Option<String>,
-
 }
-pub fn authorize_context(session_id: RtAny, agent: RtAny, target: Target) {
-  {
-    session_id;
-    agent;
-    message_id = target.message_id;
-    call_id = target.call_id;
-    base_directory = target.base_directory;
-    cwd = target.cwd;
-  }
-
-
-}
-pub fn authorize_plan(target: Target, index: RtAny, file: RtAny, exists: RtAny) {
-  let inside = crate::tool_read::contains /*~*/root: target.base_directory file;
-  let mut resource =
-    if inside {
-      if file = target.base_directory { "."
-      } else {
-        String::sub file
-          (String::length target.base_directory + 1)
-          (String::length file - String::length target.base_directory - 1)
-    } else { file
-  let mut external_resource = filename::dirname file + "/*";
-  let mut external_requests = 
-    if inside { []
-    } else { Vec<If>::mem external_resource target.authorized_external {
-      [
-        {
-          mode = Assert_not_denied;
-          action = "external_directory";
-          resources = [ external_resource ];
-          save = None;
-        };
-      ]
-    } else {
-      [
-        {
-          mode = Assert;
-          action = "external_directory";
-          resources = [ external_resource ];
-          save = Some [ external_resource ];
-        };
-      ]
-  external_requests
-  /*RT-TODO: list append @*/ + [
-      {
-        mode = (if index > 0 && exists { Assert } else { Assert_not_denied);
-        action = "edit";
-        resources = [ resource ];
-        save = (if index > 0 && exists { Some [ "*" ] } else { None);
-      };
-    ]
-
-
-
-
-}}}}}}}
+pub fn authorize_context(session_id: RtAny, agent: RtAny, target: Target) { panic!("RT-TODO: job_recovery::authorize_context body not yet ported"); }
+//  {
+//    session_id;
+//    agent;
+//    message_id = target.message_id;
+//    call_id = target.call_id;
+//    base_directory = target.base_directory;
+//    cwd = target.cwd;
+pub fn authorize_plan(target: Target, index: RtAny, file: RtAny, exists: RtAny) { panic!("RT-TODO: job_recovery::authorize_plan body not yet ported"); }
+//  let inside = crate::tool_read::contains /*~*/root: target.base_directory file;
+//  let mut resource =
+//    if inside {
+//      if file = target.base_directory { "."
+//      } else {
+//        String::sub file
+//          (String::length target.base_directory + 1)
+//          (String::length file - String::length target.base_directory - 1)
+//    } else { file
+//  let mut external_resource = filename::dirname file + "/*";
+//  let mut external_requests =
+//    if inside { []
+//    } else { Vec<If>::mem external_resource target.authorized_external {
+//      [
+//        {
+//          mode = Assert_not_denied;
+//          action = "external_directory";
+//          resources = [ external_resource ];
+//          save = None;
+//        };
+//      ]
+//    } else {
+//      [
+//        {
+//          mode = Assert;
+//          action = "external_directory";
+//          resources = [ external_resource ];
+//          save = Some [ external_resource ];
+//        };
+//      ]
+//  external_requests
+//  /*RT-TODO: list append @*/ + [
+//      {
+//        mode = (if index > 0 && exists { Assert } else { Assert_not_denied);
+//        action = "edit";
+//        resources = [ resource ];
+//        save = (if index > 0 && exists { Some [ "*" ] } else { None);
+//      };
+//    ]

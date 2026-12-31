@@ -830,7 +830,7 @@ pub fn plugin_list_command(args: RtAny) -> RtAny {
             0
 }
 
-/* --- plugin add/check/update/remove (handlers/plugin/* .ts) --- */
+/* --- plugin add/check/update/remove (handlers/plugin/ * .ts) --- */
 
 // RT-TODO: compile-loop fix: exception handling
 pub fn mkdir_p(path: RtAny) -> RtAny {

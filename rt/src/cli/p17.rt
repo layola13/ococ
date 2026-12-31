@@ -190,7 +190,7 @@ pub fn stream_turn_cont2() -> RtAny {
                              remaining work into smaller pieces."));
                     persist_session ctx session;
                     step_loop boundary: true step
-                  }
+                  // RT-TODO stitch begin/end close: }
                 else if
                   turn.finish.reason = crate::turn::Stop
                   && not ( crate_::session_runner::has_visible_output turn.content)
@@ -494,7 +494,7 @@ pub fn stream_turn_cont2() -> RtAny {
                                   }))
                    | _ -> Ok ())))
 }
-}
+// RT-TODO stitch: }
 
 /* Goal plugin real ops: kv storage, synthetic/prompt admission
    into the session store, judge generate through the same runner

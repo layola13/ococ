@@ -51,11 +51,11 @@ pub fn sha1_hex(text: RtAny) {
     for i = 0 to 79 {
       let f = |__arg0, k| {  };
         if i < 20 {
-          (/*b &: *c) |: (~: *b &: *d), 0x5a827999l)
-        } else { if i < 40 { /*b +: *c +: *d, 0x6ed9eba1l)
+          ((*b &: *c) |: (~: *b &: *d), 0x5a827999l)
+        } else { if i < 40 { (*b +: *c +: *d, 0x6ed9eba1l)
         } else { if i < 60 {
-          (/*b &: *c) |: /*b &: *d) |: /*c &: *d), 0x8f1bbcdcl)
-        } else { /*b +: *c +: *d, 0xca62c1d6l)
+          ((*b &: *c) |: (*b &: *d) |: (*c &: *d), 0x8f1bbcdcl)
+        } else { (*b +: *c +: *d, 0xca62c1d6l)
       let mut tmp = rol *a 5 +: f +: *e +: k +: w.(i);
       e = *d;
       d = *c;
@@ -74,6 +74,7 @@ pub fn sha1_hex(text: RtAny) {
   buffer::contents buf
 
 }
+}}}
 pub fn read_file(path: RtAny) {
   /*RT-TODO: try*/
     let mut ic = open_in_bin path;
@@ -82,6 +83,7 @@ pub fn read_file(path: RtAny) {
     Some(text)
   { // RT-TODO: with _ -> None
 
+}
 }
 pub fn trim() {
     String::trim
@@ -151,6 +153,7 @@ pub fn normalize_remote(value: RtAny) {
           None => parts scheme rest)
 
 }
+}}}}}}}}}}}}
 pub fn origin_url(git_dir: RtAny) {
   match read_file (filename::concat git_dir "config") {
   None => None
@@ -174,6 +177,7 @@ pub fn origin_url(git_dir: RtAny) {
       scan false lines
 
 }
+}}}}}}
 pub fn cached_id(git_dir: RtAny) {
   match read_file (filename::concat git_dir "opencode") {
   None => None
@@ -182,6 +186,7 @@ pub fn cached_id(git_dir: RtAny) {
       if value = "" { None } else { Some(value)
 
 }
+}}
 pub fn find_marker(directory: RtAny) {
   let mut git = filename::concat directory ".git";
   if sys::file_exists git { Some (directory, git)
@@ -190,6 +195,7 @@ pub fn find_marker(directory: RtAny) {
     if parent = directory { None } else { find_marker parent
 
 }
+}}
 pub fn git_dir_of(directory: RtAny) {
   let mut directory = 
     /*RT-TODO: try*/ unix::realpath directory { // RT-TODO: with _ -> directory
@@ -218,6 +224,7 @@ pub fn git_dir_of(directory: RtAny) {
    and the cached opencode id live there, not in the per-
    worktree dir (dual-serve par187). */
 }
+}}}}}}
 pub fn common_git_dir(git_dir: RtAny) {
   match read_file (filename::concat git_dir "commondir") {
   Some(text) => 
@@ -233,12 +240,14 @@ pub fn common_git_dir(git_dir: RtAny) {
 /* Normalized origin remote as host/path (project detection for
    GitLab workflow discovery). */
 }
+}}}}
 pub fn origin_normalized(directory: RtAny) {
   match git_dir_of directory {
   None => None
   Some (_root, git_dir) => 
       option::bind (origin_url (common_git_dir git_dir)) normalize_remote
 
+}
 }
 pub fn resolve(directory: RtAny) {
   match git_dir_of directory {
@@ -279,6 +288,7 @@ pub fn resolve(directory: RtAny) {
    checkout root when inside one, else the realpath of the
    directory itself (symlinks resolve into canonical). */
 }
+}}}}}}}}
 pub fn root(directory: RtAny) {
   match git_dir_of directory {
   Some (root, _) => root
@@ -290,6 +300,7 @@ pub fn root(directory: RtAny) {
    root / realpath like root (dual-serve par187: a worktree
    location reports directory=<wt> canonical=<main>). */
 }
+}}
 pub fn canonical(directory: RtAny) {
   match git_dir_of directory {
   Some (root, git_dir) => 
@@ -299,11 +310,11 @@ pub fn canonical(directory: RtAny) {
 
 }
 
-}}}}
-}}}}}
-}}}}}
-}}}}
-}}}}
-}}}}
-}}}}
-}}}}
+}}}
+
+
+
+
+
+
+

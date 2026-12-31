@@ -1,7 +1,8 @@
 // Ported from lib/tool_loop.ml (ococ 0.1.249)
 // part 04 of tool_loop
+use super::{p01::*, p02::*, p03::*};
 
-pub fn bound_outcome<T0>(context: T0, settled: settled) {
+pub fn bound_outcome<T0>(context: T0, settled: Settled) {
   match context.tool_output {
   None => settled,
   Some(output) => (

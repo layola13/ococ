@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 // them in one select loop; observable bytes are the same.
 mod fd_pipe {
     use std::os::unix::io::RawFd;
-    extern "C" {
+    unsafe extern "C" {
         fn pipe(fds: *mut RawFd) -> i32;
         fn fcntl(fd: RawFd, cmd: i32, arg: i32) -> i32;
         fn close(fd: RawFd) -> i32;

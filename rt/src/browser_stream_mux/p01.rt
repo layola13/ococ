@@ -33,7 +33,7 @@ pub fn close_attachment_replaced() {
     [socket_*] functions instead of listener registration. */
 }
 pub struct Socket {
-    pub send: Box<dyn Fn(String) -> Result<(), String,String>>,
+    pub send: Box<dyn Fn(String) -> Result<(), String>>,
     pub buffered_amount: Box<dyn Fn(()) -> i64>,
     pub ready_state: Box<dyn Fn(()) -> i64>,
     pub ping: Box<dyn Fn(()) -> ()>,
@@ -223,13 +223,13 @@ pub struct Mux {
     pub socket: Socket,
     pub cfg: Config,
     pub policy: crate::browser_egress::Policy,
-    pub connect: Box<dyn Fn(String, i64, ((), bool)) -> Result<unix_file_descr, crate::browser_egress::error,String>>,
-    pub on_closed: Box<dyn Fn(close_info) -> ()>,
+    pub connect: Box<dyn Fn(String, i64, ((), bool)) -> Result<UnixFileDescr, crate::browser_egress::error>>,
+    pub on_closed: Box<dyn Fn(CloseInfo) -> ()>,
     pub mutex: std::sync::Mutex<()>,
     pub closed: bool,
     pub attachment_bytes: i64,
     pub pending_connects: i64,
-    pub streams: std::collections::HashMap<i64, stream>,
+    pub streams: std::collections::HashMap<i64, Stream>,
     pub control_queue: std::collections::VecDeque<String>,
     pub round_robin: Vec<Stream>,
     pub writer_closed: bool,
@@ -700,9 +700,9 @@ let action =
                        cleanup_stream_locked mux stream
                          
                            ( (if error.crate::browser_egress::denied {
-                                crate::browser_stream_wire::Reset_code.policy_denied
+                                crate::browser_stream_wire::crate::reset_code::PolicyDenied
                               } else {
-                                crate::browser_stream_wire::Reset_code.connect_failed),
+                                crate::browser_stream_wire::crate::reset_code::ConnectFailed),
                              slice_reason error.crate::browser_egress::message )
                          ()))
            ())

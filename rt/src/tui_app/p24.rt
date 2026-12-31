@@ -11,7 +11,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
             let label = super::form_field_label(field);
             { let _ = label; }
             match key {
-                crate::tui_dialog::Ctrl_c if form.cf_text != ""
+                crate::tui_dialog::Key::Ctrl_c if form.cf_text != ""
                     && (form.cf_editing || field.field_type == "number" || field.field_type == "integer"
                     || field.field_type == "string" && !field.has_options) =>
                     (
@@ -23,7 +23,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                         ),
                         super::Action::Continue,
                     ),
-                crate::tui_dialog::Ctrl_c if form.cf_filter != "" => {
+                crate::tui_dialog::Key::Ctrl_c if form.cf_filter != "" => {
                     let cf_selected = match super::form_default_index(field) {
                         Some(index) => index,
                         None => (0).max((form.cf_selected).min((0).max(super::form_filter_visible_count(form, field, "".to_string()) - 1))),
@@ -38,10 +38,10 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                         super::Action::Continue,
                     )
                 }
-                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c =>
+                crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c =>
                     if form.cf_editing && field.field_type == "multiselect" {
                         (super::close_connect(state), super::Action::Continue)
-                    } else if form.cf_editing && key == crate::tui_dialog::Escape {
+                    } else if form.cf_editing && key == crate::tui_dialog::Key::Escape {
                         (
                             super::set_connect_view(
                                 state,
@@ -90,7 +90,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                     cp_cursor: form.cf_cursor,
                                 };
                                 match key {
-                                    crate::tui_dialog::Enter => {
+                                    crate::tui_dialog::Key::Enter => {
                                         let value = crate::connect::form_text_value(field, form.cf_text);
                                         match crate::connect::form_validate_value(field, value) {
                                             Some(error) =>
@@ -134,7 +134,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                 }
                             } else {
                                 match key {
-                                    crate::tui_dialog::Up | crate::tui_dialog::Ctrl_p =>
+                                    crate::tui_dialog::Key::Up | crate::tui_dialog::Key::Ctrl_p =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -147,7 +147,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Down | crate::tui_dialog::Ctrl_n =>
+                                    crate::tui_dialog::Key::Down | crate::tui_dialog::Key::Ctrl_n =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -160,7 +160,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Page_up if !custom_choice =>
+                                    crate::tui_dialog::Key::Page_up if !custom_choice =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -173,7 +173,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Page_down if !custom_choice =>
+                                    crate::tui_dialog::Key::Page_down if !custom_choice =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -186,7 +186,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Home if !custom_choice =>
+                                    crate::tui_dialog::Key::Home if !custom_choice =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -196,7 +196,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::End if !custom_choice =>
+                                    crate::tui_dialog::Key::End if !custom_choice =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -206,7 +206,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Enter =>
+                                    crate::tui_dialog::Key::Enter =>
                                         if selected_index >= 0 && selected_index < (options.len() as i64) {
                                             let value = Some(options[selected_index as usize].clone().1.clone());
                                             if custom_choice {
@@ -257,7 +257,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                         } else {
                                             (state, super::Action::Continue)
                                         },
-                                    crate::tui_dialog::Char(text) if !custom_choice =>
+                                    crate::tui_dialog::Key::Char(text) if !custom_choice =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -267,7 +267,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Backspace if !custom_choice =>
+                                    crate::tui_dialog::Key::Backspace if !custom_choice =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -319,7 +319,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                     cp_cursor: form.cf_cursor,
                                 };
                                 match key {
-                                    crate::tui_dialog::Enter =>
+                                    crate::tui_dialog::Key::Enter =>
                                         if form.cf_text == "" {
                                             (state, super::Action::Continue)
                                         } else {
@@ -368,7 +368,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                 }
                             } else {
                                 match key {
-                                    crate::tui_dialog::Up | crate::tui_dialog::Ctrl_p =>
+                                    crate::tui_dialog::Key::Up | crate::tui_dialog::Key::Ctrl_p =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -381,7 +381,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Down | crate::tui_dialog::Ctrl_n =>
+                                    crate::tui_dialog::Key::Down | crate::tui_dialog::Key::Ctrl_n =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -394,7 +394,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Page_up =>
+                                    crate::tui_dialog::Key::Page_up =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -407,7 +407,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Page_down =>
+                                    crate::tui_dialog::Key::Page_down =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -420,7 +420,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Home =>
+                                    crate::tui_dialog::Key::Home =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -430,7 +430,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::End =>
+                                    crate::tui_dialog::Key::End =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -440,7 +440,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Enter =>
+                                    crate::tui_dialog::Key::Enter =>
                                         if selected_index >= 0 && selected_index < (options.len() as i64) {
                                             let value = options[selected_index as usize].clone().0.clone();
                                             if !form.cf_multi.contains(&value)
@@ -498,7 +498,7 @@ match __rt_arg.clone().as_slice() {
                                                 super::connect_form_answer(state, form, Some(value))
                                             }
                                         },
-                                    crate::tui_dialog::Char(text) =>
+                                    crate::tui_dialog::Key::Char(text) =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -508,7 +508,7 @@ match __rt_arg.clone().as_slice() {
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Backspace =>
+                                    crate::tui_dialog::Key::Backspace =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -536,7 +536,7 @@ match __rt_arg.clone().as_slice() {
                                 (state, super::Action::Continue)
                             } else {
                                 match key {
-                                    crate::tui_dialog::Up | crate::tui_dialog::Ctrl_p =>
+                                    crate::tui_dialog::Key::Up | crate::tui_dialog::Key::Ctrl_p =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -549,7 +549,7 @@ match __rt_arg.clone().as_slice() {
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Down | crate::tui_dialog::Ctrl_n =>
+                                    crate::tui_dialog::Key::Down | crate::tui_dialog::Key::Ctrl_n =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -562,7 +562,7 @@ match __rt_arg.clone().as_slice() {
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Page_up =>
+                                    crate::tui_dialog::Key::Page_up =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -575,7 +575,7 @@ match __rt_arg.clone().as_slice() {
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Page_down =>
+                                    crate::tui_dialog::Key::Page_down =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -588,7 +588,7 @@ match __rt_arg.clone().as_slice() {
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Home =>
+                                    crate::tui_dialog::Key::Home =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -598,7 +598,7 @@ match __rt_arg.clone().as_slice() {
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::End =>
+                                    crate::tui_dialog::Key::End =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -608,7 +608,7 @@ match __rt_arg.clone().as_slice() {
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Enter =>
+                                    crate::tui_dialog::Key::Enter =>
                                         if selected_index == 0 {
                                             (
                                                 super::set_connect_view(
@@ -624,7 +624,7 @@ match __rt_arg.clone().as_slice() {
                                         } else {
                                             (state, super::Action::Continue)
                                         },
-                                    crate::tui_dialog::Char(text) =>
+                                    crate::tui_dialog::Key::Char(text) =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -634,7 +634,7 @@ match __rt_arg.clone().as_slice() {
                                             ),
                                             super::Action::Continue,
                                         ),
-                                    crate::tui_dialog::Backspace =>
+                                    crate::tui_dialog::Key::Backspace =>
                                         (
                                             super::set_connect_view(
                                                 state,
@@ -657,7 +657,7 @@ match __rt_arg.clone().as_slice() {
                                 cp_cursor: form.cf_cursor,
                             };
                             match key {
-                                crate::tui_dialog::Enter => {
+                                crate::tui_dialog::Key::Enter => {
                                     let value = crate::connect::form_text_value(field, form.cf_text);
                                     match crate::connect::form_validate_value(field, value) {
                                         Some(error) =>
@@ -711,7 +711,7 @@ pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field:
             tui.theme,
             tui.color_enabled,
             super::new_designs(state),
-            crate::tui_dialog::Commands,
+            crate::tui_dialog::Kind::Commands,
             title,
             crate::i18n::tr("Search".to_string()),
             current,
@@ -737,7 +737,7 @@ pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field:
         "boolean" | "string" if (field.has_options || field.field_type == "boolean") && !(field.custom && field.field_type == "string") => {
             let options = if field.field_type == "boolean" {
                 crate::connect::boolean_options(field.default)
-        .into_iter().map(|(label, value)| crate::tui_dialog::make_item(string_of_bool(value), label, ()))
+        .into_iter().map(|(label, value)| crate::tui_dialog::make_item((value).to_string(), label, ()))
             .collect::<Vec<_>>()
             } else {
                 field.options.clone()

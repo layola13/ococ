@@ -200,3 +200,4 @@ pub fn resolve<T0>(getenv: T0) {
                 }),
           },
 }}
+} // RT-TODO: close unclosed brace(s) at EOF

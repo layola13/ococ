@@ -1,6 +1,6 @@
 // Ported from lib/auth_login.ml (ococ 0.1.249), part 2 of 4.
 
-pub fn form_valid_url_shape(value) {
+pub fn form_valid_url_shape<Arg0>(value: Arg0){
   enum UrlKind {
     Special,
     File,
@@ -8,10 +8,10 @@ pub fn form_valid_url_shape(value) {
   }
   let normalized = {
     let len = string::length(value);
-    fn first(i) {
+    fn first<Arg0>(i: Arg0){
       if i < len && value[i] <= ' ' { first(i + 1) } else { i }
     }
-    fn last(i) {
+    fn last<Arg0>(i: Arg0){
       if i > 0 && value[i - 1] <= ' ' { last(i - 1) } else { i }
     }
     let lo = first(0);
@@ -25,7 +25,7 @@ pub fn form_valid_url_shape(value) {
     }
   };
   let len = string::length(normalized);
-  fn scheme_end(i) {
+  fn scheme_end<Arg0>(i: Arg0){
     if i >= len { None
     } else if normalized[i] == ':' { Some(i)
     } else if
@@ -38,15 +38,15 @@ pub fn form_valid_url_shape(value) {
     { scheme_end((i + 1))
     } else { None
   } }
-  fn percent_decode(text) {
+  fn percent_decode<Arg0>(text: Arg0){
     let buf = buffer::create((string::length(text)));
-    fn hex(c) {
+    fn hex<Arg0>(c: Arg0){
       if c >= '0' && c <= '9' { Some(((char::code(c) - 48)))
       } else if c >= 'a' && c <= 'f' { Some(((char::code(c) - 87)))
       } else if c >= 'A' && c <= 'F' { Some(((char::code(c) - 55)))
       } else { None
     } }
-    fn go(i) {
+    fn go<Arg0>(i: Arg0){
       if i < string::length(text) {
         match
           if text[i] == '%' && i + 2 < string::length(text) {
@@ -68,7 +68,7 @@ pub fn form_valid_url_shape(value) {
 // WHATWG IPv4 number: 0x hex, a leading 0 octal, else
 // decimal; a bare prefix is zero, and a value past 2^32-1
 // caps above every limit
-  fn ipv4_number(part) {
+  fn ipv4_number<Arg0>(part: Arg0){
     if part == "" { None
     } else {
       let (radix, rest) =
@@ -82,13 +82,13 @@ pub fn form_valid_url_shape(value) {
       };
       if rest == "" { Some(0L)
       } else {
-        fn digit(c) {
+        fn digit<Arg0>(c: Arg0){
           if c >= '0' && c <= '9' { (char::code(c) - 48)
           } else if c >= 'a' && c <= 'f' { (char::code(c) - 87)
           } else if c >= 'A' && c <= 'F' { (char::code(c) - 55)
           } else { - 1
         } }
-        fn go(i, acc) {
+        fn go<Arg0, Arg1>(i: Arg0, acc: Arg1){
           if i >= string::length(rest) { Some(acc)
           } else {
             let value = digit(rest[i]);
@@ -102,7 +102,7 @@ pub fn form_valid_url_shape(value) {
         } } }
         go(0, 0L)
   } } }
-  fn domain_ok(host) {
+  fn domain_ok<Arg0>(host: Arg0){
     let parts = string::split_on_char('.', (percent_decode(host)));
     let parts = {
       let rev = list::rev(parts);
@@ -134,7 +134,7 @@ pub fn form_valid_url_shape(value) {
           } 3 => { 65536L
           } _ => { 256L
         } };
-        fn within(__arg) {
+        fn within<Arg0>(__arg: Arg0){
           match __arg {
             [] => { true }
             [last] => { last < limit }
@@ -147,8 +147,8 @@ pub fn form_valid_url_shape(value) {
       }
     }
   }
-  fn ipv6_ok(inside) {
-    fn hex_group(group) {
+  fn ipv6_ok<Arg0>(inside: Arg0){
+    fn hex_group<Arg0>(group: Arg0){
       let length = string::length(group);
       length >= 1 && length <= 4
       && string::for_all(
@@ -158,7 +158,7 @@ pub fn form_valid_url_shape(value) {
              || (c >= 'A' && c <= 'F')),
            group)
     }
-    fn groups_of(text) {
+    fn groups_of<Arg0>(text: Arg0){
       if text == "" { Some(vec![])
       } else {
         let parts = string::split_on_char(':', text);
@@ -175,11 +175,11 @@ pub fn form_valid_url_shape(value) {
               string::sub(inside, (colon + 1),
                 ((string::length(inside) - colon - 1)))
             ;
-            fn piece(part) {
+            fn piece<Arg0>(part: Arg0){
               part != ""
               && string::for_all((|c| c >= '0' && c <= '9'), part)
               && {
-                fn drop(i) {
+                fn drop<Arg0>(i: Arg0){
                   if i < string::length(part) && part[i] == '0' {
                     drop(i + 1)
                   } else { string::sub(part, i, string::length(part) - i) }
@@ -200,7 +200,7 @@ pub fn form_valid_url_shape(value) {
     match inside {
       None => { false
     } Some(inside) => { (
-        fn find_double(from) {
+        fn find_double<Arg0>(from: Arg0){
           if from + 1 >= string::length(inside) { None
           } else if inside[from] == ':' && inside[from + 1] == ':' {
             Some(from)
@@ -217,7 +217,7 @@ pub fn form_valid_url_shape(value) {
               string::sub(inside, (index + 2),
                 ((string::length(inside) - index - 2)))
             ;
-            fn has_double(from) {
+            fn has_double<Arg0>(from: Arg0){
               from + 1 < string::length(right)
               && ((right[from] == ':' && right[from + 1] == ':')
                   || has_double((from + 1)))
@@ -234,7 +234,7 @@ pub fn form_valid_url_shape(value) {
     } Some(digits) => {
         string::for_all((|c| c >= '0' && c <= '9'), digits)
         && {
-          fn drop(i) {
+          fn drop<Arg0>(i: Arg0){
             if i < string::length(digits) && digits[i] == '0' {
               drop(i + 1)
             } else { string::sub(digits, i, string::length(digits) - i) }
@@ -245,7 +245,7 @@ pub fn form_valid_url_shape(value) {
               && int_of_string(stripped) <= 65535)
         }
   } };
-  fn authority_ok(kind, authority) {
+  fn authority_ok<Arg0, Arg1>(kind: Arg0, authority: Arg1){
     let host_port =
       match string::rindex_opt(authority, '@') {
         Some(at) => {
@@ -304,8 +304,8 @@ pub fn form_valid_url_shape(value) {
       };
     host_ok && port_ok
   }
-  fn authority_of(rest, start, stop_chars) {
-    fn stop(i) {
+  fn authority_of<Arg0, Arg1, Arg2>(rest: Arg0, start: Arg1, stop_chars: Arg2){
+    fn stop<Arg0>(i: Arg0){
       if i < string::length(rest) && !list::mem(rest[i], stop_chars) {
         stop(i + 1)
       } else { i }
@@ -319,7 +319,7 @@ pub fn form_valid_url_shape(value) {
       ;
       let rest = string::sub(normalized, (index + 1), ((len - index - 1)));
       if list::mem(scheme, vec!["http", "https", "ws", "wss", "ftp"]) {
-        fn skip_slashes(i) {
+        fn skip_slashes<Arg0>(i: Arg0){
           if i < string::length(rest) && (rest[i] == '/' || rest[i] == '\\')
           { skip_slashes((i + 1))
           } else { i
@@ -327,7 +327,7 @@ pub fn form_valid_url_shape(value) {
         authority_ok(UrlKind::Special,
           (authority_of(rest, (skip_slashes(0)), vec!['/', '\\', '?', '#'])))
       } else if scheme == "file" {
-        fn slash(c) { c == '/' || c == '\\' }
+        fn slash<Arg0>(c: Arg0){ c == '/' || c == '\\' }
         if
           string::length(rest) >= 2 && slash(rest[0]) && slash(rest[1])
         {
@@ -346,13 +346,13 @@ pub fn form_valid_url_shape(value) {
 // WHATWG parse, with its own message naming the raw input; the
 // userinfo is not part of the host, the port is. Non-special
 // schemes keep their opaque rest, non-ASCII included.
-pub fn form_url_non_ascii_host(value) {
+pub fn form_url_non_ascii_host<Arg0>(value: Arg0){
   let normalized = {
     let len = string::length(value);
-    fn first(i) {
+    fn first<Arg0>(i: Arg0){
       if i < len && value[i] <= ' ' { first(i + 1) } else { i }
     }
-    fn last(i) {
+    fn last<Arg0>(i: Arg0){
       if i > 0 && value[i - 1] <= ' ' { last(i - 1) } else { i }
     }
     let lo = first(0);
@@ -375,11 +375,11 @@ pub fn form_url_non_ascii_host(value) {
         string::sub(normalized, (colon + 1),
           ((string::length(normalized) - colon - 1)))
       ;
-      fn slash(c) { c == '/' || c == '\\' }
+      fn slash<Arg0>(c: Arg0){ c == '/' || c == '\\' }
       let authority_source =
         if list::mem(scheme, vec!["http", "https", "ws", "wss", "ftp"])
         {
-          fn skip(i) {
+          fn skip<Arg0>(i: Arg0){
             if i < string::length(rest) && slash(rest[i]) { skip((i + 1))
             } else { i
           } }
@@ -395,7 +395,7 @@ pub fn form_url_non_ascii_host(value) {
         None => { false
       } Some(source) => {
           let authority = {
-            fn stop(i) {
+            fn stop<Arg0>(i: Arg0){
               if i < string::length(source)
                 && !(slash(source[i]) || source[i] == '?' || source[i] == '#')
               {
@@ -412,7 +412,7 @@ pub fn form_url_non_ascii_host(value) {
               }
               None => { authority }
             };
-          fn hex_digit(c) {
+          fn hex_digit<Arg0>(c: Arg0){
             if c >= '0' && c <= '9' { Some(char::code(c) - char::code('0')) }
             else if c >= 'a' && c <= 'f' {
               Some(char::code(c) - char::code('a') + 10)
@@ -420,7 +420,7 @@ pub fn form_url_non_ascii_host(value) {
               Some(char::code(c) - char::code('A') + 10)
             } else { None }
           }
-          fn decodes_ascii(i) {
+          fn decodes_ascii<Arg0>(i: Arg0){
             if i >= string::length(host_port) { true }
             else if char::code(host_port[i]) >= 0x80 { false }
             else if host_port[i] == '%' && i + 2 < string::length(host_port) {
@@ -440,7 +440,7 @@ pub fn form_url_non_ascii_host(value) {
 }
 // ui/form.rs validate, uri arm: the non-ASCII-host error text
 // verbatim, else "Expected a URL"; [None] when valid.
-pub fn form_url_error(value) {
+pub fn form_url_error<Arg0>(value: Arg0){
   if form_url_non_ascii_host(value) {
   Some(
     (value
@@ -451,11 +451,11 @@ pub fn form_url_error(value) {
   } else { Some("Expected a URL") }
 }
 
-pub fn form_valid_url(value) {
+pub fn form_valid_url<Arg0>(value: Arg0){
   form_url_error(value) == None
 }
 
-pub fn form_valid_date_time(value) {
+pub fn form_valid_date_time<Arg0>(value: Arg0){
   enum Field {
     Year,
     Month,
@@ -468,13 +468,13 @@ pub fn form_valid_date_time(value) {
     Frac,
   }
   let len = string::length(value);
-  fn digit(i) { i < len && value[i] >= '0' && value[i] <= '9' }
-  fn pattern_ws(cp) {
+  fn digit<Arg0>(i: Arg0){ i < len && value[i] >= '0' && value[i] <= '9' }
+  fn pattern_ws<Arg0>(cp: Arg0){
     (cp >= 0x09 && cp <= 0x0d)
     || cp == 0x20 || cp == 0x85 || cp == 0x200e || cp == 0x200f
     || cp == 0x2028 || cp == 0x2029
   }
-  fn trim_ws(i) {
+  fn trim_ws<Arg0>(i: Arg0){
     if i >= len { i
     } else {
       let (cp, step) = crate::tui_util::decode(value, i);
@@ -482,8 +482,8 @@ pub fn form_valid_date_time(value) {
   } } }
 // util/time.rs number(): at least [min], at most [max] ASCII
 // digits, the i64 accumulation checked
-  fn number(i, min, max) {
-    fn go(j, count, acc) {
+  fn number<Arg0, Arg1, Arg2>(i: Arg0, min: Arg1, max: Arg2){
+    fn go<Arg0, Arg1, Arg2>(j: Arg0, count: Arg1, acc: Arg2){
       if count < max && digit(j) {
         let d = int64::of_int(char::code(value[j]) - 48);
         if acc > int64::div(int64::sub(int64::max_int, d), 10L) { None }
@@ -494,7 +494,7 @@ pub fn form_valid_date_time(value) {
     go(i, 0, 0L)
   }
 // Date::new: the chrono year range and the month's last day
-  fn valid_ymd(year, month, day) {
+  fn valid_ymd<Arg0, Arg1, Arg2>(year: Arg0, month: Arg1, day: Arg2){
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let last =
       match month {
@@ -507,8 +507,8 @@ pub fn form_valid_date_time(value) {
   }
 // fields() over a format of numeric fields, literals, the
 // trimming space literal and the optional %.f fraction
-  fn fields(format) {
-    fn go(i, year, month, day, __arg) {
+  fn fields<Arg0>(format: Arg0){
+    fn go<Arg0, Arg1, Arg2, Arg3, Arg4>(i: Arg0, year: Arg1, month: Arg2, day: Arg3, __arg: Arg4){
       match __arg {
         [] => { i == len && valid_ymd(year, month, day) }
         _ => {
@@ -522,7 +522,7 @@ pub fn form_valid_date_time(value) {
             Field::Frac => {
               // nanosecond(): a digit, then any number more
               if i < len && value[i] == '.' {
-                fn digits(j) { if digit(j) { digits(j + 1) } else { j } }
+                fn digits<Arg0>(j: Arg0){ if digit(j) { digits(j + 1) } else { j } }
                 let j = digits(i + 1);
                 j > i + 1 && go(j, year, month, day, rest)
               } else { go(i, year, month, day, rest) }
@@ -582,7 +582,7 @@ pub fn form_valid_date_time(value) {
   }
   let date = vec![Field::Year, Field::Lit('-'), Field::Month, Field::Lit('-'), Field::Day];
   let rfc3339 = {
-    fn fixed(i, n) {
+    fn fixed<Arg0, Arg1>(i: Arg0, n: Arg1){
       match number(i, n, n) {
         Some((_, v)) => { Some(int64::to_int(v)) }
         None => { None }
@@ -600,7 +600,7 @@ pub fn form_valid_date_time(value) {
            && second <= 60 => {
         let rest =
           if 19 < len && value[19] == '.' {
-            fn digits(j) { if digit(j) { digits(j + 1) } else { j } }
+            fn digits<Arg0>(j: Arg0){ if digit(j) { digits(j + 1) } else { j } }
             let j = digits(20);
             if j > 20 { Some(j) } else { None }
           } else { Some(19) };

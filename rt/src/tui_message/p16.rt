@@ -26,7 +26,7 @@ let strip_prefix = |prefix|
           Some(message_id) => Some(message_id),
           None if strip_prefix "turn-usage:" != None => None
           /* an execute-call key names a tool part, not its
-             message: the chunk loop carries its hover by
+             message: The Chunk Loop Carries Its Hover By
              entry, like turn-usage */
           None if execute_call_hover_part key != None => None
           /* InlineTool hover keys name a tool part (details /
@@ -35,7 +35,7 @@ let strip_prefix = |prefix|
           None if inline_tool_hover_part key != None => None,
           None if subagent_hover_child key != None => None
           /* a shell tool key names its part, not the painting
-             message: by entry, like execute-call */
+             message: By Entry, Like Execute-Call */
           None if shell_hover_part key != None => None,
           None =>       let rest =
         match strip_prefix "activity:" { /* RT-TODO: match arms/close */
@@ -143,23 +143,23 @@ pub struct RenderCtx {
     pub rc_verbosity: Verbosity,
     pub rc_grouping: GroupingMode,
     pub rc_compaction_fold: bool,
-    // RT-TODO: record field /* group-view.tsx header hover: the disclosure key under the
+    /* RT-TODO: record field group-view.tsx header hover: the disclosure key under the
      pointer, whose header takes text.base (reasoning: full
-     warning) instead of its resting color */   rc_hovered_key : Option<String>
+     */ pub rc_hovered_key: Option<String>,
     pub rc_find: Option<FindView>,
     pub rc_subagent_costs: Vec<(String , f64)>,
     pub rc_model_names: Vec<(String , String , String)>,
     pub rc_subagent_running: Vec<String>,
-    // RT-TODO: record field /* grouping/session.ts partitionPending: tool part ids blocked
+    /* RT-TODO: record field grouping/session.ts partitionPending: tool part ids blocked
      on a permission ask stay outside their collapsed group;
      rc_permission_tools is the subset painted in the warning
      color (useToolPermission: autoaccept suppresses it unless
-     the ask is required) */   rc_pending_tools : Vec<String>
+     */ pub rc_pending_tools: Vec<String>,
     pub rc_permission_tools: Vec<String>,
     pub rc_directory: Option<String>,
     pub rc_metrics: std::collections::HashMap<String, Option<i64> , Option<f64>>,
-    // RT-TODO: record field /* session-link.ts labelOf for text parts / compaction body;
-     [rc_session_link_targets] is the click-time marked render */   rc_session_label : Option<SessionLabel>
+    /* RT-TODO: record field session-link.ts labelOf for text parts / compaction body;
+     */ pub rc_session_label: Option<SessionLabel>,
     pub rc_session_link_targets: bool,
     pub rc_file_link: Option<FileLink>,
     pub rc_file_link_targets: bool,
@@ -262,7 +262,7 @@ let color = ctx.rc_color; let theme = ctx.rc_theme and width = ctx.rc_width;
           crate::message::Assistant { content; _ } =>               content
               list_filteri (|i _| i < entry.te_part_index)
               list_fold_left
-                   (|acc part|                      match part { /* RT-TODO: match arms/close */ crate::message::Text(_) => acc + 1 | _ => acc)
+                   pub crate: :message::Text(_) => acc + 1 | _ => acc),
                    0
           _ => 0;
         text_part_lines color theme ctx.rc_markdown
@@ -334,7 +334,7 @@ let color = ctx.rc_color; let theme = ctx.rc_theme and width = ctx.rc_width;
 
 /* activity-summary.ts activitySummary + busyLabel */
 }}}}}}}}}}}}
-}
+
 pub fn tool_is_active<T0>(part: T0) {
 match part { /* RT-TODO: match arms/close */
   crate::message::Tool { state; _ } => (
@@ -481,7 +481,7 @@ let mut = |counts| Vec::new();
    ordinals counting empty parts too); whole non-assistant
    messages have the canonical body part "message"; derived
    footer rows register nothing. A group target is anchors.ts
-   groupID: JSON [first ref messageID, partID, kind, level]. */
+   groupID: JSON [std::sync::Arc<std::sync::Mutex<First>> messageID, partID, Kind, Level]. */
 }}}}}
 pub enum AnchorTarget {
     Anchor_part { message_id: String, part_id: String },
@@ -526,7 +526,7 @@ match entry.te_part { /* RT-TODO: match arms/close */
       } else { Some("message" }
 
 /* anchors.ts entryRef */
-}}}}}}
+}}}}}
 pub fn entry_anchor_target<T0>(entry: T0) {
 option_map
     (|part_id|       Anchor_part { message_id: crate::message::id entry.te_message, part_id })
@@ -793,7 +793,7 @@ match entry.te_part { /* RT-TODO: match arms/close */
               row -- plus the expanded error, which sits inside
               the row component -- and not the whole entry. */
            let args =
-             crate::json::js_entries input
+             crate::json::js_entries Input
              filter_map_tail (|(key, value)|                     match value { /* RT-TODO: match arms/close */
                     crate::message::String s => Some (key + "=" + s),
                     crate::message::Int i => Some (key + "=" + string_of_int i),

@@ -1,7 +1,7 @@
 // Ported from lib/plugin_sdk.ml (ococ 0.1.249)
 // part 03 of plugin_sdk
 
-pub fn command_json(command: tui_command) {
+pub fn command_json(command: crate::plugin_sdk::TuiCommand) {
   crate::json::object
     ([
        ("key", crate::json::string(command.key)),
@@ -55,7 +55,7 @@ pub fn req_id_fields<T0>(json: T0) {
 }}
 
 
-pub fn serve_tui(plugin: tui_plugin) {
+pub fn serve_tui(plugin: crate::plugin_sdk::TuiPlugin) {
   emit
     (crate::json::object
        [
@@ -836,6 +836,7 @@ pub fn fe_retry_hint<T0>(raw: T0) {
 
 
 }}}}
+}} // RT-TODO: close unclosed brace(s) before next item
 pub fn fe_explain_error<T0>(raw: T0) {
   let raw = crate::string::trim(raw) ;
   if raw = "" { ""

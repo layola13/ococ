@@ -1,526 +1,723 @@
 // Ported from lib/tool_namespace.ml (ococ 0.1.249).
 // Part p02 of crate::tool_namespace; split at declaration boundaries.
-// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-
-pub fn artifact_updated_content<T0>(title: String, id: T0, url: String) {
-
-format!("Updated {} ({}): {}", title, id, url)
-}
-
-pub fn artifact_deleted_content<T0>(id: T0) {
-
-super::str_concat(&"Deleted ", &id)
-}
-
-pub fn artifact_read_content<T0, T1>(title: String, id: T0, file_count: i64, omitted: T1) {
-
-{ let omitted = (omitted.iter().cloned().map((|(path, bytes)| {  format!("{} ({} bytes)", path, bytes) })).collect::<Vec<_>>()).join(&", ");
-        format!("{} ({} · {} files){}", title, id, file_count, (if (omitted == "") { "" } else { super::str_concat(&"; omitted: ",
-                        &omitted) })) }
-}
-
-/* renderCreateDescription */
-pub fn artifact_create_description<T0, T1>(default_provider: T0, others: T1) {
-
-{ let describe = |(id, capabilities, audiences)| {  format!("{} [{}; {}]", id, (capabilities.join(&", ")),
-                (audiences.join(&", "))) }; { let (default_id, default_prompt) = default_provider;
-            { let lines = vec!["Publish a new artifact to the default artifact provider or a named \
-       override.",
-                    format!("Default provider ({}): {}", (describe(default_id)), default_prompt)];
-                { let lines = if (others == Vec::new()) { lines } else { super::vec_concat(lines,
-                            vec![format!("Other active providers (pass provider to override): {}.",
-                                ((others.iter().cloned().map(describe).collect::<Vec<_>>()).join(&", ")))]) };
-                    (super::vec_concat(lines, vec!["Without artifact.json, every file is served as is. With it, only the \
+pub fn artifact_updated_content(title: &str, id: &str, url: &str) -> String {
+    format!("Updated {} ({}): {}", title, id, url) }
+pub fn artifact_deleted_content(id: &str) -> String { super::str_concat("Deleted ", id)
+} pub fn artifact_read_content(
+    title: &str, id: &str,
+    file_count: i64, omitted: &[(String, i64)],
+) -> String { let omitted = omitted
+        .iter() .map(|(path, bytes)| format!("{} ({} bytes)", path, bytes))
+        .collect::<Vec<_>>() .join(", ");
+    format!( "{} ({} · {} files){}",
+        title, id,
+        file_count, if omitted.is_empty() {
+            String::new() } else {
+            super::str_concat("; omitted: ", &omitted) }
+    ) }
+/* renderCreateDescription: a provider is (id, capabilities, audiences). */
+pub type ProviderInfo = (String, Vec<String>, Vec<String>); pub fn artifact_create_description(
+    default_provider: (&ProviderInfo, &str), others: &[ProviderInfo],
+) -> String { fn describe(provider: &ProviderInfo) -> String {
+        let (id, capabilities, audiences) = provider;
+        format!("{} [{}; {}]", id, capabilities.join(", "), audiences.join(", ")) }
+    let (default_id, default_prompt) = default_provider; let mut lines = vec![
+        "Publish a new artifact to the default artifact provider or a named \
+       override." .to_string(),
+        format!( "Default provider ({}): {}",
+            describe(default_id), default_prompt
+        ), ];
+    if !others.is_empty() { lines.push(format!(
+            "Other active providers (pass provider to override): {}.",
+            others.iter().map(describe).collect::<Vec<_>>().join(", ") ));
+    } lines.push(
+        "Without artifact.json, every file is served as is. With it, only the \
          assets folder is public: {\"assets\": \"dist\", \"spa\": true, \
          \"server\": \"server.js\", \"bindings\": [{\"name\": \"DB\", \"kind\": \
          \"sqlite\" | \"kv\" | \"blob\", \"migrations\": [\"migrations\"]}], \
          \"crons\": [{\"schedule\": \"0 * * * *\", \"path\": \
          \"/tasks/hourly\"}]}. Every key is optional, but name assets, server, \
          or both, and keep them, migrations and artifact.json apart. A \
-         provider refuses what its capabilities lack."])).join(&"\n") } } } }
-}
-
-/* machine transfer path classification: [machine:path], [local:path]
-   and unprefixed paths are this server. */
-pub fn machine_of_path(path: String) {
-
-match path.find(b':' as char).map(|__i| __i as i64) { Some(i) if (i > 0) => { { let prefix = path[(0 as usize)..((0 + i) as usize)].to_string();
-                { let rest = path[(((i + 1)) as usize)..((((i + 1)) + ((((path.len() as i64) - i) - 1))) as usize)].to_string();
-                    { let name_ok = ((((((prefix.len() as i64) >= 2) && ((prefix.len() as i64) <= 63)) && (prefix.as_bytes()[0 as usize] >= b'a')) && (prefix.as_bytes()[0 as usize] <= b'z')) && prefix.bytes().all((|c| {  (((((c >= b'a') && (c <= b'z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'-')) })));
-                        { let rooted = (((rest != "") && (!(rest.starts_with(&"//")))) && ((((rest.as_bytes()[0 as usize] == b'/') || (rest.as_bytes()[0 as usize] == b'~')) || ((((((rest.len() as i64) >= 3) && (((((rest.as_bytes()[0 as usize] >= b'A') && (rest.as_bytes()[0 as usize] <= b'Z'))) || (((rest.as_bytes()[0 as usize] >= b'a') && (rest.as_bytes()[0 as usize] <= b'z')))))) && (rest.as_bytes()[1 as usize] == b':')) && (((rest.as_bytes()[2 as usize] == b'/') || (rest.as_bytes()[2 as usize] == b'\\'))))))));
-                            if ((name_ok && rooted) && (prefix != "local")) { Some(prefix) } else { None } } } } } },
-        _ => { None } }
-}
-
-pub fn transfer_check<T0, T1>(from: T0, to_: T1) {
-
-{ let source = machine_of_path(from); { let target = machine_of_path(to_); if ((source == None) && (target == None)) { Error("At least one path must be on a machine, such as `gpu:~/file`.") } else { if (source == target) { Error("Source and destination must be on different machines (or one on this \
-       server); use the shell tool to copy or move files within one machine.") } else { Ok() } } } }
-}
-
-pub fn transfer_content<T0, T1, T2>(move_: T0, from: T1, to_: T2) {
-
-format!("{} {} to {}.", (if move_ { "Moved" } else { "Copied" }), from, to_)
-}
-
-pub fn forward_content<T0, T1, T2, T3, T4>(from_machine: T0, from_port: T1, to_machine: T2, to_port: T3,
-    id: T4) {
-
-format!("Forwarding {}:{} to {}:{} ({}).", from_machine, from_port, to_machine, to_port, id)
-}
-
-/* automation summary lines (automation.ts summary/clip) */
-pub fn clip(text: String) {
-
-{ let mut units = /* JS length/clip in UTF-16 code units, never splitting a scalar. */ 0; let mut cut = None;
-        { let mut i = 0; { while (i.clone() < (text.len() as i64)) { { let c = (text.as_bytes()[i.clone() as usize] as i64);
-                        { let len = if (c < 0x80) { 1 } else { if (c < 0xe0) { 2 } else { if (c < 0xf0) { 3 } else { 4 } } };
-                            { let len = std::cmp::min(len, (((text.len() as i64) - i.clone())));
-                                { { units = (units.clone() + (if (len == 4) { 2 } else { 1 })); };
-                                if (units.clone() <= 79) { { cut = Some(((i.clone() + len))); };
-                                }; { i = (i.clone() + len); } } } } }; }; if (units.clone() > 80) { super::str_concat(&text[(0 as usize)..((0 + (cut.clone().unwrap_or(0))) as usize)].to_string(),
-                        &"…") } else { text } } } }
-}
-
-pub fn json_string(text: String) {
-
-crate::json::to_string((crate::json::Json::String(text)))
-}
-
-pub fn trigger_summary<T0>(trigger: T0) {
-
-match (super::string_field(trigger, "type"), trigger) { (Some("at"), _) => { super::str_concat(&"at ",
-                &(super::string_field(trigger, "at")).unwrap_or("")) }, (Some("every"), _) => { super::str_concat(&"every ",
-                &(super::string_field(trigger, "every")).unwrap_or("")) }, (Some("cron"), _) => { format!("cron \"{}\"",
-                ((super::string_field(trigger, "cron")).unwrap_or(""))) }, (Some("event"), _) => { format!("on {} {}",
-                ((super::string_field(trigger, "server")).unwrap_or("")), ((super::string_field(trigger,
-                            "event")).unwrap_or(""))) }, _ => { "" } }
-}
-
-pub fn action_summary<T0>(action: T0) {
-
-match super::string_field(action, "type") { Some("prompt") => { { let target = match super::list_assoc_opt(&"to",
-                    &(super::fields(action))) { Some(to_) => { (match super::string_field(to_,
-                                "session") { Some(session) => { session }, None => { { let subagent = (super::string_field(to_,
-                                "subagent")).unwrap_or(""); super::str_concat(&super::str_concat(&"subagent ",
-                                &subagent), &match super::string_field(to_, "model") { Some(model) => { super::str_concat(&" on ",
-                                &model) }, None => { "" } }) } } }) }, None => { "" } }; format!("prompt {}: {}",
-                    target, (json_string((clip(((super::string_field(action,
-                                "prompt")).unwrap_or(""))))))) } }, Some("shell") => { super::str_concat(&"shell: ",
-                &json_string((clip(((super::string_field(action, "command")).unwrap_or("")))))) },
-        Some("code") => { { let code = (super::string_field(action, "code")).unwrap_or(""); { let first = "".unwrap_or("",
-                        code.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>().iter().cloned().find(|__x| ((|line| {  (super::trim(line) != "") }))(__x.clone())).map(super::trim));
-                    super::str_concat(&"code: ", &json_string((clip(first)))) } } },
-        _ => { "" } }
-}
-
-pub fn automation_summary<T0>(view: T0) {
-
-{ let parts = vec![format!("{} \"{}\": {} ({})", ((super::string_field(view, "id")).unwrap_or("")),
-                ((super::string_field(view, "name")).unwrap_or("")), (trigger_summary(((super::list_assoc_opt(&"trigger",
-                                &(super::fields(view)))).unwrap_or((crate::message::Json::Object(Vec::new())))))),
-                ((super::string_field(view, "tz")).unwrap_or(""))), (super::string_field(view,
-                    "status")).unwrap_or("")]; { let optional = |label: String, field| {  match super::string_field(view,
-                    field) { Some(value) => { vec![super::str_concat(&super::str_concat(&label,
-                                &" "), &value)] }, None => { Vec::new() } } }; { let parts = super::vec_concat(super::vec_concat(super::vec_concat(super::vec_concat(super::vec_concat(parts,
-                                optional("next", "nextDueAt")), optional("expires", "expires")),
-                            optional("timeout", "timeout")), vec![action_summary(((super::list_assoc_opt(&"action",
-                                &(super::fields(view)))).unwrap_or((crate::message::Json::Object(Vec::new())))))]),
-                    (match super::string_field(view, "lastOutput") { Some(output) => { vec![super::str_concat(&"output: ",
-                                &json_string((clip(output))))] }, None => { Vec::new() } }));
-                (parts.iter().cloned().filter(|__x| ((|part| {  (part != "") }))(__x.clone())).collect::<Vec<_>>()).join(&", ") } } }
-}
-
-pub fn automation_changed_content<T0, T1>(verb: T0, view: T1) {
-
-super::str_concat(&super::str_concat(&verb, &": "), &automation_summary(view))
-}
-
-pub fn automation_list_content<T0, T1>(now: T0, views: T1) {
-
-({ let mut __v = vec![(super::str_concat(&"Now: ", &now))]; __v.extend((if (views == Vec::new()) { vec!["No automations."] } else { views.iter().cloned().map(automation_summary).collect::<Vec<_>>() }));
-            __v }).join(&"\n")
-}
-
-pub fn automation_deleted_content<T0>(id: T0) {
-
-format!("Deleted automation {}.", id)
-}
-
-/* mcp-resource: ui:// entries are client UI, not model content */
-pub fn mcp_visible<T0>(uri: T0) {
-
-(!(uri.starts_with(&"ui://")))
-}
-
-pub fn mcp_not_connected<T0>(server: T0) {
-
-format!("MCP server \"{}\" is not connected or does not expose resources", server)
-}
-
-pub fn mcp_events_not_connected<T0>(server: T0) {
-
-format!("MCP server \"{}\" is not connected or sends no events", server)
-}
-
-/* opencode.models search: own provider first, provider id, newest;
-   browsing hides older family versions, search lists every match. */
-#[derive(Clone)]
-pub struct ModelEntry {
-pub provider_id: String,
-pub provider_name: String,
-pub id: String,
-pub name: String,
-pub released: i64,
-pub family: Option<String>,
-}
-
-pub fn models_search<T0, T1, T2, T3>(own: T0, query: String, provider: T1, all: T2, limit: i64, offset: i64,
-    entries: T3) {
-
-{ let terms = match query { None => { Vec::new() }, Some(query) => { query.to_ascii_lowercase().bytes().map((|c| {  if (((((c == b'\t') || (c == b'\n')) || (c == b'\r')) || (c == b'\x0b')) || (c == b'\x0c')) { b' ' } else { c } })).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>().split(b' ' as char).map(|__s| __s.to_string()).collect::<Vec<_>>().iter().cloned().filter(|__x| ((|term| {  (term != "") }))(__x.clone())).collect::<Vec<_>>() } };
-        { let provider = provider.map(|__x| __x.to_ascii_lowercase()); { let contains = |haystack,
-                needle: String| {  { let haystack = haystack.to_ascii_lowercase(); { fn go(i: i64) {  (((i + (needle.len() as i64)) <= (haystack.len() as i64)) && (((haystack[(i as usize)..((i + ((needle.len() as i64))) as usize)].to_string() == needle) || go(((i + 1)))))) } /*RT-TODO: recursive local fn captures*/ ((needle == "") || go(0)) } } };
-                { let matching = { let mut __v = entries.iter().cloned().filter(|__x| ((|entry| {  match provider { None => { true },
-                                Some(provider) => { ((entry.provider_id.to_ascii_lowercase() == provider) || (entry.provider_name.to_ascii_lowercase() == provider)) } } }))(__x.clone())).collect::<Vec<_>>().iter().cloned().filter(|__x| ((|entry| {  { let text = super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&entry.provider_id,
-                                &"/"), &entry.id), &" "), &entry.name); terms.iter().cloned().all((contains(text))) } }))(__x.clone())).collect::<Vec<_>>().clone();
-                        __v.sort_by(|__a, __b| ((|left, right| {  { let own_rank = |entry| {  if (Some(entry.provider_id) == own) { 0 } else { 1 } };
-                                match compare((own_rank(left)), (own_rank(right))) { 0 => { (match super::cmp_i64(&(left.provider_id.to_ascii_lowercase()),
-                                &(right.provider_id.to_ascii_lowercase())) { 0 => { compare(right.released,
-                                left.released) }, order => { order } }) }, order => { order } } } }))(__a.clone(),
-                                __b.clone()).cmp(&0)); __v }; { let matching = if (all || (terms != Vec::new())) { matching } else { matching.iter().cloned().filter(|__x| ((|entry| {  match entry.family { None => { true },
-                                Some(family) => { { let newest = matching.iter().cloned().find(|__x| ((|other| {  ((other.provider_id == entry.provider_id) && (other.family == Some(family))) }))(__x.clone()));
-                                (match newest { Some(newest) => { (newest.released == entry.released) },
-                                None => { true } }) } } } }))(__x.clone())).collect::<Vec<_>>() };
-                        { let total = (matching.len() as i64); { let page = matching.iter().cloned().enumerate().filter(|(__i,
-                                __x)| ((|i: i64, _| {  ((i >= offset) && (i < (offset + limit))) }))(*__i as i64,
-                                __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>(); { let next = if ((offset + limit) < total) { Some(((offset + limit))) } else { None };
-                                (page, total, next) } } } } } } } }
-}
-
+         provider refuses what its capabilities lack." .to_string(),
+    ); lines.join("\n")
+} /* machine transfer path classification: [machine:path], [local:path]
+   and unprefixed paths are this server. */ pub fn machine_of_path(path: &str) -> Option<String> {
+    match path.find(':') { Some(i) if i > 0 => {
+            let prefix = &path[..i]; let rest = &path[i + 1..];
+            let name_ok = prefix.len() >= 2 && prefix.len() <= 63
+                && prefix.as_bytes()[0] >= b'a' && prefix.as_bytes()[0] <= b'z'
+                && prefix .bytes()
+                    .all(|c| (b'a'..=b'z').contains(&c) || c.is_ascii_digit() || c == b'-');
+            let rooted = !rest.is_empty() && !rest.starts_with("//")
+                && (rest.as_bytes()[0] == b'/' || rest.as_bytes()[0] == b'~'
+                    || (rest.len() >= 3 && rest.as_bytes()[0].is_ascii_alphabetic()
+                        && rest.as_bytes()[1] == b':'
+                        && (rest.as_bytes()[2] == b'/' || rest.as_bytes()[2] == b'\\')));
+            if name_ok && rooted && prefix != "local" { Some(prefix.to_string())
+            } else { None
+            } }
+        _ => None, }
+} pub fn transfer_check(from: &str, to_: &str) -> Result<(), String> {
+    let source = machine_of_path(from); let target = machine_of_path(to_);
+    if source.is_none() && target.is_none() {
+        Err("At least one path must be on a machine, such as `gpu:~/file`.".to_string()) } else if source == target {
+        Err("Source and destination must be on different machines (or one on this \
+       server); use the shell tool to copy or move files within one machine." .to_string())
+    } else { Ok(())
+    } }
+pub fn transfer_content(move_: bool, from: &str, to_: &str) -> String { format!(
+        "{} {} to {}.", if move_ { "Moved" } else { "Copied" },
+        from, to_
+    ) }
+pub fn forward_content( from_machine: &str,
+    from_port: i64, to_machine: &str,
+    to_port: i64, id: &str,
+) -> String { format!(
+        "Forwarding {}:{} to {}:{} ({}).", from_machine, from_port, to_machine, to_port, id
+    ) }
+/* automation summary lines (automation.ts summary/clip) */ pub fn clip(text: &str) -> String {
+    /* JS length/clip in UTF-16 code units, never splitting a scalar. */ let mut units = 0;
+    let mut cut = None; let mut i = 0;
+    while i < text.len() as i64 { let c = text.as_bytes()[i as usize] as i64;
+        let len = if c < 0x80 { 1
+        } else if c < 0xe0 { 2
+        } else if c < 0xf0 { 3
+        } else { 4
+        }; let len = std::cmp::min(len, text.len() as i64 - i);
+        units += if len == 4 { 2 } else { 1 }; if units <= 79 {
+            cut = Some(i + len); }
+        i += len; }
+    if units > 80 { super::str_concat(&text[..cut.unwrap_or(0) as usize], "…")
+    } else { text.to_string()
+    } }
+pub fn json_string(text: &str) -> String { let mut out = String::with_capacity(text.len() + 2);
+    out.push('"'); for c in text.chars() {
+        match c { '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"), '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"), '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)), c => out.push(c),
+        } }
+    out.push('"'); out
+} pub fn trigger_summary(trigger: &crate::message::Json) -> String {
+    match super::string_field(trigger, "type").as_deref() { Some("at") => super::str_concat(
+            "at ", &super::string_field(trigger, "at").unwrap_or_default(),
+        ), Some("every") => super::str_concat(
+            "every ", &super::string_field(trigger, "every").unwrap_or_default(),
+        ), Some("cron") => format!(
+            "cron \"{}\"", super::string_field(trigger, "cron").unwrap_or_default()
+        ), Some("event") => format!(
+            "on {} {}", super::string_field(trigger, "server").unwrap_or_default(),
+            super::string_field(trigger, "event").unwrap_or_default() ),
+        _ => String::new(), }
+} pub fn action_summary(action: &crate::message::Json) -> String {
+    match super::string_field(action, "type").as_deref() { Some("prompt") => {
+            let target = match super::list_assoc_opt(&"to".to_string(), &super::fields(action)) {
+                Some(to_) => match super::string_field(&to_, "session") { Some(session) => session,
+                    None => { let subagent =
+                            super::string_field(&to_, "subagent").unwrap_or_default(); super::str_concat(
+                            &super::str_concat("subagent ", &subagent), &match super::string_field(&to_, "model") {
+                                Some(model) => super::str_concat(" on ", &model), None => String::new(),
+                            }, )
+                    } },
+                None => String::new(), };
+            format!( "prompt {}: {}",
+                target, json_string(&clip(
+                    &super::string_field(action, "prompt").unwrap_or_default() ))
+            ) }
+        Some("shell") => super::str_concat( "shell: ",
+            &json_string(&clip( &super::string_field(action, "command").unwrap_or_default(),
+            )), ),
+        Some("code") => { let code = super::string_field(action, "code").unwrap_or_default();
+            let first = code .split('\n')
+                .find(|line| !super::trim(line).is_empty()) .map(super::trim)
+                .unwrap_or_default(); super::str_concat("code: ", &json_string(&clip(&first)))
+        } _ => String::new(),
+    } }
+pub fn automation_summary(view: &crate::message::Json) -> String {
+    let empty = crate::message::Json::Object(Vec::new()); let mut parts = vec![
+        format!( "{} \"{}\": {} ({})",
+            super::string_field(view, "id").unwrap_or_default(),
+            super::string_field(view, "name").unwrap_or_default(), trigger_summary(
+                &super::list_assoc_opt(&"trigger".to_string(), &super::fields(view))
+                    .unwrap_or_else(|| super::clone_json(&empty)), ),
+            super::string_field(view, "tz").unwrap_or_default() ),
+        super::string_field(view, "status").unwrap_or_default(), ];
+    for (label, field) in [ ("next", "nextDueAt"),
+        ("expires", "expires"), ("timeout", "timeout"),
+    ] { if let Some(value) = super::string_field(view, field) {
+            parts.push(super::str_concat(&super::str_concat(label, " "), &value)); }
+    } parts.push(action_summary(
+        &super::list_assoc_opt(&"action".to_string(), &super::fields(view))
+            .unwrap_or_else(|| super::clone_json(&empty)), ));
+    if let Some(output) = super::string_field(view, "lastOutput") { parts.push(super::str_concat(
+            "output: ", &json_string(&clip(&output)),
+        )); }
+    parts .iter()
+        .filter(|part| !part.is_empty()) .cloned()
+        .collect::<Vec<_>>() .join(", ")
+} pub fn automation_changed_content(verb: &str, view: &crate::message::Json) -> String {
+    super::str_concat(&super::str_concat(verb, ": "), &automation_summary(view)) }
+pub fn automation_list_content(now: &str, views: &[crate::message::Json]) -> String {
+    let mut lines = vec![super::str_concat("Now: ", now)]; if views.is_empty() {
+        lines.push("No automations.".to_string()); } else {
+        lines.extend(views.iter().map(automation_summary)); }
+    lines.join("\n") }
+pub fn automation_deleted_content(id: &str) -> String { format!("Deleted automation {}.", id)
+} /* mcp-resource: ui:// entries are client UI, not model content */
+pub fn mcp_visible(uri: &str) -> bool { !uri.starts_with("ui://")
+} pub fn mcp_not_connected(server: &str) -> String {
+    format!( "MCP server \"{}\" is not connected or does not expose resources",
+        server )
+} pub fn mcp_events_not_connected(server: &str) -> String {
+    format!( "MCP server \"{}\" is not connected or sends no events",
+        server )
+} /* opencode.models search: own provider first, provider id, newest;
+   browsing hides older family versions, search lists every match. */ #[derive(Clone, Drop)]
+pub struct ModelEntry { pub provider_id: String,
+    pub provider_name: String, pub id: String,
+    pub name: String, pub released: i64,
+    pub family: Option<String>, }
+pub fn models_search( own: Option<&str>,
+    query: Option<&str>, provider: Option<&str>,
+    all: bool, limit: i64,
+    offset: i64, entries: &[ModelEntry],
+) -> (Vec<ModelEntry>, i64, Option<i64>) { let terms: Vec<String> = match query {
+        None => Vec::new(), Some(query) => query
+            .to_ascii_lowercase() .bytes()
+            .map(|c| { if matches!(c, b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+                    ' ' } else {
+                    c as char }
+            }) .collect::<String>()
+            .split(' ') .filter(|term| !term.is_empty())
+            .map(|term| term.to_string()) .collect(),
+    }; let provider = provider.map(|p| p.to_ascii_lowercase());
+    let mut matching: Vec<ModelEntry> = entries .iter()
+        .filter(|entry| match &provider { None => true,
+            Some(provider) => { entry.provider_id.to_ascii_lowercase() == *provider
+                    || entry.provider_name.to_ascii_lowercase() == *provider }
+        }) .filter(|entry| {
+            let text = format!("{}/{} {}", entry.provider_id, entry.id, entry.name) .to_ascii_lowercase();
+            terms.iter().all(|term| text.contains(term.as_str())) })
+        .cloned() .collect();
+    matching.sort_by(|left, right| { let own_rank = |entry: &ModelEntry| {
+            if Some(entry.provider_id.as_str()) == own { 0
+            } else { 1
+            } };
+        match super::cmp_i64(&own_rank(left), &own_rank(right)) { 0 => match super::cmp_i64(
+                &left.provider_id.to_ascii_lowercase(), &right.provider_id.to_ascii_lowercase(),
+            ) { 0 => super::cmp_i64(&right.released, &left.released).cmp(&0),
+                order => order.cmp(&0), },
+            order => order.cmp(&0), }
+    }); let matching: Vec<ModelEntry> = if all || !terms.is_empty() {
+        matching } else {
+        matching .iter()
+            .filter(|entry| match &entry.family { None => true,
+                Some(family) => { let newest = matching.iter().find(|other| {
+                        other.provider_id == entry.provider_id && other.family.as_deref() == Some(family.as_str())
+                    }); match newest {
+                        Some(newest) => newest.released == entry.released, None => true,
+                    } }
+            }) .cloned()
+            .collect() };
+    let total = matching.len() as i64; let page: Vec<ModelEntry> = matching
+        .iter() .enumerate()
+        .filter(|(i, _)| *i as i64 >= offset && (*i as i64) < offset + limit) .map(|(_, entry)| entry.clone())
+        .collect(); let next = if offset + limit < total {
+        Some(offset + limit) } else {
+        None };
+    (page, total, next) }
 /* Leaf permission assertions, mirroring the original plugin
    executes: only leaves whose execute asserts get a request here
    (rename/models/list/... assert nothing in the original, so a
    whole-tool deny reaches them only through snapshot filtering).
    - opencode.session.move: file-access authorizeExternal on the
      destination (the project's own worktrees are exempt in the
-     original; the loop has no worktree list, so an outside-cwd
-     worktree destination still asks here).
-   - opencode.worktree_remove: edit on the directory (opencode.ts;
-     no external_directory assert in the original).
+     original; the loop has no worktree list, so an outside-cwd worktree destination still asks here).
+   - opencode.worktree_remove: edit on the directory (opencode.ts; no external_directory assert in the original).
    - machine.copy/move: authorizeExternal([source; target]), read
-     on the source, edit on the target, and for a move edit on the
-     source too (machine.ts).
-   - machine.forward: machine_forward on "from to" (machine.ts).
-   - opencode.list_mcp_resources / read_mcp_resource /
+     on the source, edit on the target, and for a move edit on the source too (machine.ts).
+   - machine.forward: machine_forward on "from to" (machine.ts). - opencode.list_mcp_resources / read_mcp_resource /
      list_mcp_events assert in the wire handler, which knows the
-     registry (listing every server checks each server name) and
-     runs the skill:// guard before the read assert.
-   - opencode.artifact_create/update with a directory source:
-     authorizeRead on the folder (external_directory + read);
+     registry (listing every server checks each server name) and runs the skill:// guard before the read assert.
+   - opencode.artifact_create/update with a directory source: authorizeRead on the folder (external_directory + read);
      the original also asserts read on every published file and
-     artifact_publish through the publish authorizer (the latter
-     already wired in Tool_loop).
+     artifact_publish through the publish authorizer (the latter already wired in Tool_loop).
    Resources/saves follow the file tools' shapes: relative inside
-   the cwd, absolute outside, [machine:path] on a machine, save
-   ["*"] locally and ["machine:*"] on a machine
-   (FileAccess.always). */
-#[derive(Clone)]
-pub struct PermissionRequest {
-pub action: String,
-pub resources: Vec<String>,
-pub save: Option<Vec<String>>,
-pub metadata: Vec<(String, String)>,
-}
-
-#[derive(Clone)]
-pub struct PermTarget {
-pub resource: String,
-pub always: String,
-pub external_resource: Option<String>,
-/* external_directory resource */
-pub external_save: Option<String>,
-}
-
-pub fn perm_target<T0>(cwd: T0, directory: String, path: String) {
-
-/* external_directory save */ match machine_of_path(path) { Some(machine) => { { let rest = path[((((machine.len() as i64) + 1)) as usize)..(((((machine.len() as i64) + 1)) + ((((path.len() as i64) - (machine.len() as i64)) - 1))) as usize)].to_string();
-                { let boundary = if directory { rest } else { crate::tool_read::dirname(rest) };
-                    { let external_resource = super::str_concat(&super::str_concat(&super::str_concat(&machine,
-                                &":"), &boundary), &"/*"); PermTarget { resource: super::str_concat(&super::str_concat(&machine,
-                                &":"), &rest), always: super::str_concat(&machine, &":*"), external_resource: Some(external_resource),
-                            external_save: Some(external_resource) } } } } }, None => { { let path = if path.starts_with(&"local:") { path[(6 as usize)..((6 + (((path.len() as i64) - 6))) as usize)].to_string() } else { path };
-                { let target = /* The same FileAccess resolution as the file tools: internal
-         is the cwd or the project worktree, and a symlink landing
-         outside is external even when its lexical path is inside.
-         A purely lexical contains check here let session.move,
-         machine.copy/move and artifact directory sources reach
-         outside through an in-workspace link without the
-         external_directory approval read/write would ask for. */ crate::tool_read::resolve_target(/*cwd=*/cwd,
-                        /*kind=*/(if directory { crate::file_access::Directory } else { crate::file_access::File }),
-                        path); PermTarget { resource: target.resource, always: "*", external_resource: target.external_directory.map((|external_: crate::file_access::ExternalDirectory| {  external_.resource })),
-                        external_save: target.external_directory.and_then((|external_: crate::file_access::ExternalDirectory| {  external_.save })) } } } } }
-}
-
-pub fn external_request<T0>(targets: T0) {
-
-{ let pairs = targets.iter().cloned().filter_map((|target| {  target.external_resource.map((|resource| {  (resource,
-                                target.external_save) })) })).collect::<Vec<_>>().iter().cloned().fold(Vec::new(),
-            |__acc, __x| ((|acc, pair @ (resource, _)| {  if acc.iter().cloned().any((|(seen, _)| {  (seen == resource) })) { acc } else { super::vec_concat(acc,
-                                vec![pair]) } }))(__acc, __x)); match pairs { [] => { Vec::new() },
-            _ => { vec![PermissionRequest { action: "external_directory", resources: pairs.iter().cloned().map(|__x| __x.0).collect::<Vec<_>>(),
-                        save: (if pairs.iter().cloned().all((|(_, save)| {  (save != None) })) { Some((pairs.iter().cloned().filter_map(|__x| __x.1).collect::<Vec<_>>())) } else { None }),
-                        metadata: Vec::new() }] } } }
-}
-
-pub fn leaf_request<T0, T1>(action: T0, target: T1) {
-
-PermissionRequest { action, resources: vec![target.resource], save: Some(vec![target.always]),
-        metadata: Vec::new() }
-}
-
-pub fn permission_requests<T0, T1>(cwd: T0, definition: super::Definition, input: T1) {
-
-match super::qualified_path(definition) { "opencode.session.move" => { (match super::string_field(input,
-                    "directory") { Some(directory) => { external_request(vec![perm_target(/*cwd=*/cwd,
-                                /*directory=*/true, directory)]) }, None => { Vec::new() } }) },
-        "opencode.worktree_remove" => { (match super::string_field(input, "directory") { Some(directory) => { vec![leaf_request("edit",
-                                (perm_target(/*cwd=*/cwd, /*directory=*/true, directory)))] },
-                    None => { Vec::new() } }) }, path @ "machine.copy" | "machine.move" => { (match (super::string_field(input,
-                        "from"), super::string_field(input, "to")) { (Some(from), Some(to_)) => { { let source = perm_target(/*cwd=*/cwd,
-                                /*directory=*/false, from); { let target = perm_target(/*cwd=*/cwd,
-                                /*directory=*/false, to_); super::vec_concat(super::vec_concat(external_request(vec![source,
-                                target]), vec![leaf_request("read", source), leaf_request("edit",
-                                target)]), (if (path == "machine.move") { vec![leaf_request("edit",
-                                source)] } else { Vec::new() })) } } }, _ => { Vec::new() } }) },
-        "machine.forward" => { ({ let endpoint = |name: String| {  match super::list_assoc_opt(&name,
-                            &(super::fields(input))) { Some(endpoint) => { (match (super::string_field(endpoint,
-                                "machine"), super::list_assoc_opt(&"port", &(super::fields(endpoint)))) { (Some(machine),
-                                Some(crate::message::Json::Int(port))) => { Some((format!("{}:{}",
-                                machine, port))) }, (Some(machine), Some(crate::message::Json::Float(port))) => { Some((format!("{}:{}",
-                                machine, ((port as i64))))) }, _ => { None } }) }, None => { None } } };
-                    match (endpoint("from"), endpoint("to")) { (Some(from), Some(to_)) => { { let resource = super::str_concat(&super::str_concat(&from,
-                                &" "), &to_); vec![PermissionRequest { action: "machine_forward",
-                                resources: vec![resource], save: Some(vec![resource]), metadata: Vec::new() }] } },
-                        _ => { Vec::new() } } }) }, "opencode.artifact_create" | "opencode.artifact_update" => { (match super::string_field(input,
-                    "directory") { Some(directory) => { { let target = perm_target(/*cwd=*/cwd,
-                                /*directory=*/true, directory); super::vec_concat(external_request(vec![target]),
-                                vec![leaf_request("read", target)]) } }, None => { Vec::new() } }) },
-        _ => { Vec::new() } }
-}
-
-/* ---------- input decode (tool/plugin/ *.ts Input schemas) ----------
-
+   the cwd, absolute outside, [machine:path] on a machine, save ["*"] locally and ["machine:*"] on a machine
+   (FileAccess.always). */ #[derive(Clone, Drop)]
+pub struct PermissionRequest { pub action: String,
+    pub resources: Vec<String>, pub save: Option<Vec<String>>,
+    pub metadata: Vec<(String, String)>, }
+#[derive(Clone, Drop)] pub struct PermTarget {
+    pub resource: String, pub always: String,
+    pub external_resource: Option<String>, /* external_directory resource */
+    pub external_save: Option<String>, /* external_directory save */
+} pub fn perm_target(cwd: &str, directory: bool, path: &str) -> PermTarget {
+    match machine_of_path(path) { Some(machine) => {
+            let rest = &path[machine.len() + 1..]; let boundary = if directory {
+                rest.to_string() } else {
+                crate::tool_read::dirname(rest) };
+            let external_resource = format!("{}:{}/*", machine, boundary); PermTarget {
+                resource: format!("{}:{}", machine, rest), always: format!("{}:*", machine),
+                external_resource: Some(external_resource.clone()), external_save: Some(external_resource),
+            } }
+        None => { let path = path.strip_prefix("local:").unwrap_or(path);
+            /* The same FileAccess resolution as the file tools: internal
+               is the cwd or the project worktree, and a symlink landing
+               outside is external even when its lexical path is inside.
+               A purely lexical contains check here let session.move,
+               machine.copy/move and artifact directory sources reach outside through an in-workspace link without the
+               external_directory approval read/write would ask for. */ let target = crate::tool_read::resolve_target(
+                cwd, None,
+                None, Some(if directory {
+                    crate::file_access::Kind::Directory } else {
+                    crate::file_access::Kind::File }),
+                path, );
+            let (external_resource, external_save) = match &target.external_directory {
+                Some(external_) => (Some(external_.resource.clone()), external_.save.clone()), None => (None, None),
+            }; PermTarget {
+                resource: target.resource.clone(), always: "*".to_string(),
+                external_resource, external_save,
+            } }
+    } }
+pub fn external_request(targets: &[PermTarget]) -> Vec<PermissionRequest> {
+    let mut pairs: Vec<(String, Option<String>)> = Vec::new(); for target in targets {
+        if let Some(resource) = &target.external_resource { if !pairs.iter().any(|(seen, _)| seen == resource) {
+                pairs.push((resource.clone(), target.external_save.clone())); }
+        } }
+    if pairs.is_empty() { Vec::new()
+    } else { vec![PermissionRequest {
+            action: "external_directory".to_string(), resources: pairs.iter().map(|pair| pair.0.clone()).collect(),
+            save: if pairs.iter().all(|(_, save)| save.is_some()) {
+                Some(pairs.iter().filter_map(|pair| pair.1.clone()).collect()) } else {
+                None },
+            metadata: Vec::new(), }]
+    } }
+pub fn leaf_request(action: &str, target: &PermTarget) -> PermissionRequest { PermissionRequest {
+        action: action.to_string(), resources: vec![target.resource.clone()],
+        save: Some(vec![target.always.clone()]), metadata: Vec::new(),
+    } }
+pub fn permission_requests( cwd: &str,
+    definition: &super::Definition, input: &crate::message::Json,
+) -> Vec<PermissionRequest> { let path = super::qualified_path(definition);
+    match path.as_str() { "opencode.session.move" => match super::string_field(input, "directory") {
+            Some(directory) => { external_request(&[perm_target(cwd, true, &directory)])
+            } None => Vec::new(),
+        }, "opencode.worktree_remove" => match super::string_field(input, "directory") {
+            Some(directory) => vec![leaf_request("edit", &perm_target(cwd, true, &directory))], None => Vec::new(),
+        }, "machine.copy" | "machine.move" => {
+            match ( super::string_field(input, "from"),
+                super::string_field(input, "to"), ) {
+                (Some(from), Some(to_)) => { let source = perm_target(cwd, false, &from);
+                    let target = perm_target(cwd, false, &to_);
+                    let mut requests = external_request(&[source.clone(), target.clone()]);
+                    requests.push(leaf_request("read", &source)); requests.push(leaf_request("edit", &target));
+                    if path == "machine.move" { requests.push(leaf_request("edit", &source));
+                    } requests
+                } _ => Vec::new(),
+            } }
+        "machine.forward" => { let endpoint = |name: &str| -> Option<String> {
+                match super::list_assoc_opt(&name.to_string(), &super::fields(input)) { Some(endpoint) => match (
+                        super::string_field(&endpoint, "machine"),
+                        super::list_assoc_opt(&"port".to_string(), &super::fields(&endpoint)), ) {
+                        (Some(machine), Some(crate::message::Json::Int(port))) => {
+                            Some(format!("{}:{}", machine, port)) }
+                        (Some(machine), Some(crate::message::Json::Float(port))) => {
+                            Some(format!("{}:{}", machine, port as i64)) }
+                        _ => None, },
+                    None => None, }
+            }; match (endpoint("from"), endpoint("to")) {
+                (Some(from), Some(to_)) => { let resource = format!("{} {}", from, to_);
+                    vec![PermissionRequest { action: "machine_forward".to_string(),
+                        resources: vec![resource.clone()], save: Some(vec![resource]),
+                        metadata: Vec::new(), }]
+                } _ => Vec::new(),
+            } }
+        "opencode.artifact_create" | "opencode.artifact_update" => { match super::string_field(input, "directory") {
+                Some(directory) => { let target = perm_target(cwd, true, &directory);
+                    let mut requests = external_request(&[target.clone()]);
+                    requests.push(leaf_request("read", &target)); requests
+                } None => Vec::new(),
+            } }
+        _ => Vec::new(), }
+} /* ---------- input decode (tool/plugin/ *.ts Input schemas) ----------
    Schema decode failures settle as invalid-arguments with one
    issue per field, never a defaulted empty string or a clamped
    number. Execute-time refusals (empty rename title, files xor
-   directory, transfer shape, interrupt self) stay in [validate]
-   below with their ToolFailure wording. */
-pub fn decode<T0>(definition: super::Definition, input: T0) {
-
-{ let mut issues = Vec::new(); { let issue = |path: String, message: String| {  { issues = super::vec_concat(issues.clone(),
-                        vec![(path, message)]); } }; { let field = |input, name: String| {  super::list_assoc_opt(&name,
-                        &(super::fields(input))) }; { let req_string = |input, path: String, name: String| {  match field(input,
-                            name) { Some(crate::message::Json::String(value)) => { Some(value) },
-                            Some(_) => { { issue(path, "Expected string"); None } }, None => { { issue(path,
-                                "Missing key"); None } } } }; { let opt_string = |input, path: String,
-                        name: String| {  match field(input, name) { None => { None }, Some(crate::message::Json::String(value)) => { Some(value) },
-                                Some(_) => { { issue(path, "Expected string"); None } } } }; { let non_empty = |path: String,
-                            __arg| {  match __arg { Some(value) if (value == "") => { issue(path,
-                                "Expected a length of at least 1") }, _ => { () } } }; { let req_non_empty = |input,
-                                path: String, name: String| {  { let value = req_string(input, path,
-                                name); { non_empty(path, value); value } } }; { let opt_non_empty = |input,
-                                path: String, name: String| {  { let value = opt_string(input, path,
-                                name); { non_empty(path, value); value } } }; { let starts_with = |path: String,
-                                prefix: String, __arg| {  match __arg { Some(value) if (!(value.starts_with(&prefix))) => { issue(path,
-                                (format!("Expected a string starting with \"{}\"", prefix))) }, _ => { () } } };
-                                { let opt_bool = |input, path: String, name: String| {  match field(input,
-                                name) { None | Some(crate::message::Json::Bool(_)) => { () }, Some(_) => { issue(path,
-                                "Expected boolean") } } }; { let opt_int = |input, path: String,
-                                name: String, min: Option<_>, max: Option<_>| {  { let check = |value| {  { (match min { Some(min) if (value < min) => { issue(path,
-                                (format!("Expected a value greater than or equal to {}", min))) },
-                                _ => { () } }); match max { Some(max) if (value > max) => { issue(path,
-                                (format!("Expected a value less than or equal to {}", max))) }, _ => { () } } } };
-                                match field(input, name) { None => { () }, Some(crate::message::Json::Int(value)) => { check(value) },
-                                Some(crate::message::Json::Float(value)) if (value.fract() == 0.0) => { check(((value as i64))) },
-                                Some(_) => { issue(path, "Expected integer") } } } }; { let opt_enum = |input,
-                                path: String, name: String, values| {  match opt_string(input, path,
-                                name) { Some(value) if (!(values.contains(&value))) => { issue(path,
-                                (format!("Expected {}", ((values.iter().cloned().map((|value| {  super::str_concat(&super::str_concat(&"\"",
-                                &value), &"\"") })).collect::<Vec<_>>()).join(&" | "))))) }, _ => { () } } };
-                                { let session_id = |input, path: String, name: String, required: bool| {  { let value = if required { req_string(input,
-                                path, name) } else { opt_string(input, path, name) }; starts_with(path,
-                                "ses", value) } }; { let model_ref = |path: String, __arg| {  match __arg { Some(value) => { { let valid = match value.find(b'/' as char).map(|__i| __i as i64) { None => { false },
-                                Some(slash) => { { let provider = value[(0 as usize)..((0 + slash) as usize)].to_string();
-                                { let rest = value[(((slash + 1)) as usize)..((((slash + 1)) + ((((value.len() as i64) - slash) - 1))) as usize)].to_string();
-                                (((provider != "") && ((!(provider.contains(b'#' as char))))) && match rest.find(b'#' as char).map(|__i| __i as i64) { None => { (rest != "") },
-                                Some(hash) => { { let id = rest[(0 as usize)..((0 + hash) as usize)].to_string();
-                                { let variant = rest[(((hash + 1)) as usize)..((((hash + 1)) + ((((rest.len() as i64) - hash) - 1))) as usize)].to_string();
-                                (((id != "") && (variant != "")) && (!(variant.contains(b'#' as char)))) } } } }) } } } };
-                                if (!valid) { issue(path, "Expected a string matching the pattern \
-             ^[^/#]+/[^#]+(?:#[^#]+)?$");
-                                } } }, None => { () } } }; { let trigger = |path: String, value| {  match value { crate::message::Json::Object(_) => { (match super::string_field(value,
-                                "type") { Some("at") => { { { let _ = (req_string(value, (super::str_concat(&path,
-                                &".at")), "at")); }; { let _ = (opt_string(value, (super::str_concat(&path,
-                                &".tz")), "tz")); } } }, Some("every") => { { { let _ = (req_string(value,
-                                (super::str_concat(&path, &".every")), "every")); }; { let _ = (opt_string(value,
-                                (super::str_concat(&path, &".tz")), "tz")); } } }, Some("cron") => { { { let _ = (req_string(value,
-                                (super::str_concat(&path, &".cron")), "cron")); }; { let _ = (opt_string(value,
-                                (super::str_concat(&path, &".tz")), "tz")); } } }, Some("event") => { { { let _ = (req_non_empty(value,
-                                (super::str_concat(&path, &".server")), "server")); }; { let _ = (req_non_empty(value,
-                                (super::str_concat(&path, &".event")), "event")); }; (match field(value,
-                                "args") { None | Some(crate::message::Json::Object(_)) => { () },
-                                Some(_) => { issue((super::str_concat(&path, &".args")), "Expected an object") } }) } },
-                                Some(_) => { issue((super::str_concat(&path, &".type")), "Expected \"at\" | \"every\" | \"cron\" | \"event\"") },
-                                None => { issue((super::str_concat(&path, &".type")), "Missing key") } }) },
-                                _ => { issue(path, "Expected an object") } } }; { let target = |path: String,
-                                value| {  match value { crate::message::Json::Object(_) => { (match (field(value,
-                                "session"), field(value, "subagent"), field(value, "model")) { (Some(_),
-                                None, None) => { session_id(value, (super::str_concat(&path, &".session")),
-                                "session", /*required=*/true) }, (None, Some(_), _) => { { { let _ = (req_string(value,
-                                (super::str_concat(&path, &".subagent")), "subagent")); }; model_ref((super::str_concat(&path,
-                                &".model")), (opt_string(value, (super::str_concat(&path, &".model")),
-                                "model"))) } }, _ => { issue(path, "Expected { session } or { subagent, model? }") } }) },
-                                _ => { issue(path, "Expected an object") } } }; { let action = |path: String,
-                                value| {  match value { crate::message::Json::Object(_) => { (match super::string_field(value,
-                                "type") { Some("prompt") => { { { let _ = (req_non_empty(value, (super::str_concat(&path,
-                                &".prompt")), "prompt")); }; (match field(value, "to") { Some(to_) => { target((super::str_concat(&path,
-                                &".to")), to_) }, None => { () } }) } }, Some("code") => { { let _ = (req_non_empty(value,
-                                (super::str_concat(&path, &".code")), "code")); } }, Some("shell") => { { let _ = (req_non_empty(value,
-                                (super::str_concat(&path, &".command")), "command")); } }, Some(_) => { issue((super::str_concat(&path,
-                                &".type")), "Expected \"prompt\" | \"code\" | \"shell\"") }, None => { issue((super::str_concat(&path,
-                                &".type")), "Missing key") } }) }, _ => { issue(path, "Expected an object") } } };
-                                { let automation_id = |input| {  starts_with("id", "aut_", (req_string(input,
-                                "id", "id"))) }; { let artifact_files = |input| {  match field(input,
-                                "files") { None => { () }, Some(crate::message::Json::Object(entries)) => { { for __x in entries.iter().cloned() { ((|(path,
-                                value)| {  match value { crate::message::Json::String(_) => { () },
-                                _ => { issue((super::str_concat(&"files.", &path)), "Expected string") } } }))(__x);
-                                } } }, Some(_) => { issue("files", "Expected an object") } } }; { (match input { crate::message::Json::Object(_) => { () },
-                                _ => { issue("root", "Expected an object") } }); if (issues.clone() == Vec::new()) { (match super::qualified_path(definition) { "opencode.session.rename" => { { session_id(input,
-                                "sessionID", "sessionID", /*required=*/false); non_empty("title",
-                                (req_string(input, "title", "title"))) } }, "opencode.session.move" => { { session_id(input,
-                                "sessionID", "sessionID", /*required=*/false); { let _ = (req_non_empty(input,
-                                "directory", "directory")); } } }, "opencode.worktree_create" => { (match req_string(input,
-                                "name", "name") { Some(name) if (super::trim(name) == "") => { issue("name",
-                                "Expected a length of at least 1") }, _ => { () } }) }, "opencode.worktree_list" | "machine.list" | "automation.list" => { () },
-                                "opencode.worktree_remove" => { { { let _ = (req_non_empty(input,
-                                "directory", "directory")); }; opt_bool(input, "force", "force") } },
-                                "opencode.models" => { { { let _ = (opt_string(input, "query", "query"));
-                                }; { let _ = (opt_string(input, "provider", "provider")); }; opt_enum(input,
-                                "type", "type", vec!["chat", "image", "video", "decision"]); opt_bool(input,
-                                "all", "all"); opt_int(input, "limit", "limit", /*min=*/1, /*max=*/100);
-                                opt_int(input, "offset", "offset", /*min=*/0) } }, "opencode.session.create" => { { { let _ = (opt_non_empty(input,
-                                "title", "title")); }; { let _ = (opt_non_empty(input, "directory",
-                                "directory")); }; { let _ = (opt_non_empty(input, "agent", "agent"));
-                                }; { let _ = (opt_non_empty(input, "model", "model")); }; { let _ = (opt_non_empty(input,
-                                "prompt", "prompt")); } } }, "opencode.session.prompt" => { { session_id(input,
-                                "sessionID", "sessionID", /*required=*/true); { let _ = (req_non_empty(input,
-                                "text", "text")); }; opt_bool(input, "queue", "queue") } }, "opencode.session.search" => { { { let _ = (opt_string(input,
-                                "query", "query")); }; opt_enum(input, "scope", "scope", vec!["project",
-                                "all"]); session_id(input, "sessionID", "sessionID", /*required=*/false);
-                                { let _ = (opt_string(input, "directory", "directory")); }; opt_bool(input,
-                                "subagents", "subagents"); opt_int(input, "limit", "limit"); opt_int(input,
-                                "offset", "offset", /*min=*/0) } }, "opencode.session.read" => { { session_id(input,
-                                "sessionID", "sessionID", /*required=*/true); starts_with("messageID",
-                                "msg_", (opt_string(input, "messageID", "messageID"))); opt_enum(input,
-                                "direction", "direction", vec!["around", "before", "after"]); opt_int(input,
-                                "limit", "limit"); opt_bool(input, "full", "full") } }, "opencode.session.interrupt" => { session_id(input,
-                                "sessionID", "sessionID", /*required=*/true) }, "opencode.artifact_create" => { { { let _ = (req_string(input,
-                                "title", "title")); }; artifact_files(input); { let _ = (opt_string(input,
-                                "directory", "directory")); }; { let _ = (opt_string(input, "entry",
-                                "entry")); }; { let _ = (opt_string(input, "provider", "provider"));
-                                }; opt_enum(input, "visibility", "visibility", vec!["local", "private",
-                                "public"]) } }, "opencode.artifact_read" | "opencode.artifact_delete" => { starts_with("id",
-                                "art_", (req_string(input, "id", "id"))) }, "opencode.artifact_update" => { { starts_with("id",
-                                "art_", (req_string(input, "id", "id"))); { let _ = (opt_string(input,
-                                "title", "title")); }; artifact_files(input); { let _ = (opt_string(input,
-                                "directory", "directory")); }; { let _ = (opt_string(input, "entry",
-                                "entry")); } } }, "opencode.list_mcp_resources" => { { let _ = (opt_string(input,
-                                "server", "server")); } }, "opencode.read_mcp_resource" => { { { let _ = (req_string(input,
-                                "server", "server")); }; { let _ = (req_string(input, "uri", "uri"));
-                                } } }, "opencode.list_mcp_events" => { { let _ = (req_string(input,
-                                "server", "server")); } }, "machine.copy" | "machine.move" => { { { let _ = (req_string(input,
-                                "from", "from")); }; { let _ = (req_string(input, "to", "to")); } } },
-                                "machine.forward" => { { for __x in vec!["from", "to"].iter().cloned() { ((|side| {  match field(input,
-                                side) { None => { issue(side, "Missing key") }, Some(endpoint @ crate::message::Json::Object(_)) => { { (match req_string(endpoint,
-                                (super::str_concat(&side, &".machine")), "machine") { Some(name) => { { let valid = ((((((name.len() as i64) >= 2) && ((name.len() as i64) <= 63)) && (name.as_bytes()[0 as usize] >= b'a')) && (name.as_bytes()[0 as usize] <= b'z')) && name.bytes().all((|c| {  (((((c >= b'a') && (c <= b'z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'-')) })));
-                                if (!valid) { issue((super::str_concat(&side, &".machine")), "Expected a string matching the pattern \
-                           ^[a-z][a-z0-9-]{1,62}$") } else { if (name == "local") { issue((super::str_concat(&side,
-                                &".machine")), "Expected a name other than local"); } } } }, None => { () } });
-                                (match field(endpoint, "port") { None => { issue((super::str_concat(&side,
-                                &".port")), "Missing key") }, Some(_) => { opt_int(endpoint, (super::str_concat(&side,
-                                &".port")), "port", /*min=*/1, /*max=*/65535) } }) } }, Some(_) => { issue(side,
-                                "Expected an object") } } }))(__x); } } }, "machine.unforward" => { { let _ = (req_string(input,
-                                "id", "id")); } }, "automation.create" => { { { let _ = (req_non_empty(input,
-                                "name", "name")); }; (match field(input, "trigger") { Some(value) => { trigger("trigger",
-                                value) }, None => { issue("trigger", "Missing key") } }); (match field(input,
-                                "action") { Some(value) => { action("action", value) }, None => { issue("action",
-                                "Missing key") } }); { let _ = (opt_string(input, "expires", "expires"));
-                                }; { let _ = (opt_string(input, "timeout", "timeout")); } } }, "automation.update" => { { automation_id(input);
-                                { let _ = (opt_non_empty(input, "name", "name")); }; (match field(input,
-                                "trigger") { Some(value) => { trigger("trigger", value) }, None => { () } });
-                                (match field(input, "action") { Some(value) => { action("action",
-                                value) }, None => { () } }); { for __x in vec!["expires", "timeout"].iter().cloned() { ((|name: String| {  match field(input,
-                                name) { None | Some(crate::message::Json::String(_)) | Some(crate::message::Json::Bool(false)) => { () },
-                                Some(_) => { issue(name, "Expected string | false") } } }))(__x);
-                                } } } }, "automation.pause" | "automation.resume" | "automation.delete" => { automation_id(input) },
-                                "console_watch.watch" => { { { let _ = (opt_string(input, "target",
-                                "target")); }; { let _ = (opt_string(input, "server", "server"));
-                                }; { let _ = (opt_string(input, "event", "event")); }; (match field(input,
-                                "arguments") { None | Some(crate::message::Json::Object(_)) => { () },
-                                Some(_) => { issue("arguments", "Expected an object") } }); opt_int(input,
-                                "minutes", "minutes", /*min=*/1, /*max=*/crate::console_watch::max_minutes);
-                                opt_bool(input, "unattended", "unattended") } }, "console_watch.unwatch" => { { let _ = (req_string(input,
-                                "id", "id")); } }, "console_watch.watches" | "console_watch.events" => { () },
-                                path if path.starts_with(&"browser.") => { ({ let operation_name = path[(8 as usize)..((8 + (((path.len() as i64) - 8))) as usize)].to_string();
-                                match crate::browser_rpc::validate_tool_input(operation_name, (match crate::json::parse((crate::provider_openai::json_to_string(input))) { Ok(json) => { json },
-                                Error(_) => { crate::json::Json::Null } })) { Ok(_) => { () }, Error(message) => { issue("",
-                                message) } } }) }, _ => { () } }); }; match issues.clone() { [] => { Ok() },
-                                issues => { Error(issues) } } } } } } } } } } } } } } } } } } } } } }
-}
-
-/* Dispatch validation that needs no host service; [Ok ()] hands the
-   call to the host handler. */
-pub fn validate<T0>(session_id: String, definition: super::Definition, input: T0) {
-
-match super::qualified_path(definition) { "opencode.session.rename" => { (match super::rename_title(input) { Ok(_) => { Ok() },
-                    Error(e) => { Error(e) } }) }, "opencode.artifact_create" | "opencode.artifact_update" => { (match super::artifact_source(input) { Ok(_) => { Ok() },
-                    Error(e) => { Error(e) } }) }, "machine.copy" | "machine.move" => { (match (super::string_field(input,
-                        "from"), super::string_field(input, "to")) { (Some(from), Some(to_)) => { transfer_check(/*from=*/from,
-                            /*to_=*/to_) }, _ => { Ok() } }) }, "opencode.session.interrupt" => { (match super::string_field(input,
-                    "sessionID") { Some(target) if (target == session_id) => { Error(super::interrupt_self_error) },
-                    _ => { Ok() } }) }, _ => { Ok() } }
-}
-
-pub fn unavailable(definition: super::Definition) {
-
-format!("Unable to run {}: no host service is available in this session.", (super::qualified_path(definition)))
-}
-
+   directory, transfer shape, interrupt self) stay in [validate] below with their ToolFailure wording. */
+pub fn to_json_json(json: &crate::message::Json) -> crate::json::Json { match json {
+        crate::message::Json::Null => crate::json::Json::Null,
+        crate::message::Json::Bool(value) => crate::json::Json::Bool(*value),
+        crate::message::Json::Int(value) => crate::json::Json::Number(value.to_string()),
+        crate::message::Json::Float(value) => crate::json::Json::Number(value.to_string()),
+        crate::message::Json::String(value) => crate::json::Json::String(value.clone()),
+        crate::message::Json::Array(items) => { crate::json::Json::Array(items.iter().map(to_json_json).collect())
+        } crate::message::Json::Object(fields) => crate::json::Json::Object(
+            fields .iter()
+                .map(|(key, value)| (key.clone(), to_json_json(value))) .collect(),
+        ), }
+} pub fn decode(
+    definition: &super::Definition, input: &crate::message::Json,
+) -> Result<(), Vec<(String, String)>> { type Issues = Vec<(String, String)>;
+    fn issue(issues: &mut Issues, path: &str, message: &str) { issues.push((path.to_string(), message.to_string()));
+    } fn field(input: &crate::message::Json, name: &str) -> Option<crate::message::Json> {
+        super::list_assoc_opt(&name.to_string(), &super::fields(input)) }
+    fn req_string( issues: &mut Issues,
+        input: &crate::message::Json, path: &str,
+        name: &str, ) -> Option<String> {
+        match field(input, name) { Some(crate::message::Json::String(value)) => Some(value),
+            Some(_) => { issue(issues, path, "Expected string");
+                None }
+            None => { issue(issues, path, "Missing key");
+                None }
+        } }
+    fn opt_string( issues: &mut Issues,
+        input: &crate::message::Json, path: &str,
+        name: &str, ) -> Option<String> {
+        match field(input, name) { None => None,
+            Some(crate::message::Json::String(value)) => Some(value), Some(_) => {
+                issue(issues, path, "Expected string"); None
+            } }
+    } fn non_empty(issues: &mut Issues, path: &str, value: &Option<String>) {
+        if let Some(value) = value { if value.is_empty() {
+                issue(issues, path, "Expected a length of at least 1"); }
+        } }
+    fn req_non_empty( issues: &mut Issues,
+        input: &crate::message::Json, path: &str,
+        name: &str, ) -> Option<String> {
+        let value = req_string(issues, input, path, name); non_empty(issues, path, &value);
+        value }
+    fn opt_non_empty( issues: &mut Issues,
+        input: &crate::message::Json, path: &str,
+        name: &str, ) -> Option<String> {
+        let value = opt_string(issues, input, path, name); non_empty(issues, path, &value);
+        value }
+    fn starts_with_check( issues: &mut Issues,
+        path: &str, prefix: &str,
+        value: &Option<String>, ) {
+        if let Some(value) = value { if !value.starts_with(prefix) {
+                issue( issues,
+                    path, &format!("Expected a string starting with \"{}\"", prefix),
+                ); }
+        } }
+    fn opt_bool(issues: &mut Issues, input: &crate::message::Json, path: &str, name: &str) {
+        match field(input, name) { None | Some(crate::message::Json::Bool(_)) => {}
+            Some(_) => issue(issues, path, "Expected boolean"), }
+    } fn opt_int(
+        issues: &mut Issues, input: &crate::message::Json,
+        path: &str, name: &str,
+        min: Option<i64>, max: Option<i64>,
+    ) { fn check(issues: &mut Issues, path: &str, min: Option<i64>, max: Option<i64>, value: i64) {
+            if let Some(min) = min { if value < min {
+                    issue( issues,
+                        path, &format!("Expected a value greater than or equal to {}", min),
+                    ); }
+            } if let Some(max) = max {
+                if value > max { issue(
+                        issues, path,
+                        &format!("Expected a value less than or equal to {}", max), );
+                } }
+        } match field(input, name) {
+            None => {} Some(crate::message::Json::Int(value)) => check(issues, path, min, max, value),
+            Some(crate::message::Json::Float(value)) if value.fract() == 0.0 => {
+                check(issues, path, min, max, value as i64) }
+            Some(_) => issue(issues, path, "Expected integer"), }
+    } fn opt_enum(
+        issues: &mut Issues, input: &crate::message::Json,
+        path: &str, name: &str,
+        values: &[&str], ) {
+        if let Some(value) = opt_string(issues, input, path, name) { if !values.contains(&value.as_str()) {
+                issue( issues,
+                    path, &format!(
+                        "Expected {}", values
+                            .iter() .map(|value| format!("\"{}\"", value))
+                            .collect::<Vec<_>>() .join(" | ")
+                    ), );
+            } }
+    } fn session_id(
+        issues: &mut Issues, input: &crate::message::Json,
+        path: &str, name: &str,
+        required: bool, ) {
+        let value = if required { req_string(issues, input, path, name)
+        } else { opt_string(issues, input, path, name)
+        }; starts_with_check(issues, path, "ses", &value);
+    } fn model_ref(issues: &mut Issues, path: &str, value: &Option<String>) {
+        if let Some(value) = value { let valid = match value.find('/') {
+                None => false, Some(slash) => {
+                    let provider = &value[..slash]; let rest = &value[slash + 1..];
+                    !provider.is_empty() && !provider.contains('#')
+                        && match rest.find('#') { None => !rest.is_empty(),
+                            Some(hash) => { let id = &rest[..hash];
+                                let variant = &rest[hash + 1..];
+                                !id.is_empty() && !variant.is_empty() && !variant.contains('#') }
+                        } }
+            }; if !valid {
+                issue( issues,
+                    path, "Expected a string matching the pattern \
+             ^[^/#]+/[^#]+(?:#[^#]+)?$", );
+            } }
+    } fn trigger(issues: &mut Issues, path: &str, value: &crate::message::Json) {
+        match value { crate::message::Json::Object(_) => {
+                match super::string_field(value, "type").as_deref() { Some("at") => {
+                        req_string(issues, value, &format!("{}.at", path), "at");
+                        opt_string(issues, value, &format!("{}.tz", path), "tz"); }
+                    Some("every") => { req_string(issues, value, &format!("{}.every", path), "every");
+                        opt_string(issues, value, &format!("{}.tz", path), "tz"); }
+                    Some("cron") => { req_string(issues, value, &format!("{}.cron", path), "cron");
+                        opt_string(issues, value, &format!("{}.tz", path), "tz"); }
+                    Some("event") => { req_non_empty(issues, value, &format!("{}.server", path), "server");
+                        req_non_empty(issues, value, &format!("{}.event", path), "event");
+                        match field(value, "args") { None | Some(crate::message::Json::Object(_)) => {}
+                            Some(_) => { issue(issues, &format!("{}.args", path), "Expected an object")
+                            } }
+                    } Some(_) => issue(
+                        issues, &format!("{}.type", path),
+                        "Expected \"at\" | \"every\" | \"cron\" | \"event\"", ),
+                    None => issue(issues, &format!("{}.type", path), "Missing key"), }
+            } _ => issue(issues, path, "Expected an object"),
+        } }
+    fn target(issues: &mut Issues, path: &str, value: &crate::message::Json) { match value {
+            crate::message::Json::Object(_) => { match (
+                    field(value, "session"), field(value, "subagent"),
+                    field(value, "model"), ) {
+                    (Some(_), None, None) => {
+                        session_id(issues, value, &format!("{}.session", path), "session", true) }
+                    (None, Some(_), _) => { req_string(issues, value, &format!("{}.subagent", path), "subagent");
+                        let model = opt_string(issues, value, &format!("{}.model", path), "model");
+                        model_ref(issues, &format!("{}.model", path), &model); }
+                    _ => issue(issues, path, "Expected { session } or { subagent, model? }"), }
+            } _ => issue(issues, path, "Expected an object"),
+        } }
+    fn action(issues: &mut Issues, path: &str, value: &crate::message::Json) { match value {
+            crate::message::Json::Object(_) => { match super::string_field(value, "type").as_deref() {
+                    Some("prompt") => { req_non_empty(issues, value, &format!("{}.prompt", path), "prompt");
+                        if let Some(to_) = field(value, "to") { target(issues, &format!("{}.to", path), &to_);
+                        } }
+                    Some("code") => { req_non_empty(issues, value, &format!("{}.code", path), "code");
+                    } Some("shell") => {
+                        req_non_empty(issues, value, &format!("{}.command", path), "command"); }
+                    Some(_) => issue( issues,
+                        &format!("{}.type", path), "Expected \"prompt\" | \"code\" | \"shell\"",
+                    ), None => issue(issues, &format!("{}.type", path), "Missing key"),
+                } }
+            _ => issue(issues, path, "Expected an object"), }
+    } fn automation_id(issues: &mut Issues, input: &crate::message::Json) {
+        let id = req_string(issues, input, "id", "id"); starts_with_check(issues, "id", "aut_", &id);
+    } fn artifact_files(issues: &mut Issues, input: &crate::message::Json) {
+        match field(input, "files") { None => {}
+            Some(crate::message::Json::Object(entries)) => { for (path, value) in &entries {
+                    if !matches!(value, crate::message::Json::String(_)) {
+                        issue(issues, &format!("files.{}", path), "Expected string"); }
+                } }
+            Some(_) => issue(issues, "files", "Expected an object"), }
+    } let mut issues: Issues = Vec::new();
+    if !matches!(input, crate::message::Json::Object(_)) { issue(&mut issues, "root", "Expected an object");
+    } if issues.is_empty() {
+        let path = super::qualified_path(definition); match path.as_str() {
+            "opencode.session.rename" => { session_id(&mut issues, input, "sessionID", "sessionID", false);
+                non_empty(&mut issues, "title", &req_string(&mut issues, input, "title", "title")); }
+            "opencode.session.move" => { session_id(&mut issues, input, "sessionID", "sessionID", false);
+                req_non_empty(&mut issues, input, "directory", "directory"); }
+            "opencode.worktree_create" => { if let Some(name) = req_string(&mut issues, input, "name", "name") {
+                    if super::trim(&name).is_empty() { issue(&mut issues, "name", "Expected a length of at least 1");
+                    } }
+            } "opencode.worktree_list" | "machine.list" | "automation.list" => {}
+            "opencode.worktree_remove" => { req_non_empty(&mut issues, input, "directory", "directory");
+                opt_bool(&mut issues, input, "force", "force"); }
+            "opencode.models" => { opt_string(&mut issues, input, "query", "query");
+                opt_string(&mut issues, input, "provider", "provider");
+                opt_enum(&mut issues, input, "type", "type", &["chat", "image", "video", "decision"]);
+                opt_bool(&mut issues, input, "all", "all");
+                opt_int(&mut issues, input, "limit", "limit", Some(1), Some(100));
+                opt_int(&mut issues, input, "offset", "offset", Some(0), None); }
+            "opencode.session.create" => { opt_non_empty(&mut issues, input, "title", "title");
+                opt_non_empty(&mut issues, input, "directory", "directory");
+                opt_non_empty(&mut issues, input, "agent", "agent");
+                opt_non_empty(&mut issues, input, "model", "model");
+                opt_non_empty(&mut issues, input, "prompt", "prompt"); }
+            "opencode.session.prompt" => { session_id(&mut issues, input, "sessionID", "sessionID", true);
+                req_non_empty(&mut issues, input, "text", "text"); opt_bool(&mut issues, input, "queue", "queue");
+            } "opencode.session.search" => {
+                opt_string(&mut issues, input, "query", "query");
+                opt_enum(&mut issues, input, "scope", "scope", &["project", "all"]);
+                session_id(&mut issues, input, "sessionID", "sessionID", false);
+                opt_string(&mut issues, input, "directory", "directory");
+                opt_bool(&mut issues, input, "subagents", "subagents");
+                opt_int(&mut issues, input, "limit", "limit", None, None);
+                opt_int(&mut issues, input, "offset", "offset", Some(0), None); }
+            "opencode.session.read" => { session_id(&mut issues, input, "sessionID", "sessionID", true);
+                starts_with_check( &mut issues,
+                    "messageID", "msg_",
+                    &opt_string(&mut issues, input, "messageID", "messageID"), );
+                opt_enum(&mut issues, input, "direction", "direction", &["around", "before", "after"]);
+                opt_int(&mut issues, input, "limit", "limit", None, None);
+                opt_bool(&mut issues, input, "full", "full"); }
+            "opencode.session.interrupt" => { session_id(&mut issues, input, "sessionID", "sessionID", true);
+            } "opencode.artifact_create" => {
+                req_string(&mut issues, input, "title", "title"); artifact_files(&mut issues, input);
+                opt_string(&mut issues, input, "directory", "directory");
+                opt_string(&mut issues, input, "entry", "entry");
+                opt_string(&mut issues, input, "provider", "provider");
+                opt_enum(&mut issues, input, "visibility", "visibility", &["local", "private", "public"]); }
+            "opencode.artifact_read" | "opencode.artifact_delete" => {
+                starts_with_check(&mut issues, "id", "art_", &req_string(&mut issues, input, "id", "id")); }
+            "opencode.artifact_update" => {
+                starts_with_check(&mut issues, "id", "art_", &req_string(&mut issues, input, "id", "id"));
+                opt_string(&mut issues, input, "title", "title"); artifact_files(&mut issues, input);
+                opt_string(&mut issues, input, "directory", "directory");
+                opt_string(&mut issues, input, "entry", "entry"); }
+            "opencode.list_mcp_resources" => { opt_string(&mut issues, input, "server", "server");
+            } "opencode.read_mcp_resource" => {
+                req_string(&mut issues, input, "server", "server"); req_string(&mut issues, input, "uri", "uri");
+            } "opencode.list_mcp_events" => {
+                req_string(&mut issues, input, "server", "server"); }
+            "machine.copy" | "machine.move" => { req_string(&mut issues, input, "from", "from");
+                req_string(&mut issues, input, "to", "to"); }
+            "machine.forward" => { for side in ["from", "to"] {
+                    match field(input, side) { None => issue(&mut issues, side, "Missing key"),
+                        Some(endpoint @ crate::message::Json::Object(_)) => { if let Some(name) =
+                                req_string(&mut issues, &endpoint, &format!("{}.machine", side), "machine") {
+                                let valid = name.len() >= 2 && name.len() <= 63
+                                    && name.as_bytes()[0] >= b'a' && name.as_bytes()[0] <= b'z'
+                                    && name.bytes().all(|c| { (b'a'..=b'z').contains(&c)
+                                            || c.is_ascii_digit() || c == b'-'
+                                    }); if !valid {
+                                    issue( &mut issues,
+                                        &format!("{}.machine", side), "Expected a string matching the pattern \
+                           ^[a-z][a-z0-9-]{1,62}$", );
+                                } else if name == "local" { issue(
+                                        &mut issues, &format!("{}.machine", side),
+                                        "Expected a name other than local", );
+                                } }
+                            match field(&endpoint, "port") { None => issue(
+                                    &mut issues, &format!("{}.port", side),
+                                    "Missing key", ),
+                                Some(_) => opt_int( &mut issues,
+                                    &endpoint, &format!("{}.port", side),
+                                    "port", Some(1),
+                                    Some(65535), ),
+                            } }
+                        Some(_) => issue(&mut issues, side, "Expected an object"), }
+                } }
+            "machine.unforward" => { req_string(&mut issues, input, "id", "id");
+            } "automation.create" => {
+                req_non_empty(&mut issues, input, "name", "name"); match field(input, "trigger") {
+                    Some(value) => trigger(&mut issues, "trigger", &value),
+                    None => issue(&mut issues, "trigger", "Missing key"), }
+                match field(input, "action") { Some(value) => action(&mut issues, "action", &value),
+                    None => issue(&mut issues, "action", "Missing key"), }
+                opt_string(&mut issues, input, "expires", "expires");
+                opt_string(&mut issues, input, "timeout", "timeout"); }
+            "automation.update" => { automation_id(&mut issues, input);
+                opt_non_empty(&mut issues, input, "name", "name"); if let Some(value) = field(input, "trigger") {
+                    trigger(&mut issues, "trigger", &value); }
+                if let Some(value) = field(input, "action") { action(&mut issues, "action", &value);
+                } for name in ["expires", "timeout"] {
+                    match field(input, name) { None
+                        | Some(crate::message::Json::String(_)) | Some(crate::message::Json::Bool(false)) => {}
+                        Some(_) => issue(&mut issues, name, "Expected string | false"), }
+                } }
+            "automation.pause" | "automation.resume" | "automation.delete" => { automation_id(&mut issues, input);
+            } "console_watch.watch" => {
+                opt_string(&mut issues, input, "target", "target");
+                opt_string(&mut issues, input, "server", "server"); opt_string(&mut issues, input, "event", "event");
+                match field(input, "arguments") { None | Some(crate::message::Json::Object(_)) => {}
+                    Some(_) => issue(&mut issues, "arguments", "Expected an object"), }
+                opt_int( &mut issues,
+                    input, "minutes",
+                    "minutes", Some(1),
+                    Some(crate::console_watch::max_minutes()), );
+                opt_bool(&mut issues, input, "unattended", "unattended"); }
+            "console_watch.unwatch" => { req_string(&mut issues, input, "id", "id");
+            } "console_watch.watches" | "console_watch.events" => {}
+            path if path.starts_with("browser.") => { let operation_name = path[8..].to_string();
+                match crate::browser_rpc::validate_tool_input( operation_name,
+                    to_json_json(input), ) {
+                    Ok(_) => {} Err(message) => issue(&mut issues, "", &message),
+                } }
+            _ => {} }
+    } if issues.is_empty() {
+        Ok(()) } else {
+        Err(issues) }
+} /* Dispatch validation that needs no host service; [Ok ()] hands the
+   call to the host handler. */ pub fn validate(
+    session_id: &str, definition: &super::Definition,
+    input: &crate::message::Json, ) -> Result<(), String> {
+    match super::qualified_path(definition).as_str() { "opencode.session.rename" => match super::rename_title(input) {
+            Ok(_) => Ok(()), Err(e) => Err(e),
+        }, "opencode.artifact_create" | "opencode.artifact_update" => {
+            match super::artifact_source(input) { Ok(_) => Ok(()),
+                Err(e) => Err(e), }
+        } "machine.copy" | "machine.move" => {
+            match ( super::string_field(input, "from"),
+                super::string_field(input, "to"), ) {
+                (Some(from), Some(to_)) => transfer_check(&from, &to_), _ => Ok(()),
+            } }
+        "opencode.session.interrupt" => match super::string_field(input, "sessionID") {
+            Some(target) if target == session_id => { Err(super::interrupt_self_error.to_string())
+            } _ => Ok(()),
+        }, _ => Ok(()),
+    } }
+pub fn unavailable(definition: &super::Definition) -> String { format!(
+        "Unable to run {}: no host service is available in this session.", super::qualified_path(definition)
+    ) }
 /* opencode.models output assembly: page grouped by provider in
-   first-appearance order (own provider first from the sort),
-   entries carry variants/cost/status. */
-pub fn models_output_json<T0, T1, T2, T3>(own: T0, query: String, provider: T1, all: T2, limit: i64,
-    offset: i64, entries: T3) {
-
-{ let (page, total, next) = models_search(/*own=*/own, /*query=*/query, /*provider=*/provider,
-            /*all=*/all, /*limit=*/limit, /*offset=*/offset, (entries.iter().cloned().map((|(entry,
-                            _, _, _)| {  entry })).collect::<Vec<_>>())); { let lookup = |entry| {  entries.iter().cloned().find(|__x| ((|(candidate,
-                                _, _, _)| {  ((candidate.provider_id == entry.provider_id) && (candidate.id == entry.id)) }))(__x.clone())).expect("Not_found") /*RT-TODO: List.find raises Not_found*/ };
-            { let provider_ids = page.iter().cloned().fold(Vec::new(), |__acc, __x| ((|acc, entry| {  if acc.contains(&entry.provider_id) { acc } else { super::vec_concat(acc,
-                                vec![entry.provider_id]) } }))(__acc, __x)); crate::message::Json::Object(vec![("providers",
-                            crate::message::Json::Array((provider_ids.iter().cloned().map((|provider_id: String| {  { let models = page.iter().cloned().filter(|__x| ((|entry| {  (entry.provider_id == provider_id) }))(__x.clone())).collect::<Vec<_>>();
-                                crate::message::Json::Object(vec![("id", crate::message::Json::String(provider_id)),
-                                ("name", crate::message::Json::String((match models { [entry, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { entry.provider_name },
-                                [] => { provider_id } }))), ("models", crate::message::Json::Array((models.iter().cloned().map((|entry| {  { let (_,
-                                variants, cost, status) = lookup(entry); crate::message::Json::Object(vec![("id",
-                                crate::message::Json::String((super::str_concat(&super::str_concat(&entry.provider_id,
-                                &"/"), &entry.id)))), ("name", crate::message::Json::String(entry.name)),
-                                ("released", crate::message::Json::Int(entry.released)), ("variants",
-                                crate::message::Json::Array((variants.iter().cloned().map((|variant: String| {  crate::message::Json::String(variant) })).collect::<Vec<_>>()))),
-                                ("cost", cost), ("status", crate::message::Json::String(status))]) } })).collect::<Vec<_>>())))]) } })).collect::<Vec<_>>()))),
-                        ("total", crate::message::Json::Int(total)), ("next", match next { Some(next) => { crate::message::Json::Int(next) },
-                                None => { crate::message::Json::Null } })]) } } }
-}
+   first-appearance order (own provider first from the sort), entries carry variants/cost/status. */
+pub fn models_output_json( own: Option<&str>,
+    query: Option<&str>, provider: Option<&str>,
+    all: bool, limit: i64,
+    offset: i64, entries: &[(ModelEntry, Vec<String>, crate::message::Json, String)],
+) -> crate::message::Json {
+    let plain: Vec<ModelEntry> = entries.iter().map(|(entry, _, _, _)| entry.clone()).collect();
+    let (page, total, next) = models_search(own, query, provider, all, limit, offset, &plain);
+    let lookup = |entry: &ModelEntry| { entries
+            .iter() .find(|(candidate, _, _, _)| {
+                candidate.provider_id == entry.provider_id && candidate.id == entry.id })
+            .expect("Not_found") };
+    let mut provider_ids: Vec<String> = Vec::new(); for entry in &page {
+        if !provider_ids.contains(&entry.provider_id) { provider_ids.push(entry.provider_id.clone());
+        } }
+    crate::message::Json::Object(vec![ (
+            "providers".to_string(), crate::message::Json::Array(
+                provider_ids .iter()
+                    .map(|provider_id| { let models: Vec<&ModelEntry> = page
+                            .iter() .filter(|entry| &entry.provider_id == provider_id)
+                            .collect(); crate::message::Json::Object(vec![
+                            ( "id".to_string(),
+                                crate::message::Json::String(provider_id.clone()), ),
+                            ( "name".to_string(),
+                                crate::message::Json::String(match models.as_slice() {
+                                    [entry, ..] => entry.provider_name.clone(), [] => provider_id.clone(),
+                                }), ),
+                            ( "models".to_string(),
+                                crate::message::Json::Array( models
+                                        .iter() .map(|entry| {
+                                            let (_, variants, cost, status) = lookup(entry);
+                                            crate::message::Json::Object(vec![ (
+                                                    "id".to_string(), crate::message::Json::String(format!(
+                                                        "{}/{}", entry.provider_id, entry.id
+                                                    )), ),
+                                                ( "name".to_string(),
+                                                    crate::message::Json::String( entry.name.clone(),
+                                                    ), ),
+                                                ( "released".to_string(),
+                                                    crate::message::Json::Int(entry.released), ),
+                                                ( "variants".to_string(),
+                                                    crate::message::Json::Array( variants
+                                                            .iter() .map(|variant| {
+                                                                crate::message::Json::String( variant.clone(),
+                                                                ) })
+                                                            .collect(), ),
+                                                ), ("cost".to_string(), super::clone_json(cost)),
+                                                ( "status".to_string(),
+                                                    crate::message::Json::String(status.clone()), ),
+                                            ]) })
+                                        .collect(), ),
+                            ), ])
+                    }) .collect(),
+            ), ),
+        ("total".to_string(), crate::message::Json::Int(total)), (
+            "next".to_string(), match next {
+                Some(next) => crate::message::Json::Int(next), None => crate::message::Json::Null,
+            }, ),
+    ]) }

@@ -2,6 +2,7 @@
 // part 03 of permission
 
 // RT-TODO: continuation of oversized declaration above
+pub fn resolve_pending_continuation() { // RT-TODO: raw OCaml continuation of resolve_pending (p02) + wait_reply below, translate
       (if reply = Always && !waiter.request.required then
          match waiter.request.save with
          | Some(_ :: _ as save) ->
@@ -85,4 +86,4 @@ let wait_reply request =
   Mutex.unlock waiters_mutex;
   answer
 
-}
+} // RT-TODO stitch: close resolve_pending_continuation

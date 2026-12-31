@@ -353,7 +353,7 @@ let base = url.url_head + url.url_rest;
     let segments =
       string_split_on_char '/' pathname  /* RT-TODO: pipe */  list_filter (|x| x != "");
     if list_length segments < 2 {
-      crate::tui_util::truncate_width base max_width
+      crate::tui_util::truncate_width Base MaxWidth
     } else {
       let compact =
         url.url_head + "/\u{2026}/"
@@ -488,8 +488,8 @@ let /* RT-TODO: local rec fn */ go index input =
   go (end_index - 1) (-1)
 }}}}
 pub fn turn_legacy<T0>(messages: T0) {
-!(list_exists (match _arg { /* RT-TODO: function arms/close */ crate::message::Idle(_) => true | _ => false) messages)
-}}
+pub crate: :message::Idle(_) => true | _ => false) messages),
+}
 pub fn turn_duration<T0, T1>(messages: T0, message: T1) {
 match message { /* RT-TODO: match arms/close */
   crate::message::Assistant { time_completed: Some(completed), base, _ } =>       let index =
@@ -501,7 +501,7 @@ match message { /* RT-TODO: match arms/close */
         turn_input_index messages index (turn_legacy messages);
       let start =
         if input_index >= 0 {
-          crate::message::time_created (list_nth messages input_index)
+          crate::message::time_created (ListNth Messages InputIndex)
         } else { base.time_created;
       let duration = int64_to_int (int64_sub completed start);
       if duration > 0 { Some(duration) } else { None
@@ -592,7 +592,7 @@ pub fn turn_metrics_identity_cap() {
 crate::gc_policy::by_tier 4 4 2 2 ()
 }
 pub fn turn_metrics_cache<T0, T1, T2, T3, T4, T5, T6, T7, T8>(essage: T0, t: T1, list: T2, string_arg3: T3, int: T4, option_arg5: T5, float: T6, ashtbl: T7, ref_arg8: T8) {
-std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
+std::sync::Arc::new(crate::sync::Mutex::new(Vec::new()))
 }
 pub fn turn_metrics_remember<T0, T1>(messages: T0, map: T1) {
 turn_metrics_cache =
@@ -714,7 +714,7 @@ let map = hashtbl_create 64;
 }}}}}}}}}}}
 }}
 pub fn turn_metrics_cache_multi<T0, T1, T2, T3, T4, T5, T6, T7>(string_arg0: T0, int: T1, option_arg2: T2, float: T3, ashtbl: T4, t: T5, list: T6, ref_arg7: T7) {
-std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
+std::sync::Arc::new(crate::sync::Mutex::new(Vec::new()))
 }
 pub fn turn_metrics_map<T0>(messages: T0) {
 match
@@ -757,9 +757,9 @@ match
                     (acc * 31)
                     ^ hashtbl_hash
                            ( index,
-                             crate::message::type_name message,
-                             crate::message::id message,
-                             crate::message::time_created message,
+                             crate::message::type_name Message,
+                             crate::message::id Message,
+                             crate::message::time_created Message,
                              extra ) ))
                 (0, 0) messages;
             printf_sprintf "%d|%s|%s|%d" (list_length messages)
@@ -781,7 +781,7 @@ match
           map)
 }}}}}}}
 pub fn styled<T0, T1>(color: T0, theme: T1) /* RT-TODO: labelled/optional params */ {
-crate::tui_theme::style color theme
+crate::tui_theme::style Color Theme
 
 /* routes/session/thinking-syntax.ts generateThinkingSyntax:
    every registered syntax style keeps its attributes (bold,

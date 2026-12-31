@@ -118,7 +118,7 @@ match node { /* RT-TODO: match arms/close */
                           anchor_row = offset,
                           anchor_height = list_length entry_lines,
                           anchor_message_id =
-                            crate::message::id entry.te_message,
+                            crate::message::id Entry.te_message,
                           anchor_assistant = true,
                         },
                       ]
@@ -229,7 +229,7 @@ match node { /* RT-TODO: match arms/close */
                              border in decrease(background.raised),
                              paddingLeft 1 */
                           let border_fg =
-                            crate::tui_theme::decrease ctx.rc_theme
+                            crate::tui_theme::decrease Ctx.rc_theme
                               ctx.rc_theme.crate::tui_theme::background_raised_base
                               1;
                           let block =
@@ -260,7 +260,7 @@ match node { /* RT-TODO: match arms/close */
                                       anchor_height =
                                         list_length block - 1,
                                       anchor_message_id =
-                                        crate::message::id entry.te_message,
+                                        crate::message::id Entry.te_message,
                                       anchor_assistant = true,
                                     },
                                   ]
@@ -590,7 +590,7 @@ let texts =
   match texts { /* RT-TODO: match arms/close */
   Vec::new() => Vec::new(),
   _ =>       let key =
-        crate::message::id message + "|"
+        crate::message::id Message + "|"
         + string_concat ","
             (list_map (|t| string_of_int (string_length t)) texts);
       (match hashtbl_find_opt session_mention_ids_cache key { /* RT-TODO: match arms/close */
@@ -678,7 +678,7 @@ let ctx =
    row count; the footer and subagent row wrap on the rest). */
 }
 pub fn group_summary_spans_cache<T0, T1, T2, T3, T4, T5, T6>(essage: T0, t: T1, list: T2, string_arg3: T3, float: T4, summary_span: T5, ref_arg6: T6) {
-std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
+std::sync::Arc::new(crate::sync::Mutex::new(Vec::new()))
 }
 pub fn group_summary_spans<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, find: T21, subagent_costs: T22, model_names: T23, subagent_running: T24, pending_tools: T25, directory: T26, terminal_width: T27, session_label: T28, width: T29, messages: T30) /* RT-TODO: labelled/optional params */ {
 let cache_key =
@@ -774,7 +774,7 @@ let cache_key =
    (Session.history cache), so identity is a sound key. */
 }}}}}}}}}}
 pub fn timeline_anchors_cache<T0, T1, T2, T3, T4, T5, T6>(essage: T0, t: T1, list: T2, string_arg3: T3, float: T4, timeline_anchor: T5, ref_arg6: T6) {
-std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
+std::sync::Arc::new(crate::sync::Mutex::new(Vec::new()))
 }
 pub fn timeline_anchors<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, find: T21, subagent_costs: T22, model_names: T23, subagent_running: T24, pending_tools: T25, directory: T26, terminal_width: T27, session_label: T28, width: T29, messages: T30) /* RT-TODO: labelled/optional params */ {
 let cache_key =

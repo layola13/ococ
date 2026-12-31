@@ -7,9 +7,14 @@ pub type RtAny = String;
 
 // RT-TODO: nested module/functor
 pub mod claude_agent { // RT-TODO module
-  let provider_id = "claude-agent"
-  let integration_name = "Claude Agent"
-  let setup_url = "https://code.claude.com/docs/en/setup"
+  pub fn provider_id() -> RtAny {
+    "claude-agent"
+  }
+  pub fn integration_name() -> RtAny {
+    "Claude Agent"
+  }
+  pub fn setup_url() -> RtAny {
+    "https://code.claude.com/docs/en/setup"
 
   /* tools/names.ts: offered tools are exposed to Claude Code as
      MCP tools under this prefix; the short name keeps the full
@@ -17,9 +22,12 @@ pub mod claude_agent { // RT-TODO module
      of [a-zA-Z0-9_-] passes through; anything else is sanitized
      and suffixed with the first 10 hex chars of its sha256 so
      distinct names stay distinct. */
-  let tool_prefix = "mcp__opencode__"
+  }
+  pub fn tool_prefix() -> RtAny {
+    "mcp__opencode__"
 
-  let short_tool_name name =
+  }
+  pub fn short_tool_name(name: RtAny) -> RtAny {
     let limit = 64 - rt_string_length tool_prefix in
     let valid_char = function
       | RtAny' .. RtAny' | 'A' .. 'Z' | '0' .. '9' | RtAny' | '-' -> true
@@ -44,7 +52,8 @@ pub mod claude_agent { // RT-TODO module
 
   /* Undefined for a tool we did not offer: Claude Code answers
      those calls itself, without our hooks or server. */
-  let original_tool_name name tools =
+  }
+  pub fn original_tool_name(name: RtAny, tools: RtAny) -> RtAny {
     rt_list_find_opt (fun tool -> tool_prefix + short_tool_name tool = name) tools
 
   /* query-options.ts toolAliases: Claude Code also accepts the
@@ -52,7 +61,8 @@ pub mod claude_agent { // RT-TODO module
      and the tool server. No tools, no aliases; a short name
      already carrying the prefix gets no self-alias; a repeated
      short name keeps the later toolRtAny mapping. */
-  let tool_aliases tools =
+  }
+  pub fn tool_aliases(tools: RtAny) -> RtAny {
     match tools with
     | [] -> None
     | _ ->
@@ -71,7 +81,8 @@ pub mod claude_agent { // RT-TODO module
   /* session.ts: Claude Code resolves aliases for hooks and MCP,
      but the assistant message keeps the modelRtAny spelling, so a
      bare tool_use name is rewritten to its MCP name here. */
-  let rewrite_bare_tool_name aliases name =
+  }
+  pub fn rewrite_bare_tool_name(aliases: RtAny, name: RtAny) -> RtAny {
     match aliases with
     | None -> name
     | Some aliases -> rt_option_value (rt_list_assoc_opt name aliases) default: name
@@ -80,8 +91,10 @@ pub mod claude_agent { // RT-TODO module
      quota errors as JSON so plugins can read the window and its
      reset without parsing the message; only a limited error
      with a reported window carries a body. */
-  let quota_body ~limited ~rejected =
+  }
+  pub fn quota_body(limited: RtAny, rejected: RtAny) -> RtAny {
     if limited then rt_option_map crate::json::to_string rejected else None
+  }
 }
 
 
@@ -91,23 +104,26 @@ pub mod claude_agent { // RT-TODO module
 pub mod attribution { // RT-TODO module
   pub enum UserWins { All, Keys(Vec<String>) }
 
-  type rule = {
-    id : String;
-    package : String;
-    base_url : Option<String>;
-    headers : Vec<(string, string)>;
-    user_wins : user_wins;
-    configured_only : bool;
-    active_only : bool;
-    provider_id : Option<String>;
+  pub struct Rule {
+    pub id: String,
+    pub package: String,
+    pub base_url: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub user_wins: UserWins,
+    pub configured_only: bool,
+    pub active_only: bool,
+    pub provider_id: Option<String>,
   }
 
-  let referer =
+  pub fn referer() -> RtAny {
     [ ("HTTP-Referer", "https://opencode.ai/"); ("X-Title", "opencode") ]
 
-  let openai_compatible = "@opencode/ai/providers/openai-compatible"
+  }
+  pub fn openai_compatible() -> RtAny {
+    "@opencode/ai/providers/openai-compatible"
 
-  let kilo =
+  }
+  pub fn kilo() -> RtAny {
     {
       id = "opencode.provider.kilo";
       package = openai_compatible;
@@ -119,7 +135,8 @@ pub mod attribution { // RT-TODO module
       provider_id = None;
     }
 
-  let zenmux =
+  }
+  pub fn zenmux() -> RtAny {
     {
       id = "opencode.provider.zenmux";
       package = openai_compatible;
@@ -131,7 +148,8 @@ pub mod attribution { // RT-TODO module
       provider_id = None;
     }
 
-  let nvidia =
+  }
+  pub fn nvidia() -> RtAny {
     {
       id = "opencode.provider.nvidia";
       package = openai_compatible;
@@ -143,7 +161,8 @@ pub mod attribution { // RT-TODO module
       provider_id = None;
     }
 
-  let cerebras =
+  }
+  pub fn cerebras() -> RtAny {
     {
       id = "opencode.provider.cerebras";
       package = "@opencode/ai/providers/cerebras";
@@ -157,7 +176,8 @@ pub mod attribution { // RT-TODO module
       provider_id = Some "cerebras";
     }
 
-  let llmgateway =
+  }
+  pub fn llmgateway() -> RtAny {
     {
       id = "opencode.provider.llmgateway";
       package = openai_compatible;
@@ -169,9 +189,12 @@ pub mod attribution { // RT-TODO module
       provider_id = None;
     }
 
-  let rules = [ kilo; zenmux; nvidia; cerebras; llmgateway ]
+  }
+  pub fn rules() -> RtAny {
+    [ kilo; zenmux; nvidia; cerebras; llmgateway ]
 
-  let base_url_of (provider : crate::models_catalog::provider_info) =
+  }
+  pub fn base_url_of(provider: RtAny, crate_: RtAny) -> RtAny {
     match provider.settings with
     | Some settings -> (
         match crate::json::find "baseURL" settings with
@@ -179,7 +202,8 @@ pub mod attribution { // RT-TODO module
         | _ -> None)
     | None -> None
 
-  let matches ?configured rule (provider : crate::models_catalog::provider_info) =
+  }
+  pub fn matches(configured: RtAny, rule: RtAny, provider: RtAny, crate_: RtAny) -> RtAny {
     (not (rule.active_only && provider.activation = crate::models_catalog::Disabled))
     && provider.package = rule.package
     && (match rule.provider_id with
@@ -194,7 +218,8 @@ pub mod attribution { // RT-TODO module
 
   /* stamp: user-configured values stay for userWins headers (all of
      them when userWins is true); the rest are overwritten. */
-  let stamp rule current =
+  }
+  pub fn stamp(rule: RtAny, current: RtAny) -> RtAny {
     let kept =
       match rule.user_wins with
       | All -> rt_list_map fst rule.headers
@@ -213,13 +238,15 @@ pub mod attribution { // RT-TODO module
           else headers @ [ (key, value) ])
       current rule.headers
 
-  let apply ?configured rule providers =
+  }
+  pub fn apply(configured: RtAny, rule: RtAny, providers: RtAny) -> RtAny {
     rt_list_map
       (fun (provider : crate::models_catalog::provider_info) ->
         if matches ?configured rule provider then
           { provider with headers = Some (stamp rule provider.headers) }
         else provider)
       providers
+  }
 }
 
 

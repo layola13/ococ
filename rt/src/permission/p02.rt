@@ -52,6 +52,7 @@ pub struct EvaluateOptions {
   pub machine_case_insensitive: Option<Box<dyn Fn(String) -> Option<bool>>>,
 }
 
+pub fn default_options() { // RT-TODO: raw OCaml segment below, translate bindings
 let default_options =
   { case_insensitive = None; machine_case_insensitive = None }
 
@@ -426,13 +427,15 @@ let site url =
 
 /* ---------- errors (permission.ts) ---------- */
 
+} // RT-TODO stitch: close raw segment default_options
 pub struct Blocked {
-  pub rules: ruleset,
+  pub rules: Ruleset,
   pub permission: String,
-  pub resources: String list_,
-  pub reason: String option_,
+  pub resources: Vec<String>,
+  pub reason: Option<String>,
 }
 
+pub fn blocked_message() { // RT-TODO: raw OCaml segment below, translate bindings
 let blocked_message blocked =
   Option.value blocked.reason
     ("Permission denied: " ^ blocked.permission)
@@ -484,13 +487,15 @@ let noninteractive_requested_message (request : request) =
 /* Config policy statements in entry order (earliest-loaded first);
    the earliest match wins, so a managed deny cannot be lifted by a
    later user/project allow. */
+} // RT-TODO stitch: close raw segment blocked_message
 pub struct ManagedStatement {
   pub m_action: String,
   pub m_resource: String,
-  m_effect : string_; /* allow | deny */
+  pub m_effect: String, /* allow | deny */
   pub m_message: String,
 }
 
+pub fn policy_blocked_message() { // RT-TODO: raw OCaml segment below, translate bindings
 let policy_blocked_message organization =
   match organization with
   | Some name when name != "" -> "Blocked by " ^ name ^ "'s policy"
@@ -688,12 +693,14 @@ let cascade_reaches (answered : request) (other : request) =
 
 type_ outcome = Pending | Approved | Rejected option_
 
+} // RT-TODO stitch: close raw segment policy_blocked_message
 pub struct Store {
-  mutable pending : (request * outcome ref_) list_;
-  mutable saved : (string_ * string_) list_;
-  pub policy: policy,
+  pub pending: Vec<(Request, std::sync::Arc<std::sync::Mutex<Outcome>>)>, // RT-TODO: mutable (request * outcome ref) list
+  pub saved: Vec<(String, String)>, // RT-TODO: mutable (string * string) list
+  pub policy: Policy,
 }
 
+pub fn create_store() { // RT-TODO: raw OCaml segment below, translate bindings
 let create_store ~policy = { pending = []; saved = []; policy }
 
 let ask store request =
@@ -775,12 +782,14 @@ let reply store ~request_id ~reply ?message () =
    same pending set the list_/get/reply handlers read, so an ask
    raised by a real tool is visible and answerable over HTTP. */
 
+} // RT-TODO stitch: close raw segment create_store
 pub struct Waiter {
-  pub request: request,
-  pub seq: int_,
-  mutable answer : (reply * Option<String>) option_;
+  pub request: Request,
+  pub seq: i64,
+  pub answer: Option<(Reply, Option<String>)>, // RT-TODO: mutable (reply * string option) option
 }
 
+pub fn waiter_seq() { // RT-TODO: raw OCaml segment below, translate bindings
 let waiter_seq = ref_ 0
 
 /* Bus publication seam: the serve producer registers here so
@@ -882,3 +891,4 @@ let resolve_pending ~request_id ~reply ?message () =
   | Some waiter ->
       let answered = ref_ [ waiter ] in
       waiter.answer <- Some((reply, message));
+} // RT-TODO stitch: close raw segment waiter_seq

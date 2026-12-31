@@ -231,7 +231,7 @@ pub struct SessionEntry {
     pub viewed_ms: Option<i64>,
     pub outcome: Option<String>,
     /* RT-TODO: field / * SessionInfo.agent: subagents-tab row label */
-  pub agent: String option,
+  pub agent: Option<String>,
 }
 pub fn make_session_entry<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(directory: T0, project_id: T1, subpath: T2, parent_id: T3, archived: T4, false_arg5: T5, created_ms: T6, updated_ms: T7, footer: T8, gutter: T9, cost: T10, idle_ms: T11, viewed_ms: T12, outcome: T13, agent: T14, id: T15, title: T16) /* RT-TODO: labelled/optional params */ {
 {
@@ -337,7 +337,7 @@ let cps = array_of_list (crate::fuzzy::codepoints text);
     let buf = buffer_create (string_length text);
     buffer_add_string buf "\u{2026}";
     for i in count - keep..=count - 1 {
-      crate::fuzzy::encode_cp buf cps[i]
+      crate::fuzzy::encode_cp Buf Cps[I]
     };
     buffer_contents buf
 
@@ -355,11 +355,11 @@ if max <= 0 { ""
       let keep_end = (max - 1) / 2;
       let buf = buffer_create (string_length text);
       for i in 0..=keep_start - 1 {
-        crate::fuzzy::encode_cp buf cps[i]
+        crate::fuzzy::encode_cp Buf Cps[I]
       };
       buffer_add_string buf "\u{2026}";
       for i in count - keep_end..=count - 1 {
-        crate::fuzzy::encode_cp buf cps[i]
+        crate::fuzzy::encode_cp Buf Cps[I]
       };
       buffer_contents buf
 
@@ -592,15 +592,15 @@ pub struct ModelEntry {
     pub favorite: bool,
     pub free: bool,
     pub detail_text: Option<String>,
-    // RT-TODO: record field /* model-options.tsx ModelDetail facts */   recent_rank : Option<i64>
-    // RT-TODO: record field /* model-preference recent order */   favorite_rank : Option<i64>
-    // RT-TODO: record field /* model-preference favorite order */   family : Option<String>
-    // RT-TODO: record field /* dialogs/model.rs Row.version: models.dev family; with the
-         unversioned title it groups a model's versions */   variants : Vec<String>
-    // RT-TODO: record field /* dialogs/model.rs Row.variants */   facts_text : String
-    // RT-TODO: record field /* dialogs/model.rs facts: context, price or Free, release
-         month, beta/alpha, shown under the list */   deprecated : bool
-    // RT-TODO: record field /* dialogs/model.rs: deprecated models leave the catalog and
+    pub recent_rank: Option<i64>,
+    pub favorite_rank: Option<i64>,
+    pub family: Option<String>,
+    /* RT-TODO: record field dialogs/model.rs Row.version: models.dev family; with the
+         */ pub variants: Vec<String>,
+    pub facts_text: String,
+    /* RT-TODO: record field dialogs/model.rs facts: context, price or Free, release
+         */ pub deprecated: bool,
+    /* RT-TODO: record field dialogs/model.rs: deprecated models leave the catalog and
          the free list, but a deprecated favorite/recent keeps its
          Favorites/Recent row */
 }/* dialogs/model.rs unversioned: the title without its version
@@ -631,10 +631,10 @@ let chars = array_of_list (crate::fuzzy::codepoints (crate::fuzzy::lowercase_str
       };
       if at < array_length chars && is_alnum chars[at] {
         for i in start..=at - 1 {
-          crate::fuzzy::encode_cp kept chars[i]
+          crate::fuzzy::encode_cp Kept Chars[I]
 }}
   };
-  buffer_contents kept  /* RT-TODO: pipe */  crate::fuzzy::codepoints
+  pub crate: :fuzzy::codepoints,
   list_fold_left
        (|(words, word) cp|          if is_alnum cp { (words, cp  /* RT-TODO: cons */ +  word)
          } else { if word = Vec::new() { (words, Vec::new())
@@ -651,7 +651,7 @@ let chars = array_of_list (crate::fuzzy::codepoints (crate::fuzzy::lowercase_str
    favorite marker * in the trailing slot, footer actions
    connect integration ctrl+a / favorite ctrl+f. */
 /* dialogs/model.rs + dialogs/free_models.rs favorite action
-   title: it reads the selected row (favorite_now), not the
+   title: It Reads The Selected Row (FavoriteNow), Not The
    current model. On open the select focuses the current row
    when it is listed, else its first row. */
 }}}

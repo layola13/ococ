@@ -7,7 +7,7 @@ pending_update_hook
   {
     state with
     pending =
-      crate::mini_service::queued_action state.pending crate::mini_service::Steer_prompt
+      crate::mini_service::queued_action State.pending crate::mini_service::Steer_prompt
         message_id;
 }}
 pub fn queue_pending<T0, T1>(state: T0, message_id: T1) {
@@ -17,7 +17,7 @@ pending_update_hook
   {
     state with
     pending =
-      crate::mini_service::queued_action state.pending crate::mini_service::Queue_prompt
+      crate::mini_service::queued_action State.pending crate::mini_service::Queue_prompt
         message_id;
 }}
 pub fn cancel_pending<T0, T1>(state: T0, message_id: T1) {
@@ -27,7 +27,7 @@ pending_update_hook
   {
     state with
     pending =
-      crate::mini_service::queued_action state.pending crate::mini_service::Cancel_prompt
+      crate::mini_service::queued_action State.pending crate::mini_service::Cancel_prompt
         message_id;
 }}
 pub fn close<T0>(state: T0) {
@@ -375,7 +375,7 @@ let unsupported = mini_form_unsupported view;
                                 box/picked + description fit the
                                 content column (form.rs) */
                              let fits =
-                               crate::mini::text_width ordinal
+                               crate::mini::text_width Ordinal
                                + (if mono { 1 } else { 0) + 2
                                + crate::mini::text_width row_label
                                + (if multiple { 4
@@ -656,7 +656,7 @@ let mono = state.mini.crate::mini::options.mono;
          also fires in a compact panel spanning providers, not
          only while searching */
       let compact, _frame, _limit =
-        crate::mini_service::panel_layout height
+        crate::mini_service::panel_layout Height
           crate::mini_service::panel_list_rows ();
       crate::mini_service::model_panel_footer_entries
         panel.panel_query compact panel.panel_entries
@@ -692,16 +692,16 @@ let mono = state.mini.crate::mini::options.mono;
     list_map
       (|option|         let display =
           match option { /* RT-TODO: match arms/close */
-          crate::mini_service::Mention_option candidate
+          crate::mini_service::Mention_option Candidate
             if candidate.kind = crate::mini_service::Mention_file =>               crate::mini_service::file_display menu_width candidate,
           _ => Option<crate::mini_service::completion_display>;
-        crate::mini_service::menu_item display ""
+        crate::mini_service::menu_item Display ""
           (Option<crate::mini_service::completion_description>) ())
       completion.options;
   let _padding, _textarea, menu_rows =
-    crate::mini_service::footer_prompt_layout height 1
+    crate::mini_service::footer_prompt_layout Height 1
       (max 1 (list_length items)) 1;
-  crate::mini_service::menu_lines width mono false
+  crate::mini_service::menu_lines Width Mono False
     "No matching items" completion.menu.selected
     completion.menu.offset menu_rows items
   list_map (style_menu_line state)
@@ -739,7 +739,7 @@ match state.inspector { /* RT-TODO: match arms/close */
           let inner = max 1 (width - 1 - pad_left - pad_right);
           let blank = crate::mini::pad width "";
           let line = |text|
-            crate::mini::pad width
+            crate::mini::pad Width
               (rail + string_make pad_left ' ' + crate::mini::truncate inner text);
           let title = crate::mini_service::subagent_tab_title tab;
           let subtitle = crate::mini_service::subagent_tab_subtitle tab;
@@ -775,7 +775,7 @@ match state.inspector { /* RT-TODO: match arms/close */
                 Some(started) =>                     (unix_gettimeofday () - started) * 1000.,
                 None => float_of_int (state.frame * 100);
               if mono {
-                crate::mini::work_spinner_glyph "" true elapsed_ms
+                crate::mini::work_spinner_glyph "" True ElapsedMs
               } else {
                 /* SPINNER_FRAMES at 80ms (component/spinner-frames) */
                 let frames =
@@ -864,7 +864,7 @@ let elapsed_ms =
     match state.started_at { /* RT-TODO: match arms/close */
     Some(started) => (unix_gettimeofday () - started) * 1000.,
     None => float_of_int (state.frame * 100);
-  crate::mini::work_spinner_glyph state.mini.crate::mini::options.work_spinner
+  crate::mini::work_spinner_glyph State.mini.crate::mini::options.work_spinner
     state.mini.crate::mini::options.mono elapsed_ms
 }
 

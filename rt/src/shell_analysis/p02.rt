@@ -1,7 +1,8 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn scan_string(depth: _, input: _) {
+use super::{p01::*,p03::*,p04::*,p05::*,p06::*,p07::*,p08::*};
+pub fn scan_string(depth: super::RtTodo, input: super::RtTodo) {
     if ((input.len() as i64) > max_input_length) {
         Opaque("invalid-structure")
     } else {
@@ -24,7 +25,7 @@ pub fn scan_string(depth: _, input: _) {
                 }) })() {
                     Ok(__v) => __v,
                     Err(__exn) => match __exn {
-                        Opaque_exn(reason) => Opaque(reason),
+                        reason => Opaque(reason), // RT-TODO: Opaque_exn identity
                     },
                 }
             }
@@ -32,7 +33,7 @@ pub fn scan_string(depth: _, input: _) {
     }
 }
 // Scan a nested command string and append its commands.
-pub fn scan_nested(_st: _, depth: _, text: _) {
+pub fn scan_nested(_st: super::RtTodo, depth: super::RtTodo, text: super::RtTodo) {
     match (scan_string)((depth + 1), text) {
         Opaque(reason) => (opaque)(reason),
         Scanned(commands) => commands,
@@ -40,7 +41,7 @@ pub fn scan_nested(_st: _, depth: _, text: _) {
 }
 /* nested commands keep their order after the owning command;
          they are collected separately by the caller via a marker  */
-pub fn skip_blanks(st: _) {
+pub fn skip_blanks(st: super::RtTodo) {
     while match (peek)(st) {
         Some(c) if (is_blank)(c) => true,
         Some(b'\\') => ((peek_at)(st, 1) == Some(b'\n')),
@@ -53,7 +54,7 @@ pub fn skip_blanks(st: _) {
         };
     }
 }
-pub fn skip_comment(st: _) {
+pub fn skip_comment(st: super::RtTodo) {
     while match (peek)(st) {
         // at '#', only a comment at a word boundary; caller ensures that
         Some(b'\n') | None => false,
@@ -62,7 +63,7 @@ pub fn skip_comment(st: _) {
         { st.pos = (st.pos + 1); };
     }
 }
-pub fn skip_separators(st: _) {
+pub fn skip_separators(st: super::RtTodo) {
     {
         fn go(_unit: ()) {
             {
@@ -97,7 +98,7 @@ pub fn skip_separators(st: _) {
 /* After a newline, heredoc bodies follow in order. Unquoted heredocs
    evaluate substitutions; those nested commands are permission
    resources too.  */
-pub fn consume_heredocs(st: _) {
+pub fn consume_heredocs(st: super::RtTodo) {
     {
         let pending = st.heredocs;
         {
@@ -153,7 +154,7 @@ pub fn consume_heredocs(st: _) {
         }
     }
 }
-pub fn extract_substitutions(st: _, text: _) {
+pub fn extract_substitutions(st: super::RtTodo, text: super::RtTodo) {
     {
         let n = (text.len() as i64);
         {
@@ -206,7 +207,7 @@ pub fn extract_substitutions(st: _, text: _) {
 /* Read one word. Returns (cooked, raw, nested commands).
    Cooked value: quotes removed, escapes resolved, expansions kept
    verbatim (they are not static).  */
-pub fn read_word(st: _, depth: _) {
+pub fn read_word(st: super::RtTodo, depth: super::RtTodo) {
     {
         let start = st.pos;
         {
@@ -444,7 +445,7 @@ pub fn read_word(st: _, depth: _) {
         }
     }
 }
-pub fn read_dollar_paren(st: _, depth: _, cooked: _, nested: _) {
+pub fn read_dollar_paren(st: super::RtTodo, depth: super::RtTodo, cooked: super::RtTodo, nested: super::RtTodo) {
     {
         /* at '$', next '(' ; arithmetic $((...)) has no command resource of
      its own but may contain substitutions  */
@@ -477,7 +478,7 @@ pub fn read_dollar_paren(st: _, depth: _, cooked: _, nested: _) {
         }
     }
 }
-pub fn read_dollar_brace(st: _, depth: _, cooked: _, nested: _) {
+pub fn read_dollar_brace(st: super::RtTodo, depth: super::RtTodo, cooked: super::RtTodo, nested: super::RtTodo) {
     {
         let open_pos = (st.pos + 2);
         {
@@ -501,7 +502,7 @@ pub fn read_dollar_brace(st: _, depth: _, cooked: _, nested: _) {
         }
     }
 }
-pub fn read_backtick(st: _, depth: _, cooked: _, nested: _) {
+pub fn read_backtick(st: super::RtTodo, depth: super::RtTodo, cooked: super::RtTodo, nested: super::RtTodo) {
     match st.input[((st.pos + 1)) as usize..].find(b'`' as char).map(|i| i as i64 + (st.pos + 1)) {
         None => (opaque)("unterminated-quote"),
         Some(close) => {
@@ -517,7 +518,7 @@ pub fn read_backtick(st: _, depth: _, cooked: _, nested: _) {
     }
 }
 // Redirect operators, longest first (scan.ts BASH_REDIRECTS).
-pub fn redirect_op(st: _) {
+pub fn redirect_op(st: super::RtTodo) {
     {
         let ops = vec!["&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">&", ">|", ">>", ">", "<"];
         ops.iter().cloned().find(|x| ((starts_with)(st))(x.clone()))
@@ -525,7 +526,7 @@ pub fn redirect_op(st: _) {
 }
 /* One simple command: words and redirects until a list operator,
    separator, or a stop word. Returns nested commands in order.  */
-pub fn scan_simple(st: _, depth: _, stop: _) {
+pub fn scan_simple(st: super::RtTodo, depth: super::RtTodo, stop: super::RtTodo) {
     {
         let start = st.pos;
         {
@@ -549,7 +550,7 @@ pub fn scan_simple(st: _, depth: _, stop: _) {
                                             {
                                                 let mut end_pos = Box::new(st.pos);
                                                 {
-                                                    fn is_assignment(raw: _) {
+                                                    fn is_assignment(raw: super::RtTodo) {
                                                         {
                                                             let n = (raw.len() as i64);
                                                             {
@@ -750,9 +751,9 @@ pub fn scan_simple(st: _, depth: _, stop: _) {
         }
     }
 }
-pub fn drop(n: _, list: _) {
+pub fn drop(n: super::RtTodo, list: super::RtTodo) {
     {
-        fn go(n: _, __arg: _) {
+        fn go(n: super::RtTodo, __arg: super::RtTodo) {
             match __arg {
                 [] => Vec::new(),
                 /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: rest */ if (n > 0) => (go)((n - 1), rest),
@@ -762,7 +763,7 @@ pub fn drop(n: _, list: _) {
         (go)(n, list)
     }
 }
-pub fn read_word_into(st: _, depth: _, words: _, raw_words: _, nested: _, command_index: _, assignment_prefix: _, is_assignment: _) {
+pub fn read_word_into(st: super::RtTodo, depth: super::RtTodo, words: super::RtTodo, raw_words: super::RtTodo, nested: super::RtTodo, command_index: super::RtTodo, assignment_prefix: super::RtTodo, is_assignment: super::RtTodo) {
     {
         let (cooked, raw, nest) = (read_word)(st, depth);
         {
@@ -789,7 +790,7 @@ pub fn read_word_into(st: _, depth: _, words: _, raw_words: _, nested: _, comman
         }
     }
 }
-pub fn read_redirect(st: _, depth: _, words: _, nested: _, has_redirect: _, has_file_redirect: _, redirect_word_count: _, redirect_prefix_end: _, start: _) {
+pub fn read_redirect(st: super::RtTodo, depth: super::RtTodo, words: super::RtTodo, nested: super::RtTodo, has_redirect: super::RtTodo, has_file_redirect: super::RtTodo, redirect_word_count: super::RtTodo, redirect_prefix_end: super::RtTodo, start: super::RtTodo) {
     {
         match (*redirect_word_count) {
             None => { *redirect_word_count = Some((words.len() as i64)); },
@@ -851,4 +852,24 @@ pub fn read_redirect(st: _, depth: _, words: _, nested: _, has_redirect: _, has_
                                                                             (opaque)("invalid-redirect");
                                                                         };
                                                                         {
-}}}}}}}}}}} // RT-TODO: stitch oversized fn continuation in next part (no include! in rattle)
+                                                                            let quoted = (raw.contains(b'\'' as char) || raw.contains(b'"' as char));
+                                                                            { st.heredocs = { let mut v = st.heredocs.clone(); v.extend(vec![(delimiter, quoted)]); v }; }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            };
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

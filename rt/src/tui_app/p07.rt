@@ -196,7 +196,7 @@ pub fn awaiting_visible_permission<R>(state: State) -> R {
 // routes/session/location-missing.tsx: only a typed
 // LocationNotFound (directory gone) blocks the prompt; remote
 // workspace locations never probe the host filesystem.
-pub fn compute_location_unavailable<R>(session: crate::session::Session) -> R {
+pub fn compute_location_unavailable<R>(session: crate::session::T) -> R {
     let mut directory = session.location.directory;
     if (((directory == "".to_string()) || (session.location.workspaceID != None)) || (crate::session::history(session) == Vec::new())) {
         None
@@ -365,11 +365,11 @@ pub fn model_names_cache() -> &'static std::sync::Mutex<Option<(Vec<crate::tui_d
 }
 
 pub fn model_names_of(state: State) -> Vec<String> {
-    match model_names_cache().lock().unwrap().clone() {
+    match model_names_cache().lock().clone() {
         Some((models, names)) if (models == state.models) /* physical equality in OCaml */ => names,
         _ => {
             let mut names = list_map((|entry: crate::tui_dialog::ModelEntry| (entry.provider_id, entry.model_id, entry.name)), state.models);
-            *model_names_cache().lock().unwrap() = Some((state.models, names));
+            *model_names_cache().lock() = Some((state.models, names));
             names
         },
     }
@@ -401,7 +401,7 @@ pub fn find_matches_of<R>(state: State) -> R {
         let mut queued_ids = (|__a0| list_map((|entry| entry.pending_id), __a0))((|__a0| list_filter((|entry| {
             ((entry.pending_session_id == crate::session::id(tui.session)) && (entry.pending_delivery == Delivery::Queue))
         }), __a0))(state.queued));
-        match find_matches_cache().lock().unwrap().clone() {
+        match find_matches_cache().lock().clone() {
             Some((cached_history, cached_revert, cached_queued, query, source, matches)) if (((((cached_history == history) /* physical equality in OCaml */ && (cached_revert == revert_id)) && (cached_queued == queued_ids)) && (query == state.find_query)) && (source == tui.session_markdown_source)) => matches,
             _ => {
                 let mut visible = (|__a0| list_filter((|message| !((list_mem((crate::message::id(message)), queued_ids)))), __a0))(((crate::tui_live::visible_history(tui))).0);
@@ -416,7 +416,7 @@ pub fn find_matches_of<R>(state: State) -> R {
                     }
                 };
                 let mut matches = crate::tui_find::matches(shown, visible, state.find_query);
-                *find_matches_cache().lock().unwrap() = Some((history, revert_id, queued_ids, state.find_query, tui.session_markdown_source, matches));
+                *find_matches_cache().lock() = Some((history, revert_id, queued_ids, state.find_query, tui.session_markdown_source, matches));
                 matches
             },
         }

@@ -16,7 +16,7 @@ pub struct Described {
   pub info: Option<AudioInfo>,
 }
 
-pub fn mime_of_format(__arg) {
+pub fn mime_of_format<Arg0>(__arg: Arg0){
   match __arg {
   "wav" => { "audio/wav"
   } "pcm" => { "audio/pcm"
@@ -29,7 +29,7 @@ pub fn mime_of_format(__arg) {
 
 // OpenAI: describe in the format the body actually asked for
 // (native/http body response_format wins over the format field).
-pub fn describe_openai(format, native_format) {
+pub fn describe_openai<Arg0, Arg1>(format: Arg0, native_format: Arg1){
   let format = option::value(native_format, (option::value(format, "mp3")));
   if format == "pcm" {
     Described {
@@ -54,7 +54,7 @@ pub fn describe_openai(format, native_format) {
 // Deepgram (deepgram-speech.ts finish): headerless encodings are
 // linear16 (24000 default), mulaw/alaw (8000); raw encodings ride in
 // a default WAV container; default encoding is MP3.
-pub fn describe_deepgram(encoding, container, sample_rate) {
+pub fn describe_deepgram<Arg0, Arg1, Arg2>(encoding: Arg0, container: Arg1, sample_rate: Arg2){
   let headerless =
     match encoding {
       Some("linear16") => { Some(("pcm_s16le", "audio/pcm", 24000))
@@ -93,16 +93,16 @@ pub fn describe_deepgram(encoding, container, sample_rate) {
       } } }
 }
 
-pub fn sample_rate_of_mime(mime) {
+pub fn sample_rate_of_mime<Arg0>(mime: Arg0){
   match mime {
   None => { None
   } Some(mime) => { (
     let lower = string::lowercase_ascii(mime);
-    fn find(i) {
+    fn find<Arg0>(i: Arg0){
       if i + 5 > string::length(lower) { None
       } else if string::sub(lower, i, 5) == "rate=" {
         let digits = buffer::create(8);
-        fn take(j) {
+        fn take<Arg0>(j: Arg0){
           if j < string::length(lower) && lower[j] >= '0' && lower[j] <= '9'
           { {
             buffer::add_char(digits, lower[j]);
@@ -118,7 +118,7 @@ pub fn sample_rate_of_mime(mime) {
 
 // Google (google-speech.ts finish): WAV stays WAV; anything else is
 // raw PCM at the mime's rate (24000 default), mediaType preserved.
-pub fn describe_google(mime_type) {
+pub fn describe_google<Arg0>(mime_type: Arg0){
   let sample_rate = option::value((sample_rate_of_mime(mime_type)), 24000);
   let base =
     match mime_type {
@@ -163,7 +163,7 @@ pub struct Unsupported {
   pub route: String,
 }
 
-pub fn provider_of_route(__arg) {
+pub fn provider_of_route<Arg0>(__arg: Arg0){
   match __arg {
   "openai-speech" => { "openai"
   } "google-speech" => { "google"
@@ -175,12 +175,12 @@ pub fn provider_of_route(__arg) {
 }
 
 // /^gemini-3\.8-.*-tts(?:-|$)/
-pub fn is_gemini_38_tts(model) {
+pub fn is_gemini_38_tts<Arg0>(model: Arg0){
   let prefix = "gemini-3.8-";
   let n = string::length(model) ; let p = string::length(prefix);
   if n < p || string::sub(model, 0, p) != prefix { false
   } else {
-    fn go(i) {
+    fn go<Arg0>(i: Arg0){
       if i + 4 > n { false
       } else if
         string::sub(model, i, 4) == "-tts"
@@ -197,15 +197,15 @@ pub use is_gemini_38_tts as is_gemini_38;
 // checked before any network I/O. timestamps=false never asks.
 // Field order follows each protocol's `unsupported` list
 // (route/media.ts rejectUnsupported runs before body.from).
-pub fn check_unsupported_full(speed /*RT-TODO optional param type*/, language /*RT-TODO optional param type*/, provider /*RT-TODO optional param type*/, language_allowed /*RT-TODO optional param type*/, route, model, format, timestamps, instructions, voice, stream) {
+pub fn check_unsupported_full<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9, Arg10>(speed /*RT-TODO optional param type*/: Arg0, language /*RT-TODO optional param type*/: Arg1, provider /*RT-TODO optional param type*/: Arg2, language_allowed /*RT-TODO optional param type*/: Arg3, route: Arg4, model: Arg5, format: Arg6, timestamps: Arg7, instructions: Arg8, voice: Arg9, stream: Arg10){
   let language_allowed = language_allowed.unwrap_or(false);
   let speed = option::join(speed);
   let language = option::join(language);
   let provider =
     match provider { Some(provider) => { provider } None => { provider_of_route(route)
   } };
-  fn mk(operation) { Some(Unsupported { operation: operation, provider: provider, route: route }) }
-  fn present(value) { value != None }
+  fn mk<Arg0>(operation: Arg0){ Some(Unsupported { operation: operation, provider: provider, route: route }) }
+  fn present<Arg0>(value: Arg0){ value != None }
   match route {
     "openai-speech" => {
       if present(language) && !language_allowed { mk("media.language") }
@@ -256,12 +256,12 @@ pub fn check_unsupported_full(speed /*RT-TODO optional param type*/, language /*
     _ => { None }
   }
 }
-pub fn check_unsupported(route, model, format, timestamps, instructions, voice, stream) {
+pub fn check_unsupported<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6>(route: Arg0, model: Arg1, format: Arg2, timestamps: Arg3, instructions: Arg4, voice: Arg5, stream: Arg6){
   check_unsupported_full(None, None, None, None, route, model, format,
     timestamps, instructions, voice, stream)
 }
 
-pub fn valid_speed(__arg) {
+pub fn valid_speed<Arg0>(__arg: Arg0){
   match __arg {
   None => { true
   } Some(speed) => { speed > 0. && float::is_finite(speed) } }
@@ -269,7 +269,7 @@ pub fn valid_speed(__arg) {
 
 // Usage headers: empty/whitespace/non-numeric/negative/non-finite
 // are ignored; a trimmed valid number is kept.
-pub fn parse_usage_header(value) {
+pub fn parse_usage_header<Arg0>(value: Arg0){
   match value {
   None => { None
   } Some(raw) => { (
@@ -289,7 +289,7 @@ pub enum StreamError {
   Content_filter(String),
 }
 
-pub fn classify_openai_frame(frame) {
+pub fn classify_openai_frame<Arg0>(frame: Arg0){
   match crate::json::parse(frame) {
   Error(_) => { Some((Invalid_output(frame)))
   } Ok(json) => { (
@@ -312,7 +312,7 @@ pub fn classify_openai_frame(frame) {
     } _ => { None } }) } }
 }
 
-pub fn classify_cartesia_frame(frame) {
+pub fn classify_cartesia_frame<Arg0>(frame: Arg0){
   match crate::json::parse(frame) {
   Ok(json) if crate::json::find("type", json) == Some((crate::json::String("error"))) => {
     let title =
@@ -331,7 +331,7 @@ pub fn classify_cartesia_frame(frame) {
   } _ => { None } }
 }
 
-pub fn classify_google_body(body) {
+pub fn classify_google_body<Arg0>(body: Arg0){
   match crate::json::parse(body) {
   Ok(json) => { (
     match crate::json::find("promptFeedback", json) {
@@ -353,7 +353,7 @@ pub struct Record {
   pub items: Vec<TimestampItem>,
 }
 
-pub fn parse_record(line) {
+pub fn parse_record<Arg0>(line: Arg0){
   match crate::json::parse(line) {
   Error(_) => { None
   } Ok(json) => {
@@ -365,7 +365,7 @@ pub fn parse_record(line) {
     let items =
       match crate::json::find("alignment", json) {
         Some(alignment) => {
-          fn strings(name) {
+          fn strings<Arg0>(name: Arg0){
             match crate::json::find(name, alignment) {
               Some((crate::json::Array(values))) => {
                 list::filter_map(
@@ -373,7 +373,7 @@ pub fn parse_record(line) {
                   values)
             } _ => { vec![]
           } } }
-          fn floats(name) {
+          fn floats<Arg0>(name: Arg0){
             match crate::json::find(name, alignment) {
               Some((crate::json::Array(values))) => {
                 list::filter_map(crate::json::as_float, values)
@@ -397,7 +397,7 @@ pub fn parse_record(line) {
 
 // Feed network chunks; complete NDJSON lines yield records in order,
 // each record expands to audio-delta then timestamps events.
-pub fn records_of_chunks(chunks) {
+pub fn records_of_chunks<Arg0>(chunks: Arg0){
   let buffer = Box::new("");
   let records = Box::new(vec![]);
   list::iter(
@@ -420,7 +420,7 @@ pub fn records_of_chunks(chunks) {
   list::rev(*records)
 }
 
-pub fn event_types_of_records(records) {
+pub fn event_types_of_records<Arg0>(records: Arg0){
   list::concat_map((|_arg1| vec!["audio-delta", "timestamps"]), records)
   + vec!["finish"]
 }

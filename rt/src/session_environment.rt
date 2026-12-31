@@ -6,7 +6,7 @@
    [clear] drops it. */
 pub type Variables = Vec<(String , String)>;
 pub struct SessionEnvironment {
-    pub environments: std::collections::HashMap<String, variables>,
+    pub environments: std::collections::HashMap<String, Variables>,
 }
 pub fn create() {
 { environments: hashtbl_create 16 }

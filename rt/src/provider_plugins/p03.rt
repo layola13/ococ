@@ -1,0 +1,118 @@
+// Ported from lib/provider_plugins.ml (ococ 0.1.249), part 03.
+// RT-TODO: split from p01 to keep every .rt <1000 lines.
+use super::*;
+pub type RtAny = String;
+
+/* ---------- gateways: litellm/portkey/kong/bifrost/modal ---------- */
+
+// RT-TODO: nested module/functor
+pub mod gateway_plugin { // RT-TODO module
+  pub struct Spec {
+    pub provider_id: String,
+    pub key_env: Vec<String>,
+    pub base_url_env: Vec<String>,
+    pub key_header: Option<String>,
+    pub default_root: Option<String>,
+    pub non_chat_markers: Vec<String>,
+    pub max_pages: Option<i64>,
+  }
+
+  pub fn litellm() -> RtAny {
+    {
+      provider_id = "litellm";
+      key_env = [ "LITELLM_API_KEY"; "LITELLM_PROXY_API_KEY" ];
+      base_url_env = [ "LITELLM_BASE_URL"; "LITELLM_PROXY_URL" ];
+      key_header = None;
+      default_root = None;
+      non_chat_markers = [];
+      max_pages = None;
+    }
+
+  }
+  pub fn portkey() -> RtAny {
+    {
+      provider_id = "portkey";
+      key_env = [ "PORTKEY_API_KEY" ];
+      base_url_env = [ "PORTKEY_BASE_URL" ];
+      key_header = Some "x-portkey-api-key";
+      default_root = Some "https://api.portkey.ai";
+      non_chat_markers =
+        [ "embed"; "rerank"; "moderation"; "whisper"; "transcribe"; "tts";
+          "dall-e"; "image-gen" ];
+      max_pages = Some 50;
+    }
+
+  }
+  pub fn kong() -> RtAny {
+    {
+      provider_id = "kong";
+      key_env = [ "KONG_API_KEY" ];
+      base_url_env = [ "KONG_BASE_URL" ];
+      key_header = Some "apikey";
+      default_root = None;
+      non_chat_markers = [];
+      max_pages = None;
+    }
+
+  }
+  pub fn bifrost() -> RtAny {
+    {
+      provider_id = "bifrost";
+      key_env = [ "BIFROST_API_KEY" ];
+      base_url_env = [ "BIFROST_BASE_URL" ];
+      key_header = Some "x-bf-vk";
+      default_root = None;
+      non_chat_markers =
+        [ "embed"; "rerank"; "moderation"; "whisper"; "transcri"; "tts";
+          "dall-e"; "image"; "audio"; "realtime"; "speech"; "container" ];
+      max_pages = Some 20;
+    }
+
+  }
+  pub fn is_chat_model(spec: RtAny, id: RtAny) -> RtAny {
+    not (rt_list_exists (fun marker -> contains_ci marker id) spec.non_chat_markers)
+
+  /* LiteLLM chat modes kept from deployment discovery. */
+  }
+  pub fn litellm_chat_mode(mode: RtAny) -> RtAny {
+    mode = "chat" || mode = "responses"
+
+  /* discovery.ts Vec<gateway> cache key: one SharedCache entry
+     per provider connection, so a credential, key, header,
+     format, Vec<or>-URL change refetches at once while an
+     unchanged gateway refreshes on the cache interval. Secrets
+     enter only as fingerprints. */
+  let discovery_cache_key ~provider_id ~credential_id ~api_key ~headers
+      ~format ~list_url =
+    let headers_text =
+      headers
+      |> rt_list_map (fun (name, value) -> name + "=" + value)
+      |> rt_string_concat "\n"
+    in
+    rt_string_concat ":"
+      [
+        "gateway-discovery";
+        provider_id;
+        credential_id;
+        crate::shared_cache::fingerprint (rt_option_value api_key default: "");
+        crate::shared_cache::fingerprint headers_text;
+        format;
+        list_url;
+      ]
+  }
+}
+
+
+// RT-TODO: nested module/functor
+pub mod modal { // RT-TODO module
+  pub fn env_name() -> RtAny {
+    "MODAL_PROXY_TOKEN"
+
+  }
+  pub fn models_cache_key(connection_key: RtAny, fingerprint: RtAny, base_url: RtAny) -> RtAny {
+    "modal:"
+    + rt_option_value connection_key default: "env:MODAL_PROXY_TOKEN"
+    + ":" + fingerprint + ":" + strip_trailing_slashes base_url
+  }
+}
+

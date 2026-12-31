@@ -1,5 +1,6 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 07 of runner_provider
+use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p06::*, p08::*, p09::*};
 
 pub fn anthropic_messages<T0, T1, T2>(paths: T0, arg1: T1 /*RT-TODO pattern ?(keep_effort_markers = false)*/, arg2: T2 /*RT-TODO pattern ?(metadata_key = "anthropic")*/, request: crate::session_runner::Request) {
   let request =

@@ -1,14 +1,8 @@
 // Ported from lib/tui.ml (ococ 0.1.249).
 // Part p02 of crate::tui; split at declaration boundaries.
-// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-
-pub fn logo_lines() {
-super::logo_left().iter().cloned().zip(super::logo_right().iter().cloned()).map(|(__a, __b)| ((|l,
-                r| {  super::str_concat(&super::str_concat(&l, &" "), &r) }))(__a, __b)).collect::<Vec<_>>()
+pub fn logo_lines() -> Vec<String> {
+    super::logo_left().iter().zip(super::logo_right().iter()).map(|(l, r)| format!("{} {}", l, r)).collect()
 }
-
 /* opencode-fast badge (user 2026-12-25): small red script "fast"
    mark at the logo's top-right, Porsche-badge style. Mathematical
    bold script glyphs read as handwriting in terminal fonts and
@@ -16,95 +10,117 @@ super::logo_left().iter().cloned().zip(super::logo_right().iter().cloned()).map(
    first logo row, so logo width/height and centering are
    unchanged at every terminal width. */
 pub const fast_badge: &str = "𝓯𝓪𝓼𝓽";
-
-pub fn fast_badge_red() {
-crate::tui_theme::rgb(225, 6, 0)
+pub fn fast_badge_red() -> crate::tui_theme::Color {
+    crate::tui_theme::rgb(225, 6, 0)
 }
-
-pub fn logo_right_badge_row() {
-super::str_concat(&"             ▄ ", &fast_badge)
+pub fn logo_right_badge_row() -> String {
+    format!("             ▄ {}", fast_badge)
 }
-
-pub fn logo_right_fast_badge_row() {
-super::str_concat(&std::iter::repeat(b' ' as char).take(15 as usize).collect::<String>(), &fast_badge)
+pub fn logo_right_fast_badge_row() -> String {
+    format!("{}{}", " ".repeat(15), fast_badge)
 }
-
 /* util/presentation.ts epilogue: printed to stdout after the TUI
    closes when a session route was active and/or a local update
    installed. Fixed ANSI palette (dim 90, shadows 235/238), not
    the theme. [session] is (title already truncated to 50,
    session id). */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn epilogue_text<T0, T1>(session: Option<T0>,
-    updated_version: Option<T1>) {
-
-match (session, updated_version) { (None, None) => { None }, _ => { { let reset = "\027[0m"; let bold = "\027[1m";
-                let dim = "\027[90m"; { let draw = |line, fg, shadow, bg| {  { let mut buf = String::with_capacity((((line.len() as i64) * 4)) as usize);
-                            { { for __x in (crate::tui_util::codepoints(line)).iter().cloned() { ((|(_,
-                                char)| {  if (char == "_") { { buf.push_str(&(super::str_concat(&super::str_concat(&bg,
-                                &" "), &reset))); } } else { if (char == "^") { { buf.push_str(&(super::str_concat(&super::str_concat(&super::str_concat(&fg,
-                                &bg), &"\u{2580}"), &reset))); } } else { if (char == "~") { { buf.push_str(&(super::str_concat(&super::str_concat(&shadow,
-                                &"\u{2580}"), &reset))); } } else { if (char == " ") { { buf.push(b' ' as char);
-                                } } else { { buf.push_str(&(super::str_concat(&super::str_concat(&fg,
-                                &char), &reset))); } } } } } }))(__x); } }; buf.clone() } } }; { let wordmark = super::logo_left().iter().cloned().zip(super::logo_right().iter().cloned()).map(|(__a,
-                                __b)| ((|left, right| {  super::str_concat(&super::str_concat(&super::str_concat(&"  ",
-                                &draw(left, dim, "\027[38;5;235m", "\027[48;5;235m")), &" "), &draw(right,
-                                reset, "\027[38;5;238m", "\027[48;5;238m")) }))(__a, __b)).collect::<Vec<_>>();
-                        { let row = |label: String, value| {  super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&"  ",
-                                &dim), &(super::str_concat(&label, &std::iter::repeat(b' ' as char).take((std::cmp::max(0,
-                                ((10 - (label.len() as i64))))) as usize).collect::<String>()))),
-                                &reset), &bold), &value), &reset) }; { let lines = super::vec_concat(super::vec_concat(super::vec_concat(wordmark,
-                                vec![""]), (match updated_version { Some(version) => { vec![super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&"  ",
-                                &dim), &"Run "), &reset), &bold), &"opencode"), &reset), &dim), &" to use "),
-                                &reset), &bold), &version), &reset), ""] }, None => { Vec::new() } })),
-                                match session { Some((title, session_id)) => { vec![row("Session",
-                                title), row("Continue", (super::str_concat(&"opencode -s ", &session_id))),
-                                ""] }, None => { Vec::new() } }); Some((lines.join(&"\n"))) } } } } } } }
+pub fn epilogue_text(session: Option<(String, String)>, updated_version: Option<String>) -> Option<String> {
+    if session.is_none() && updated_version.is_none() {
+        return None;
+    }
+    let reset = "\u{1b}[0m";
+    let bold = "\u{1b}[1m";
+    let dim = "\u{1b}[90m";
+    let draw = |line: &str, fg: &str, shadow: &str, bg: &str| {
+        let mut buf = String::with_capacity(line.len() * 4);
+        for (_, ch) in crate::tui_util::codepoints(line) {
+            if ch == "_" {
+                buf.push_str(&format!("{} {}", bg, reset));
+            } else if ch == "^" {
+                buf.push_str(&format!("{}{}\u{2580}{}", fg, bg, reset));
+            } else if ch == "~" {
+                buf.push_str(&format!("{}\u{2580}{}", shadow, reset));
+            } else if ch == " " {
+                buf.push(' ');
+            } else {
+                buf.push_str(&format!("{}{}{}", fg, ch, reset));
+            }
+        }
+        buf
+    };
+    let mut lines: Vec<String> = super::logo_left().iter().zip(super::logo_right().iter()).map(|(left, right)| {
+        format!("  {} {}", draw(left, dim, "\u{1b}[38;5;235m", "\u{1b}[48;5;235m"), draw(right, reset, "\u{1b}[38;5;238m", "\u{1b}[48;5;238m"))
+    }).collect();
+    lines.push("".to_string());
+    if let Some(version) = updated_version {
+        lines.push(format!("  {}Run {}{}opencode{}{} to use {}{}{}{}", dim, reset, bold, reset, dim, reset, bold, version, reset));
+        lines.push("".to_string());
+    }
+    if let Some((title, session_id)) = session {
+        let row = |label: &str, value: &str| {
+            format!("  {}{}{}{}{}{}{}", dim, label, " ".repeat(std::cmp::max(0, 10 - (label.len() as i64)) as usize), reset, bold, value, reset)
+        };
+        lines.push(row("Session", &title));
+        lines.push(row("Continue", &format!("opencode -s {}", session_id)));
+        lines.push("".to_string());
+    }
+    Some(lines.join("\n"))
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn logo_segment<T0, T1, T2, T3>(color: Option<T0>,
-    state: super::State, fg: T1, bold: T2, segment: T3) {
-
-{ let shadow = crate::tui_theme::tint(state.theme.background_base, fg, 0.25); { let mut buf = String::with_capacity((((segment.len() as i64) * 2)) as usize);
-            { fn go(i: i64) {  if (i < (segment.len() as i64)) { { { let c = segment.as_bytes()[i as usize];
-                                { if (c == b'_') { { buf.push_str(&(super::styled(/*color=*/color,
-                                state, /*fg=*/fg, /*bg=*/shadow, /*bold=*/bold, " "))); } } else { if (c == b'^') { { buf.push_str(&(super::styled(/*color=*/color,
-                                state, /*fg=*/fg, /*bg=*/shadow, /*bold=*/bold, "▀"))); } } else { if (c == b'~') { { buf.push_str(&(super::styled(/*color=*/color,
-                                state, /*fg=*/shadow, /*bold=*/bold, "▀"))); } } else { if (c == b',
-                                ') { { buf.push_str(&(super::styled(/*color=*/color, state, /*fg=*/shadow,
-                                /*bold=*/bold, "▄"))); } } else { { { let step = { let code = (c as i64);
-                                if (code < 0x80) { 1 } else { if (code < 0xE0) { 2 } else { if (code < 0xF0) { 3 } else { 4 } } } };
-                                { let glyph = segment[(i as usize)..((i + step) as usize)].to_string();
-                                { if ((/* fast badge glyphs: red italic script, not the logo fg */ step == 4) && vec!["𝓯",
-                                "𝓪", "𝓼", "𝓽"].contains(&glyph)) { { buf.push_str(&(super::styled(/*color=*/color,
-                                state, /*fg=*/fast_badge_red(), /*bold=*/true, /*italic=*/true,
-                                glyph))); } } else { { buf.push_str(&(super::styled(/*color=*/color,
-                                state, /*fg=*/fg, /*bold=*/bold, glyph))); } }; go(((i + step)));
-                                return Err(Action::Exit.to_string() /*RT-TODO: raise to Err(String)*/) } } } } } } } };
-                                go(((i + 1))) } } }; } } /*RT-TODO: recursive local fn captures*/ { (match (|| -> Result<_,
-                            String> { Ok(go(0)) })() { Ok(__v) => __v, Err(__e) => match __e { Action::Exit => { () },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/); buf.clone() } } } }
+pub fn logo_segment(color: Option<bool>, state: &super::State, fg: crate::tui_theme::Color, bold: bool, segment: &str) -> String {
+    let shadow = crate::tui_theme::tint(state.theme.background_base, fg, 0.25);
+    let mut buf = String::with_capacity(segment.len() * 2);
+    let bytes = segment.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'_' {
+            buf.push_str(&super::styled(color, state, Some(fg), Some(shadow), Some(bold), None, None, " "));
+            i += 1;
+        } else if c == b'^' {
+            buf.push_str(&super::styled(color, state, Some(fg), Some(shadow), Some(bold), None, None, "\u{2580}"));
+            i += 1;
+        } else if c == b'~' {
+            buf.push_str(&super::styled(color, state, Some(shadow), None, Some(bold), None, None, "\u{2580}"));
+            i += 1;
+        } else if c == b',' {
+            buf.push_str(&super::styled(color, state, Some(shadow), None, Some(bold), None, None, "\u{2584}"));
+            i += 1;
+        } else {
+            let step = if c < 0x80 { 1 } else if c < 0xe0 { 2 } else if c < 0xf0 { 3 } else { 4 };
+            let glyph = &segment[i..i + step];
+            /* fast badge glyphs: red italic script, not the logo fg */
+            if step == 4 && ["𝓯", "𝓪", "𝓼", "𝓽"].contains(&glyph) {
+                buf.push_str(&super::styled(color, state, Some(fast_badge_red()), None, Some(true), None, Some(true), glyph));
+            } else {
+                buf.push_str(&super::styled(color, state, Some(fg), None, Some(bold), None, None, glyph));
+            }
+            i += step;
+        }
+    }
+    buf
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn logo_line<T0>(color: Option<T0>, width: i64,
-    state: super::State, index: i64) {
-
-{ let left = super::logo_left()[index as usize].clone(); { let right = if (index == 0) { if super::logo_openfast() { logo_right_fast_badge_row() } else { logo_right_badge_row() } } else { (super::logo_right_current())[index as usize].clone() };
-            { let visible = ((super::text_width(left) + 1) + super::text_width(right)); { let left_pad = std::cmp::max(0,
-                        (((((width - visible) + 1)) / 2))); { let rendered = super::str_concat(&super::str_concat(&super::str_concat(&std::iter::repeat(b' ' as char).take(left_pad as usize).collect::<String>(),
-                                &logo_segment(/*color=*/color, state, state.theme.text_muted,
-                                false, left)), &" "), &logo_segment(/*color=*/color, state,
-                                state.theme.text_base, true, right)); super::str_concat(&rendered,
-                            &std::iter::repeat(b' ' as char).take((std::cmp::max(0, (((width - left_pad) - visible)))) as usize).collect::<String>()) } } } } }
+pub fn logo_line(color: Option<bool>, width: i64, state: &super::State, index: i64) -> String {
+    let left = super::logo_left()[index as usize];
+    let right = if index == 0 {
+        if super::logo_openfast() { logo_right_fast_badge_row() } else { logo_right_badge_row() }
+    } else {
+        super::logo_right_current()[index as usize].to_string()
+    };
+    let visible = super::text_width(left) + 1 + super::text_width(&right);
+    let left_pad = std::cmp::max(0, (width - visible + 1) / 2);
+    let rendered = format!("{}{} {}",
+        " ".repeat(left_pad as usize),
+        logo_segment(color, state, state.theme.text_muted, false, left),
+        logo_segment(color, state, state.theme.text_base, true, &right));
+    format!("{}{}", rendered, " ".repeat(std::cmp::max(0, width - left_pad - visible) as usize))
 }
-
 /* component/logo.tsx responsive forms: height < 12 no logo;
    width < 22 only go.right (slice 1) in text.base bold;
    width < 44 logo.left (slice 1, muted) stacked over logo.right
    (base bold); otherwise side by side with gap 1. */
-pub fn go_right() {
-vec!["    ", "█▀▀█", "█__█", "▀▀▀▀"]
+pub fn go_right() -> Vec<&'static str> {
+    vec!["    ", "█▀▀█", "█__█", "▀▀▀▀"]
 }
-
 /* routes/home.tsx logoWidth: the rendered logo box width the
    update notification centers under (full 39, stacked 19,
    go 4, hidden under height 12). routes/home.rs paint_logo +
@@ -113,159 +129,254 @@ vec!["    ", "█▀▀█", "█__█", "▀▀▀▀"]
    tab rail, so [width]/[height] here are the terminal size;
    logo_block's [terminal_width]/[terminal_height] pick the
    form while its [width] only centers it. */
-pub fn logo_width(width: i64, height: i64) {
-
-if (height < 12) { 0 } else { match super::logo_custom_text() { Some(text) => { { let total = super::logo_word_width(text);
-                    { let (left, _) = super::logo_custom_halves(text); { let half = super::logo_word_width(left);
-                            if (width >= (total + 2)) { total } else { if (width >= (half + 2)) { half } else { 4 } } } } } },
-            None => { if (width < 22) { 4 } else { if (width < 44) { 19 } else { 39 } } } } }
+pub fn logo_width(width: i64, height: i64) -> i64 {
+    if height < 12 {
+        0
+    } else {
+        match super::logo_custom_text() {
+            Some(text) => {
+                let total = super::logo_word_width(&text);
+                let (left, _) = super::logo_custom_halves(&text);
+                let half = super::logo_word_width(&left);
+                if width >= total + 2 { total } else if width >= half + 2 { half } else { 4 }
+            },
+            None => if width < 22 { 4 } else if width < 44 { 19 } else { 39 },
+        }
+    }
 }
-
 /* DIY logo block: same forms as the original (side by side,
    stacked halves, single-glyph go form), left half muted,
    right half bold, red fast badge on the top row. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn logo_custom_block<T0, T1>(color: Option<T0>,
-    width: i64, term_w: T1, state: super::State, text: String) {
-
-{ let (left_text, right_text) = super::logo_custom_halves(text); { let left_rows = super::logo_word_rows(left_text);
-            { let right_rows = if (right_text == "") { vec!["", "", ""] } else { super::logo_word_rows(right_text) };
-                { let total = super::logo_word_width(text); { let half = super::logo_word_width(left_text);
-                        { let center_line = |visible: bool, rendered| {  { let left_pad = std::cmp::max(0,
-                                (((((width - visible) + 1)) / 2))); super::str_concat(&super::str_concat(&std::iter::repeat(b' ' as char).take(left_pad as usize).collect::<String>(),
-                                &rendered), &std::iter::repeat(b' ' as char).take((std::cmp::max(0,
-                                (((width - left_pad) - visible)))) as usize).collect::<String>()) } };
-                            { let badge_row = |visible: bool| {  if (/* badge replaces trailing blanks, as the original */ visible >= 4) { super::str_concat(&std::iter::repeat(b' ' as char).take(((visible - 4)) as usize).collect::<String>(),
-                                &fast_badge) } else { std::iter::repeat(b' ' as char).take(visible as usize).collect::<String>() } };
-                                if (term_w >= (total + 2)) { { let mut __v = vec![center_line(total,
-                                (logo_segment(/*color=*/color, state, state.theme.text_base,
-                                true, (badge_row(total)))))]; __v.extend(left_rows.iter().cloned().zip(right_rows.iter().cloned()).map(|(__a,
-                                __b)| ((|l, r| {  center_line(total, (super::str_concat(&super::str_concat(&logo_segment(/*color=*/color,
-                                state, state.theme.text_muted, false, l), &" "), &logo_segment(/*color=*/color,
-                                state, state.theme.text_base, true, r)))) }))(__a, __b)).collect::<Vec<_>>());
-                                __v } } else { if (term_w >= (half + 2)) { super::vec_concat(left_rows.iter().cloned().map((|segment| {  center_line(half,
-                                (logo_segment(/*color=*/color, state, state.theme.text_muted,
-                                false, segment))) })).collect::<Vec<_>>(), (if (right_text == "") { Vec::new() } else { { let mut __v = vec![center_line(half,
-                                (logo_segment(/*color=*/color, state, state.theme.text_base,
-                                true, (badge_row(half)))))]; __v.extend(right_rows.iter().cloned().map((|segment| {  center_line(half,
-                                (logo_segment(/*color=*/color, state, state.theme.text_base,
-                                true, segment))) })).collect::<Vec<_>>()); __v } })) } else { { let glyph = super::logo_glyph(text.as_bytes()[((text.len() as i64) - 1) as usize]);
-                                glyph.iter().cloned().map((|segment| {  center_line(4, (logo_segment(/*color=*/color,
-                                state, state.theme.text_base, true, segment))) })).collect::<Vec<_>>() } } } } } } } } } }
+pub fn logo_custom_block(color: Option<bool>, width: i64, term_w: i64, state: &super::State, text: &str) -> Vec<String> {
+    let (left_text, right_text) = super::logo_custom_halves(text);
+    let left_rows = super::logo_word_rows(&left_text);
+    let right_rows = if right_text.is_empty() { vec!["".to_string(), "".to_string(), "".to_string()] } else { super::logo_word_rows(&right_text) };
+    let total = super::logo_word_width(text);
+    let half = super::logo_word_width(&left_text);
+    let center_line = |visible: i64, rendered: String| {
+        let left_pad = std::cmp::max(0, (width - visible + 1) / 2);
+        format!("{}{}{}", " ".repeat(left_pad as usize), rendered, " ".repeat(std::cmp::max(0, width - left_pad - visible) as usize))
+    };
+    let badge_row = |visible: i64| {
+        /* badge replaces trailing blanks, as the original */
+        if visible >= 4 {
+            format!("{}{}", " ".repeat((visible - 4) as usize), fast_badge)
+        } else {
+            " ".repeat(visible as usize)
+        }
+    };
+    if term_w >= total + 2 {
+        let mut lines = vec![center_line(total, logo_segment(color, state, state.theme.text_base, true, &badge_row(total)))];
+        lines.extend(left_rows.iter().zip(right_rows.iter()).map(|(l, r)| {
+            center_line(total, format!("{} {}",
+                logo_segment(color, state, state.theme.text_muted, false, l),
+                logo_segment(color, state, state.theme.text_base, true, r)))
+        }));
+        lines
+    } else if term_w >= half + 2 {
+        let mut lines: Vec<String> = left_rows.iter().map(|segment| {
+            center_line(half, logo_segment(color, state, state.theme.text_muted, false, segment))
+        }).collect();
+        if !right_text.is_empty() {
+            lines.push(center_line(half, logo_segment(color, state, state.theme.text_base, true, &badge_row(half))));
+            lines.extend(right_rows.iter().map(|segment| {
+                center_line(half, logo_segment(color, state, state.theme.text_base, true, segment))
+            }));
+        }
+        lines
+    } else {
+        let glyph = super::logo_glyph(text.as_bytes()[text.len() - 1]);
+        glyph.iter().map(|segment| {
+            center_line(4, logo_segment(color, state, state.theme.text_base, true, segment))
+        }).collect()
+    }
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn logo_block<T0, T1, T2>(color: Option<T0>,
-    terminal_width: Option<T1>, terminal_height: Option<T2>, width: i64, height: i64, state: super::State) {
-
-{ let term_w = terminal_width.unwrap_or(width); { let term_h = terminal_height.unwrap_or(height);
-            if (term_h < 12) { Vec::new() } else { if (super::logo_custom_text() != None) { logo_custom_block(/*color=*/color,
-                        /*width=*/width, /*term_w=*/term_w, state, ((super::logo_custom_text()).expect("Option.get"))) } else { if (term_w < 22) { go_right()[1..].to_vec().iter().cloned().map((|segment| {  { let visible = super::text_width(segment);
-                                { let left_pad = std::cmp::max(0, (((((width - visible) + 1)) / 2)));
-                                super::str_concat(&super::str_concat(&std::iter::repeat(b' ' as char).take(left_pad as usize).collect::<String>(),
-                                &logo_segment(/*color=*/color, state, state.theme.text_base,
-                                true, segment)), &std::iter::repeat(b' ' as char).take((std::cmp::max(0,
-                                (((width - left_pad) - visible)))) as usize).collect::<String>()) } } })).collect::<Vec<_>>() } else { if (term_w < 44) { { let stacked = |segment,
-                                fg, bold| {  { let visible = super::text_width(segment); { let left_pad = std::cmp::max(0,
-                                (((((width - visible) + 1)) / 2))); super::str_concat(&super::str_concat(&std::iter::repeat(b' ' as char).take(left_pad as usize).collect::<String>(),
-                                &logo_segment(/*color=*/color, state, fg, bold, segment)),
-                                &std::iter::repeat(b' ' as char).take((std::cmp::max(0, (((width - left_pad) - visible)))) as usize).collect::<String>()) } } };
-                                super::vec_concat((super::logo_left()[1..].to_vec()).iter().cloned().map((|segment| {  stacked(segment,
-                                state.theme.text_muted, false) })).collect::<Vec<_>>(), (super::logo_right_current()).iter().cloned().enumerate().map(|(__i,
-                                __x)| ((|index: i64, segment| {  stacked((if (index == 0) { if super::logo_openfast() { logo_right_fast_badge_row() } else { logo_right_badge_row() } } else { segment }),
-                                state.theme.text_base, true) }))(__i as i64, __x)).collect::<Vec<_>>()) } } else { super::logo_left().iter().cloned().enumerate().map(|(__i,
-                                __x)| ((|index: i64, _| {  logo_line(/*color=*/color, /*width=*/width,
-                                state, index) }))(__i as i64, __x)).collect::<Vec<_>>() } } } } } }
+pub fn logo_block(color: Option<bool>, terminal_width: Option<i64>, terminal_height: Option<i64>, width: i64, height: i64, state: &super::State) -> Vec<String> {
+    let term_w = terminal_width.unwrap_or(width);
+    let term_h = terminal_height.unwrap_or(height);
+    if term_h < 12 {
+        Vec::new()
+    } else if let Some(text) = super::logo_custom_text() {
+        logo_custom_block(color, width, term_w, state, &text)
+    } else if term_w < 22 {
+        go_right()[1..].iter().map(|segment| {
+            let visible = super::text_width(segment);
+            let left_pad = std::cmp::max(0, (width - visible + 1) / 2);
+            format!("{}{}{}", " ".repeat(left_pad as usize),
+                logo_segment(color, state, state.theme.text_base, true, segment),
+                " ".repeat(std::cmp::max(0, width - left_pad - visible) as usize))
+        }).collect()
+    } else if term_w < 44 {
+        let stacked = |segment: &str, fg: crate::tui_theme::Color, bold: bool| {
+            let visible = super::text_width(segment);
+            let left_pad = std::cmp::max(0, (width - visible + 1) / 2);
+            format!("{}{}{}", " ".repeat(left_pad as usize),
+                logo_segment(color, state, fg, bold, segment),
+                " ".repeat(std::cmp::max(0, width - left_pad - visible) as usize))
+        };
+        let mut lines: Vec<String> = super::logo_left()[1..].iter().map(|segment| {
+            stacked(segment, state.theme.text_muted, false)
+        }).collect();
+        lines.extend(super::logo_right_current().iter().enumerate().map(|(index, segment)| {
+            let segment = if index == 0 {
+                if super::logo_openfast() { logo_right_fast_badge_row() } else { logo_right_badge_row() }
+            } else {
+                segment.to_string()
+            };
+            stacked(&segment, state.theme.text_base, true)
+        }));
+        lines
+    } else {
+        (0..super::logo_left().len() as i64).map(|index| logo_line(color, width, state, index)).collect()
+    }
 }
-
 /* Prompt box: left border, padding 2 (1 under width 44), input line,
    metadata line, bottom-left ╹. See component/prompt/index.tsx. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn metadata_segments_layout<T0, T1, T2>(color: Option<T0>,
-    muted: Option<T1>, state: super::State, layout: T2) {
-let muted = muted.unwrap_or(false);
-{ let theme = state.theme; match state.mode { super::Mode::Shell => { super::styled(/*color=*/color,
-                    state, /*fg=*/(if muted { theme.border_base } else { super::shell_color(state) }),
-                    "Shell") }, super::Mode::Normal => { { let agent = super::str_concat(&(if (layout.m_agent == "") { "" } else { super::styled(/*color=*/color,
-                                state, /*fg=*/(if muted { theme.border_base } else { super::agent_color(state) }),
-                                layout.m_agent) }), &(if layout.m_auto { super::str_concat(&(if (layout.m_agent == "") { "" } else { " " }),
-                                &super::styled(/*color=*/color, state, /*fg=*/theme.text_muted,
-                                "auto")) } else { "" })); { let model_part = if (layout.m_model == "") { "" } else { super::str_concat(&super::str_concat(&(if (layout.m_agent == "") { if layout.m_auto { " " } else { "" } } else { super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_muted, " \u{00b7} ") }), &super::styled(/*color=*/color,
-                                state, /*fg=*/(if muted { theme.text_muted } else { theme.text_base }),
-                                layout.m_model)), &(if (layout.m_provider == "") { "" } else { super::str_concat(&" ",
-                                &super::styled(/*color=*/color, state, /*fg=*/theme.text_muted,
-                                layout.m_provider)) })) }; { let variant_part = match layout.m_variant { None => { "" },
-                                Some(_) if (layout.m_model == "") => { "" }, Some("") => { "" },
-                                Some(variant) => { super::str_concat(&super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_muted, " \u{00b7} "), &super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_feedback_warning.base, /*bold=*/true, variant)) } };
-                            { let limit_part = match layout.m_limit { None => { "" }, Some(_) if (layout.m_model == "") => { "" },
-                                Some(("", _)) => { "" }, Some((text, danger)) => { super::str_concat(&"  ",
-                                &super::styled(/*color=*/color, state, /*fg=*/(if danger { theme.text_feedback_error.base } else { theme.text_muted }),
-                                text)) } }; super::str_concat(&super::str_concat(&super::str_concat(&agent,
-                                &model_part), &variant_part), &limit_part) } } } } } } }
+pub fn metadata_segments_layout(color: Option<bool>, muted: Option<bool>, state: &super::State, layout: &super::MetadataLayout) -> String {
+    let muted = muted.unwrap_or(false);
+    let theme = &state.theme;
+    match state.mode {
+        super::Mode::Shell => super::styled(color, state, Some(if muted { theme.border_base } else { super::shell_color(state) }), None, None, None, None, "Shell"),
+        super::Mode::Normal => {
+            let agent = format!("{}{}",
+                if layout.m_agent.is_empty() { "".to_string() } else {
+                    super::styled(color, state, Some(if muted { theme.border_base } else { super::agent_color(state) }), None, None, None, None, &layout.m_agent)
+                },
+                if layout.m_auto {
+                    format!("{}{}", if layout.m_agent.is_empty() { "" } else { " " },
+                        super::styled(color, state, Some(theme.text_muted), None, None, None, None, "auto"))
+                } else { "".to_string() });
+            let model_part = if layout.m_model.is_empty() {
+                "".to_string()
+            } else {
+                format!("{}{}{}",
+                    if layout.m_agent.is_empty() { "".to_string() } else {
+                        super::styled(color, state, Some(theme.text_muted), None, None, None, None, " \u{00b7} ")
+                    },
+                    super::styled(color, state, Some(if muted { theme.text_muted } else { theme.text_base }), None, None, None, None, &layout.m_model),
+                    if layout.m_provider.is_empty() { "".to_string() } else {
+                        format!(" {}", super::styled(color, state, Some(theme.text_muted), None, None, None, None, &layout.m_provider))
+                    })
+            };
+            let variant_part = match &layout.m_variant {
+                Some(variant) if !layout.m_model.is_empty() && !variant.is_empty() => {
+                    format!("{}{}",
+                        super::styled(color, state, Some(theme.text_muted), None, None, None, None, " \u{00b7} "),
+                        super::styled(color, state, Some(theme.text_feedback_warning.base), None, Some(true), None, None, variant))
+                },
+                _ => "".to_string(),
+            };
+            let limit_part = match &layout.m_limit {
+                Some((text, danger)) if !layout.m_model.is_empty() && !text.is_empty() => {
+                    format!("  {}", super::styled(color, state, Some(if *danger { theme.text_feedback_error.base } else { theme.text_muted }), None, None, None, None, text))
+                },
+                _ => "".to_string(),
+            };
+            format!("{}{}{}{}", agent, model_part, variant_part, limit_part)
+        },
+    }
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn metadata_segments<T0>(color: Option<T0>,
-    state: super::State) {
-
-metadata_segments_layout(/*color=*/color, state, (super::metadata_layout(/*width=*/max_int,
-                /*terminal_width=*/80, state)))
+pub fn metadata_segments(color: Option<bool>, state: &super::State) -> String {
+    metadata_segments_layout(color, None, state, &super::metadata_layout(i64::MAX, 80, state))
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn prompt_lines<T0, T1, T2>(color: Option<T0>,
-    terminal_width: Option<T1>, muted: Option<T2>, width: i64, state: super::State) {
-let muted = muted.unwrap_or(false);
-{ let terminal_width = terminal_width.unwrap_or(width); { let theme = state.theme; { let padding = /* paddingLeft/paddingRight key off the terminal width */ if (terminal_width < 44) { 1 } else { 2 };
-                { let inner = std::cmp::max(0, (((width - 1) - ((2 * padding))))); { let bg = /* prompt/index.tsx: promptBg = decrease(background.raised.base);
-     border highlight is the agent color, categorical purple in shell
-     mode under new designs, else border.base. With no agent
-     resolved yet promptDisplay().agentColor is undefined, so the
-     highlight (and the border) stays border.base. */ crate::tui_theme::decrease(theme,
-                            theme.background_raised_base, 1); { let border_color = if muted { theme.border_base } else { match state.mode { super::Mode::Shell => { super::shell_color(state) },
-                                super::Mode::Normal if (state.agent == "") => { theme.border_base },
-                                super::Mode::Normal => { super::agent_color(state) } } }; { let line = |visible: bool,
-                                rendered| {  super::str_concat(&super::styled(/*color=*/color,
-                                state, /*fg=*/border_color, /*bg=*/bg, "┃"), &super::styled(/*color=*/color,
-                                state, /*bg=*/bg, (super::str_concat(&super::str_concat(&std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(),
-                                &rendered), &std::iter::repeat(b' ' as char).take(((std::cmp::max(0,
-                                ((inner - super::text_width(visible)))) + padding)) as usize).collect::<String>())))) };
-                                { let text_lines = if (state.input == "") { { let shown_visible = super::truncate(inner,
-                                (super::placeholder_visible(/*terminal_width=*/terminal_width,
-                                state))); vec![line(shown_visible, (super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_muted, /*bg=*/bg, shown_visible)))] } } else { crate::tui_util::wrap_rows(/* textarea soft wrap: long input wraps, never truncates */ (std::cmp::max(1,
-                                inner)), state.input).iter().cloned().map((|(a, b)| {  { let visible = state.input[(a as usize)..((a + ((b - a))) as usize)].to_string();
-                                line(visible, (super::styled(/*color=*/color, state, /*fg=*/(if muted { theme.text_muted } else { theme.text_base }),
-                                /*bg=*/bg, visible))) } })).collect::<Vec<_>>() }; { let layout = super::metadata_layout(/*width=*/inner,
-                                /*terminal_width=*/terminal_width, state); { let metadata_visible = super::truncate(inner,
-                                (super::metadata_layout_text(layout))); { let mut __v = vec![line("",
-                                "")]; __v.extend(super::vec_concat(text_lines, vec![line("", ""),
-                                line(metadata_visible, (if (metadata_visible == super::metadata_layout_text(layout)) { metadata_segments_layout(/*color=*/color,
-                                /*muted=*/muted, state, layout) } else { super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_muted, /*bg=*/bg, metadata_visible) })),
-                                super::styled(/*color=*/color, state, /*fg=*/bg, (super::str_concat(&"╹",
-                                &((0..(std::cmp::max(0, ((width - 1))))).map(|__i| ((|_| {  "▀" }))(__i)).collect::<Vec<_>>()).join(&""))))]));
-                                __v } } } } } } } } } } }
+pub fn prompt_lines(color: Option<bool>, terminal_width: Option<i64>, muted: Option<bool>, width: i64, state: &super::State) -> Vec<String> {
+    let muted = muted.unwrap_or(false);
+    let terminal_width = terminal_width.unwrap_or(width);
+    let theme = &state.theme;
+    /* paddingLeft/paddingRight key off the terminal width */
+    let padding = if terminal_width < 44 { 1 } else { 2 };
+    let inner = std::cmp::max(0, width - 1 - (2 * padding));
+    /* prompt/index.tsx: promptBg = decrease(background.raised.base);
+       border highlight is the agent color, categorical purple in shell
+       mode under new designs, else border.base. With no agent
+       resolved yet promptDisplay().agentColor is undefined, so the
+       highlight (and the border) stays border.base. */
+    let bg = crate::tui_theme::decrease(theme, theme.background_raised_base, 1);
+    let border_color = if muted {
+        theme.border_base
+    } else {
+        match state.mode {
+            super::Mode::Shell => super::shell_color(state),
+            super::Mode::Normal if state.agent.is_empty() => theme.border_base,
+            super::Mode::Normal => super::agent_color(state),
+        }
+    };
+    let line = |visible: &str, rendered: &str| {
+        format!("{}{}",
+            super::styled(color, state, Some(border_color), Some(bg), None, None, None, "┃"),
+            super::styled(color, state, None, Some(bg), None, None, None,
+                &format!("{}{}{}", " ".repeat(padding as usize), rendered,
+                    " ".repeat((std::cmp::max(0, inner - super::text_width(visible)) + padding) as usize))))
+    };
+    let text_lines = if state.input.is_empty() {
+        let shown_visible = super::truncate(inner, &super::placeholder_visible(terminal_width, state));
+        vec![line(&shown_visible, &super::styled(color, state, Some(theme.text_muted), Some(bg), None, None, None, &shown_visible))]
+    } else {
+        /* textarea soft wrap: long input wraps, never truncates */
+        crate::tui_util::wrap_rows(std::cmp::max(1, inner), &state.input).iter().map(|(a, b)| {
+            let visible = &state.input[*a as usize..*b as usize];
+            line(visible, &super::styled(color, state, Some(if muted { theme.text_muted } else { theme.text_base }), Some(bg), None, None, None, visible))
+        }).collect::<Vec<_>>()
+    };
+    let layout = super::metadata_layout(inner, terminal_width, state);
+    let metadata_visible = super::truncate(inner, &super::metadata_layout_text(&layout));
+    let mut lines = vec![line("", "")];
+    lines.extend(text_lines);
+    lines.push(line("", ""));
+    lines.push(line(&metadata_visible, &if metadata_visible == super::metadata_layout_text(&layout) {
+        metadata_segments_layout(color, Some(muted), state, &layout)
+    } else {
+        super::styled(color, state, Some(theme.text_muted), Some(bg), None, None, None, &metadata_visible)
+    }));
+    lines.push(super::styled(color, state, Some(bg), None, None, None, None,
+        &format!("╹{}", "\u{2580}".repeat(std::cmp::max(0, width - 1) as usize))));
+    lines
 }
-
 /* component/prompt/index.tsx location label: directory[:branch],
    branch from vcs info; here read .git/HEAD upward from the
    directory (worktree .git file resolved via gitdir:). */
-pub fn git_branch(directory: String) {
-
-{ let read_head = |gitdir| {  match (|| -> Result<_, String> { Ok({ let ic = open_in((format!("{}/{}",
-                                gitdir, "HEAD"))); { let line = super::input_line(&mut ic); { { drop(ic);
-                                }; { let prefix = "ref: refs/heads/"; if (((line.len() as i64) > (prefix.len() as i64)) && (line[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix)) { Some((line[(((prefix.len() as i64)) as usize)..((((prefix.len() as i64)) + (((line.len() as i64) - (prefix.len() as i64)))) as usize)].to_string())) } else { None } } } } }) })() { Ok(__v) => __v,
-                Err(__e) => match __e { _ => { None } } } /*RT-TODO: try/exception*/ }; { fn up<T0>(dir: T0,
-                depth: i64) {  if ((depth > 32) || (dir == "")) { None } else { { let git = format!("{}/{}",
-                            dir, ".git"); if std::path::Path::new(&git).exists() { if std::path::Path::new(&git).is_dir() { read_head(git) } else { match (|| -> Result<_,
-                                String> { Ok({ let ic = open_in(git); { let line = super::input_line(&mut ic);
-                                { { drop(ic); }; { let prefix = "gitdir: "; if (((line.len() as i64) > (prefix.len() as i64)) && (line[(0 as usize)..((0 + ((prefix.len() as i64))) as usize)].to_string() == prefix)) { { let target = line[(((prefix.len() as i64)) as usize)..((((prefix.len() as i64)) + (((line.len() as i64) - (prefix.len() as i64)))) as usize)].to_string();
-                                { let target = if std::path::Path::new(&target).is_relative() { format!("{}/{}",
-                                dir, target) } else { target }; read_head(target) } } } else { None } } } } }) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { _ => { None } } } /*RT-TODO: try/exception*/ } } else { { let parent = std::path::Path::new(&dir).parent().map(|__p| __p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".to_string());
-                                if (parent == dir) { None } else { up(parent, ((depth + 1))) } } } } } } /*RT-TODO: recursive local fn captures*/ up(directory,
-                0) } }
+pub fn git_branch(directory: &str) -> Option<String> {
+    fn read_head(gitdir: &str) -> Option<String> {
+        let line = std::fs::read_to_string(format!("{}/HEAD", gitdir)).ok()?;
+        let line = line.lines().next()?;
+        let prefix = "ref: refs/heads/";
+        if line.len() > prefix.len() && line.starts_with(prefix) {
+            Some(line[prefix.len()..].to_string())
+        } else {
+            None
+        }
+    }
+    fn up(dir: &str, depth: i64) -> Option<String> {
+        if depth > 32 || dir.is_empty() {
+            return None;
+        }
+        let git = format!("{}/.git", dir);
+        if std::path::Path::new(&git).exists() {
+            if std::path::Path::new(&git).is_dir() {
+                read_head(&git)
+            } else {
+                let line = std::fs::read_to_string(&git).ok()?;
+                let line = line.lines().next()?;
+                let prefix = "gitdir: ";
+                if line.len() > prefix.len() && line.starts_with(prefix) {
+                    let target = &line[prefix.len()..];
+                    let target = if std::path::Path::new(target).is_relative() {
+                        format!("{}/{}", dir, target)
+                    } else {
+                        target.to_string()
+                    };
+                    read_head(&target)
+                } else {
+                    None
+                }
+            }
+        } else {
+            let parent = std::path::Path::new(dir).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            if parent == dir { None } else { up(&parent, depth + 1) }
+        }
+    }
+    up(directory, 0)
 }
-
 /* [prefix] items are (visible, styled) footer-slot segments shown
    left of the usage in the right cluster: the live-work pill
    ("⠋ 3 working") and goal status (prompt_footer.rs order: pill,
@@ -290,355 +401,587 @@ pub fn git_branch(directory: String) {
    running footer's spinner + interrupt status). */
 /* prompt/index.tsx locationLabel: home-abbreviated directory
    plus :branch when the directory is in a repo */
-pub fn footer_location_label(directory: String) {
-
-if (directory == "") { "" } else { { let shown = crate::tui_util::abbreviate_home(/*home=*//* prompt/index.tsx locationLabel abbreviates against
-         paths.home (Global.Path.home), not $HOME alone */ (crate::platform::paths::current()).home,
-                directory); match git_branch(directory) { Some(branch) => { super::str_concat(&super::str_concat(&shown,
-                            &":"), &branch) }, None => { shown } } } }
+pub fn footer_location_label(directory: &str) -> String {
+    if directory.is_empty() {
+        "".to_string()
+    } else {
+        /* prompt/index.tsx locationLabel abbreviates against
+           paths.home (Global.Path.home), not $HOME alone */
+        let shown = crate::tui_util::abbreviate_home(crate::platform::paths::current().home, directory.to_string());
+        match git_branch(directory) {
+            Some(branch) => format!("{}:{}", shown, branch),
+            None => shown,
+        }
+    }
 }
-
 /* prompt_footer.rs indicator: the fitted usage text (visible,
    styled), or None in shell mode. Shared by footer_line and
    the indicator's click hit test, so both read one fitting. */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn footer_usage<T0, T1, T2, T3, T4, T5>(color: Option<T0>,
-    cost: Option<T1>, show_cost: Option<T2>, sidebar_open: Option<T3>, terminal_width: T4, usage_room: T5,
-    state: super::State) {
-let show_cost = show_cost.unwrap_or(false); let sidebar_open = sidebar_open.unwrap_or(false);
-{ let theme = state.theme; match state.mode { super::Mode::Shell => { None }, super::Mode::Normal => { { let history = crate::session::history(state.session);
-                    { let usage = /* sidebar_context.rs usage(): last assistant with usage
-         after the last completed compaction, before the revert
-         boundary; percent vs that model's limit.context; the
-         cache extra only with cache support, hidden on a cold
-         start */ crate::context_usage::of_messages(/*boundary=*/(state.session.revert.map((|revert: crate::session::Revert| {  revert.messageID }))),
-                            /*cache_support=*/state.cache_support_models, history); { let (tokens,
-                                percent, cache_percent, cold_start) = match usage { None => { (None,
-                                None, None, false) }, Some(usage) => { { let limit = /* percent only vs the last assistant model's own
-               limit.context; the selected model's limit is not
-               a fallback */ super::list_assoc_opt(&(crate::context_usage::model_key(usage.model)),
-                                &state.context_limits); { let percent = match limit { Some(limit) => { crate::context_usage::percent_of(/*raw_tokens=*/usage.raw_tokens,
-                                /*limit=*/limit) }, None => { None } }; (Some(usage.tokens), percent,
-                                usage.cached_percent, usage.cold_start) } } } }; { let (total_cost,
-                                subagent_cost) = match cost { Some(pair) => { pair }, None => { { let own = history.iter().cloned().fold(0.0,
-                                |__acc, __x| ((|acc, message: String| {  (acc + (match message { crate::message::Json::Assistant({ cost,
-                                .. }) => { cost.unwrap_or(0.0) }, crate::message::Json::Compaction({ status: crate::message::Json::Compaction_completed({ cost,
-                                .. }) | crate::message::Json::Compaction_failed({ cost, .. }), .. }) => { cost.unwrap_or(0.0) },
-                                _ => { 0.0 } })) }))(__acc, __x)); (std::cmp::max(state.session.cost,
-                                own), 0.0) } } }; { let segments = crate::tui_util::footer_indicator(/*tokens=*/tokens,
-                                /*percent=*/percent, /*cache_percent=*/cache_percent, /*cold_start=*/cold_start,
-                                /*cost=*/total_cost, /*subagent_cost=*/subagent_cost, /*show_cost=*/show_cost,
-                                /*sidebar_open=*/sidebar_open, /*width=*/terminal_width, /*room=*/(std::cmp::max(0,
-                                usage_room))); { let visible = (segments.iter().cloned().map(|__x| __x.0).collect::<Vec<_>>()).join(&"");
-                                { let styled_segments = segments.iter().cloned().map((|(text, role)| {  { let fg = match role { crate::tui_util::Footer_muted => { theme.text_muted },
-                                crate::tui_util::Footer_warning => { theme.text_feedback_warning.base },
-                                crate::tui_util::Footer_error => { theme.text_feedback_error.base } };
-                                super::styled(/*color=*/color, state, /*fg=*/fg, text) } })).collect::<Vec<_>>().join(&"");
-                                Some((visible, styled_segments)) } } } } } } } } } }
+pub fn footer_usage(color: Option<bool>, cost: Option<(f64, f64)>, show_cost: Option<bool>, sidebar_open: Option<bool>, terminal_width: i64, usage_room: i64, state: &super::State) -> Option<(String, String)> {
+    let show_cost = show_cost.unwrap_or(false);
+    let sidebar_open = sidebar_open.unwrap_or(false);
+    let theme = &state.theme;
+    match state.mode {
+        super::Mode::Shell => None,
+        super::Mode::Normal => {
+            let history = crate::session::history(&state.session);
+            let usage = crate::context_usage::of_messages(
+                state.session.revert.as_ref().map(|r| r.messageID.clone()),
+                state.cache_support_models.clone(), history.clone());
+            let (total_cost, subagent_cost) = match cost {
+                Some(pair) => pair,
+                None => {
+                    let mut total = 0.0f64;
+                    for message in &history {
+                        match message {
+                            crate::message::Message::Assistant { cost, .. } => { total += cost.unwrap_or(0.0); },
+                            crate::message::Message::Compaction { status } => {
+                                match status {
+                                    crate::message::CompactionStatus::Compaction_completed { cost } => { total += cost.unwrap_or(0.0); },
+                                    crate::message::CompactionStatus::Compaction_failed { cost } => { total += cost.unwrap_or(0.0); },
+                                    _ => {},
+                                }
+                            },
+                            _ => {},
+                        }
+                    }
+                    (total, 0.0)
+                },
+            };
+            let (tokens, percent, cache_percent, cold_start) = match &usage {
+                None => (None, None, None, false),
+                Some(usage) => {
+                    let key = crate::context_usage::model_key(&usage.model);
+                    let limit = state.context_limits.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+                        .unwrap_or(state.context_limit.unwrap_or(0));
+                    let percent = if limit > 0 {
+                        crate::context_usage::percent_of(usage.raw_tokens, limit)
+                    } else { None };
+                    (Some(usage.tokens), percent, usage.cached_percent.clone(), usage.cold_start)
+                },
+            };
+            let segments = crate::tui_util::footer_indicator(tokens, percent, cache_percent, cold_start,
+                total_cost, subagent_cost, show_cost, sidebar_open, terminal_width, std::cmp::max(0, usage_room));
+            if segments.is_empty() {
+                None
+            } else {
+                let visible = segments.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("");
+                let styled = segments.iter().map(|(text, role)| {
+                    let fg = match role {
+                        crate::tui_util::FooterRole::Footer_muted => theme.text_muted,
+                        crate::tui_util::FooterRole::Footer_warning => theme.text_feedback_warning.base,
+                        crate::tui_util::FooterRole::Footer_error => theme.text_feedback_error.base,
+                    };
+                    super::styled(color, state, Some(fg), None, None, None, None, text)
+                }).collect::<Vec<_>>().join("");
+                Some((visible, styled))
+            }
+        },
+    }
 }
-
-/* The indicator text footer_line would fit with these inputs,
-   for its click hit test (prompt_footer.rs Click float). */
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn footer_indicator_visible<T0, T1, T2, T3, T4, T5>(hints: Option<T0>,
-    live_width: Option<T1>, cost: Option<T2>, show_cost: Option<T3>, sidebar_open: Option<T4>, home: Option<String>,
-    commands_key: Option<String>, terminal_width: T5, state: super::State) {
-let hints = hints.unwrap_or(true); let live_width = live_width.unwrap_or(0); let show_cost = show_cost.unwrap_or(false);
-    let sidebar_open = sidebar_open.unwrap_or(false); let home = home.unwrap_or(false); let commands_key = commands_key.unwrap_or(Some("ctrl+p"));
-    
-{ let hints = (hints && ((home || (state.session.parentID == None)))); { let hint_width = match commands_key { Some(key) if hints => { super::text_width((super::str_concat(&super::str_concat(&key,
-                                &" "), &crate::i18n::tr("commands")))) }, _ => { 0 } }; { let budget = (crate::tui_util::prompt_footer_room(terminal_width) - (if (live_width > 0) { (live_width + 2) } else { 0 }));
-                { let hint_fits = ((hint_width > 0) && (hint_width <= budget)); { let usage_room = if hint_fits { ((budget - hint_width) - 2) } else { budget };
-                        match footer_usage(/*cost=*/cost, /*show_cost=*/show_cost, /*sidebar_open=*/sidebar_open,
-                            /*terminal_width=*/terminal_width, /*usage_room=*/usage_room, state) { Some((visible,
-                                _)) => { visible }, None => { "" } } } } } } }
+/* prompt/index.tsx: the indicator's right-cluster slot is
+   reserved from the same fitting footer_line does, so the
+   clickable span never drifts from the painted one. Returns
+   the visible indicator text, "" when it does not fit or is
+   shed. */
+pub fn footer_indicator_visible(hints: Option<bool>, live_width: Option<i64>, cost: Option<(f64, f64)>, show_cost: Option<bool>, sidebar_open: Option<bool>, home: Option<bool>, commands_key: Option<Option<String>>, terminal_width: i64, state: &super::State) -> String {
+    let hints = hints.unwrap_or(true);
+    let live_width = live_width.unwrap_or(0);
+    let show_cost = show_cost.unwrap_or(false);
+    let sidebar_open = sidebar_open.unwrap_or(false);
+    let home = home.unwrap_or(false);
+    let commands_key = commands_key.unwrap_or(Some("ctrl+p".to_string()));
+    let hints = hints && (home || state.session.parentID.is_none());
+    let commands = match commands_key {
+        Some(key) if hints => Some(format!("{} {}", key, crate::i18n::tr("commands"))),
+        _ => None,
+    };
+    let hint_width = match &commands {
+        None => 0,
+        Some(text) => super::text_width(text),
+    };
+    let budget = crate::tui_util::prompt_footer_room(terminal_width)
+        - if live_width > 0 { live_width + 2 } else { 0 };
+    let hint_fits = commands.is_some() && hint_width <= budget;
+    let usage_room = if hint_fits { budget - hint_width - 2 } else { budget };
+    match footer_usage(None, cost, Some(show_cost), Some(sidebar_open), terminal_width, usage_room, state) {
+        Some((visible, _)) => visible,
+        None => "".to_string(),
+    }
 }
-
-/* /memory indicator (user addition 2026-12-25): brain icon in
-   the composer info bar while global memory is on, so the state
-   is visible without /memory status. Off shows nothing (clear
-   presence = on). Narrow terminals keep the icon only. */
-pub fn memory_indicator_label<T0>(terminal_width: T0) {
-
-if (/* label only on wide rows; at 80 columns the icon alone
-     keeps the status group from crowding the main hints */ terminal_width > 80) { "🧠 memory" } else { "🧠" }
+pub fn memory_indicator_label(terminal_width: i64) -> &'static str {
+    if terminal_width > 80 { "🧠 memory" } else { "🧠" }
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn footer_line<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(color: Option<T0>,
-    prefix: Option<String>, live_width: Option<T1>, cost: Option<T2>, hints: Option<T3>, memory: Option<T4>,
-    indicators: Option<T5>, show_cost: Option<T6>, sidebar_open: Option<T7>, home: Option<String>,
-    show_details: Option<T8>, interactive: Option<T9>, agents_key: Option<String>, commands_key: Option<String>,
-    terminal_width: Option<T10>, left: Option<T11>, location_directory: Option<T12>, location_hovered: Option<T13>,
-    width: i64, state: super::State) {
-let prefix = prefix.unwrap_or(Vec::new()); let live_width = live_width.unwrap_or(0); let hints = hints.unwrap_or(true);
-    let memory = memory.unwrap_or(false); let indicators = indicators.unwrap_or(Vec::new()); let show_cost = show_cost.unwrap_or(false);
-    let sidebar_open = sidebar_open.unwrap_or(false); let home = home.unwrap_or(false); let show_details = show_details.unwrap_or(true);
-    let interactive = interactive.unwrap_or(true); let agents_key = agents_key.unwrap_or(Some("shift+tab"));
-    let commands_key = commands_key.unwrap_or(Some("ctrl+p")); let location_hovered = location_hovered.unwrap_or(false);
-    
-{ let theme = state.theme; { let terminal_width = /* prompt/footer.tsx + prompt_footer.rs read the terminal
-     width for the room budget, the home/shell 44-column gates
-     and the footer-cost 60-column gate; [width] is only the
-     row the footer paints into (prompt/content column). The
-     child-strip hint gate keys on a session id: the home
-     prompt has none, so [home] never gates. */ terminal_width.unwrap_or(width);
-            { let hints = (hints && ((home || (state.session.parentID == None)))); { let prefix_visible = (prefix.iter().cloned().map(|__x| __x.0).collect::<Vec<_>>()).join(&"  ");
-                    { let commands = /* prompt_footer.rs view(): the palette hint keeps its place
-     before the indicator does; the pill keeps its own, and the
-     hint goes only when it cannot fit beside it. The budget
-     subtracts only the live pill ([live_width]: spinner cell,
-     gap, label), never the goal status beside it. */ match commands_key { Some(key) if hints => { Some((key,
-                                super::str_concat(&super::str_concat(&key, &" "), &crate::i18n::tr("commands")))) },
-                            _ => { None } }; { let hint_width = match commands { None => { 0 }, Some((_,
-                                text)) => { super::text_width(text) } }; { let memory_visible = if memory { memory_indicator_label(/*terminal_width=*/terminal_width) } else { "" };
-                                { let memory_width = super::text_width(memory_visible); { let indicators = /* plugin indicator icons (prompt.footer.indicator slot,
-     e.g. cxu-savmtool 🛠 while on): icon-only claims beside
-     the memory indicator, budgeted like it so they never
-     truncate the agents/commands hints */ indicators.iter().cloned().filter(|__x| ((|text: String| {  (text.trim().to_string() != "") }))(__x.clone())).collect::<Vec<_>>();
-                                { let normalize_indicator = |text: String| {  /* Info-bar hierarchy (user 2026-12-28: the indicator row
-     read as one flat, uneven strip): plugin claims form one
-     secondary status group. Plain icon tokens are padded to
-     a uniform two-cell grid (emoji are two cells, symbols
-     like infinity/lightning/P one) and joined with a single
-     space, so baselines and rhythm match; claims carrying
-     their own ANSI (swarm spinner etc.) pass
-     through untouched. The group is dimmed/muted when
-     styled and separated from the main hints (usage/agents/
-     commands) by a muted rule, keeping the main cluster
-     the highest layer. */ if text.contains(b'\x1b' as char) { text } else { text.split(b' ' as char).map(|__s| __s.to_string()).collect::<Vec<_>>().iter().cloned().filter(|__x| ((|token| {  (token != "") }))(__x.clone())).collect::<Vec<_>>().iter().cloned().map((|token| {  { let w = super::text_width(token);
-                                if (w == 1) { super::str_concat(&token, &" ") } else { token } } })).collect::<Vec<_>>().join(&" ") } };
-                                { let indicators = indicators.iter().cloned().map(normalize_indicator).collect::<Vec<_>>();
-                                { let indicators = /* All plugins on at once (access+relay icons, savmtool,
-     savm-safe) plus memory can exceed a narrow row
-     (splitview column, small terminal): shed indicators from
-     the end, truncating one over-long claim, instead of the
-     row truncating the whole right cluster (commands hint
-     included). Room keeps memory, the commands hint and a
-     minimal location label. */ { let room = std::cmp::max(0,
-                                ((((width - (if (memory_width > 0) { (memory_width + 2) } else { 0 })) - (if (hint_width > 0) { (hint_width + 2) } else { 0 })) - 16)));
-                                { fn keep<T0, T1>(used: T0, __arg: T1) {  match __arg { [] => { Vec::new() },
-                                [text, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { { let w = super::text_width(text);
-                                if ((used + w) <= room) { { let mut __v = vec![text]; __v.extend(keep((((used + w) + 2)),
-                                rest)); __v } } else { if ((room - used) >= 4) { vec![super::truncate(((room - used)),
-                                text)] } else { Vec::new() } } } } } } /*RT-TODO: recursive local fn captures*/ keep(0,
-                                indicators) } }; { let indicators_width = match indicators { [] => { 0 },
-                                _ => { ((indicators.iter().cloned().fold(0, |__acc, __x| ((|acc,
-                                text: String| {  ((acc + super::text_width(text)) + 1) }))(__acc,
-                                __x)) - 1) + 3) } }; /* muted separator before the main cluster */ { let budget = (((crate::tui_util::prompt_footer_room(terminal_width) - (if (live_width > 0) { (live_width + 2) } else { 0 })) - (if (memory_width > 0) { (memory_width + 2) } else { 0 })) - indicators_width);
-                                { let hint_fits = ((commands != None) && (hint_width <= budget));
-                                { let usage_room = if hint_fits { ((budget - hint_width) - 2) } else { budget };
-                                { let shortcuts = if home { (hints && (terminal_width >= 44)) } else { hint_fits };
-                                { let agents_width = match agents_key { None => { 0 }, Some(key) => { super::text_width((super::str_concat(&super::str_concat(&key,
-                                &" "), &crate::i18n::tr("agents")))) } }; { let agents_fit = (hints && ((agents_width + (match commands { None => { 0 },
-                                Some(_) => { (hint_width + 2) } })) <= budget)); { let usage = /* prompt_footer.rs: usage is the fitted indicator being
-     non-empty; shed to nothing, the row is not busy and the
-     agents hint may return. The indicator itself only
-     renders with showDetails. */ footer_usage(/*color=*/color,
-                                /*cost=*/cost, /*show_cost=*/show_cost, /*sidebar_open=*/sidebar_open,
-                                /*terminal_width=*/terminal_width, /*usage_room=*/usage_room, state);
-                                { let (usage_visible, usage_styled) = /* prompt_footer.rs view(): busy (pill, goal or a fitted
-     indicator) shows the status cluster; otherwise the agents
-     hint. The commands hint follows [shortcuts]. Both hints
-     need showDetails. */ match usage { Some((visible,
-                                styled_segments)) if show_details => { (visible, styled_segments) },
-                                _ => { ("", "") } }; { let busy = ((prefix != Vec::new()) || (match usage { Some((visible,
-                                _)) => { (visible != "") }, None => { false } })); { let hint_text = |key: Key,
-                                label: String| {  super::str_concat(&super::str_concat(&key,
-                                &" "), &crate::i18n::tr(label)) }; { let show_agents = (((((!busy)) && show_details) && (agents_key != None)) && if home { (shortcuts && /* plugin indicators crowd the home row first: shed the
-            agents hint before the icons/commands hint */ (((indicators == Vec::new()) || agents_fit))) } else { agents_fit });
-                                { let show_commands = ((show_details && shortcuts) && (commands != None));
-                                { let status_parts = super::vec_concat((if (memory_visible == "") { Vec::new() } else { vec![memory_visible] }),
-                                indicators); { let main_parts = super::vec_concat((if busy { vec![prefix_visible,
-                                usage_visible].iter().cloned().filter(|__x| ((|text: String| {  (text != "") }))(__x.clone())).collect::<Vec<_>>() } else { if show_agents { vec![hint_text((agents_key.expect("Option.get")),
-                                "agents")] } else { Vec::new() } }), if show_commands { vec![((commands.expect("Option.get"))).1] } else { Vec::new() });
-                                { let join_groups = |status, main| {  match (status, main) { ("",
-                                _) => { main }, (_, "") => { status }, _ => { super::str_concat(&super::str_concat(&status,
-                                &" │ "), &main) } } }; { let hints_visible = match state.mode { super::Mode::Shell => { super::shell_footer_hints(terminal_width) },
-                                super::Mode::Normal => { join_groups((status_parts.join(&" ")),
-                                (main_parts.join(&"  "))) } }; { let prefix_styled = (prefix.iter().cloned().map(|__x| __x.1).collect::<Vec<_>>()).join(&"  ");
-                                { let hint_styled = |key: Key, label: String| {  /* prompt_footer.rs hint(): shortcut key text.base, label
-     text.muted; not interactive, the whole hint dims to
-     text.action.primary.disabled */ if interactive { super::str_concat(&super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_base, (super::str_concat(&key, &" "))),
-                                &super::styled(/*color=*/color, state, /*fg=*/theme.text_muted,
-                                (crate::i18n::tr(label)))) } else { super::styled(/*color=*/color,
-                                state, /*dim=*/true, /*fg=*/theme.text_action_primary.disabled, (hint_text(key,
-                                label))) } }; { let hints = match state.mode { super::Mode::Shell => { super::str_concat(&super::str_concat(&super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_base, "esc"), &" "), &super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_muted, (if (terminal_width < 44) { "shell" } else { crate::i18n::tr("exit shell mode") }))) },
-                                super::Mode::Normal => { { let memory_styled = if (memory_visible == "") { Vec::new() } else { if (memory_visible == "🧠") { vec![super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_feedback_success.base, memory_visible)] } else { vec![super::str_concat(&super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_feedback_success.base, "🧠"), &super::styled(/*color=*/color,
-                                state, /*fg=*/theme.text_muted, " memory"))] } }; { let indicator_styled = |text: String| {  if text.contains(b'\x1b' as char) { text } else { super::styled(/*color=*/color,
-                                state, /*dim=*/true, /*fg=*/theme.text_muted, text) } }; { let status_styled = (super::vec_concat(memory_styled,
-                                indicators.iter().cloned().map(indicator_styled).collect::<Vec<_>>())).join(&" ");
-                                { let main_styled = (super::vec_concat((if busy { vec![prefix_styled,
-                                (if (usage_visible == "") { "" } else { usage_styled })].iter().cloned().filter(|__x| ((|text: String| {  (text != "") }))(__x.clone())).collect::<Vec<_>>() } else { if show_agents { vec![hint_styled((agents_key.expect("Option.get")),
-                                "agents")] } else { Vec::new() } }), if show_commands { vec![hint_styled((((commands.expect("Option.get"))).0),
-                                "commands")] } else { Vec::new() })).join(&"  "); (match (status_styled,
-                                main_styled) { ("", _) => { main_styled }, (_, "") => { status_styled },
-                                _ => { super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&status_styled,
-                                &" "), &super::styled(/*color=*/color, state, /*fg=*/theme.text_muted,
-                                "│")), &" "), &main_styled) } }) } } } } } }; { let (location, location_styled) = /* prompt footer: location left, hints right */ match left { Some((visible,
-                                styled_left)) => { (visible, styled_left) }, None => { { let directory = /* prompt/index.tsx locationLabel: a pending /cd
-           directory shows in place of the current location
-           until the change settles; hover lifts it to
-           text.base (the label opens Working directory) */ location_directory.unwrap_or(state.directory);
-                                { let location = footer_location_label(directory); (location,
-                                super::styled(/*color=*/color, state, /*fg=*/(if location_hovered { theme.text_base } else { theme.text_muted }),
-                                location)) } } } }; if (location == "") { super::str_concat(&std::iter::repeat(b' ' as char).take((std::cmp::max(0,
-                                ((width - super::text_width(hints_visible))))) as usize).collect::<String>(),
-                                &hints) } else { { { let gap = ((width - super::text_width(hints_visible)) - super::text_width(location));
-                                if (gap < 2) { { let room = /* location flexShrinks; the right cluster (live counts,
-         usage, cache, commands) is never dropped for it */ std::cmp::max(0,
-                                (((width - super::text_width(hints_visible)) - 2))); if (room == 0) { super::truncate(width,
-                                hints) } else { if (left != None) { super::str_concat(&super::str_concat(&super::truncate(room,
-                                location_styled), &"  "), &hints) } else { super::str_concat(&super::str_concat(&super::styled(/*color=*/color,
-                                /* prompt/index.tsx locationLabelDisplay:
-           truncateFilePath(label, locationWidth) keeps the tail
-           (directory[:branch]) instead of cutting the head */ state,
-                                /*fg=*/(if location_hovered { theme.text_base } else { theme.text_muted }),
-                                (crate::tui_util::truncate_file_path(location, room))), &"  "), &hints) } } } } else { super::str_concat(&super::str_concat(&location_styled,
-                                &std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>()),
-                                &hints) } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+pub fn footer_line(color: Option<bool>, prefix: Option<Vec<(String, String)>>, live_width: Option<i64>, cost: Option<(f64, f64)>, hints: Option<bool>, memory: Option<bool>, indicators: Option<Vec<String>>, show_cost: Option<bool>, sidebar_open: Option<bool>, home: Option<bool>, show_details: Option<bool>, interactive: Option<bool>, agents_key: Option<Option<String>>, commands_key: Option<Option<String>>, terminal_width: Option<i64>, left: Option<(String, String)>, location_directory: Option<String>, location_hovered: Option<bool>, width: i64, state: &super::State) -> String {
+    let prefix = prefix.unwrap_or_default();
+    let live_width = live_width.unwrap_or(0);
+    let hints = hints.unwrap_or(true);
+    let memory = memory.unwrap_or(false);
+    let indicators = indicators.unwrap_or_default();
+    let show_cost = show_cost.unwrap_or(false);
+    let sidebar_open = sidebar_open.unwrap_or(false);
+    let home = home.unwrap_or(false);
+    let show_details = show_details.unwrap_or(true);
+    let interactive = interactive.unwrap_or(true);
+    let agents_key = agents_key.unwrap_or(Some("shift+tab".to_string()));
+    let commands_key = commands_key.unwrap_or(Some("ctrl+p".to_string()));
+    let location_hovered = location_hovered.unwrap_or(false);
+    let theme = &state.theme;
+    /* prompt/footer.tsx + prompt_footer.rs read the terminal
+       width for the room budget, the home/shell 44-column gates
+       and the footer-cost 60-column gate; [width] is only the
+       row the footer paints into (prompt/content column). The
+       child-strip hint gate keys on a session id: the home
+       prompt has none, so [home] never gates. */
+    let terminal_width = terminal_width.unwrap_or(width);
+    let hints = hints && (home || state.session.parentID.is_none());
+    let prefix_visible = prefix.iter().map(|(visible, _)| visible.as_str()).collect::<Vec<_>>().join("  ");
+    /* prompt_footer.rs view(): the palette hint keeps its place
+       before the indicator does; the pill keeps its own, and the
+       hint goes only when it cannot fit beside it. The budget
+       subtracts only the live pill ([live_width]: spinner cell,
+       gap, label), never the goal status beside it. */
+    let commands = match &commands_key {
+        Some(key) if hints => Some((key.clone(), format!("{} {}", key, crate::i18n::tr("commands")))),
+        _ => None,
+    };
+    let hint_width = match &commands {
+        None => 0,
+        Some((_, text)) => super::text_width(text),
+    };
+    let memory_visible = if memory { memory_indicator_label(terminal_width).to_string() } else { "".to_string() };
+    let memory_width = super::text_width(&memory_visible);
+    /* plugin indicator icons (prompt.footer.indicator slot,
+       e.g. cxu-savmtool 🛠 while on): icon-only claims beside
+       the memory indicator, budgeted like it so they never
+       truncate the agents/commands hints */
+    let indicators: Vec<String> = indicators.into_iter().filter(|text| !text.trim().is_empty()).collect();
+    /* Info-bar hierarchy (user 2026-12-28: the indicator row
+       read as one flat, uneven strip): plugin claims form one
+       secondary status group. Plain icon tokens are padded to
+       a uniform two-cell grid (emoji are two cells, symbols
+       like infinity/lightning/P one) and joined with a single
+       space, so baselines and rhythm match; claims carrying
+       their own ANSI (swarm spinner etc.) pass
+       through untouched. The group is dimmed/muted when
+       styled and separated from the main hints (usage/agents/
+       commands) by a muted rule, keeping the main cluster
+       the highest layer. */
+    let normalize_indicator = |text: &String| {
+        if text.contains('\u{1b}') {
+            text.clone()
+        } else {
+            text.split(' ').filter(|token| !token.is_empty()).map(|token| {
+                if super::text_width(token) == 1 { format!("{} ", token) } else { token.to_string() }
+            }).collect::<Vec<_>>().join(" ")
+        }
+    };
+    let indicators: Vec<String> = indicators.iter().map(normalize_indicator).collect();
+    /* All plugins on at once (access+relay icons, savmtool,
+       savm-safe) plus memory can exceed a narrow row
+       (splitview column, small terminal): shed indicators from
+       the end, truncating one over-long claim, instead of the
+       row truncating the whole right cluster (commands hint
+       included). Room keeps memory, the commands hint and a
+       minimal location label. */
+    let indicators = {
+        let room = std::cmp::max(0, width
+            - if memory_width > 0 { memory_width + 2 } else { 0 }
+            - if hint_width > 0 { hint_width + 2 } else { 0 }
+            - 16);
+        let mut kept: Vec<String> = Vec::new();
+        let mut used = 0i64;
+        for text in &indicators {
+            let w = super::text_width(text);
+            if used + w <= room {
+                kept.push(text.clone());
+                used += w + 2;
+            } else if room - used >= 4 {
+                kept.push(super::truncate(room - used, text));
+                break;
+            } else {
+                break;
+            }
+        }
+        kept
+    };
+    let indicators_width = if indicators.is_empty() {
+        0
+    } else {
+        indicators.iter().map(|text| super::text_width(text) + 1).sum::<i64>() - 1
+            + 3 /* muted separator before the main cluster */
+    };
+    let budget = crate::tui_util::prompt_footer_room(terminal_width)
+        - if live_width > 0 { live_width + 2 } else { 0 }
+        - if memory_width > 0 { memory_width + 2 } else { 0 }
+        - indicators_width;
+    let hint_fits = commands.is_some() && hint_width <= budget;
+    let usage_room = if hint_fits { budget - hint_width - 2 } else { budget };
+    let shortcuts = if home { hints && terminal_width >= 44 } else { hint_fits };
+    let agents_width = match &agents_key {
+        None => 0,
+        Some(key) => super::text_width(&format!("{} {}", key, crate::i18n::tr("agents"))),
+    };
+    let agents_fit = hints
+        && agents_width + match &commands { None => 0, Some(_) => hint_width + 2 } <= budget;
+    /* prompt_footer.rs: usage is the fitted indicator being
+       non-empty; shed to nothing, the row is not busy and the
+       agents hint may return. The indicator itself only
+       renders with showDetails. */
+    let usage = footer_usage(color, cost, Some(show_cost), Some(sidebar_open), terminal_width, usage_room, state);
+    /* prompt_footer.rs view(): busy (pill, goal or a fitted
+       indicator) shows the status cluster; otherwise the agents
+       hint. The commands hint follows [shortcuts]. Both hints
+       need showDetails. */
+    let (usage_visible, usage_styled) = match &usage {
+        Some((visible, styled_segments)) if show_details => (visible.clone(), styled_segments.clone()),
+        _ => ("".to_string(), "".to_string()),
+    };
+    let busy = !prefix.is_empty()
+        || match &usage { Some((visible, _)) => !visible.is_empty(), None => false };
+    let hint_text = |key: &str, label: &str| format!("{} {}", key, crate::i18n::tr(label));
+    let show_agents = !busy && show_details && agents_key.is_some()
+        && if home {
+            /* plugin indicators crowd the home row first: shed the
+               agents hint before the icons/commands hint */
+            shortcuts && (indicators.is_empty() || agents_fit)
+        } else { agents_fit };
+    let show_commands = show_details && shortcuts && commands.is_some();
+    let mut status_parts: Vec<String> = Vec::new();
+    if !memory_visible.is_empty() { status_parts.push(memory_visible.clone()); }
+    status_parts.extend(indicators.iter().cloned());
+    let mut main_parts: Vec<String> = if busy {
+        vec![prefix_visible.clone(), usage_visible.clone()].into_iter().filter(|text| !text.is_empty()).collect()
+    } else if show_agents {
+        vec![hint_text(agents_key.as_ref().unwrap(), "agents")]
+    } else {
+        Vec::new()
+    };
+    if show_commands { main_parts.push(commands.as_ref().unwrap().1.clone()); }
+    let join_groups = |status: String, main: String| {
+        if status.is_empty() { main } else if main.is_empty() { status } else { format!("{} │ {}", status, main) }
+    };
+    let hints_visible = match state.mode {
+        super::Mode::Shell => super::shell_footer_hints(terminal_width),
+        super::Mode::Normal => join_groups(status_parts.join(" "), main_parts.join("  ")),
+    };
+    let prefix_styled = prefix.iter().map(|(_, styled)| styled.as_str()).collect::<Vec<_>>().join("  ");
+    /* prompt_footer.rs hint(): shortcut key text.base, label
+       text.muted; not interactive, the whole hint dims to
+       text.action.primary.disabled */
+    let hint_styled = |key: &str, label: &str| {
+        if interactive {
+            format!("{}{}",
+                super::styled(color, state, Some(theme.text_base), None, None, None, None, &format!("{} ", key)),
+                super::styled(color, state, Some(theme.text_muted), None, None, None, None, &crate::i18n::tr(label)))
+        } else {
+            super::styled(color, state, Some(theme.text_action_primary.disabled), None, None, Some(true), None, &hint_text(key, label))
+        }
+    };
+    let exit_shell = crate::i18n::tr("exit shell mode");
+    let hints = match state.mode {
+        super::Mode::Shell => format!("{} {}",
+            super::styled(color, state, Some(theme.text_base), None, None, None, None, "esc"),
+            super::styled(color, state, Some(theme.text_muted), None, None, None, None,
+                if terminal_width < 44 { "shell" } else { &exit_shell })),
+        super::Mode::Normal => {
+            let memory_styled: Vec<String> = if memory_visible.is_empty() {
+                Vec::new()
+            } else if memory_visible == "🧠" {
+                vec![super::styled(color, state, Some(theme.text_feedback_success.base), None, None, None, None, &memory_visible)]
+            } else {
+                vec![format!("{}{}",
+                    super::styled(color, state, Some(theme.text_feedback_success.base), None, None, None, None, "🧠"),
+                    super::styled(color, state, Some(theme.text_muted), None, None, None, None, " memory"))]
+            };
+            let indicator_styled = |text: &String| {
+                if text.contains('\u{1b}') {
+                    text.clone()
+                } else {
+                    super::styled(color, state, Some(theme.text_muted), None, None, Some(true), None, text)
+                }
+            };
+            let mut status_all = memory_styled;
+            status_all.extend(indicators.iter().map(indicator_styled));
+            let status_styled = status_all.join(" ");
+            let mut main_all: Vec<String> = if busy {
+                vec![prefix_styled.clone(), if usage_visible.is_empty() { "".to_string() } else { usage_styled.clone() }]
+                    .into_iter().filter(|text| !text.is_empty()).collect()
+            } else if show_agents {
+                vec![hint_styled(agents_key.as_ref().unwrap(), "agents")]
+            } else {
+                Vec::new()
+            };
+            if show_commands { main_all.push(hint_styled(&commands.as_ref().unwrap().0, "commands")); }
+            let main_styled = main_all.join("  ");
+            if status_styled.is_empty() {
+                main_styled
+            } else if main_styled.is_empty() {
+                status_styled
+            } else {
+                format!("{} {} {}", status_styled,
+                    super::styled(color, state, Some(theme.text_muted), None, None, None, None, "│"),
+                    main_styled)
+            }
+        },
+    };
+    /* prompt footer: location left, hints right */
+    let had_left = left.is_some();
+    let (location, location_styled) = match left {
+        Some(pair) => pair,
+        None => {
+            /* prompt/index.tsx locationLabel: a pending /cd
+               directory shows in place of the current location
+               until the change settles; hover lifts it to
+               text.base (the label opens Working directory) */
+            let directory = location_directory.unwrap_or_else(|| state.directory.clone());
+            let location = footer_location_label(&directory);
+            let styled_location = super::styled(color, state,
+                Some(if location_hovered { theme.text_base } else { theme.text_muted }), None, None, None, None, &location);
+            (location, styled_location)
+        },
+    };
+    if location.is_empty() {
+        format!("{}{}", " ".repeat(std::cmp::max(0, width - super::text_width(&hints_visible)) as usize), hints)
+    } else {
+        let gap = width - super::text_width(&hints_visible) - super::text_width(&location);
+        if gap < 2 {
+            /* location flexShrinks; the right cluster (live counts,
+               usage, cache, commands) is never dropped for it */
+            let room = std::cmp::max(0, width - super::text_width(&hints_visible) - 2);
+            if room == 0 {
+                super::truncate(width, &hints)
+            } else if had_left {
+                format!("{}  {}", super::truncate(room, &location_styled), hints)
+            } else {
+                /* prompt/index.tsx locationLabelDisplay:
+                   truncateFilePath(label, locationWidth) keeps the tail
+                   (directory[:branch]) instead of cutting the head */
+                format!("{}  {}",
+                    super::styled(color, state,
+                        Some(if location_hovered { theme.text_base } else { theme.text_muted }), None, None, None, None,
+                        &crate::tui_util::truncate_file_path(location.clone(), room)),
+                    hints)
+            }
+        } else {
+            format!("{}{}{}", location_styled, " ".repeat(gap as usize), hints)
+        }
+    }
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn message_lines<T0>(color: Option<T0>,
-    width: i64, state: super::State) {
-
-crate::session::history(state.session).iter().cloned().flat_map((|m: i64| {  { let is_user = (crate::message::type_name(m) == "user");
-                    { let prefix_visible = if is_user { "┃ " } else { "  " }; { let prefix = if is_user { super::str_concat(&super::styled(/*color=*/color,
-                                state, /*fg=*/state.theme.border_base, "┃"), &" ") } else { prefix_visible };
-                            (crate::message::text_of(m)).split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>().iter().cloned().map((|line| {  { let visible = super::truncate(((width - 2)),
-                                line); super::str_concat(&super::str_concat(&prefix, &super::styled(/*color=*/color,
-                                state, /*fg=*/state.theme.text_base, visible)), &std::iter::repeat(b' ' as char).take((std::cmp::max(0,
-                                (((width - 2) - super::text_width(visible))))) as usize).collect::<String>()) } })).collect::<Vec<_>>() } } } })).collect::<Vec<_>>()
+pub fn message_lines(color: Option<bool>, width: i64, state: &super::State) -> Vec<String> {
+    let mut lines = Vec::new();
+    for message in crate::session::history(&state.session) {
+        let is_user = crate::message::type_name(&message) == "user";
+        let prefix = if is_user {
+            format!("{} ", super::styled(color, state, Some(state.theme.border_base), None, None, None, None, "┃"))
+        } else {
+            "  ".to_string()
+        };
+        for line in crate::message::text_of(&message).split('\n') {
+            let visible = super::truncate(width - 2, line);
+            lines.push(format!("{}{}{}", prefix,
+                super::styled(color, state, Some(state.theme.text_base), None, None, None, None, &visible),
+                " ".repeat(std::cmp::max(0, width - 2 - super::text_width(&visible)) as usize)));
+        }
+    }
+    lines
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn render_lines<T0>(color: Option<T0>,
-    width: i64, height: i64, state: super::State) {
-
-{ let (width, height) = crate::tui_util::clamp_terminal_size(width, height); { let prompt = prompt_lines(/*color=*/color,
-                /*width=*/width, state); { let footer = footer_line(/*color=*/color, /*home=*/((crate::session::count(state.session) == 0)),
-                    /*width=*/width, state); { let bottom = super::vec_concat(prompt, vec![footer]);
-                    { let body_height = std::cmp::max(0, ((height - (bottom.len() as i64)))); { let body = if (crate::session::count(state.session) == 0) { { { let logo = /* routes/home.tsx: logo centered, prompt max width 75 centered */ logo_block(/*color=*/color,
-                                /*width=*/width, /*height=*/height, state); { let top = std::cmp::max(0,
-                                ((((body_height - (logo.len() as i64))) / 2))); super::vec_concat((0..top).map(|__i| ((|_| {  super::pad(width,
-                                "") }))(__i)).collect::<Vec<_>>(), logo) } } } } else { message_lines(/*color=*/color,
-                                /*width=*/width, state) }; { let body = { let len = (body.len() as i64);
-                                if (len > body_height) { body.iter().cloned().enumerate().filter(|(__i,
-                                __x)| ((|i: i64, _| {  (i >= (len - body_height)) }))(*__i as i64,
-                                __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>() } else { super::vec_concat(body,
-                                (0..((body_height - len))).map(|__i| ((|_| {  super::pad(width,
-                                "") }))(__i)).collect::<Vec<_>>()) } }; super::vec_concat(body,
-                                bottom) } } } } } } }
+pub fn render_lines(color: Option<bool>, width: i64, height: i64, state: &super::State) -> Vec<String> {
+    let (width, height) = crate::tui_util::clamp_terminal_size(width, height);
+    let prompt = prompt_lines(color, None, None, width, state);
+    let footer = footer_line(color, None, None, None, None, None, None, None, None,
+        Some(crate::session::count(&state.session) == 0), None, None, None, None, None, None, None, None, width, state);
+    let mut bottom = prompt;
+    bottom.push(footer);
+    let body_height = std::cmp::max(0, height - bottom.len() as i64);
+    let mut body = if crate::session::count(&state.session) == 0 {
+        /* routes/home.tsx: logo centered, prompt max width 75 centered */
+        let logo = logo_block(color, None, None, width, height, state);
+        let top = std::cmp::max(0, (body_height - logo.len() as i64) / 2);
+        let mut lines = vec![super::pad(width, ""); top as usize];
+        lines.extend(logo);
+        lines
+    } else {
+        message_lines(color, width, state)
+    };
+    let len = body.len() as i64;
+    if len > body_height {
+        body = body.into_iter().enumerate().filter(|(i, _)| *i as i64 >= len - body_height).map(|(_, line)| line).collect();
+    } else {
+        body.extend(vec![super::pad(width, ""); (body_height - len) as usize]);
+    }
+    body.extend(bottom);
+    body
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn render<T0>(color: Option<T0>, width: i64,
-    height: i64, state: super::State) {
-
-(render_lines(/*color=*/color, /*width=*/width, /*height=*/height, state)).join(&"\r\n")
+pub fn render(color: Option<bool>, width: i64, height: i64, state: &super::State) -> String {
+    render_lines(color, width, height, state).join("\r\n")
 }
-
 /* --- key handling (pure step) --- */
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Key {
-Char(String),
-Enter,
-Backspace,
-Ctrl_c,
-Ctrl_d,
-Ctrl_l,
-Escape,
-Other,
+    Char(String),
+    Enter,
+    Backspace,
+    Ctrl_c,
+    Ctrl_d,
+    Ctrl_l,
+    Escape,
+    Other,
 }
-
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Action {
-Continue,
-Exit,
-Submit(String),
+    Continue,
+    Exit,
+    Submit(String),
 }
-
-pub fn drop_last_char<T0>(s: T0) {
-
-match { let mut __v = (crate::tui_util::graphemes(s)).clone(); __v.reverse(); __v } { [] => { s },
-        [last, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { s[(0 as usize)..((0 + (((s.len() as i64) - (last.len() as i64)))) as usize)].to_string() } }
+pub fn drop_last_char(s: &str) -> String {
+    match crate::tui_util::graphemes(s).last() {
+        None => s.to_string(),
+        Some(last) => s[..s.len() - last.len()].to_string(),
+    }
 }
-
-pub fn step(state: super::State, key: Key) {
-
-match key { Key::Ctrl_c | Key::Ctrl_d => { (state, Action::Exit) }, Key::Escape => { if (state.mode == super::Mode::Shell) { (super::State { mode: super::Mode::Normal,
-                        input: "", ..state.clone() }, Action::Continue) } else { (state,
-                    Action::Continue) } }, Key::Enter => { { let text = state.input.trim().to_string();
-                if (text == "") { (state, Action::Continue) } else { { { crate::session::add_user(state.session,
-                                text); (super::State { input: "", placeholder_index: super::random_placeholder_index(),
-                                ..state.clone() }, Action::Submit(text)) } } } } }, Key::Backspace => { (super::State { input: drop_last_char(state.input),
-                    ..state.clone() }, Action::Continue) }, Key::Ctrl_l => { (state,
-                Action::Continue) }, Key::Char("!") if ((state.input == "") && (state.mode == super::Mode::Normal)) => { (/* only a ! typed into an empty prompt enters shell mode,
-         re-rolling the shell placeholder */ super::State { mode: super::Mode::Shell,
-                    placeholder_index: super::random_placeholder_index(), ..state.clone() }, Action::Continue) },
-        Key::Char(text) => { (super::State { input: super::str_concat(&state.input,
-                        &text), ..state.clone() }, Action::Continue) }, Key::Other => { (state,
-                Action::Continue) } }
+pub fn step(mut state: super::State, key: Key) -> (super::State, Action) {
+    match key {
+        Key::Ctrl_c | Key::Ctrl_d => (state, Action::Exit),
+        Key::Escape => {
+            if state.mode == super::Mode::Shell {
+                state.mode = super::Mode::Normal;
+                state.input = "".to_string();
+            }
+            (state, Action::Continue)
+        },
+        Key::Enter => {
+            let text = state.input.trim().to_string();
+            if text.is_empty() {
+                (state, Action::Continue)
+            } else {
+                crate::session::add_user(&state.session, text.clone());
+                state.input = "".to_string();
+                state.placeholder_index = super::random_placeholder_index();
+                (state, Action::Submit(text))
+            }
+        },
+        Key::Backspace => {
+            state.input = drop_last_char(&state.input);
+            (state, Action::Continue)
+        },
+        Key::Ctrl_l => (state, Action::Continue),
+        Key::Char(text) if text == "!" && state.input.is_empty() && state.mode == super::Mode::Normal => {
+            /* only a ! typed into an empty prompt enters shell mode,
+               re-rolling the shell placeholder */
+            state.mode = super::Mode::Shell;
+            state.placeholder_index = super::random_placeholder_index();
+            (state, Action::Continue)
+        },
+        Key::Char(text) => {
+            state.input = format!("{}{}", state.input, text);
+            (state, Action::Continue)
+        },
+        Key::Other => (state, Action::Continue),
+    }
 }
-
 /* --- raw terminal loop --- */
-pub fn terminal_size() {
-
-match /* Live winsize first: COLUMNS/LINES are set once by the shell
-     and never track a window resize, so mini painted at the
-     startup width forever. Env stays as the non-tty fallback. */ crate::notty_unix::winsize(1 /*Unix.stdout fd*/) { Some((width,
-                height)) if ((width > 0) && (height > 0)) => { crate::tui_util::clamp_terminal_size(width,
-                height) }, _ => { { let env_int = |name: String, fallback| {  match std::env::var(&name).ok() { Some(value) => { (match (|| -> Result<_,
-                                String> { Ok(value.parse::<i64>().expect("int_of_string")) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { _ => { fallback } } } /*RT-TODO: try/exception*/) },
-                        None => { fallback } } }; crate::tui_util::clamp_terminal_size((env_int("COLUMNS",
-                            80)), (env_int("LINES", 24))) } } }
+pub fn terminal_size() -> (i64, i64) {
+    /* Live winsize first: COLUMNS/LINES are set once by the shell
+       and never track a window resize, so mini painted at the
+       startup width forever. Env stays as the non-tty fallback. */
+    match crate::notty_unix::winsize(1 /*Unix.stdout fd*/) {
+        Some((width, height)) if width > 0 && height > 0 => {
+            crate::tui_util::clamp_terminal_size(width, height)
+        },
+        _ => {
+            let env_int = |name: &str, fallback: i64| {
+                match std::env::var(name).ok() {
+                    Some(value) => value.parse::<i64>().unwrap_or(fallback),
+                    None => fallback,
+                }
+            };
+            crate::tui_util::clamp_terminal_size(env_int("COLUMNS", 80), env_int("LINES", 24))
+        },
+    }
 }
-
-pub fn read_key<T0>(fd: T0) {
-
-{ let wait_readable = || {  /* Windows has no SIGWINCH: poll stdin readiness in slices
-     and surface a timeout as Other so the loop repaints at the
-     new console size.  POSIX keeps the single blocking read. */ if crate::platform::is_windows { match crate::platform::process::select(vec![fd],
-                    Vec::new(), Vec::new(), 0.25) { Ok(([], _, _)) => { "Timeout" /*RT-TODO: polymorphic variant*/ },
-                    Ok(_) => { "Ready" /*RT-TODO: polymorphic variant*/ }, Err("Unix_error" /*RT-TODO: Unix error/flag as string*/(_)) => { "Ready" /*RT-TODO: polymorphic variant*/ } } } else { "Ready" /*RT-TODO: polymorphic variant*/ } };
-        match wait_readable() { "Timeout" => { Key::Other }, "Ready" => { { let buf = vec![0u8;
-                        1 as usize]; match super::unix_read(fd, &mut buf, 0, 1) { 0 => { Key::Ctrl_d },
-                        _ => { (match buf[0 as usize] { b'\x03' => { Key::Ctrl_c }, b'\x04' => { Key::Ctrl_d },
-                                b'\x0c' => { Key::Ctrl_l }, b'\r' | b'\n' => { Key::Enter },
-                                b'\x7f' | b'\x08' => { Key::Backspace }, b'\x1b' => { Key::Escape },
-                                c if ((c as i64) < 0x80) => { Key::Char((std::iter::repeat(c as char).take(1 as usize).collect::<String>())) },
-                                c => { { let need = if ((c as i64) < 0xE0) { 1 } else { if ((c as i64) < 0xF0) { 2 } else { 3 } };
-                                { let rest = vec![0u8; need as usize]; { let got = super::unix_read(fd,
-                                &mut rest, 0, need); Key::Char((super::str_concat(&std::iter::repeat(c as char).take(1 as usize).collect::<String>(),
-                                &String::from_utf8_lossy(&rest[(0 as usize)..((0 + got) as usize)]).into_owned()))) } } } } }) } } } } } }
+pub fn read_key(fd: i64) -> Key {
+    /* Windows has no SIGWINCH: poll stdin readiness in slices
+       and surface a timeout as Other so the loop repaints at the
+       new console size.  POSIX keeps the single blocking read. */
+    if crate::platform::is_windows() {
+        match crate::platform::process::select(vec![fd], Vec::new(), Vec::new(), 0.25) {
+            (readable, _, _) if readable.is_empty() => return Key::Other,
+            _ => {},
+        }
+    }
+    let mut buf = vec![0u8; 1];
+    if super::unix_read(fd, &mut buf, 0, 1) == 0 {
+        return Key::Ctrl_d;
+    }
+    match buf[0] {
+        0x03 => Key::Ctrl_c,
+        0x04 => Key::Ctrl_d,
+        0x0c => Key::Ctrl_l,
+        b'\r' | b'\n' => Key::Enter,
+        0x7f | 0x08 => Key::Backspace,
+        0x1b => Key::Escape,
+        c if c < 0x80 => Key::Char((c as char).to_string()),
+        c => {
+            let need = if c < 0xe0 { 1 } else if c < 0xf0 { 2 } else { 3 };
+            let mut rest = vec![0u8; need as usize];
+            let got = super::unix_read(fd, &mut rest, 0, need);
+            let mut bytes = vec![c];
+            bytes.extend_from_slice(&rest[..got as usize]);
+            Key::Char(String::from_utf8_lossy(&bytes).into_owned())
+        },
+    }
 }
-
-/*RT-TODO: optional/default args: callers pass Option*/ pub fn run<T0, T1, T2, T3, T4, T5, T6, T7>(agent: Option<T0>,
-    model: Option<T1>, provider: Option<T2>, variant: Option<T3>, directory: Option<T4>, theme: Option<T5>,
-    color_enabled: Option<T6>, session: T7) {
-
-{ let directory = match directory { Some(d) => { d }, None => { std::env::current_dir().map(|__p| __p.to_string_lossy().into_owned()).unwrap_or_default() } };
-        { let mut state = (super::create(/*agent=*/agent, /*model=*/model, /*provider=*/provider,
-                    /*variant=*/variant, /*directory=*/directory, /*theme=*/theme, /*color_enabled=*/color_enabled,
-                    session)); if (!(super::unix_isatty(0 /*Unix.stdin fd*/))) { { { fn lines() {  /* Non-terminal stdin: accept lines as submissions, no screen control. */ match super::input_line(&mut stdin) { Err(End_of_file) => { 0 },
-                                Ok(line) => { { let text = line.trim().to_string(); { if (text != "") { crate::session::add_user(session,
-                                text); }; lines() } } } } } /*RT-TODO: recursive local fn captures*/ lines() } } } else { { { let term_mode = crate::platform::terminal::create(0 /*Unix.stdin fd*/,
-                            /*windows=*/crate::platform::terminal::Raw_no_isig, (|original| {  /*RT-TODO: record type*/ crate::unix::Record { c_icanon: false,
-                                c_echo: false, c_isig: false, c_ixon: false, c_icrnl: false, c_opost: false,
-                                c_vmin: 1, c_vtime: 0, ..original.clone() } })); { let restore = || {  { crate::platform::terminal::restore(term_mode);
-                                print_string("\027[?1049l\027[?25h"); { use std::io::Write as _;
-                                stdout.flush().expect("flush"); } } }; { crate::platform::terminal::apply(term_mode);
-                                print_string("\027[?1049h"); { let mut exit_code = 0; { (match (|| -> Result<_,
-                                String> { Ok({ fn loop_() {  { let (width, height) = terminal_size();
-                                { print_string("\027[H"); print_string((render(/*width=*/width,
-                                /*height=*/height, state.clone()))); { let prompt_row = (/* cursor back into the prompt input line */ height - 3);
-                                { let padding = if (width < 44) { 1 } else { 2 }; { let col = (((1 + padding) + (if ((state.input).clone() == "") { 0 } else { super::text_width((state.input).clone()) })) + 1);
-                                { print!("\027[{};{}H", prompt_row, col); { use std::io::Write as _;
-                                stdout.flush().expect("flush"); }; { let (next, action) = step(state.clone(),
-                                (read_key(0 /*Unix.stdin fd*/))); { { state = next; }; match action { Action::Exit => { () },
-                                Action::Continue | Action::Submit(_) => { loop_() } } } } } } } } } } } /*RT-TODO: recursive local fn captures*/ loop_() }) })() { Ok(__v) => __v,
-                                Err(__e) => match __e { e => { { restore(); return Err(e.to_string() /*RT-TODO: raise to Err(String)*/) } },
-                                _ => return Err(__e) } } /*RT-TODO: try/exception*/); restore();
-                                exit_code.clone() } } } } } } } } }
+pub fn run(agent: Option<String>, model: Option<String>, provider: Option<String>, variant: Option<String>, directory: Option<String>, theme: Option<crate::tui_theme::TuiTheme>, color_enabled: Option<bool>, session: crate::session::Session) -> i64 {
+    use std::io::{BufRead as _, Write as _};
+    let directory = directory.unwrap_or_else(|| std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
+    let mut state = super::create(agent, model, provider, None, None, variant, Some(directory), theme,
+        color_enabled, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None,
+        session.clone());
+    if !super::unix_isatty(0 /*Unix.stdin fd*/) {
+        /* Non-terminal stdin: accept lines as submissions, no screen control. */
+        let stdin = std::io::stdin();
+        for line in stdin.lock().lines() {
+            match line {
+                Ok(line) => {
+                    let text = line.trim().to_string();
+                    if !text.is_empty() {
+                        crate::session::add_user(&session, text);
+                    }
+                },
+                Err(_) => break,
+            }
+        }
+        0
+    } else {
+        let term_mode = crate::platform::terminal::create(0 /*Unix.stdin fd*/,
+            crate::platform::terminal::Raw_no_isig,
+            |original| crate::unix::Record {
+                c_icanon: false, c_echo: false, c_isig: false, c_ixon: false,
+                c_icrnl: false, c_opost: false, c_vmin: 1, c_vtime: 0, ..original
+            });
+        crate::platform::terminal::apply(&term_mode);
+        print!("\u{1b}[?1049h");
+        let exit_code = 0;
+        loop {
+            let (width, height) = terminal_size();
+            print!("\u{1b}[H");
+            print!("{}", render(None, width, height, &state));
+            let prompt_row = height - 3;
+            let padding: i64 = if width < 44 { 1 } else { 2 };
+            let col: i64 = 1 + padding + if state.input.is_empty() { 0 } else { super::text_width(&state.input) };
+            print!("\u{1b}[{};{}H", prompt_row, col);
+            let _ = std::io::stdout().flush();
+            let (next, action) = step(state, read_key(0 /*Unix.stdin fd*/));
+            state = next;
+            match action {
+                Action::Exit => break,
+                Action::Continue | Action::Submit(_) => {},
+            }
+        }
+        crate::platform::terminal::restore(term_mode);
+        print!("\u{1b}[?1049l\u{1b}[?25h");
+        let _ = std::io::stdout().flush();
+        exit_code
+    }
 }

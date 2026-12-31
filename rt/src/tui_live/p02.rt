@@ -1,5 +1,6 @@
 // Ported from lib/tui_live.ml (ococ 0.1.249)
 // part 02 of tui_live
+use super::{p01::*, p03::*, p04::*};
 
 pub fn permission_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8>(color: T0, arg1: T1 /*RT-TODO pattern ?(diff_view = "auto")*/, arg2: T2 /*RT-TODO pattern ?(diff_wrap = Tui_message.Wrap_word)*/, arg3: T3 /*RT-TODO pattern ?(fullscreen_key = Some "ctrl+f")*/, arg4: T4 /*RT-TODO pattern ?(waiting = 1)*/, height: T5, scroll_metrics: T6, width: T7, state: T8) {
   match state.permission {

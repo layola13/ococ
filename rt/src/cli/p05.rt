@@ -883,3 +883,5 @@ pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAn
                                ( crate_::subscription_models::merge_settings
                                   snapshot.provider.settings
 } // RT-TODO: giant decl split, see continuation
+} // RT-TODO stitch: giant decl continuation in next part
+} // RT-TODO stitch close

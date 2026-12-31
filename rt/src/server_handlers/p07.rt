@@ -19,8 +19,9 @@
 }
 */
 pub type RtAny = String; // RT-TODO: placeholder type
+/* RT-TODO: continuation fragment (split mid-declaration), preserved verbatim:
   Some(_) => pv_expected "array" (at @ [ pv_k "when" ])
-
+*/
 pub fn pv_form_field(at: RtAny, item: RtAny) {
   match crate::json::Find "type" item {
   | Some
@@ -101,8 +102,8 @@ pub fn pv_form_field(at: RtAny, item: RtAny) {
 
 /* Array field; [elem] names the element schema for non-object
    elements, [elem_string] requires string elements. */
-let pv_array expected: RtAny ?elem elem_string: RtAny
-    required: RtAny null_ok: RtAny prefix: RtAny payload name =
+}}}}}}
+pub fn pv_array(expected: RtAny, elem: Option<RtAny>, elem_string: RtAny, required: RtAny, null_ok: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => if required then pv_missing (prefix @ [ pv_k name ]) else None
   Some(Json).Null when null_ok => None
@@ -151,7 +152,8 @@ let pv_array expected: RtAny ?elem elem_string: RtAny
   Some(_) => pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
 
 /* Record<string,string> field (environment variables, pty env). */
-let pv_record required: RtAny payload name =
+}}}}}}
+pub fn pv_record(required: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => if required then pv_missing [ pv_k name ] else None
   Some (Json.Object fields) =>
@@ -164,8 +166,8 @@ let pv_record required: RtAny payload name =
   Some(_) => pv_expected "object" [ pv_k name ]
 
 /* Model.Ref: {id, providerID, variant?}, all plain strings nested. */
-let pv_model required: RtAny null_ok: RtAny prefix: RtAny payload
-    name =
+}}}
+pub fn pv_model(required: RtAny, null_ok: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => if required then pv_missing (prefix @ [ pv_k name ]) else None
   Some(Json).Null when null_ok => None
@@ -179,8 +181,8 @@ let pv_model required: RtAny null_ok: RtAny prefix: RtAny payload
       pv_expected (pv_suffix null_ok "Model.Ref") (prefix @ [ pv_k name ])
 
 /* Location.PublicRef: {directory: AbsolutePath, ...}. */
-let pv_location required: RtAny null_ok: RtAny prefix: RtAny
-    payload name =
+}}
+pub fn pv_location(required: RtAny, null_ok: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => if required then pv_missing (prefix @ [ pv_k name ]) else None
   Some(Json).Null when null_ok => None
@@ -190,8 +192,8 @@ let pv_location required: RtAny null_ok: RtAny prefix: RtAny
   Some(_) =>
       pv_expected (pv_suffix null_ok "Location.PublicRef")
         (prefix @ [ pv_k name ])
-
-let pv_delivery required: RtAny payload =
+}}
+pub fn pv_delivery(required: RtAny, payload: RtAny) {
   if required then
     pv_req_enum ~expected:"Session.Inbox.Delivery" [ "steer"; "queue" ]
       payload "delivery"
@@ -201,26 +203,28 @@ let pv_delivery required: RtAny payload =
 
 /* Parse the request body for validation; [None] payload means the
    body itself failed decode and the response is ready. */
-let pv_payload (request : crate::http_server::Request) =
+}
+pub fn pv_payload(request: crate::http_server::Request) {
   if crate::http_server::Trim request.body = "" then
     (None, Some (payload_error "Expected object"))
   else
   match parse_body request {
   Ok(payload) => (Some(payload), None)
   Error response => (None, Some(response))
-
-let pv_permissions null_ok: RtAny prefix: RtAny payload =
+}}
+pub fn pv_permissions(null_ok: RtAny, prefix: RtAny, payload: RtAny) {
   pv_array ~expected:"Permission.Ruleset" ~elem:"Permission.Rule" ~null_ok
     ~prefix payload "permissions"
-
-let pv_prompt_attachments payload =
+}
+pub fn pv_prompt_attachments(payload: RtAny) {
   [ pv_array ~elem:"PromptInput.FileAttachment" payload "files";
     pv_array ~elem:"Prompt.AgentAttachment" payload "agents";
     pv_array ~elem:"PromptInput.SkillAttachment" payload "skills" ]
 
 /* TokenUsage.Info: {input,output,reasoning,cache{read,write}}
    all required numbers (dual-serve v2.5.1, par136). */
-let pv_tokens required: RtAny ~prefix payload name =
+}
+pub fn pv_tokens(required: RtAny, prefix: RtAny, payload: RtAny, name: RtAny) {
   match crate::json::Find name payload {
   None => if required then pv_missing (prefix @ [ pv_k name ]) else None
   Some (Json.Object _ as tokens) =>
@@ -243,7 +247,8 @@ let pv_tokens required: RtAny ~prefix payload name =
 /* Session.Info payload decode for experimental.session.import, in
    wire/schema order; required id/projectID/cost/tokens/time/
    location, the rest optional but null-rejecting (par136). */
-let pv_import_info info =
+}}}
+pub fn pv_import_info(info: RtAny) {
   let at = [ pv_k "info" ] in
   pv_first
     [ (match crate::json::Find "id" info {
@@ -323,7 +328,8 @@ let pv_import_info info =
 /* Session.Message.Info union decode for import: a known type tag
    selects the variant and nested failures report at their path;
    unknown/missing tag reports the union (par136). */
-let pv_import_message at item =
+}}}}}}}}}}}
+pub fn pv_import_message(at: RtAny, item: RtAny) {
   let id_check =
     match crate::json::Find "id" item {
     None => pv_missing (at @ [ pv_k "id" ])
@@ -523,7 +529,8 @@ let pv_import_message at item =
    an undecodable segment (%zz, %c3%28, a%2) never reaches a
    handler and is a bare 404. Auth still runs first (par148;
    provider/agent covered in par144). */
-let bad_path_segment (request : crate::http_server::Request) =
+}}}}}}}}}}}}}}}}}}}}}}
+pub fn bad_path_segment(request: crate::http_server::Request) {
   let path =
     Option.value
       (crate::http_server::Header request "x-raw-path")
@@ -563,7 +570,8 @@ let bad_path_segment (request : crate::http_server::Request) =
 /* Payload decode table for the operations this module owns, in
    schema field order. [None] = operation has no payload schema
    checked here (or the payload decoded cleanly). */
-let pv_validate operation (request : crate::http_server::Request) =
+}}
+pub fn pv_validate(operation: RtAny, request: crate::http_server::Request) {
   let q name = crate::http_server::QueryParam request name in
   let q_error message = Some (kind_error "Query" message) in
   let q_enum name expected values =
@@ -953,6 +961,4 @@ let pv_validate operation (request : crate::http_server::Request) =
       in
       pv_first
         [
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}

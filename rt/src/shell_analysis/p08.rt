@@ -1,7 +1,8 @@
 // Ported from lib/shell_analysis.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn parse_powershell(cwd: _, shell: _, command: _, home: _) {
+use super::{p01::*,p02::*,p03::*,p04::*,p05::*,p06::*,p07::*};
+pub fn parse_powershell(cwd: super::RtTodo, shell: super::RtTodo, command: super::RtTodo, home: super::RtTodo) {
     match (scan_powershell)(command) {
         Opaque(reason) => Opaque_parse(reason),
         Scanned(scanned) => {
@@ -19,7 +20,7 @@ pub fn parse_powershell(cwd: _, shell: _, command: _, home: _) {
                             };
                             {
                                 let foreach_block = (((item.statement_head && match words {
-                                    /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ => {
+                                    /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: super::RtTodo */ => {
                                         let lower = head.to_ascii_lowercase();
                                         ((lower == "foreach") || (ps_starts)(lower, 0, "foreach-"))
                                     },
@@ -35,7 +36,7 @@ pub fn parse_powershell(cwd: _, shell: _, command: _, home: _) {
                                         let parts = (ps_parts)(item, words);
                                         {
                                             let directory_command = match words {
-                                                /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ if cwd_commands.contains(&head.to_ascii_lowercase()) => Some(parts),
+                                                /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: super::RtTodo */ if cwd_commands.contains(&head.to_ascii_lowercase()) => Some(parts),
                                                 _ => None,
                                             };
                                             {
@@ -139,7 +140,7 @@ pub fn parse_powershell(cwd: _, shell: _, command: _, home: _) {
     }
 }
 
-pub fn parse(cwd: _, command: _, home: _, shell: _) {
+pub fn parse(cwd: super::RtTodo, command: super::RtTodo, home: super::RtTodo, shell: super::RtTodo) {
     let shell = shell.unwrap_or("bash");
     if (is_powershell_shell)(shell) {
         (parse_powershell)(home, cwd, shell, command)
@@ -225,7 +226,7 @@ pub struct Request {
 /* Lexical resolution only: a symlink operand inside the workspace
    does not become external (tool-shell numeric symlink case), while
    a continued ../outside operand does.  */
-pub fn resolve_path(cwd: _, path: _) {
+pub fn resolve_path(cwd: super::RtTodo, path: super::RtTodo) {
     if (((path.len() as i64) > 0) && (path[(0) as usize] == b'/')) {
         (normalize_path)(path)
     } else {
@@ -233,7 +234,7 @@ pub fn resolve_path(cwd: _, path: _) {
     }
 }
 
-pub fn contains(root: _, path: _) {
+pub fn contains(root: super::RtTodo, path: super::RtTodo) {
     ((root == path) || ((((path.len() as i64) > (root.len() as i64)) && (path[(0) as usize..((0) + ((root.len() as i64))) as usize].to_string() == root)) && (path[((root.len() as i64)) as usize] == b'/')))
 }
 
@@ -242,13 +243,14 @@ pub enum RequestsResult {
     Requests(Vec<Request>),
     Unverifiable(String),
 }
+pub use RequestsResult::*;
 
 // full message
-pub fn unverifiable_message(reason: _) {
+pub fn unverifiable_message(reason: super::RtTodo) {
     format!("Portable shell scanner cannot analyze command: {}. A shell deny rule is configured and the command cannot be checked against it; rewrite it without eval or other dynamic execution.", reason)
 }
 
-pub fn requests(cwd: _, has_shell_deny: _, command: _, home: _, shell: _, once: _) {
+pub fn requests(cwd: super::RtTodo, has_shell_deny: super::RtTodo, command: super::RtTodo, home: super::RtTodo, shell: super::RtTodo, once: super::RtTodo) {
     let once = once.unwrap_or(false);
     match (parse)(home, shell, cwd, command) {
         Opaque_parse(reason) => if has_shell_deny {

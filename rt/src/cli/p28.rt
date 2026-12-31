@@ -851,5 +851,8 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
          it (plugin JS hooks, MCP registry cache, session reads are not
          safe for concurrent builds) */
       let build_data_mutex = rt_mutex_create () ;
-      /* Plugin pipe exclusivity (slot_render vs dispatch on the
+      /* Plugin pipe exclusivity (slot_render vs dispatch on the */
 } // RT-TODO: giant decl split, see continuation
+// } // RT-TODO stitch: giant decl continuation in next part
+// } // RT-TODO stitch close
+// } // RT-TODO stitch close

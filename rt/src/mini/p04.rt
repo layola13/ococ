@@ -1,7 +1,7 @@
 // Ported from lib/mini.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn statusline_groups(width: _, state: _, queued: _, subagents: _, context: _, cost: _, spinner_glyph: _) {
+pub fn statusline_groups(width: super::RtTodo, state: super::RtTodo, queued: super::RtTodo, subagents: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, spinner_glyph: super::RtTodo) {
     let queued = queued.unwrap_or(0);
     let subagents = subagents.unwrap_or(0);
     {
@@ -94,7 +94,7 @@ pub fn statusline_groups(width: _, state: _, queued: _, subagents: _, context: _
    caller ages from the turn start) beside the sections word-
    wrapped at statusWidth, so required groups grow the footer
    instead of being dropped or truncated.  */
-pub fn statusline_lines(width: _, state: _, queued: _, subagents: _, context: _, cost: _, spinner_glyph: _) {
+pub fn statusline_lines(width: super::RtTodo, state: super::RtTodo, queued: super::RtTodo, subagents: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, spinner_glyph: super::RtTodo) {
     {
         let mono = state.options.mono;
         {
@@ -122,7 +122,7 @@ pub fn statusline_lines(width: _, state: _, queued: _, subagents: _, context: _,
                                 {
                                     let mut colors = Box::new(Vec::new());
                                     {
-                                        fn add(text: _, color: _) {
+                                        fn add(text: super::RtTodo, color: super::RtTodo) {
                                             {
                                                 { plain.push_str(&text); };
                                                 { *colors = { let mut v = (*colors).clone(); v.extend((0..((text.len() as i64))).map(|i| (|_| color)(i)).collect::<Vec<_>>()); v }; }
@@ -158,7 +158,7 @@ pub fn statusline_lines(width: _, state: _, queued: _, subagents: _, context: _,
                                                                 let (start, stop) = __p1;
                                                                 {
                                                                     let stop = {
-                                                                        fn trim(stop: _) {
+                                                                        fn trim(stop: super::RtTodo) {
                                                                             if ((stop > start) && (plain[((stop - 1)) as usize] == b' ')) {
                                                                                 (trim)((stop - 1))
                                                                             } else {
@@ -170,7 +170,7 @@ pub fn statusline_lines(width: _, state: _, queued: _, subagents: _, context: _,
                                                                     {
                                                                         let mut body = String::with_capacity((64) as usize);
                                                                         {
-                                                                            fn emit(i: _) {
+                                                                            fn emit(i: super::RtTodo) {
                                                                                 if (i < stop) {
                                                                                     {
                                                                                         let color = colors[(i) as usize];
@@ -231,18 +231,18 @@ pub fn statusline_lines(width: _, state: _, queued: _, subagents: _, context: _,
     }
 }
 
-pub fn statusline(width: _, state: _, queued: _, subagents: _, context: _, cost: _, spinner_glyph: _) {
+pub fn statusline(width: super::RtTodo, state: super::RtTodo, queued: super::RtTodo, subagents: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, spinner_glyph: super::RtTodo) {
     (statusline_lines)(queued, subagents, context, cost, spinner_glyph, width, state).join(&"\n")
 }
 
-pub fn footer_lines(width: _, height: _, state: _, queued: _, subagents: _, context: _, cost: _, spinner_glyph: _) {
+pub fn footer_lines(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo, queued: super::RtTodo, subagents: super::RtTodo, context: super::RtTodo, cost: super::RtTodo, spinner_glyph: super::RtTodo) {
     { let mut v = (prompt_lines)(width, height, state).clone(); v.extend((statusline_lines)(queued, subagents, context, cost, spinner_glyph, width, state)); v }
 }
 
 /* (row, col) of the input insertion point within footer_lines,
    so paint can park the terminal cursor there instead of at the
    end of the statusline.  */
-pub fn prompt_cursor(width: _, height: _, state: _) {
+pub fn prompt_cursor(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
     {
         let padding = (prompt_padding)(height);
         {
@@ -271,7 +271,7 @@ pub fn prompt_cursor(width: _, height: _, state: _) {
     }
 }
 
-pub fn render_lines(width: _, height: _, state: _) {
+pub fn render_lines(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
     {
         let width = std::cmp::max(1, width);
         let height = std::cmp::max(1, height);
@@ -291,13 +291,13 @@ pub fn render_lines(width: _, height: _, state: _) {
     }
 }
 
-pub fn render(width: _, height: _, state: _) {
+pub fn render(width: super::RtTodo, height: super::RtTodo, state: super::RtTodo) {
     (render_lines)(width, height, state).join(&"\r\n")
 }
 
 /* Resize replay: with replay on, scrollback is repainted from the
    newest replay-limit entries; with --no-replay it is left as-is.  */
-pub fn replay_on_resize(state: _) {
+pub fn replay_on_resize(state: super::RtTodo) {
     if (!state.options.replay) {
         state
     } else {
@@ -387,11 +387,11 @@ pub enum Action {
 
 /* Strict decode via Tui_util: invalid bytes become U+FFFD
    instead of a lone lead byte reaching the renderer.  */
-pub fn codepoints(s: _) {
+pub fn codepoints(s: super::RtTodo) {
     crate::tui_util::codepoints(s).iter().cloned().map(snd).collect::<Vec<_>>()
 }
 
-pub fn insert_at_cursor(state: _, text: _) {
+pub fn insert_at_cursor(state: super::RtTodo, text: super::RtTodo) {
     {
         let chars = (codepoints)(state.input);
         {
@@ -411,7 +411,7 @@ pub fn insert_at_cursor(state: _, text: _) {
    only resets the browse position. [key] is that mode+parts
    key; the default is a plain normal prompt. A ring built by
    hand without keys reads as plain normal prompts.  */
-pub fn push_history(state: _, text: _, has_file: _, key: _, parts: _) {
+pub fn push_history(state: super::RtTodo, text: super::RtTodo, has_file: super::RtTodo, key: super::RtTodo, parts: super::RtTodo) {
     let has_file = has_file.unwrap_or(false);
     let key = key.unwrap_or((history_key)(false, None, None, None));
     let parts = parts.unwrap_or(empty_history_parts);
@@ -443,11 +443,11 @@ pub fn push_history(state: _, text: _, has_file: _, key: _, parts: _) {
 /* promptAttachmentLabel: an identical image (same uri+name) reuses
    its existing label; otherwise [Image/PDF/Video N] past the
    highest existing number.  */
-pub fn attachment_label(state: _, uri: _, name: _) {
+pub fn attachment_label(state: super::RtTodo, uri: super::RtTodo, name: super::RtTodo) {
     crate::prompt_attach::label_for(name, state.attachments, uri)
 }
 
-pub fn attach_file(state: _, uri: _, name: _, path: _) {
+pub fn attach_file(state: super::RtTodo, uri: super::RtTodo, name: super::RtTodo, path: super::RtTodo) {
     match (attachment_label)(state, uri, name) {
         None => state,
         Some(label) => {
@@ -463,18 +463,18 @@ pub fn attach_file(state: _, uri: _, name: _, path: _) {
 /* syncParts: a chip survives only while its label text is still in
    the input; surviving mention offsets are the label's current
    position (codepoint offsets, as the textarea extmarks report).  */
-pub fn sync_attachments(input: _, attachments: _) {
+pub fn sync_attachments(input: super::RtTodo, attachments: super::RtTodo) {
     {
-        fn codepoint_offset(byte: _) {
+        fn codepoint_offset(byte: super::RtTodo) {
             ((codepoints)(input[(0) as usize..((0) + (byte)) as usize].to_string()).len() as i64)
         }
         {
-            fn find_from(from: _, label: _) {
+            fn find_from(from: super::RtTodo, label: super::RtTodo) {
                 {
                     let n = (input.len() as i64);
                     let m = (label.len() as i64);
                     {
-                        fn go(i: _) {
+                        fn go(i: super::RtTodo) {
                             if ((i + m) > n) {
                                 None
                             } else {
@@ -510,7 +510,7 @@ pub fn sync_attachments(input: _, attachments: _) {
    pasted local image/PDF path becomes a chip, SVG folds in as its
    text content, anything else inserts as text. Mini never enables
    the video branch (resolvePastedAttachments default).  */
-pub fn paste_text(state: _, text: _) {
+pub fn paste_text(state: super::RtTodo, text: super::RtTodo) {
     {
         /* footer.prompt.tsx paste(): stripAnsiSequences + newline
      normalization run before resolvePastedAttachments and
@@ -537,7 +537,7 @@ pub fn paste_text(state: _, text: _) {
 /* Empty bracketed paste reads the clipboard (onPaste with no
    bytes): an image becomes a "clipboard" chip, unavailable in
    shell mode with the original status wording.  */
-pub fn paste_clipboard(state: _) {
+pub fn paste_clipboard(state: super::RtTodo) {
     match crate::prompt_attach::read_clipboard(()) {
         Some(crate::prompt_attach::Image(mime, data)) => if (state.mode == Shell) {
             { notice: "image attachments are unavailable in shell mode", ..state.clone() }
@@ -549,7 +549,7 @@ pub fn paste_clipboard(state: _) {
     }
 }
 
-pub fn submit(state: _, message_id: _, admitted_at: _, mentions: _) {
+pub fn submit(state: super::RtTodo, message_id: super::RtTodo, admitted_at: super::RtTodo, mentions: super::RtTodo) {
     let mentions = mentions.unwrap_or(Vec::new());
     {
         let text = state.input;
@@ -568,14 +568,14 @@ pub fn submit(state: _, message_id: _, admitted_at: _, mentions: _) {
                     let n = (text.len() as i64);
                     let m = (mention.text.len() as i64);
                     {
-                        fn go(i: _) {
+                        fn go(i: super::RtTodo) {
                             (((i + m) <= n) && ((text[(i) as usize..((i) + (m)) as usize].to_string() == mention.text) || (go)((i + 1))))
                         }
                         ((m == 0) || (go)(0))
                     }
                 })(x.clone())).collect::<Vec<_>>();
                 {
-                    fn draft_key(shell: _) {
+                    fn draft_key(shell: super::RtTodo) {
                         {
                             let mention_files = crate::prompt_attach::mention_files_json(draft_mentions);
                             {
@@ -593,7 +593,7 @@ pub fn submit(state: _, message_id: _, admitted_at: _, mentions: _) {
                         let draft_has_file = (((sync_attachments)(text, state.attachments) != Vec::new()) || (crate::prompt_attach::mention_files_json(draft_mentions) != Vec::new()));
                         {
                             // the pushed entry's restorable parts (restore on recall)
-                            fn draft_parts(shell: _) {
+                            fn draft_parts(shell: super::RtTodo) {
                                 HistoryParts { shell, attachments: (sync_attachments)(text, state.attachments), mentions: draft_mentions }
                             }
                             if ((trim_rust)(text) == "") {
@@ -670,7 +670,7 @@ pub fn submit(state: _, message_id: _, admitted_at: _, mentions: _) {
                                                                             let n = (text.len() as i64);
                                                                             let m = (mention.text.len() as i64);
                                                                             {
-                                                                                fn go(i: _) {
+                                                                                fn go(i: super::RtTodo) {
                                                                                     (((i + m) <= n) && ((text[(i) as usize..((i) + (m)) as usize].to_string() == mention.text) || (go)((i + 1))))
                                                                                 }
                                                                                 ((m == 0) || (go)(0))
@@ -720,7 +720,7 @@ pub fn submit(state: _, message_id: _, admitted_at: _, mentions: _) {
     }
 }
 
-pub fn request_exit(state: _) {
+pub fn request_exit(state: super::RtTodo) {
     if (state.input != "") {
         ({ input: "", cursor: 0, exit_armed: false, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, Continue)
     } else {
@@ -734,7 +734,7 @@ pub fn request_exit(state: _) {
 
 /* prompt.clear: ctrl+c clears a live draft first; otherwise the
      two-press exit pattern (5s window in the terminal loop).  */
-pub fn delete_word_before(state: _) {
+pub fn delete_word_before(state: super::RtTodo) {
     {
         let chars = (codepoints)(state.input);
         {
@@ -742,14 +742,14 @@ pub fn delete_word_before(state: _) {
             {
                 let after = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
                 {
-                    fn drop_spaces(__arg: _) {
+                    fn drop_spaces(__arg: super::RtTodo) {
                         match __arg {
                             /* RT-TODO: cons pattern head/tail */ [" ", ..] /* tail: rest */ => (drop_spaces)(rest),
                             other => other,
                         }
                     }
                     {
-                        fn drop_word(__arg: _) {
+                        fn drop_word(__arg: super::RtTodo) {
                             match __arg {
                                 [] => Vec::new(),
                                 /* RT-TODO: cons pattern head/tail */ [" ", ..] /* tail: other @ _ */ => other,
@@ -772,14 +772,14 @@ pub fn delete_word_before(state: _) {
    MoveDown, keeping the display column), and only on the first
    / last line jump to the start / end. The composer state here
    carries no width, so lines are the logical (newline) lines.  */
-pub fn move_line(state: _, up: _) {
+pub fn move_line(state: super::RtTodo, up: super::RtTodo) {
     {
         let chars = (codepoints)(state.input);
         {
             let cursor = std::cmp::max(0, std::cmp::min((chars.len() as i64), state.cursor));
             {
                 let lines = {
-                    fn go(start: _, current: _, index: _, __arg: _) {
+                    fn go(start: super::RtTodo, current: super::RtTodo, index: super::RtTodo, __arg: super::RtTodo) {
                         match __arg {
                             [] => vec![(start, { let mut v = current.clone(); v.reverse(); v })],
                             /* RT-TODO: cons pattern head/tail */ ["\n", ..] /* tail: rest */ => { let mut v = vec![(start, { let mut v = current.clone(); v.reverse(); v })]; v.extend((go)((index + 1), Vec::new(), (index + 1), rest)); v },
@@ -790,7 +790,7 @@ pub fn move_line(state: _, up: _) {
                 };
                 {
                     let (line_index, line_start, line) = {
-                        fn find(index: _, __arg: _) {
+                        fn find(index: super::RtTodo, __arg: super::RtTodo) {
                             match __arg {
                                 [] => (0, 0, Vec::new()),
                                 /* RT-TODO: cons pattern head/tail */ [(start, line), ..] /* tail: rest */ => if (cursor <= (start + (line.len() as i64))) {
@@ -821,7 +821,7 @@ pub fn move_line(state: _, up: _) {
                                     (chars.len() as i64)
                                 }, ..state.clone() },
                                 Some(start, line) => {
-                                    fn place(width: _, offset: _, __arg: _) {
+                                    fn place(width: super::RtTodo, offset: super::RtTodo, __arg: super::RtTodo) {
                                         match __arg {
                                             [] => offset,
                                             /* RT-TODO: cons pattern head/tail */ [char, ..] /* tail: rest */ => {

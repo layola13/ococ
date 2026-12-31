@@ -201,7 +201,7 @@ pub fn unsupported_content_type<T0, T1>(request: T0, route: T1) {
 
 
 }
-pub fn cxu_dispatch<T1, T2, T3, T4>(handler: handler, method_: T1, path: T2, query: T3, body: T4) {
+pub fn cxu_dispatch<T1, T2, T3, T4>(handler: crate::http_server::Handler, method_: T1, path: T2, query: T3, body: T4) {
   match crate::protocol::match_route(method_, path) {
   None => None,
   Some((route, params)) => (
@@ -535,6 +535,7 @@ and handle_inner_dispatch ?password ~(handler : handler) request =
 
 
 }}}}}}}}}}}}}}
+}}}} // RT-TODO: close unclosed brace(s) before next item
 pub fn gzip_body<T0>(body: T0) {
   match crate::platform::which::which , (crate::platform::paths::current(())).bin "gzip" {
   None => None,
@@ -786,6 +787,7 @@ pub fn etag_matches_if_none_match<T0, T1>(header: T0, etag: T1) {
 
 
 }}}}}}}
+} // RT-TODO: close unclosed brace(s) before next item
 pub fn etag_merge_vary<T0>(existing: T0) {
   match existing {
   None => crate::string::concat(", ", etag_vary_headers),
