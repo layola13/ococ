@@ -2490,6 +2490,11 @@ type hooks = {
   on_turn_started : Session.t -> unit;
   on_turn_released : Session.t -> unit;
   on_reload_session : string -> Session.t option;
+  (* own-process background drain (idle /compact) activity:
+     the idle loop watches the active -> inactive edge to
+     reload the settled compaction at once (user 2026-12-31:
+     sidebar history waited for the next turn) *)
+  on_session_active : string -> bool;
   on_resume_prompt : Session.t -> string option;
   on_pending_admit : Tui_app.pending_prompt -> unit;
   on_pending_update :
@@ -2582,6 +2587,7 @@ let default_hooks =
     on_turn_started = (fun _ -> ());
     on_turn_released = (fun _ -> ());
     on_reload_session = (fun _ -> None);
+    on_session_active = (fun _ -> false);
     on_resume_prompt = (fun _ -> None);
     on_pending_admit = (fun _ -> ());
     on_pending_update = (fun _ _ _ -> ());
@@ -2706,6 +2712,11 @@ let hooks_of_env (env : Tui_data.env) =
               (Sqlite_store.release_session_claim db (Session.id session))
         | None -> ());
     on_reload_session = (fun id -> Session_store.reload env.store id);
+    on_session_active =
+      (fun id ->
+        match env.deep with
+        | Some deep -> Session_deep.is_active deep id
+        | None -> false);
     on_resume_prompt =
       (fun session ->
         let id = Session.id session in
@@ -7155,6 +7166,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           current session for a short window to catch the
           synthetic notice and its wake turn. *)
        let bg_was_active = ref false in
+       let drain_was_active = ref false in
        let bg_reload_until = ref 0. in
       (* Single action executor for every surface that can produce
          a dialog/panel action: the idle loop, the busy drive's
@@ -8991,11 +9003,22 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
            if !bg_was_active && not bg_active then
              bg_reload_until := now +. 15.0;
            bg_was_active := bg_active;
+           (* idle compaction runs on its own thread in this
+              process: no foreign claim, no turn settle, so
+              nothing reloaded the settled row and the sidebar
+              compaction history lagged until the next turn.
+              The drain active -> inactive edge reloads now. *)
+           let drain_active = hooks.on_session_active current_id in
+           let drain_settled = !drain_was_active && not drain_active in
+           drain_was_active := drain_active;
            if
              Session_claim.foreign_active current_id
-             || now < !bg_reload_until
+             || now < !bg_reload_until || drain_settled
            then begin
              ignore (hooks.on_reload_session current_id);
+             (* sidebar usage/compaction history ride the
+                reloaded history, not the next turn *)
+             state := refresh_sidebar_usage !state data;
              needs_draw := true
            end;
            (* An undo / esc take-back armed against the foreign

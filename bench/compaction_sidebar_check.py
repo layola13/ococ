@@ -120,6 +120,11 @@ try:
             tui.key(f"turn {n} again\r".encode(), 1)
             tui.wait_for("hello from mock", 25); tui.pump(2)
     check("4 summaries ran", len(summaries) == 4, summaries)
+    # idle compaction completion refreshes the sidebar at
+    # once: newest entry visible before any further turn
+    tui.pump(3)
+    check("idle compact refreshes sidebar immediately",
+          "104.0K in" in tui.plain(), tui.plain()[-2000:])
     tui.key(b"after compact\r", 1)
     tui.wait_for("hello from mock", 25); tui.pump(3)
     plain = tui.plain()
