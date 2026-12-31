@@ -765,6 +765,29 @@ let () =
              | None -> assert false);
             assert (
               Token_price.find_for_model merged "cxu-relay/nope-1" = None);
+            (* gateway key provider/group/model + MMDD date
+               suffix (user 2026-12-31 Gateway Stats $0):
+               group must not glue onto the model name *)
+            let gw_store =
+              Token_price.set []
+                "deepseek/deepseek-v4.1-flash"
+                { price with
+                  currency = Token_price.USD;
+                  base =
+                    { Token_price.input = 1.; output = 2.;
+                      cache_read = 0.1; cache_write = 1. } }
+            in
+            (match
+               Token_price.find_for_model gw_store
+                 "adaptionlabs/default/deepseek-v4.1-flash-1017"
+             with
+             | Some matched -> assert (close matched.base.input 1.)
+             | None -> assert false);
+            (* a glued version number is not a date *)
+            assert (
+              Token_price.find_for_model gw_store
+                "adaptionlabs/default/deepseek-v4.1-flash1017"
+              = None);
             (* cache round-trip *)
             let cache_path =
               Filename.temp_file "ococ-openrouter-prices" ".json"

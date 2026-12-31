@@ -113,6 +113,13 @@ if (await gwTab.count()) { await gwTab.click(); await page.waitForTimeout(3000);
 t = await text();
 console.log("GATEWAY:", t.slice(0, 1200));
 await shot("06-gateway");
+const reqTab = page.getByText("Requests", { exact: true }).first();
+if (await reqTab.count()) { await reqTab.click(); await page.waitForTimeout(3000); }
+t = await text();
+console.log("REQUESTS:", t.slice(0, 1600));
+await shot("06b-requests");
+if (!t.includes("$0.013350")) fail += "dated deepseek cost $0.013350 not visible in Requests\n";
+if (t.includes("$0.000000")) fail += "fabricated $0.000000 still visible in Requests\n";
 // About: ococ version from backend truth
 const aboutTab = page.getByText("About", { exact: true }).first();
 if (await aboutTab.count()) { await aboutTab.click(); await page.waitForTimeout(2000); }
@@ -166,9 +173,15 @@ def main():
                         "responseProtocol": "openai"}],
             "createdAt": 1, "updatedAt": 1}]}, f)
     with open(os.path.join(cfg, "token-prices.json"), "w") as f:
-        json.dump({"models": {"subq/default/subq-savant-1.4": {
-            "currency": "USD", "source": "manual", "input": 10,
-            "output": 20, "cacheRead": 1, "cacheWrite": 2}}}, f)
+        json.dump({"models": {
+            "subq/default/subq-savant-1.4": {
+                "currency": "USD", "source": "manual", "input": 10,
+                "output": 20, "cacheRead": 1, "cacheWrite": 2},
+            # undated manual price must price the dated
+            # gateway model (user 2026-12-31: cost $0.000000)
+            "deepseek/deepseek-v4.1-flash": {
+                "currency": "USD", "source": "manual", "input": 1,
+                "output": 2, "cacheRead": 0.1, "cacheWrite": 1}}}, f)
     now_ms = int(time.time() * 1000)
     with open(os.path.join(cfg, "cxu-requests.jsonl"), "w") as f:
         for status, inp, cached, out in [(200, 1100, 1000, 50), (500, 100, 0, 0)]:
@@ -178,6 +191,22 @@ def main():
                 "status": status, "ms": 100, "inputTokens": inp,
                 "cachedInputTokens": cached, "cacheWriteInputTokens": 0,
                 "outputTokens": out, "costUsd": 9.99}) + "\n")
+        # dated model, no recorded costUsd (gateway had no
+        # rate): price book must price it 0.01335
+        f.write(json.dumps({
+            "at": now_ms, "provider": "adaptionlabs", "group": "default",
+            "model": "deepseek-v4.1-flash-1017", "key": "sk-...",
+            "status": 200, "ms": 60000, "inputTokens": 100000,
+            "cachedInputTokens": 98500, "cacheWriteInputTokens": 0,
+            "outputTokens": 1000}) + "\n")
+        # unknown model, no price anywhere: costUsd omitted,
+        # never a fabricated $0.000000
+        f.write(json.dumps({
+            "at": now_ms, "provider": "adaptionlabs", "group": "default",
+            "model": "mystery-model-9", "key": "sk-...",
+            "status": 200, "ms": 100, "inputTokens": 500,
+            "cachedInputTokens": 0, "cacheWriteInputTokens": 0,
+            "outputTokens": 10}) + "\n")
     env = dict(os.environ, HOME=home, OPENCODE_SERVER_PASSWORD="flow-pass",
                XDG_CONFIG_HOME=os.path.join(home, ".config"),
                XDG_DATA_HOME=os.path.join(home, ".local", "share"),
@@ -208,8 +237,18 @@ def main():
         assert relay["data"] and relay["data"][0]["providerId"] == "subq", relay
         assert "sk-seeded" not in json.dumps(relay), "key leaked in relay list"
         summary = api("/api/gateway/tokens/summary")["data"]["all"]
-        assert summary["input"] == 1200 and summary["cachedRead"] == 1000, summary
-        assert abs(summary["cost"] - 0.004) < 1e-9, summary
+        assert summary["input"] == 101700 and summary["cachedRead"] == 99500, summary
+        # 0.004 subq (price book over recorded 9.99) + 0.01335
+        # dated deepseek via undated manual price; mystery
+        # model unpriced, contributes no fake zero
+        assert abs(summary["cost"] - 0.01735) < 1e-9, summary
+        assert summary["unpricedCount"] == 1, summary
+        reqs = api("/api/gateway/requests?limit=10")["data"]["entries"]
+        by_model = {r["model"]: r for r in reqs}
+        ds = by_model["deepseek-v4.1-flash-1017"]
+        assert abs(ds["costUsd"] - 0.01335) < 1e-9, ds
+        assert ds["cacheHitRate"] == 98.5, ds
+        assert "costUsd" not in by_model["mystery-model-9"], by_model
         about = api("/api/about")["data"]
         assert about["internalVersion"].startswith("0.1."), about
         assert about["upstreamVersion"] == "2.6.6", about

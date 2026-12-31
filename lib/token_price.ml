@@ -669,30 +669,78 @@ let merge_openrouter store entries =
 
 (* --- model-name matching --- *)
 
-(* lowercase alphanumerics only, trailing 8-digit date
-   dropped: claude-sonnet-4.5 / claude-sonnet-4-5-20250929
-   and GPT_5.2 / gpt-5.2 normalize together *)
+(* lowercase alphanumerics only, trailing date segment
+   dropped: claude-sonnet-4.5 / claude-sonnet-4-5-20250929,
+   deepseek-v4.1-flash / deepseek-v4.1-flash-1017 (MMDD)
+   and GPT_5.2 / gpt-5.2 normalize together. The date must
+   be its own separator-delimited segment (8-digit
+   YYYYMMDD, 6-digit YYMMDD, or 4-digit MMDD with a valid
+   month/day) so a version number glued to the name is
+   never eaten. *)
 let normalize_model_name name =
-  let buf = Buffer.create (String.length name) in
-  String.iter
-    (fun c ->
-      let c = Char.lowercase_ascii c in
-      if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') then
-        Buffer.add_char buf c)
-    name;
-  let text = Buffer.contents buf in
-  let length = String.length text in
-  if
-    length > 8
-    && (let rec digits i =
-          i >= length || (text.[i] >= '0' && text.[i] <= '9' && digits (i + 1))
+  let segments =
+    let buf = Buffer.create 16 in
+    let acc = ref [] in
+    let flush () =
+      if Buffer.length buf > 0 then (
+        acc := Buffer.contents buf :: !acc;
+        Buffer.clear buf)
+    in
+    String.iter
+      (fun c ->
+        let c = Char.lowercase_ascii c in
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') then
+          Buffer.add_char buf c
+        else flush ())
+      name;
+    flush ();
+    List.rev !acc
+  in
+  let is_digits text =
+    text <> ""
+    && (let rec loop i =
+          i >= String.length text
+          || (text.[i] >= '0' && text.[i] <= '9' && loop (i + 1))
         in
-        digits (length - 8))
-  then String.sub text 0 (length - 8)
-  else text
+        loop 0)
+  in
+  let valid_month_day month day =
+    month >= 1 && month <= 12 && day >= 1 && day <= 31
+  in
+  let is_date_segment segment =
+    is_digits segment
+    &&
+    match String.length segment with
+    | 8 ->
+        valid_month_day
+          (int_of_string (String.sub segment 4 2))
+          (int_of_string (String.sub segment 6 2))
+    | 6 ->
+        valid_month_day
+          (int_of_string (String.sub segment 2 2))
+          (int_of_string (String.sub segment 4 2))
+    | 4 ->
+        valid_month_day
+          (int_of_string (String.sub segment 0 2))
+          (int_of_string (String.sub segment 2 2))
+    | _ -> false
+  in
+  let segments =
+    match List.rev segments with
+    | last :: (_ :: _ as rest) when is_date_segment last ->
+        List.rev rest
+    | _ -> segments
+  in
+  String.concat "" segments
 
+(* Last path segment: gateway keys are provider/group/model
+   and sidebar keys provider/model, while price-book keys
+   may be vendor/model -- the model id itself is always the
+   final segment. Taking everything after the FIRST slash
+   glued the group name onto the model and never matched
+   (user 2026-12-31: Gateway Stats cost all $0.000000). *)
 let model_suffix key =
-  match String.index_opt key '/' with
+  match String.rindex_opt key '/' with
   | Some i -> String.sub key (i + 1) (String.length key - i - 1)
   | None -> key
 

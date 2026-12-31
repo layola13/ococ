@@ -1922,13 +1922,165 @@ let entry_ok entry =
   let status = entry_float "status" entry in
   status >= 200. && status < 300.
 
+(* Per-entry pricing, in the cxu original's order of
+   authority: the user's price book (manual > OpenRouter,
+   the same book the TUI sidebar Token usage uses), then
+   the relay's own modelRates from cxu.json (tokenPricing.ts
+   resolveTokenUsageRate: provider rates over group rates,
+   exact model, multipliers and groupRatio applied), then
+   the gateway's recorded costUsd. No source knows a price
+   = unknown (None): the original omits costUsd then and
+   the panel renders --, never a fabricated $0.000000
+   (user 2026-12-31: Gateway Stats cost all zero for
+   deepseek-v4.1-flash-1017 -- the gateway had no rate so
+   the log carried no costUsd, and the price-book lookup
+   glued provider/group onto the model name and missed). *)
+type entry_pricing = {
+  p_usd : float option;
+  p_costs : (Token_price.currency * float) list;
+  p_breakdown : (float * float * float * float) option;
+      (* input, cachedInput, cacheWrite, output *)
+}
+
+let unpriced = { p_usd = None; p_costs = []; p_breakdown = None }
+
+(* cxu.json providers, mtime-cached: entry_cost runs per
+   log line and the store must not be re-read per line. *)
+let store_providers_cache = ref (0., -1, [])
+
+let store_providers_cached () =
+  let stamp =
+    try
+      let stat = Unix.stat (store_path ()) in
+      (stat.Unix.st_mtime, stat.Unix.st_size)
+    with Unix.Unix_error _ -> (0., -1)
+  in
+  let mtime, size, providers = !store_providers_cache in
+  if (mtime, size) = stamp then providers
+  else
+    let providers = store_providers () in
+    store_providers_cache := (fst stamp, snd stamp, providers);
+    providers
+
+let json_float_field name json =
+  Option.bind (Json.find name json) Json.as_float
+
+(* modelRates pricing for one entry, or None. Rate lookup
+   is exact model first, then normalized (date suffix
+   dropped) so a rate set for deepseek-v4.1-flash prices
+   deepseek-v4.1-flash-1017 requests. *)
+let model_rates_cost entry ~uncached ~cached_read ~cache_write ~output =
+  let provider_id = fld_default "provider" "" entry in
+  let group_id = fld_default "group" "" entry in
+  let model = fld_default "model" "" entry in
+  let provider =
+    List.find_opt
+      (fun p ->
+        fld_default "id" "" p = provider_id
+        || fld_default "name" "" p = provider_id)
+      (store_providers_cached ())
+  in
+  match provider with
+  | None -> None
+  | Some provider ->
+      let group =
+        List.find_opt
+          (fun g ->
+            fld_default "id" "" g = group_id
+            || fld_default "name" "" g = group_id)
+          (fld_arr "groups" provider)
+      in
+      let rates_of json = fld_arr "modelRates" json in
+      let rates =
+        match rates_of provider with
+        | [] -> (
+            match group with Some g -> rates_of g | None -> [])
+        | rates -> rates
+      in
+      let rate =
+        match
+          List.find_opt
+            (fun r -> fld_default "model" "" r = model)
+            rates
+        with
+        | Some _ as exact -> exact
+        | None ->
+            let wanted = Token_price.normalize_model_name model in
+            List.find_opt
+              (fun r ->
+                Token_price.normalize_model_name
+                  (fld_default "model" "" r)
+                = wanted)
+              rates
+      in
+      (match rate with
+       | None -> None
+       | Some rate -> (
+           match
+             ( json_float_field "inputUsdPerMillion" rate,
+               json_float_field "outputUsdPerMillion" rate )
+           with
+           | Some input_rate, Some output_rate ->
+               let cached_rate =
+                 Option.value
+                   (json_float_field "cachedInputUsdPerMillion" rate)
+                   ~default:input_rate
+               in
+               let write_rate =
+                 Option.value
+                   (json_float_field "cacheWriteUsdPerMillion" rate)
+                   ~default:input_rate
+               in
+               let model_multiplier =
+                 Option.value (json_float_field "multiplier" rate)
+                   ~default:1.
+               in
+               let multiplier name =
+                 Option.value (json_float_field name rate)
+                   ~default:model_multiplier
+               in
+               let group_ratio =
+                 match group with
+                 | Some g -> (
+                     match json_float_field "groupRatio" g with
+                     | Some ratio when ratio >= 0. -> ratio
+                     | _ -> 1.)
+                 | None -> 1.
+               in
+               let part tokens rate mult =
+                 tokens *. rate /. 1_000_000. *. mult *. group_ratio
+               in
+               let breakdown =
+                 ( part uncached input_rate
+                     (multiplier "inputMultiplier"),
+                   part cached_read cached_rate
+                     (multiplier "cacheReadMultiplier"),
+                   part cache_write write_rate
+                     (multiplier "cacheWriteMultiplier"),
+                   part output output_rate
+                     (multiplier "outputMultiplier") )
+               in
+               let i, cr, cw, o = breakdown in
+               let total = i +. cr +. cw +. o in
+               Some
+                 { p_usd = Some total;
+                   p_costs = [ (Token_price.USD, total) ];
+                   p_breakdown = Some breakdown }
+           | _ -> None))
+
 let entry_cost entry =
-  (* (usd_cost, costs_by_currency) *)
   let input_total = entry_float "inputTokens" entry in
   let cached_read = entry_float "cachedInputTokens" entry in
   let cache_write = entry_float "cacheWriteInputTokens" entry in
   let output = entry_float "outputTokens" entry in
-  let recorded = entry_float "costUsd" entry in
+  (* inputTokens is inclusive of cache in the log; legacy
+     non-overlapping rows (input < cache sum) keep input
+     as the uncached part, tokenPricing.ts caliber. *)
+  let uncached =
+    if input_total >= cached_read +. cache_write then
+      input_total -. cached_read -. cache_write
+    else max 0. input_total
+  in
   let model_key =
     fld_default "provider" "" entry ^ "/"
     ^ fld_default "group" "" entry ^ "/"
@@ -1938,16 +2090,44 @@ let entry_cost entry =
     Token_price.find_for_model (Token_price.load_cached ()) model_key
   with
   | Some price ->
-      let amount =
-        Token_price.step_cost price
-          ~input:(max 0. (input_total -. cached_read -. cache_write))
-          ~output ~reasoning:0. ~cache_read:cached_read
-          ~cache_write
+      let context = uncached +. cached_read +. cache_write in
+      let rates =
+        match price.Token_price.tier with
+        | Some (threshold, tier_rates) when context > threshold ->
+            tier_rates
+        | _ -> price.Token_price.base
       in
-      ( (if price.Token_price.currency = Token_price.USD then amount
-         else 0.),
-        [ (price.Token_price.currency, amount) ] )
-  | None -> (recorded, [ (Token_price.USD, recorded) ])
+      let part tokens rate = tokens *. max 0. rate /. 1_000_000. in
+      let breakdown =
+        ( part uncached rates.Token_price.input,
+          part cached_read rates.Token_price.cache_read,
+          part cache_write rates.Token_price.cache_write,
+          part output rates.Token_price.output )
+      in
+      let i, cr, cw, o = breakdown in
+      let amount = i +. cr +. cw +. o in
+      { p_usd =
+          (if price.Token_price.currency = Token_price.USD then
+             Some amount
+           else None);
+        p_costs = [ (price.Token_price.currency, amount) ];
+        p_breakdown =
+          (if price.Token_price.currency = Token_price.USD then
+             Some breakdown
+           else None) }
+  | None -> (
+      match
+        model_rates_cost entry ~uncached ~cached_read ~cache_write
+          ~output
+      with
+      | Some pricing -> pricing
+      | None -> (
+          match json_float_field "costUsd" entry with
+          | Some recorded ->
+              { p_usd = Some recorded;
+                p_costs = [ (Token_price.USD, recorded) ];
+                p_breakdown = None }
+          | None -> unpriced))
 
 type bucket = {
   mutable b_input : float;
@@ -1956,12 +2136,15 @@ type bucket = {
   mutable b_cache_write : float;
   mutable b_cost_usd : float;
   mutable b_costs : (Token_price.currency * float) list;
+  mutable b_breakdown : float * float * float * float;
+  mutable b_unpriced : int;
   mutable b_count : int;
 }
 
 let empty_bucket () =
   { b_input = 0.; b_output = 0.; b_cached_read = 0.;
-    b_cache_write = 0.; b_cost_usd = 0.; b_costs = []; b_count = 0 }
+    b_cache_write = 0.; b_cost_usd = 0.; b_costs = [];
+    b_breakdown = (0., 0., 0., 0.); b_unpriced = 0; b_count = 0 }
 
 let bucket_add bucket entry =
   let cached_read = entry_float "cachedInputTokens" entry in
@@ -1973,8 +2156,12 @@ let bucket_add bucket entry =
   bucket.b_output <- bucket.b_output +. entry_float "outputTokens" entry;
   bucket.b_cached_read <- bucket.b_cached_read +. cached_read;
   bucket.b_cache_write <- bucket.b_cache_write +. cache_write;
-  let usd, costs = entry_cost entry in
-  bucket.b_cost_usd <- bucket.b_cost_usd +. usd;
+  let pricing = entry_cost entry in
+  (match pricing.p_usd with
+   | Some usd -> bucket.b_cost_usd <- bucket.b_cost_usd +. usd
+   | None ->
+       if pricing.p_costs = [] then
+         bucket.b_unpriced <- bucket.b_unpriced + 1);
   List.iter
     (fun (currency, amount) ->
       let prev =
@@ -1984,7 +2171,12 @@ let bucket_add bucket entry =
       bucket.b_costs <-
         (currency, prev +. amount)
         :: List.remove_assoc currency bucket.b_costs)
-    costs;
+    pricing.p_costs;
+  (match pricing.p_breakdown with
+   | Some (i, cr, cw, o) ->
+       let bi, bcr, bcw, bo = bucket.b_breakdown in
+       bucket.b_breakdown <- (bi +. i, bcr +. cr, bcw +. cw, bo +. o)
+   | None -> ());
   bucket.b_count <- bucket.b_count + 1
 
 let bucket_json bucket =
@@ -2000,11 +2192,12 @@ let bucket_json bucket =
       ("cacheWrite", num bucket.b_cache_write);
       ("reasoning", Json.Number "0");
       ( "costBreakdown",
+        let i, cr, cw, o = bucket.b_breakdown in
         Json.Object
-          [ ("input", Json.Number "0");
-            ("cachedInput", Json.Number "0");
-            ("cacheWrite", Json.Number "0");
-            ("output", Json.Number "0") ] );
+          [ ("input", num i); ("cachedInput", num cr);
+            ("cacheWrite", num cw); ("output", num o) ] );
+      ( "unpricedCount",
+        Json.Number (string_of_int bucket.b_unpriced) );
       ( "costsByCurrency",
         Json.Object
           (List.map
@@ -2244,10 +2437,10 @@ let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
       max (entry_float "inputTokens" entry) (cached_read +. cache_write)
     in
     let output = entry_float "outputTokens" entry in
-    let usd, _ = entry_cost entry in
+    let pricing = entry_cost entry in
     let num value = Json.Number (Printf.sprintf "%g" value) in
     Json.Object
-      [ ( "id",
+      ([ ( "id",
           Json.String
             (Printf.sprintf "gw-%.0f-%d" at (offset + index)) );
         ("ownerId", Json.String "admin");
@@ -2272,14 +2465,28 @@ let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
               ("input", num input); ("output", num output);
               ("cachedRead", num cached_read);
               ("cacheWrite", num cache_write);
-              ("reasoning", Json.Number "0") ] );
-        ("costUsd", num usd);
-        ( "cacheHitRate",
-          num
-            (if input > 0. then
-               Float.round (cached_read /. input *. 1000.) /. 10.
-             else 0.) );
-        ("createdAt", num at); ("updatedAt", num at) ]
+              ("reasoning", Json.Number "0") ] ) ]
+      (* unknown price: costUsd omitted, panel shows --
+         (original caliber), never $0.000000 *)
+      @ (match pricing.p_usd with
+         | Some usd -> [ ("costUsd", num usd) ]
+         | None -> [])
+      @ (match pricing.p_breakdown with
+         | Some (i, cr, cw, o) ->
+             [ ( "costBreakdown",
+                 Json.Object
+                   [ ("input", num i); ("cachedInput", num cr);
+                     ("cacheWrite", num cw); ("output", num o) ] )
+             ]
+         | None -> [])
+      @ [ ( "cacheHitRate",
+            num
+              (if input > 0. then
+                 Float.round
+                   (min 100. (cached_read /. input *. 100.) *. 10.)
+                 /. 10.
+               else 0.) );
+          ("createdAt", num at); ("updatedAt", num at) ])
   in
   Json.Object
     [ ("entries", Json.Array (List.mapi record page));

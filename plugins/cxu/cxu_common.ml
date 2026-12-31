@@ -6194,6 +6194,68 @@ let default_model_rates =
     ("gpt-5.6-sol", 5.0, 0.5, 5.0, 30.0);
   ]
 
+(* Model-name normalization for rate lookup: lowercase
+   alphanumerics, trailing date segment dropped
+   (deepseek-v4.1-flash-1017 -> deepseekv41flash), same
+   caliber as the host price book so a rate set for the
+   undated model prices dated requests. Exact match still
+   wins first; this only widens the miss path. *)
+let normalize_rate_model name =
+  let segments =
+    let buf = Buffer.create 16 in
+    let acc = ref [] in
+    let flush () =
+      if Buffer.length buf > 0 then (
+        acc := Buffer.contents buf :: !acc;
+        Buffer.clear buf)
+    in
+    String.iter
+      (fun c ->
+        let c = Char.lowercase_ascii c in
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') then
+          Buffer.add_char buf c
+        else flush ())
+      name;
+    flush ();
+    List.rev !acc
+  in
+  let is_digits text =
+    text <> ""
+    && (let rec loop i =
+          i >= String.length text
+          || (text.[i] >= '0' && text.[i] <= '9' && loop (i + 1))
+        in
+        loop 0)
+  in
+  let valid_month_day month day =
+    month >= 1 && month <= 12 && day >= 1 && day <= 31
+  in
+  let is_date_segment segment =
+    is_digits segment
+    &&
+    match String.length segment with
+    | 8 ->
+        valid_month_day
+          (int_of_string (String.sub segment 4 2))
+          (int_of_string (String.sub segment 6 2))
+    | 6 ->
+        valid_month_day
+          (int_of_string (String.sub segment 2 2))
+          (int_of_string (String.sub segment 4 2))
+    | 4 ->
+        valid_month_day
+          (int_of_string (String.sub segment 0 2))
+          (int_of_string (String.sub segment 2 2))
+    | _ -> false
+  in
+  let segments =
+    match List.rev segments with
+    | last :: (_ :: _ as rest) when is_date_segment last ->
+        List.rev rest
+    | _ -> segments
+  in
+  String.concat "" segments
+
 let price_usage provider group model usage =
   let rates =
     let from json =
@@ -6213,7 +6275,17 @@ let price_usage provider group model usage =
   let primary =
     match find_rate rates (String.trim model) with
     | Some _ as found -> found
-    | None -> find_rate rates base_model
+    | None -> (
+        match find_rate rates base_model with
+        | Some _ as found -> found
+        | None ->
+            let wanted = normalize_rate_model base_model in
+            List.find_opt
+              (fun rate ->
+                match get_string "model" rate with
+                | Some name -> normalize_rate_model name = wanted
+                | None -> false)
+              rates)
   in
   let fallback =
     List.find_opt
