@@ -280678,4 +280678,805 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1469 native=google={\"thoughtSignature\":\"rs1469\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1469\"} | Tool_call c1469 f {} native=google={\"thoughtSignature\":\"cs1469\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1470 Ai_core three-hundred-twentieth
+     deep boundary remainder: rotation D1467
+     Ai_core three-hundred-nineteenth/D1468
+     Provider_openai three-hundred-nineteenth/D1469
+     Provider_gemini three-hundred-nineteenth, this
+     Ai_core three-hundred-twentieth, next
+     D1471 Provider_openai three-hundred-twentieth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1467-D1469 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred nineteen prior faces still has
+     a full remainder (167/256 values differ
+     from D1467 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1467 with
+     1470/2940 values (gen1470 flips 190/190
+     gen575 pairs reverse b->a, opposite D1467
+     base direction; pair142 forward exception
+     per D1467 state, repair2 illegal-backslash
+     spelling reintroduced by reverse flip and
+     normalized value-preserving x1 in body1470,
+     four-tier missing measured forward-noexc
+     188, reverse-noexc 1 pair142,
+     forward+single best 187 pair0,
+     reverse+single best 0 pair142, unique
+     zero tier rev+exc, see gen1470.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1470 = Ai_core in
+   let module M1470 = Ai_core.Media in
+   let module C1470 = Ai_core.Cache_policy in
+   let js1470 = Json.to_string in
+   let parse1470 s1470 =
+     match Json.parse s1470 with Ok j1470 -> j1470 | Error _ -> failwith s1470
+   in
+   let b1470 = string_of_bool in
+   let mjs1470 =
+     let rec go1470 = function
+       | Message.Null -> "null"
+       | Message.Bool x1470 -> string_of_bool x1470
+       | Message.Int i1470 -> string_of_int i1470
+       | Message.Float f1470 -> string_of_float f1470
+       | Message.String s1470 -> "\"" ^ s1470 ^ "\""
+       | Message.Array xs1470 ->
+           "[" ^ String.concat "," (List.map go1470 xs1470) ^ "]"
+       | Message.Object fs1470 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1470, v1470) -> "\"" ^ k1470 ^ "\":" ^ go1470 v1470) fs1470)
+           ^ "}"
+     in
+     go1470
+   in
+   let fo1470 = function None -> "None" | Some f1470 -> string_of_float f1470 in
+   let hex1470 s1470 =
+     String.concat ""
+       (List.init (String.length s1470)
+          (fun i1470 -> Printf.sprintf "%02x" (Char.code s1470.[i1470])))
+   in
+   let collected1470 = ref [] in
+   let p1470 _label1470 v1470 = collected1470 := v1470 :: !collected1470 in
+  (
+  (* token *)
+  p1470 "sub zero neg" (fo1470 (A1470.subtract_tokens (Some (-1470.)) (Some 1470.)));
+  p1470 "sub inf neginf" (fo1470 (A1470.subtract_tokens (Some infinity) (Some infinity)));
+  p1470 "sub nan" (fo1470 (A1470.subtract_tokens (Some 1470.) (Some nan)));
+  p1470 "sub tiny" (fo1470 (A1470.subtract_tokens (Some 1470.5) (Some 2940.)));
+  p1470 "sum frac pair" (fo1470 (A1470.sum_tokens [Some 1.470; Some 0.431; Some (-1.)]));
+  p1470 "sum big" (fo1470 (A1470.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1470 "sum two none" (fo1470 (A1470.sum_tokens [None; Some 1470.; None]));
+  p1470 "sum cancel" (fo1470 (A1470.sum_tokens [Some (-1470.); Some 1470.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1470 "visible neg o" (string_of_float (A1470.visible_output_tokens (usage (Some 4410.) (Some 1470.))));
+  p1470 "visible r half" (string_of_float (A1470.visible_output_tokens (usage (Some 0.) (Some (-1470.)))));
+  p1470 "visible neg pos r" (string_of_float (A1470.visible_output_tokens (usage None (Some 1470.))));
+  p1470 "visible none r" (string_of_float (A1470.visible_output_tokens (usage (Some (-2940.)) (Some (-1470.)))));
+  (* tool result *)
+  p1470 "trv text type" (js1470 (A1470.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1470 "trv default type" (js1470 (A1470.tool_result_value (Json.Object [("a1470", Json.Bool true)])));
+  p1470 "trv empty type" (js1470 (A1470.tool_result_value ~result_type:"content" (Json.String "x1470")));
+  p1470 "trv caps error" (js1470 (A1470.tool_result_value ~result_type:"Error" (Json.Number "1470")));
+  List.iter (fun s -> p1470 ("is_trv2 "^s) (b1470 (A1470.is_tool_result_value (parse1470 s))))
+    [{|{"type":"error","value":1470}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1470"}|}; {|{"type":"content","value":[{"type":"file","id":"f1470"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1470}]}|};
+     {|{"type":1470,"value":"x"}|};
+     {|[]|}; {|"x1470"|}; {|{"value":1470}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1470 ("san2 "^l) (hex1470 (A1470.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1470\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1470 "sanjson str top" (js1470 (A1470.sanitize_json (Json.String "\xed\xa0\x80b1470")));
+  p1470 "sanjson key surrogate" (js1470 (A1470.sanitize_json (Json.Object [("\xed\xb0\x80k1470",Json.Number "2940")])));
+  p1470 "sanjson nested arr" (js1470 (A1470.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1470",Json.Array [Json.Object [("c1470",Json.String "1470\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1470 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1470.Allow.all land lnot A1470.Allow.atom) (A1470.Allow.atom land A1470.Allow.collection) (A1470.Allow.special lor A1470.Allow.bool) 1470 (A1470.Allow.neg_infinity lor A1470.Allow.infinity) (A1470.Allow.obj land A1470.Allow.arr) (A1470.Allow.str land A1470.Allow.bool) (A1470.Allow.num lor A1470.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1470 ("repair2 "^String.escaped s) (String.escaped (A1470.repair_json s)))
+    [{|{"j":[1470,],}|}; "{'k':2940}"; {|"\ud800\udc00"|}; {|"\u1470x"|}; "\"a\\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1470 (match allow with None -> A1470.parse_partial s | Some a -> A1470.parse_partial ~allow:a s)
+    with A1470.Partial_json m -> "Partial:"^m | A1470.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1470 ("pp2 "^String.escaped s) (pp s))
+    ["0b1470"; "[1470,2940}"; {|{"a":1470]|}; "\"x1470\"y"; "[1470;2940]"; "nul1470"; "tru1470"; "fals1470";
+     "[1470.]"; "-.1470"; "1470e-"; "1470."; "\"s1470"; "[1470,2940,]"; {|{a:1470}|};
+     "[1470e-999]"; "\n [ 1470 ] \n"];
+  p1470 "pp allow num str2" (pp ~allow:A1470.Allow.num "\"s1470\"");
+  p1470 "pp allow str num2" (pp ~allow:A1470.Allow.str "1470");
+  p1470 "pp allow arr obj2" (pp ~allow:A1470.Allow.arr "true");
+  p1470 "pp allow obj arr2" (pp ~allow:A1470.Allow.obj "[1470]");
+  p1470 "pp allow inf neg2" (pp ~allow:A1470.Allow.infinity "Infinity");
+  p1470 "pp allow neginf pos2" (pp ~allow:A1470.Allow.neg_infinity "-Infinity");
+  p1470 "pp allow zero arr2" (pp ~allow:0 "1470");
+  p1470 "pp allow atom arr2" (pp ~allow:A1470.Allow.atom "[1470]");
+  (* merge *)
+  p1470 "merge patch scalar over obj" (js1470 (A1470.merge_json (parse1470 {|{"a":{"b":1470,"c":2940}}|}) (parse1470 {|{"a":2940}|})));
+  p1470 "merge arr over arr" (js1470 (A1470.merge_json (parse1470 {|{"a":[1470,2940]}|}) (parse1470 {|{"a":[2940]}|})));
+  p1470 "merge empty obj patch" (js1470 (A1470.merge_json (parse1470 {|{"a":1470,"b":2940}|}) (parse1470 {|{"c":4410}|})));
+  p1470 "merge null base" (js1470 (A1470.merge_json (Json.Array [Json.Number "1470"]) (parse1470 {|{"a":1470}|})));
+  p1470 "merge deep keep sibling" (js1470 (A1470.merge_json (parse1470 {|{"a":{"b":{"d":1470},"c":2940}}|}) (parse1470 {|{"a":{"b":{"d":2940}}}|})));
+  p1470 "merge when in patch only" (js1470 (A1470.merge_json (parse1470 {|{"a":1470}|}) (parse1470 {|{"when":{"x":1470},"a":2940}|})));
+  p1470 "merge num base obj patch" (js1470 (A1470.merge_json (Json.Number "1470") (parse1470 {|{"a":1470}|})));
+  (* cost_matches *)
+  let cm w facts = match A1470.cost_matches (parse1470 w) facts with None -> "None" | Some v -> b1470 v in
+  p1470 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1470 "cm all both true" (cm {|{"all":[{"x":{"equals":1470}},{"y":{"equals":2940}}]}|} [("x",A1470.Fact_number 1470.);("y",A1470.Fact_number 2940.)]);
+  p1470 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1470}},{"y":{"equals":2940}}]}|} [("x",A1470.Fact_number 1470.)]);
+  p1470 "cm not missing" (cm {|{"not":{"x":{"equals":1470}}}|} []);
+  p1470 "cm not scalar" (cm {|{"not":1470}|} []);
+  p1470 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1470.Fact_number 1470.)]);
+  p1470 "cm equals num vs str" (cm {|{"x":{"equals":"s1470"}}|} [("x",A1470.Fact_number 1470.)]);
+  p1470 "cm in nums" (cm {|{"x":{"in":["a1470","b1470"]}}|} [("x",A1470.Fact_string "c1470")]);
+  p1470 "cm lt str bound" (cm {|{"x":{"lt":"2940"}}|} [("x",A1470.Fact_number 1470.)]);
+  p1470 "cm gte eq bound" (cm {|{"x":{"gte":2940}}|} [("x",A1470.Fact_number 2940.)]);
+  p1470 "cm lte over" (cm {|{"x":{"lte":1470}}|} [("x",A1470.Fact_number 2940.)]);
+  p1470 "cm unknown key cond" (cm {|{"x":{"between":1470}}|} [("x",A1470.Fact_number 2940.)]);
+  (* override/factor *)
+  p1470 "override overrides null" (js1470 (A1470.cost_override (parse1470 {|{"price":1470,"overrides":"x1470"}|}) []));
+  p1470 "override string item" (js1470 (A1470.cost_override (parse1470 {|{"price":1470,"overrides":[1470]}|}) []));
+  p1470 "override no when match" (js1470 (A1470.cost_override (parse1470 {|{"price":1470,"overrides":[{"price":2940},{"when":{},"price":4410}]}|}) []));
+  p1470 "override when missing fact" (js1470 (A1470.cost_override (parse1470 {|{"price":1470,"overrides":[{"when":{"x":{"equals":1470}},"price":2940},{"price":4410}]}|}) [("x",A1470.Fact_number 1470.)]));
+  let cf f path = string_of_float (A1470.cost_factor_at (parse1470 f) path) in
+  p1470 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1470 "cf deep num" (cf {|{"a":{"b":2940}}|} ["a";"b";"c"]);
+  p1470 "cf scalar mid path" (cf {|{"a":[1470]}|} ["a";"b"]);
+  p1470 "cf numeric string" (cf {|{"a":"1470.5x"}|} ["a"]);
+  p1470 "cf empty path obj" (cf {|{"a":1470}|} []);
+  p1470 "cf arr leaf" (cf {|{"a":[1470,2940]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1470.estimate_cost (parse1470 cost) u facts) in
+  let u = A1470.empty_cost_usage in
+  p1470 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 2940.; cache_read_input_tokens=Some 1470.} []);
+  p1470 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1470.)} []);
+  p1470 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 2940.; reasoning_tokens=Some 1470.} []);
+  p1470 "est websearch zero" (est {|{"webSearch":{"price":1470}}|} {u with web_searches=Some 0.} []);
+  p1470 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1470}]}|}
+    {u with input_tokens=Some 1470.} [("x",A1470.Fact_number 2.)]);
+  p1470 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1470}}}|} {u with media=[("audio","input",[("minutes",2940.)])]} []);
+  p1470 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 2940000.; input_tokens=Some 2940.} []);
+  p1470 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1470.Fact_string s->s|A1470.Fact_number n->string_of_float n|A1470.Fact_bool x->b1470 x))
+    (A1470.cost_facts ~usage:usg ~body:(parse1470 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1470 "facts tier string" (facts {|{"service_tier":"priority1470","speed":"slow1470"}|} Turn.empty_usage None);
+  p1470 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1470h"));
+  p1470 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 2940.; cacheReadInputTokens=Some 1470.} None);
+  p1470 "trim no slash" (String.escaped (A1470.trim_base_url "http://h1470/api"));
+  p1470 "trim empty" (String.escaped (A1470.trim_base_url ""));
+  p1470 "encode reserved" (A1470.encode_uri_component "a/b?c#d");
+  p1470 "encode tilde bang" (A1470.encode_uri_component "~1470._-");
+  p1470 "encode space pct" (A1470.encode_uri_component "x y%z1470");
+  List.iter (fun s -> p1470 ("valid2 "^s) (b1470 (A1470.valid_url s)))
+    ["https://h1470:443/x"; "ws://h/x1470"; "http://h/%zz"; "http://-h1470";
+     "https://h/p?1470"; "http://[::1]:1470"; "http://h:1470x"; "http://h..1470"];
+  p1470 "query append second" (A1470.apply_query "http://h/p?x=1470#frag" [("z",[""])]);
+  p1470 "query empty val" (A1470.apply_query "http://h/p" [("b",["v1470"])]);
+  p1470 "query dup keys list" (A1470.apply_query "http://h/p?a=0&a=1" [("a",["1470"]);("b",["2940"])]);
+  p1470 "query multi vals2" (A1470.apply_query "http://h/p" [("a",["1470";"2940"]);("b",[])]);
+  p1470 "render slash path" (match A1470.endpoint_render ~base_url:"http://h/api" ~path:"/v1470" () with Ok s->s|Error e->e);
+  p1470 "render query list" (match A1470.endpoint_render ~base_url:"http://h" ~path:"/v1470/" ~query:[("a",["1470";"2940"])] () with Ok s->s|Error e->e);
+  p1470 "render no base path" (match A1470.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1470.history_message = { role; content } in
+  let call id name ns pe = A1470.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1470.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1470.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1470.History_text t -> "text:"^t | A1470.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1470.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1470 r.result | A1470.History_file j -> "file:"^js1470 j) m.content)^"]") msgs) in
+  let txt v = parse1470 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1470 "norm call result same msg" (show (A1470.normalize_tool_history [msg "user" [A1470.History_text "first1470"]; msg "assistant" [call "c1470" "f1470" None false];
+    msg "tool" [res "c1470" "f1470" None false (txt "ok1470")]]));
+  p1470 "norm pe call only" (show (A1470.normalize_tool_history [msg "assistant" [call "1470" "h1470" None true]; msg "tool" [res "1470" "h1470" None true (txt "ok1470")]]));
+  p1470 "norm dup result" (show (A1470.normalize_tool_history [msg "assistant" [call "1470" "f" None false; call "2940" "g" None false];
+    msg "tool" [res "1470" "f" None false (txt "a1470"); res "2940" "g" None false (txt "dup1470")]]));
+  p1470 "norm system only" (show (A1470.normalize_tool_history [msg "developer" [A1470.History_text "dev1470"]]));
+  p1470 "norm file part" (show (A1470.normalize_tool_history [msg "user" [A1470.History_file (parse1470 {|{"uri":"u1470.pdf","mime":"application/pdf"}|})]]));
+  p1470 "norm ns mismatch" (show (A1470.normalize_tool_history [msg "assistant" [call "1470" "f" (Some "a1470") false];
+    msg "tool" [res "1470" "f" (Some "b1470") false (txt "x1470")]]));
+  p1470 "norm assistant mid" (show (A1470.normalize_tool_history [msg "user" [A1470.History_text "mid1470"]; msg "tool" [res "1470" "f" None false (txt "x1470")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1470.Fold_text t -> "T:"^t.text | A1470.Fold_reasoning r -> "R:"^r.text
+    | A1470.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1470.Fold_tool_result r -> "Res:"^r.id
+    | A1470.Fold_compaction c -> "Comp:"^c.provider) (A1470.fold_content st)) in
+  let fold evs = let st = A1470.fold_empty () in List.iter (fun e -> ignore (A1470.fold_reduce st e)) evs; st in
+  p1470 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1470";text="a1470";native=None};
+    Turn.Reasoning_delta{id="1470";text="r1470";native=None}; Turn.Text_delta{id="1470";text="b1470";native=None}]));
+  p1470 "fold complete stop" (match A1470.fold_complete (fold [Turn.Text_delta{id="1";text="yo1470";native=None};
+    Turn.Text_delta{id="2";text="more1470";native=None}]) with Some _ -> "some" | None -> "none");
+  p1470 "fold partial reasoning" (match A1470.partial_of_fold (fold [Turn.Text_delta{id="1470";text="part1470";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1470 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1470a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1470a";name="g1470";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1470.fold_tool_call) -> c.id) (A1470.fold_tool_calls st)));
+  p1470 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1470";native=None}]));
+  p1470 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1470";native=None}; Turn.Text_delta{id="1";text="b1470";native=None}]));
+  p1470 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1470";native=None}]));
+  (* secret/auth *)
+  let module Au1470 = A1470.Auth in
+  p1470 "secret placeholder2" (b1470 (A1470.Secret.is_placeholder (A1470.Secret.make "changeme1470")) ^ b1470 (A1470.Secret.is_placeholder (A1470.Secret.make "1470"))
+    ^ A1470.Secret.to_string (A1470.Secret.make "sk-real") ^ js1470 (A1470.Secret.to_json (A1470.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1470.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1470 "auth get header exact" (match Au1470.get_header [("X-A","1470");("x-a","2940")] "X-A" with Some v -> v | None -> "none");
+  p1470 "auth set replace dup" (hdrs (Au1470.set_header [("X-A","1470");("x-a","2940")] "X-C" "4410"));
+  p1470 "auth remove exact" (hdrs (Au1470.remove_header [("X-A","1470");("X-B","2940")] "X-A"));
+  p1470 "auth bearer value" (apply (Au1470.bearer " ") []);
+  p1470 "auth header empty name" (apply (Au1470.header "" "v1470") []);
+  p1470 "auth api_key env first" (apply (Au1470.from_authentication ~env:(fun n -> if n="K1" then Some "v1470" else None) (Au1470.api_key ["K1";"K2"]) None) []);
+  p1470 "auth api_key env none" (apply (Au1470.from_authentication ~env:(fun _ -> Some "env1470") (Au1470.api_key ["K1470"]) (Some None)) []);
+  p1470 "auth api_key explicit none" (apply (Au1470.from_authentication ~env:(fun _ -> Some "env1470") (Au1470.api_key ["K"]) (Some (Some ""))) []);
+  p1470 "auth custom error" (apply (Au1470.custom (fun _ -> Error (Au1470.missing ""))) [("a1470","b1470")]);
+  p1470 "auth and_then both ok" (apply (Au1470.and_then (Au1470.header "a" "1470") (Au1470.header "b" "2940")) []);
+  p1470 "auth or_else second" (apply (Au1470.or_else (Au1470.header "b" "1470") (Au1470.header "c" "2940")) []);
+  p1470 "auth to_ai_error named" (let (t,m) = Au1470.to_ai_error (Au1470.missing "") in t^":"^m);
+  p1470 "auth config env set" (apply (Au1470.credential_bearer (Au1470.config ~env:(fun _ -> None) "K1470")) []);
+  (* media *)
+  p1470 "kind forms4" (String.concat "," (List.map M1470.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1470 ("detect2 "^l) (match M1470.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1470","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1470 ("ext2 "^s) (match M1470.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1470 "filetype upper ext" (match M1470.file_media_type "junk1470" "photo1470.JPG" with Some t -> t | None -> "none");
+  p1470 "filetype dotfile" (match M1470.file_media_type "junk1470" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1470.media_type ^ "|" ^ (match a.M1470.source with M1470.Bytes r -> "bytes:"^hex1470 r.data | M1470.Base64 r -> "b64:"^r.data | M1470.Url r -> "url:"^r.url | M1470.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1470.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1470 ("dataurl4 "^s) (tryasset (fun () -> M1470.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1470"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1470"];
+  p1470 "parse data url b64" (match M1470.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1470 ("isb64d "^String.escaped s) (b1470 (M1470.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1470 ("decodeheadd "^String.escaped s) (hex1470 (M1470.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1470 "b64 encode3" (String.concat "," (List.map M1470.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1470"]));
+  p1470 "make string url" (tryasset (fun () -> M1470.make (M1470.String_input "https://h/x1470.png")));
+  p1470 "make bytes png" (tryasset (fun () -> M1470.make (M1470.Bytes_input "\x89PNG1470")));
+  p1470 "image data url" (tryasset (fun () -> M1470.image (M1470.String_input "https://h/x1470.gif")));
+  p1470 "inline bytes2" (match M1470.inline (M1470.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1470 "inline url" (match M1470.inline (M1470.url ~media_type:"image/png" "https://h/i1470.png") with Some _ -> "some" | None -> "none");
+  p1470 "is_image forms2" (String.concat "," (List.map (fun mt -> b1470 (M1470.is_image_asset (M1470.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1470 "source b64 json" (js1470 (M1470.source_to_json (M1470.Bytes {data="";media_type="image/png"})));
+  p1470 "source ref json" (js1470 (M1470.source_to_json (M1470.Url {url="https://h/y1470.png";media_type=None;expires_at=None})));
+  p1470 "source of json ref" (match M1470.source_of_json (parse1470 {|{"type":"ref","provider":"google","id":"f1470"}|}) with Some s -> js1470 (M1470.source_to_json s) | None -> "none");
+  p1470 "asset json plain" (js1470 (M1470.asset_to_json (M1470.url ~media_type:"image/png" "https://h/a1470.png")));
+  p1470 "local https ok" (match M1470.local_file_rejection (M1470.url "https://h/x1470.png") with Some m -> m | None -> "none");
+  p1470 "expires set" (fo1470 (M1470.expires_at (M1470.url "https://h/x")));
+  p1470 "from tool file https" (asset (M1470.from_tool_file ~uri:"https://h/t1470.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1470.No_explicit -> "none" | C1470.Explicit_all -> "all" | C1470.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1470 ("gateway4 "^s) (expl (C1470.gateway_cache s)))
+    ["anthropic/claude-1470"; "openai/gpt-1470"; "google/gemini-1470"; "mistral/x1470"; "groq/x1470"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1470.r_tools r.C1470.r_system
+    (match r.C1470.r_messages with None -> "none" | Some C1470.Latest_user_message -> "user" | Some C1470.Latest_assistant -> "asst" | Some (C1470.Tail n) -> "tail"^string_of_int n) in
+  p1470 "resolve object tail" (resolved (C1470.resolve (Some (C1470.Object {tools=Some true;system=Some true;messages=Some (Some (C1470.Tail 3));ttl=Some "5m"}))));
+  p1470 "resolve object none-msg" (resolved (C1470.resolve (Some (C1470.Object {tools=Some true;system=Some true;messages=Some (Some C1470.Latest_user_message);ttl=Some "1h"}))));
+  p1470 "resolve absent" (resolved (C1470.resolve (Some (C1470.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1470 "select no-explicit auto" (resolved (C1470.select_policy C1470.Explicit_all None));
+  p1470 "select targets auto2" (resolved (C1470.select_policy (C1470.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1470.part = { kind; cache } in
+  let hint ttl : C1470.hint = { ttl } in
+  let req tools system messages cache explicit : C1470.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1470:C1470.part) = p1470.kind^(match p1470.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1470.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1470.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1470.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1470.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1470.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1470.messages)^"]" in
+  let msgc role kinds : C1470.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1470 "cache auto tools sys" (showreq (C1470.apply (req [C1470.Namespace{name="ns1470";tools=[C1470.Tool{name="a1470";cache=None}]};C1470.Tool{name="b1470";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1470.Auto) C1470.Explicit_all)));
+  p1470 "cache manual tool hint2" (showreq (C1470.with_manual (req [C1470.Tool{name="t1470";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1470.Explicit_all)
+    {C1470.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1470 "cache manual mixed oob" (showreq (C1470.with_manual (req [] [] [] None C1470.Explicit_all)
+    {C1470.tool_hints=[(1470,hint None)];system_hints=[(-1,hint None)];message_hints=[((1470,0),hint None)]}));
+  p1470 "breakpoints cap0" (let bp = C1470.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1470.max_breakpoints);
+  p1470 "cache control hint5m" (let bp = C1470.new_breakpoints () in
+    match C1470.cache_control bp (Some (hint None)) with Some j -> mjs1470 j | None -> "none");
+  p1470 "cache control drain" (let bp = C1470.new_breakpoints ~cap:1 () in
+    let first = C1470.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1470.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1470 "places none policy" (b1470 (C1470.places_markers (req [] [] [] (Some C1470.Auto) C1470.Explicit_all)));
+  p1470 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1470 v) (C1470.openai_ttl_fields C1470.Explicit_all (Some (C1470.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1470 "manual of applied2" (let r = C1470.apply (req [C1470.Tool{name="t1470";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1470.Auto) C1470.Explicit_all) in
+    let m = C1470.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1470 "partial to json2" (js1470 (A1470.partial_to_json {A1470.text="hi1470"}));
+  p1470 "partial of json text" (match A1470.partial_of_json (parse1470 {|{"text":"","extra":1470}|}) with Some x -> x.text | None -> "none");
+  p1470 "partial of json scalar" (match A1470.partial_of_json (parse1470 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1470 "with partial set" (let e = {A1470.reason_tag="Y1470";message="m1470";partial=None} in
+    match (A1470.with_partial e (Some {A1470.text="new1470"})).partial with Some x -> x.text | None -> "none");
+  p1470 "with partial keep" (let e = {A1470.reason_tag="Y1470";message="m1470";partial=Some {A1470.text="old1470"}} in
+    match (A1470.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1470 = A1470.Extraction in
+  p1470 "ext consts2" (E1470.provider ^ "|" ^ E1470.route_name ^ "|" ^ string_of_int (List.length E1470.answer_types));
+  p1470 "ext endpoint plain" (E1470.endpoint_path "a/b/c1470" ^ "|" ^ E1470.endpoint_path "/");
+  p1470 "ext body plain" (js1470 (E1470.body ~model_id:"m1470" ~input:"input1470" ~fields:[("h1470", parse1470 {|{"type":"text"}|});("i1470", parse1470 {|{"type":"list"}|})] ()));
+  p1470 "ext validate bogus" (match E1470.validate_fields [("f1470", parse1470 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1470 "ext is answer3" (String.concat "," (List.map (fun t -> b1470 (E1470.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1470.decode_answer t (parse1470 s) with Ok j -> js1470 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1470 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1470"}|}); ("number",{|{"value":1470.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1470]}|});
+     ("estimate",{|{"value":1470}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1470.decode_response ~fields (parse1470 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1470 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1470 u.inputTokens^"/"^fo1470 u.outputTokens^"/"^fo1470 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1470 "ext resp two fields" (resp [("f",parse1470 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1470"}},"usage":{"inputTokens":1470,"outputTokens":2940,"totalTokens":4410}}}|});
+  p1470 "ext resp extra answer" (resp [("f",parse1470 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1470"}}}}|});
+  p1470 "ext resp empty env" (resp [("f",parse1470 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1470 = A1470.Compaction in
+  p1470 "comp part full" (match Cp1470.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1470");("id",Message.String "i1470");("encrypted",Message.String "enc1470")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1470 "comp part summary only2" (match Cp1470.part_of_json (Message.Object [("provider",Message.String "p1470")]) with
+    Some c -> c.provider | None -> "none");
+  p1470 "comp part null" (match Cp1470.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1470 "comp resp with usage" (match Cp1470.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 2940)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1470 (u <> None) | None -> "none");
+  p1470 "comp resp scalar" (match Cp1470.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1470 "comp can forms2" (String.concat "," (List.map (fun m -> b1470 (Cp1470.can_compact ?mechanism:m Cp1470.no_compact_api))
+    [Some "trigger"; Some "auto1470"; None]));
+  p1470 "comp unsupported trigger2" (match Cp1470.unsupported_compaction ~provider:"p1470" ~route:"r1470" ~mechanism:"trigger1470" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1470 "comp unsupported endpoint2" (match Cp1470.unsupported_compaction ~provider:"p1470" ~route:"r1470" ~mechanism:"auto1470" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1470 = A1470.Request_encoding in
+  p1470 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1470.of_string s with Some e -> Re1470.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1470"]));
+  p1470 "enc threshold2" (string_of_int (Re1470.fast_gzip_threshold mod 1470));
+  p1470 "enc headers gzip" (let (hs, body) = Re1470.headers ~encoding:Re1470.Gzip "hi1470" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1470 "enc compress small" (match Re1470.compress "x1470" (Some Re1470.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1470 "enc compress none enc" (match Re1470.compress "" (Some Re1470.None_encoding) with Some _ -> "some" | None -> "none");
+  p1470 "enc decompress plain" (match Re1470.decompress Re1470.Zstd "not-zstd1470" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1470 = A1470.Route_adapter in
+  let proto : (Json.t, string, int) R1470.protocol = { id="p2940";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1470.http ~name:"n1470" ~kind:"k1470" ~protocol:proto ~path:"/v1470/" in
+  let model = { R1470.id="m1470"; provider="prov1470"; api } in
+  let reqh = R1470.request ~model:{model with api=R1470.with_base_url api "http://h"} ~prompt:"yo1470" in
+  p1470 "route compile slash" (match R1470.compile reqh with Ok pr -> pr.url ^ " " ^ js1470 pr.body | Error e -> e.message);
+  p1470 "route terminal ok" (match R1470.require_terminal ~route:"r1470"
+      [Turn.Text_delta{id="1";text="only1470";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1470 "route terminal no finish" (match R1470.require_terminal ~route:"r1470"
+      [Turn.Text_delta{id="1";text="hi1470";native=None}; Turn.Text_delta{id="2";text="more1470";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1470 "route stream empty" (match R1470.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1470 "route generate finish2" (match R1470.generate ~send:(fun ~url:_ ~body:_ -> "x1470\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1470 = List.rev !collected1470 in
+   let slice1470 a1470 b1470 =
+     List.filteri (fun i1470 _ -> i1470 >= a1470 && i1470 < b1470) all1470
+   in
+   check "D1470 1 token sub sum"
+     (slice1470 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "0.901";
+        "0.";
+        "1470.";
+        "0.5" ])
+   ;
+   check "D1470 2 visible tool-result"
+     (slice1470 8 16 =
+      [
+        "2940.";
+        "1470.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1470\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1470\"}";
+        "{\"type\":\"Error\",\"value\":1470}" ])
+   ;
+   check "D1470 3 is-value sanitize"
+     (slice1470 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1470 4 sanitize json allow repair"
+     (slice1470 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1470 5 repair parse-partial"
+     (slice1470 32 40 =
+      [
+        "7931343730090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1470\"";
+        "{\"\239\191\189k1470\":2940}";
+        "{\"a\":[{\"b1470\":[{\"c1470\":\"1470\239\191\189\"}]}]}";
+        "12 0 496 1470 384 0 0 10";
+        "{\\\"j\\\":[1470,],}" ])
+   ;
+   check "D1470 6 parse-partial shapes"
+     (slice1470 40 48 =
+      [
+        "{'k':2940}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1470x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1470,2940]";
+        "{\"a\":1470}" ])
+   ;
+   check "D1470 7 parse-partial allow merge"
+     (slice1470 48 56 =
+      [
+        "\"x1470\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1470" ])
+   ;
+   check "D1470 8 merge cost-matches"
+     (slice1470 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1470\"";
+        "[1470,2940]";
+        "{}";
+        "[1470e-999]";
+        "[1470]";
+        "\"s1470\"";
+        "1470" ])
+   ;
+   check "D1470 9 cost-matches ops"
+     (slice1470 64 72 =
+      [
+        "true";
+        "[1470]";
+        "Infinity";
+        "-Infinity";
+        "1470";
+        "[1470]";
+        "{\"a\":2940}";
+        "{\"a\":[2940]}" ])
+   ;
+   check "D1470 10 override factor"
+     (slice1470 72 80 =
+      [
+        "{\"a\":1470,\"b\":2940,\"c\":4410}";
+        "{\"a\":1470}";
+        "{\"a\":{\"b\":{\"d\":2940},\"c\":2940}}";
+        "{\"a\":2940,\"when\":{\"x\":1470}}";
+        "{\"a\":1470}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1470 11 factor estimate"
+     (slice1470 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1470 12 estimate facts trim encode"
+     (slice1470 88 96 =
+      [
+        "false";
+        "{\"price\":1470,\"overrides\":\"x1470\"}";
+        "{\"price\":1470,\"overrides\":[1470]}";
+        "{\"price\":4410,\"overrides\":[{\"price\":2940},{\"when\":{},\"price\":4410}],\"when\":{}}";
+        "{\"price\":2940,\"overrides\":[{\"when\":{\"x\":{\"equals\":1470}},\"price\":2940},{\"price\":4410}],\"when\":{\"x\":{\"equals\":1470}}}";
+        "1.";
+        "2940.";
+        "1." ])
+   ;
+   check "D1470 13 encode valid-url"
+     (slice1470 96 104 =
+      [
+        "1.";
+        "1470.";
+        "1.";
+        "1470.";
+        "0.";
+        "2940.";
+        "0.";
+        "1470." ])
+   ;
+   check "D1470 14 valid-url query endpoint"
+     (slice1470 104 112 =
+      [
+        "0.";
+        "2940.";
+        "nan";
+        "serviceTier=priority1470,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1470h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=2940.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1470/api";
+        "" ])
+   ;
+   check "D1470 15 endpoint normalize"
+     (slice1470 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1470._-";
+        "x%20y%25z1470";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1470 16 normalize fold"
+     (slice1470 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1470#frag&z=";
+        "http://h/p?b=v1470";
+        "http://h/p?a=1470&b=2940";
+        "http://h/p?a=1470&a=2940";
+        "http://h/api/v1470" ])
+   ;
+   check "D1470 17 fold secret auth"
+     (slice1470 128 136 =
+      [
+        "http://h/v1470/?a=1470&a=2940";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1470] | assistant:[call:c1470/f1470] | tool:[res:c1470/f1470={\"type\":\"text\",\"value\":\"ok1470\"}]";
+        "assistant:[call:1470/h1470] | tool:[res:1470/h1470={\"type\":\"text\",\"value\":\"ok1470\"}]";
+        "assistant:[call:1470/f,call:2940/g] | tool:[res:1470/f={\"type\":\"text\",\"value\":\"a1470\"},res:2940/g={\"type\":\"text\",\"value\":\"dup1470\"}]";
+        "developer:[text:dev1470]";
+        "user:[file:{\"uri\":\"u1470.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1470/f] | tool:[res:1470/f={\"type\":\"text\",\"value\":\"x1470\"}]" ])
+   ;
+   check "D1470 18 auth headers api-key"
+     (slice1470 136 144 =
+      [
+        "user:[text:mid1470] | tool:[res:1470/f={\"type\":\"text\",\"value\":\"x1470\"}]";
+        "T:a1470b1470,R:r1470";
+        "none";
+        "Some:part1470";
+        "t1470a,t1470a";
+        "T:ghost1470";
+        "T:fin1470b1470";
+        "R:r1470" ])
+   ;
+   check "D1470 19 auth custom media kind"
+     (slice1470 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1470";
+        "X-A=1470,x-a=2940,x-c=4410";
+        "X-B=2940";
+        "Ok authorization=Bearer  ";
+        "Ok =v1470";
+        "Ok authorization=Bearer v1470";
+        "Ok " ])
+   ;
+   check "D1470 20 media detect extension"
+     (slice1470 152 160 =
+      [
+        "Ok authorization=Bearer env1470";
+        "Err :Missing auth credential: ";
+        "Ok a=1470,b=2940";
+        "Ok b=1470";
+        "Authentication:Missing auth credential: ";
+        "Err K1470:K1470 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1470 21 media data-url base64"
+     (slice1470 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1470 22 base64 make inline"
+     (slice1470 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1470";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1470 23 inline source asset"
+     (slice1470 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1470 24 asset gateway resolve"
+     (slice1470 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTQ3MA==";
+        "application/octet-stream|url:https://h/x1470.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1470.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1470 25 resolve select cache"
+     (slice1470 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1470.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1470\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1470.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1470.png";
+        "all" ])
+   ;
+   check "D1470 26 cache manual breakpoints"
+     (slice1470 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1470 27 breakpoints places partial"
+     (slice1470 208 216 =
+      [
+        "true false none";
+        "tools[ns1470(1),b1470*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1470*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1470 28 partial extraction"
+     (slice1470 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1470\"}";
+        "";
+        "none";
+        "new1470";
+        "old1470";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1470 29 extraction decode response"
+     (slice1470 224 232 =
+      [
+        "/a/b/c1470|//";
+        "{\"model\":\"m1470\",\"state\":\"input1470\",\"fields\":{\"h1470\":{\"type\":\"text\"},\"i1470\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1470\"}";
+        "{\"value\":1470.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1470]}" ])
+   ;
+   check "D1470 30 compaction encoding"
+     (slice1470 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1470\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1470/i1470";
+        "none";
+        "none" ])
+   ;
+   check "D1470 31 encoding route"
+     (slice1470 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1470";
+        "Unknown compaction mechanism: auto1470";
+        "gzip,zstd,none,none";
+        "932";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1470 32 route terminal stream"
+     (slice1470 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1470/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
