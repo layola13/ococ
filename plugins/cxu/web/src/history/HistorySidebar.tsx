@@ -93,6 +93,15 @@ type Props = {
   backendFilter: HistoryBackendFilter;
   /** Runtime-selected CLI shown in the left-bottom identity area; falls back to backendFilter. */
   currentCliBackend?: HistoryBackendFilter;
+  /**
+   * CLI backends installed/configured on this machine (from
+   * /api/cli/installations). Tabs for uninstalled external
+   * CLIs are hidden; embedded backends (mini/freehand/
+   * opencode) and the selected tab always show. Null while
+   * detection has not loaded: show every tab rather than
+   * hiding installed CLIs on a failed probe.
+   */
+  installedBackends?: ReadonlySet<string> | null;
   t: TranslateFn;
   onSearchChange: (value: string) => void;
   onDateRangeChange?: (value: HistoryDateRangeFilter) => void;
@@ -125,6 +134,7 @@ export function HistorySidebar({
   viewMode: controlledViewMode,
   backendFilter,
   currentCliBackend,
+  installedBackends = null,
   t,
   onSearchChange,
   onDateRangeChange,
@@ -195,7 +205,15 @@ export function HistorySidebar({
     { value: "kilo", label: t("history.backendKilo") || "Kilo" },
     { value: "kiro", label: t("history.backendKiro") || "Kiro" },
     { value: "copilot", label: t("history.backendCopilot") || "GitHub Copilot" },
-  ];
+  ].filter((tab) =>
+    !installedBackends
+    || tab.value === "mini"
+    || tab.value === "freehand"
+    || tab.value === "opencode"
+    || tab.value === backendFilter
+    || installedBackends.has(tab.value)
+    || backendCounts[tab.value] > 0
+  );
 
   const currentCliBackendValue = currentCliBackend ?? backendFilter;
   const currentCliLabel = backendTabs.find((tab) => tab.value === currentCliBackendValue)?.label ?? currentCliBackendValue;

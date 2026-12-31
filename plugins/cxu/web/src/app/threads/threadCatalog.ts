@@ -146,8 +146,13 @@ export function mergeListedThreadsWithOptimistic(
   const listedBackends = new Set<string>(
     listedThreads.map((thread) => thread.cliBackend).filter((b): b is NonNullable<typeof b> => Boolean(b))
   );
+  // A thread the scoped list just returned is truth for that
+  // id even if an earlier tab labeled it differently (mini
+  // and opencode share one ococ store): keeping the stale
+  // copy here overwrote the fresh cliBackend in the merge
+  // and the OpenCode tab filtered its own sessions out.
   const otherBackendThreads = listedBackends.size > 0
-    ? currentThreads.filter((thread) => thread.cliBackend && !listedBackends.has(thread.cliBackend))
+    ? currentThreads.filter((thread) => thread.cliBackend && !listedBackends.has(thread.cliBackend) && !listedIds.has(thread.id))
     : [];
   return mergeThreadLists(listedThreads, otherBackendThreads, pendingThreads);
 }

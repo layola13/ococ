@@ -282,6 +282,64 @@ let () =
     (contains text {|"cliBackend":"mini"|}
     && contains text {|"providerId":"relay1"|}
     && contains text {|"groupId":"g1"|});
+  (* history scoped to the OpenCode tab labels ococ sessions
+     opencode, not mini (user 2026-12-31: Conversations read
+     "No sessions for this CLI" right after chatting) *)
+  let result =
+    rpc_ok "thread/list opencode" state "thread/list"
+      (parse {|{"limit":10,"cliBackend":"opencode"}|})
+  in
+  let text = Json.to_string result in
+  assert_true "thread list opencode label"
+    (contains text "ses_1"
+    && contains text {|"cliBackend":"opencode"|}
+    && not (contains text {|"cliBackend":"mini"|}));
+  (* external CLI tab: no ococ-readable store, honestly empty *)
+  let result =
+    rpc_ok "thread/list claude" state "thread/list"
+      (parse {|{"limit":10,"cliBackend":"claude"}|})
+  in
+  assert_true "thread list external empty"
+    (contains (Json.to_string result) {|"data":[]|});
+  (* read carries no cliBackend so opening a thread does not
+     relabel it away from its history tab *)
+  let result =
+    rpc_ok "thread/read label" state "thread/read"
+      (parse {|{"threadId":"ses_1","includeTurns":false}|})
+  in
+  assert_true "thread read omits cliBackend"
+    (not (contains (Json.to_string result) "cliBackend"));
+  (* CLI installations: opencode is this binary (always
+     present); a PATH binary and a relay-enabled CLI count,
+     the rest report empty so the tab row can hide them *)
+  let bindir = Filename.concat dir "bin" in
+  Unix.mkdir bindir 0o755;
+  let oc = open_out_bin (Filename.concat bindir "claude") in
+  output_string oc "#!/bin/sh\n";
+  close_out oc;
+  Unix.chmod (Filename.concat bindir "claude") 0o755;
+  Unix.putenv "PATH" bindir;
+  Unix.putenv "HOME" dir;
+  let oc =
+    open_out_bin (Filename.concat dir "cxu-relay-clients.json")
+  in
+  output_string oc {|{"agy":{"enabled":true}}|};
+  close_out oc;
+  let text =
+    Json.to_string (Cxu_web_api.cli_installations_json ())
+  in
+  assert_true "installations opencode embedded"
+    (contains text {|"opencode":{"installations":[{"path":|}
+    && contains text {|"embedded":true|});
+  assert_true "installations claude on path"
+    (contains text
+       (Printf.sprintf {|"claude":{"installations":[{"path":"%s"|}
+          (Filename.concat bindir "claude")));
+  assert_true "installations agy relay enabled"
+    (contains text {|"agy":{"installations":[{"path":|}
+    && contains text {|"source":"relay"|});
+  assert_true "installations codex absent"
+    (contains text {|"codex":{"installations":[]|});
   (* catalog provider selection routes directly, not via a
      relay entry id *)
   calls := [];

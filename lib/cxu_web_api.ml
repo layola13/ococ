@@ -178,7 +178,21 @@ let decode_relay_entry provider_id =
     | _ -> None
   else None
 
-let thread_of_session ?cli_backend session =
+(* Backends whose sessions live in ococ's own store: mini
+   and freehand are embedded web front-ends, opencode /
+   opencode-v2 are this binary. Every other CLI tab is an
+   external program whose session store ococ does not read,
+   so a list scoped to one is honestly empty. *)
+let ococ_owned_backend = function
+  | "mini" | "freehand" | "opencode" | "opencode-v2" -> true
+  | _ -> false
+
+(* [backend_label] is the cliBackend stamped on the thread:
+   [Some label] for list/start (the history sidebar filters
+   on it), [None] for read/resume so the front-end merge
+   keeps the label the list already gave the thread instead
+   of relabeling an OpenCode-tab thread as mini on open. *)
+let thread_of_session ?(backend_label = Some "mini") session =
   let id = str_field_default "id" "" session in
   let title = str_field "title" session in
   let directory =
@@ -215,12 +229,13 @@ let thread_of_session ?cli_backend session =
     | None -> (None, None)
   in
   (* ococ sessions live in the same store the TUI/mini use;
-     the front-end history filter defaults to mini and drops
-     threads without a cliBackend, so a session created in
-     the web UI vanished from history after reload *)
-  let cli_backend =
-    match cli_backend with Some _ as value -> value | None -> Some "mini"
-  in
+     the front-end history filter drops threads whose
+     cliBackend does not match the selected CLI tab, so the
+     label must follow the tab the list was scoped to:
+     mini and opencode are the same ococ store, and labeling
+     every thread mini made the OpenCode tab read "No
+     sessions for this CLI" right after a conversation *)
+  let cli_backend = backend_label in
   obj
     ([ ("id", s id);
        ("status", s (if archived then "archived" else "idle"));
@@ -839,8 +854,26 @@ let rpc dispatch state ~method_ ~params =
           Ok (obj [ ("data", Json.Array projected) ])
       | Ok _ -> Ok (obj [ ("data", Json.Array []) ])
       | Error message -> Error message)
-  | "thread/list" ->
-      let limit =
+  | "thread/list" -> (
+      (* Lazy per-CLI history: the front-end scopes the list
+         to the selected tab. ococ-owned tabs list the ococ
+         store labeled with that tab; an external CLI tab
+         has no ococ-readable store and lists empty instead
+         of mini-labeled threads the sidebar then filters
+         out (the OpenCode tab read empty after chatting). *)
+      match str_field "cliBackend" params with
+      | Some backend when not (ococ_owned_backend backend) ->
+          Ok
+            (obj
+               [ ("data", Json.Array []);
+                 ("nextCursor", Json.Null) ])
+      | scoped ->
+          let backend_label =
+            match scoped with
+            | Some backend -> backend
+            | None -> "mini"
+          in
+          let limit =
         match Json.find "limit" params with
         | Some value -> (
             match Json.as_int value with
@@ -872,7 +905,10 @@ let rpc dispatch state ~method_ ~params =
            let data =
              match Json.find "data" json with
              | Some (Json.Array sessions) ->
-                 List.map (thread_of_session) sessions
+                 List.map
+                   (thread_of_session
+                      ~backend_label:(Some backend_label))
+                   sessions
              | _ -> []
            in
            let next =
@@ -892,7 +928,7 @@ let rpc dispatch state ~method_ ~params =
            Error
              (Printf.sprintf "thread/list failed (%d): %s" status
                 (str_field_default "message" "" json))
-       | None -> Error "no ococ route for session list")
+       | None -> Error "no ococ route for session list"))
   | "thread/start" ->
       let cwd = str_field "cwd" params in
       let body =
@@ -913,7 +949,12 @@ let rpc dispatch state ~method_ ~params =
              (obj
                 [ ( "thread",
                     thread_of_session
-                      ?cli_backend:(str_field "cliBackend" params)
+                      ~backend_label:
+                        (match str_field "cliBackend" params with
+                         | Some backend
+                           when ococ_owned_backend backend ->
+                             Some backend
+                         | _ -> Some "mini")
                       session ) ])
        | Error message -> Error message)
   | "thread/read" | "thread/resume" ->
@@ -930,11 +971,15 @@ let rpc dispatch state ~method_ ~params =
         | _ -> true
       in
       if not include_turns then
-        Ok (obj [ ("thread", thread_of_session session) ])
+        Ok
+          (obj
+             [ ( "thread",
+                 thread_of_session ~backend_label:None session )
+             ])
       else
         let* messages = fetch_messages dispatch thread_id in
         let thread =
-          match thread_of_session session with
+          match thread_of_session ~backend_label:None session with
           | Json.Object fields ->
               obj
                 (fields
@@ -1849,6 +1894,177 @@ let catalog_providers dispatch =
                  ("updatedAt", Json.Number "0") ])
   | _ -> []
 
+(* --- CLI installation detection ---
+   The Conversations tab row lists every CLI the original
+   cxu supports; showing icons for CLIs this machine does
+   not have is noise (user 2026-12-31: filter uninstalled).
+   A CLI counts as installed when its binary is on PATH,
+   its config directory exists, or cxu-relay has it enabled
+   (cxu-relay-clients.json entry; off removes the entry).
+   OpenCode is this binary and always present. Shape is
+   the front-end's CliInstallationsStatus contract:
+   per kind {installations, preferredPath, effectivePath};
+   an empty installations list means not installed. *)
+let cli_kinds =
+  (* kind, binary names, config dirs under HOME, relay id *)
+  [ ("codex", [ "codex" ], [ ".codex" ], Some "codex");
+    ("claude", [ "claude" ], [ ".claude" ], Some "claude");
+    ( "codebuddy",
+      [ "codebuddy" ],
+      [ ".codebuddy" ],
+      Some "codebuddy" );
+    ("agy", [ "agy" ], [ ".gemini"; ".antigravity" ], Some "agy");
+    ("auggie", [ "auggie" ], [ ".augment" ], Some "auggie");
+    ("cline", [ "cline" ], [ ".cline" ], Some "cline");
+    ( "command-code",
+      [ "command-code"; "commandcode" ],
+      [ ".commandcode" ],
+      Some "command-code" );
+    ("grok", [ "grok" ], [ ".grok" ], Some "grok");
+    ("muse", [ "muse" ], [ ".muse" ], Some "meta");
+    ("pi", [ "pi" ], [ ".pi" ], Some "pi");
+    ( "opencode",
+      [ "opencode"; "ococ"; "opencode-fast" ],
+      [ ".config/opencode" ],
+      None );
+    ("opencode-v2", [ "opencode-v2" ], [], None);
+    ("kilo", [ "kilo" ], [ ".config/kilo" ], Some "kilo");
+    ("kiro", [ "kiro" ], [ ".kiro" ], Some "kiro");
+    ("copilot", [ "copilot" ], [ ".copilot" ], Some "copilot") ]
+
+let find_on_path names =
+  let path_dirs =
+    match Sys.getenv_opt "PATH" with
+    | Some path ->
+        String.split_on_char
+          (if Sys.win32 then ';' else ':')
+          path
+        |> List.filter (fun dir -> dir <> "")
+    | None -> []
+  in
+  let suffixes =
+    if Sys.win32 then [ ".exe"; ".cmd"; ".bat"; "" ] else [ "" ]
+  in
+  let executable path =
+    try
+      Unix.access path [ Unix.X_OK ];
+      not (Sys.is_directory path)
+    with Unix.Unix_error _ | Sys_error _ -> false
+  in
+  List.find_map
+    (fun name ->
+      List.find_map
+        (fun dir ->
+          List.find_map
+            (fun suffix ->
+              let candidate =
+                Filename.concat dir (name ^ suffix)
+              in
+              if executable candidate then Some candidate
+              else None)
+            suffixes)
+        path_dirs)
+    names
+
+let relay_enabled_ids () =
+  let path =
+    Filename.concat (Cxu_web.config_dir ())
+      "cxu-relay-clients.json"
+  in
+  match Cxu_web.read_file path with
+  | None -> []
+  | Some text -> (
+      match Json.parse text with
+      | Ok (Json.Object fields) -> List.map fst fields
+      | _ -> [])
+
+let cli_installations_json ?kinds () =
+  let home =
+    match Sys.getenv_opt "HOME" with
+    | Some home when home <> "" -> Some home
+    | _ -> Sys.getenv_opt "USERPROFILE"
+  in
+  let relay_ids = relay_enabled_ids () in
+  let status_of (kind, binaries, config_dirs, relay_id) =
+    let installation path source embedded =
+      obj
+        ([ ("path", s path);
+           ("version", Json.Null);
+           ("source", s source) ]
+        @
+        if embedded then [ ("embedded", Json.Bool true) ]
+        else [])
+    in
+    let found =
+      if kind = "opencode" then
+        (* this binary is OpenCode; always installed *)
+        Some
+          (installation Sys.executable_name "embedded" true)
+      else
+        match find_on_path binaries with
+        | Some path -> Some (installation path "path" false)
+        | None -> (
+            let config_hit =
+              match home with
+              | None -> None
+              | Some home ->
+                  List.find_map
+                    (fun dir ->
+                      let candidate =
+                        List.fold_left Filename.concat home
+                          (String.split_on_char '/' dir)
+                      in
+                      if Sys.file_exists candidate then
+                        Some candidate
+                      else None)
+                    config_dirs
+            in
+            match config_hit with
+            | Some path ->
+                Some (installation path "config" false)
+            | None -> (
+                match relay_id with
+                | Some id when List.mem id relay_ids ->
+                    Some
+                      (installation
+                         (Filename.concat
+                            (Cxu_web.config_dir ())
+                            "cxu-relay-clients.json")
+                         "relay" false)
+                | _ -> None))
+    in
+    let installations =
+      match found with Some entry -> [ entry ] | None -> []
+    in
+    let effective =
+      match found with
+      | Some entry -> str_field_default "path" "" entry
+      | None -> ""
+    in
+    obj
+      ([ ("installations", Json.Array installations);
+         ( "preferredPath",
+           if effective = "" then Json.Null else s effective );
+         ("effectivePath", s effective) ]
+      @
+      if kind = "opencode" then
+        [ ("embedded", Json.Bool true) ]
+      else [])
+  in
+  let selected =
+    match kinds with
+    | None -> cli_kinds
+    | Some wanted ->
+        List.filter
+          (fun (kind, _, _, _) -> List.mem kind wanted)
+          cli_kinds
+  in
+  obj
+    (List.map
+       (fun ((kind, _, _, _) as entry) ->
+         (kind, status_of entry))
+       selected)
+
 let handle_http dispatch ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
   match (method_, path) with
@@ -2035,18 +2251,13 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                      [ ( "enabled",
                          Json.Bool (slug = "opencode-cli") ) ] ) ]) )
   | "GET", "/api/cli/installations" ->
-      let kind =
-        obj
-          [ ("installations", Json.Array []);
-            ("preferredPath", Json.Null);
-            ("effectivePath", s "") ]
+      let kinds =
+        match List.assoc_opt "kinds" query with
+        | Some value when value <> "" ->
+            Some (String.split_on_char ',' value)
+        | _ -> None
       in
-      Some
-        ( 200,
-          data
-            (obj
-               [ ("codex", kind); ("claude", kind);
-                 ("opencode", kind) ]) )
+      Some (200, data (cli_installations_json ?kinds ()))
   | "GET", "/api/codex/cli-update/status" ->
       Some
         ( 200,

@@ -15,8 +15,13 @@ export function WorkbenchDrawers({ wb }: { wb: any }) {
     mainThreads, openSettings, renameHistoryThread, runningThreadIds, runtimeSelection, selectHistoryThread,
     setHistoryBackendFilter, setHistoryDateRange, setHistorySearchTerm, setHistoryViewMode, setLeftPanelVisible,
     state, t, themeMode, unfilteredMainThreads,
-    mobileHistoryOpen, setMobileHistoryOpen,
+    mobileHistoryOpen, setMobileHistoryOpen, cliInstallations,
   } = wb;
+  const installedBackends = cliInstallations
+    ? new Set(Object.entries(cliInstallations)
+        .filter(([, status]: [string, any]) => (status?.installations?.length ?? 0) > 0)
+        .map(([kind]) => kind))
+    : null;
   return (
     <>
       {themeMode !== "chatgpt" && <Drawer
@@ -30,7 +35,7 @@ export function WorkbenchDrawers({ wb }: { wb: any }) {
           threads={mainThreads} activeThreadId={state.activeThreadId} runningThreadIds={runningThreadIds} providerLabel={activeProviderLabel}
           threadUsage={historyUsageByThread} searchTerm={historySearchTerm} loading={historyLoading} initialized={historyInitialized} loadProgress={historyLoadProgress}
           dateRange={historyDateRange} viewMode={historyViewMode} totalThreadCount={unfilteredMainThreads.length}
-          backendFilter={historyBackendFilter} currentCliBackend={runtimeSelection?.cliBackend}
+          backendFilter={historyBackendFilter} currentCliBackend={runtimeSelection?.cliBackend} installedBackends={installedBackends}
           installAvailable={Boolean(installPromptEvent) && !appInstalled} backgroundImage={historyBackgroundImage} t={t}
           onSearchChange={setHistorySearchTerm} onDateRangeChange={setHistoryDateRange} onViewModeChange={setHistoryViewMode}
           onBackendFilterChange={(value: HistoryBackendFilter) => { historyBackendFilterUserTouchedRef.current = true; setHistoryBackendFilter(value); }}
@@ -59,7 +64,7 @@ export function WorkbenchDrawers({ wb }: { wb: any }) {
             loadProgress={historyLoadProgress}
             dateRange={historyDateRange}
             viewMode={historyViewMode}
-            backendFilter={historyBackendFilter} currentCliBackend={runtimeSelection?.cliBackend}
+            backendFilter={historyBackendFilter} currentCliBackend={runtimeSelection?.cliBackend} installedBackends={installedBackends}
             totalThreadCount={unfilteredMainThreads.length}
 
             installAvailable={Boolean(installPromptEvent) && !appInstalled}

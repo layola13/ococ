@@ -1829,7 +1829,13 @@ vmPolicy/collaborationMode` 一律吞掉，绝不注入系统提示词。
 RPC 映射：`config/read`（投影，默认空 config）、`account/read`
 →null、`model/list`（投影 `/api/model`，id=`provider/model`）、
 `thread/list|read|resume|turns/list`（session+message 投影，
-turn id=user message id）、`thread/start`→`POST /api/session`
+turn id=user message id；list 按请求 `cliBackend` 作用域：
+mini/freehand/opencode/opencode-v2 同 ococ store 并按该 tab
+标记，外部 CLI tab 无可读 store 回空；read 不带 cliBackend
+防打开时改标）、`GET /api/cli/installations`（PATH/配置目录/
+cxu-relay 启用检测，opencode 本体恒在；Conversations 图标行
+只显已装外部 CLI + 内嵌 mini/freehand/opencode）、
+`thread/start`→`POST /api/session`
 （cwd→location，providerId+groupId+model→relay entry
 `cxu-<len>-<provider>-<group>`，catalog 模型 `provider/model`
 拆分，effort→variant）、`turn/start|steer`→prompt（适配层自铸
