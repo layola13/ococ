@@ -94,6 +94,8 @@ export function normalizeThreads(value: unknown[]): ThreadCatalog {
       sessionId: text(entry.sessionId) ?? text(entry.session_id),
       title: name ?? text(entry.title), name, preview: preview ? displayPromptText(preview) : undefined,
       model: text(entry.model), modelProvider: text(entry.modelProvider) ?? text(entry.model_provider),
+      providerId: text(entry.providerId), groupId: text(entry.groupId),
+      reasoningEffort: text(entry.reasoningEffort),
       parentThreadId: text(entry.parentThreadId) ?? text(entry.parent_thread_id),
       forkedFromId: text(entry.forkedFromId) ?? text(entry.forked_from_id),
       agentNickname: text(entry.agentNickname) ?? text(entry.agent_nickname),

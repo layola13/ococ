@@ -1041,9 +1041,13 @@ export function runtimeSelectionFallbackForThread(
   if (!thread) return fallback;
   return {
     ...fallback,
-    providerId: thread.modelProvider?.trim() || fallback.providerId,
+    // Session model truth (decoded relay provider/group by
+    // the ococ adapter) wins over a stale web selection so
+    // TUI and web composer agree on the same session.
+    providerId: thread.providerId?.trim() || thread.modelProvider?.trim() || fallback.providerId,
+    groupId: thread.groupId?.trim() || fallback.groupId,
     model: thread.model?.trim() || fallback.model,
-    reasoningEffort: fallback.reasoningEffort || "medium",
+    reasoningEffort: thread.reasoningEffort?.trim() || fallback.reasoningEffort || "medium",
     cliBackend: thread.cliBackend
       ? normalizeThreadCliBackend(thread.cliBackend)
       : (fallback.cliBackend ?? "mini")

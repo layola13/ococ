@@ -1912,3 +1912,31 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   egress/connectors 等面板 stub、member 余额账单（usage
   页为 session 支出聚合，balance=null 不编造）、Win32
   config_dir 分支、ensure-agents 污染行清理。
+
+### 10.7 composer 同步可选（2026-12-31，用户令）
+
+- composer provider 列表（`GET /api/providers`）= relay
+  渠道（同一 `cxu.json`）+ opencode 目录 provider（同一
+  `/api/model` 口径：free 模型与 TUI 已连接 provider），
+  目录项投影为 keyless 分组，只带 id/name/模型名，目录
+  settings（apiKey/baseURL）恒不下发；relay sync 入口
+  （cxu-*）不重复出现。选择目录 provider 发送时直达该
+  provider，relay 选择走 sync 入口 id，口径与 TUI 一致。
+- session 绑定：thread 投影解码 sync 入口 id 回
+  providerId/groupId 并带 variant（reasoningEffort），
+  cliBackend 默认 mini（此前缺失使网页建的对话重载后被
+  历史过滤掉）；`GET /api/thread-runtime` 以 session 模型
+  真值覆盖网页持久选择，TUI 切模型网页重开一致，反向
+  网页切换经 turn/start 写 session，TUI 打开一致。
+  reasoning strength 经 variant 真接（mock 上游收到
+  reasoning_effort）。
+- 验证：`bench/cxu_web_composer_check.py` 真 Chromium
+  三阶段（建对话切模型发送 mock 上游收到所选模型+回复
+  渲染、provider 列表含 OpenCode free、重载历史打开
+  composer 显示 session 模型、native API 模拟 TUI 切
+  模型后重载跟随）+ `test_cxu_web_api` 断言扩展。
+- 残留：provider.activate 仍为确认回执（真切换在
+  turn/start 写 session）；目录模型 variant 列表未下发
+  composer（reasoning 选项为前端固定档，发送按 variant
+  透传）；free 模型未真发（禁止打真实上游验证，列表与
+  路由口径已验）。

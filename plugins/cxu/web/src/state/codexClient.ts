@@ -591,6 +591,9 @@ export type ThreadEntry = {
   preview?: string;
   model?: string;
   modelProvider?: string;
+  providerId?: string;
+  groupId?: string;
+  reasoningEffort?: string;
   parentThreadId?: string;
   forkedFromId?: string;
   agentNickname?: string;
@@ -3628,6 +3631,9 @@ export function applyNotification(state: ClientState, notification: JsonRpcNotif
       preview: displayPromptText(stringValue(thread.preview) ?? ""),
       model: stringValue(thread.model),
       modelProvider: stringValue(thread.modelProvider) ?? stringValue(thread.model_provider),
+      providerId: stringValue(thread.providerId),
+      groupId: stringValue(thread.groupId),
+      reasoningEffort: stringValue(thread.reasoningEffort),
       parentThreadId: stringValue(thread.parentThreadId) ?? stringValue(thread.parent_thread_id),
       forkedFromId: stringValue(thread.forkedFromId) ?? stringValue(thread.forked_from_id),
       agentNickname: stringValue(thread.agentNickname) ?? stringValue(thread.agent_nickname),

@@ -28,7 +28,12 @@ let dispatch ~method_ ~path ~query:_ ~body =
       Some
         ( 200,
           json
-            {|{"location":{"directory":"/tmp"},"data":[{"id":"iceman","providerID":"opencode","name":"Iceman"}]}|} )
+            {|{"location":{"directory":"/tmp"},"data":[{"id":"iceman","providerID":"opencode","name":"Iceman","settings":{"apiKey":"CATALOG-SECRET","baseURL":"https://example.invalid"}},{"id":"m1","providerID":"cxu-6-relay1-g1","name":"m1"}]}|} )
+  | "GET", "/api/provider" ->
+      Some
+        ( 200,
+          json
+            {|{"data":[{"id":"opencode","name":"OpenCode"}]}|} )
   | "POST", "/api/session" ->
       Some
         ( 200,
@@ -38,12 +43,12 @@ let dispatch ~method_ ~path ~query:_ ~body =
       Some
         ( 200,
           json
-            {|{"data":[{"id":"ses_1","title":"hi","time":{"created":1700000000000,"updated":1700000001000},"location":{"directory":"/tmp"}}],"cursor":{"next":null}}|} )
+            {|{"data":[{"id":"ses_1","title":"hi","model":{"id":"m1","providerID":"cxu-6-relay1-g1","variant":"high"},"time":{"created":1700000000000,"updated":1700000001000},"location":{"directory":"/tmp"}}],"cursor":{"next":null}}|} )
   | "GET", "/api/session/ses_1" ->
       Some
         ( 200,
           json
-            {|{"data":{"id":"ses_1","title":"hi","time":{"created":1700000000000,"updated":1700000001000},"location":{"directory":"/tmp"}}}|} )
+            {|{"data":{"id":"ses_1","title":"hi","model":{"id":"m1","providerID":"cxu-6-relay1-g1","variant":"high"},"time":{"created":1700000000000,"updated":1700000001000},"location":{"directory":"/tmp"}}}|} )
   | "GET", "/api/session/ses_1/message" ->
       Some
         ( 200,
@@ -132,6 +137,14 @@ let () =
   assert_true "providers projected, secret stripped"
     (contains body "relay1" && contains body {|"keys":[]|}
     && not (contains body "SECRET-KEY"));
+  (* composer sync: catalog (free) provider merged beside
+     relay channels, catalog settings never project, relay
+     sync entry not duplicated *)
+  assert_true "catalog provider merged for composer"
+    (contains body {|"id":"opencode"|}
+    && contains body "iceman" && contains body "OpenCode"
+    && not (contains body "CATALOG-SECRET")
+    && not (contains body "cxu-6-relay1-g1"));
   let _, body = http "PATCH" "/api/preferences" ~body:{|{"themeMode":"dark"}|} () in
   assert_true "preferences patch echo" (contains body "dark");
   let _, body = http "GET" "/api/preferences" () in
@@ -148,6 +161,12 @@ let () =
     http "GET" "/api/thread-runtime" ~query:[ ("threadId", "ses_1") ] ()
   in
   assert_true "thread-runtime get" (contains body "m1");
+  (* session model truth overlays persisted selection:
+     TUI switch shows in web composer on reopen *)
+  assert_true "thread-runtime session truth overlay"
+    (contains body {|"providerId":"relay1"|}
+    && contains body {|"groupId":"g1"|}
+    && contains body {|"reasoningEffort":"high"|});
   let _, body = http "GET" "/api/codex/settings/opencode-cli" () in
   assert_true "opencode settings enabled"
     (contains body {|"enabled":true|});
@@ -228,6 +247,33 @@ let () =
   in
   assert_true "thread list"
     (contains (Json.to_string result) "ses_1");
+  let text = Json.to_string result in
+  assert_true "thread list cliBackend+relay decode"
+    (contains text {|"cliBackend":"mini"|}
+    && contains text {|"providerId":"relay1"|}
+    && contains text {|"groupId":"g1"|});
+  (* catalog provider selection routes directly, not via a
+     relay entry id *)
+  calls := [];
+  let _ =
+    rpc_ok "turn/start catalog" state "turn/start"
+      (parse
+         {|{"threadId":"ses_1","input":[{"type":"text","text":"hi"}],"providerId":"opencode","groupId":"opencode","model":"iceman","effort":"high"}|})
+  in
+  let model_body =
+    List.find_map
+      (fun (m, p, b) ->
+        if m = "POST" && p = "/api/session/ses_1/model" then Some b
+        else None)
+      !calls
+  in
+  assert_true "catalog model switch direct provider"
+    (match model_body with
+     | Some body ->
+         contains body {|"providerID":"opencode"|}
+         && contains body {|"variant":"high"|}
+         && not (contains body "cxu-")
+     | None -> false);
   (match
      Cxu_web_api.rpc dispatch state ~method_:"nope/method"
        ~params:(parse "{}")

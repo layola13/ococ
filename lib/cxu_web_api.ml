@@ -135,6 +135,49 @@ let ms_to_s json =
       | None -> None)
   | _ -> None
 
+(* Decode a cxu sync provider entry id back to the relay
+   provider/group the composer selects (cxu_common.entry_id:
+   cxu-<len>-<provider>-<group>; auto entry cxu-auto-<len>-
+   <provider>). Session model truth carries the entry id;
+   without decoding, reopening a thread cannot restore its
+   relay/group selection and the composer falls back to the
+   default relay (user 2026-12-31 composer sync). *)
+let decode_relay_entry provider_id =
+  let parse_len text start =
+    match String.index_from_opt text start '-' with
+    | Some dash -> (
+        match
+          int_of_string_opt
+            (String.sub text start (dash - start))
+        with
+        | Some len when len > 0 && dash + 1 + len <= String.length text ->
+            Some (len, dash + 1)
+        | _ -> None)
+    | None -> None
+  in
+  let starts prefix =
+    String.length provider_id > String.length prefix
+    && String.sub provider_id 0 (String.length prefix) = prefix
+  in
+  if starts "cxu-auto-" then
+    match parse_len provider_id 9 with
+    | Some (len, start)
+      when start + len = String.length provider_id ->
+        Some (String.sub provider_id start len, None)
+    | _ -> None
+  else if starts "cxu-" then
+    match parse_len provider_id 4 with
+    | Some (len, start)
+      when start + len < String.length provider_id
+           && provider_id.[start + len] = '-' ->
+        Some
+          ( String.sub provider_id start len,
+            Some
+              (String.sub provider_id (start + len + 1)
+                 (String.length provider_id - start - len - 1)) )
+    | _ -> None
+  else None
+
 let thread_of_session ?cli_backend session =
   let id = str_field_default "id" "" session in
   let title = str_field "title" session in
@@ -155,11 +198,28 @@ let thread_of_session ?cli_backend session =
     | Some t -> Json.find "archived" t <> None
     | None -> false
   in
-  let model, model_provider =
+  let model, model_provider, variant =
     match Json.find "model" session with
     | Some model ->
-        (str_field "id" model, str_field "providerID" model)
+        ( str_field "id" model,
+          str_field "providerID" model,
+          str_field "variant" model )
+    | None -> (None, None, None)
+  in
+  let relay_provider, relay_group =
+    match model_provider with
+    | Some provider_id -> (
+        match decode_relay_entry provider_id with
+        | Some (provider, group) -> (Some provider, group)
+        | None -> (None, None))
     | None -> (None, None)
+  in
+  (* ococ sessions live in the same store the TUI/mini use;
+     the front-end history filter defaults to mini and drops
+     threads without a cliBackend, so a session created in
+     the web UI vanished from history after reload *)
+  let cli_backend =
+    match cli_backend with Some _ as value -> value | None -> Some "mini"
   in
   obj
     ([ ("id", s id);
@@ -174,6 +234,9 @@ let thread_of_session ?cli_backend session =
     @ opt_field "recencyAt" updated
     @ opt_str "model" model
     @ opt_str "modelProvider" model_provider
+    @ opt_str "providerId" relay_provider
+    @ opt_str "groupId" relay_group
+    @ opt_str "reasoningEffort" variant
     @ opt_str "cliBackend" cli_backend
     @ opt_str "parentThreadId" (str_field "parentID" session))
 
@@ -185,6 +248,19 @@ let thread_of_session ?cli_backend session =
 let relay_entry_id provider_id group_id =
   Printf.sprintf "cxu-%d-%s-%s" (String.length provider_id)
     provider_id group_id
+
+let relay_auto_entry_id provider_id =
+  Printf.sprintf "cxu-auto-%d-%s" (String.length provider_id)
+    provider_id
+
+(* Relay provider ids from the same cxu.json the TUI edits;
+   a composer providerId outside this set is an opencode
+   catalog provider (free/connected) and routes directly. *)
+let relay_provider_ids () =
+  match Cxu_web.providers_json_public () with
+  | Json.Array providers ->
+      List.filter_map (str_field "id") providers
+  | _ -> []
 
 (* Resolve the front-end's providerId/groupId/model/
    modelProvider/effort selection to an ococ model ref
@@ -208,7 +284,16 @@ let resolve_model dispatch params =
   match (provider_id, group_id, model) with
   | Some provider, Some group, Some model_id
     when provider <> "" && group <> "" && model_id <> "" ->
-      Some (ref_of (relay_entry_id provider group) model_id)
+      if List.mem provider (relay_provider_ids ()) then
+        Some
+          (ref_of
+             (if group = "auto" then relay_auto_entry_id provider
+              else relay_entry_id provider group)
+             model_id)
+      else
+        (* catalog provider (opencode free / connected in
+           the TUI): the provider id is the route itself *)
+        Some (ref_of provider model_id)
   | _, _, Some model_id when model_id <> "" -> (
       match String.index_opt model_id '/' with
       | Some i when i > 0 && i + 1 < String.length model_id ->
@@ -1441,6 +1526,98 @@ let ws_list_directory body =
       | Unix.Unix_error (error, _, _) ->
           ws_error (Unix.error_message error))
 
+(* Composer provider list = relay channels (cxu.json, same
+   store as the TUI) + opencode catalog providers available
+   in this serve (free models and providers connected in
+   the TUI, same /api/model caliber as /model). Catalog
+   entries are projected to the ProviderConfig shape with
+   one keyless group; only id/name cross over -- catalog
+   settings (apiKey/baseURL) never leave the serve. Relay
+   sync entries are excluded: the relay channel
+   itself already represents them. *)
+let catalog_providers dispatch =
+  let relay_ids = relay_provider_ids () in
+  let provider_names =
+    match call dispatch ~method_:"GET" ~path:"/api/provider" () with
+    | Ok (Json.Array providers) ->
+        List.filter_map
+          (fun provider ->
+            match (str_field "id" provider, str_field "name" provider) with
+            | Some id, Some name -> Some (id, name)
+            | _ -> None)
+          providers
+    | _ -> []
+  in
+  match call dispatch ~method_:"GET" ~path:"/api/model" () with
+  | Ok (Json.Array models) ->
+      let order = ref [] in
+      let by_provider = Hashtbl.create 16 in
+      List.iter
+        (fun entry ->
+          match (str_field "id" entry, str_field "providerID" entry) with
+          | Some model_id, Some provider_id
+            when model_id <> "" && provider_id <> ""
+                 && not (List.mem provider_id relay_ids)
+                 && decode_relay_entry provider_id = None ->
+              let existing =
+                match Hashtbl.find_opt by_provider provider_id with
+                | Some models -> models
+                | None ->
+                    order := provider_id :: !order;
+                    []
+              in
+              if
+                not
+                  (List.exists
+                     (fun (id, _) -> id = model_id)
+                     existing)
+              then
+                Hashtbl.replace by_provider provider_id
+                  (existing
+                  @ [ ( model_id,
+                        str_field_default "name" model_id entry ) ])
+          | _ -> ())
+        models;
+      List.rev !order
+      |> List.map (fun provider_id ->
+             let models =
+               Option.value
+                 (Hashtbl.find_opt by_provider provider_id)
+                 ~default:[]
+             in
+             let model_ids = List.map fst models in
+             obj
+               [ ("id", s provider_id);
+                 ("kind", s "openai");
+                 ( "name",
+                   s
+                     (Option.value
+                        (List.assoc_opt provider_id provider_names)
+                        ~default:provider_id) );
+                 ( "defaultModel",
+                   s (Option.value (List.nth_opt model_ids 0) ~default:"") );
+                 ( "nativeModels",
+                   Json.Array (List.map s model_ids) );
+                 ("modelAliases", Json.Array []);
+                 ( "modelDisplayNames",
+                   obj (List.map (fun (id, name) -> (id, s name)) models) );
+                 ( "groups",
+                   Json.Array
+                     [ obj
+                         [ ("id", s provider_id);
+                           ("name", s provider_id);
+                           ("kind", s "text");
+                           ("status", s "enabled");
+                           ("groupRatio", Json.Number "1");
+                           ( "models",
+                             Json.Array (List.map s model_ids) );
+                           ("keys", Json.Array []);
+                           ("authType", s "none");
+                           ("credentialMode", s "provider") ] ] );
+                 ("createdAt", Json.Number "0");
+                 ("updatedAt", Json.Number "0") ])
+  | _ -> []
+
 let handle_http dispatch ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
   match (method_, path) with
@@ -1460,7 +1637,13 @@ let handle_http dispatch ~method_ ~path ~query ~body =
               ("transport", s "ococ");
               ("codexVersion", s (version_of dispatch)) ] )
   | "GET", "/api/providers" ->
-      Some (200, data (Cxu_web.providers_json_public ()))
+      let relay =
+        match Cxu_web.providers_json_public () with
+        | Json.Array providers -> providers
+        | _ -> []
+      in
+      Some
+        (200, data (Json.Array (relay @ catalog_providers dispatch)))
   | "GET", "/api/preferences" ->
       Some (200, data (Cxu_web.preferences_json ()))
   | "PATCH", "/api/preferences" ->
@@ -1511,10 +1694,56 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                    s "https://github.com/layola13/ococ" ) ]) )
   | "GET", "/api/thread-runtime" -> (
       match List.assoc_opt "threadId" query with
-      | Some thread_id -> (
-          match Cxu_web.thread_runtime_get thread_id with
-          | Some entry -> Some (200, data entry)
-          | None -> Some (200, data Json.Null))
+      | Some thread_id ->
+          (* session model truth wins over the web-persisted
+             selection: switching model in the TUI must show
+             in the web composer on reopen, and vice versa
+             the web switch already wrote the session *)
+          let persisted =
+            match Cxu_web.thread_runtime_get thread_id with
+            | Some (Json.Object fields) -> fields
+            | _ -> []
+          in
+          let session_fields =
+            match
+              call dispatch ~method_:"GET"
+                ~path:("/api/session/" ^ thread_id) ()
+            with
+            | Ok session -> (
+                match Json.find "model" session with
+                | Some model -> (
+                    match
+                      ( str_field "id" model,
+                        str_field "providerID" model )
+                    with
+                    | Some model_id, Some provider_id ->
+                        let provider, group =
+                          match decode_relay_entry provider_id with
+                          | Some (provider, group) -> (provider, group)
+                          | None -> (provider_id, Some provider_id)
+                        in
+                        [ ("providerId", s provider);
+                          ("model", s model_id) ]
+                        @ opt_str "groupId" group
+                        @ opt_str "reasoningEffort"
+                            (str_field "variant" model)
+                    | _ -> [])
+                | None -> [])
+            | Error _ -> []
+          in
+          if persisted = [] && session_fields = [] then
+            Some (200, data Json.Null)
+          else
+            Some
+              ( 200,
+                data
+                  (obj
+                     (List.filter
+                        (fun (name, _) ->
+                          not (List.mem_assoc name session_fields))
+                        persisted
+                     @ session_fields
+                     @ [ ("threadId", s thread_id) ])) )
       | None -> Some (200, data Json.Null))
   | "PUT", "/api/thread-runtime" ->
       let status, json =
