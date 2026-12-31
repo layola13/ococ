@@ -331850,4 +331850,811 @@ let () =
         "Ok[1] Tool_call c1532 f {} native=google={\"thoughtSignature\":\"cs1532\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1532 native=google={\"thoughtSignature\":\"rs1532\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1532\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1533 Ai_core three-hundred-forty-first
+     deep boundary remainder: rotation D1530
+     Ai_core three-hundred-fortieth/D1531
+     Provider_openai three-hundred-fortieth/D1532
+     Provider_gemini three-hundred-fortieth, this
+     Ai_core three-hundred-forty-first, next
+     D1534 Provider_openai three-hundred-forty-first;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1530-D1532 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3066 lines with three
+     hundred forty prior faces still has
+     a full remainder (167/256 values differ
+     from D1530 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1530 with
+     1533/3066 values (gen1533 flips 190/190
+     gen575 pairs forward a->b, opposite D1530
+     base direction, same base as D1527;
+     pair142 reverse exception
+     per D1530 state,
+     pattern matched in normalized
+     spelling value-preserving,
+     illegal-backslash spelling absent
+     in body1533, no normalization needed,
+     no new invalid escape,
+     tier missing measured forward-noexc
+     2, forward+single best 1 pair142,
+     reverse-noexc 186,
+     reverse+single best 185 pair0,
+     forward-adjusted-noexc 1,
+     forward-adjusted+single best 0
+     pair142, unique zero tier fwd-adj+exc, see
+     gen1533.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1533 = Ai_core in
+   let module M1533 = Ai_core.Media in
+   let module C1533 = Ai_core.Cache_policy in
+   let js1533 = Json.to_string in
+   let parse1533 s1533 =
+     match Json.parse s1533 with Ok j1533 -> j1533 | Error _ -> failwith s1533
+   in
+   let b1533 = string_of_bool in
+   let mjs1533 =
+     let rec go1533 = function
+       | Message.Null -> "null"
+       | Message.Bool x1533 -> string_of_bool x1533
+       | Message.Int i1533 -> string_of_int i1533
+       | Message.Float f1533 -> string_of_float f1533
+       | Message.String s1533 -> "\"" ^ s1533 ^ "\""
+       | Message.Array xs1533 ->
+           "[" ^ String.concat "," (List.map go1533 xs1533) ^ "]"
+       | Message.Object fs1533 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1533, v1533) -> "\"" ^ k1533 ^ "\":" ^ go1533 v1533) fs1533)
+           ^ "}"
+     in
+     go1533
+   in
+   let fo1533 = function None -> "None" | Some f1533 -> string_of_float f1533 in
+   let hex1533 s1533 =
+     String.concat ""
+       (List.init (String.length s1533)
+          (fun i1533 -> Printf.sprintf "%02x" (Char.code s1533.[i1533])))
+   in
+   let collected1533 = ref [] in
+   let p1533 _label1533 v1533 = collected1533 := v1533 :: !collected1533 in
+  (
+  (* token *)
+  p1533 "sub zero neg" (fo1533 (A1533.subtract_tokens (Some 0.) (Some (-1533.))));
+  p1533 "sub inf neginf" (fo1533 (A1533.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1533 "sub nan" (fo1533 (A1533.subtract_tokens (Some nan) (Some nan)));
+  p1533 "sub tiny" (fo1533 (A1533.subtract_tokens (Some 3066.) (Some 1533.5)));
+  p1533 "sum frac pair" (fo1533 (A1533.sum_tokens [Some 1533.5; Some (-1533.5); None]));
+  p1533 "sum big" (fo1533 (A1533.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1533 "sum two none" (fo1533 (A1533.sum_tokens [None; None]));
+  p1533 "sum cancel" (fo1533 (A1533.sum_tokens [Some 2.533; Some (-1.533); Some 3066.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1533 "visible neg o" (string_of_float (A1533.visible_output_tokens (usage (Some 3066.) (Some 3066.))));
+  p1533 "visible r half" (string_of_float (A1533.visible_output_tokens (usage (Some (-1533.)) (Some 0.))));
+  p1533 "visible neg pos r" (string_of_float (A1533.visible_output_tokens (usage None None)));
+  p1533 "visible none r" (string_of_float (A1533.visible_output_tokens (usage (Some 1533.) (Some (-3066.)))));
+  (* tool result *)
+  p1533 "trv text type" (js1533 (A1533.tool_result_value ~result_type:"error" (Json.String "e1533")));
+  p1533 "trv default type" (js1533 (A1533.tool_result_value (Json.Array [Json.Number "1533"])));
+  p1533 "trv empty type" (js1533 (A1533.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1533 "trv caps error" (js1533 (A1533.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1533 ("is_trv2 "^s) (b1533 (A1533.is_tool_result_value (parse1533 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1533"}|};
+     {|{"type":"content","value":1533}|}; {|{"type":"content","value":[{"type":"file","uri":"u1533"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1533|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1533 ("san2 "^l) (hex1533 (A1533.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1533");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1533 "sanjson str top" (js1533 (A1533.sanitize_json (Json.String "a1533\xed\xb0\x80")));
+  p1533 "sanjson key surrogate" (js1533 (A1533.sanitize_json (Json.Object [("k1533\xed\xa0\x80",Json.String "v1533")])));
+  p1533 "sanjson nested arr" (js1533 (A1533.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1533",Json.Array [Json.Object [("c1533",Json.String "\xed\xb0\x801533")]])]])])));
+  (* allow *)
+  p1533 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1533.Allow.atom lor A1533.Allow.collection) (A1533.Allow.all land A1533.Allow.special) (A1533.Allow.bool land A1533.Allow.str) (lnot 1533) (A1533.Allow.infinity land A1533.Allow.neg_infinity) (A1533.Allow.arr lor A1533.Allow.obj) (A1533.Allow.num land A1533.Allow.bool) (A1533.Allow.str lor A1533.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1533 ("repair2 "^String.escaped s) (String.escaped (A1533.repair_json s)))
+    [{|{"i":1533,}|}; "{'j':3066}"; {|"\udc00\ud800"|}; {|"\u1533"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1533 (match allow with None -> A1533.parse_partial s | Some a -> A1533.parse_partial ~allow:a s)
+    with A1533.Partial_json m -> "Partial:"^m | A1533.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1533 ("pp2 "^String.escaped s) (pp s))
+    ["0x1533"; "[1533,3066)"; {|{"a":1533)}|}; "\"x1533\"z"; "[1533:3066]"; "null1533"; "true1533"; "false1533";
+     "[.1533]"; "+1533"; "1533e+"; ".1533"; "\"t1533"; "[1533,3066;]"; {|{'a':1533}|};
+     "[1533e999]"; "\t[1533]\r"];
+  p1533 "pp allow num str2" (pp ~allow:A1533.Allow.num "true");
+  p1533 "pp allow str num2" (pp ~allow:A1533.Allow.str "null");
+  p1533 "pp allow arr obj2" (pp ~allow:A1533.Allow.arr "{\"a\":1533}");
+  p1533 "pp allow obj arr2" (pp ~allow:A1533.Allow.obj "\"s1533\"");
+  p1533 "pp allow inf neg2" (pp ~allow:A1533.Allow.infinity "-Infinity");
+  p1533 "pp allow neginf pos2" (pp ~allow:A1533.Allow.neg_infinity "Infinity");
+  p1533 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1533 "pp allow atom arr2" (pp ~allow:A1533.Allow.atom "{\"a\":1533}");
+  (* merge *)
+  p1533 "merge patch scalar over obj" (js1533 (A1533.merge_json (parse1533 {|{"a":1533}|}) (parse1533 {|{"a":{"b":3066}}|})));
+  p1533 "merge arr over arr" (js1533 (A1533.merge_json (parse1533 {|{"a":[1533]}|}) (parse1533 {|{"a":1533}|})));
+  p1533 "merge empty obj patch" (js1533 (A1533.merge_json (parse1533 {|{"a":1533}|}) (parse1533 {|{}|})));
+  p1533 "merge null base" (js1533 (A1533.merge_json Json.Null (parse1533 {|{"a":1533}|})));
+  p1533 "merge deep keep sibling" (js1533 (A1533.merge_json (parse1533 {|{"a":{"b":1533,"c":3066}}|}) (parse1533 {|{"a":{"c":4599}}|})));
+  p1533 "merge when in patch only" (js1533 (A1533.merge_json (parse1533 {|{"when":{"x":1533},"a":1533}|}) (parse1533 {|{"a":3066}|})));
+  p1533 "merge num base obj patch" (js1533 (A1533.merge_json (Json.String "s1533") (parse1533 {|{"a":1533}|})));
+  (* cost_matches *)
+  let cm w facts = match A1533.cost_matches (parse1533 w) facts with None -> "None" | Some v -> b1533 v in
+  p1533 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1533 "cm all both true" (cm {|{"all":[{"x":{"equals":1533}},{"y":{"equals":3066}}]}|} [("x",A1533.Fact_number 1533.);("y",A1533.Fact_number 1533.)]);
+  p1533 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1533}},{"y":{"equals":3066}}]}|} [("y",A1533.Fact_number 3066.)]);
+  p1533 "cm not missing" (cm {|{"not":{"x":{"equals":1533}}}|} [("x",A1533.Fact_number 1533.)]);
+  p1533 "cm not scalar" (cm {|{"not":"x1533"}|} []);
+  p1533 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1533.Fact_number 1533.)]);
+  p1533 "cm equals num vs str" (cm {|{"x":{"equals":1533}}|} [("x",A1533.Fact_string "1533")]);
+  p1533 "cm in nums" (cm {|{"x":{"in":[1533,3066]}}|} [("x",A1533.Fact_number 3066.)]);
+  p1533 "cm lt str bound" (cm {|{"x":{"lt":1533}}|} [("x",A1533.Fact_number 1533.)]);
+  p1533 "cm gte eq bound" (cm {|{"x":{"gte":3066}}|} [("x",A1533.Fact_number 1533.)]);
+  p1533 "cm lte over" (cm {|{"x":{"lte":3066}}|} [("x",A1533.Fact_number 3066.)]);
+  p1533 "cm unknown key cond" (cm {|{"x":{"neq":1533}}|} [("x",A1533.Fact_number 3066.)]);
+  (* override/factor *)
+  p1533 "override overrides null" (js1533 (A1533.cost_override (parse1533 {|{"price":1533,"overrides":null}|}) []));
+  p1533 "override string item" (js1533 (A1533.cost_override (parse1533 {|{"price":1533,"overrides":["x1533"]}|}) []));
+  p1533 "override no when match" (js1533 (A1533.cost_override (parse1533 {|{"price":1533,"overrides":[{"when":{"x":{"equals":1}},"price":3066},{"price":4599}]}|}) []));
+  p1533 "override when missing fact" (js1533 (A1533.cost_override (parse1533 {|{"price":1533,"overrides":[{"when":{"x":{"equals":1533}},"price":3066},{"price":4599}]}|}) []));
+  let cf f path = string_of_float (A1533.cost_factor_at (parse1533 f) path) in
+  p1533 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1533 "cf deep num" (cf {|{"a":{"b":3066}}|} ["a";"b"]);
+  p1533 "cf scalar mid path" (cf {|{"a":1533}|} ["a";"b"]);
+  p1533 "cf numeric string" (cf {|{"a":"x1533"}|} ["a"]);
+  p1533 "cf empty path obj" (cf {|1533|} []);
+  p1533 "cf arr leaf" (cf {|{"a":[1533,3066]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1533.estimate_cost (parse1533 cost) u facts) in
+  let u = A1533.empty_cost_usage in
+  p1533 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3066.; cache_read_input_tokens=Some 3066.} []);
+  p1533 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1533 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1533.; reasoning_tokens=Some 3066.} []);
+  p1533 "est websearch zero" (est {|{"webSearch":{"price":1533}}|} {u with web_searches=Some 2.} []);
+  p1533 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1533}]}|}
+    {u with input_tokens=Some 1533.} [("x",A1533.Fact_number 1.)]);
+  p1533 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1533}}}|} {u with media=[("audio","input",[("seconds",3066.)])]} []);
+  p1533 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1533000.; input_tokens=Some 3066.} []);
+  p1533 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1533.Fact_string s->s|A1533.Fact_number n->string_of_float n|A1533.Fact_bool x->b1533 x))
+    (A1533.cost_facts ~usage:usg ~body:(parse1533 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1533 "facts tier string" (facts {|{"service_tier":"flex1533","speed":"fast1533"}|} Turn.empty_usage None);
+  p1533 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1533 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3066.; cacheReadInputTokens=Some 3066.} None);
+  p1533 "trim no slash" (String.escaped (A1533.trim_base_url "http://h1533/api/"));
+  p1533 "trim empty" (String.escaped (A1533.trim_base_url "/"));
+  p1533 "encode reserved" (A1533.encode_uri_component "a+b=c&d");
+  p1533 "encode tilde bang" (A1533.encode_uri_component "!1533*()");
+  p1533 "encode space pct" (A1533.encode_uri_component "x@y:z1533");
+  List.iter (fun s -> p1533 ("valid2 "^s) (b1533 (A1533.valid_url s)))
+    ["http://h1533:80/x"; "wss://h/x1533"; "https://h/%2"; "http://h1533-";
+     "https://h/p#1533"; "http://[::1]"; "http://h:0"; "http://.h1533"];
+  p1533 "query append second" (A1533.apply_query "http://h/p#frag" [("z",["1533"])]);
+  p1533 "query empty val" (A1533.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1533 "query dup keys list" (A1533.apply_query "http://h/p?a=0" [("a",["1533";"3066"])]);
+  p1533 "query multi vals2" (A1533.apply_query "http://h/p" [("a",[]);("b",["1533"])]);
+  p1533 "render slash path" (match A1533.endpoint_render ~base_url:"http://h/api/" ~path:"v1533" () with Ok s->s|Error e->e);
+  p1533 "render query list" (match A1533.endpoint_render ~base_url:"http://h/" ~path:"/v1533" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1533 "render no base path" (match A1533.endpoint_render ~base_url:"" ~path:"/v1533" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1533.history_message = { role; content } in
+  let call id name ns pe = A1533.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1533.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1533.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1533.History_text t -> "text:"^t | A1533.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1533.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1533 r.result | A1533.History_file j -> "file:"^js1533 j) m.content)^"]") msgs) in
+  let txt v = parse1533 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1533 "norm call result same msg" (show (A1533.normalize_tool_history [msg "assistant" [A1533.History_text "first1533"]; msg "assistant" [call "c1533" "f1533" None false];
+    msg "tool" [res "c1533" "f1533" None false (txt "ok1533")]]));
+  p1533 "norm pe call only" (show (A1533.normalize_tool_history [msg "assistant" [call "1533" "h1533" (Some "ns1533") true]; msg "tool" [res "1533" "h1533" (Some "ns1533") true (txt "ok1533")]]));
+  p1533 "norm dup result" (show (A1533.normalize_tool_history [msg "assistant" [call "1533" "f" None false; call "3066" "g" None true];
+    msg "tool" [res "1533" "f" None false (txt "a1533"); res "3066" "g" None true (txt "dup1533")]]));
+  p1533 "norm system only" (show (A1533.normalize_tool_history [msg "system" [A1533.History_text "dev1533"]]));
+  p1533 "norm file part" (show (A1533.normalize_tool_history [msg "user" [A1533.History_file (parse1533 {|{"uri":"u1533.png","mime":"image/png"}|})]]));
+  p1533 "norm ns mismatch" (show (A1533.normalize_tool_history [msg "assistant" [call "1533" "f" (Some "a1533") false];
+    msg "tool" [res "1533" "f" None false (txt "x1533")]]));
+  p1533 "norm assistant mid" (show (A1533.normalize_tool_history [msg "assistant" [A1533.History_text "mid1533"]; msg "tool" [res "1533" "f" None false (txt "x1533")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1533.Fold_text t -> "T:"^t.text | A1533.Fold_reasoning r -> "R:"^r.text
+    | A1533.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1533.Fold_tool_result r -> "Res:"^r.id
+    | A1533.Fold_compaction c -> "Comp:"^c.provider) (A1533.fold_content st)) in
+  let fold evs = let st = A1533.fold_empty () in List.iter (fun e -> ignore (A1533.fold_reduce st e)) evs; st in
+  p1533 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1533";text="a1533";native=None};
+    Turn.Reasoning_delta{id="3066";text="r1533";native=None}; Turn.Text_delta{id="1533";text="b1533";native=None}]));
+  p1533 "fold complete stop" (match A1533.fold_complete (fold [Turn.Text_delta{id="1";text="yo1533";native=None};
+    Turn.Text_delta{id="1";text="more1533";native=None}]) with Some _ -> "some" | None -> "none");
+  p1533 "fold partial reasoning" (match A1533.partial_of_fold (fold [Turn.Reasoning_delta{id="1533";text="part1533";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1533 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1533a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1533b";name="g1533";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1533.fold_tool_call) -> c.id) (A1533.fold_tool_calls st)));
+  p1533 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1533 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1533";native=None}]));
+  p1533 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1533 = A1533.Auth in
+  p1533 "secret placeholder2" (b1533 (A1533.Secret.is_placeholder (A1533.Secret.make "placeholder1533")) ^ b1533 (A1533.Secret.is_placeholder (A1533.Secret.make ""))
+    ^ A1533.Secret.to_string (A1533.Secret.make "sk-1533") ^ js1533 (A1533.Secret.to_json (A1533.Secret.make "sk-1533")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1533.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1533 "auth get header exact" (match Au1533.get_header [("X-A","1533");("x-a","3066")] "x-a" with Some v -> v | None -> "none");
+  p1533 "auth set replace dup" (hdrs (Au1533.set_header [("X-A","1533");("x-a","3066")] "X-A" "4599"));
+  p1533 "auth remove exact" (hdrs (Au1533.remove_header [("X-A","1533");("X-B","3066")] "x-b"));
+  p1533 "auth bearer value" (apply (Au1533.bearer "tok1533") []);
+  p1533 "auth header empty name" (apply (Au1533.header "X-1533" "") []);
+  p1533 "auth api_key env first" (apply (Au1533.from_authentication ~env:(fun n -> if n="K2" then Some "v1533" else None) (Au1533.api_key ["K1";"K2"]) None) []);
+  p1533 "auth api_key env none" (apply (Au1533.from_authentication ~env:(fun _ -> Some "env1533") (Au1533.api_key ["K1533"]) None) []);
+  p1533 "auth api_key explicit none" (apply (Au1533.from_authentication ~env:(fun _ -> Some "env1533") (Au1533.api_key ["K"]) (Some (Some "tok1533"))) []);
+  p1533 "auth custom error" (apply (Au1533.custom (fun hs -> Ok hs)) [("a1533","b1533")]);
+  p1533 "auth and_then both ok" (apply (Au1533.and_then (Au1533.header "a" "1533") (Au1533.header "a" "3066")) []);
+  p1533 "auth or_else second" (apply (Au1533.or_else (Au1533.custom (fun _ -> Error (Au1533.missing "x1533"))) (Au1533.header "c" "3066")) []);
+  p1533 "auth to_ai_error named" (let (t,m) = Au1533.to_ai_error (Au1533.missing "K1533") in t^":"^m);
+  p1533 "auth config env set" (apply (Au1533.credential_bearer (Au1533.config ~env:(fun _ -> Some "env1533") "K1533")) []);
+  (* media *)
+  p1533 "kind forms4" (String.concat "," (List.map M1533.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1533 ("detect2 "^l) (match M1533.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1533","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1533 ("ext2 "^s) (match M1533.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1533 "filetype upper ext" (match M1533.file_media_type "junk1533" "photo1533.PNG" with Some t -> t | None -> "none");
+  p1533 "filetype dotfile" (match M1533.file_media_type "junk1533" "noext1533" with Some t -> t | None -> "none");
+  let asset a = a.M1533.media_type ^ "|" ^ (match a.M1533.source with M1533.Bytes r -> "bytes:"^hex1533 r.data | M1533.Base64 r -> "b64:"^r.data | M1533.Url r -> "url:"^r.url | M1533.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1533.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1533 ("dataurl4 "^s) (tryasset (fun () -> M1533.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1533 "parse data url b64" (match M1533.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1533 ("isb64d "^String.escaped s) (b1533 (M1533.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1533 ("decodeheadd "^String.escaped s) (hex1533 (M1533.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1533 "b64 encode3" (String.concat "," (List.map M1533.base64_encode [""; "a"; "ab"; "\x00\x01"; "3066"]));
+  p1533 "make string url" (tryasset (fun () -> M1533.make (M1533.String_input "https://h/x1533.jpg")));
+  p1533 "make bytes png" (tryasset (fun () -> M1533.make (M1533.Bytes_input "GIF89a1533")));
+  p1533 "image data url" (tryasset (fun () -> M1533.image (M1533.String_input "https://h/x1533.mp4")));
+  p1533 "inline bytes2" (match M1533.inline (M1533.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1533 "inline url" (match M1533.inline (M1533.url ~media_type:"video/mp4" "https://h/i1533.mp4") with Some _ -> "some" | None -> "none");
+  p1533 "is_image forms2" (String.concat "," (List.map (fun mt -> b1533 (M1533.is_image_asset (M1533.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1533 "source b64 json" (js1533 (M1533.source_to_json (M1533.Base64 {data="QQ==";media_type="image/gif"})));
+  p1533 "source ref json" (js1533 (M1533.source_to_json (M1533.Ref {provider="openai";id="f1533";media_type=Some "image/png"})));
+  p1533 "source of json ref" (match M1533.source_of_json (parse1533 {|{"type":"url","url":"https://h/z1533.png"}|}) with Some s -> js1533 (M1533.source_to_json s) | None -> "none");
+  p1533 "asset json plain" (js1533 (M1533.asset_to_json (M1533.bytes ~media_type:"image/gif" "GIF89a")));
+  p1533 "local https ok" (match M1533.local_file_rejection (M1533.url "file:///tmp/x1533.png") with Some m -> m | None -> "none");
+  p1533 "expires set" (fo1533 (M1533.expires_at (M1533.url ~expires_at:1533. "https://h/x")));
+  p1533 "from tool file https" (asset (M1533.from_tool_file ~uri:"https://h/t1533.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1533.No_explicit -> "none" | C1533.Explicit_all -> "all" | C1533.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1533 ("gateway4 "^s) (expl (C1533.gateway_cache s)))
+    ["anthropic/claude-1533"; "azure/gpt-1533"; "vertex/gemini-1533"; "cohere/x1533"; "xai/x1533"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1533.r_tools r.C1533.r_system
+    (match r.C1533.r_messages with None -> "none" | Some C1533.Latest_user_message -> "user" | Some C1533.Latest_assistant -> "asst" | Some (C1533.Tail n) -> "tail"^string_of_int n) in
+  p1533 "resolve object tail" (resolved (C1533.resolve (Some (C1533.Object {tools=Some true;system=Some true;messages=Some (Some (C1533.Tail 0));ttl=Some "1h"}))));
+  p1533 "resolve object none-msg" (resolved (C1533.resolve (Some (C1533.Object {tools=Some true;system=Some true;messages=Some (Some C1533.Latest_assistant);ttl=Some "24h"}))));
+  p1533 "resolve absent" (resolved (C1533.resolve None));
+  p1533 "select no-explicit auto" (resolved (C1533.select_policy C1533.No_explicit None));
+  p1533 "select targets auto2" (resolved (C1533.select_policy (C1533.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1533.part = { kind; cache } in
+  let hint ttl : C1533.hint = { ttl } in
+  let req tools system messages cache explicit : C1533.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1533:C1533.part) = p1533.kind^(match p1533.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1533.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1533.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1533.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1533.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1533.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1533.messages)^"]" in
+  let msgc role kinds : C1533.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1533 "cache auto tools sys" (showreq (C1533.apply (req [C1533.Tool{name="b1533";cache=None};C1533.Namespace{name="ns1533";tools=[C1533.Tool{name="a1533";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1533.Auto) C1533.Explicit_all)));
+  p1533 "cache manual tool hint2" (showreq (C1533.with_manual (req [C1533.Tool{name="t1533";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1533.Explicit_all)
+    {C1533.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1533 "cache manual mixed oob" (showreq (C1533.with_manual (req [] [] [] None C1533.Explicit_all)
+    {C1533.tool_hints=[(-1,hint None)];system_hints=[(1533,hint None)];message_hints=[((0,1533),hint None)]}));
+  p1533 "breakpoints cap0" (let bp = C1533.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1533.max_breakpoints);
+  p1533 "cache control hint5m" (let bp = C1533.new_breakpoints () in
+    match C1533.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1533 j | None -> "none");
+  p1533 "cache control drain" (let bp = C1533.new_breakpoints ~cap:2 () in
+    let first = C1533.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1533.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1533 "places none policy" (b1533 (C1533.places_markers (req [] [] [] None C1533.No_explicit)));
+  p1533 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1533 v) (C1533.openai_ttl_fields C1533.Explicit_all (Some (C1533.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1533 "manual of applied2" (let r = C1533.apply (req [C1533.Tool{name="t1533";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1533.Auto) C1533.Explicit_all) in
+    let m = C1533.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1533 "partial to json2" (js1533 (A1533.partial_to_json {A1533.text=""}));
+  p1533 "partial of json text" (match A1533.partial_of_json (parse1533 {|{"text":"hi1533"}|}) with Some x -> x.text | None -> "none");
+  p1533 "partial of json scalar" (match A1533.partial_of_json (parse1533 {|{"text":1533}|}) with Some x -> x.text | None -> "none");
+  p1533 "with partial set" (let e = {A1533.reason_tag="Y1533";message="m1533";partial=None} in
+    match (A1533.with_partial e (Some {A1533.text=""})).partial with Some x -> x.text | None -> "none");
+  p1533 "with partial keep" (let e = {A1533.reason_tag="Y1533";message="m1533";partial=Some {A1533.text=""}} in
+    match (A1533.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1533 = A1533.Extraction in
+  p1533 "ext consts2" (E1533.provider ^ "|" ^ E1533.route_name ^ "|" ^ string_of_int (List.length E1533.answer_types));
+  p1533 "ext endpoint plain" (E1533.endpoint_path "/a/b1533/" ^ "|" ^ E1533.endpoint_path "");
+  p1533 "ext body plain" (js1533 (E1533.body ~model_id:"m1533" ~input:"" ~fields:[] ()));
+  p1533 "ext validate bogus" (match E1533.validate_fields [("f1533", parse1533 {|{"type":"bogus1533"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1533 "ext is answer3" (String.concat "," (List.map (fun t -> b1533 (E1533.is_answer_type t)) ["boolean";"estimate";"bogus1533";""]));
+  let dec t s = match E1533.decode_answer t (parse1533 s) with Ok j -> js1533 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1533 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1533}|}); ("number",{|{"value":"1533"}|});
+     ("date",{|{"value":1533}|}); ("list",{|{"value":"x1533"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1533.decode_response ~fields (parse1533 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1533 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1533 u.inputTokens^"/"^fo1533 u.outputTokens^"/"^fo1533 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1533 "ext resp two fields" (resp [("f",parse1533 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1533"}}}}|});
+  p1533 "ext resp extra answer" (resp [("f",parse1533 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1533}}}}|});
+  p1533 "ext resp empty env" (resp [("f",parse1533 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1533 = A1533.Compaction in
+  p1533 "comp part full" (match Cp1533.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1533");("encrypted",Message.String "enc1533")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1533 "comp part summary only2" (match Cp1533.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1533")]) with
+    Some c -> c.provider | None -> "none");
+  p1533 "comp part null" (match Cp1533.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1533 "comp resp with usage" (match Cp1533.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1533 (u <> None) | None -> "none");
+  p1533 "comp resp scalar" (match Cp1533.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1533 "comp can forms2" (String.concat "," (List.map (fun m -> b1533 (Cp1533.can_compact ?mechanism:m Cp1533.no_compact_api))
+    [Some "endpoint"; Some "trigger1533"; Some ""]));
+  p1533 "comp unsupported trigger2" (match Cp1533.unsupported_compaction ~provider:"p1533" ~route:"r1533" ~mechanism:"endpoint1533" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1533 "comp unsupported endpoint2" (match Cp1533.unsupported_compaction ~provider:"p1533" ~route:"r1533" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1533 = A1533.Request_encoding in
+  p1533 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1533.of_string s with Some e -> Re1533.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1533 "enc threshold2" (string_of_int (Re1533.fast_gzip_threshold / 1533));
+  p1533 "enc headers gzip" (let (hs, body) = Re1533.headers ~encoding:Re1533.Zstd "hi1533" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1533 "enc compress small" (match Re1533.compress "x1533" (Some Re1533.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1533 "enc compress none enc" (match Re1533.compress "x1533" (Some Re1533.None_encoding) with Some _ -> "some" | None -> "none");
+  p1533 "enc decompress plain" (match Re1533.decompress Re1533.Gzip "not-gzip1533" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1533 = A1533.Route_adapter in
+  let proto : (Json.t, string, int) R1533.protocol = { id="p1533";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1533.http ~name:"n1533" ~kind:"k1533" ~protocol:proto ~path:"v1533" in
+  let model = { R1533.id="m1533"; provider="prov1533"; api } in
+  let reqh = R1533.request ~model:{model with api=R1533.with_base_url api "http://h/base1533/"} ~prompt:"hi1533" in
+  p1533 "route compile slash" (match R1533.compile reqh with Ok pr -> pr.url ^ " " ^ js1533 pr.body | Error e -> e.message);
+  p1533 "route terminal ok" (match R1533.require_terminal ~route:"r1533"
+      [Turn.Text_delta{id="1";text="hi1533";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1533 "route terminal no finish" (match R1533.require_terminal ~route:"r1533"
+      [Turn.Text_delta{id="1";text="hi1533";native=None}; Turn.Text_delta{id="2";text="more1533";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1533 "route stream empty" (match R1533.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1533 "route generate finish2" (match R1533.generate ~send:(fun ~url:_ ~body:_ -> "a1533\nb1533\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1533 = List.rev !collected1533 in
+   let slice1533 a1533 b1533 =
+     List.filteri (fun i1533 _ -> i1533 >= a1533 && i1533 < b1533) all1533
+   in
+   check "D1533 1 token sub sum"
+     (slice1533 0 8 =
+      [
+        "1533.";
+        "0.";
+        "nan";
+        "1532.5";
+        "0.";
+        "-inf";
+        "None";
+        "3067." ])
+   ;
+   check "D1533 2 visible tool-result"
+     (slice1533 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4599.";
+        "{\"type\":\"error\",\"value\":\"e1533\"}";
+        "{\"type\":\"json\",\"value\":[1533]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1533 3 is-value sanitize"
+     (slice1533 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1533 4 sanitize json allow repair"
+     (slice1533 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1533 5 repair parse-partial"
+     (slice1533 32 40 =
+      [
+        "780d0a7931353333";
+        "0b1b";
+        "e29da4";
+        "\"a1533\239\191\189\"";
+        "{\"k1533\239\191\189\":\"v1533\"}";
+        "{\"a\":[{\"b1533\":[{\"c1533\":\"\239\191\1891533\"}]}]}";
+        "511 496 0 -1534 0 12 0 13";
+        "{\\\"i\\\":1533,}" ])
+   ;
+   check "D1533 6 parse-partial shapes"
+     (slice1533 40 48 =
+      [
+        "{'j':3066}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1533\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1533]";
+        "{}" ])
+   ;
+   check "D1533 7 parse-partial allow merge"
+     (slice1533 48 56 =
+      [
+        "\"x1533\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1533" ])
+   ;
+   check "D1533 8 merge cost-matches"
+     (slice1533 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1533\"";
+        "[1533]";
+        "{}";
+        "[1533e999]";
+        "[1533]";
+        "true";
+        "null" ])
+   ;
+   check "D1533 9 cost-matches ops"
+     (slice1533 64 72 =
+      [
+        "{\"a\":1533}";
+        "\"s1533\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1533}";
+        "{\"a\":{\"b\":3066}}";
+        "{\"a\":1533}" ])
+   ;
+   check "D1533 10 override factor"
+     (slice1533 72 80 =
+      [
+        "{\"a\":1533}";
+        "{\"a\":1533}";
+        "{\"a\":{\"b\":1533,\"c\":4599}}";
+        "{\"when\":{\"x\":1533},\"a\":3066}";
+        "{\"a\":1533}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1533 11 factor estimate"
+     (slice1533 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1533 12 estimate facts trim encode"
+     (slice1533 88 96 =
+      [
+        "false";
+        "{\"price\":1533,\"overrides\":null}";
+        "{\"price\":1533,\"overrides\":[\"x1533\"]}";
+        "{\"price\":1533,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":3066},{\"price\":4599}]}";
+        "{\"price\":1533,\"overrides\":[{\"when\":{\"x\":{\"equals\":1533}},\"price\":3066},{\"price\":4599}]}";
+        "1.";
+        "3066.";
+        "1533." ])
+   ;
+   check "D1533 13 encode valid-url"
+     (slice1533 96 104 =
+      [
+        "1.";
+        "1533.";
+        "1.";
+        "0.";
+        "0.";
+        "3066.";
+        "3.066";
+        "3066." ])
+   ;
+   check "D1533 14 valid-url query endpoint"
+     (slice1533 104 112 =
+      [
+        "4700178.";
+        "1533.";
+        "inf";
+        "serviceTier=flex1533,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3066.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1533/api";
+        "" ])
+   ;
+   check "D1533 15 endpoint normalize"
+     (slice1533 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1533*()";
+        "x%40y%3Az1533";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1533 16 normalize fold"
+     (slice1533 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1533";
+        "http://h/p?b=";
+        "http://h/p?a=1533&a=3066";
+        "http://h/p?b=1533";
+        "http://h/apiv1533" ])
+   ;
+   check "D1533 17 fold secret auth"
+     (slice1533 128 136 =
+      [
+        "http://h/v1533?";
+        "InvalidRequest: Invalid request URL: /v1533";
+        "assistant:[text:first1533] | assistant:[call:c1533/f1533] | tool:[res:c1533/f1533={\"type\":\"text\",\"value\":\"ok1533\"}]";
+        "assistant:[call:1533/h1533] | tool:[res:1533/h1533={\"type\":\"text\",\"value\":\"ok1533\"}]";
+        "assistant:[call:1533/f,call:3066/g] | tool:[res:1533/f={\"type\":\"text\",\"value\":\"a1533\"},res:3066/g={\"type\":\"text\",\"value\":\"dup1533\"}]";
+        "system:[text:dev1533]";
+        "user:[file:{\"uri\":\"u1533.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1533/f] | tool:[res:1533/f={\"type\":\"text\",\"value\":\"x1533\"}]" ])
+   ;
+   check "D1533 18 auth headers api-key"
+     (slice1533 136 144 =
+      [
+        "assistant:[text:mid1533] | tool:[res:1533/f={\"type\":\"text\",\"value\":\"x1533\"}]";
+        "T:a1533b1533,R:r1533";
+        "none";
+        "None";
+        "t1533a,t1533b";
+        "";
+        "T:ab1533";
+        "R:r" ])
+   ;
+   check "D1533 19 auth custom media kind"
+     (slice1533 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1533";
+        "x-a=4599";
+        "X-A=1533";
+        "Ok authorization=Bearer tok1533";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1533";
+        "Ok authorization=Bearer env1533" ])
+   ;
+   check "D1533 20 media detect extension"
+     (slice1533 152 160 =
+      [
+        "Ok authorization=Bearer tok1533";
+        "Ok a1533=b1533";
+        "Ok a=3066";
+        "Ok c=3066";
+        "Authentication:Missing auth credential: K1533";
+        "Ok authorization=Bearer env1533";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1533 21 media data-url base64"
+     (slice1533 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1533 22 base64 make inline"
+     (slice1533 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1533 23 inline source asset"
+     (slice1533 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1533 24 asset gateway resolve"
+     (slice1533 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MzA2Ng==";
+        "application/octet-stream|url:https://h/x1533.jpg";
+        "image/gif|bytes:47494638396131353333";
+        "application/octet-stream|url:https://h/x1533.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1533 25 resolve select cache"
+     (slice1533 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1533\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1533.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1533.";
+        "audio/mpeg|url:https://h/t1533.mp3";
+        "all" ])
+   ;
+   check "D1533 26 cache manual breakpoints"
+     (slice1533 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1533 27 breakpoints places partial"
+     (slice1533 208 216 =
+      [
+        "false true none";
+        "tools[b1533,ns1533(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1533] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1533 28 partial extraction"
+     (slice1533 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1533";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1533 29 extraction decode response"
+     (slice1533 224 232 =
+      [
+        "//a/b1533/|/";
+        "{\"model\":\"m1533\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1533 30 compaction encoding"
+     (slice1533 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1533\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1533/-";
+        "none";
+        "none" ])
+   ;
+   check "D1533 31 encoding route"
+     (slice1533 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1533";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1368";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1533 32 route terminal stream"
+     (slice1533 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1533/v1533 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
