@@ -31,3 +31,8 @@ is the 0.1.214 sync).
 Residuals: browser real-device retest (cxu-web stale
 serve/login/token popup, sidebar counts/id) and
 focus/background personal confirmation pending with user.
+
+Publish retry: first Actions run 52883824266 hit GitHub
+HTTP 500 during release asset upload (9/12 assets);
+this notes touch re-triggers the release workflow to
+clobber-upload the full asset set.
