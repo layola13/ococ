@@ -242,16 +242,59 @@ let encode_fields fields =
     fields;
   Buffer.contents payload
 
+(* Phase 348: FFI+C fourth knife.  Row_list
+   measure+encode was the largest warm CPU block
+   left on synthetic 20000 rows (measure fold
+   ~2.1ms + encode fold ~6.9ms; checkpoint snapshot
+   ~4.0ms total, keyed lookup ~5.9us internal under
+   the IPC floor).  Batches of rows are measured
+   and encoded in C (lib/duck_stubs.c, zero OCaml
+   allocation, shapes validated, -1 on any mismatch
+   or insufficient capacity) into a bounded reusable
+   Bytes; the exact per-cell OCaml path below is
+   the fallback and the OPENCODE_DUCK_ROWLIST_C=off
+   rollback.  Wire bytes are identical either way. *)
+external measure_cells_batch_c : D.cell list list -> int
+  = "ocaml_duck_measure_cells_batch"
+
+external encode_cells_batch_c :
+  D.cell list list -> Bytes.t -> int -> int
+  = "ocaml_duck_encode_cells_batch"
+
+external encode_fields_c : string list -> Bytes.t -> int -> int
+  = "ocaml_duck_encode_fields"
+
+let rowlist_c_enabled () =
+  not (D.env_is_off "OPENCODE_DUCK_ROWLIST_C")
+
 let encode_frame fields =
   let payload_len = fields_payload_len fields in
-  let frame = Buffer.create (payload_len + 4) in
-  put_u32 frame payload_len;
-  List.iter
-    (fun f ->
-      put_u32 frame (String.length f);
-      Buffer.add_string frame f)
-    fields;
-  Buffer.contents frame
+  if rowlist_c_enabled () then begin
+    let frame = Bytes.create (payload_len + 4) in
+    Bytes.set_int32_be frame 0 (Int32.of_int payload_len);
+    if encode_fields_c fields frame 4 = payload_len then
+      Bytes.unsafe_to_string frame
+    else begin
+      let buf = Buffer.create (payload_len + 4) in
+      put_u32 buf payload_len;
+      List.iter
+        (fun f ->
+          put_u32 buf (String.length f);
+          Buffer.add_string buf f)
+        fields;
+      Buffer.contents buf
+    end
+  end
+  else begin
+    let frame = Buffer.create (payload_len + 4) in
+    put_u32 frame payload_len;
+    List.iter
+      (fun f ->
+        put_u32 frame (String.length f);
+        Buffer.add_string frame f)
+      fields;
+    Buffer.contents frame
+  end
 
 let u32_at payload i =
   (Char.code (Bytes.get payload i) lsl 24)
@@ -304,15 +347,14 @@ let validate_payload_fields payload n =
 let decode_payload payload =
   decode_payload_bytes (Bytes.unsafe_of_string payload)
 
-let write_all fd s =
-  let bytes = Bytes.unsafe_of_string s in
+let write_all_bytes fd bytes len =
   let snd_timeout =
     try Unix.getsockopt_float fd Unix.SO_SNDTIMEO
     with Unix.Unix_error _ -> 0.0
   in
   let rec go off =
-    if off < Bytes.length bytes then begin
-      let want = Bytes.length bytes - off in
+    if off < len then begin
+      let want = len - off in
       let t0 = D.monotonic_now () in
       let written = Unix.write fd bytes off want in
       (* Phase 311: SO_SNDTIMEO expiry on a unix
@@ -335,6 +377,9 @@ let write_all fd s =
     end
   in
   go 0
+
+let write_all fd s =
+  write_all_bytes fd (Bytes.unsafe_of_string s) (String.length s)
 
 (* [None] on clean EOF at a frame boundary.  Phase
    221: the payload lands in a caller-owned reusable
@@ -5633,18 +5678,58 @@ let stream_ncols_db db qualified name =
 let stream_ncols srv qualified name =
   stream_ncols_db srv.db qualified name
 
+(* Phase 348 batch helpers: rows accumulate 512 at a
+   time (bounded, ~100KiB on the 20k shape) and are
+   measured/encoded in C into a bounded 256KiB
+   reusable Bytes; a batch that does not fit (a
+   single huge cell) or any C -1 takes the exact
+   per-cell OCaml encode for that batch. *)
+let rowlist_batch_rows = 512
+let rowlist_buf_bytes = 256 * 1024
+
+let measure_batch_ocaml batch =
+  List.fold_left
+    (fun acc row ->
+      acc
+      + List.fold_left
+          (fun a cell -> a + 4 + cell_field_len cell)
+          0 row)
+    0 batch
+
+let measure_batch batch =
+  if rowlist_c_enabled () then begin
+    let n = measure_cells_batch_c batch in
+    if n >= 0 then n else measure_batch_ocaml batch
+  end
+  else measure_batch_ocaml batch
+
 (* Write one [row_list] reply frame streamed; returns
    [false] when an [err] frame was written instead. *)
 let write_row_list_frame_db db fd id qualified name =
   let measured =
-    fold_table_db db qualified name (0, 0, 0)
-      (fun (rows, _ncols, bytes) row ->
-        let row_bytes =
-          List.fold_left
-            (fun acc cell -> acc + 4 + cell_field_len cell)
-            0 row
-        in
-        (rows + 1, List.length row, bytes + row_bytes))
+    let batch = ref [] in
+    let batch_n = ref 0 in
+    let bytes = ref 0 in
+    let flush_batch () =
+      if !batch_n > 0 then begin
+        bytes := !bytes + measure_batch (List.rev !batch);
+        batch := [];
+        batch_n := 0
+      end
+    in
+    let result =
+      fold_table_db db qualified name (0, 0)
+        (fun (rows, _ncols) row ->
+          batch := row :: !batch;
+          incr batch_n;
+          if !batch_n >= rowlist_batch_rows then flush_batch ();
+          (rows + 1, List.length row))
+    in
+    match result with
+    | Ok (rows, ncols) ->
+        flush_batch ();
+        Ok (rows, ncols, !bytes)
+    | Error _ as e -> e
   in
   match measured with
   | Error e ->
@@ -5675,13 +5760,44 @@ let write_row_list_frame_db db fd id qualified name =
       in
       put_u32 buf payload_len;
       List.iter put_field header_fields;
-      let written =
-        fold_table_db db qualified name 0 (fun rows row ->
+      let cbuf = Bytes.create rowlist_buf_bytes in
+      let batch = ref [] in
+      let batch_n = ref 0 in
+      let encode_batch_ocaml rows_batch =
+        List.iter
+          (fun row ->
             List.iter
               (fun cell -> put_field (cell_to_field cell))
-              row;
+              row)
+          rows_batch
+      in
+      let flush_batch () =
+        if !batch_n > 0 then begin
+          let rows_batch = List.rev !batch in
+          batch := [];
+          batch_n := 0;
+          let done_c =
+            rowlist_c_enabled ()
+            &&
+            let n = encode_cells_batch_c rows_batch cbuf 0 in
+            if n >= 0 then begin
+              flush ();
+              write_all_bytes fd cbuf n;
+              true
+            end
+            else false
+          in
+          if not done_c then encode_batch_ocaml rows_batch
+        end
+      in
+      let written =
+        fold_table_db db qualified name 0 (fun rows row ->
+            batch := row :: !batch;
+            incr batch_n;
+            if !batch_n >= rowlist_batch_rows then flush_batch ();
             rows + 1)
       in
+      (match written with Ok _ -> flush_batch () | Error _ -> ());
       (match written with
        | Ok rows when rows = total -> flush ()
        | _ ->
@@ -5700,10 +5816,33 @@ let write_row_list_stream_db db fd id qualified name =
   let ncols = ref (stream_ncols_db db qualified name) in
   let flush_chunk () =
     if !chunk_rows > 0 then begin
-      write_frame fd
-        (id :: "chunk" :: string_of_int !chunk_rows
-         :: string_of_int !ncols
-         :: List.concat (List.rev !chunk));
+      let rows_batch = List.rev !chunk in
+      let header =
+        [ id; "chunk"; string_of_int !chunk_rows;
+          string_of_int !ncols ]
+      in
+      let done_c =
+        rowlist_c_enabled ()
+        &&
+        let cells_len = measure_cells_batch_c rows_batch in
+        if cells_len < 0 then false
+        else begin
+          let header_len = fields_payload_len header in
+          let frame = Bytes.create (4 + header_len + cells_len) in
+          Bytes.set_int32_be frame 0
+            (Int32.of_int (header_len + cells_len));
+          encode_fields_c header frame 4 = header_len
+          && encode_cells_batch_c rows_batch frame (4 + header_len)
+             = cells_len
+          &&
+          (write_all_bytes fd frame (Bytes.length frame);
+           true)
+        end
+      in
+      if not done_c then
+        write_frame fd
+          (header
+           @ List.concat_map (List.map cell_to_field) rows_batch);
       chunk := [];
       chunk_rows := 0;
       chunk_bytes := 0
@@ -5712,14 +5851,26 @@ let write_row_list_stream_db db fd id qualified name =
   let result =
     fold_table_db db qualified name 0 (fun total row ->
         if !ncols = 0 then ncols := List.length row;
-        let fields = List.map cell_to_field row in
-        chunk := fields :: !chunk;
+        chunk := row :: !chunk;
         incr chunk_rows;
-        chunk_bytes :=
-          !chunk_bytes
-          + List.fold_left
-              (fun acc f -> acc + String.length f)
-              0 fields;
+        (* exact old chunk_bytes accounting: sum of
+           field lengths, via C measure minus the
+           per-field u32 headers when available *)
+        let row_field_bytes =
+          if rowlist_c_enabled () then begin
+            let n = measure_cells_batch_c [ row ] in
+            if n >= 0 then n - (4 * List.length row)
+            else
+              List.fold_left
+                (fun acc cell -> acc + cell_field_len cell)
+                0 row
+          end
+          else
+            List.fold_left
+              (fun acc cell -> acc + cell_field_len cell)
+              0 row
+        in
+        chunk_bytes := !chunk_bytes + row_field_bytes;
         if
           !chunk_rows >= stream_chunk_rows
           || !chunk_bytes >= stream_chunk_bytes

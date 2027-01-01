@@ -3672,3 +3672,169 @@ CAMLprim value ocaml_duck_monotonic_now(value unit) {
   (void)unit;
   CAMLreturn(caml_copy_double(-1.0));
 }
+
+/* Phase 348: FFI+C fourth knife -- row_list frame
+   encode/measure batching.  Profile on synthetic
+   20000 rows (warm, median): row_list measure fold
+   ~2.1ms + encode fold ~6.9ms was the largest warm
+   CPU block left (checkpoint snapshot total ~4.0ms
+   including write+fsync, warm fold count ~0.12ms,
+   aggregate ~2.1ms, keyed lookup ~5.9us internal
+   under the IPC floor).  The OCaml encode allocated
+   one "T"^body string per cell plus Buffer copies.
+   These stubs traverse a batch of rows (cell list
+   list) once in C: measure sums the exact wire
+   bytes (u32 length + N / I<decimal> / T<text> per
+   cell, byte-identical to cell_to_field +
+   put_field), encode writes them into a caller
+   Bytes at an offset.  encode_fields does the same
+   for a plain string list (encode_frame).  Zero
+   OCaml allocation in all three stubs, parameters
+   CAMLparam-rooted, no value is held across an
+   allocation (there is none), shapes are fully
+   validated (list cons tag/size, Null constant,
+   Int custom int64, Text string) and any mismatch,
+   overflow or insufficient capacity returns -1
+   before the caller commits to the result; encode
+   may have written a prefix on -1, which the caller
+   discards and overwrites via the exact OCaml
+   fallback.  OPENCODE_DUCK_ROWLIST_C=off rolls back
+   to the per-cell OCaml path. */
+static int duck_cell_wire_len(value cell, int64_t *out) {
+  if (!Is_block(cell)) {
+    if (cell != Val_int(0)) return -1; /* Null */
+    *out = 4 + 1;
+    return 0;
+  }
+  if (Tag_val(cell) == 0) { /* Int of int64 */
+    value v = Field(cell, 0);
+    if (!Is_block(v) || Tag_val(v) != Custom_tag) return -1;
+    int64_t x = Int64_val(v);
+    uint64_t u = x < 0 ? (uint64_t)(-(x + 1)) + 1 : (uint64_t)x;
+    int nd = 1;
+    while (u >= 10) { u /= 10; nd++; }
+    *out = 4 + 1 + nd + (x < 0 ? 1 : 0);
+    return 0;
+  }
+  if (Tag_val(cell) == 1) { /* Text of string */
+    value s = Field(cell, 0);
+    if (!Is_block(s) || Tag_val(s) != String_tag) return -1;
+    *out = 4 + 1 + (int64_t)caml_string_length(s);
+    return 0;
+  }
+  return -1;
+}
+
+static int duck_is_cons(value v) {
+  return Is_block(v) && Tag_val(v) == 0 && Wosize_val(v) == 2;
+}
+
+CAMLprim value ocaml_duck_measure_cells_batch(value rows_v) {
+  CAMLparam1(rows_v);
+  int64_t total = 0;
+  value rows = rows_v;
+  while (duck_is_cons(rows)) {
+    value row = Field(rows, 0);
+    rows = Field(rows, 1);
+    while (duck_is_cons(row)) {
+      value cell = Field(row, 0);
+      row = Field(row, 1);
+      int64_t len = 0;
+      if (duck_cell_wire_len(cell, &len) != 0)
+        CAMLreturn(Val_long(-1));
+      total += len;
+      if (total > (int64_t)1 << 30) CAMLreturn(Val_long(-1));
+    }
+    if (row != Val_int(0)) CAMLreturn(Val_long(-1));
+  }
+  if (rows != Val_int(0)) CAMLreturn(Val_long(-1));
+  CAMLreturn(Val_long((long)total));
+}
+
+static void duck_put_u32(unsigned char *buf, int64_t n) {
+  buf[0] = (unsigned char)((n >> 24) & 0xff);
+  buf[1] = (unsigned char)((n >> 16) & 0xff);
+  buf[2] = (unsigned char)((n >> 8) & 0xff);
+  buf[3] = (unsigned char)(n & 0xff);
+}
+
+CAMLprim value ocaml_duck_encode_cells_batch(value rows_v,
+                                             value buf_v,
+                                             value off_v) {
+  CAMLparam3(rows_v, buf_v, off_v);
+  if (!Is_block(buf_v) || Tag_val(buf_v) != String_tag)
+    CAMLreturn(Val_long(-1));
+  unsigned char *buf = (unsigned char *)Bytes_val(buf_v);
+  int64_t cap = (int64_t)caml_string_length(buf_v);
+  int64_t pos = (int64_t)Long_val(off_v);
+  if (pos < 0 || pos > cap) CAMLreturn(Val_long(-1));
+  int64_t start = pos;
+  value rows = rows_v;
+  while (duck_is_cons(rows)) {
+    value row = Field(rows, 0);
+    rows = Field(rows, 1);
+    while (duck_is_cons(row)) {
+      value cell = Field(row, 0);
+      row = Field(row, 1);
+      int64_t len = 0;
+      if (duck_cell_wire_len(cell, &len) != 0)
+        CAMLreturn(Val_long(-1));
+      if (pos + len > cap) CAMLreturn(Val_long(-1));
+      duck_put_u32(buf + pos, len - 4);
+      pos += 4;
+      if (!Is_block(cell)) {
+        buf[pos++] = 'N';
+      } else if (Tag_val(cell) == 0) {
+        int64_t x = Int64_val(Field(cell, 0));
+        uint64_t u =
+            x < 0 ? (uint64_t)(-(x + 1)) + 1 : (uint64_t)x;
+        char digits[24];
+        int nd = 0;
+        do {
+          digits[nd++] = (char)('0' + (u % 10));
+          u /= 10;
+        } while (u > 0);
+        buf[pos++] = 'I';
+        if (x < 0) buf[pos++] = '-';
+        while (nd > 0) buf[pos++] = (unsigned char)digits[--nd];
+      } else {
+        value s = Field(cell, 0);
+        int64_t slen = (int64_t)caml_string_length(s);
+        buf[pos++] = 'T';
+        memcpy(buf + pos, Bytes_val(s), (size_t)slen);
+        pos += slen;
+      }
+    }
+    if (row != Val_int(0)) CAMLreturn(Val_long(-1));
+  }
+  if (rows != Val_int(0)) CAMLreturn(Val_long(-1));
+  CAMLreturn(Val_long((long)(pos - start)));
+}
+
+CAMLprim value ocaml_duck_encode_fields(value fields_v,
+                                        value buf_v,
+                                        value off_v) {
+  CAMLparam3(fields_v, buf_v, off_v);
+  if (!Is_block(buf_v) || Tag_val(buf_v) != String_tag)
+    CAMLreturn(Val_long(-1));
+  unsigned char *buf = (unsigned char *)Bytes_val(buf_v);
+  int64_t cap = (int64_t)caml_string_length(buf_v);
+  int64_t pos = (int64_t)Long_val(off_v);
+  if (pos < 0 || pos > cap) CAMLreturn(Val_long(-1));
+  int64_t start = pos;
+  value fields = fields_v;
+  while (duck_is_cons(fields)) {
+    value f = Field(fields, 0);
+    fields = Field(fields, 1);
+    if (!Is_block(f) || Tag_val(f) != String_tag)
+      CAMLreturn(Val_long(-1));
+    int64_t len = (int64_t)caml_string_length(f);
+    if (pos + 4 + len > cap) CAMLreturn(Val_long(-1));
+    duck_put_u32(buf + pos, len);
+    pos += 4;
+    memcpy(buf + pos, Bytes_val(f), (size_t)len);
+    pos += len;
+  }
+  if (fields != Val_int(0)) CAMLreturn(Val_long(-1));
+  CAMLreturn(Val_long((long)(pos - start)));
+}

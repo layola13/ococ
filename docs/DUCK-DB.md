@@ -38111,3 +38111,53 @@ persist 约 10ms 与 registry fsync 地板
 phase312 conc-oom 已知抖动，隔离复跑
 47/48、父提交 8e356ed 同条件复跑亦
 47/48，非本阶段引入）。TMPDIR 钉 .tmp347 并清理。
+
+## 第三百四十八阶段（2027-01-01，FFI+C 第四刀：row_list measure/encode 批处理 C 化——512 行一批、有界 256KiB 复用缓冲、OCaml 精确回退；独立二进制/daemon 口径不变，保持 PIE）
+
+先剖析后攻（合成 20000 行，warm 中位）：cold
+fold 解码+聚合约 8.5–9.5ms，warm fold count
+约 0.12ms、聚合长度约 2.1ms、过滤约 0.22ms，
+row_list measure fold 约 2.1ms + encode fold
+约 6.9ms 为剩余最大 warm CPU 块；checkpoint
+snapshot 全程（编码+写+fsync）约 4.0ms，点查
+内部约 5.9µs/次被 IPC 地板盖住，fsync/IPC
+不碰。据此只搬 row_list 编码：512 行一批在
+C 里 measure 与 encode（lib/duck_stubs.c 三
+stub 零 OCaml 分配、形状全校验、-1 回退），
+encode_frame 字段亦 C 写；单格超缓冲或形状
+不符走逐格 OCaml 精确路径，
+OPENCODE_DUCK_ROWLIST_C=off 回滚。ack 前
+fsync 未改；保持 PIE。真实 opencode.db 本体
+差分、Win/mac CI 两真阻塞不变，等用户裁定，
+不声称全面超越 sqlite。
+
+等价与读数（合成 20000 行）：row_list 与
+row_list_stream C on/off 形状语料逐字一致
+（1505 行：null、int 极值、300000B 大格走
+回退、二进制文本、CJK/重音，跨多批）；
+row_list 交错 A/B 中位 C on 63.6ms 对 off
+96.9ms（约 -34%，含客户端解码同口径）。
+挂着复测：热态树 Pss 中位 27828KiB（约
+27.2MiB，门 <40MiB）；fts_create 委托
+109.1ms 对 sqlite rebuild 107.1ms（WAL+FULL，
+本轮接近、历轮互有高低，不报稳定反超）；
+checkpoint 8x50 p50/p95/max
+35.0/203.9/457.5ms、checkpoints 15、reload
+2.6ms；CJK 含叶 duck 21,7,19,22,17,20 为
+sqlite 22,17,7,20 超集（有意设计），database
+序一致；大 base load off 0.29/on 4.19ms、
+append save on 39.33ms；churn reload 中位
+15.83ms；混合读 p50/p95/max
+0.071/0.192/3.254ms。预算门逐项不回退。
+
+界：批缓冲 256KiB + 512 行批在 row_list
+期间计入 daemon 峰值；cold fold 段解码约
+8.5–9.5ms 未动（下一候选）；checkpoint 编码
+与点查内部未搬（剖析占比小/IPC 地板）。
+
+验证：新增 test_duck_phase348 24/24。顺序
+全量 test_duck 331 文件 330 pass/1 fail
+（运行时重启中断后分段顺序续跑，不冒充
+单次全过；唯一 fail phase312 conc-oom 已知
+抖动，隔离复跑 47/48、与 phase347 同，
+非本阶段引入）。TMPDIR 钉 .tmp348 并清理。
