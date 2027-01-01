@@ -361910,4 +361910,820 @@ let () =
         "Provider:The provider response ended unexpectedly.";
         "ok parts=1" ]))
   ;
+  (* D1570 Provider_openai three-hundred-fifty-third
+     deep boundary remainder: rotation D1567
+     Provider_openai three-hundred-fifty-second/D1568
+     Provider_gemini three-hundred-fifty-second/D1569
+     Ai_core three-hundred-fifty-third, this
+     Provider_openai three-hundred-fifty-third, next
+     D1571 Provider_gemini three-hundred-fifty-third;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1567-D1569 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_openai 2004 lines with
+     three hundred fifty-two prior faces still has
+     a full remainder (160/256 values differ
+     from D1567 after rotation normalization,
+     generic-numeric 138/256), so no fallback.
+     Pins flipped spellings/shapes vs D1567 with
+     1570/3140 values (gen1570 flips 255/255
+     gen576 pairs reverse b->a, same base
+     direction as D1564, opposite D1567;
+     no exception, tier missing measured
+     forward-noexc 252,
+     reverse-noexc 0,
+     forward+single best 251 pair0,
+     reverse+single best 0 pair229, unique
+     no-exception zero tier reverse,
+     see gen1570.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body1570.inc /
+     labels1570.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module P1570 = Provider_openai in
+  let js1570 = P1570.json_to_string in
+  let obj1570 f1570 = Message.Object f1570 in
+  let str1570 s1570 = Message.String s1570 in
+  let so1570 = function None -> "None" | Some s1570 -> "Some " ^ s1570 in
+  let fo1570 = function
+    | None -> "None" | Some f1570 -> "Some " ^ string_of_float f1570 in
+  let io1570 = function
+    | None -> "None" | Some i1570 -> "Some " ^ string_of_int i1570 in
+  let b1570 = string_of_bool in
+  let req1570 ?(provider1570 = "openai") ?(base_url1570 = "")
+      ?(model1570 = "m1570") msgs1570 =
+    { (P1570.default_request ~provider:provider1570 ~model:model1570 msgs1570)
+      with P1570.base_url = base_url1570 } in
+  let err1570 (e1570 : P1570.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e1570.problem e1570.message (io1570 e1570.status) (so1570 e1570.code)
+      (so1570 e1570.body)
+      (match e1570.http with
+       | None -> "None"
+       | Some h1570 ->
+           h1570.Provider_error.url ^ "/" ^ string_of_int h1570.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k1570, v1570) -> k1570 ^ "=" ^ v1570) h1570.headers))
+      (io1570 e1570.retry_after_ms) (so1570 e1570.cause) in
+  let usage1570 = function
+    | None -> "None"
+    | Some (u1570 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo1570 u1570.inputTokens) (fo1570 u1570.outputTokens)
+          (fo1570 u1570.nonCachedInputTokens) (fo1570 u1570.cacheReadInputTokens)
+          (fo1570 u1570.cacheWriteInputTokens) (fo1570 u1570.reasoningTokens)
+          (fo1570 u1570.totalTokens) (fo1570 u1570.cost_usd)
+          (match u1570.cost_source with None -> "-" | Some s1570 -> s1570) in
+  let ev1570 = function
+    | Turn.Text_start t1570 -> "Text_start " ^ t1570.id
+    | Turn.Text_delta t1570 -> "Text_delta " ^ t1570.id ^ " " ^ t1570.text
+    | Turn.Text_end t1570 -> "Text_end " ^ t1570.id
+    | Turn.Reasoning_start t1570 -> "Reasoning_start " ^ t1570.id
+    | Turn.Reasoning_delta t1570 ->
+        "Reasoning_delta " ^ t1570.id ^ " " ^ t1570.text
+    | Turn.Reasoning_end t1570 -> "Reasoning_end " ^ t1570.id
+    | Turn.Tool_input_start t1570 -> "Tool_input_start " ^ t1570.id ^ " " ^ t1570.name
+    | Turn.Tool_input_delta t1570 ->
+        "Tool_input_delta " ^ t1570.id ^ " " ^ t1570.name ^ " " ^ t1570.text
+    | Turn.Tool_input_end t1570 -> "Tool_input_end " ^ t1570.id ^ " " ^ t1570.name
+    | Turn.Tool_input_error t1570 ->
+        "Tool_input_error " ^ t1570.id ^ " " ^ t1570.name ^ " raw=" ^ t1570.raw
+    | Turn.Tool_call t1570 ->
+        "Tool_call " ^ t1570.id ^ " " ^ t1570.name ^ " " ^ js1570 t1570.input
+        ^ " pe=" ^ (match t1570.providerExecuted with
+                    | None -> "-" | Some x1570 -> b1570 x1570)
+        ^ " nat=" ^ (match t1570.native with
+                     | None -> "-" | Some ns1570 -> js1570 (obj1570 ns1570))
+    | Turn.Finish t1570 ->
+        "Finish " ^ Turn.finish_reason_to_string t1570.finish.Turn.reason
+        ^ " raw=" ^ Option.value t1570.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage1570 t1570.usage
+    | Turn.Raw r1570 -> "Raw " ^ js1570 r1570
+    | _ -> "Other" in
+  let evs1570 = function
+    | Ok es1570 ->
+        "Ok[" ^ string_of_int (List.length es1570) ^ "] "
+        ^ String.concat " | " (List.map ev1570 es1570)
+    | Error e1570 -> "Error " ^ err1570 e1570 in
+  let seq1570 ?(require1570 = true) ?(raw1570 = false) payloads1570 =
+    let parser1570 =
+      P1570.create_parser ~require_finish_reason:require1570
+        ~include_raw:raw1570 () in
+    let steps1570 =
+      List.map (fun p1570 -> evs1570 (P1570.step parser1570 p1570)) payloads1570 in
+    String.concat " ;; " steps1570
+    ^ " ;; finish: " ^ evs1570 (P1570.finish_events parser1570) in
+  let sse1570 ?(require1570 = true) ?(raw1570 = false) body1570 =
+    evs1570
+      (P1570.parse_sse ~require_finish_reason:require1570 ~include_raw:raw1570
+         body1570) in
+  let expl1570 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t1570 ->
+        "targets[" ^ String.concat "," t1570.targets ^ "]cap="
+        ^ io1570 t1570.max_breakpoints in
+  let asset1570 source1570 mt1570 : Ai_core.Media.asset =
+    { source = source1570; media_type = mt1570 } in
+  let bytes1570 mt1570 data1570 =
+    asset1570 (Ai_core.Media.Bytes { data = data1570; media_type = mt1570 }) mt1570 in
+  let b64_1570 mt1570 data1570 =
+    asset1570 (Ai_core.Media.Base64 { data = data1570; media_type = mt1570 }) mt1570 in
+  let url1570 mt1570 u1570 =
+    asset1570
+      (Ai_core.Media.Url { url = u1570; media_type = Some mt1570; expires_at = None })
+      mt1570 in
+  let ref1570 mt1570 =
+    asset1570
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt1570 })
+      mt1570 in
+  let try1570 f1570 = try js1570 (f1570 ()) with Failure m1570 -> "Failure:" ^ m1570 in
+  let text1570 t1570 = Ai_core.Content_part.Text t1570 in
+  let med1570 ?filename1570 a1570 =
+    Ai_core.Content_part.Media { asset = a1570; filename = filename1570; native = None } in
+  let marker1570 = Some (obj1570 [ ("type", str1570 "ephemeral") ]) in
+  let asst1570 ?(text1570 = "") ?reasoning1570 ?(parts1570 = []) ?(calls1570 = []) () =
+    P1570.Assistant
+      { text = text1570; reasoning = reasoning1570; reasoning_parts = parts1570;
+        tool_calls = calls1570 } in
+  let call1570 id1570 name1570 input1570 : P1570.tool_call =
+    { id = id1570; name = name1570; input = input1570; native = None } in
+  let tool1570 name1570 =
+    P1570.make_tool ~name:name1570 ~description:"d" ~input_schema:(obj1570 []) () in
+  let body1570 r1570 = try1570 (fun () -> P1570.body r1570) in
+  let schema1570 =
+    obj1570
+      [ ("type", str1570 "object");
+        ("properties", obj1570 [ ("input", obj1570 [ ("type", str1570 "string") ]) ]);
+        ("required", Message.Array [ str1570 "input" ]) ] in
+  let ff1570 name1570 =
+    P1570.make_tool ~name:name1570 ~description:"d" ~input_schema:schema1570
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl1570 r1570 = expl1570 (P1570.explicit_of_request r1570) in
+  let fr1570 r1570 =
+    match P1570.map_finish_reason r1570 with
+    | Ok f1570 -> Turn.finish_reason_to_string f1570
+    | Error e1570 -> "Error:" ^ e1570.problem ^ ":" ^ e1570.message in
+   let collected1570 = ref [] in
+   let p1570 _label1570 value1570 = collected1570 := value1570 :: !collected1570 in
+  (
+  p1570 "consts rev" (P1570.adapter ^ "|" ^ P1570.path ^ "|" ^ P1570.default_base_url);
+  p1570 "body empty model slash" (body1570 (req1570 ~model1570:"1570~Model?1570&z=3140" []));
+  p1570 "js float 0" (js1570 (Message.Float (1570.875)));
+  p1570 "js float 1" (js1570 (Message.Float (-1570.1570)));
+  p1570 "js float 2" (js1570 (Message.Float (-15.70e12)));
+  p1570 "js float 3" (js1570 (Message.Float (3.140e13)));
+  p1570 "js float 4" (js1570 (Message.Float (3140.1570)));
+  p1570 "js float 5" (js1570 (Message.Float (3e-323)));
+  p1570 "js float 6" (js1570 (Message.Float (-15.70e-308)));
+  p1570 "js float 7" (js1570 (Message.Float (1.7976931348623157e308)));
+  p1570 "mj '00'" (js1570 (P1570.message_of_json (Json.Number "001570")));
+  p1570 "mj '-00'" (js1570 (P1570.message_of_json (Json.Number "-1570.5")));
+  p1570 "mj '+2'" (js1570 (P1570.message_of_json (Json.Number "1570e-3")));
+  p1570 "mj '007'" (js1570 (P1570.message_of_json (Json.Number "1570__1570")));
+  p1570 "mj '2.'" (js1570 (P1570.message_of_json (Json.Number ".1570e2")));
+  p1570 "mj '.25'" (js1570 (P1570.message_of_json (Json.Number "+.1570")));
+  p1570 "mj '2e'" (js1570 (P1570.message_of_json (Json.Number "1570E")));
+  p1570 "mj '2e-'" (js1570 (P1570.message_of_json (Json.Number "1570E-")));
+  p1570 "mj '0x1f'" (js1570 (P1570.message_of_json (Json.Number "0o17")));
+  p1570 "mj '2_000'" (js1570 (P1570.message_of_json (Json.Number "_1570")));
+  p1570 "jom 0.2" (Json.to_string (P1570.json_of_message (Message.Float (-0.))));
+  p1570 "jom 2e6" (Json.to_string (P1570.json_of_message (Message.Float (15.70e6))));
+  p1570 "jom 2e7" (Json.to_string (P1570.json_of_message (Message.Float (-15.70e7))));
+  p1570 "jom -2e-7" (Json.to_string (P1570.json_of_message (Message.Float (3.141592653589793))));
+  p1570 "jom 5.49157013140157023" (Json.to_string (P1570.json_of_message (Message.Float (-. nan))));
+  p1570 "jom nan" (Json.to_string (P1570.json_of_message (Message.Float (infinity))));
+  p1570 "jom infinity" (Json.to_string (P1570.json_of_message (Message.Float (15701570.1570))));
+  p1570 "jom neg_infinity" (Json.to_string (P1570.json_of_message (Message.Float (157015701570157015701570.))));
+  p1570 "field shape" (js1570 (obj1570 (P1570.opt_field "zz1570" (Some (Message.Array [])) [("yy1570", Message.Bool true)])));
+  p1570 "field shape" (io1570 (P1570.int_field "mm1570" (obj1570 [("mm1570", str1570 "1570")])));
+  p1570 "native header" ((match P1570.native_header (Some [("a", obj1570 [("header", Message.Bool true)])]) with None -> "None" | Some j1570 -> Json.to_string j1570));
+  p1570 "native header" ((match P1570.native_header (Some [("a", Message.Int 1570)]) with None -> "None" | Some j1570 -> Json.to_string j1570));
+  p1570 "native header" ((match P1570.native_header (Some [("a", obj1570 [("header", Message.Float 15.70)]); ("b", obj1570 [("header", Message.Array [str1570 "h1570"])])]) with None -> "None" | Some j1570 -> Json.to_string j1570));
+  p1570 "native header" ((match P1570.native_header (Some [("a", obj1570 [("HEADER", str1570 "cap1570")])]) with None -> "None" | Some j1570 -> Json.to_string j1570));
+  p1570 "native header" ((match P1570.native_header (Some [("a", obj1570 [("header", obj1570 [("y1570", Message.Int 3140)])])]) with None -> "None" | Some j1570 -> Json.to_string j1570));
+  p1570 "native header" ((match P1570.native_header (Some [("k1570", obj1570 [("header", obj1570 [("header", str1570 "3140")])])]) with None -> "None" | Some j1570 -> Json.to_string j1570));
+  p1570 "native header" ((match P1570.native_header (Some [("a", obj1570 [("header", str1570 "first1570"); ("header", str1570 "second1570")])]) with None -> "None" | Some j1570 -> Json.to_string j1570));
+  p1570 "native header" ((match P1570.native_header (Some [("header", str1570 "bare1570")]) with None -> "None" | Some j1570 -> Json.to_string j1570));
+  p1570 "audio audio/aac1570" (P1570.audio_format "audio/wav1570");
+  p1570 "audio audio/x-aac1570" (P1570.audio_format "audio/x-wav1570");
+  p1570 "audio audio/xx-aac1570" (P1570.audio_format "audio/vnd.wav1570");
+  p1570 "audio audio/X-AAC1570" (P1570.audio_format "Audio/Wav1570");
+  p1570 "audio aac" (P1570.audio_format "wav");
+  p1570 "audio x-flac" (P1570.audio_format "x-wav");
+  p1570 "audio audio/vnd.wave;codecs=1570" (P1570.audio_format "audio/webm;codecs=1570");
+  p1570 "audio audio/" (P1570.audio_format "audio/1570");
+  p1570 "audio /" (P1570.audio_format "/1570");
+  p1570 "audio " (P1570.audio_format "");
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (bytes1570 "image/avif1570" "zz1570") None));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (b64_1570 "image/tiff1570" "SUkq") (Some "x1570.tiff")));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (url1570 "video/mkv1570" "http://v1570") None));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (bytes1570 "video/avi1570" "zz1570") None));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (ref1570 "audio/wav1570") None));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (ref1570 "image/png1570") (Some "n1570.png")));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (bytes1570 "text/md1570" "#1570") None));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (url1570 "audio/wav" "http://j1570") None));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (bytes1570 "audio/flac1570" "zz1570") (Some "a1570.flac")));
+  p1570 "media" (try1570 (fun () -> P1570.lower_media_part (b64_1570 "audio/aac1570" "RklG") None));
+  p1570 "luc" (try1570 (fun () -> P1570.lower_user_content None [text1570 "c1570"; text1570 "d1570"; text1570 "e1570"]));
+  p1570 "luc" (try1570 (fun () -> P1570.lower_user_content marker1570 [med1570 (bytes1570 "image/png" "zz"); text1570 "m1570"]));
+  p1570 "luc" (try1570 (fun () -> P1570.lower_user_content None [med1570 (url1570 "image/jpeg" "http://j"); med1570 (url1570 "image/png" "http://i")]));
+  p1570 "luc" (try1570 (fun () -> P1570.lower_user_content marker1570 [med1570 (url1570 "image/gif" "http://g")]));
+  p1570 "luc" (try1570 (fun () -> P1570.lower_user_content None [text1570 " "]));
+  p1570 "luc" (try1570 (fun () -> P1570.lower_user_content None [med1570 (url1570 "image/png" "http://i"); med1570 (url1570 "image/gif" "http://g"); text1570 "after1570"]));
+  p1570 "luc" (try1570 (fun () -> P1570.lower_user_content marker1570 [text1570 "y1570"; text1570 "z1570"]));
+  p1570 "luc" (try1570 (fun () -> P1570.lower_user_content (Some (obj1570 [("type", str1570 "ephemeral"); ("ttl", Message.Int 1570)])) [text1570 "b1570"]));
+  p1570 "wrap lower" (P1570.wrap_system_update "&amp;1570;");
+  p1570 "wrap lower" (P1570.wrap_system_update "'1570' & \"x\"");
+  p1570 "wrap lower" (P1570.wrap_system_update "&lt;1570&gt;");
+  p1570 "wrap lower" (try1570 (fun () -> P1570.lower_message (P1570.System "\n1570")));
+  p1570 "wrap lower" (try1570 (fun () -> P1570.lower_message (P1570.User "  u1570  ")));
+  p1570 "wrap lower" (try1570 (fun () -> P1570.lower_message (P1570.System_update "\t")));
+  p1570 "wrap lower" (try1570 (fun () -> P1570.lower_message ~groq:true (P1570.System_update "")));
+  p1570 "wrap lower" (try1570 (fun () -> P1570.lower_message (P1570.User_content [text1570 ""])));
+  p1570 "wrap lower" (try1570 (fun () -> P1570.lower_message (P1570.User_content [text1570 "h1570"])));
+  p1570 "wrap lower" (try1570 (fun () -> P1570.lower_message ~custom:(P1570.custom_tools [ff1570 "g1570"] ["text"]) (P1570.User "u1570")));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message (asst1570 ~reasoning1570:"r1570" ~text1570:"" ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message (asst1570 ~text1570:"" ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message ~groq:true (asst1570 ~text1570:"t1570" ~reasoning1570:"r1570" ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message (asst1570 ~calls1570:[call1570 "1570" "f1570" (Message.Array [])] ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message (asst1570 ~text1570:"t" ~calls1570:[call1570 "1" "f" (str1570 "raw1570")] ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message (asst1570 ~calls1570:[call1570 "1" "f" (Message.Bool true); call1570 "22" "g" (Message.Float (-15.70))] ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message ~custom:(P1570.custom_tools [ff1570 "f1570"] ["text"]) (asst1570 ~calls1570:[call1570 "1" "f" (obj1570 [("input", str1570 "")])] ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message ~custom:(P1570.custom_tools [ff1570 "f1570"] ["text"]) (asst1570 ~calls1570:[call1570 "1" "f" (obj1570 [("input", Message.Int 1570)])] ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message ~custom:(P1570.custom_tools [ff1570 "f1570"] ["text"]) (asst1570 ~calls1570:[call1570 "1" "g" (obj1570 [("input", Message.Array [])])] ())));
+  p1570 "assistant" (try1570 (fun () -> P1570.lower_message (asst1570 ~parts1570:[("q1570", Some [("openai", obj1570 [("k1570", str1570 "v1570")])]); ("p1570", None)] ~text1570:"t1570" ())));
+  p1570 "toolcontent" (try1570 (fun () -> P1570.lower_message (P1570.Tool_result {id="y1570"; content="s1570"})));
+  p1570 "toolcontent" (try1570 (fun () -> P1570.lower_message (P1570.Tool_result {id=""; content=""})));
+  p1570 "toolcontent" (try1570 (fun () -> P1570.lower_message (P1570.Tool_result_content {id="1"; content=[text1570 "cap1570 head"; med1570 (url1570 "image/png" "http://i")]})));
+  p1570 "toolcontent" (try1570 (fun () -> P1570.lower_message (P1570.Tool_result_content {id="1"; content=[text1570 "only1570"; text1570 "more1570"]})));
+  p1570 "toolcontent" (try1570 (fun () -> P1570.lower_message (P1570.Assistant_content [text1570 ""])));
+  p1570 "toolcontent" (try1570 (fun () -> P1570.lower_message (P1570.Assistant_content [med1570 (url1570 "image/png" "http://i"); text1570 "a1570"])));
+  p1570 "toolcontent" (try1570 (fun () -> P1570.lower_message (P1570.Assistant_compaction {provider="r1570"; id=Some "i1570"; encrypted=None; text=Some "t1570"})));
+  p1570 "toolcontent" (try1570 (fun () -> P1570.lower_message (P1570.Effort_update (Some "high1570"))));
+  p1570 "cached" (try1570 (fun () -> P1570.lower_message_cached None (P1570.System "s1570")));
+  p1570 "cached" (try1570 (fun () -> P1570.lower_message_cached marker1570 (P1570.User_content [text1570 "c1570"])));
+  p1570 "cached" (try1570 (fun () -> P1570.lower_message_cached None (P1570.User "u1570")));
+  p1570 "cached" (try1570 (fun () -> P1570.lower_message_cached marker1570 (P1570.User_content [text1570 "b1570"; text1570 "a1570"])));
+  p1570 "cached" (try1570 (fun () -> P1570.lower_message_cached None (asst1570 ~text1570:"t1570" ~reasoning1570:"r1570" ())));
+  p1570 "cached" (try1570 (fun () -> P1570.lower_message_cached None (P1570.Tool_result {id="1"; content="r1570"})));
+  p1570 "cached" (js1570 (Message.Array (P1570.lower_messages_cached None (P1570.User "u1570"))));
+  p1570 "cached" (js1570 (Message.Array (P1570.lower_messages_cached marker1570 (P1570.Tool_result_content {id="1"; content=[text1570 "a1570"; text1570 "b1570"]}))));
+  p1570 "cached" (js1570 (Message.Array (P1570.lower_messages_cached marker1570 (P1570.User_content [med1570 (url1570 "image/png" "http://i")]))));
+  p1570 "cached" (try1570 (fun () -> P1570.lower_message_cached None (P1570.System_update "x1570")));
+  p1570 "has tool" (b1570 (P1570.has_tool_history [P1570.User "u1570"; P1570.Tool_result {id="1"; content="r1570"}]));
+  p1570 "has tool" (b1570 (P1570.has_tool_history [asst1570 ~text1570:"t1570" ()]));
+  p1570 "has tool" (b1570 (P1570.has_tool_history [P1570.System "s1570"]));
+  p1570 "has tool" (b1570 (P1570.has_tool_history [P1570.Assistant_content [text1570 "a1570"]]));
+  p1570 "has tool" (b1570 (P1570.has_tool_history [asst1570 ~reasoning1570:"r1570" ()]));
+  p1570 "has tool" (b1570 (P1570.has_tool_history [P1570.Tool_result_content {id="1"; content=[text1570 "r1570"]}; P1570.User "u1570"]));
+  p1570 "contains" (b1570 (P1570.contains_sub "15705" "05"));
+  p1570 "contains" (b1570 (P1570.contains_sub "abc1570" "c5"));
+  p1570 "contains" (b1570 (P1570.contains_sub "1570" ""));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"groq-1570" ~base_url1570:"" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"groq1570" ~base_url1570:"" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"groq1570" ~base_url1570:"" [])));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"openrouter-1570" ~base_url1570:"" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"openrouter1570" ~base_url1570:"" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"openrouter1570" ~base_url1570:"" [])));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"together-1570" ~base_url1570:"" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"together1570" ~base_url1570:"" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"together1570" ~base_url1570:"" [])));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"fireworks-1570" ~base_url1570:"" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"fireworks1570" ~base_url1570:"" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"fireworks1570" ~base_url1570:"" [])));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"cerebras-1570" ~base_url1570:"" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"cerebras1570" ~base_url1570:"" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"cerebras1570" ~base_url1570:"" [])));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"xai-1570" ~base_url1570:"" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"xai1570" ~base_url1570:"" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"xai1570" ~base_url1570:"" [])));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"perplexity-1570" ~base_url1570:"" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"perplexity1570" ~base_url1570:"" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"perplexity1570" ~base_url1570:"" [])));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"x" ~base_url1570:"https://api.deepseek.com/v1" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"x" ~base_url1570:"https://api.deepseek.com/v1" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"x" ~base_url1570:"https://api.deepseek.com/v1" [])));
+  p1570 "detect" (P1570.max_tokens_field (req1570 ~provider1570:"x" ~base_url1570:"https://api.moonshot.ai/v1" []) ^ "/" ^ b1570 (P1570.supports_store (req1570 ~provider1570:"x" ~base_url1570:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b1570 (P1570.supports_strict_mode (req1570 ~provider1570:"x" ~base_url1570:"https://api.z.ai/api/paas/v4" [])));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"openai" ~base_url1570:"" ~model1570:"gpt-1570-mini" []));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"digitalocean" ~base_url1570:"" ~model1570:"claude-1570" []));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"openrouter" ~base_url1570:"" ~model1570:"anthropic/claude-1570-sonnet" []));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"openrouter" ~base_url1570:"" ~model1570:"openai/gpt-1570" []));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"alibaba" ~base_url1570:"" ~model1570:"qwen3-1570" []));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"alibaba" ~base_url1570:"" ~model1570:"qwq-1570-max" []));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"alibaba" ~base_url1570:"" ~model1570:"glm-1570-air" []));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"x" ~base_url1570:"https://openrouter.ai/api/v1" ~model1570:"google/gemini-1570-pro" []));
+  p1570 "explicit" (show_expl1570 (req1570 ~provider1570:"x" ~base_url1570:"https://inference.do-ai.run/v1" ~model1570:"m1570" []));
+  p1570 "split" ((let (s1570,o1570,r1570)=P1570.split_system [P1570.System "a1570"; P1570.System "b1570"] in String.concat "+" s1570 ^ "@" ^ string_of_int o1570 ^ "/" ^ string_of_int (List.length r1570)));
+  p1570 "split" ((let (s1570,o1570,r1570)=P1570.split_system [P1570.User "u"; P1570.System "a1570"; P1570.System_update "x1570"] in String.concat "+" s1570 ^ "@" ^ string_of_int o1570 ^ "/" ^ string_of_int (List.length r1570)));
+  p1570 "split" ((let (s1570,o1570,r1570)=P1570.split_system [P1570.System_update "x1570"; P1570.User "u"] in String.concat "+" s1570 ^ "@" ^ string_of_int o1570 ^ "/" ^ string_of_int (List.length r1570)));
+  p1570 "split" ((let (s1570,o1570,r1570)=P1570.split_system [P1570.System "d1570"; P1570.User "u"; P1570.System ""] in String.concat "+" s1570 ^ "@" ^ string_of_int o1570 ^ "/" ^ string_of_int (List.length r1570)));
+  p1570 "abstract" ((let a1570=P1570.abstract_message (P1570.System_update "s1570") in a1570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1570 -> pt1570.Ai_core.Cache_policy.kind) a1570.content)));
+  p1570 "abstract" ((let a1570=P1570.abstract_message (P1570.User_content [text1570 "u1570"]) in a1570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1570 -> pt1570.Ai_core.Cache_policy.kind) a1570.content)));
+  p1570 "abstract" ((let a1570=P1570.abstract_message (P1570.Tool_result_content {id="1"; content=[text1570 "r1570"]}) in a1570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1570 -> pt1570.Ai_core.Cache_policy.kind) a1570.content)));
+  p1570 "abstract" ((let a1570=P1570.abstract_message (asst1570 ~text1570:"a1570" ()) in a1570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1570 -> pt1570.Ai_core.Cache_policy.kind) a1570.content)));
+  p1570 "abstract" ((let a1570=P1570.abstract_message (P1570.Effort_update (Some "low1570")) in a1570.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1570 -> pt1570.Ai_core.Cache_policy.kind) a1570.content)));
+  p1570 "cache" ((let (mm1570,tm1570)=P1570.cache_markers (req1570 [P1570.System "s1570"; P1570.User "u1570"]) in string_of_int (List.length mm1570) ^ "/" ^ string_of_int (List.length tm1570)));
+  p1570 "cache" ((let (mm1570,tm1570)=P1570.cache_markers { (req1570 ~provider1570:"openrouter" [P1570.User "u"; P1570.System "s"]) with P1570.tools=[tool1570 "f1570"; tool1570 "g1570"] } in String.concat "," (List.map (fun (i1570,m1570)->string_of_int i1570 ^ "=" ^ (match m1570 with None->"-"|Some v1570->js1570 v1570)) mm1570) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v1570->js1570 v1570) tm1570)));
+  p1570 "cache" ((let p1570=P1570.cache_placement { (req1570 ~provider1570:"digitalocean" [P1570.User "u"]) with P1570.tools=[tool1570 "f1570"] } in string_of_int (List.length p1570.system_hints) ^ "/" ^ string_of_int (List.length p1570.message_hints) ^ "/" ^ string_of_int (List.length p1570.tool_hints)));
+  p1570 "cache" (body1570 { (req1570 ~provider1570:"openrouter" [P1570.User "u"]) with P1570.tools=[tool1570 "f1570"; tool1570 "g1570"] });
+  p1570 "cache" (body1570 { (req1570 [P1570.System "s"; P1570.User "u"]) with P1570.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some false });
+  p1570 "cache" (body1570 { (req1570 [P1570.System "s"; P1570.User "u"]) with P1570.cache=None; cache_marker_writer=Some true });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.max_tokens=Some 0 });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.temperature=Some 3.140 });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.top_p=Some 3.140; frequency_penalty=Some (-1.570); presence_penalty=Some 1.570 });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.seed=Some (-1570); stop=Some ["b1570"; "c1570"] });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.reasoning_effort=Some "high1570" });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.store=Some false });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.parallel_tool_calls=Some true });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.metadata=Some []; safety_identifier=None; prompt_cache_key=None; service_tier=Some "flex1570"; verbosity=Some "high1570" });
+  p1570 "body opts" (body1570 { (req1570 [P1570.User "u"]) with P1570.stream_usage=false });
+  p1570 "body tools" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[] });
+  p1570 "body tools" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[tool1570 "g1570"; tool1570 "f1570"]; tool_choice=Some P1570.Required });
+  p1570 "body tools" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[tool1570 "g1570"]; tool_choice=Some P1570.Auto });
+  p1570 "body tools" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[tool1570 "f1570"; tool1570 "g1570"]; tool_choice=Some P1570.None_choice });
+  p1570 "body tools" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[tool1570 "f1570"]; tool_choice=Some (P1570.Function "f1570") });
+  p1570 "body tools" (body1570 { (req1570 [P1570.User "u"]) with P1570.tool_choice=Some P1570.Required });
+  p1570 "body tools" (body1570 { (req1570 [P1570.User "u"]) with P1570.tool_choice=Some (P1570.Function "z1570") });
+  p1570 "body tools" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[P1570.make_tool ~name:"n1570" ~description:"d1570" ~input_schema:(obj1570 []) ()] });
+  p1570 "body tools" (body1570 { (req1570 ~provider1570:"groq" [P1570.User "u"]) with P1570.groq=false; tools=[tool1570 "f1570"] });
+  p1570 "body msgs" (body1570 (req1570 [P1570.User "u1570"; asst1570 ~text1570:"a1570" (); P1570.System "s1570"]));
+  p1570 "body msgs" (body1570 (req1570 [P1570.System_update "x1570"; P1570.User "u"]));
+  p1570 "body msgs" (body1570 (req1570 [P1570.System_update "x1570"; P1570.System "s1570"; P1570.User "u"]));
+  p1570 "body msgs" (body1570 (req1570 [P1570.System "s1570"; P1570.System ""; P1570.User "u"]));
+  p1570 "body msgs" (body1570 { (req1570 [P1570.User "u"]) with P1570.groq=true; reasoning_format=Some "parsed1570"; include_reasoning=Some true; user=None });
+  p1570 "body msgs" (body1570 { (req1570 ~model1570:"gpt-oss-1570" [P1570.User "u"]) with P1570.groq=true });
+  p1570 "body msgs" (body1570 { (req1570 [asst1570 ~reasoning1570:"r1570" ()]) with P1570.groq=true });
+  p1570 "body msgs" (body1570 (req1570 [P1570.User "u1570"; P1570.Tool_result {id="1"; content="r1570"}]));
+  p1570 "classify" (err1570 (P1570.classify ~message:"" ()));
+  p1570 "classify" (err1570 (P1570.classify ~message:"m1570" ~status:0 ()));
+  p1570 "classify" (err1570 (P1570.classify ~message:"rate_limit1570" ~status:429 ()));
+  p1570 "classify" (err1570 (P1570.classify ~message:"quota1570" ~status:403 ()));
+  p1570 "classify" (err1570 (P1570.classify ~message:"m" ~status:1570 ~code:"invalid_api_key1570" ()));
+  p1570 "classify" (err1570 (P1570.classify ~message:"m" ~status:1570 ~code:"model_not_found1570" ()));
+  p1570 "classify" (err1570 (P1570.classify ~message:"m" ~status:1570 ~retry_after_ms:0 ()));
+  p1570 "classify" (err1570 (P1570.classify ~message:"m" ~status:1570 ~headers:[("Retry-After","1570")] ~url:"https://api.openai.com/v1570" ()));
+  p1570 "classify" (err1570 (P1570.classify ~message:"context_length1570" ~status:400 ()));
+  p1570 "http ci" (err1570 (P1570.with_http (P1570.classify ~message:"m1570" ()) ~url:"https://c1570/x" ~status:0 ~headers:[]));
+  p1570 "http ci" (err1570 (P1570.with_http (P1570.classify ~message:"m1570b" ~status:1570 ()) ~url:"https://d1570" ~status:1570 ~headers:[("Z1570","w")]));
+  p1570 "http ci" (b1570 (P1570.contains_ci "World1570" "WOR"));
+  p1570 "http ci" (b1570 (P1570.contains_ci "World1570" "1570x"));
+  p1570 "http ci" (b1570 (P1570.contains_ci "a" "A"));
+  p1570 "http ci" (b1570 (P1570.contains_ci "" ""));
+  p1570 "finish stop" (fr1570 "Stop");
+  p1570 "finish length" (fr1570 "LENGTH");
+  p1570 "finish tool_calls" (fr1570 "tool_calls1570");
+  p1570 "finish content_filter" (fr1570 "content_filter1570");
+  p1570 "finish function_call" (fr1570 "function_call1570");
+  p1570 "finish eos" (fr1570 "eos");
+  p1570 "finish end_turn" (fr1570 "end_turn1570");
+  p1570 "finish max_tokens" (fr1570 "max_tokens1570");
+  p1570 "finish refusal" (fr1570 "refusal1570");
+  p1570 "usage" (fo1570 (P1570.sum_tokens [Some 15.70; Some 1570.]));
+  p1570 "usage" (fo1570 (P1570.sum_tokens [Some 1570.; Some (-1570.)]));
+  p1570 "usage" (usage1570 (P1570.map_usage (Some (obj1570 [("prompt_tokens",Message.Int 0)]))));
+  p1570 "usage" (usage1570 (P1570.map_usage None));
+  p1570 "usage" (usage1570 (P1570.map_usage (Some (obj1570 [("prompt_tokens",Message.Int 3140);("completion_tokens",Message.Int 1570);("total_tokens",Message.Int 1570)]))));
+  p1570 "usage" (usage1570 (P1570.map_usage (Some (obj1570 [("prompt_tokens",Message.Int 1570);("prompt_tokens_details",obj1570 [("cached_tokens",Message.Int 3140)])]))));
+  p1570 "usage" (usage1570 (P1570.map_usage (Some (obj1570 [("completion_tokens",Message.Int 1570);("completion_tokens_details",obj1570 [("reasoning_tokens",Message.Int 0)])]))));
+  p1570 "usage" (usage1570 (P1570.map_usage (Some (obj1570 [("prompt_tokens",str1570 "1570");("completion_tokens",Message.Float 1570.9)]))));
+  p1570 "usage" (usage1570 (P1570.map_usage (Some (obj1570 [("cost",Message.Float (-1.570))]))));
+  p1570 "reasoning" ((match P1570.reasoning_delta (obj1570 [("reasoning_content",str1570 "")]) with None->"None"|Some (k1570,t1570)->k1570^"="^t1570));
+  p1570 "reasoning" ((match P1570.reasoning_delta (obj1570 [("reasoning_text",str1570 "r1570")]) with None->"None"|Some (k1570,t1570)->k1570^"="^t1570));
+  p1570 "reasoning" ((match P1570.reasoning_delta (obj1570 [("reasoning",str1570 "r1570");("reasoning_text",str1570 "r1570b")]) with None->"None"|Some (k1570,t1570)->k1570^"="^t1570));
+  p1570 "reasoning" ((match P1570.reasoning_delta (obj1570 [("reasoning",Message.Int 1570)]) with None->"None"|Some (k1570,t1570)->k1570^"="^t1570));
+  p1570 "reasoning" (so1570 (P1570.reasoning_detail_text (obj1570 [("reasoning_details",Message.Array [obj1570 [("type",str1570 "reasoning.summary");("summary",str1570 "S1570")]])]) ~hide_summary:false));
+  p1570 "reasoning" (so1570 (P1570.reasoning_detail_text (obj1570 [("reasoning_details",Message.Array [obj1570 [("type",str1570 "reasoning.text");("text",str1570 "T1570")]])]) ~hide_summary:true));
+  p1570 "reasoning" (so1570 (P1570.reasoning_detail_text (obj1570 [("reasoning_details",Message.Array [])]) ~hide_summary:false));
+  p1570 "reasoning" (so1570 (P1570.reasoning_detail_text (obj1570 [("reasoning_details",Message.Array [obj1570 [("type",str1570 "reasoning.encrypted1570")]])]) ~hide_summary:false));
+  p1570 "step" (seq1570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1570\",\"function\":{\"name\":\"f1570\",\"arguments\":\"{\\\"x\\\":1570}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1570 "step" (seq1570 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1570 "step" (seq1570 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p1570 "step" (seq1570 ["{\"error\":{\"message\":\"boom1570\",\"code\":1570}}"]);
+  p1570 "step" (seq1570 ["1570garbage"; "{\"choices\":[{\"delta\":{\"content\":\"a1570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1570 "step" (seq1570 ["{\"choices\":[{\"delta\":{\"content\":true},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1570 "step" (seq1570 ["{\"choices\":[]}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p1570 "step" (seq1570 ["{\"choices\":[{\"delta\":\"x1570\",\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1570 "step" (seq1570 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"r1570\",\"content\":\"a1570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1570 "step usage" (seq1570 ["{\"usage\":{\"completion_tokens\":1570,\"completion_tokens_details\":{\"reasoning_tokens\":1570}}}"; "[DONE]"]);
+  p1570 "step usage" (seq1570 ["{\"choices\":[{\"delta\":{\"content\":\"a1570\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":1570}}"; "[DONE]"]);
+  p1570 "step usage" (seq1570 ~raw1570:false ["{\"choices\":[{\"delta\":{\"content\":\"a1570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1570 "step usage" (seq1570 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r1570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1570 "step usage" (seq1570 ["{\"choices\":[{\"delta\":{\"content\":\"x1570\"},\"finish_reason\":\"stop1570\"}]}"; "[DONE]"]);
+  p1570 "step usage" (seq1570 ["{\"choices\":[{\"delta\":{\"content\":\"a1570\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":1.570}}"; "[DONE]"]);
+  p1570 "step tools" (seq1570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"d1570\",\"function\":{\"name\":\"g1570\",\"arguments\":\"{\\\"y\\\":1570}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1570 "step tools" (seq1570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1570\",\"function\":{\"name\":\"f1570\",\"arguments\":\"[1570\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1570\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1570 "step tools" (seq1570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1570\",\"function\":{\"name\":\"f1570\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c1570\",\"function\":{\"name\":\"f1570\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1570 "step tools" (seq1570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1570\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1570 "step tools" (seq1570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":\"f1570\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1570 "step tools" (seq1570 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1570\",\"function\":{\"name\":\"f1570\",\"arguments\":\"[1570\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1570 "sse" (sse1570 "id:1570\ndata: {\"choices\":[{\"delta\":{\"content\":\"a1570\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1570 "sse" (sse1570 "retry:1570\ndata: {\"choices\":[{\"delta\":{\"content\":\"b1570\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p1570 "sse" (sse1570 "data:[DONE]\n\n");
+  p1570 "sse" (sse1570 "\n\n");
+  p1570 "sse" (sse1570 ~require1570:true "data: {\"choices\":[{\"delta\":{\"content\":\"a1570\"},\"finish_reason\":\"length\"}]}\n\n");
+  p1570 "sse" (sse1570 "event:error1570\ndata: {\"error\":{\"message\":\"boom1570\"}}\n\n");
+  p1570 "sse" (sse1570 "data: {\"choices\":[{\"delta\":{\"content\":\"a1570\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n");
+  p1570 "sse" (sse1570 "data: {\"choices\":[{\"delta\":{\"content\":\"a1570\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1570 "custom" (String.concat "," (List.map fst (P1570.custom_tools [ff1570 "f1570"] ["grammar1570"; "text"])));
+  p1570 "custom" (String.concat "," (List.map fst (P1570.custom_tools [ff1570 "g1570"] ["text"; "grammar1570"])));
+  p1570 "custom" (String.concat "," (List.map fst (P1570.custom_tools [] ["text"])));
+  p1570 "custom" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[ff1570 "f1570"]; freeform_formats=["text"; "grammar1570"] });
+  p1570 "custom" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[ff1570 "f1570"; tool1570 "g1570"]; freeform_formats=["grammar1570"] });
+  p1570 "custom" (body1570 { (req1570 [P1570.User "u"; asst1570 ~calls1570:[call1570 "c1" "f1570" (obj1570 [("input",str1570 "bye1570")])] ()]) with P1570.tools=[ff1570 "f1570"]; freeform_formats=["text"] });
+  p1570 "tail" (body1570 (req1570 ~provider1570:"openrouter" ~base_url1570:"https://example.org" ~model1570:"m1570" [P1570.User "u"]));
+  p1570 "tail" (js1570 (Message.Array [Message.Object [("a1570", Message.Int 3140)]; str1570 "y1570"]));
+  p1570 "tail" (seq1570 ["{\"choices\":[{\"delta\":{\"content\":\"a1570\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late3140\"}}"]);
+  p1570 "tail" (usage1570 (P1570.map_usage (Some (obj1570 [("cost",Message.Float 15.70);("completion_tokens",Message.Int 1570)]))));
+  p1570 "tail" (fr1570 "stop1570");
+  p1570 "tail" (P1570.audio_format "audio/ogg;codecs=opus");
+  p1570 "tail" (try1570 (fun () -> P1570.lower_message (P1570.User_content [text1570 "cap1570"; med1570 (url1570 "image/png" "http://i")])));
+  p1570 "tail" (body1570 { (req1570 [P1570.User "u"]) with P1570.tools=[tool1570 "f1570"]; parallel_tool_calls=Some true; tool_choice=Some P1570.Auto })
+   );
+   let all1570 = List.rev !collected1570 in
+   let slice1570 a1570 b1570 =
+     List.filteri (fun i1570 _ -> i1570 >= a1570 && i1570 < b1570) all1570
+   in
+   check "D1570 1 consts rev"
+     (slice1570 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"1570~Model?1570&z=3140\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "1570.88";
+        "-1570.16";
+        "-15700000000000.0";
+        "31400000000000.0";
+        "3140.16";
+        "2.96439e-323" ])
+   ;
+   check "D1570 2 js float 6"
+     (slice1570 8 16 =
+      [
+        "-1.57e-307";
+        "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.0";
+        "1570";
+        "-1570.5";
+        "1.57";
+        "15701570";
+        "15.7";
+        "0.157" ])
+   ;
+   check "D1570 3 mj '2e'"
+     (slice1570 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "15";
+        "1570.0";
+        "-0";
+        "1.57e+07";
+        "-1.57e+08";
+        "3.14159" ])
+   ;
+   check "D1570 4 jom 5.49157013140157023"
+     (slice1570 24 32 =
+      [
+        "-nan";
+        "inf";
+        "1.57016e+07";
+        "1.57016e+23";
+        "{\"yy1570\":true,\"zz1570\":[]}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D1570 5 native header"
+     (slice1570 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"first1570\"";
+        "None";
+        "wav1570";
+        "wav1570" ])
+   ;
+   check "D1570 6 audio audio/xx-aac1570"
+     (slice1570 40 48 =
+      [
+        "vnd.wav1570";
+        "Wav1570";
+        "wav";
+        "wav";
+        "webm;codecs=1570";
+        "1570";
+        "1570";
+        "" ])
+   ;
+   check "D1570 7 media"
+     (slice1570 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif1570;base64,enoxNTcw\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff1570;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v1570\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/avi1570;base64,enoxNTcw\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/md1570";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D1570 8 media"
+     (slice1570 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"enoxNTcw\",\"format\":\"flac1570\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"RklG\",\"format\":\"aac1570\"}}";
+        "\"c1570d1570e1570\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}},{\"type\":\"text\",\"text\":\"m1570\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}]";
+        "\" \"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}},{\"type\":\"text\",\"text\":\"after1570\"}]" ])
+   ;
+   check "D1570 9 luc"
+     (slice1570 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"y1570\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"z1570\"}]";
+        "[{\"type\":\"text\",\"text\":\"b1570\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":1570}}]";
+        "<system-update>\010&amp;amp;1570;\010</system-update>";
+        "<system-update>\010'1570' &amp; \"x\"\010</system-update>";
+        "<system-update>\010&amp;lt;1570&amp;gt;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\n1570\"}";
+        "{\"role\":\"user\",\"content\":\"  u1570  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\t\\n</system-update>\"}" ])
+   ;
+   check "D1570 10 wrap lower"
+     (slice1570 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h1570\"}";
+        "{\"role\":\"user\",\"content\":\"u1570\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r1570\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"t1570\",\"reasoning\":\"r1570\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1570\",\"type\":\"function\",\"function\":{\"name\":\"f1570\",\"arguments\":\"[]\"}}]}" ])
+   ;
+   check "D1570 11 assistant"
+     (slice1570 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw1570\\\"\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"true\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"-15.7\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":1570}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t1570\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"y1570\",\"content\":\"s1570\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"\"}" ])
+   ;
+   check "D1570 12 toolcontent"
+     (slice1570 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap1570 head\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only1570\\nmore1570\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":\"s1570\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"c1570\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D1570 13 cached"
+     (slice1570 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":\"u1570\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"b1570\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"a1570\"}]}";
+        "{\"role\":\"assistant\",\"content\":\"t1570\",\"reasoning_content\":\"r1570\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r1570\"}";
+        "[{\"role\":\"user\",\"content\":\"u1570\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a1570\\nb1570\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx1570\\n</system-update>\"}" ])
+   ;
+   check "D1570 14 has tool"
+     (slice1570 104 112 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D1570 15 contains"
+     (slice1570 112 120 =
+      [
+        "true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D1570 16 detect"
+     (slice1570 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D1570 17 explicit"
+     (slice1570 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a1570+b1570@2/0";
+        "@0/3";
+        "@0/2";
+        "d1570@1/2";
+        "user:text" ])
+   ;
+   check "D1570 18 abstract"
+     (slice1570 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-,-";
+        "0/1/1";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D1570 19 cache"
+     (slice1570 144 152 =
+      [
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":3.14,\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":3.14,\"frequency_penalty\":-1.57,\"presence_penalty\":1.57,\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-1570,\"stop\":[\"b1570\",\"c1570\"],\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"high1570\",\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1570 20 body opts"
+     (slice1570 152 160 =
+      [
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"verbosity\":\"high1570\",\"service_tier\":\"flex1570\",\"metadata\":{}}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f1570\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1570 21 body tools"
+     (slice1570 160 168 =
+      [
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"z1570\", which is not one of the request's tools";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"n1570\",\"description\":\"d1570\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u1570\"},{\"role\":\"assistant\",\"content\":\"a1570\"},{\"role\":\"system\",\"content\":\"s1570\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx1570\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx1570\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s1570\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"system\",\"content\":\"s1570\"},{\"role\":\"system\",\"content\":\"\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1570 22 body msgs"
+     (slice1570 168 176 =
+      [
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed1570\",\"include_reasoning\":true}";
+        "{\"model\":\"gpt-oss-1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r1570\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u1570\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r1570\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m1570 status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=rate_limit1570 status=Some 429 code=None body=None http=None retry=None cause=None";
+        "problem=auth msg=quota1570 status=Some 403 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1570 23 classify"
+     (slice1570 176 184 =
+      [
+        "problem=internal msg=m status=Some 1570 code=Some invalid_api_key1570 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1570 code=Some model_not_found1570 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1570 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=internal msg=m status=Some 1570 code=None body=None http=https://api.openai.com/v1570/1570/retry-after=1570 retry=None cause=None";
+        "problem=invalid-request msg=context_length1570 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m1570 status=Some 0 code=None body=None http=https://c1570/x/0/ retry=None cause=None";
+        "problem=internal msg=m1570b status=Some 1570 code=None body=None http=https://d1570/1570/z1570=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D1570 24 http ci"
+     (slice1570 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D1570 25 finish eos"
+     (slice1570 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 1585.7";
+        "Some 0.";
+        "in=Some 0. out=None nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-";
+        "None" ])
+   ;
+   check "D1570 26 usage"
+     (slice1570 200 208 =
+      [
+        "in=Some 3140. out=Some 1570. nonc=Some 3140. cr=None cw=None rs=None tot=Some 1570. cost=None src=-";
+        "in=Some 1570. out=None nonc=Some 0. cr=Some 3140. cw=None rs=None tot=Some 1570. cost=None src=-";
+        "in=None out=Some 1570. nonc=None cr=None cw=None rs=Some 0. tot=Some 1570. cost=None src=-";
+        "in=None out=Some 1570.9 nonc=None cr=None cw=None rs=None tot=Some 1570.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "None";
+        "reasoning_text=r1570";
+        "reasoning=r1570" ])
+   ;
+   check "D1570 27 reasoning"
+     (slice1570 208 216 =
+      [
+        "None";
+        "Some S1570";
+        "Some T1570";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start c1570 f1570 | Tool_input_delta c1570 f1570 {\"x\":1570} ;; Ok[3] Tool_input_end c1570 f1570 | Tool_call c1570 f1570 {\"x\":1570} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D1570 28 step"
+     (slice1570 216 224 =
+      [
+        "Error problem=internal msg=boom1570 status=Some 1570 code=None body=Some {\"error\":{\"message\":\"boom1570\",\"code\":1570}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a1570 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1570 | Text_start text-0 | Text_delta text-0 a1570 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1570 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1570. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 1570. cost=None src=-" ])
+   ;
+   check "D1570 29 step usage"
+     (slice1570 224 232 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1570 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1570 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x1570 ;; Ok[2] Text_end text-0 | Finish unknown raw=stop1570 usage=None ;; finish: Ok[1] Finish unknown raw=stop1570 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1570 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 1.57 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 1.57 src=provider";
+        "Ok[2] Tool_input_start d1570 g1570 | Tool_input_delta d1570 g1570 {\"y\":1570} ;; Ok[3] Tool_input_end d1570 g1570 | Tool_call d1570 g1570 {\"y\":1570} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c1570 f1570 | Tool_input_delta c1570 f1570 {} | Tool_input_delta c1570 f1570 {} ;; Ok[3] Tool_input_end c1570 f1570 | Tool_input_error c1570 f1570 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1570 30 step tools"
+     (slice1570 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c1570 f1570 | Tool_input_delta c1570 f1570 [1570 ;; Ok[3] Tool_input_end c1570 f1570 | Tool_input_error c1570 f1570 raw=[1570 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1570 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b1570 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1570 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom1570 status=None code=None body=Some {\"error\":{\"message\":\"boom1570\"}} http=None retry=None cause=None" ])
+   ;
+   check "D1570 31 sse"
+     (slice1570 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1570 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1570 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f1570";
+        "g1570";
+        "";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1570\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1570\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f1570\",\"input\":\"bye1570\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1570\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1570 32 tail"
+     (slice1570 248 256 =
+      [
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[{\"a1570\":3140},\"y1570\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1570 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late3140 status=None code=None body=Some {\"error\":{\"message\":\"late3140\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=None out=Some 1570. nonc=None cr=None cw=None rs=None tot=Some 1570. cost=Some 15.7 src=provider";
+        "unknown";
+        "ogg;codecs=opus";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1570\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m1570\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1570\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
   print_endline "test_serve_slice_b ok"
