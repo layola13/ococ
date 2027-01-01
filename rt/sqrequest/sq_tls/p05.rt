@@ -49,15 +49,41 @@ pub fn set_fd_timeouts(fd: &TcpStream, secs: f64) {
     let _ = unix_setsockopt_float(fd, "SO_SNDTIMEO", value);
 }
 
-// RT-STUB: Unix.setsockopt_float (SO_RCVTIMEO/SO_SNDTIMEO with
-// the platform-encoded value; std read/write timeouts take a
-// Duration and cannot carry the Win32 millisecond encoding).
+// Unix.setsockopt_float SO_RCVTIMEO/SO_SNDTIMEO via std
+// read/write timeouts. The value arrives platform-encoded
+// (sq_platform::sockopt_timeout_value: seconds on POSIX,
+// milliseconds in the tv_sec field on Windows); decode back
+// to seconds for the Duration. A non-positive value clears
+// the timeout, as a zero timeval does.
 pub fn unix_setsockopt_float(
-    _fd: &TcpStream,
-    _opt: &str,
-    _value: f64,
+    fd: &TcpStream,
+    opt: &str,
+    value: f64,
 ) -> TlsResult<()> {
-    panic!("RT-STUB: Unix.setsockopt_float")
+    let secs = if crate::sq_platform::is_windows() {
+        value / 1000.0
+    } else {
+        value
+    };
+    let timeout = if secs > 0.0 {
+        Some(std::time::Duration::from_secs_f64(secs))
+    } else {
+        None
+    };
+    let result = match opt {
+        "SO_RCVTIMEO" => fd.set_read_timeout(timeout),
+        "SO_SNDTIMEO" => fd.set_write_timeout(timeout),
+        _ => {
+            return Err(format!(
+                "sqrequest: unsupported setsockopt_float {}",
+                opt
+            ))
+        }
+    };
+    match result {
+        Ok(()) => Ok(()),
+        Err(e) => Err(io_error_to_string(&e)),
+    }
 }
 
 // Unix error carried as (errno name, fn, arg), mirroring
@@ -82,15 +108,16 @@ pub fn unix_error_message(err: &str) -> String {
     }
 }
 
-// RT-STUB: Unix.socket + Unix.set_close_on_exec +
-// Unix.set_nonblock + Unix.connect (nonblocking connect;
-// std TcpStream::connect is blocking and connect_timeout is
-// per-address, neither gives the staggered race below).
-// Returns the socket plus Connected / Pending (EINPROGRESS |
-// EWOULDBLOCK | EAGAIN: Windows nonblocking connect reports
-// EWOULDBLOCK where POSIX reports EINPROGRESS; both mean the
-// attempt is pending and select-for-writable decides it) /
-// Failed (Unix_error, socket already closed).
+// Unix.socket + Unix.set_close_on_exec + Unix.set_nonblock +
+// Unix.connect (nonblocking connect) via the C shim
+// (ocsh_connect_nonblock): std TcpStream::connect is blocking
+// and connect_timeout is per-address, neither gives the
+// staggered race below. Returns the socket plus Connected /
+// Pending (EINPROGRESS | EWOULDBLOCK | EAGAIN: Windows
+// nonblocking connect reports EWOULDBLOCK where POSIX reports
+// EINPROGRESS; both mean the attempt is pending and
+// select-for-writable decides it) / Failed (Unix_error,
+// socket already closed).
 #[derive(Drop)]
 pub enum ConnectOutcome {
     Connected,
@@ -98,29 +125,146 @@ pub enum ConnectOutcome {
     Failed(UnixError),
 }
 
+unsafe extern "C" {
+    fn ocsh_connect_nonblock(
+        host: *const u8,
+        port: i32,
+        out_fd: *mut i32,
+    ) -> i32;
+    fn ocsh_select_writable(
+        fds: *const i32,
+        n: i32,
+        timeout_secs: f64,
+        ready: *mut u8,
+    ) -> i32;
+    fn ocsh_getsockopt_error(fd: i32, out_err: *mut i32) -> i32;
+    fn ocsh_close(fd: i32) -> i32;
+}
+
+// errno value -> OCaml Unix.error name for the names the
+// connect path distinguishes; anything else keeps its number
+// visible instead of faking a known name.
+pub fn errno_name(err: i32) -> String {
+    match err {
+        1 => "EPERM".into(),
+        4 => "EINTR".into(),
+        11 => "EAGAIN".into(),
+        13 => "EACCES".into(),
+        22 => "EINVAL".into(),
+        24 => "EMFILE".into(),
+        32 => "EPIPE".into(),
+        100 => "ENETDOWN".into(),
+        101 => "ENETUNREACH".into(),
+        103 => "ECONNABORTED".into(),
+        104 => "ECONNRESET".into(),
+        110 => "ETIMEDOUT".into(),
+        111 => "ECONNREFUSED".into(),
+        113 => "EHOSTUNREACH".into(),
+        115 => "EINPROGRESS".into(),
+        other => format!("E{}", other),
+    }
+}
+
 pub fn unix_socket_connect_nonblock(
-    _addr: SocketAddr,
+    addr: SocketAddr,
 ) -> (Option<TcpStream>, ConnectOutcome) {
-    panic!("RT-STUB: Unix.socket/connect nonblocking")
+    use std::os::unix::io::FromRawFd;
+    let host = match std::ffi::CString::new(format!("{}", addr.ip())) {
+        Ok(s) => s,
+        Err(_) => {
+            return (
+                None,
+                ConnectOutcome::Failed(UnixError {
+                    err: "EINVAL".into(),
+                    func: "connect".into(),
+                    arg: String::new(),
+                }),
+            )
+        }
+    };
+    let mut raw_fd: i32 = -1;
+    let rc = unsafe {
+        ocsh_connect_nonblock(
+            host.as_c_str().as_ptr() as *const u8,
+            addr.port() as i32,
+            &mut raw_fd,
+        )
+    };
+    if rc < 0 {
+        if raw_fd >= 0 {
+            unsafe { ocsh_close(raw_fd) };
+        }
+        return (
+            None,
+            ConnectOutcome::Failed(UnixError {
+                err: errno_name(-rc),
+                func: "connect".into(),
+                arg: String::new(),
+            }),
+        );
+    }
+    let stream = unsafe { TcpStream::from_raw_fd(raw_fd) };
+    if rc == 1 {
+        (Some(stream), ConnectOutcome::Pending)
+    } else {
+        (Some(stream), ConnectOutcome::Connected)
+    }
 }
 
-// RT-STUB: Unix.select [] pending pending wait (writable +
-// exceptional sets; EINTR retries in the caller).
+// Unix.select [] pending pending wait (writable + exceptional
+// sets; EINTR retries in the caller) via ocsh_select_writable,
+// which merges both sets into ready[]; the exceptional list
+// stays empty because getsockopt_error decides either way.
 pub fn unix_select_writable(
-    _pending: &[TcpStream],
-    _wait: f64,
+    pending: &[TcpStream],
+    wait: f64,
 ) -> Result<(Vec<usize>, Vec<usize>), UnixError> {
-    panic!("RT-STUB: Unix.select")
+    use std::os::unix::io::AsRawFd;
+    let fds: Vec<i32> =
+        pending.iter().map(|fd| fd.as_raw_fd()).collect();
+    let mut ready: Vec<u8> = vec![0; fds.len()];
+    let rc = unsafe {
+        ocsh_select_writable(
+            fds.as_ptr(),
+            fds.len() as i32,
+            wait,
+            ready.as_mut_ptr(),
+        )
+    };
+    if rc < 0 {
+        return Err(UnixError {
+            err: errno_name(-rc),
+            func: "select".into(),
+            arg: String::new(),
+        });
+    }
+    let writable: Vec<usize> = ready
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| if *r != 0 { Some(i) } else { None })
+        .collect();
+    Ok((writable, Vec::new()))
 }
 
-// RT-STUB: Unix.getsockopt_error
-pub fn unix_getsockopt_error(_fd: &TcpStream) -> Option<String> {
-    panic!("RT-STUB: Unix.getsockopt_error")
+// Unix.getsockopt_error via ocsh_getsockopt_error.
+pub fn unix_getsockopt_error(fd: &TcpStream) -> Option<String> {
+    use std::os::unix::io::AsRawFd;
+    let mut err: i32 = 0;
+    let rc =
+        unsafe { ocsh_getsockopt_error(fd.as_raw_fd(), &mut err) };
+    if rc < 0 {
+        return Some(errno_name(-rc));
+    }
+    if err == 0 {
+        None
+    } else {
+        Some(errno_name(err))
+    }
 }
 
-// RT-STUB: Unix.clear_nonblock
-pub fn unix_clear_nonblock(_fd: &TcpStream) {
-    panic!("RT-STUB: Unix.clear_nonblock")
+// Unix.clear_nonblock via std set_nonblocking(false).
+pub fn unix_clear_nonblock(fd: &TcpStream) {
+    let _ = fd.set_nonblocking(false);
 }
 
 pub fn race_connect(

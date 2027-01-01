@@ -121,11 +121,142 @@ fn settle_authorize_error(
     }
 }
 
-fn leaf_stub(name: &str) -> ! {
-    panic!(
-        "RT-STUB: tool_loop leaf {} (other shard module) not landed typed",
-        name
+// Leaf tools whose typed module is not wired into tool_loop
+// yet settle as a loud tool.execution failure instead of
+// panicking: Rattle panic is abort, so a stub panic kills the
+// whole serve process mid-turn. No fake success.
+fn leaf_stub(call: Call) -> Settled {
+    let name = call.name.clone();
+    failed(
+        call,
+        "tool.execution",
+        &format!(
+            "RT-STUB: tool_loop leaf {} (other shard module) not landed typed",
+            name
+        ),
     )
+}
+
+pub fn execute_shell(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let fields = match &input {
+        crate::message::Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    };
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    };
+    let command = match field("command") {
+        Some(crate::message::Json::String(command))
+            if !command.is_empty() =>
+        {
+            command
+        }
+        _ => {
+            return failed(
+                call.clone(),
+                "tool.execution",
+                &invalid_arguments(
+                    None,
+                    &call.name,
+                    &[(
+                        "command".to_string(),
+                        "Expected string".to_string(),
+                    )],
+                    &input,
+                ),
+            )
+        }
+    };
+    let tool_input = crate::tool_bash::Input {
+        command,
+        workdir: match field("workdir") {
+            Some(crate::message::Json::String(workdir)) => {
+                Some(workdir)
+            }
+            _ => None,
+        },
+        timeout: match field("timeout") {
+            Some(crate::message::Json::Int(timeout)) => Some(timeout),
+            Some(crate::message::Json::Float(timeout)) => {
+                Some(timeout as i64)
+            }
+            _ => None,
+        },
+        background: match field("background") {
+            Some(crate::message::Json::Bool(background)) => {
+                Some(background)
+            }
+            _ => None,
+        },
+    };
+    let authorize_error =
+        std::cell::RefCell::new(None::<AuthorizeError>);
+    let authorize = |request: &crate::tool_bash::PermissionRequest| {
+        match authorize_with_metadata(
+            context,
+            &call,
+            &request.action,
+            request.resources.clone(),
+            request.metadata.clone(),
+            None,
+            None,
+            request.save.clone(),
+        ) {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                let message =
+                    "permission rejected".to_string();
+                *authorize_error.borrow_mut() = Some(error);
+                Err(message)
+            }
+        }
+    };
+    let mut options = crate::tool_bash::ExecuteOptions::new();
+    options.session_id = Some(context.session_id.clone());
+    options.codemode = context.codemode;
+    options.codemode_timeout = context.codemode_shell_timeout;
+    options.wait = context.wait_offered;
+    options.subagent_join = context.subagent_join;
+    options.automation = context.automation;
+    let result = crate::tool_bash::execute(
+        &authorize,
+        &context.cwd,
+        &options,
+        &|_| {},
+        &|_| {},
+        &|| false,
+        &tool_input,
+    );
+    if let Some(error) = authorize_error.into_inner() {
+        return settle_authorize_error(call, error);
+    }
+    match result {
+        Err(message) => failed(call, "tool.execution", &message),
+        Ok(output) => completed_text(
+            call,
+            &output.output,
+            Some(vec![
+                (
+                    "exitCode".to_string(),
+                    match output.exit_code {
+                        Some(code) => {
+                            crate::message::Json::Int(code)
+                        }
+                        None => crate::message::Json::Null,
+                    },
+                ),
+                (
+                    "truncated".to_string(),
+                    crate::message::Json::Bool(output.truncated),
+                ),
+            ]),
+            None,
+        ),
+    }
 }
 
 pub fn execute_todowrite(context: &Context, call: Call) -> Settled {
@@ -309,10 +440,11 @@ pub fn execute_call_inner(context: &Context, call: Call) -> Settled {
         );
     }
     match call.name.as_str() {
+        "shell" => execute_shell(context, call),
         "read" | "glob" | "grep" | "edit" | "write" | "patch"
-        | "shell" | "webfetch" | "skill" | "wait" | "cancel"
+        | "webfetch" | "skill" | "wait" | "cancel"
         | "request_secret" | "generate_image" | "generate_video"
-        | "cd" | "classify" => leaf_stub(&call.name),
+        | "cd" | "classify" => leaf_stub(call),
         "question" => execute_question(context, call),
         "subagent" => {
             let input = call.input.clone();

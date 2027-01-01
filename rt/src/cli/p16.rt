@@ -78,7 +78,7 @@ action, resource, ); }); tool_hooks_of( ctx.clone(), session.clone(), agent_info
 on_save, ) }; let directory = session_directory(session); let mut context = crate::tool_loop::make_context( &session_cwd_directory(session), &session.id,
 crate::tool_loop::ContextOptions { location: Some(directory.clone()), project_directory: Some( crate::system_prompt::project_directory(&directory), ), message_id: None,
 policy: Some(policy_of( &agent_info(ctx.clone(), agent_id), session, )), saved: saved .as_ref() .map(|saved| saved.lock().clone()) .unwrap_or_default(), unattended: None,
-managed: crate::managed_policy::statements_of_entries( &ctx.config_entries.lock(), ), last_step: false, ends_turn_tool: None, codemode: false, todo_enabled: Some(flag_of(ctx.clone(), "todo")),
+managed: { crate::managed_policy::statements_of_entries( &ctx.config_entries.lock(), ) }, last_step: false, ends_turn_tool: None, codemode: false, todo_enabled: Some(flag_of(ctx.clone(), "todo")),
 full_codemode: flag_of(ctx.clone(), "full_codemode"), automation: false, subagent_join: flag_of(ctx.clone(), "subagent_join"), codemode_shell_timeout: flag_of( ctx.clone(),
 "codemode_shell_timeout", ), wait_offered: wait, agent_id: Some(agent_id.to_string()), home: Some(crate::platform::paths::current().home), /* RT-TODO: simulated_tools_snapshot and
 simulated_permission_list are still RtAny in p04; this is the assumed typed shape. */ simulated_tools: simulated_permission_list( simulated_tools_snapshot().1, ), extra_tools: Vec::new(),

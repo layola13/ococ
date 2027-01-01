@@ -183,3 +183,19 @@ int ocsh_signal_watch(int sig);
 #endif
 
 #endif /* OCOC_CSHIM_H */
+
+/* sqrequest Happy-Eyeballs race: nonblocking connect to a
+ * numeric IP literal. *out_fd set whenever a socket was
+ * created. Returns 0 connected, 1 pending, -errno failed.
+ * O_NONBLOCK left on; caller clears on the winner. */
+int ocsh_connect_nonblock(const char *host, int port, int *out_fd);
+
+/* Unix.select [] fds fds wait: ready[i]=1 when fds[i] is
+ * writable or exceptional. Returns 0 or -errno (-EINTR for
+ * the caller's retry). */
+int ocsh_select_writable(const int *fds, int n, double timeout_secs,
+                         unsigned char *ready);
+
+/* Unix.getsockopt_error: *out_err 0 = no pending error, else
+ * errno value. Returns 0 or -errno. */
+int ocsh_getsockopt_error(int fd, int *out_err);

@@ -74,7 +74,7 @@ crate::turn::Event::Text_start { .. } | crate::turn::Event::Reasoning_start { ..
 index: step, }); } events.lock().push(event.clone()); emit(event); } }; let config = runner_config( Some(session.clone()), Some(tools.clone()), None, None, None, None, None, ctx.clone(), );
 let request = crate::session_runner::Request { session_id: session.id.clone(), agent: agent.clone(), model: step_model.clone(), step, attempt, last_step, system: system.clone(),
 history: history.clone(), }; let streamed = crate::runner_routing::stream( Some(&emit_step), false, &config, &request, ); let streamed = match streamed { Err(error) => Err(error), Ok(_) => {
-let mut collected = events.lock().clone(); collected.reverse(); match crate::turn::complete( &crate::turn::fold(collected), ) { Err(message) => Err(cli_p17_provider_error( true,
+let mut collected = events.lock().clone(); /* events are pushed in stream order; folding reversed loses the terminal finish */ match crate::turn::complete( &crate::turn::fold(collected), ) { Err(message) => Err(cli_p17_provider_error( true,
 cli_p17_error("incomplete-stream", &message), )), Ok(turn) if matches!( turn.finish.reason, crate::turn::FinishReason::Unknown ) => { Err(cli_p17_provider_error( true, cli_p17_error(
 "incomplete-stream", "The provider response ended with an unknown finish reason.", ), )) } Ok(_) => Ok(()), } } }; match streamed { Ok(()) => break Ok(()), Err(error) => {
 last_attempt_output = *output_started.lock(); let proposed = error.retryable || (last_attempt_output && error.error.type_ == "incomplete-stream"); let excluded = [ "context-overflow",
@@ -83,7 +83,7 @@ policy_error.retryable = proposed; let decision = crate::session_runner::retry_p
 Some(decision) => decision, }; let hook_result = retry_hook_decision( ctx.clone(), &session.id, agent_id, step_model.clone(), attempt + 1, error.error.clone(), error.body.clone(),
 decision.retry, decision.delay_ms, ); let delay_ms = match hook_result { Err(Retry_refresh_failed(message)) => { break Err(cli_p17_provider_error( false, crate::message::Error {
 type_: "provider.auth".to_string(), message, status: error.error.status, retryAfterMs: None, response_body: None, }, )); } Ok(None) => break Err(error), Ok(Some(delay_ms)) => delay_ms, };
-let fresh_assistant = last_attempt_output; if fresh_assistant { let mut collected = events.lock().clone(); collected.reverse(); let partial = crate::message::assistant( None, None, None,
+let fresh_assistant = last_attempt_output; if fresh_assistant { let collected = events.lock().clone(); let partial = crate::message::assistant( None, None, None,
 None, Some("error".to_string()), None, None, None, None, Some(session_error(error.error.clone())), None, None, None, None, Some(crate::message::now_ms()), agent_id.to_string(),
 step_model.clone(), crate::message::fail_unsettled_tools( crate::turn::content( &crate::turn::fold(collected), ), ), ); crate::session::add_message(session, partial);
 persist_session(ctx.clone(), session); emit(crate::turn::Event::Step_finish { index: step, finish: crate::turn::FinishDetails { reason: crate::turn::FinishReason::Error,
@@ -92,7 +92,7 @@ if let Some(on_retry) = &on_retry { on_retry( attempt + 1, delay_ms, session_err
 index: step, }); *step_started.lock() = true; } let mut remaining = delay_ms; let waited = loop { if crate::session_execution::is_interrupted( &session.id, ) { break false; }
 if remaining <= 0 { break true; } rt_thread_delay( remaining.min(50) as f64 / 1000.0, ); remaining -= 50; }; if !waited { break Err(cli_p17_provider_error( false,
 cli_p17_error("aborted", "Step interrupted"), )); } attempt += 1; } } }; /* RT-TODO: save_limit_count_call is RtAny in p07; assumed (Arc<Context>, &str, ModelRef) -> (). */
-save_limit_count_call(ctx.clone(), &session.id, &step_model); if let Err(error) = attempt_result { break Err(error); } let mut collected = events.lock().clone(); collected.reverse();
+save_limit_count_call(ctx.clone(), &session.id, &step_model); if let Err(error) = attempt_result { break Err(error); } let collected = events.lock().clone();
 let turn = match crate::turn::complete(&crate::turn::fold(collected)) { Err(message) => { break Err(cli_p17_provider_error( true, cli_p17_error("incomplete-stream", &message), )); }
 Ok(turn) => turn, }; if matches!( turn.finish.reason, crate::turn::FinishReason::Content_filter | crate::turn::FinishReason::Unknown ) { let unknown = matches!( turn.finish.reason,
 crate::turn::FinishReason::Unknown ); let error = if unknown { cli_p17_error( "incomplete-stream", "The provider response ended with an unknown finish reason.", ) } else { cli_p17_error(
@@ -109,7 +109,7 @@ child.model.clone().unwrap_or_else(empty_model_ref); stream_turn( Some(run_ask.c
 session.clone(), agent.clone(), emit.clone(), run_child, ask_fn.clone(), saved.clone(), on_save, ) }; let directory = session_directory(session);
 let mut context = crate::tool_loop::make_context( &session_cwd_directory(session), &session.id, crate::tool_loop::ContextOptions { location: Some(directory.clone()),
 project_directory: Some( crate::system_prompt::project_directory(&directory), ), message_id: Some(message_id.clone()), policy: Some(policy_of(&agent, session)), saved: saved.lock().clone(),
-unattended: None, managed: crate::managed_policy::statements_of_entries( &ctx.config_entries.lock(), ), last_step, ends_turn_tool: structured .as_ref() .map(|_| "structured_output".to_string()),
+unattended: None, managed: { crate::managed_policy::statements_of_entries( &ctx.config_entries.lock(), ) }, last_step, ends_turn_tool: structured .as_ref() .map(|_| "structured_output".to_string()),
 codemode: false, todo_enabled: Some(flag_of(ctx.clone(), "todo")), full_codemode: flag_of(ctx.clone(), "full_codemode"), automation: false, subagent_join: flag("subagent_join"),
 codemode_shell_timeout: flag("codemode_shell_timeout"), wait_offered: wait, agent_id: Some(agent.id.clone()), home: Some(crate::platform::paths::current().home),
 simulated_tools: simulated_permission_list( simulated_tools.clone(), ), extra_tools: match &frontend_context { Some(frontend) => frontend .definitions .iter() .map(|tool| tool.name.clone())
@@ -182,13 +182,13 @@ if priten_interrupted(&session.id) { pause("interrupted"); return Ok(()); } if !
 return Ok(()); } if !with_priten_auto(ctx.clone(), &session.id, |state| { crate::priten_auto::claim_due(state) }) { return Ok(()); } let generation_model =
 with_priten_auto(ctx.clone(), &session.id, |state| { state.model.clone() }); let (provider, generation_model) = match generation_model { None => {
 with_priten_auto(ctx.clone(), &session.id, |state| { crate::priten_auto::fail(state, "no generation model set"); }); return Ok(()); } Some(model) => model, }; let final_text = {
-let mut events = priten_events.lock().clone(); events.reverse(); match crate::turn::complete(&crate::turn::fold(events)) { Ok(turn) => turn .content .iter()
+let events = priten_events.lock().clone(); match crate::turn::complete(&crate::turn::fold(events)) { Ok(turn) => turn .content .iter()
 .filter_map(|content| match content { crate::message::AssistantContent::Text { text, .. } => { Some(text.clone()) } _ => None, }) .collect::<Vec<String>>() .join(""),
 Err(_) => String::new(), } }; let question = match priten_generate( ctx.clone(), session.clone(), agent_id, &provider, &generation_model, &final_text, ) {
 Err(message) if message == "interrupted" => { pause("interrupted"); return Ok(()); } Err(message) => { with_priten_auto(ctx.clone(), &session.id, |state| {
 crate::priten_auto::fail(state, &message); }); return Ok(()); } Ok(question) => question, }; if priten_interrupted(&session.id) { pause("interrupted"); return Ok(()); }
 if !crate::session_deep::inbox_list(&ctx.deep, &session.id).is_empty() { pause("manual input pending"); return Ok(()); } if !with_priten_auto(ctx.clone(), &session.id, |state| {
-crate::priten_auto::accept(state, &question) }) { return Ok(()); } { let mut events = priten_events.lock().clone(); events.reverse();
+crate::priten_auto::accept(state, &question) }) { return Ok(()); } { let events = priten_events.lock().clone();
 if let Ok(turn) = crate::turn::complete(&crate::turn::fold(events)) { if !turn.content.is_empty() { crate::session::add_message( session, crate::message::assistant( None, None, None, None,
 Some( crate::turn::finish_reason_to_string( turn.finish.reason, ) .to_string(), ), None, None, None, Some(turn.tokens), None, None, None, turn.time_first_token, turn.time_streamed,
 Some(crate::message::now_ms()), agent_id.to_string(), model.clone(), turn.content, ), ); } } } crate::session::add_message( session, crate::message::user( None, None, None, None, None, None,

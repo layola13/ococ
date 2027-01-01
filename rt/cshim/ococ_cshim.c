@@ -25,6 +25,7 @@
 #include <sys/socket.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <arpa/inet.h>
 #include <sys/file.h>
 #include <sys/select.h>
 
@@ -739,5 +740,95 @@ int ocsh_unsetenv(const char *name) {
   if (!name || !name[0] || strchr(name, '=')) return -EINVAL;
   if (unsetenv(name) != 0) return neg_errno();
   tzset();
+  return 0;
+}
+
+/* sqrequest Happy-Eyeballs race (sq_tls): nonblocking connect to
+ * a numeric address. host is an IP literal (v4 or v6, no zone);
+ * *out_fd is set whenever a socket was created, including the
+ * pending and failed cases (caller closes on failure). Returns
+ * 0 = connected, 1 = pending (EINPROGRESS/EWOULDBLOCK/EAGAIN),
+ * -errno = failed. FD_CLOEXEC set, O_NONBLOCK left on: the
+ * caller clears it on the winner via ocsh_set_nonblock. */
+int ocsh_connect_nonblock(const char *host, int port, int *out_fd) {
+  if (!host || !out_fd || port < 0 || port > 65535) return -EINVAL;
+  *out_fd = -1;
+  struct sockaddr_storage addr;
+  memset(&addr, 0, sizeof(addr));
+  struct sockaddr_in *in4 = (struct sockaddr_in *)&addr;
+  struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&addr;
+  socklen_t addrlen;
+  int family;
+  if (inet_pton(AF_INET, host, &in4->sin_addr) == 1) {
+    family = AF_INET;
+    in4->sin_family = AF_INET;
+    in4->sin_port = htons((unsigned short)port);
+    addrlen = sizeof(*in4);
+  } else if (inet_pton(AF_INET6, host, &in6->sin6_addr) == 1) {
+    family = AF_INET6;
+    in6->sin6_family = AF_INET6;
+    in6->sin6_port = htons((unsigned short)port);
+    addrlen = sizeof(*in6);
+  } else {
+    return -EINVAL;
+  }
+  int fd = socket(family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+  if (fd < 0) return neg_errno();
+  *out_fd = fd;
+  if (connect(fd, (struct sockaddr *)&addr, addrlen) == 0) return 0;
+  int e = errno;
+  if (e == EINPROGRESS || e == EWOULDBLOCK || e == EAGAIN) return 1;
+  return -e;
+}
+
+/* Unix.select [] pending pending wait: writable + exceptional
+ * sets over fds[0..n). ready[i] is set to 1 when fds[i] is in
+ * either set (getsockopt SO_ERROR decides success, as on
+ * Windows a completed connect reports in both). Waits up to
+ * timeout_secs (negative waits forever). Returns 0 or -errno;
+ * EINTR is returned as -EINTR for the caller's retry, matching
+ * Unix.select raising Unix_error EINTR. Any fd >= FD_SETSIZE
+ * fails loudly with -EINVAL. */
+int ocsh_select_writable(const int *fds, int n, double timeout_secs,
+                         unsigned char *ready) {
+  if (n < 0 || (n > 0 && (!fds || !ready))) return -EINVAL;
+  fd_set writefds, exceptfds;
+  FD_ZERO(&writefds);
+  FD_ZERO(&exceptfds);
+  int maxfd = -1;
+  for (int i = 0; i < n; i++) {
+    if (fds[i] < 0 || fds[i] >= FD_SETSIZE) return -EINVAL;
+    FD_SET(fds[i], &writefds);
+    FD_SET(fds[i], &exceptfds);
+    ready[i] = 0;
+    if (fds[i] > maxfd) maxfd = fds[i];
+  }
+  struct timeval tv;
+  struct timeval *tvp = NULL;
+  if (timeout_secs >= 0) {
+    long long whole = (long long)timeout_secs;
+    tv.tv_sec = (time_t)whole;
+    tv.tv_usec = (suseconds_t)((timeout_secs - (double)whole) * 1e6);
+    tvp = &tv;
+  }
+  int rc = select(maxfd + 1, NULL, &writefds, &exceptfds, tvp);
+  if (rc < 0) return neg_errno();
+  for (int i = 0; i < n; i++) {
+    if (FD_ISSET(fds[i], &writefds) || FD_ISSET(fds[i], &exceptfds))
+      ready[i] = 1;
+  }
+  return 0;
+}
+
+/* Unix.getsockopt_error: *out_err is 0 when the socket has no
+ * pending error (connect succeeded), else the errno value.
+ * Returns 0 or -errno when getsockopt itself fails. */
+int ocsh_getsockopt_error(int fd, int *out_err) {
+  if (!out_err) return -EINVAL;
+  int err = 0;
+  socklen_t len = sizeof(err);
+  if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0)
+    return neg_errno();
+  *out_err = err;
   return 0;
 }

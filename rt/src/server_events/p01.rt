@@ -439,10 +439,13 @@ pub fn session_created(producer: &T, slug: Option<String>,
     let fields = opt("permissions", permissions, fields);
     /* First session in a git project resolves the worktree
        before session.created (dual-serve par138). */
-    if let Some(data) = crate::server_gap::take_resolved_event(
+    /* Scope the default_state guard: an if-let scrutinee temporary
+       lives through the body, and publish re-locks default_state
+       (record_durable_event) -- holding it here self-deadlocks. */
+    let resolved = crate::server_gap::take_resolved_event(
         &mut *crate::server_gap::default_state.lock(),
-        session.location.directory.clone())
-    {
+        session.location.directory.clone());
+    if let Some(data) = resolved {
         publish(producer, "worktree.resolved", data);
     }
     publish(producer, "session.created", crate::json::Json::Object(fields))

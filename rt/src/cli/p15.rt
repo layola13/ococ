@@ -138,7 +138,6 @@ pub fn stream_turn(
             };
         if settle {
             let mut events = collected.lock().clone();
-            events.reverse();
             if let Ok(turn) =
                 crate::turn::complete(&crate::turn::fold(events))
             {
@@ -413,7 +412,6 @@ pub fn wake_session_ids(
                             );
                         }
                         let mut collected = events.lock().clone();
-                        collected.reverse();
                         match crate::turn::complete(
                             &crate::turn::fold(collected),
                         ) {
