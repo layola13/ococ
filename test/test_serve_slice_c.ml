@@ -22920,4 +22920,826 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1765\"}]}";
         "{\"model\":\"m1765\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1765\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1766 Provider_gemini four-hundred-eighteenth
+     deep boundary remainder: rotation D1763
+     Provider_gemini four-hundred-seventeenth/D1764
+     Ai_core four-hundred-eighteenth/D1765
+     Provider_openai four-hundred-eighteenth, this
+     Provider_gemini four-hundred-eighteenth, next
+     D1767 Ai_core four-hundred-nineteenth;
+     self-take continuation into slice_c
+     per muse 113333/113345 ruling (slice_b
+     frozen untouched, slice_a frozen at
+     D1122), D1763-D1765 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_gemini
+     1117 lines with four hundred and seventeen prior
+     faces still has a full remainder (181/256
+     values differ from D1763 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     four-hundred-eighteenth is taken. Pins flipped
+     spellings/shapes (1766/3532 numerics, gen1766
+     flips 215/215 gen574 pairs reverse b->a,
+     same base as D1760 direction, opposite D1763,
+     measured reverse missing 0
+     forward missing 214,
+     four-tier reverse+single best 1 pair0
+     forward+single best 213 pair0,
+     unique no-exception zero tier reverse,
+     no-exception tier applied,
+     no exception:
+     gemini-2.055/gemini-2.505 present
+     x1 each in body1763, reverse flip removes them
+     and reintroduces gemini-2.050/gemini-2.500;
+     32768/32767/131072/131073 present, reverse flip
+     reintroduces 16384/16383/65536/65537;
+     trailing gemini-2.5.17631 in body1763,
+     ren+reverse-flip lands gemini-2.5.17660;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1763.1763
+     and 3526.1763 forms placeholder-guarded in ren,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     illegal-backslash baseline 0 in slice_c,
+     no new, no new invalid escape,
+     escapes only quote/1/2/n/r/t,
+     numeric-derived ren, see gen1766.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1763 spellings.
+     (1766/3532 numerics pinned as-is).
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is
+     for muse ruling: report.md. *)
+  (let module M1766 = struct
+   module G1766 = Provider_gemini let js1766 = Provider_openai.json_to_string let obj1766 f1766 = Message.Object f1766
+   let str1766 s1766 = Message.String s1766 let b1766 = string_of_bool
+   let asset1766 source1766 media_type1766 : Ai_core.Media.asset = { source = source1766; media_type = media_type1766 }
+   let url1766 url media_type1766 = asset1766 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1766 let ref1766 provider id media_type1766 =
+   asset1766 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1766 let b64_1766 data media_type1766 =
+   asset1766 (Ai_core.Media.Base64 { data; media_type = media_type1766 }) media_type1766
+   let bytes1766 data media_type1766 = asset1766 (Ai_core.Media.Bytes { data; media_type = media_type1766 })
+   media_type1766 let try1766 f1766 = try js1766 (f1766 ()) with Failure m1766 -> "Failure: " ^ m1766
+   let req1766 ?(model1766 = "gemini-3-pro") msgs1766 =
+   G1766.default_request ~provider:"google" ~model:model1766 msgs1766 let contents1766 ?model1766 msgs1766 =
+   js1766 (Message.Array (G1766.lower_contents (req1766 ?model1766 msgs1766))) let call1766 id1766 name1766 ?signature1766
+   ?(input1766 = obj1766 [ ("a", Message.Int 1) ]) () : G1766.tool_call =
+   { id = id1766; name = name1766; input = input1766; signature = signature1766 }
+   let asst1766 ?(text1766 = "") ?text_signature1766 ?reasoning1766 ?reasoning_signature1766 ?(tool_calls1766 = []) () =
+   G1766.Assistant { text = text1766; text_signature = text_signature1766;
+   reasoning = reasoning1766; reasoning_signature = reasoning_signature1766; tool_calls = tool_calls1766 }
+   let mcp1766 asset1766 = Ai_core.Content_part.Media { asset = asset1766; filename = None; native = None }
+   let tcp1766 t1766 = Ai_core.Content_part.Text t1766 let tool1766 name1766 : G1766.tool =
+   Provider_openai.make_tool ~name:name1766 ~description:("d-" ^ name1766)
+   ~input_schema:(obj1766 [ ("type", str1766 "object") ]) () let err1766 (e1766 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1766.problem e1766.message
+   (match e1766.status with None -> "-" | Some i1766 -> string_of_int i1766) (Option.value e1766.code ~default:"-")
+   (Option.value e1766.body ~default:"-") (Option.value e1766.cause ~default:"-") let native1766 = function
+   | None -> "None" | Some l1766 -> String.concat "," (List.map (fun (k1766, v1766) -> k1766 ^ "=" ^ js1766 v1766) l1766)
+   let usage1766 = function | None -> "None" | Some u1766 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1766.Turn.inputTokens with
+   | None -> "-" | Some f1766 -> string_of_float f1766) (match u1766.outputTokens with
+   | None -> "-" | Some f1766 -> string_of_float f1766) (match u1766.nonCachedInputTokens with
+   | None -> "-" | Some f1766 -> string_of_float f1766) (match u1766.cacheReadInputTokens with
+   | None -> "-" | Some f1766 -> string_of_float f1766) (match u1766.reasoningTokens with
+   | None -> "-" | Some f1766 -> string_of_float f1766) (match u1766.totalTokens with
+   | None -> "-" | Some f1766 -> string_of_float f1766) (match u1766.cost_usd with
+   | None -> "-" | Some f1766 -> string_of_float f1766) (Option.value u1766.cost_source ~default:"-")
+   let norm_id1766 id1766 = if String.length id1766 > 5 && String.sub id1766 0 5 = "tool_" then "tool_GEN" else id1766
+   let ev1766 = function | Turn.Text_start t1766 -> "Text_start " ^ t1766.id | Turn.Text_delta t1766 ->
+   "Text_delta " ^ t1766.id ^ " " ^ t1766.text ^ " native=" ^ native1766 t1766.native
+   | Turn.Text_end t1766 -> "Text_end " ^ t1766.id ^ " native=" ^ native1766 t1766.native
+   | Turn.Reasoning_start t1766 -> "Reasoning_start " ^ t1766.id | Turn.Reasoning_delta t1766 ->
+   "Reasoning_delta " ^ t1766.id ^ " " ^ t1766.text ^ " native=" ^ native1766 t1766.native | Turn.Reasoning_end t1766 ->
+   "Reasoning_end " ^ t1766.id ^ " native=" ^ native1766 t1766.native | Turn.Tool_call t1766 ->
+   "Tool_call " ^ norm_id1766 t1766.id ^ " " ^ t1766.name ^ " " ^ js1766 t1766.input
+   ^ " native=" ^ native1766 t1766.native | Turn.Finish t1766 ->
+   "Finish " ^ Turn.finish_reason_to_string t1766.finish.reason
+   ^ " raw=" ^ Option.value t1766.finish.raw ~default:"-" ^ " usage=" ^ usage1766 t1766.usage
+   ^ " native=" ^ native1766 t1766.native | Turn.Raw r1766 -> "Raw " ^ js1766 r1766 | _ -> "Other" let evs1766 = function
+   | Error e1766 -> "Error " ^ err1766 e1766 | Ok es1766 -> Printf.sprintf "Ok[%d] %s" (List.length es1766)
+   (String.concat " | " (List.map ev1766 es1766))
+   let step1_1766 payload1766 = evs1766 (G1766.step (G1766.create_parser ()) payload1766) let seq1766 payloads1766 =
+   let parser1766 = G1766.create_parser () in
+   let steps1766 = List.map (fun p1766 -> evs1766 (G1766.step parser1766 p1766)) payloads1766 in
+   String.concat " ;; " steps1766 ^ " ;; finish: " ^ evs1766 (Ok (G1766.finish_events parser1766))
+   let seqnr1766 items1766 = let parser1766 = G1766.create_parser () in let steps1766 = List.map (fun item1766 ->
+   match item1766 with | `S s1766 -> evs1766 (G1766.step parser1766 s1766)
+   | `N -> "next:" ^ evs1766 (Ok (G1766.next_request parser1766))) items1766 in String.concat " ;; " steps1766
+   ^ " ;; finish: " ^ evs1766 (Ok (G1766.finish_events parser1766)) let cand1766 parts1766 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1766 let gen1766 r1766 =
+   js1766 (Option.value (G1766.generation_config r1766) ~default:Message.Null)
+   let body1766 r1766 = js1766 (G1766.body r1766) let contains1766 needle1766 hay1766 =
+   let n1766 = String.length needle1766 and h1766 = String.length hay1766 in let rec go1766 i1766 = i1766 + n1766 <= h1766
+   && (String.sub hay1766 i1766 n1766 = needle1766 || go1766 (i1766 + 1)) in go1766 0 let collected1766 = ref []
+   let p1766 _label1766 value1766 = let buf1766 = Buffer.create (String.length value1766) in String.iter (function
+   | '\n' -> Buffer.add_string buf1766 "\\n" | '\t' -> Buffer.add_string buf1766 "\\t"
+   | '\r' -> Buffer.add_string buf1766 "\\r" | c1766 -> Buffer.add_char buf1766 c1766) value1766;
+   collected1766 := Buffer.contents buf1766 :: !collected1766
+   let () =
+   (* A path consts (8) *)
+   p1766 "path slash" (G1766.path "m1766:x"); p1766 "path paren" (G1766.path "m1766{y}");
+   p1766 "path star" (G1766.path "m1766@x"); p1766 "path dquote" (G1766.path "m1766~q");
+   p1766 "path models nested" (G1766.path "models/m1766/");
+   p1766 "consts base sentinel min" (G1766.default_base_url ^ "@" ^ string_of_int (G1766.min_thinking_budget - 1766)
+   ^ "@" ^ G1766.skip_thought_signature_validator);
+   p1766 "native keys order" (String.concat "|" G1766.native_keys);
+   p1766 "lower starts edges" (G1766.lower "1766GeMiNi" ^ " " ^ b1766 (G1766.starts_with "gemini" "gemini-1766")
+   ^ " " ^ b1766 (G1766.starts_with "g" "") ^ " " ^ b1766 (G1766.starts_with "g" "g1766"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1766 ("routes " ^ m) (b1766 (G1766.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1766x"; "gemini-2.5-pro1766x"; "gemini-2.5_flash-1766"; "gemini-2.5@1766";
+   "gemini-2.5#1766"; "gemini-2.5$1766"; "gemini-2.5*1766"; "gemini-2.5!1766";
+   "gemini-2.5.17660"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1766"; "gemini-1766-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1766" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1766 ("omits " ^ m) (b1766 (G1766.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1766-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1766-flash"; "gemma-5"; "gemini-3532-pro"; " gemini-1766";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1766"; "gemini-live-3-flash-1766" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1766 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1766.fit_thinking_budget b m)))
+   [ (3532, Some 563); (1766, Some 1145); (1766, Some 573); (1766, Some 563);
+   (16384, None); (16383, None); (-1766, Some 3532); (4, Some 1766);
+   (1766, Some (-1766)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1766 "escape quotes" (G1766.escape_system_update_text "'1766'&");
+   p1766 "escape double amp" (G1766.escape_system_update_text "&lt;1766&gt;");
+   p1766 "wrap space only" (String.escaped (G1766.wrap_system_update "\t"));
+   p1766 "wrap crlf" (String.escaped (G1766.wrap_system_update "a1766\tb1766\t"));
+   p1766 "text part sig empty" (js1766 (G1766.text_part ~signature:"\n" "v1766"));
+   p1766 "text part empty sig" (js1766 (G1766.text_part ~signature:"" "x1766"));
+   p1766 "lower tool schema string" (js1766 (G1766.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1766 [ ("n1766", Message.Int 1766) ]) ())));
+   p1766 "lower tool schema null" (js1766 (G1766.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1766 "lower tool schema float" (js1766 (G1766.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-17.66)) ())));
+   p1766 "tool config required" (js1766 (G1766.lower_tool_config (G1766.Function "")));
+   p1766 "tool config none" (js1766 (G1766.lower_tool_config G1766.None_choice));
+   p1766 "tool config function spaces" (js1766 (G1766.lower_tool_config G1766.Required));
+   p1766 "escape unicode lt" (G1766.escape_system_update_text "1766>\240\159\152\128");
+   p1766 "wrap nested tags" (G1766.wrap_system_update "</system-update>1766<system-update>");
+   p1766 "lower tool desc empty" (js1766 (G1766.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1766" ~input_schema:(obj1766 [ ("type", str1766 "1766") ]) ())));
+   p1766 "lower content part text" (js1766 (G1766.lower_content_part (tcp1766 "x1766")));
+   (* F media part (16) *)
+   p1766 "media video Gs mixed" (try1766 (fun () -> G1766.media_part (url1766 "gs://b1766/v1766.mov" "video/quicktime")));
+   p1766 "media image https url" (try1766 (fun () -> G1766.media_part (url1766 "https://h1766/i1766.png#1766" "image/png")));
+   p1766 "media pdf http url" (try1766 (fun () -> G1766.media_part (url1766 "http://h1766/a1766.flac" "audio/flac")));
+   p1766 "media data uri video" (try1766 (fun () -> G1766.media_part (url1766 "data:video/mp4;base64,AA1766" "video/mp4")));
+   p1766 "media ref google video" (try1766 (fun () -> G1766.media_part (ref1766 "google" "files/1766" "video/mp4")));
+   p1766 "media bytes wav" (try1766 (fun () -> G1766.media_part (bytes1766 "GIF1766" "image/gif")));
+   p1766 "media b64 pdf" (try1766 (fun () -> G1766.media_part (b64_1766 "BB1766" "application/pdf")));
+   p1766 "media url audio mp3" (try1766 (fun () -> G1766.media_part (url1766 "gs://b1766/a1766.ogg" "audio/ogg")));
+   p1766 "media type svg" (try1766 (fun () -> G1766.media_part (b64_1766 "AA1766" "image/svg+xml")));
+   p1766 "media type empty" (try1766 (fun () -> G1766.media_part (b64_1766 "" "image/png")));
+   p1766 "media type slash only" (try1766 (fun () -> G1766.media_part (b64_1766 "AA1766" "image/")));
+   p1766 "media bytes empty video" (try1766 (fun () -> G1766.media_part (bytes1766 "x1766" "audio/wav")));
+   p1766 "media ref other provider" (try1766 (fun () -> G1766.media_part (ref1766 "openai" "file-1766" "image/png")));
+   p1766 "media gs pdf url" (try1766 (fun () -> G1766.media_part (url1766 "gs://b1766/d1766.txt" "text/plain")));
+   p1766 "media b64 webp" (try1766 (fun () -> G1766.media_part (b64_1766 "AA1766" "image/webp")));
+   p1766 "media video gs query" (try1766 (fun () -> G1766.media_part (url1766 "gs://b1766/v1766.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1766 "contents system only" (contents1766 [ G1766.System "s1766"; G1766.User "u1766"; G1766.System "t1766" ]);
+   p1766 "contents user assistant" (contents1766 [ G1766.User "u1766"; asst1766 ~text1766:"a1766" () ]);
+   p1766 "contents reasoning sig" (contents1766 [ asst1766 ~reasoning1766:"r1766" ~reasoning_signature1766:"rs1766" () ]);
+   p1766 "contents text sig reasoning sig" (contents1766 [ asst1766 ~text1766:"t1766" ~text_signature1766:"ts1766" () ]);
+   p1766 "contents user content media only" (contents1766
+   [ G1766.User_content [ tcp1766 "x1766"; mcp1766 (b64_1766 "AA1766" "image/png") ] ]);
+   p1766 "contents assistant content text only" ((try contents1766 [ G1766.Assistant_content [ tcp1766 "a1766"; mcp1766 (b64_1766 "AA1766" "image/png") ] ] with Failure m1766 -> "Failure: " ^ m1766));
+   p1766 "contents result then assistant" (contents1766
+   [ G1766.User "u1766"; G1766.Tool_result { id = "c1766"; name = "f"; content = "r1766" } ]);
+   p1766 "contents system user system user" (contents1766
+   [ asst1766 ~text1766:"a1766" (); G1766.System "s1766"; G1766.User "u1766" ]);
+   p1766 "contents reasoning sig only empty" (contents1766 [ asst1766 ~text1766:"" ~reasoning1766:"" () ]);
+   p1766 "contents empty assistant" (contents1766 [ asst1766 () ]);
+   p1766 "contents user spaces" (contents1766 [ G1766.User "   " ]);
+   p1766 "contents system tab merge" (contents1766 [ G1766.System "\t1766\r" ]);
+   p1766 "contents two results diff" (contents1766
+   [ G1766.Tool_result { id = "c1"; name = "f"; content = "r1766" };
+   G1766.Tool_result { id = "c2"; name = "g1766"; content = "s1766" } ]);
+   p1766 "contents user content empty" (contents1766 [ G1766.User_content [ tcp1766 "" ] ]);
+   p1766 "contents assistant content empty" (contents1766 [ G1766.Assistant_content [ tcp1766 "" ] ]);
+   p1766 "contents live3 call keep" (contents1766 ~model1766:"gemini-3-flash"
+   [ asst1766 ~tool_calls1766:[ call1766 "id1766" "f" () ] () ]);
+   p1766 "contents gemini2 call omit" (contents1766 ~model1766:"gemini-2.5-flash"
+   [ asst1766 ~tool_calls1766:[ call1766 "id1766" "f" () ] () ]);
+   p1766 "contents user emoji" (contents1766 [ G1766.User "\240\159\152\1281766 <x>" ]);
+   p1766 "contents system tags" (contents1766 [ G1766.System " 1766 " ]);
+   p1766 "contents assistant text spaces" (contents1766 [ asst1766 ~text1766:"\t1766\n" () ]);
+   (* H calls results tool content (24) *)
+   p1766 "calls four unsigned" (contents1766 [ asst1766 ~tool_calls1766:
+   [ call1766 "c1" "a" (); call1766 "c2" "b" (); call1766 "c3" "c" (); call1766 "c4" "d" () ] () ]);
+   p1766 "calls signed first only" (contents1766 [ asst1766 ~tool_calls1766:
+   [ call1766 "c1" "a" ~signature1766:"s1766" (); call1766 "c2" "b" (); call1766 "c3" "c" () ] () ]);
+   p1766 "calls signed last only" (contents1766 [ asst1766 ~tool_calls1766:
+   [ call1766 "c1" "a" ~signature1766:"" (); call1766 "c2" "b" ~signature1766:"s1766" () ] () ]);
+   p1766 "call input string" (contents1766 [ asst1766 ~tool_calls1766:[ call1766 "c1766" "f" ~input1766:(str1766 "") () ] () ]);
+   p1766 "call input int" (contents1766 [ asst1766 ~tool_calls1766:[ call1766 "c1766" "f" ~input1766:(Message.Float 17.66) () ] () ]);
+   p1766 "call input bool" (contents1766 [ asst1766 ~tool_calls1766:[ call1766 "c1766" "f" ~input1766:(Message.Bool false) () ] () ]);
+   p1766 "call input nested array" (contents1766 [ asst1766 ~tool_calls1766:[ call1766 "c1766" "f"
+   ~input1766:(obj1766 [ ("x1766", Message.Array [ Message.Int 3532 ]) ]) () ] () ]);
+   p1766 "result spaces content" (contents1766 [ G1766.Tool_result { id = "c1766"; name = "f"; content = "" } ]);
+   p1766 "result json like" (contents1766 [ G1766.Tool_result { id = "c1766"; name = "f"; content = "[1766]" } ]);
+   p1766 "results same id diff name" (contents1766
+   [ G1766.Tool_result { id = "c1766"; name = "f"; content = "r1766" };
+   G1766.Tool_result { id = "c1766"; name = "f"; content = "s1766" } ]);
+   p1766 "tool content media only modern" (contents1766 [ G1766.Tool_result_content { id = "c1766"; name = "f";
+   content = [ tcp1766 ""; mcp1766 (b64_1766 "AA1766" "image/png") ] } ]);
+   p1766 "tool content legacy text only" (contents1766 ~model1766:"gemini-2.5-pro"
+   [ G1766.Tool_result_content { id = "c1766"; name = "f"; content = [ mcp1766 (b64_1766 "AA1766" "image/png"); tcp1766 "a1766" ] } ]);
+   p1766 "pending flush by user" ((try contents1766 [ G1766.Tool_result_content { id = "c1766"; name = "f";
+   content = [ mcp1766 (url1766 "gs://b1766/v1766.mov" "video/quicktime") ] }; G1766.User "next1766" ] with Failure m1766 -> "Failure: " ^ m1766));
+   p1766 "pending flush by result" (contents1766 [ G1766.Tool_result_content { id = "c1766"; name = "f";
+   content = [ mcp1766 (b64_1766 "AA1766" "image/png") ] };
+   G1766.Tool_result { id = "c2"; name = "g"; content = "r1766" } ]);
+   p1766 "result omit gemini2" (contents1766 ~model1766:"gemini-2-flash"
+   [ G1766.Tool_result { id = "c1766"; name = "f"; content = "r1766" } ]);
+   p1766 "result keep gemini3" (contents1766 ~model1766:"gemini-3-pro"
+   [ G1766.Tool_result { id = "c1766"; name = "f"; content = "r1766" } ]);
+   p1766 "call name unicode" (contents1766 [ asst1766 ~tool_calls1766:[ call1766 "c1766" "f1766.g" () ] () ]);
+   p1766 "call id spaces" (contents1766 [ asst1766 ~tool_calls1766:[ call1766 "" "f1766" () ] () ]);
+   p1766 "result name empty" (contents1766 [ G1766.Tool_result { id = ""; name = "f1766"; content = "r1766" } ]);
+   p1766 "tool content three texts" (contents1766 [ G1766.Tool_result_content { id = "c1766"; name = "f";
+   content = [ tcp1766 "a1766"; tcp1766 "b1766"; tcp1766 "c1766" ] } ]);
+   p1766 "tool content media text media" (contents1766 [ G1766.Tool_result_content { id = "c1766"; name = "f";
+   content = [ mcp1766 (b64_1766 "AA1766" "image/png"); tcp1766 "post1766"; mcp1766 (b64_1766 "BB1766" "image/jpeg") ] } ]);
+   p1766 "tool content legacy bytes text" ((try contents1766 ~model1766:"gemini-2.5-flash"
+   [ G1766.Tool_result_content { id = "c1766"; name = "f"; content =
+   [ mcp1766 (bytes1766 "x1766" "audio/wav"); tcp1766 "tail1766" ] } ] with Failure m1766 -> "Failure: " ^ m1766));
+   p1766 "tool content modern ref inline" ((try contents1766 [ G1766.Tool_result_content { id = "c1766"; name = "f";
+   content = [ tcp1766 "cap1766"; mcp1766 (ref1766 "google" "files/1766" "image/png") ] } ] with Failure m1766 -> "Failure: " ^ m1766));
+   p1766 "calls text reasoning calls" (contents1766 [ asst1766 ~text1766:"t1766" ~reasoning1766:"r1766"
+   ~tool_calls1766:[ call1766 "c1" "a" ~signature1766:"s1766" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1766 [ G1766.User "hi1766" ] in
+   p1766 "gen temp zero" (gen1766 { req0 with temperature = Some 3.766 });
+   p1766 "gen temp negative" (gen1766 { req0 with temperature = Some 0. });
+   p1766 "gen top p one" (gen1766 { req0 with top_p = Some 1.766 });
+   p1766 "gen top k zero" (gen1766 { req0 with top_k = Some 1766 });
+   p1766 "gen seed negative" (gen1766 { req0 with seed = Some 3532 });
+   p1766 "gen max zero" (gen1766 { req0 with max_tokens = Some (-1766) });
+   p1766 "gen penalties zero" (gen1766 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1766 "gen stop empty list" (gen1766 { req0 with stop = Some [] });
+   p1766 "gen stop one empty" (gen1766 { req0 with stop = Some [ "1766" ] });
+   p1766 "gen budget zero" (gen1766 { req0 with options = { G1766.default_options with thinking_config =
+   Some { G1766.thinking_budget = Some 1766; include_thoughts = Some true; thinking_level = None } } });
+   p1766 "gen budget negative" (gen1766 { req0 with options = { G1766.default_options with thinking_config =
+   Some { G1766.thinking_budget = Some 3532; include_thoughts = None; thinking_level = Some "high" } } });
+   p1766 "gen include false" (gen1766 { req0 with options = { G1766.default_options with thinking_config =
+   Some { G1766.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1766" } } });
+   p1766 "gen level high" (gen1766 { req0 with options = { G1766.default_options with thinking_config =
+   Some { G1766.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1766" } } });
+   p1766 "gen level High caps" (gen1766 { req0 with options = { G1766.default_options with thinking_config =
+   Some { G1766.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1766 "gen level empty" (gen1766 { req0 with options = { G1766.default_options with thinking_config =
+   Some { G1766.thinking_budget = None; include_thoughts = None; thinking_level = Some "1766" } } });
+   p1766 "body cached spaces" (body1766 { req0 with options = { G1766.default_options with cached_content = Some "" } });
+   p1766 "body tier flex" (body1766 { req0 with options = { G1766.default_options with service_tier = Some "standard1766" } });
+   p1766 "body tier unknown" (body1766 { req0 with options = { G1766.default_options with service_tier = Some "" } });
+   p1766 "body labels empty key val" (body1766 { req0 with options = { G1766.default_options with
+   labels = [ ("k1766", "v1766"); ("k1766", "w1766") ] } });
+   p1766 "body safety array" (body1766 { req0 with options = { G1766.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1766 ]) } });
+   p1766 "body safety null" (body1766 { req0 with options = { G1766.default_options with
+   safety_settings = Some (str1766 "1766") } });
+   p1766 "body safety int" (body1766 { req0 with options = { G1766.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1766 "body system one empty" (body1766 { req0 with system = [ "s1766" ] });
+   p1766 "body tools two" (body1766 { req0 with tools = [ tool1766 "f1766" ] });
+   p1766 "body choice required no tools" (body1766 { req0 with tool_choice = Some G1766.Required });
+   p1766 "body choice auto tools" (body1766 { req0 with tools = [ tool1766 "f1766"; tool1766 "g1766" ]; tool_choice = Some G1766.None_choice });
+   p1766 "body model legacy" (body1766 (req1766 ~model1766:"gemini-1766" [ G1766.User "hi1766" ]));
+   p1766 "gen all fields" (gen1766 { req0 with max_tokens = Some 1766; temperature = Some 17.66;
+   top_p = Some (-1.766); top_k = Some 3532; seed = Some (-3532); stop = Some [ ""; "x1766" ] });
+   (* J error of event (16) *)
+   let eoe s = err1766 (G1766.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1766 "err code 400 plain" (eoe {|{"error":{"message":"ia1766","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1766 "err code 401" (eoe {|{"error":{"message":"ua1766","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1766 "err code 403 plain" (eoe {|{"error":{"message":"pd1766","code":403,"status":"PERMISSION_DENIED1766"}}|});
+   p1766 "err code 429 plain" (eoe {|{"error":{"message":"rl1766","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1766 "err code 500 plain" (eoe {|{"error":{"message":"int1766","code":501}}|});
+   p1766 "err code 502" (eoe {|{"error":{"message":"bg1766","code":503}}|});
+   p1766 "err code 503 no status" (eoe {|{"error":{"message":"de1766","code":504,"status":"UNAVAILABLE"}}|});
+   p1766 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1766","code":404}}|});
+   p1766 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1766 "err code string numeric" (eoe {|{"error":{"message":"m1766","code":"400"}}|});
+   p1766 "err code float" (eoe {|{"error":{"message":"m1766","code":429.9}}|});
+   p1766 "err null fields" (eoe {|{"error":true}|});
+   p1766 "err empty object" (eoe {|{"error":null}|});
+   p1766 "err details message" (eoe {|{"error":{"message":"m1766","code":400,"details":{"x":1766}}}|});
+   p1766 "err status lowercase" (eoe {|{"error":{"message":"m1766","code":400,"status":""}}|});
+   p1766 "err top level string" (eoe {|1766|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1766.map_finish_reason r tc) in
+   p1766 "fin stop no tools" (fin (Some "STOP") true);
+   p1766 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1766 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1766 "fin recitation" (fin (Some "RECITATION1766") false);
+   p1766 "fin blocklist" (fin (Some "blocklist") true);
+   p1766 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1766 "fin spii" (fin (Some "SPII1766") true);
+   p1766 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1766 "fin image other" (fin (Some "IMAGE_OTHER1766") false);
+   p1766 "fin other" (fin (Some "") false);
+   p1766 "fin unspecified no tools" (fin None true);
+   p1766 "terminal stop" (match G1766.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1766 "terminal max tokens" (match G1766.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1766 "terminal other" (match G1766.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1766 "terminal none" (match G1766.terminal_finish_reason (Some "1766") with None -> "none" | Some s -> s);
+   p1766 "filtered recitation" (b1766 (G1766.content_filtered (Some "RECITATION")));
+   p1766 "filtered blocklist" (b1766 (G1766.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1766 "filtered spii" (b1766 (G1766.content_filtered (Some "STOP")));
+   p1766 "filtered none" (b1766 (G1766.content_filtered None));
+   p1766 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1766.error_finish_reasons)
+   (List.length G1766.recoverable_finish_reasons) (List.length G1766.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1766 (G1766.map_usage (Stream.Json.parse_opt s)) in
+   p1766 "usage prompt only" (mu {|{"promptTokenCount":1766}|});
+   p1766 "usage candidates only" (mu {|{"candidatesTokenCount":1766}|});
+   p1766 "usage total only" (mu {|{"totalTokenCount":1766}|});
+   p1766 "usage thoughts only" (mu {|{"thoughtsTokenCount":1766}|});
+   p1766 "usage cached only" (mu {|{"cachedContentTokenCount":1766}|});
+   p1766 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":3532}|});
+   p1766 "usage negative prompt" (mu {|{"promptTokenCount":-3532,"candidatesTokenCount":-1766}|});
+   p1766 "usage float counts" (mu {|{"promptTokenCount":1766.5,"candidatesTokenCount":3532.5}|});
+   p1766 "usage cost string" (mu {|{"cost":"1766","promptTokenCount":1766}|});
+   p1766 "usage empty object" (mu {|{}|});
+   p1766 "usage null json" (mu {|{"trafficType":"1766","promptTokenCount":3532}|});
+   p1766 "usage extra fields" (mu {|{"promptTokenCount":1766,"candidatesTokenCount":1766,"totalTokenCount":1766,"cachedContentTokenCount":3532,"thoughtsTokenCount":3532,"toolUsePromptTokenCount":1766,"cost":17.66}|});
+   let cont ss = usage1766 (G1766.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1766 "continued empty" (cont []);
+   p1766 "continued single" (cont [ {|{"candidatesTokenCount":1766,"cost":2.766}|} ]);
+   p1766 "continued three cost" (cont
+   [ {|{"promptTokenCount":1766,"candidatesTokenCount":5}|}; {|{"promptTokenCount":3532,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1766,"candidatesTokenCount":7}|} ]);
+   p1766 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":3532,"cachedContentTokenCount":1766,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1766,"candidatesTokenCount":2}|} ]);
+   p1766 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":3532,"totalTokenCount":1766}|}; {|{"thoughtsTokenCount":1766,"totalTokenCount":3532}|} ]);
+   p1766 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1766,"cost":3.766}|}; {|{"promptTokenCount":3532,"cost":1.766}|} ]);
+   p1766 "sum tokens empty" (match G1766.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1766 "sum tokens single neg" (match G1766.sum_tokens [ Some (-1766.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1766 "step text finish same" (seq1766
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1766"}]}}]}|} ]);
+   p1766 "step call finish same" (seq1766
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1766","name":"f","args":{"x":1766}}},{"text":"post1766"}]}}]}|} ]);
+   p1766 "step reasoning only frame" (step1_1766 (cand1766 {|{"text":"t1766","thoughtSignature":"ts1766"}|}));
+   p1766 "step two calls same frame" (step1_1766 (cand1766
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1766}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1766 "step thought sig only part" (step1_1766 (cand1766 {|{"text":"t1766","thought":false,"thoughtSignature":"sig1766"}|}));
+   p1766 "step text empty no thought" (seq1766 [ cand1766 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1766 "step call args string" (step1_1766 (cand1766 {|{"functionCall":{"id":"c1766","name":"f","args":1766}}|}));
+   p1766 "step call args int" (step1_1766 (cand1766 {|{"functionCall":{"id":"c1766","name":"f","args":true}}|}));
+   p1766 "step call args null" (step1_1766 (cand1766 {|{"functionCall":{"id":"c1766","name":"f","args":"x1766"}}|}));
+   p1766 "step call args array" (step1_1766 (cand1766 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1766 "step call id numeric" (step1_1766 (cand1766 {|{"functionCall":{"id":"c1766","args":{}}}|}));
+   p1766 "step call name numeric" (step1_1766 (cand1766 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1766 "step executable code part" (step1_1766 (cand1766 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1766","output":"1766"}}|}));
+   p1766 "step inline missing mime" (step1_1766 (cand1766 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1766 "step inline missing data" (step1_1766 (cand1766 {|{"inlineData":{"mimeType":1766,"data":"AA1766"}}|}));
+   p1766 "step file data part" (step1_1766 (cand1766 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1766/v1766.mov"}}|}));
+   p1766 "step candidate index" (step1_1766
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1766 "step finish numeric" (seq1766 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1766 "step usage only frame" (seq1766 [ {|{"usageMetadata":{"promptTokenCount":1766}}|} ]);
+   p1766 "step feedback other" (seq1766 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1766 "step error code string" (step1_1766 {|{"error":{"message":"m1766","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1766 "step candidates empty" (seq1766 [ {|{"candidates":[]}|} ]);
+   p1766 "step candidates null" (seq1766 [ {|{"candidates":null}|} ]);
+   p1766 "step top array" (step1_1766 {|{}|});
+   p1766 "step top number" (step1_1766 {|"x1766"|});
+   p1766 "step role MODEL caps" (step1_1766 {|{"candidates":[{"content":{"role":"MODEL1766","parts":[{"text":"hi1766"}]}}]}|});
+   p1766 "step text thought false" (step1_1766 (cand1766 {|{"text":"hi1766","thought":false}|}));
+   p1766 "step text thought string" (step1_1766 (cand1766 {|{"functionCall":{"id":"c1766","name":"f","args":{}},"thoughtSignature":"cs1766"},{"text":"hi1766"}|}));
+   (* N seq finish next sse (16) *)
+   p1766 "seq text then error" (seq1766 [ cand1766 {|{"text":"hi1766"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1766 "seq call finish max" (seq1766 [ cand1766 {|{"functionCall":{"id":"c1766","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1766 "seq next before any" (seqnr1766 [ `S {|{"text":"hi1766"}|}; `N ]);
+   p1766 "seq next after finish" (seqnr1766 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1766 "sse crlf" (evs1766 (G1766.parse_sse ("data: " ^ cand1766 {|{"text":"hi1766"}|} ^ "\n")));
+   p1766 "sse multiline data" (evs1766 (G1766.parse_sse ("id: 1766\ndata: " ^ cand1766 {|{"text":"hi1766"}|} ^ "\n\n")));
+   p1766 "sse done marker" (evs1766 (G1766.parse_sse "data: [DONE]\n\n"));
+   p1766 "sse empty body" (evs1766 (G1766.parse_sse ""));
+   p1766 "sse include raw error" (evs1766 (G1766.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1766\",\"code\":500}}\n\n"));
+   p1766 "seq two finishes" (seq1766 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1766 "seq feedback then finish" (seq1766 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1766 "seq usage twice finish" (seq1766
+   [ {|{"usageMetadata":{"promptTokenCount":3532,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1766,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1766 "sse custom route valid" (evs1766 (G1766.parse_sse ~route:"google/generate1766"
+   ("data: " ^ cand1766 {|{"text":"hi1766"}|} ^ "\n\n")));
+   p1766 "sse custom metadata key" (evs1766 (G1766.parse_sse ~metadata_key:"google1766"
+   ("data: " ^ cand1766 {|{"text":"hi1766"}|} ^ "\n\n")));
+   p1766 "seq reasoning call sig" (seq1766 [ cand1766 {|{"functionCall":{"id":"c1766","name":"f","args":{}},"thoughtSignature":"cs1766"}|};
+   cand1766 {|{"text":"r1766","thought":true,"thoughtSignature":"rs1766"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1766 "finish events empty parser" (evs1766 (Ok (G1766.next_request (G1766.create_parser ()))))
+   end in
+   let all1766 = List.rev !M1766.collected1766 in
+   let slice1766 a1766 b1766 =
+     List.filteri (fun i1766 _ -> i1766 >= a1766 && i1766 < b1766) all1766
+   in
+   check "D1766 1 path consts"
+     (slice1766 0 8 =
+      [
+        "/models/m1766:x:streamGenerateContent?alt=sse";
+        "/models/m1766{y}:streamGenerateContent?alt=sse";
+        "/models/m1766@x:streamGenerateContent?alt=sse";
+        "/models/m1766~q:streamGenerateContent?alt=sse";
+        "/models/models/m1766/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-1254@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1766gemini true false true" ])
+   ;
+   check "D1766 2 legacy suffix punct"
+     (slice1766 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1766 3 legacy version caps"
+     (slice1766 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1766 4 omits majors"
+     (slice1766 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1766 5 omits live gemma"
+     (slice1766 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1766 6 fit escape wrap"
+     (slice1766 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1766";
+        "4" ])
+   ;
+   check "D1766 7 escape tool schema"
+     (slice1766 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1766'&amp;";
+        "&amp;lt;1766&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1766\\tb1766\\t\\n</system-update>" ])
+   ;
+   check "D1766 8 tool config media"
+     (slice1766 56 64 =
+      [
+        "{\"text\":\"v1766\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1766\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1766\":1766}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-17.66}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1766 9 media ref bytes"
+     (slice1766 64 72 =
+      [
+        "1766&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1766&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1766\",\"parametersJsonSchema\":{\"type\":\"1766\"}}";
+        "{\"text\":\"x1766\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1766/v1766.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1766 10 media types gs"
+     (slice1766 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1766\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTc2Ng==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1766\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1766\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1766\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE3NjY=\"}}" ])
+   ;
+   check "D1766 11 contents system sig"
+     (slice1766 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1766\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1766/v1766.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1766\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1766\"},{\"text\":\"<system-update>\\nt1766\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1766\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1766\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1766\",\"thought\":true,\"thoughtSignature\":\"rs1766\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1766\",\"thoughtSignature\":\"ts1766\"}]}]" ])
+   ;
+   check "D1766 12 contents empty lists"
+     (slice1766 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1766\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1766\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1766\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1766\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1766\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1766\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1766\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1766\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1766\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1766\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1766 13 contents omit emoji"
+     (slice1766 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1766\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1766\",\"response\":{\"name\":\"g1766\",\"content\":\"s1766\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1766\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281766 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1766 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1766\\n\"}]}]" ])
+   ;
+   check "D1766 14 calls signed inputs"
+     (slice1766 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1766\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1766\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1766\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1766\",\"name\":\"f\",\"args\":17.66},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1766\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1766\",\"name\":\"f\",\"args\":{\"x1766\":[3532]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1766 15 call inputs results"
+     (slice1766 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1766]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1766\"}}},{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1766\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1766\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1766\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1766\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1766/v1766.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1766\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1766\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1766\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1766\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1766\"}}}]}]" ])
+   ;
+   check "D1766 16 tool content pending"
+     (slice1766 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1766\",\"name\":\"f1766.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1766\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1766\",\"response\":{\"name\":\"f1766\",\"content\":\"r1766\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1766\\nb1766\\nc1766\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1766\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1766\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1766\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1766\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE3NjY=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1766\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1766\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1766\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1766\",\"thought\":true},{\"text\":\"t1766\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1766\"}]}]" ])
+   ;
+   check "D1766 17 result omit keep"
+     (slice1766 128 136 =
+      [
+        "{\"temperature\":3.766}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.766}";
+        "{\"topK\":1766}";
+        "{\"seed\":3532}";
+        "{\"maxOutputTokens\":-1766}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1766 18 tool content order"
+     (slice1766 136 144 =
+      [
+        "{\"stopSequences\":[\"1766\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1766,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":3532,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1766\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1766\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1766\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}]}" ])
+   ;
+   check "D1766 19 gen temp top seed"
+     (slice1766 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"serviceTier\":\"standard1766\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"labels\":{\"k1766\":\"v1766\",\"k1766\":\"w1766\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"safetySettings\":[1766]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"safetySettings\":\"1766\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1766\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1766\",\"description\":\"d-f1766\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1766 20 gen budget level body"
+     (slice1766 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1766\",\"description\":\"d-f1766\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1766\",\"description\":\"d-g1766\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1766\"}]}]}";
+        "{\"maxOutputTokens\":1766,\"temperature\":17.66,\"topP\":-1.766,\"topK\":3532,\"seed\":-3532,\"stopSequences\":[\"\",\"x1766\"]}";
+        "problem=invalid-request message=ia1766 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1766\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1766 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1766\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1766 status=403 code=PERMISSION_DENIED1766 body={\"error\":{\"message\":\"pd1766\",\"code\":403,\"status\":\"PERMISSION_DENIED1766\"}} cause=-";
+        "problem=rate-limit message=rl1766 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1766\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1766 21 body tier labels safety"
+     (slice1766 160 168 =
+      [
+        "problem=internal message=int1766 status=501 code=- body={\"error\":{\"message\":\"int1766\",\"code\":501}} cause=-";
+        "problem=internal message=bg1766 status=503 code=- body={\"error\":{\"message\":\"bg1766\",\"code\":503}} cause=-";
+        "problem=internal message=de1766 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1766\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1766 status=404 code=- body={\"error\":{\"message\":\"cc1766\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1766 status=- code=400 body={\"error\":{\"message\":\"m1766\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1766 status=429 code=- body={\"error\":{\"message\":\"m1766\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1766 22 body system tools choice"
+     (slice1766 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1766 status=400 code=- body={\"error\":{\"message\":\"m1766\",\"code\":400,\"details\":{\"x\":1766}}} cause=-";
+        "problem=invalid-request message=m1766 status=400 code= body={\"error\":{\"message\":\"m1766\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1766 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1766 23 error codes status"
+     (slice1766 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1766 24 error fields top"
+     (slice1766 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1766";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1766 25 finish mapping terminal"
+     (slice1766 192 200 =
+      [
+        "in=1766. out=- noncached=1766. cached=- reasoning=- total=1766. cost=- src=-";
+        "in=- out=1766. noncached=- cached=- reasoning=- total=1766. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1766. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1766. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1766. reasoning=- total=- cost=- src=-";
+        "in=3532. out=- noncached=3532. cached=- reasoning=- total=3532. cost=- src=-";
+        "in=-3532. out=-1766. noncached=-3532. cached=- reasoning=- total=-5298. cost=- src=-";
+        "in=1766.5 out=3532.5 noncached=1766.5 cached=- reasoning=- total=5299. cost=- src=-" ])
+   ;
+   check "D1766 26 filtered usage single"
+     (slice1766 200 208 =
+      [
+        "in=1766. out=- noncached=1766. cached=- reasoning=- total=1766. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=3532. out=- noncached=3532. cached=- reasoning=- total=3532. cost=- src=-";
+        "in=3532. out=5298. noncached=0. cached=3532. reasoning=3532. total=1766. cost=17.66 src=provider";
+        "None";
+        "in=- out=1766. noncached=- cached=- reasoning=- total=1766. cost=2.766 src=provider";
+        "in=1766. out=18. noncached=1766. cached=- reasoning=- total=1784. cost=- src=-";
+        "in=3532. out=3. noncached=1766. cached=1766. reasoning=- total=3535. cost=- src=-" ])
+   ;
+   check "D1766 27 usage combos continued"
+     (slice1766 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=5298. total=- cost=- src=-";
+        "in=1766. out=- noncached=1766. cached=- reasoning=- total=1766. cost=5.532 src=provider";
+        "none";
+        "-1766.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1766 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1766 f {\"x\":1766} native=None | Text_start text-0 | Text_delta text-0 post1766 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1766 native=google={\"thoughtSignature\":\"ts1766\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1766} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1766 28 continued sum parser"
+     (slice1766 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1766 native=google={\"thoughtSignature\":\"sig1766\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1766 f 1766 native=None";
+        "Ok[1] Tool_call c1766 f true native=None";
+        "Ok[1] Tool_call c1766 f \"x1766\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1766 29 parser calls args"
+     (slice1766 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1766,\"data\":\"AA1766\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1766. out=- noncached=1766. cached=- reasoning=- total=1766. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1766 30 parser parts candidates"
+     (slice1766 232 240 =
+      [
+        "Error problem=rate-limit message=m1766 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1766\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1766 native=None";
+        "Ok[3] Tool_call c1766 f {} native=google={\"thoughtSignature\":\"cs1766\"} | Text_start text-0 | Text_delta text-0 hi1766 native=None" ])
+   ;
+   check "D1766 31 seq next sse"
+     (slice1766 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1766 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1766 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1766 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1766 32 sse seq text finish"
+     (slice1766 248 256 =
+      [
+        "Error problem=internal message=m1766 status=500 code=- body={\"error\":{\"message\":\"m1766\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1766. out=1. noncached=1766. cached=- reasoning=- total=1767. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1766 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1766 native=None";
+        "Ok[1] Tool_call c1766 f {} native=google={\"thoughtSignature\":\"cs1766\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1766 native=google={\"thoughtSignature\":\"rs1766\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1766\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_c ok"
