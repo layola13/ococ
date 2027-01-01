@@ -99,7 +99,7 @@ let definitions =
       ~pinned:true ();
     def ~namespace:"opencode" ~name:"worktree_create" ~id:"opencode.tools"
       ~description:"Create a named worktree. Returns its directory."
-      ~pinned:true ();
+      ~permission_action:"edit" ~pinned:true ();
     def ~namespace:"opencode" ~name:"worktree_list" ~id:"opencode.tools"
       ~description:"List a repository's worktrees." ~pinned:true
       ~idempotent:true ();
@@ -822,10 +822,9 @@ let models_search ~own ~query ~provider ~all ~limit ~offset entries =
    executes: only leaves whose execute asserts get a request here
    (rename/models/list/... assert nothing in the original, so a
    whole-tool deny reaches them only through snapshot filtering).
-   - opencode.session.move: file-access authorizeExternal on the
-     destination (the project's own worktrees are exempt in the
-     original; the loop has no worktree list, so an outside-cwd
-     worktree destination still asks here).
+   - opencode.session.move/create external_directory and the
+     2.7 opencode_session_* asserts run in the wire handler,
+     which has the worktree list for the exemption.
    - opencode.worktree_remove: edit on the directory (opencode.ts;
      no external_directory assert in the original).
    - machine.copy/move: authorizeExternal([source; target]), read
@@ -949,11 +948,6 @@ let leaf_request action target =
 
 let permission_requests ~cwd definition input =
   match qualified_path definition with
-  | "opencode.session.move" -> (
-      match string_field input "directory" with
-      | Some directory ->
-          external_request [ perm_target ~cwd ~directory:true directory ]
-      | None -> [])
   | "opencode.worktree_remove" -> (
       match string_field input "directory" with
       | Some directory ->

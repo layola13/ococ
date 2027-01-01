@@ -178,6 +178,48 @@ let resolve_path ~base input =
 
 let is_dir path = try Sys.is_directory path with _ -> false
 
+(* 2.7 mutating session/worktree tools assert before acting
+   (tool/plugin/{opencode,cross-session,session-interrupt}.ts):
+   opencode_session_{rename,move,create,prompt,interrupt} with
+   save ["*"] and metadata {input}, worktree_create edit on the
+   project directory, session.create external_directory on an
+   outside destination (project worktrees exempt). The tool loop
+   installs the leaf authorizer; a denial raises its settlement
+   there, an Error here is the test/host path. *)
+let assert_permission action resources input_fields =
+  Permission.assert_leaf
+    {
+      Permission.action;
+      resources;
+      save = Some [ "*" ];
+      metadata = [ ("input", Message.Object input_fields) ];
+    }
+
+let assert_external env ~base directory =
+  let target =
+    Tool_read.resolve_target ~cwd:base ~kind:File_access.Directory directory
+  in
+  match target.external_directory with
+  | None -> Ok ()
+  | Some external_ ->
+      let service, project = env.worktree () in
+      let in_worktree =
+        List.exists
+          (fun (entry : Worktree.directory_entry) ->
+            Tool_read.contains ~root:entry.directory directory)
+          (Worktree.list service project)
+      in
+      if in_worktree then Ok ()
+      else
+        Permission.assert_leaf
+          {
+            Permission.action = "external_directory";
+            resources = [ external_.resource ];
+            save =
+              Some [ Option.value external_.save ~default:external_.resource ];
+            metadata = [];
+          }
+
 (* ---------- opencode.session.rename / move ---------- *)
 
 let rename env input =
@@ -187,7 +229,16 @@ let rename env input =
   match Tool_namespace.rename_title input with
   | Error message -> fail message
   | Ok title -> (
-      match Session_store.get env.store session_id with
+      match
+        assert_permission "opencode_session_rename" [ session_id ]
+          [
+            ("sessionID", Message.String session_id);
+            ("title", Message.String title);
+          ]
+      with
+      | Error message -> fail message
+      | Ok () -> (
+          match Session_store.get env.store session_id with
       | None -> fail (Printf.sprintf "Unable to rename session %s" session_id)
       | Some session ->
           session.Session.title <- Some title;
@@ -203,7 +254,7 @@ let rename env input =
                    ("sessionID", Message.String session_id);
                    ("title", Message.String title);
                  ])
-            (Tool_namespace.renamed_content session_id title))
+            (Tool_namespace.renamed_content session_id title)))
 
 let move env input =
   let session_id =
@@ -225,7 +276,22 @@ let move env input =
           resolve_path ~base:session.Session.location.directory directory_input
         in
         (match
-           Session_deep.resolve_destination
+           assert_external env ~base:session.Session.location.directory
+             directory
+         with
+        | Error message -> fail message
+        | Ok () -> (
+            match
+              assert_permission "opencode_session_move" [ directory ]
+                [
+                  ("sessionID", Message.String session_id);
+                  ("directory", Message.String directory);
+                ]
+            with
+            | Error message -> fail message
+            | Ok () -> (
+                match
+                  Session_deep.resolve_destination
              ~session_directory:session.Session.location.directory
              ~home:env.home directory_input
          with
@@ -258,22 +324,37 @@ let move env input =
                      ("sessionID", Message.String session_id);
                      ("directory", Message.String directory);
                    ])
-              (Tool_namespace.moved_content session_id directory))
+              (Tool_namespace.moved_content session_id directory))))
 
 (* ---------- opencode.worktree_* ---------- *)
 
 let worktree_create env input =
   let name = Option.value (string_field input "name") ~default:"" in
   let service, project = env.worktree () in
+  let target =
+    Tool_read.resolve_target ~cwd:env.directory ~kind:File_access.Directory
+      project.worktree
+  in
   match
-    Worktree.create service project
+    Permission.assert_leaf
+      {
+        Permission.action = "edit";
+        resources = [ target.resource ];
+        save = Some [ "*" ];
+        metadata = [];
+      }
+  with
+  | Error message -> fail message
+  | Ok () -> (
+      match
+        Worktree.create service project
       { Worktree.project_id = project.id; name = Some (String.trim name); branch = None; from = None; directory = None }
   with
   | Ok info ->
       ok
         ~output:(message_of_json (Worktree.info_to_json info))
         (Tool_namespace.worktree_created_content info.directory)
-  | Error _ -> fail (Printf.sprintf "Unable to create worktree %s" name)
+      | Error _ -> fail (Printf.sprintf "Unable to create worktree %s" name))
 
 let worktree_list env =
   let service, project = env.worktree () in
@@ -375,6 +456,29 @@ let session_create env input =
         resolve_path ~base:from.Session.location.directory
           (Option.value (string_field input "directory") ~default:".")
       in
+      let permission_error =
+        match
+          assert_external env ~base:from.Session.location.directory directory
+        with
+        | Error message -> Some message
+        | Ok () -> (
+            let optional name =
+              match string_field input name with
+              | Some value -> [ (name, Message.String value) ]
+              | None -> []
+            in
+            match
+              assert_permission "opencode_session_create" [ directory ]
+                ([ ("directory", Message.String directory) ]
+                @ optional "title" @ optional "agent" @ optional "model"
+                @ optional "prompt")
+            with
+            | Error message -> Some message
+            | Ok () -> None)
+      in
+      match permission_error with
+      | Some message -> fail message
+      | None ->
       if not (is_dir directory) then
         fail (Tool_namespace.directory_missing directory)
       else
@@ -446,17 +550,27 @@ let session_prompt env input =
       match Session_store.get env.store session_id with
       | None ->
           fail (Printf.sprintf "Unable to prompt session %s" session_id)
-      | Some target ->
-          env.deliver_prompt ~session_id:target.Session.id
-            ~text:(Option.value (string_field input "text") ~default:"")
-            ~delivery:
-              (if Option.value (bool_field input "queue") ~default:false
-               then "queue"
-               else "steer")
-            ~origin:from.Session.id;
-          ok
-            ~output:(Message.Object [ ("delivered", Message.Bool true) ])
-            (Tool_namespace.prompt_delivered_content target.Session.id))
+      | Some target -> (
+          let queue = Option.value (bool_field input "queue") ~default:false in
+          match
+            assert_permission "opencode_session_prompt" [ session_id ]
+              ([
+                 ("sessionID", Message.String session_id);
+                 ( "text",
+                   Message.String
+                     (Option.value (string_field input "text") ~default:"") );
+               ]
+              @ if queue then [ ("queue", Message.Bool true) ] else [])
+          with
+          | Error message -> fail message
+          | Ok () ->
+              env.deliver_prompt ~session_id:target.Session.id
+                ~text:(Option.value (string_field input "text") ~default:"")
+                ~delivery:(if queue then "queue" else "steer")
+                ~origin:from.Session.id;
+              ok
+                ~output:(Message.Object [ ("delivered", Message.Bool true) ])
+                (Tool_namespace.prompt_delivered_content target.Session.id)))
 
 (* ---------- opencode.session.search / read ---------- *)
 
@@ -841,7 +955,13 @@ let session_interrupt env input =
       in
       if ancestor env.session_id then
         fail Tool_namespace.interrupt_self_error
-      else begin
+      else
+        match
+          assert_permission "opencode_session_interrupt" [ session_id ]
+            [ ("sessionID", Message.String session_id) ]
+        with
+        | Error message -> fail message
+        | Ok () -> begin
         let rec stop id =
           env.interrupt_session id;
           Session_store.children env.store id

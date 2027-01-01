@@ -484,4 +484,112 @@ let () =
          && e.namespace_description <> [])
        entries);
 
+  (* 2.7 permission asserts on mutating session/worktree tools:
+     rename/move/create/prompt/interrupt assert their
+     opencode_session_* action, session.create checks
+     external_directory first (project worktrees exempt), and
+     worktree_create requires edit. A denied assert must leave
+     no mutation behind. *)
+  let perm_requests = ref [] in
+  let perm_deny = ref [] in
+  Permission.leaf_authorizer :=
+    Some
+      (fun (request : Permission.leaf_request) ->
+        perm_requests := request :: !perm_requests;
+        if List.mem request.action !perm_deny then
+          Error ("denied:" ^ request.action)
+        else Ok ());
+  let perm_actions () =
+    List.rev_map (fun (r : Permission.leaf_request) -> r.action) !perm_requests
+  in
+  let last_request action =
+    List.find (fun (r : Permission.leaf_request) -> r.action = action)
+      !perm_requests
+  in
+  perm_deny := [ "opencode_session_rename" ];
+  check "rename denied"
+    (contains
+       (error_of
+          (call "opencode.session.rename" (obj [ ("title", str "Nope") ])))
+       "denied:opencode_session_rename"
+    && caller.title = Some "New title");
+  let rename_req = last_request "opencode_session_rename" in
+  check "rename request shape"
+    (rename_req.resources = [ caller.id ]
+    && rename_req.save = Some [ "*" ]
+    && contains
+         (Json.to_string
+            (Tool_namespace_wire.json_of_message
+               (Message.Object rename_req.metadata)))
+         "\"title\":\"Nope\"");
+  perm_deny := [ "opencode_session_move" ];
+  let child_session =
+    match Session_store.get store child_id with
+    | Some session -> session
+    | None -> failwith "child session"
+  in
+  let child_dir_before = child_session.location.directory in
+  check "move denied"
+    (contains
+       (error_of
+          (call "opencode.session.move"
+             (obj [ ("sessionID", str child_id); ("directory", str tmp) ])))
+       "denied:opencode_session_move"
+    && child_session.location.directory = child_dir_before);
+  perm_deny := [ "opencode_session_prompt" ];
+  let delivered_before = List.length !delivered in
+  check "prompt denied"
+    (contains
+       (error_of
+          (call "opencode.session.prompt"
+             (obj [ ("sessionID", str child_id); ("text", str "no") ])))
+       "denied:opencode_session_prompt"
+    && List.length !delivered = delivered_before);
+  perm_deny := [ "opencode_session_interrupt" ];
+  let interrupted_before = List.length !interrupted in
+  check "interrupt denied"
+    (contains
+       (error_of
+          (call "opencode.session.interrupt"
+             (obj [ ("sessionID", str child_id) ])))
+       "denied:opencode_session_interrupt"
+    && List.length !interrupted = interrupted_before);
+  perm_deny := [ "edit" ];
+  check "worktree_create denied"
+    (contains
+       (error_of
+          (call "opencode.worktree_create" (obj [ ("name", str "perm") ])))
+       "denied:edit");
+  (* session.create outside the caller directory: external first *)
+  let external_dir = Filename.dirname tmp in
+  perm_requests := [];
+  perm_deny := [ "external_directory" ];
+  check "create external denied"
+    (contains
+       (error_of
+          (call "opencode.session.create"
+             (obj [ ("directory", str external_dir) ])))
+       "denied:external_directory");
+  check "create external before create assert"
+    (perm_actions () = [ "external_directory" ]);
+  (* a project worktree destination is exempt from external *)
+  ignore
+    (Worktree.store_create_row worktree_service.store ~project_id:"proj"
+       ~directory:external_dir ());
+  perm_requests := [];
+  check "create in worktree exempt"
+    (contains
+       (content_of
+          (call "opencode.session.create"
+             (obj [ ("directory", str external_dir) ])))
+       "Created session"
+    && perm_actions () = [ "opencode_session_create" ]);
+  perm_deny := [ "opencode_session_create" ];
+  check "create denied"
+    (contains
+       (error_of (call "opencode.session.create" (obj [])))
+       "denied:opencode_session_create");
+  perm_deny := [];
+  Permission.leaf_authorizer := None;
+
   print_endline "test_ns_wire ok"
