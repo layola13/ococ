@@ -6202,10 +6202,9 @@ let schedule_fire dispatch task =
   in
   match dispatch_thread dispatch ~kind:"schedule" action with
   | Error message -> finish "failed" message
-  | Ok (thread_id, _dispatch_id) ->
-      let done_, text =
-        wait_thread dispatch thread_id timeout_sec
-      in
+  | Ok dispatched ->
+      let thread_id = dispatched.thread_id in
+      let done_, text = dispatched.wait timeout_sec in
       if done_ then
         finish "success"
           (Printf.sprintf "thread=%s %s" thread_id text)
