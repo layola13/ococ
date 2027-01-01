@@ -30,3 +30,4 @@ CI fix batch: openairouter CRLF build, chat-search gate polling, mcp prompts rel
 Windows panel gate: retype slash once if lazy plugin registration lagged.
 Runtest baseline: flaky test_tool_loop/test_tui16 re-registered.
 Windows TUI plugins: drive/UNC plugin paths normalized to C:/... spelling (was /C:\... naming nothing, panels showed install hint).
+cxu-web chat-search gate: media scopes browse empty-term with reopen retry (streaming rows snapshot flake).

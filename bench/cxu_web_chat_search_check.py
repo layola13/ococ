@@ -49,13 +49,32 @@ await openBtn.click();
 await page.waitForTimeout(600);
 await page.locator("[data-testid='chat-search-input']").fill("cat");
 if (!(await waitText("searchseed cat photo"))) fail += "keyword result missing\n";
-await page.locator("[data-testid='chat-search-scope-image']").click();
-const imgOk = await waitText("cat.png");
-const imgItems = await page.locator("[data-testid='chat-search-media-item']").count();
-if (!imgItems || !imgOk) fail += "image list missing cat.png\n";
+// Media scopes browse with an empty term (needle filtering is
+// covered by the keyword check above); retry by reopening the
+// panel, whose rows snapshot can lag the seeded attachments
+// while the assistant turn is still streaming (CI flake:
+// image scope read "No matches" with the row in transcript).
+async function waitMedia(scope, name) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.locator("[data-testid='chat-search-input']").fill("");
+    await page.locator(`[data-testid='chat-search-scope-${scope}']`).click();
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      const items = page.locator("[data-testid='chat-search-media-item']");
+      if ((await items.count()) > 0 &&
+          ((await items.first().textContent()) || "").includes(name)) return true;
+      await page.waitForTimeout(500);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(800);
+    await openBtn.click();
+    await page.waitForTimeout(800);
+  }
+  return false;
+}
+if (!(await waitMedia("image", "cat.png"))) fail += "image list missing cat.png\n";
 await page.screenshot({ path: `${shotDir}/01-image-list.png` });
-await page.locator("[data-testid='chat-search-scope-video']").click();
-if (!(await waitText("clip.mp4"))) fail += "video list missing clip.mp4\n";
+if (!(await waitMedia("video", "clip.mp4"))) fail += "video list missing clip.mp4\n";
 const vid = page.locator("[data-testid='chat-search-media-item']").first();
 if (await vid.count()) { await vid.click(); await page.waitForTimeout(800); }
 await page.screenshot({ path: `${shotDir}/02-video-list.png` });
