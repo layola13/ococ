@@ -979,11 +979,11 @@ let providers_json () =
    was a panel stub). Every web relay surface reads/writes
    this store; mutations then run the cxu plugin's own
    sync so /model hot-loads exactly like a TUI edit.
-   Keys never leave in list/detail projections: masked
+   Keys never leave in list projections: masked
    apiKeyPreview (original previewSecret caliber) +
-   hasKey only. Explicit relay-config/backup export is
-   the original includesSecrets surface, admin-gated by
-   the cxu credential upstream. *)
+   hasKey only. Provider details, relay-config/backup
+   export are the original admin includesSecrets
+   surfaces, token-gated upstream. *)
 
 let store_path () =
   match Sys.getenv_opt "CXU_STORE" with
@@ -1125,6 +1125,59 @@ let project_provider_public provider =
         @ (match preview with
            | Some preview ->
                [ ("apiKeyPreview", Json.String preview) ]
+           | None -> [])
+      in
+      Json.Object
+        (fields
+        @ List.filter
+            (fun (name, _) -> not (List.mem_assoc name fields))
+            [ ("kind", Json.String "responsesRelay");
+              ("nativeModels", Json.Array []);
+              ("modelAliases", Json.Array []);
+              ("createdAt", Json.Number "0");
+              ("updatedAt", Json.Number "0") ])
+  | other -> other
+
+(* GET /api/provider/details is the original admin-only
+   full ProviderConfig surface (providerStore.get): the
+   edit dialog prefills group keys from it and the share
+   export encrypts exactly this object, so sanitizing it
+   made web shares carry no keys (user 2027-01-01 share
+   receive/export). Same exposure class as the
+   includesSecrets relay-config export, token-gated
+   upstream; list projections stay masked. Defaults +
+   apiKeyPreview mirror project_provider_public. *)
+let provider_details_json provider =
+  match provider with
+  | Json.Object fields ->
+      let preview =
+        match provider_first_key provider with
+        | Some key -> Some (preview_secret key)
+        | None -> fld "apiKeyPreview" provider
+      in
+      let groups =
+        Json.Array
+          (fld_arr "groups" provider
+          |> List.map (fun group ->
+                 match group with
+                 | Json.Object group_fields ->
+                     Json.Object
+                       (group_fields
+                       @ List.filter
+                           (fun (name, _) ->
+                             not (List.mem_assoc name group_fields))
+                           [ ("keys", Json.Array []);
+                             ("groupRatio", Json.Number "1");
+                             ("models", Json.Array []) ])
+                 | other -> other))
+      in
+      let fields =
+        List.filter
+          (fun (name, _) -> name <> "groups" && name <> "apiKeyPreview")
+          fields
+        @ [ ("groups", groups) ]
+        @ (match preview with
+           | Some preview -> [ ("apiKeyPreview", Json.String preview) ]
            | None -> [])
       in
       Json.Object

@@ -2416,8 +2416,11 @@ let handle_http dispatch ~method_ ~path ~query ~body =
           match Web_backend.find_provider provider_id with
           | None -> Some (404, obj [ ("error", s "Relay not found") ])
           | Some provider ->
+              (* original admin-only full ProviderConfig:
+                 edit prefill + share export need the keys;
+                 list projections stay masked *)
               Some
-                (200, data (Web_backend.project_provider_public provider))))
+                (200, data (Web_backend.provider_details_json provider))))
   | "GET", "/api/profile/export" ->
       Some
         ( 200,

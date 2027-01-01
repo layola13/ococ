@@ -1994,3 +1994,29 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   翻译）+ `bench/cxu_web_waterfall_check.py` 真 Chromium
   四轮（hi/who/todo/subagent）DOM 序断言 + 无 waiting +
   重载历史序。
+
+### 10.9 分享接收/导出（2027-01-01 用户令）
+
+- 原版流程：前端 `relayShare.ts` 自行加解密
+  （`cxu-niumao-` + base91(flag|salt16|iv12|
+  AES-256-GCM(PBKDF2-HMAC-SHA256 150000，flag=1
+  deflate-raw))，与 TUI `/cxu-share` 同格式互通；
+  导出先拉 `GET /api/provider/details` 全量 provider
+  再加密；导入解密后盖 `sharedImport`、同 id 改名
+  `（分享）` 副本（web 原版口径，覆盖/跳过选择是
+  TUI 口径），以 relay-config bundle 落 `cxu.json`
+  并 sync 热加载。composer 粘贴分享串自动弹导入框，
+  Relay 页有「导入分享」按钮，行内分享图标导出。
+- 缺口：details 此前走 masked 投影（sanitize 剥
+  apiKey/group keys），web 导出的分享串里没有密钥，
+  编辑预填也拿不到 key。原版 details 是 admin-only
+  全量 ProviderConfig（`providerStore.get`）；现
+  `provider_details_json` 回全量 + 默认值 +
+  apiKeyPreview，与 includesSecrets 导出同暴露级、
+  token 门控，列表投影仍 masked。
+- 验证：`test_cxu_web_api`（details 全量、list
+  masked、share bundle 导入落 store 带 key +
+  sharedImport、响应 masked）+
+  `bench/cxu_web_share_check.py` 真 Chromium（错密码
+  显「分享内容或密码无效」、正确导入可见、同 id
+  副本、导出串 node 解密 key 完好、relay 目录可选）。

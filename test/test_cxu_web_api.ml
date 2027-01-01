@@ -612,10 +612,14 @@ let () =
     http "GET" "/api/provider/details"
       ~query:[ ("providerId", "relay1") ] ()
   in
-  assert_true "relay details masked"
+  (* details = original admin full ProviderConfig: edit
+     prefill and share export encrypt this object, so the
+     keys must be present (user 2027-01-01); the list
+     above stays masked *)
+  assert_true "relay details full for share export"
     (status = 200 && contains body "m1"
     && contains body "apiKeyPreview"
-    && not (contains body "SECRET-KEY"));
+    && contains body "SECRET-KEY");
   let status, _ =
     http "GET" "/api/provider/details"
       ~query:[ ("providerId", "nope") ] ()
@@ -651,6 +655,37 @@ let () =
     (contains store_text "WebRelay"
     && contains store_text "sk-web-1234567890"
     && contains store_text "SECRET-KEY");
+  (* share receive: frontend decrypts cxu-niumao- then
+     posts the provider as a relay-config bundle
+     (sharedImport stamped, same-id copy already renamed
+     by the frontend); it must land in cxu.json with its
+     keys and sync, response stays masked *)
+  let status, body =
+    http "POST" "/api/relay-config/import"
+      ~body:
+        {|{"schema":"codex-react-ui.relay-config.v1","exportedAt":1,"includesSecrets":true,"providers":[{"id":"shared1","name":"SharedRelay","kind":"responsesRelay","baseUrl":"https://example.invalid/v1","nativeModels":["sm1"],"modelAliases":[],"sharedImport":{"source":"codex-ultra-share","importedAt":1},"groups":[{"id":"default","name":"default","kind":"text","status":"enabled","groupRatio":1,"keys":["sk-shared-1234567890"],"models":["sm1"],"responseProtocol":"openai"}],"createdAt":1,"updatedAt":1}]}|}
+      ()
+  in
+  assert_true "share import bundle 200 masked response"
+    (status = 200 && contains body "SharedRelay"
+    && contains body {|"importedProviders":1|}
+    && not (contains body "sk-shared-1234567890"));
+  let store_text =
+    let ic = open_in_bin (Filename.concat dir "cxu.json") in
+    let text = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    text
+  in
+  assert_true "share import persisted with key + sharedImport"
+    (contains store_text "shared1"
+    && contains store_text "sk-shared-1234567890"
+    && contains store_text "codex-ultra-share");
+  let status, body =
+    http "GET" "/api/provider/details"
+      ~query:[ ("providerId", "shared1") ] ()
+  in
+  assert_true "share import details re-exportable"
+    (status = 200 && contains body "sk-shared-1234567890");
 
   (* gateway stats: same cxu-requests.jsonl + price book *)
   let oc =

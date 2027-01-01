@@ -3108,9 +3108,13 @@ export function RelaySettingsPanel({
     }
   }, [onRestoreProvider, refreshRelayList, refreshTrashedRelayList, sessionToken]);
 
+  // providers dep: share import (dialog outside this drawer)
+  // dispatches a new providers list; without it the imported
+  // relay stays invisible until the drawer is reopened
+  // (ococ adapter fix, user 2027-01-01 share receive)
   useEffect(() => {
     if (relayView === "list") void refreshRelayList();
-  }, [refreshRelayList, relayView]);
+  }, [refreshRelayList, relayView, providers]);
 
   useEffect(() => {
     if (relayView === "list") void refreshForwardSharing();
