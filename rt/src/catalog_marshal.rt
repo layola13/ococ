@@ -1,32 +1,37 @@
 // Ported from lib/catalog_marshal.ml (ococ 0.1.249).
-// Index: parts p01..p14 hold the payload chunk arrays;
-// p01 also holds the schema/digest/count constants and the
-// last part holds payload_base64/base64_decode/decode_payload/decode.
-pub mod p01;
-pub mod p02;
-pub mod p03;
-pub mod p04;
-pub mod p05;
-pub mod p06;
-pub mod p07;
-pub mod p08;
-pub mod p09;
-pub mod p10;
-pub mod p11;
-pub mod p12;
-pub mod p13;
-pub mod p14;
-pub use p01::*;
-pub use p02::*;
-pub use p03::*;
-pub use p04::*;
-pub use p05::*;
-pub use p06::*;
-pub use p07::*;
-pub use p08::*;
-pub use p09::*;
-pub use p10::*;
-pub use p11::*;
-pub use p12::*;
-pub use p13::*;
-pub use p14::*;
+//
+// Size cut (2027-01-01): the OCaml Marshal payload (11857 base64
+// chunks, 1,185,684 chars in parts p01..p14) is NOT embedded in
+// the Rattle build. Rattle has no OCaml Marshal decoder, so
+// decode() always returned Err and every start fell back loudly
+// to the bundled gzip snapshot decode; the payload was ~1.2MB of
+// dead rodata plus its chunk pointer tables. Dropping it changes
+// no behaviour: decode() still returns a loud Err and the caller
+// still falls back to the snapshot decode.
+//
+// The constants below are kept verbatim from the generated
+// module so a future Rattle-native embed can be regenerated and
+// checked against them (schema, snapshot digest, counts). That
+// native embed, not this payload, is the root fix for the
+// fallback decode cost.
+
+pub const schema: &str = "ocaml-opencode-catalog-v4";
+
+pub const snapshot_base64_md5: &str = "4e411a98934496c5d7fa93137df4fce5";
+
+pub const payload_md5: &str = "e78c92b9dd70f608db0a73cd316469c2";
+
+pub const provider_count: i64 = 332;
+
+pub const model_count: i64 = 10568;
+
+pub const date_cost_count: i64 = 32;
+
+pub fn decode(
+    schema_expected: &str,
+    snapshot_base64: &str,
+    shape_ok: &dyn Fn(&crate::models_catalog::Catalog) -> bool,
+) -> Result<(crate::models_catalog::Catalog, Vec<crate::models_catalog::DateCost>), String> {
+    let _ = (schema_expected, snapshot_base64, shape_ok);
+    Err("OCaml Marshal payload not embedded in Rattle build (no Marshal decoder)".to_string())
+}
