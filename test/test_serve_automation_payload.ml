@@ -74,7 +74,9 @@ let () =
   let every = {|{"type":"every","every":"1 hour"}|} in
   let body ?(name = {|"nightly"|}) ?(trigger = every) ?(action = shell)
       ?(extra = "") () =
-    Printf.sprintf {|{"name":%s,"trigger":%s,"action":%s%s}|} name trigger
+    Printf.sprintf
+      {|{"name":%s,"sessionID":"ses_payload","trigger":%s,"action":%s%s}|}
+      name trigger
       action extra
   in
   (* Legal payloads reach the handler. *)

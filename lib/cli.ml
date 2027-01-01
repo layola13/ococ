@@ -28996,6 +28996,15 @@ let configure_automation_hooks ctx ~mcp_registry =
       | None -> None
       | Some session ->
           Some (Option.value session.Session.agent ~default:"build"));
+  Server_gap.set_automation_session_lookup Server_gap.default_state
+    (fun session_id ->
+      match Session_store.get ctx.store session_id with
+      | None -> None
+      | Some session ->
+          Some
+            ( session.Session.projectID,
+              session.Session.location.directory,
+              session.Session.location.workspaceID ));
   Server_gap.set_automation_watch_check Server_gap.default_state
     (fun item server ->
       let owner =

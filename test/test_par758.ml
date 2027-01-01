@@ -162,14 +162,16 @@ let () =
   check "create explicit subagent target kept"
     (subagent.status = 200
     && contains subagent.body {|"to":{"subagent":"build","model":"prov/mod"}|});
-  (* Non-prompt actions need no target. *)
+  (* Shell actions need a creating Session (par765 resolveAction). *)
   let shell =
     create
       (Printf.sprintf
          {|{"name":"shell","directory":%s,%s,"action":{"type":"shell","command":"echo hi"}}|}
          (Json.to_string (Json.String root)) every)
   in
-  check "create shell no session unaffected" (shell.status = 200);
+  check "create shell no session fails"
+    (shell.status = 400
+    && contains shell.body "A shell action needs a session");
   (* Update supplying a prompt without to fills from the stored
      creating Session. *)
   let updated =

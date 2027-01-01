@@ -215,6 +215,14 @@ type state = {
   (* Creating session's agent, fed by the session layer: a watch
      records it as its authorizing agent (event_position.agent). *)
   mutable automation_session_agent : (string -> string option) option;
+  (* Creating/target Session resolution for automation create,
+     update and list (automation.ts prepare/resolveAction/list):
+     session id -> (projectID, location directory, workspaceID),
+     fed by the session layer. Unfed, the attached database's
+     session rows answer; with neither, existence is unverifiable
+     and the payload sessionID rides as before. *)
+  mutable automation_session_lookup :
+    (string -> (string * string * string option) option) option;
   (* Per-directory config (location config): whether automations
      are enabled for an automation's directory, fed by the cli
      config loader. None from the hook = no per-directory
@@ -419,6 +427,7 @@ let make_state ?(password = None) ?(machines_enabled = false)
     automation_heartbeat_stop = None;
     automation_wake = None;
     automation_session_agent = None;
+    automation_session_lookup = None;
     automation_directory_config = None;
     automation_guard = Server9.make_guard ();
     asset_follows = Hashtbl.create 8;
@@ -10657,6 +10666,9 @@ let set_config_reload state hook = state.config_reload <- Some hook
 let set_automation_session_agent state hook =
   state.automation_session_agent <- Some hook
 
+let set_automation_session_lookup state hook =
+  state.automation_session_lookup <- Some hook
+
 let automation_active_items state =
   List.filter
     (fun item -> string_field item "status" = Some "active")
@@ -10961,31 +10973,108 @@ let automation_strip_action action =
       automation_strip_fields [ "type"; "command" ] action
   | _ -> action
 
-(* automation.ts resolveAction/defaultTarget: PromptActionInput.to
-   is optional and defaults to the creating Session, while the
-   stored PromptAction.to is required. Create's owner is the
-   payload sessionID, update's owner is the stored creating
-   Session; with no owner a prompt without to is InvalidError.
-   Explicit targets and non-prompt actions ride unchanged. *)
-let automation_resolve_prompt_target owner action =
-  match
-    ( string_field action "type",
-      string_field action "prompt",
-      Json.find "to" action )
-  with
-  | Some "prompt", Some prompt, None -> (
-      match owner with
-      | Some session ->
-          Ok
-            (Json.Object
-               [
-                 ("type", Json.String "prompt");
-                 ("prompt", Json.String prompt);
-                 ( "to",
-                   Json.Object [ ("session", Json.String session) ] );
-               ])
-      | None ->
-          Error "A prompt action needs `to` when there is no session")
+(* automation.ts prepare/resolveAction/list session resolution:
+   the creating Session is looked up first (Session.NotFoundError
+   mapped by handlers/automation.ts missingSession), a workspace
+   session may not create, directory/projectID come from the
+   owner, a prompt target Session must exist in the same project,
+   a subagent target needs the owner as parent, and shell/code
+   actions need a session. PromptActionInput.to defaults to the
+   creating Session (defaultTarget); the stored PromptAction.to
+   is required. Create's owner is the payload sessionID, update's
+   owner is the stored creating Session (a deleted owner reads as
+   no owner, existing() in the original). Existence is checked
+   through the fed session lookup, else the attached database;
+   with neither it is unverifiable and rides as before. *)
+type automation_session =
+  [ `Known of string * string * string option
+  | `Unknown
+  | `Unverifiable ]
+
+let automation_session state session_id : automation_session =
+  match state.automation_session_lookup with
+  | Some lookup -> (
+      match lookup session_id with
+      | Some info -> `Known info
+      | None -> `Unknown)
+  | None -> (
+      match state.db with
+      | Some db -> (
+          match Sqlite_store.get_session_metadata db session_id with
+          | Ok (Some session) ->
+              `Known
+                ( session.Session.projectID,
+                  session.Session.location.directory,
+                  session.Session.location.workspaceID )
+          | _ -> `Unknown)
+      | None -> `Unverifiable)
+
+let automation_session_not_found session_id =
+  error "SessionNotFoundError"
+    [ ("sessionID", Json.String session_id) ]
+    ("Session not found: " ^ session_id)
+
+let automation_invalid reason = invalid ~kind:"automation" reason
+
+(* resolveAction over a supplied action. [owner] is the creating
+   Session id when one resolves (or is unverifiable), [project_id]
+   the automation's project for the prompt-target check. *)
+let automation_resolve_action state ~owner ~project_id action =
+  match string_field action "type" with
+  | Some "prompt" -> (
+      let filled =
+        match (string_field action "prompt", Json.find "to" action) with
+        | Some prompt, None -> (
+            match owner with
+            | Some session ->
+                Ok
+                  (Json.Object
+                     [
+                       ("type", Json.String "prompt");
+                       ("prompt", Json.String prompt);
+                       ( "to",
+                         Json.Object [ ("session", Json.String session) ] );
+                     ])
+            | None ->
+                Error
+                  (automation_invalid
+                     "A prompt action needs `to` when there is no session"))
+        | _ -> Ok action
+      in
+      match filled with
+      | Error response -> Error response
+      | Ok action -> (
+          match Json.find "to" action with
+          | Some target -> (
+              match string_field target "session" with
+              | Some target_id -> (
+                  match automation_session state target_id with
+                  | `Unknown ->
+                      Error (automation_session_not_found target_id)
+                  | `Known (target_project, _, _)
+                    when target_project <> project_id ->
+                      Error
+                        (automation_invalid
+                           ("Session " ^ target_id
+                          ^ " is in another project"))
+                  | _ -> Ok action)
+              | None ->
+                  if string_field target "subagent" <> None && owner = None
+                  then
+                    Error
+                      (automation_invalid
+                         "A prompt to a subagent needs a session to be its \
+                          parent")
+                  else Ok action)
+          | None -> Ok action))
+  | Some "shell" ->
+      if owner = None then
+        Error (automation_invalid "A shell action needs a session")
+      else Ok action
+  | Some "code" ->
+      if owner = None then
+        Error (automation_invalid "A code action needs a session")
+      else Ok action
   | _ -> Ok action
 
 let automation_handler state request operation params =
@@ -11004,24 +11093,54 @@ let automation_handler state request operation params =
   (* directory is a CreateInput field only; on update it is an
      excess key the payload decode strips, so it must not steer
      the gate either. *)
-  let payload_directory =
+  let payload =
     if operation <> "experimental.automation.create" then None
-    else
-      match parse_body request with
-      | Ok payload -> string_field payload "directory"
-      | Error _ -> None
+    else match parse_body request with Ok payload -> Some payload | Error _ -> None
+  in
+  let payload_directory =
+    Option.bind payload (fun payload -> string_field payload "directory")
+  in
+  (* prepare/list resolve the named Session before the enabled
+     check, and a known owner's directory steers the gate (the
+     payload directory only counts when sessionless). *)
+  let named_session =
+    match operation with
+    | "experimental.automation.create" ->
+        Option.bind payload (fun payload -> string_field payload "sessionID")
+    | "experimental.automation.list" ->
+        Http_server.query_param request "sessionID"
+    | _ -> None
+  in
+  let named_resolution =
+    Option.map (automation_session state) named_session
+  in
+  let session_error =
+    match (named_session, named_resolution) with
+    | Some session_id, Some `Unknown ->
+        Some (automation_session_not_found session_id)
+    | Some _, Some (`Known (_, _, Some _))
+      when operation = "experimental.automation.create" ->
+        Some
+          (automation_invalid
+             "Create or update an automation from a local session, not one \
+              in a workspace environment")
+    | _ -> None
   in
   let directory =
-    match payload_directory with
-    | Some directory -> directory
-    | None -> (
-        match existing with
-        | Some item ->
-            Option.value (string_field item "directory")
-              ~default:state.directory
-        | None -> state.directory)
+    match named_resolution with
+    | Some (`Known (_, owner_directory, _)) -> owner_directory
+    | _ -> (
+        match payload_directory with
+        | Some directory -> directory
+        | None -> (
+            match existing with
+            | Some item ->
+                Option.value (string_field item "directory")
+                  ~default:state.directory
+            | None -> state.directory))
   in
-  if not (automations_enabled_for state directory) then
+  if session_error <> None then session_error
+  else if not (automations_enabled_for state directory) then
     Some
       (forbidden
          "Automations are disabled. Set automations to true in config to \
@@ -11058,9 +11177,26 @@ let automation_handler state request operation params =
                   let action = automation_strip_action action in
                   let id = next_id state "aut" in
                   let now = now_ms () in
+                  (* prepare: directory is the owner's, else the
+                     payload's, else the serve directory; projectID
+                     is the owner's, else resolved from directory. *)
+                  let owner_id = string_field payload "sessionID" in
+                  let owner_resolution =
+                    Option.map (automation_session state) owner_id
+                  in
                   let directory =
-                    Option.value (string_field payload "directory")
-                      ~default:state.directory
+                    match owner_resolution with
+                    | Some (`Known (_, owner_directory, _)) -> owner_directory
+                    | _ ->
+                        Option.value (string_field payload "directory")
+                          ~default:state.directory
+                  in
+                  let project_id =
+                    match owner_resolution with
+                    | Some (`Known (owner_project, _, _)) -> owner_project
+                    | _ ->
+                        if directory = state.directory then state.project_id
+                        else Project_id.resolve directory
                   in
                   if
                     String.length directory = 0 || directory.[0] <> '/'
@@ -11083,19 +11219,17 @@ let automation_handler state request operation params =
                         Some (invalid ~kind:"automation" reason)
                     | Ok first_due -> (
                         match
-                          automation_resolve_prompt_target
-                            (string_field payload "sessionID")
-                            action
+                          automation_resolve_action state ~owner:owner_id
+                            ~project_id action
                         with
-                        | Error reason ->
-                            Some (invalid ~kind:"automation" reason)
+                        | Error response -> Some response
                         | Ok action ->
                     let info =
                       Json.Object
                         ([
                            ("id", Json.String id);
                            ("name", Json.String name);
-                           ("projectID", Json.String state.project_id);
+                           ("projectID", Json.String project_id);
                          ]
                         @ (match string_field payload "sessionID" with
                           | Some session_id ->
@@ -11225,16 +11359,27 @@ let automation_handler state request operation params =
                              fields)
                     | other -> other
                   in
-                  (* A supplied prompt action without to resolves
-                     against the stored creating Session; a retained
-                     action is not re-resolved. *)
+                  (* A supplied action resolves against the stored
+                     creating Session (a deleted owner reads as no
+                     owner); a retained action is not re-resolved. *)
                   match
                     match Json.find "action" payload with
                     | None -> Ok payload
                     | Some action -> (
+                        let owner =
+                          match string_field item "sessionID" with
+                          | Some session_id -> (
+                              match automation_session state session_id with
+                              | `Unknown -> None
+                              | _ -> Some session_id)
+                          | None -> None
+                        in
                         match
-                          automation_resolve_prompt_target
-                            (string_field item "sessionID")
+                          automation_resolve_action state ~owner
+                            ~project_id:
+                              (Option.value
+                                 (string_field item "projectID")
+                                 ~default:state.project_id)
                             action
                         with
                         | Ok resolved ->
@@ -11242,10 +11387,9 @@ let automation_handler state request operation params =
                               (merge
                                  (Json.Object [ ("action", resolved) ])
                                  payload)
-                        | Error reason -> Error reason)
+                        | Error response -> Error response)
                   with
-                  | Error reason ->
-                      Some (invalid ~kind:"automation" reason)
+                  | Error response -> Some response
                   | Ok payload ->
                   let updated = merge payload item in
                   match Json.find "trigger" payload with

@@ -68,7 +68,8 @@ let () =
     expect name
       ~body:
         (Printf.sprintf
-           {|{"name":%S,"directory":%S,"trigger":%s,"action":%s}|} name dir
+           {|{"name":%S,"sessionID":"ses_nested","directory":%S,"trigger":%s,"action":%s}|}
+           name dir
            trigger action)
       status needles absent
   in

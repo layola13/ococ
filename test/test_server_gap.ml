@@ -184,7 +184,7 @@ let () =
   let created =
     call state "POST" "/api/experimental/automation"
       ~body:
-        {|{"name":"nightly","directory":"/tmp","trigger":{"type":"every","every":"1h"},"action":{"type":"shell","command":"true"}}|}
+        {|{"name":"nightly","sessionID":"ses_gap","directory":"/tmp","trigger":{"type":"every","every":"1h"},"action":{"type":"shell","command":"true"}}|}
       ()
   in
   assert_eq "automation create" "200" (string_of_int created.status);

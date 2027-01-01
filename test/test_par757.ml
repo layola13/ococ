@@ -278,7 +278,7 @@ let () =
     call "POST" "/api/experimental/automation"
       ~body:
         (Printf.sprintf
-           {|{"name":"made","directory":%s,"trigger":{"type":"every","every":"1 hour"},"action":{"type":"shell","command":"echo hi"},"expires":"2027-01-02T00:00:00Z","timeout":"10 minutes","state":{"k":1}}|}
+           {|{"name":"made","sessionID":"ses_made757","directory":%s,"trigger":{"type":"every","every":"1 hour"},"action":{"type":"shell","command":"echo hi"},"expires":"2027-01-02T00:00:00Z","timeout":"10 minutes","state":{"k":1}}|}
            (Json.to_string (Json.String root)))
       ()
   in
@@ -288,7 +288,8 @@ let () =
         | Some item ->
             keys item
             = [
-                "id"; "name"; "projectID"; "directory"; "trigger"; "tz";
+                "id"; "name"; "projectID"; "sessionID"; "directory";
+                "trigger"; "tz";
                 "action"; "expires"; "status"; "nextDueAt"; "runCount";
                 "timeout"; "state"; "time";
               ]

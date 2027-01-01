@@ -94,11 +94,28 @@ let () =
     (Sys.file_exists
        (Filename.concat dir ("artifacts/" ^ artifact_id ^ "/index.html")));
 
-  (* automation create + pause persists *)
+  (* automation create + pause persists; shell actions need a
+     creating Session (par765), so seed its row. *)
+  ignore
+    (Sqlite_store.upsert_project db ~id:"proj_wire" ~worktree:dir ());
+  ignore
+    (Sqlite_store.save_session db
+       ~location:
+         {
+           Sqlite_store.project_id = "proj_wire";
+           directory = dir;
+           slug = "ses_wire";
+           version = "2.6.6";
+           workspace_id = None;
+           path = None;
+         }
+       (Session.create ~projectID:"proj_wire"
+          ~location:{ Session.directory = dir; workspaceID = None }
+          "ses_wire"));
   let response =
     call state "POST" "/api/experimental/automation"
       ~body:
-        ("{\"name\":\"nightly\",\"directory\":\"" ^ dir
+        ("{\"name\":\"nightly\",\"sessionID\":\"ses_wire\",\"directory\":\"" ^ dir
        ^ "\",\"trigger\":{\"type\":\"every\",\"every\":\"1h\"},\"action\":{\"type\":\"shell\",\"command\":\"true\"}}")
       ()
   in
