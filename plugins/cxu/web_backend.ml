@@ -477,8 +477,10 @@ let save_settings body =
    for the front-end to insert into the PTY. It rides the
    same gate as every /cxu-web/api/* route: plugin enabled
    plus serve auth checked by the caller; nothing is
-   loosened. Cap matches the composer attachment cap. *)
-let upload_max_bytes = 12 * 1024 * 1024
+   loosened. Cap matches the front-end terminal attachment
+   cap (terminalImagePaste MAX_BYTES, 20 MiB); the composer
+   sends the same route with no smaller client cap. *)
+let upload_max_bytes = 20 * 1024 * 1024
 
 let upload_dir () =
   Filename.concat (config_dir ()) "cxu-web-uploads"
@@ -705,6 +707,242 @@ let upload_json ~query ~body =
           ] )
   | Error (status, msg) ->
       (status, Json.Object [ ("error", Json.String msg) ])
+
+(* Composer / side-chat / terminal attachment upload: the
+   copied front-end posts multipart/form-data to
+   /api/attachments/upload (Composer uploadAttachmentFile,
+   useSideChatTabs, terminalImagePaste uploadTerminalFile)
+   with a "file" part and an optional "cwd" field, and
+   expects {path, mediaType, size}. Only the disk path
+   travels onward (localImage/mention in turn/start, or a
+   bracketed-paste path into the PTY); bytes are never
+   inlined into history. The cwd field is accepted and
+   ignored for storage: files land in the controlled
+   upload dir above, never at a client-chosen path. *)
+let media_type_of_name name =
+  let lower = String.lowercase_ascii name in
+  let ends suffix =
+    String.length lower >= String.length suffix
+    && String.sub lower
+         (String.length lower - String.length suffix)
+         (String.length suffix)
+       = suffix
+  in
+  if ends ".png" then "image/png"
+  else if ends ".jpg" || ends ".jpeg" then "image/jpeg"
+  else if ends ".gif" then "image/gif"
+  else if ends ".webp" then "image/webp"
+  else if ends ".svg" then "image/svg+xml"
+  else if ends ".bmp" then "image/bmp"
+  else if ends ".pdf" then "application/pdf"
+  else if ends ".txt" || ends ".md" || ends ".log" then
+    "text/plain"
+  else if ends ".json" then "application/json"
+  else "application/octet-stream"
+
+(* Minimal multipart/form-data reader: enough for the
+   browser FormData shape (one file part plus text fields).
+   Returns (filename, part content-type, bytes) for the
+   "file" part. The boundary is taken from the request
+   content-type; part bodies are taken verbatim up to the
+   CRLF that precedes the next boundary, so binary payloads
+   round-trip. *)
+let multipart_file_part ~content_type ~body =
+  let boundary =
+    let marker = "boundary=" in
+    let rec find i =
+      if i + String.length marker > String.length content_type
+      then None
+      else if
+        String.sub content_type i (String.length marker) = marker
+      then
+        let rest =
+          String.sub content_type (i + String.length marker)
+            (String.length content_type - i
+           - String.length marker)
+        in
+        let rest =
+          match String.index_opt rest ';' with
+          | Some j -> String.sub rest 0 j
+          | None -> rest
+        in
+        let rest = String.trim rest in
+        let rest =
+          if
+            String.length rest >= 2
+            && rest.[0] = '"'
+            && rest.[String.length rest - 1] = '"'
+          then String.sub rest 1 (String.length rest - 2)
+          else rest
+        in
+        if rest = "" then None else Some rest
+      else find (i + 1)
+    in
+    find 0
+  in
+  match boundary with
+  | None -> Error "missing multipart boundary"
+  | Some boundary ->
+      let delimiter = "--" ^ boundary in
+      let find_from needle start =
+        let ln = String.length needle and lb = String.length body in
+        let rec go i =
+          if i + ln > lb then None
+          else if String.sub body i ln = needle then Some i
+          else go (i + 1)
+        in
+        go start
+      in
+      let header_value headers name =
+        (* headers are CRLF lines, names case-insensitive *)
+        let lower = String.lowercase_ascii headers in
+        let needle = "\r\n" ^ name ^ ":" in
+        let rec search text needle start =
+          let ln = String.length needle in
+          if start + ln > String.length text then None
+          else if String.sub text start ln = needle then
+            Some (start + ln)
+          else search text needle (start + 1)
+        in
+        match search lower needle 0 with
+        | Some i ->
+            let stop =
+              match search headers "\r\n" i with
+              | Some j -> j
+              | None -> String.length headers
+            in
+            Some (String.trim (String.sub headers i (stop - i)))
+        | None ->
+            if
+              String.length lower >= String.length name + 1
+              && String.sub lower 0 (String.length name + 1)
+                 = name ^ ":"
+            then
+              let i = String.length name + 1 in
+              let stop =
+                match search headers "\r\n" i with
+                | Some j -> j
+                | None -> String.length headers
+              in
+              Some (String.trim (String.sub headers i (stop - i)))
+            else None
+      in
+      let disposition_param disposition key =
+        (* name="file" / filename="a.png" (browser-escaped
+           quotes inside filenames are not unescaped; the
+           stored name is sanitized anyway) *)
+        let needle = key ^ "=\"" in
+        let rec search start =
+          if start + String.length needle > String.length disposition
+          then None
+          else if
+            String.sub disposition start (String.length needle)
+            = needle
+          then
+            let value_start = start + String.length needle in
+            match
+              String.index_from_opt disposition value_start '"'
+            with
+            | Some stop ->
+                Some
+                  (String.sub disposition value_start
+                     (stop - value_start))
+            | None -> None
+          else search (start + 1)
+        in
+        search 0
+      in
+      let rec parts pos =
+        match find_from delimiter pos with
+        | None -> Error "no file part in upload"
+        | Some at ->
+            let after = at + String.length delimiter in
+            if
+              after + 1 < String.length body
+              && String.sub body after 2 = "--"
+            then Error "no file part in upload"
+            else
+              (* skip the CRLF (or LF) ending the delimiter line *)
+              let start =
+                if
+                  after + 1 < String.length body
+                  && String.sub body after 2 = "\r\n"
+                then after + 2
+                else if
+                  after < String.length body && body.[after] = '\n'
+                then after + 1
+                else after
+              in
+              (match find_from "\r\n\r\n" start with
+               | None -> Error "malformed multipart part"
+               | Some header_end ->
+                   let headers =
+                     String.sub body start (header_end - start)
+                   in
+                   let data_start = header_end + 4 in
+                   (match find_from ("\r\n" ^ delimiter) data_start with
+                    | None -> Error "malformed multipart part"
+                    | Some data_end ->
+                        let disposition =
+                          Option.value
+                            (header_value headers
+                               "content-disposition")
+                            ~default:""
+                        in
+                        if
+                          disposition_param disposition "name"
+                          = Some "file"
+                        then
+                          let filename =
+                            Option.value
+                              (disposition_param disposition
+                                 "filename")
+                              ~default:"file"
+                          in
+                          let part_type =
+                            Option.value
+                              (header_value headers "content-type")
+                              ~default:""
+                          in
+                          Ok
+                            ( filename,
+                              part_type,
+                              String.sub body data_start
+                                (data_end - data_start) )
+                        else parts data_end))
+      in
+      parts 0
+
+let attachments_upload_json ~content_type ~body =
+  if String.length body > upload_max_bytes + 65536 then
+    ( 413,
+      Json.Object
+        [ ( "error",
+            Json.String
+              (Printf.sprintf
+                 "upload too large (max %d bytes)"
+                 upload_max_bytes) ) ] )
+  else
+    match multipart_file_part ~content_type ~body with
+    | Error message ->
+        (400, Json.Object [ ("error", Json.String message) ])
+    | Ok (filename, part_type, bytes) -> (
+        match store_upload ~name:filename ~body:bytes () with
+        | Ok path ->
+            let media_type =
+              if part_type <> "" then part_type
+              else media_type_of_name filename
+            in
+            ( 200,
+              Json.Object
+                [ ("path", Json.String path);
+                  ("name", Json.String (Filename.basename path));
+                  ("mediaType", Json.String media_type);
+                  ( "size",
+                    Json.Number
+                      (string_of_int (String.length bytes)) ) ] )
+        | Error (status, msg) ->
+            (status, Json.Object [ ("error", Json.String msg) ]))
 
 (* Host performance (user 2026-12-29, cxu F41/G11): cxu
    SystemMetrics shape; unavailable readings are null and

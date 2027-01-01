@@ -1881,14 +1881,37 @@ commandExecution/fileChange/toolCall/contextCompaction）、
   （ococ 有对应数据面，投影属下一批）。
 - `provider.activate` 只回执 activation，真路由由 thread/turn
   的 providerId/groupId/model 落实，无全局激活状态。
-- permission/form 审批未接 `codex.serverRequest`（工具审批在
-  web 面会等待，TUI 仍可批）；`serverResponse` 接受丢弃。
+- form/question 审批未接 `codex.serverRequest`
+  （`item/tool/requestUserInput` 未投影，web 面会等待，
+  TUI 仍可答）。permission 审批已接（节4，2027-01-01）：
+  `permission.asked` 投影 `codex.serverRequest` 审批卡
+  （shell→commandExecution、edit→fileChange、其余
+  commandExecution 命名 action；不用 permissions 方法，
+  其 decline 与 accept-turn 回复不可区分），
+  `serverResponse` decision 映射 once/always/reject 回
+  `POST /api/session/:id/permission/:id/reply` 真生效，
+  `permission.replied` 投影 `serverRequest/resolved` 清卡；
+  未知 id（重连/异 tab）经 `GET /api/permission/request`
+  反查 session。
 - turn/start 的 skill input 元素不映射 prompt skills（未知
   skill id 会整轮失败）；mention 转 `@path` 文本；localImage
-  转 file:// 附件。附件 multipart 上传端点未接（粘贴图片走
-  既有 terminal upload 面）。
-- sandbox/approvalPolicy 不映射 ococ permission 规则，仅随
-  thread-runtime 存储。
+  转 file:// 附件。附件 multipart 上传已接（节4）：
+  `POST /api/attachments/upload`（composer/side-chat/终端
+  粘贴同一契约，FormData file part + 可选 cwd）落
+  cxu-web-uploads 受控目录（消毒/0600/20MiB 上限对齐前端
+  终端 cap/自动清理同 terminal upload），回
+  `{path, mediaType, size}`；cwd 字段接受但不决定落盘
+  路径。既有 raw `/cxu-web/api/terminal/upload` 保留。
+- sandbox/approvalPolicy 已映射 ococ permission 规则
+  （节4）：thread/start 带 permissions 建 session，
+  turn/start 预设变化时 PATCH session rules，映射同
+  `/cxu-access` 四档（readonly/workspace/full Ask、
+  dangerBypass allow 受管 action，savm-safe 等受管工具
+  守护仍在下方拦截）。残留：session rules 持久化，
+  同 session 在 TUI 继续时继承 web 预设（与 thread-runtime
+  权限同步一致）；dangerBypass 的 allow 规则会盖过
+  config 中受管 action 的显式 deny（用户已在 web UI
+  确认 bypass）。
 - 其余未列 HTTP/RPC：404 JSON / `rpc.error` 明确报错。
 
 ### 10.5 验证口径

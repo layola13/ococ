@@ -479,6 +479,12 @@ let event_loop ~stop on_event =
                    port secret);
               let reader = { fd = sock; pending = "" } in
               let head = reader_until reader "\r\n\r\n" in
+              Printf.eprintf
+                "cxu web event stream: %.3f host port %d head %s\n%!"
+                (Unix.gettimeofday ()) port
+                (match String.split_on_char '\n' head with
+                 | first :: _ -> String.trim first
+                 | [] -> "?");
               (match parse_head head with
                | Some (200, headers) ->
                    let chunked =
@@ -528,37 +534,48 @@ let event_loop ~stop on_event =
                    in
                    let rec pump () =
                      if !stop then ()
-                     else
+                     else begin
                        let line = next_line () in
-                       if
-                         String.length line > 6
-                         && String.sub line 0 6 = "data: "
-                       then
-                         match
-                           Json.parse
-                             (String.sub line 6
-                                (String.length line - 6))
-                         with
-                         | Ok event -> on_event event
-                         | Error _ -> ()
-                       else if
-                         String.length line > 5
-                         && String.sub line 0 5 = "data:"
-                       then
-                         match
-                           Json.parse
-                             (String.trim
-                                (String.sub line 5
-                                   (String.length line - 5)))
-                         with
-                         | Ok event -> on_event event
-                         | Error _ -> ();
+                       (* begin/end matters: a bare
+                          [if ... then match ...; pump ()]
+                          parses the sequence into the last
+                          match arm, so the pump ran exactly
+                          one line (server.connected) and then
+                          reconnected forever, dropping every
+                          live event *)
+                       (if
+                          String.length line > 6
+                          && String.sub line 0 6 = "data: "
+                        then
+                          match
+                            Json.parse
+                              (String.sub line 6
+                                 (String.length line - 6))
+                          with
+                          | Ok event -> on_event event
+                          | Error _ -> ()
+                        else if
+                          String.length line > 5
+                          && String.sub line 0 5 = "data:"
+                        then
+                          match
+                            Json.parse
+                              (String.trim
+                                 (String.sub line 5
+                                    (String.length line - 5)))
+                          with
+                          | Ok event -> on_event event
+                          | Error _ -> ());
                        pump ()
+                     end
                    in
                    pump ()
                | _ -> Unix.sleepf 1.);
               (try Unix.close sock with _ -> ())
-            with _ ->
+            with exn ->
+              Printf.eprintf
+                "cxu web event stream dropped: %s\n%!"
+                (Printexc.to_string exn);
               (try Unix.close sock with _ -> ());
               Unix.sleepf 1.))
   in

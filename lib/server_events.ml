@@ -2496,7 +2496,18 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                  if log_follow <> None then owned := true
                  else if
                    is_event
-                   && Http_server.authorized ?password request
+                   && (Http_server.authorized ?password request
+                      (* plugin web back-end event fan-out: the
+                         upstream subscribes with its dispatch
+                         secret, the same credential its /api
+                         callbacks use; without this a
+                         password-protected serve silently
+                         downgrades it to the buffered
+                         single-frame event response and no
+                         live event (permission.asked included)
+                         ever reaches the web UI *)
+                      || Plugin_web_proxy.dispatch_secret_ok
+                           ~headers:request.headers)
                    && not (Http_server.request_site_rejected request)
                  then
                    match Server_sse.types_of_request request with

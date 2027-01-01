@@ -871,6 +871,16 @@ type conn_state = {
      output can push terminal/data outside an RPC *)
   conn_id : int;
   mutable send_envelope : (Json.t -> unit) option;
+  (* permission request id -> session id, recorded when a
+     permission.asked event is projected to this connection
+     as a codex.serverRequest approval card, so the
+     serverResponse reply can reach the ococ permission
+     reply route for the right session *)
+  pending_permissions : (string, string) Hashtbl.t;
+  (* session id -> last permission preset key applied from
+     turn/thread approvalPolicy+sandbox, so the session
+     rules PATCH only fires on an actual preset change *)
+  applied_presets : (string, string) Hashtbl.t;
 }
 
 let next_conn_id = ref 0
@@ -887,7 +897,9 @@ let make_conn_state () =
     heartbeat_seq = 0;
     last_heartbeat = 0.;
     conn_id = !next_conn_id;
-    send_envelope = None }
+    send_envelope = None;
+    pending_permissions = Hashtbl.create 8;
+    applied_presets = Hashtbl.create 8 }
 
 let notification method_ params =
   obj
@@ -928,6 +940,198 @@ let broadcast_notification method_ params =
         count + 1
       with _ -> count)
     0 sends
+(* --- permission presets + approval cards (cxu 节4) ---
+
+   The copied front-end sends a permission preset on every
+   thread/start (sandbox + approvalPolicy) and turn/start
+   (sandboxPolicy + approvalPolicy), from shared
+   permissionPresets: readonlyAsk / workspaceAsk / fullAsk
+   are approvalPolicy "on-request" with read-only /
+   workspace-write / danger-full-access sandboxes,
+   dangerBypass is "never" + danger-full-access. ococ has
+   no per-turn approval policy; the same semantics live in
+   session permission rules (PATCH /api/session/:id
+   permissions, last match wins over agent/config rules),
+   mapped exactly like the TUI /cxu-access presets so web
+   and TUI agree on what asks. Without this mapping the
+   web preset was decorative: ococ defaults allow-all, so
+   no permission.asked ever fired and no approval card
+   could appear. dangerBypass allows the managed actions
+   explicitly (the user confirmed the bypass in the web
+   UI); savm-safe and other managed-tool safeguards still
+   block underneath, as the preset description promises. *)
+let preset_rule action effect =
+  obj
+    [ ("action", s action); ("resource", s "*");
+      ("effect", s effect) ]
+
+let permission_preset_of_params params =
+  match str_field "approvalPolicy" params with
+  | None -> None
+  | Some approval ->
+      let sandbox =
+        match str_field "sandbox" params with
+        | Some sandbox -> sandbox
+        | None -> (
+            match Json.find "sandboxPolicy" params with
+            | Some policy -> (
+                match str_field "type" policy with
+                | Some "readOnly" -> "read-only"
+                | Some "workspaceWrite" -> "workspace-write"
+                | Some "dangerFullAccess" -> "danger-full-access"
+                | _ -> "")
+            | None -> "")
+      in
+      let key = approval ^ "/" ^ sandbox in
+      let rules =
+        match (approval, sandbox) with
+        | "never", _ ->
+            List.map
+              (fun action -> preset_rule action "allow")
+              [ "read"; "grep"; "glob"; "edit"; "shell";
+                "external_directory"; "webfetch" ]
+        | "on-request", "read-only" ->
+            [ preset_rule "*" "ask"; preset_rule "read" "allow";
+              preset_rule "grep" "allow";
+              preset_rule "glob" "allow";
+              preset_rule "edit" "deny";
+              preset_rule "shell" "deny";
+              preset_rule "external_directory" "deny" ]
+        | "on-request", "danger-full-access" ->
+            [ preset_rule "edit" "ask";
+              preset_rule "shell" "ask";
+              preset_rule "external_directory" "allow";
+              preset_rule "webfetch" "ask" ]
+        | "on-request", _ ->
+            (* workspace-write, and the safe default for an
+               unrecognized sandbox under on-request *)
+            [ preset_rule "edit" "allow";
+              preset_rule "shell" "ask";
+              preset_rule "external_directory" "ask";
+              preset_rule "webfetch" "ask" ]
+        | _ -> []
+      in
+      if rules = [] then None else Some (key, rules)
+
+let apply_permission_preset dispatch state ~thread_id params =
+  match permission_preset_of_params params with
+  | None -> ()
+  | Some (key, rules) ->
+      if Hashtbl.find_opt state.applied_presets thread_id
+         <> Some key
+      then begin
+        Hashtbl.replace state.applied_presets thread_id key;
+        ignore
+          (call dispatch ~method_:"PATCH"
+             ~path:("/api/session/" ^ thread_id)
+             ~body:
+               (obj [ ("permissions", Json.Array rules) ])
+             ())
+      end
+
+(* Approval card decision -> ococ permission reply. The
+   front-end answers a codex.serverRequest with a
+   serverResponse envelope whose result is built by
+   buildServerRequestDecisionResponse: {decision:
+   accept|acceptForSession|decline|cancel} for the
+   command/file-change methods this adapter issues (legacy
+   approved/approved_for_session/denied/abort and the
+   permissions {permissions, scope} shape are accepted
+   too, so a card from any surface settles). accept is a
+   one-time allow, acceptForSession saves the ask's
+   patterns (always), decline/cancel reject with the same
+   feedback the TUI rejection carries. An error result
+   rejects. Returns true when a reply was dispatched. *)
+let permission_decision_of_result result =
+  match str_field "decision" result with
+  | Some ("accept" | "approved") -> Some "once"
+  | Some ("acceptForSession" | "approved_for_session") ->
+      Some "always"
+  | Some ("decline" | "cancel" | "denied" | "abort") ->
+      Some "reject"
+  | _ -> (
+      match str_field "scope" result with
+      | Some "session" -> Some "always"
+      | Some "turn" -> (
+          match Json.find "permissions" result with
+          | Some (Json.Object (_ :: _)) -> Some "once"
+          | _ -> Some "reject")
+      | _ -> None)
+
+let handle_server_response dispatch state envelope =
+  let request_id =
+    match Json.find "requestId" envelope with
+    | Some (Json.String id) -> id
+    | Some (Json.Number n) -> n
+    | _ -> ""
+  in
+  if request_id = "" then false
+  else
+    let session_id =
+      match Hashtbl.find_opt state.pending_permissions request_id with
+      | Some session_id -> Some session_id
+      | None ->
+          (* reconnect / another tab answered: find the
+             pending ask in the host list instead of
+             dropping the decision on the floor *)
+          (match
+             call dispatch ~method_:"GET"
+               ~path:"/api/permission/request" ()
+           with
+           | Ok json ->
+               (* call unwraps the data envelope *)
+               let asks =
+                 match json with
+                 | Json.Array items -> items
+                 | _ -> (
+                     match Json.find "data" json with
+                     | Some (Json.Array items) -> items
+                     | _ -> [])
+               in
+               List.find_map
+                 (fun ask ->
+                   if str_field "id" ask = Some request_id then
+                     str_field "sessionID" ask
+                   else None)
+                 asks
+           | Error _ -> None)
+    in
+    match session_id with
+    | None -> false
+    | Some session_id ->
+        Hashtbl.remove state.pending_permissions request_id;
+        let decision =
+          if Json.find "error" envelope <> None
+             && Json.find "error" envelope <> Some Json.Null
+          then "reject"
+          else
+            match Json.find "result" envelope with
+            | Some result -> (
+                match permission_decision_of_result result with
+                | Some decision -> decision
+                | None -> "reject")
+            | None -> "reject"
+        in
+        let body =
+          obj
+            ([ ("decision", s decision) ]
+            @
+            if decision = "reject" then
+              [ ( "message",
+                  s
+                    "The user rejected permission to use this \
+                     specific tool call." ) ]
+            else [])
+        in
+        (match
+           call dispatch ~method_:"POST"
+             ~path:
+               ("/api/session/" ^ session_id ^ "/permission/"
+              ^ request_id ^ "/reply")
+             ~body ()
+         with
+         | Ok _ -> true
+         | Error _ -> false)
 
 let input_text_and_files params =
   let texts = ref [] in
@@ -2638,13 +2842,27 @@ let rpc dispatch state ~method_ ~params =
                      [ ( "location",
                          obj [ ("directory", s dir) ] ) ]
                  | None -> [])
-               @ opt_field "model" (resolve_model dispatch params))
+               @ opt_field "model" (resolve_model dispatch params)
+               @
+               match permission_preset_of_params params with
+               | Some (key, rules) ->
+                   ignore key;
+                   [ ("permissions", Json.Array rules) ]
+               | None -> [])
            in
            (match
               call dispatch ~method_:"POST" ~path:"/api/session"
                 ~body ()
             with
             | Ok session ->
+                (match
+                   ( permission_preset_of_params params,
+                     str_field "id" session )
+                 with
+                 | Some (key, _), Some thread_id ->
+                     Hashtbl.replace state.applied_presets
+                       thread_id key
+                 | _ -> ());
                 Ok
                   (obj
                      [ ( "thread",
@@ -2805,6 +3023,10 @@ let rpc dispatch state ~method_ ~params =
                      ("items", Json.Array [ user; agent ]) ] ) ])
       end
       else begin
+        (* permission preset rides the turn; apply before
+           admission so this turn's tool calls ask (or not)
+           under the preset the composer shows *)
+        apply_permission_preset dispatch state ~thread_id params;
         (* model selection may ride the turn; switch first
            so this turn runs on the chosen channel *)
         (match resolve_model dispatch params with
@@ -3032,6 +3254,7 @@ let is_cxu_http_path ~method_ ~path =
   match (method_, path) with
   | "GET", "/api/session" -> true
   | "POST", "/api/engine/start" -> true
+  | "POST", "/api/attachments/upload" -> true
   | "GET", "/api/providers" -> true
   | ("GET" | "PATCH"), "/api/preferences" -> true
   | ("GET" | "POST"), "/api/composer/entries" -> true
@@ -6588,9 +6811,22 @@ let handle_raw ~method_ ~path ~body =
           (200, "application/pdf", Web_panel.read_file_bytes path)
   | _ -> None
 
-let handle_http dispatch ~method_ ~path ~query ~body =
+let handle_http dispatch ~headers ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
   match (method_, path) with
+  | "POST", "/api/attachments/upload" ->
+      (* composer/side-chat/terminal attachment upload:
+         multipart file part -> controlled upload dir ->
+         {path, mediaType, size}; the path is what
+         turn/start (localImage/mention) and the terminal
+         bracketed paste reference *)
+      let content_type =
+        Option.value
+          (List.assoc_opt "content-type" headers)
+          ~default:""
+      in
+      Some
+        (Web_backend.attachments_upload_json ~content_type ~body)
   | "GET", "/api/session" -> Some (200, session_json ())
   | "POST", ("/api/login" | "/api/login/2fa") ->
       (* local single-user: any login attempt lands in the
@@ -8259,6 +8495,75 @@ let translate_event state event =
           @ (if item_type = "plan" && not failed then
                [ plan_updated input ]
              else [])
+    | "permission.asked" ->
+        (* Project the ococ ask onto the cxu approval card:
+           a codex.serverRequest the front-end renders as
+           Allow / Allow session / Decline / Cancel
+           (PendingServerRequestsPanel). Shell asks are
+           command approvals, edit asks file-change
+           approvals, everything else a command approval
+           naming the action, because the permissions
+           method's decline and accept-turn replies are
+           indistinguishable ({permissions:{},scope:"turn"}).
+           The request id is the ococ permission id, so the
+           serverResponse maps straight back onto the reply
+           route. *)
+        let request_id = str_field_default "id" "" data in
+        if request_id = "" then []
+        else begin
+          Hashtbl.replace state.pending_permissions request_id
+            session_id;
+          let action = str_field_default "action" "" data in
+          let resources =
+            match Json.find "resources" data with
+            | Some (Json.Array items) ->
+                List.filter_map Json.as_string items
+            | _ -> []
+          in
+          let method_ =
+            match action with
+            | "edit" | "write" | "apply_patch" | "patch" ->
+                "item/fileChange/requestApproval"
+            | _ -> "item/commandExecution/requestApproval"
+          in
+          let command =
+            match (action, resources) with
+            | ("shell" | "bash"), _ :: _ ->
+                String.concat " " resources
+            | _, [] -> action
+            | _, _ -> action ^ ": " ^ String.concat ", " resources
+          in
+          [ obj
+              [ ("type", s "codex.serverRequest");
+                ( "message",
+                  obj
+                    [ ("id", s request_id);
+                      ("method", s method_);
+                      ( "params",
+                        obj
+                          ([ ("threadId", s session_id);
+                             ("turnId", s (turn_id ()));
+                             ("itemId", s request_id);
+                             ("command", s command);
+                             ("action", s action);
+                             ( "resources",
+                               Json.Array
+                                 (List.map s resources) ) ]
+                          @ opt_str "reason"
+                              (str_field "message" data)
+                          @ opt_field "source"
+                              (Json.find "source" data)) ) ] ) ]
+          ]
+        end
+    | "permission.replied" ->
+        (* settled elsewhere (TUI, another tab, timeout):
+           clear the card everywhere *)
+        let request_id =
+          str_field_default "requestID" "" data
+        in
+        Hashtbl.remove state.pending_permissions request_id;
+        [ notification "serverRequest/resolved"
+            (base_params [ ("requestId", s request_id) ]) ]
     | "session.created" ->
         (* child (subagent) sessions announce their parent
            and agent so the front-end nests them under the
@@ -8507,9 +8812,11 @@ let handle_ws_message dispatch state ~send text =
                  ("receivedAt", num (now_s () *. 1000.)) ])
       | Some "heartbeat.pong" -> ()
       | Some "serverResponse" ->
-          (* permission/form server requests are not issued
-             by this stage; accept and drop *)
-          ()
+          (* approval card answer: dispatch the ococ
+             permission reply; the permission.replied event
+             then clears the card on every connection.
+             Unknown ids (already settled) drop quietly. *)
+          ignore (handle_server_response dispatch state envelope)
       | Some other ->
           send
             (obj

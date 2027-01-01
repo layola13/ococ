@@ -333,6 +333,7 @@ let handle_http fd request =
       | None -> (
           match
             Web_api.handle_http Web_host.dispatch
+          ~headers:request.headers
           ~method_:request.method_ ~path:request.path
           ~query:request.query ~body:request.body
       with

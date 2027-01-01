@@ -91,6 +91,14 @@ let dispatch ~method_ ~path ~query:_ ~body =
               {|{"name":"CommandNotFoundError","message":"Command not found: nosuchcmd"}|} )
       else Some (204, Json.Null)
   | "GET", "/api/config" -> Some (200, json {|{"data":[]}|})
+  | "GET", "/api/permission/request" ->
+      Some
+        ( 200,
+          json
+            {|{"data":[{"id":"per_9","sessionID":"ses_1","action":"shell","resources":["ls"]}]}|} )
+  | "POST", path
+    when contains path "/permission/" && contains path "/reply" ->
+      Some (200, json {|{"data":true}|})
   | _ -> None
 
 let rpc_ok name state method_ params =
@@ -152,7 +160,8 @@ let () =
   (* boot HTTP *)
   let http method_ path ?(query = []) ?(body = "") () =
     match
-      Web_api.handle_http dispatch ~method_ ~path ~query ~body
+      Web_api.handle_http dispatch ~headers:[] ~method_ ~path
+        ~query ~body
     with
     | Some (status, json) -> (status, Json.to_string json)
     | None -> failwith ("no http handler " ^ method_ ^ " " ^ path)
@@ -1807,4 +1816,139 @@ let () =
   let result = act {|{"action":"list_tasks"}|} in
   assert_true "list_tasks schedules section"
     (contains result "schedules:" && contains result "remind");
+  (* --- 节4: attachment upload route --- *)
+  assert_true "attachments upload is cxu path"
+    (Web_api.is_cxu_http_path ~method_:"POST"
+       ~path:"/api/attachments/upload");
+  let boundary = "----testboundary42" in
+  let upload_body =
+    "--" ^ boundary
+    ^ "\r\nContent-Disposition: form-data; name=\"file\"; \
+       filename=\"clipboard.png\"\r\nContent-Type: \
+       image/png\r\n\r\nPNGDATA\r\n--"
+    ^ boundary ^ "--\r\n"
+  in
+  let status, body =
+    match
+      Web_api.handle_http dispatch
+        ~headers:
+          [ ( "content-type",
+              "multipart/form-data; boundary=" ^ boundary ) ]
+        ~method_:"POST" ~path:"/api/attachments/upload"
+        ~query:[] ~body:upload_body
+    with
+    | Some (status, json) -> (status, Json.to_string json)
+    | None -> failwith "upload route missing"
+  in
+  assert_true "upload route 200 with path"
+    (status = 200 && contains body "cxu-web-uploads"
+    && contains body "clipboard.png"
+    && contains body {|"mediaType":"image/png"|});
+
+  (* --- 节4: permission preset mapping on turn/start --- *)
+  calls := [];
+  let preset_state = Web_api.make_conn_state () in
+  let _ =
+    rpc_ok "turn preset" preset_state "turn/start"
+      (parse
+         {|{"threadId":"ses_1","approvalPolicy":"on-request","sandboxPolicy":{"type":"workspaceWrite","writableRoots":["/tmp"]},"input":[{"type":"text","text":"hi"}]}|})
+  in
+  assert_true "workspaceAsk preset PATCHes session rules"
+    (List.exists
+       (fun (method_, path, body) ->
+         method_ = "PATCH" && path = "/api/session/ses_1"
+         && contains body {|"action":"shell"|}
+         && contains body {|"effect":"ask"|})
+       !calls);
+  (* same preset again: no second PATCH *)
+  calls := [];
+  let _ =
+    rpc_ok "turn preset again" preset_state "turn/start"
+      (parse
+         {|{"threadId":"ses_1","approvalPolicy":"on-request","sandboxPolicy":{"type":"workspaceWrite"},"input":[{"type":"text","text":"hi2"}]}|})
+  in
+  assert_true "unchanged preset does not re-PATCH"
+    (not
+       (List.exists
+          (fun (method_, _, _) -> method_ = "PATCH")
+          !calls));
+  (* dangerBypass switch PATCHes allow rules *)
+  calls := [];
+  let _ =
+    rpc_ok "turn bypass" preset_state "turn/start"
+      (parse
+         {|{"threadId":"ses_1","approvalPolicy":"never","sandboxPolicy":{"type":"dangerFullAccess"},"input":[{"type":"text","text":"hi3"}]}|})
+  in
+  assert_true "dangerBypass preset PATCHes allow rules"
+    (List.exists
+       (fun (method_, path, body) ->
+         method_ = "PATCH" && path = "/api/session/ses_1"
+         && contains body {|"effect":"allow"|})
+       !calls);
+
+  (* --- 节4: permission.asked -> approval card -> reply --- *)
+  let perm_state = Web_api.make_conn_state () in
+  let envelopes =
+    Web_api.translate_event perm_state
+      (parse
+         {|{"type":"permission.asked","data":{"id":"per_1","sessionID":"ses_1","action":"shell","resources":["rm -rf build"],"message":"run shell"}}|})
+  in
+  let card = Json.to_string (Json.Array envelopes) in
+  assert_true "ask projects to serverRequest card"
+    (contains card {|"type":"codex.serverRequest"|}
+    && contains card "item/commandExecution/requestApproval"
+    && contains card "rm -rf build"
+    && contains card {|"threadId":"ses_1"|});
+  calls := [];
+  let sent = ref [] in
+  Web_api.handle_ws_message dispatch perm_state
+    ~send:(fun e -> sent := e :: !sent)
+    {|{"type":"serverResponse","requestId":"per_1","result":{"decision":"accept"}}|};
+  assert_true "accept replies once to ococ route"
+    (List.exists
+       (fun (method_, path, body) ->
+         method_ = "POST"
+         && path = "/api/session/ses_1/permission/per_1/reply"
+         && contains body {|"decision":"once"|})
+       !calls);
+  (* decline -> reject with feedback; edit ask is fileChange *)
+  let envelopes =
+    Web_api.translate_event perm_state
+      (parse
+         {|{"type":"permission.asked","data":{"id":"per_2","sessionID":"ses_1","action":"edit","resources":["/tmp/a.txt"]}}|})
+  in
+  assert_true "edit ask is fileChange card"
+    (contains (Json.to_string (Json.Array envelopes))
+       "item/fileChange/requestApproval");
+  calls := [];
+  Web_api.handle_ws_message dispatch perm_state
+    ~send:(fun e -> sent := e :: !sent)
+    {|{"type":"serverResponse","requestId":"per_2","result":{"decision":"decline"}}|};
+  assert_true "decline replies reject"
+    (List.exists
+       (fun (_, path, body) ->
+         path = "/api/session/ses_1/permission/per_2/reply"
+         && contains body {|"decision":"reject"|})
+       !calls);
+  (* acceptForSession -> always; unknown id resolves via
+     the host pending list (reconnect case) *)
+  calls := [];
+  Web_api.handle_ws_message dispatch perm_state
+    ~send:(fun e -> sent := e :: !sent)
+    {|{"type":"serverResponse","requestId":"per_9","result":{"decision":"acceptForSession"}}|};
+  assert_true "acceptForSession replies always via list lookup"
+    (List.exists
+       (fun (_, path, body) ->
+         path = "/api/session/ses_1/permission/per_9/reply"
+         && contains body {|"decision":"always"|})
+       !calls);
+  (* replied event clears the card *)
+  let envelopes =
+    Web_api.translate_event perm_state
+      (parse
+         {|{"type":"permission.replied","data":{"sessionID":"ses_1","requestID":"per_1","reply":"once"}}|})
+  in
+  assert_true "replied projects to serverRequest/resolved"
+    (contains (Json.to_string (Json.Array envelopes))
+       "serverRequest/resolved");
   print_endline "test_cxu_web_api ok"

@@ -2,6 +2,7 @@
    serve-auth /cxu-web/api/* gate. Filename sanitization must
    defeat path traversal, size cap is explicit, stored bytes
    round-trip, and same-name uploads never overwrite. *)
+open Ocaml_opencode_lib
 
 let assert_true name cond =
   if not cond then failwith ("assert failed: " ^ name)
@@ -35,8 +36,8 @@ let () =
   Unix.putenv "OPENCODE_CONFIG_DIR" dir;
   Unix.putenv "CXU_WEB_ASSET" (Filename.concat dir "index.html");
 
-  assert_true "cap is 12MiB"
-    (Web_backend.upload_max_bytes = 12 * 1024 * 1024);
+  assert_true "cap is 20MiB (front-end terminal cap)"
+    (Web_backend.upload_max_bytes = 20 * 1024 * 1024);
 
   (* sanitization: traversal, separators, dotfiles, controls *)
   assert_eq "plain name kept" "shot.png"
@@ -374,4 +375,59 @@ let () =
     (Sys.file_exists up_subdir);
   assert_true "symlink target survives count cap"
     (Sys.file_exists outside);
+
+  (* multipart attachment upload (composer / side-chat /
+     terminal paste): browser FormData shape, file part
+     after a cwd text field, binary bytes with CRLF and a
+     boundary-like prefix inside must round-trip *)
+  let boundary = "----WebKitFormBoundary7MA4YWxkTrZu0gW" in
+  let payload = "\x89PNG\r\n\x1a\n--not-the-boundary\r\nbytes\x00\xff" in
+  let multipart =
+    "--" ^ boundary
+    ^ "\r\nContent-Disposition: form-data; name=\"cwd\"\r\n\r\n/tmp\r\n--"
+    ^ boundary
+    ^ "\r\nContent-Disposition: form-data; name=\"file\"; \
+       filename=\"../../clip board.png\"\r\nContent-Type: \
+       image/png\r\n\r\n"
+    ^ payload ^ "\r\n--" ^ boundary ^ "--\r\n"
+  in
+  let status, json =
+    Web_backend.attachments_upload_json
+      ~content_type:
+        ("multipart/form-data; boundary=" ^ boundary)
+      ~body:multipart
+  in
+  assert_true "multipart upload 200" (status = 200);
+  let resp = Json.to_string json in
+  assert_true "multipart returns path+mediaType+size"
+    (contains resp "\"path\"" && contains resp "cxu-web-uploads"
+    && contains resp "\"mediaType\":\"image/png\""
+    && contains resp
+         ("\"size\":" ^ string_of_int (String.length payload)));
+  assert_true "multipart filename sanitized"
+    (not (contains resp ".."));
+  (match Json.find "path" json with
+   | Some (Json.String path) ->
+       assert_eq "multipart bytes round-trip" payload
+         (read_file path)
+   | _ -> failwith "multipart path missing");
+  (* no boundary / no file part: explicit 400, nothing stored *)
+  let status, _ =
+    Web_backend.attachments_upload_json
+      ~content_type:"multipart/form-data" ~body:multipart
+  in
+  assert_true "missing boundary 400" (status = 400);
+  let status, _ =
+    Web_backend.attachments_upload_json
+      ~content_type:
+        ("multipart/form-data; boundary=" ^ boundary)
+      ~body:
+        ("--" ^ boundary
+       ^ "\r\nContent-Disposition: form-data; name=\"cwd\"\r\n\r\n/tmp\r\n--"
+       ^ boundary ^ "--\r\n")
+  in
+  assert_true "no file part 400" (status = 400);
+  (* media type falls back to the extension *)
+  assert_eq "media type by extension" "image/jpeg"
+    (Web_backend.media_type_of_name "a.JPG");
   print_endline "test_cxu_web_upload: ok"
