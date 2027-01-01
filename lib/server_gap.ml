@@ -9689,7 +9689,9 @@ let artifact_handler state request operation params =
                   delete_artifact state artifact_id;
                   Some no_content))
       | "experimental.artifacts.view" -> (
-          match find () with
+          (* readLocalFile/info also requireRecord, so the
+             redirect and file legs share the domain check. *)
+          match find_in_domain () with
           | None -> Some (artifact_not_found artifact_id)
           | Some item ->
               let path = request.Http_server.path in
