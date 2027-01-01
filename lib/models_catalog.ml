@@ -3001,11 +3001,17 @@ let available_of_types catalog types =
 
 (* Model.default: configured default, then the most recent session's
    model, then the first available text model. Only enabled models
-   count for the first two. *)
+   count for the first two, and a speed model counts as disabled
+   while its base is disabled or removed (model.ts read() flips
+   enabled off in byProvider before default() reads it), so an
+   unoffered speed model is never selected. *)
 let default_model catalog ~configured ~recent =
   let enabled provider_id model_id =
     match find_model catalog provider_id model_id with
-    | Some model when model.enabled && is_chat_model model -> Some model
+    | Some model
+      when model.enabled && is_chat_model model
+           && speed_offered catalog model ->
+        Some model
     | _ -> None
   in
   let from_configured =
