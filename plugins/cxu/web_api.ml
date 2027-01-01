@@ -3327,7 +3327,14 @@ let is_cxu_http_path ~method_ ~path =
          || starts_with "/api/codex/command-center" path ->
       true
   | "POST", "/api/codex/relay-settings" -> true
-  | "POST", "/api/codex/relay-settings/omniroute-free/import" -> true
+  | "POST",
+      ( "/api/provider/fetch-models" | "/api/provider/test"
+      | "/api/provider/test-chat" | "/api/provider/catalog/preview"
+      | "/api/provider/catalog/import"
+      | "/api/codex/relay-settings/free-ollama/import"
+      | "/api/codex/relay-settings/omniroute-free/import"
+      | "/api/codex/relay-settings/d2api/import" ) ->
+      true
   | ("GET" | "PUT"), path
     when starts_with "/api/codex/relay-settings/" path ->
       true
@@ -7506,17 +7513,24 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
                           Some
                             ( 200,
                               data (Web_backend.relay_settings_view saved) ))))
+  | "POST", "/api/provider/fetch-models" ->
+      Some (Web_backend.relay_fetch_models (ws_body body))
+  | "POST", ("/api/provider/test" | "/api/provider/test-chat") ->
+      Some (Web_backend.relay_test (ws_body body))
+  | "POST", "/api/provider/catalog/preview" ->
+      Some (Web_backend.relay_catalog_preview (ws_body body))
+  | "POST", "/api/provider/catalog/import" ->
+      Some (Web_backend.relay_catalog_import (ws_body body))
+  | "POST", "/api/codex/relay-settings/free-ollama/import" ->
+      Some (Web_backend.free_ollama_import (ws_body body))
   | "POST", "/api/codex/relay-settings/omniroute-free/import" ->
-      (* CodexUltraFree upstream sync is not implemented in the
-         ococ backend yet; say so explicitly instead of a bare
-         404 (never fake a successful import). *)
-      Some
-        ( 501,
-          obj
-            [ ( "error",
-                s
-                  "CodexUltraFree sync is not implemented in the \
-                   ococ backend yet" ) ] )
+      (* refreshes a stored omniroute-free relay or imports
+         an explicit groups/upstream definition; with neither
+         it answers an explicit 501 naming the missing
+         upstream definition (never a fake import) *)
+      Some (Web_backend.omniroute_import (ws_body body))
+  | "POST", "/api/codex/relay-settings/d2api/import" ->
+      Some (Web_backend.d2api_import (ws_body body))
   | "GET", "/api/provider/details" -> (
       match List.assoc_opt "providerId" query with
       | None | Some "" ->

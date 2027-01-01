@@ -1959,9 +1959,7 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   全流程（免密进主界面→Create Full Auto Chat 落盘→
   Settings 三项→Relay 见预置 subq→Gateway 数字与预置
   日志/价格簿一致→About 版本一致）+ 单测扩展。
-- 残留未实现（明列）：relay fetch-models/test/test-chat、
-  catalog 预览导入、free-ollama/omniroute-free/d2api 导入、
-  explorer 文件变更类路由、ssh workspace、forward-settings/
+- 残留未实现（明列）：explorer 文件变更类路由、ssh workspace、forward-settings/
   egress/connectors 等面板 stub、member 余额账单（usage
   页为 session 支出聚合，balance=null 不编造）、Win32
   config_dir 分支、ensure-agents 污染行清理。
@@ -2304,3 +2302,65 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   `bench/cxu_web_cmdcenter_check.py` serve 活体
   （mock CLI + mock 助手上游，HTTP 全程，不跑
   Chromium）。
+  127.0.0.1 助手派工 + 五 tab 点击截图）。
+
+### 10.10 relay fetch/test/catalog/free 导入（2027-01-01 节5）
+
+- `POST /api/provider/fetch-models` 真实现：口径同 TUI
+  `fetch_models_full`（prepareModelsEndpoint 含
+  anthropic/gemini/bigmodel/cohere/尾 `#`、authType
+  bearer/anthropic/google_api_key/google_query_key/none、
+  12s、10MB、data/models/嵌套解析、models/ 前缀剥离、
+  去重排序）。表单值优先，缺项回落已存 provider/group
+  的 baseUrl/key/protocol（保存后测试按钮不带 key）；
+  masked preview key 永不发上游。回
+  `{models:[{id}],error,endpoint}`（endpoint 脱敏），
+  上游失败 502、缺 baseUrl 400，错误文案中 key 脱敏。
+- `POST /api/provider/test` 与 `test-chat` 别名真实现：
+  口径同 TUI `test_group`（六协议 pong 请求、
+  endpointPathOverride、模型回落 group/default/native/
+  fetch/协议默认、多 key 逐个试、回复须含 pong）。
+  回 `{ok,model,prompt,message,endpoint,statusCode,
+  elapsedMs}`；上游失败 ok=false 明示原因。
+- `POST /api/provider/catalog/preview|import` 真实现：
+  口径同 TUI `cxu-catalog`（relayCatalog.ts：catalog_url
+  公开拉取永不带 Authorization、2MB/15s、success=true、
+  normalize+warning、usable_group 派生 catalog:<name>
+  分组含 image 组与 billing、counts/changes、merge|
+  replace、capabilityCatalog 落 provider、手动同名组
+  不劫持、catalogManaged 组保留 keys 等字段、导入后
+  cxu sync 热加载）。preview 可无 provider（新建草稿）。
+- free-ollama / omniroute-free / d2api：原版上游定义
+  （公开 ollama 服务表、CodexUltraFree 分组拓扑）不在
+  前端与本仓内（free-ollama 卡在 shared 被
+  FREE_OLLAMA_ENABLED=false 关死），不编造上游。
+  `free-ollama/import` 接受显式 sourceUrl（或已存
+  provider 的 sourceUrl）真导入：TPS 过滤、分组建
+  free-ollama provider、模型表内或逐服 fetch、计数
+  回 total/eligible/filtered/imported；无 source 明示
+  501。`omniroute-free/import`：已存 relay 逐组按自身
+  baseUrl 刷新模型（单组失败保留旧模型、全失败 502
+  明示），或接受显式 groups/upstream 定义导入（含
+  d2api 组）；皆无明示 501（原裸 501 转此明示+真刷新）。
+  `d2api/import`：显式 baseUrl 导入/更新 omniroute-free
+  的 d2api 组，或刷新已存 d2api 组；皆无明示 501。
+  三者导入后均 cxu sync，settings 投影脱敏。
+- 密钥只进 0600 curl config/临时文件，不进 argv/日志，
+  上游错误回显中的 key 脱敏。端点均在 cxu credential
+  门内（is_cxu_http_path）；baseUrl/catalog_url/sourceUrl
+  为管理员显式输入，同原版 fetch-models 语义，不做
+  SSRF 拦截（本地 relay/127.0.0.1 是合法目标）。
+- 验证：`test_cxu_web_api` 新增 127.0.0.1 mock 上游
+  全链（fetch 排序去重+Bearer 到达+401 脱敏、test
+  存量 key pong、test-chat responses、catalog URL
+  preview 无 Authorization+import 落盘保 key、
+  free-ollama 501→导入计数、omni 501→d2api 导入→
+  sync 刷新→显式 groups 导入）。未跑 Chromium（本节令）。
+- 残留明示：omni/free-ollama 默认上游定义仍缺（需
+  用户给 sourceUrl/groups 或先以其它方式导入一次，
+  之后 sync 真刷新）；cline/freebuff 本地 token 借用
+  未搬 web 后端（TUI gateway 有，web test/fetch 对
+  该类组无 key 时按 free 组 keyless 尝试）；catalog
+  extensions 等未知顶层字段按 TUI 口径不保留；
+  fetch-models 不回 modelCapabilities（前端只用 id，
+  TUI 面板有）。

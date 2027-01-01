@@ -725,6 +725,406 @@ let () =
   assert_true "share import details re-exportable"
     (status = 200 && contains body "sk-shared-1234567890");
 
+  (* relay fetch-models/test/catalog/free imports against
+     a 127.0.0.1 mock upstream (section 5): no real relay,
+     keys must reach the mock but never come back. The
+     probe shells out to curl, so restore a system PATH
+     (an earlier section narrowed it to a fake bin dir). *)
+  Unix.putenv "PATH"
+    (Sys.getenv "PATH"
+     ^ (if Sys.os_type = "Win32" then ";" else ":")
+     ^ "/usr/bin:/bin");
+  let mock_requests = ref [] in
+  let mock_mutex = Mutex.create () in
+  let mock_sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.setsockopt mock_sock Unix.SO_REUSEADDR true;
+  Unix.bind mock_sock
+    (Unix.ADDR_INET (Unix.inet_addr_of_string "127.0.0.1", 0));
+  Unix.listen mock_sock 16;
+  let mock_port =
+    match Unix.getsockname mock_sock with
+    | Unix.ADDR_INET (_, port) -> port
+    | _ -> failwith "mock addr"
+  in
+  let mock_base = Printf.sprintf "http://127.0.0.1:%d" mock_port in
+  let mock_respond fd status body =
+    let response =
+      Printf.sprintf
+        "HTTP/1.1 %d X\r\nContent-Type: application/json\r\n\
+         Content-Length: %d\r\nConnection: close\r\n\r\n%s"
+        status (String.length body) body
+    in
+    ignore (Unix.write_substring fd response 0 (String.length response))
+  in
+  let mock_handle fd =
+    try
+      let buf = Buffer.create 4096 in
+      let chunk = Bytes.create 4096 in
+      let rec read_more () =
+        let count = Unix.read fd chunk 0 4096 in
+        if count > 0 then begin
+          Buffer.add_subbytes buf chunk 0 count;
+          let text = Buffer.contents buf in
+          (* headers + content-length body complete? *)
+          match
+            let rec find i =
+              if i + 4 > String.length text then None
+              else if String.sub text i 4 = "\r\n\r\n" then Some i
+              else find (i + 1)
+            in
+            find 0
+          with
+          | None -> read_more ()
+          | Some split ->
+              let head = String.sub text 0 split in
+              let length =
+                String.split_on_char '\n' head
+                |> List.find_map (fun line ->
+                       let line = String.lowercase_ascii (String.trim line) in
+                       if
+                         String.length line > 15
+                         && String.sub line 0 15 = "content-length:"
+                       then
+                         int_of_string_opt
+                           (String.trim
+                              (String.sub line 15
+                                 (String.length line - 15)))
+                       else None)
+                |> Option.value ~default:0
+              in
+              if String.length text - (split + 4) < length then
+                read_more ()
+        end
+      in
+      read_more ();
+      let text = Buffer.contents buf in
+      Mutex.lock mock_mutex;
+      mock_requests := text :: !mock_requests;
+      Mutex.unlock mock_mutex;
+      let first_line =
+        match String.split_on_char '\n' text with
+        | line :: _ -> String.trim line
+        | [] -> ""
+      in
+      let path =
+        match String.split_on_char ' ' first_line with
+        | _ :: path :: _ -> path
+        | _ -> ""
+      in
+      (match path with
+       | "/v1/models" ->
+           mock_respond fd 200
+             {|{"data":[{"id":"m2"},{"id":"m1"},{"id":"m1"}]}|}
+       | "/bad/v1/models" ->
+           mock_respond fd 401
+             {|{"error":{"message":"bad key MOCK-SECRET-KEY"}}|}
+       | "/v1/chat/completions" ->
+           mock_respond fd 200
+             {|{"choices":[{"message":{"role":"assistant","content":"pong"}}]}|}
+       | "/v1/responses" ->
+           mock_respond fd 200 {|{"output_text":"pong"}|}
+       | "/anthropic/v1/models" ->
+           mock_respond fd 200 {|{"data":[{"id":"claude-x"}]}|}
+       | "/v1/messages" ->
+           mock_respond fd 200
+             {|{"content":[{"type":"text","text":"pong"}]}|}
+       | "/v1beta/models" ->
+           mock_respond fd 200
+             {|{"models":[{"name":"models/gemini-x"}]}|}
+       | "/v1beta/models/gemini-x:generateContent" ->
+           mock_respond fd 200
+             {|{"candidates":[{"content":{"parts":[{"text":"pong"}]}}]}|}
+       | "/api/pricing" ->
+           mock_respond fd 200
+             {|{"success":true,"auto_groups":["default"],"data":[{"model_name":"cm1","quota_type":0,"enable_groups":["default","claude"],"supported_endpoint_types":["openai","anthropic"]},{"model_name":"cm2","quota_type":0,"enable_groups":["default"],"supported_endpoint_types":["openai"]}],"group_ratio":{"default":1,"claude":2},"usable_group":{"default":"Default group","claude":"Claude group"},"supported_endpoint":{"openai":{"path":"/v1/chat/completions","method":"POST"}},"vendors":[{"id":1,"name":"V"}]}|}
+       | "/free-ollama.json" ->
+           mock_respond fd 200
+             (Printf.sprintf
+                {|{"minimumTps":10,"servers":[{"name":"fast","url":"%s/ollama1","tps":50},{"name":"slow","url":"%s/ollama2","tps":2},{"name":"listed","url":"%s/ollama3","tps":20,"models":["lm1"]}]}|}
+                mock_base mock_base mock_base)
+       | "/ollama1/v1/models" ->
+           mock_respond fd 200 {|{"data":[{"id":"om1"},{"id":"om2"}]}|}
+       | "/d2api/v1/models" ->
+           mock_respond fd 200 {|{"data":[{"id":"gpt-6-luna"}]}|}
+       | "/omni/v1/models" ->
+           mock_respond fd 200 {|{"data":[{"id":"free1"}]}|}
+       | _ -> mock_respond fd 404 {|{"error":"nope"}|});
+      Unix.close fd
+    with _ -> (try Unix.close fd with _ -> ())
+  in
+  let _mock_thread =
+    Thread.create
+      (fun () ->
+        while true do
+          let fd, _ = Unix.accept mock_sock in
+          ignore (Thread.create mock_handle fd)
+        done)
+      ()
+  in
+  assert_true "fetch-models route is cxu"
+    (Web_api.is_cxu_http_path ~method_:"POST"
+       ~path:"/api/provider/fetch-models");
+  assert_true "catalog preview route is cxu"
+    (Web_api.is_cxu_http_path ~method_:"POST"
+       ~path:"/api/provider/catalog/preview");
+  let status, body =
+    http "POST" "/api/provider/fetch-models"
+      ~body:
+        (Printf.sprintf
+           {|{"baseUrl":"%s/v1","apiKey":"MOCK-SECRET-KEY","kind":"openai","protocol":"openai"}|}
+           mock_base)
+      ()
+  in
+  assert_true "fetch-models sorted dedup, key not echoed"
+    (status = 200 && contains body {|{"id":"m1"}|}
+    && contains body {|{"id":"m2"}|}
+    && contains body {|"endpoint":"http://127.0.0.1:|}
+    && not (contains body "MOCK-SECRET-KEY"));
+  assert_true "fetch-models sent bearer to mock"
+    (List.exists
+       (fun request ->
+         contains request "GET /v1/models"
+         && contains request "Authorization: Bearer MOCK-SECRET-KEY")
+       !mock_requests);
+  let status, body =
+    http "POST" "/api/provider/fetch-models"
+      ~body:
+        (Printf.sprintf
+           {|{"baseUrl":"%s/bad/v1","apiKey":"MOCK-SECRET-KEY","protocol":"openai"}|}
+           mock_base)
+      ()
+  in
+  assert_true "fetch-models upstream 401 scrubbed"
+    (status = 502 && contains body "HTTP 401"
+    && not (contains body "MOCK-SECRET-KEY"));
+  let status, body =
+    http "POST" "/api/provider/fetch-models" ~body:{|{}|} ()
+  in
+  assert_true "fetch-models missing baseUrl 400"
+    (status = 400 && contains body "Base URL is required");
+  (* saved channel test: no key/baseUrl in the request,
+     stored relay1 points at example.invalid so first
+     repoint it at the mock through the settings API *)
+  let status, _ =
+    http "PUT" "/api/codex/relay-settings/relay1"
+      ~body:
+        (Printf.sprintf
+           {|{"providerName":"Relay","baseUrl":"%s/v1","groups":[{"groupId":"g1","groupName":"G1","models":["m1"],"responseProtocol":"openai"}]}|}
+           mock_base)
+      ()
+  in
+  assert_true "relay repointed at mock" (status = 200);
+  let status, body =
+    http "POST" "/api/provider/test"
+      ~body:
+        {|{"baseUrl":"","kind":"responsesRelay","providerId":"relay1","groupId":"g1","protocol":"openai","model":"m1"}|}
+      ()
+  in
+  assert_true "test chat pong via stored key"
+    (status = 200 && contains body {|"ok":true|}
+    && contains body {|"model":"m1"|}
+    && contains body "pong"
+    && not (contains body "SECRET-KEY"));
+  assert_true "test sent stored bearer + pong prompt"
+    (List.exists
+       (fun request ->
+         contains request "POST /v1/chat/completions"
+         && contains request "Authorization: Bearer SECRET-KEY"
+         && contains request "Reply with exactly: pong")
+       !mock_requests);
+  let status, body =
+    http "POST" "/api/provider/test-chat"
+      ~body:
+        (Printf.sprintf
+           {|{"baseUrl":"%s/v1","apiKey":"MOCK-SECRET-KEY","protocol":"openai-response","model":"m2"}|}
+           mock_base)
+      ()
+  in
+  assert_true "test-chat alias responses pong"
+    (status = 200 && contains body {|"ok":true|}
+    && contains body "Responses");
+  let status, body =
+    http "POST" "/api/provider/fetch-models"
+      ~body:
+        (Printf.sprintf
+           {|{"baseUrl":"%s/anthropic/v1","apiKey":"MOCK-SECRET-KEY","protocol":"anthropic"}|}
+           mock_base)
+      ()
+  in
+  assert_true "fetch-models anthropic endpoint+headers"
+    (status = 200 && contains body "claude-x"
+    && List.exists
+         (fun request ->
+           contains request "GET /anthropic/v1/models"
+           && contains request "x-api-key: MOCK-SECRET-KEY"
+           && contains request "anthropic-version: 2023-06-01")
+         !mock_requests);
+  let status, body =
+    http "POST" "/api/provider/test"
+      ~body:
+        (Printf.sprintf
+           {|{"baseUrl":"%s","apiKey":"MOCK-SECRET-KEY","protocol":"anthropic","model":"claude-x"}|}
+           mock_base)
+      ()
+  in
+  assert_true "test anthropic messages pong"
+    (status = 200 && contains body {|"ok":true|}
+    && contains body "Anthropic Messages");
+  let status, body =
+    http "POST" "/api/provider/fetch-models"
+      ~body:
+        (Printf.sprintf
+           {|{"baseUrl":"%s","apiKey":"MOCK-SECRET-KEY","protocol":"gemini"}|}
+           mock_base)
+      ()
+  in
+  assert_true "fetch-models gemini v1beta + models/ strip"
+    (status = 200 && contains body {|{"id":"gemini-x"}|}
+    && List.exists
+         (fun request ->
+           contains request "GET /v1beta/models"
+           && contains request "x-goog-api-key: MOCK-SECRET-KEY")
+         !mock_requests);
+  let status, body =
+    http "POST" "/api/provider/test"
+      ~body:
+        (Printf.sprintf
+           {|{"baseUrl":"%s","apiKey":"MOCK-SECRET-KEY","protocol":"gemini","model":"gemini-x"}|}
+           mock_base)
+      ()
+  in
+  assert_true "test gemini generateContent pong"
+    (status = 200 && contains body {|"ok":true|}
+    && contains body "Gemini generateContent");
+  (* catalog preview by URL (public fetch, no auth) then
+     import merge onto relay1 *)
+  let status, body =
+    http "POST" "/api/provider/catalog/preview"
+      ~body:
+        (Printf.sprintf
+           {|{"provider_id":"relay1","catalog_url":"%s/api/pricing"}|}
+           mock_base)
+      ()
+  in
+  assert_true "catalog preview counts/changes/groups"
+    (status = 200 && contains body {|"models":2|}
+    && contains body {|"groups":2|} && contains body {|"add":2|}
+    && contains body "catalog:default"
+    && contains body "catalog:claude"
+    && contains body "codex-react-ui.relay-catalog.v1");
+  assert_true "catalog fetch sent no authorization"
+    (List.exists
+       (fun request ->
+         contains request "GET /api/pricing"
+         && not (contains request "Authorization"))
+       !mock_requests);
+  let status, body =
+    http "POST" "/api/provider/catalog/import"
+      ~body:
+        (Printf.sprintf
+           {|{"provider_id":"relay1","catalog_url":"%s/api/pricing","mode":"merge"}|}
+           mock_base)
+      ()
+  in
+  assert_true "catalog import merge provider projection"
+    (status = 200 && contains body {|"mode":"merge"|}
+    && contains body "catalog:default"
+    && not (contains body "SECRET-KEY"));
+  let store_text =
+    let ic = open_in_bin (Filename.concat dir "cxu.json") in
+    let text = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    text
+  in
+  assert_true "catalog import persisted catalog+groups, key kept"
+    (contains store_text "capabilityCatalog"
+    && contains store_text "catalog:claude"
+    && contains store_text "SECRET-KEY");
+  let status, body =
+    http "POST" "/api/provider/catalog/preview"
+      ~body:{|{"provider_id":null,"catalog":{"success":false,"data":[]}}|}
+      ()
+  in
+  assert_true "catalog success=false rejected"
+    (status = 400 && contains body "success must be true");
+  (* free-ollama: no source configured yet in this store
+     is an explicit 501; explicit sourceUrl imports *)
+  let status, body =
+    http "POST" "/api/codex/relay-settings/free-ollama/import"
+      ~body:{|{}|} ()
+  in
+  assert_true "free-ollama unconfigured explicit 501"
+    (status = 501 && contains body "not configured");
+  let status, body =
+    http "POST" "/api/codex/relay-settings/free-ollama/import"
+      ~body:
+        (Printf.sprintf {|{"sourceUrl":"%s/free-ollama.json"}|} mock_base)
+      ()
+  in
+  assert_true "free-ollama import counts"
+    (status = 200 && contains body {|"totalServers":3|}
+    && contains body {|"eligibleServers":2|}
+    && contains body {|"filteredServers":1|}
+    && contains body {|"importedGroups":2|}
+    && contains body {|"importedModels":3|});
+  let status, body =
+    http "POST" "/api/codex/relay-settings/free-ollama/import"
+      ~body:{|{}|} ()
+  in
+  assert_true "free-ollama re-sync reuses stored sourceUrl"
+    (status = 200 && contains body {|"importedGroups":2|});
+  (* omniroute: explicit 501 before any stored relay,
+     d2api import creates it, then sync refreshes *)
+  let status, body =
+    http "POST" "/api/codex/relay-settings/omniroute-free/import" ()
+  in
+  assert_true "omniroute unconfigured explicit 501"
+    (status = 501 && contains body "not configured");
+  let status, body =
+    http "POST" "/api/codex/relay-settings/d2api/import"
+      ~body:{|{}|} ()
+  in
+  assert_true "d2api unconfigured explicit 501"
+    (status = 501 && contains body "not configured");
+  let status, body =
+    http "POST" "/api/codex/relay-settings/omniroute-free/import"
+      ~body:
+        (Printf.sprintf {|{"upstream":"%s/omni/v1","protocol":"openai"}|}
+           mock_base)
+      ()
+  in
+  assert_true "omniroute explicit upstream import"
+    (status = 200 && contains body {|"importedGroups":1|}
+    && contains body "free1");
+  let status, body =
+    http "POST" "/api/codex/relay-settings/d2api/import"
+      ~body:
+        (Printf.sprintf {|{"baseUrl":"%s/d2api/v1","protocol":"openai"}|}
+           mock_base)
+      ()
+  in
+  assert_true "d2api import adds group to omniroute-free"
+    (status = 200 && contains body {|"groupId":"d2api"|}
+    && contains body "gpt-6-luna" && contains body "free1");
+  let status, body =
+    http "POST" "/api/codex/relay-settings/omniroute-free/import" ()
+  in
+  assert_true "omniroute sync refreshes stored groups"
+    (status = 200 && contains body {|"fetchedModels":2|}
+    && contains body {|"importedGroups":2|}
+    && contains body "gpt-6-luna");
+  let status, body =
+    http "POST" "/api/codex/relay-settings/omniroute-free/import"
+      ~body:
+        (Printf.sprintf
+           {|{"groups":[{"id":"opencode-free","name":"opencode-free","baseUrl":"%s/omni/v1","protocol":"openai"},{"id":"d2api","name":"d2api","baseUrl":"%s/d2api/v1","protocol":"openai"}]}|}
+           mock_base mock_base)
+      ()
+  in
+  assert_true "omniroute explicit groups import"
+    (status = 200 && contains body {|"importedGroups":2|}
+    && contains body "free1" && contains body "gpt-6-luna");
+
   (* gateway stats: same cxu-requests.jsonl + price book *)
   let oc =
     open_out_bin (Filename.concat dir "token-prices.json")

@@ -2407,6 +2407,2371 @@ let providers_json_public () =
            | _ -> true)
     |> List.map project_provider_public)
 
+(* --- relay upstream probes + catalog/free imports
+   (cxu-web section 5): the front-end's
+   POST /api/provider/fetch-models, /api/provider/test
+   (+ test-chat alias), /api/provider/catalog/preview|import,
+   /api/codex/relay-settings/free-ollama/import,
+   .../omniroute-free/import and .../d2api/import.
+   Semantics mirror the TUI cxu plugin (cxu_common.ml
+   fetch_models_full / test_group / cxu-catalog), which
+   mirrors the cxu original; this process does not link
+   cxu_common, so the wire calibers are reproduced here.
+   Keys travel only inside a 0600 curl config file (never
+   argv, never logs, scrubbed out of upstream error text).
+   The omniroute-free / free-ollama upstream definitions
+   are not shipped in the front-end or this repo (the
+   original server owned them; FREE_OLLAMA_ENABLED=false
+   in shared), so those imports refresh an already-stored
+   relay or import an explicitly supplied source/groups,
+   and otherwise answer an explicit 501 instead of
+   inventing an upstream. *)
+
+let fld_strings name json =
+  fld_arr name json
+  |> List.filter_map (function
+       | Json.String value when String.trim value <> "" ->
+           Some (String.trim value)
+       | _ -> None)
+
+let dedup_strings values =
+  let seen = Hashtbl.create 16 in
+  List.filter
+    (fun value ->
+      if Hashtbl.mem seen value then false
+      else begin
+        Hashtbl.replace seen value ();
+        true
+      end)
+    values
+
+let strings_json values =
+  Json.Array (List.map (fun value -> Json.String value) values)
+
+let num_int value = Json.Number (string_of_int value)
+
+let num_float value =
+  Json.Number
+    (if value = Float.floor value && Float.abs value < 1e15 then
+       Printf.sprintf "%.0f" value
+     else Printf.sprintf "%g" value)
+
+let replace_all_sub text needle replacement =
+  if needle = "" then text
+  else
+    let nlen = String.length needle in
+    let buf = Buffer.create (String.length text) in
+    let rec go i =
+      if i + nlen <= String.length text
+         && String.sub text i nlen = needle
+      then begin
+        Buffer.add_string buf replacement;
+        go (i + nlen)
+      end
+      else if i < String.length text then begin
+        Buffer.add_char buf text.[i];
+        go (i + 1)
+      end
+    in
+    go 0;
+    Buffer.contents buf
+
+(* upstream error bodies can echo the credential back;
+   never relay it to the browser or a log *)
+let scrub_secrets secrets text =
+  List.fold_left
+    (fun acc secret ->
+      if String.trim secret = "" then acc
+      else replace_all_sub acc (String.trim secret) "***")
+    text secrets
+
+let trim_trailing_slash text =
+  let rec go len =
+    if len > 0 && text.[len - 1] = '/' then go (len - 1) else len
+  in
+  String.sub text 0 (go (String.length text))
+
+let strip_suffix_ci suffix text =
+  let lt = String.lowercase_ascii text in
+  if ends_with lt suffix then
+    String.sub text 0 (String.length text - String.length suffix)
+  else text
+
+let contains_ci haystack needle =
+  contains_sub (String.lowercase_ascii haystack) needle
+
+let has_version_segment text =
+  let lower = String.lowercase_ascii text in
+  let len = String.length lower in
+  let rec go i =
+    if i + 2 >= len then false
+    else if
+      lower.[i] = '/' && lower.[i + 1] = 'v'
+      && lower.[i + 2] >= '0' && lower.[i + 2] <= '9'
+    then
+      let rec digits j =
+        if j < len && lower.[j] >= '0' && lower.[j] <= '9' then
+          digits (j + 1)
+        else j
+      in
+      let stop = digits (i + 2) in
+      stop = len || lower.[stop] = '/' || go (i + 1)
+    else go (i + 1)
+  in
+  go 0
+
+let normalize_protocol = function
+  | "responses" | "openai-responses" | "openai_response" ->
+      "openai-response"
+  | "chat" | "openai-compatible" | "compatible" -> "openai"
+  | "claude" -> "anthropic"
+  | "google" -> "gemini"
+  | "mistral-chat" -> "mistral"
+  | "cohere-chat" -> "cohere"
+  | other -> other
+
+let uri_encode_component text =
+  let buf = Buffer.create (String.length text) in
+  String.iter
+    (fun c ->
+      if
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || List.mem c [ '-'; '_'; '.'; '!'; '~'; '*'; '\''; '('; ')' ]
+      then Buffer.add_char buf c
+      else Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+    text;
+  Buffer.contents buf
+
+let redact_url url =
+  match String.index_opt url '?' with
+  | Some i -> String.sub url 0 i ^ "?key=***"
+  | None -> url
+
+(* prepareModelsEndpoint caliber (cxu_common): trailing #
+   = raw base + /models; anthropic strips /anthropic|/claude;
+   gemini /v1beta (or /openai); bigmodel paas v4; cohere
+   /v1/models; default /v1/models unless versioned *)
+let prepare_models_endpoint protocol raw_base =
+  let base = trim_trailing_slash (String.trim raw_base) in
+  let base, raw =
+    if ends_with base "#" then
+      (trim_trailing_slash (String.sub base 0 (String.length base - 1)), true)
+    else (base, false)
+  in
+  let anthropic =
+    protocol = "anthropic" || contains_ci base "anthropic"
+    || contains_ci base "claude"
+  in
+  let gemini =
+    protocol = "gemini"
+    || contains_ci base "generativelanguage.googleapis.com"
+    || contains_ci base "gemini"
+  in
+  if protocol = "cohere" then
+    let base = strip_suffix_ci "/v2" base in
+    if ends_with base "/v1" then base ^ "/models" else base ^ "/v1/models"
+  else if anthropic then
+    let base =
+      base |> strip_suffix_ci "/anthropic" |> strip_suffix_ci "/claude"
+    in
+    if raw || ends_with base "/v1" then base ^ "/models"
+    else base ^ "/v1/models"
+  else if gemini then
+    if
+      ends_with base "/v1" || ends_with base "/v1beta"
+      || ends_with (String.lowercase_ascii base) "/openai"
+      || contains_sub base "/v1/" || contains_sub base "/v1beta/"
+    then base ^ "/models"
+    else base ^ "/v1beta/models"
+  else if contains_ci base "bigmodel.cn" || contains_ci base "open.bigmodel"
+  then
+    if contains_sub base "/paas/v4" || contains_sub base "/v4" then
+      base ^ "/models"
+    else
+      let trimmed =
+        base |> strip_suffix_ci "/v4" |> strip_suffix_ci "/paas/v4"
+      in
+      trimmed ^ "/api/paas/v4/models"
+  else if raw then base ^ "/models"
+  else if has_version_segment base then base ^ "/models"
+  else base ^ "/v1/models"
+
+(* joinRelayEndpoint caliber: an override path replaces the
+   default endpoint path; a base already ending /v1 (or
+   /v1beta) is not duplicated *)
+let join_relay_endpoint base path =
+  let base = trim_trailing_slash (String.trim base) in
+  let suffix = String.trim path in
+  if
+    String.length suffix >= 7
+    && (String.sub suffix 0 7 = "http://"
+        || (String.length suffix >= 8
+            && String.sub suffix 0 8 = "https://"))
+  then suffix
+  else
+    let suffix =
+      if suffix = "" || suffix.[0] = '/' then suffix else "/" ^ suffix
+    in
+    let starts prefix =
+      String.length suffix >= String.length prefix
+      && String.sub suffix 0 (String.length prefix) = prefix
+    in
+    if ends_with base "/v1beta" && starts "/v1beta/" then
+      String.sub base 0 (String.length base - 7) ^ suffix
+    else if ends_with base "/v1" && starts "/v1/" then
+      String.sub base 0 (String.length base - 3) ^ suffix
+    else base ^ suffix
+
+type upstream_reply = {
+  up_status : int;
+  up_body : string;
+  up_elapsed_ms : int;
+}
+
+(* One curl subprocess per probe. Headers/url live in a
+   0600 config file, the POST body in a 0600 temp file;
+   neither reaches argv. Returns Error with a plain-words
+   reason (timeout / size / transport), never the key. *)
+let curl_request ~meth ~url ~headers ~body ~timeout_s ~max_bytes =
+  let started = Unix.gettimeofday () in
+  let elapsed_ms () =
+    int_of_float ((Unix.gettimeofday () -. started) *. 1000.)
+  in
+  let config_path = Filename.temp_file "cxu-web-probe" ".curlrc" in
+  let body_path =
+    match body with
+    | Some _ -> Some (Filename.temp_file "cxu-web-probe" ".body")
+    | None -> None
+  in
+  let cleanup () =
+    (try Sys.remove config_path with _ -> ());
+    Option.iter (fun path -> try Sys.remove path with _ -> ()) body_path
+  in
+  let escape text =
+    let text = replace_all_sub text "\\" "\\\\" in
+    let text = replace_all_sub text "\"" "\\\"" in
+    let text = replace_all_sub text "\n" " " in
+    replace_all_sub text "\r" " "
+  in
+  try
+    let oc = open_out_bin config_path in
+    (try Unix.chmod config_path 0o600 with _ -> ());
+    output_string oc "silent\n";
+    List.iter
+      (fun (name, value) ->
+        output_string oc
+          (Printf.sprintf "header = \"%s: %s\"\n" (escape name)
+             (escape value)))
+      headers;
+    output_string oc (Printf.sprintf "url = \"%s\"\n" (escape url));
+    close_out oc;
+    (match (body, body_path) with
+     | Some text, Some path ->
+         let oc = open_out_bin path in
+         (try Unix.chmod path 0o600 with _ -> ());
+         output_string oc text;
+         close_out oc
+     | _ -> ());
+    let argv =
+      [ "curl"; "-s"; "-L"; "--post301"; "--post302"; "--post303";
+        "--max-filesize"; string_of_int max_bytes; "-m";
+        string_of_int timeout_s; "-K"; config_path; "-w";
+        "\nCXU_HTTP_STATUS:%{http_code}" ]
+      @ (if meth = "POST" then [ "-X"; "POST" ] else [])
+      @ (match body_path with
+         | Some path -> [ "--data-binary"; "@" ^ path ]
+         | None -> [])
+    in
+    let ic, oc, ec =
+      Unix.open_process_args_full "curl" (Array.of_list argv)
+        (Unix.environment ())
+    in
+    close_out oc;
+    let buf = Buffer.create 4096 in
+    let chunk = Bytes.create 8192 in
+    let total = ref 0 in
+    (try
+       while true do
+         let count = input ic chunk 0 8192 in
+         if count = 0 then raise End_of_file;
+         total := !total + count;
+         if Buffer.length buf <= max_bytes + 65536 then
+           Buffer.add_subbytes buf chunk 0 count;
+         if !total > max_bytes + 4194304 then raise End_of_file
+       done
+     with End_of_file -> ());
+    let raw = Buffer.contents buf in
+    let status = Unix.close_process_full (ic, oc, ec) in
+    cleanup ();
+    let marker = "\nCXU_HTTP_STATUS:" in
+    let rec find i =
+      if i + String.length marker > String.length raw then None
+      else if String.sub raw i (String.length marker) = marker then
+        Some i
+      else find (i + 1)
+    in
+    let body_text, http_status =
+      match find 0 with
+      | Some index ->
+          ( String.sub raw 0 index,
+            int_of_string_opt
+              (String.trim
+                 (String.sub raw (index + String.length marker)
+                    (String.length raw - index - String.length marker))) )
+      | None -> (raw, None)
+    in
+    (match status with
+     | Unix.WEXITED 0 -> (
+         match http_status with
+         | Some code when code > 0 ->
+             Ok
+               { up_status = code;
+                 up_body = body_text;
+                 up_elapsed_ms = elapsed_ms () }
+         | _ -> Error "upstream returned no HTTP status")
+     | Unix.WEXITED 28 ->
+         Error
+           (Printf.sprintf "request timed out after %ds: %s" timeout_s
+              (redact_url url))
+     | Unix.WEXITED 63 ->
+         Error
+           (Printf.sprintf "upstream response exceeds %d bytes" max_bytes)
+     | Unix.WEXITED code ->
+         Error
+           (Printf.sprintf "curl failed (exit %d) fetching %s" code
+              (redact_url url))
+     | _ -> Error ("curl failed fetching " ^ redact_url url))
+  with
+  | Unix.Unix_error (Unix.ENOENT, _, _) ->
+      cleanup ();
+      Error "curl not found on PATH; install curl to probe relays"
+  | exn ->
+      cleanup ();
+      Error ("upstream request failed: " ^ Printexc.to_string exn)
+
+let is_http_url url =
+  String.length url > 7
+  && (String.sub url 0 7 = "http://"
+      || (String.length url > 8 && String.sub url 0 8 = "https://"))
+
+(* isFreeChannelGroup caliber: keyless is legitimate for
+   these groups / authType=none only *)
+let is_free_group provider group =
+  let base =
+    match fld "baseUrl" group with
+    | Some url when url <> "" -> url
+    | _ -> fld_default "baseUrl" "" provider
+  in
+  fld "authType" group = Some "none"
+  || List.mem (fld_default "id" "" group)
+       [ "opencode-free"; "opencode"; "cline-free"; "kilocode"; "d2api";
+         "freebuff" ]
+  || fld_default "id" "" provider = "freebuff"
+  || fld_default "id" "" provider = "opencode-free"
+  || fld_default "id" "" provider = "omniroute-free"
+  || fld_default "id" "" provider = "free-ollama"
+  || List.exists (contains_sub base)
+       [ "opencode.ai"; "kilo.ai"; "cline.bot"; "freebuff"; "codebuff.com" ]
+
+type relay_target = {
+  rt_provider : Json.t option;
+  rt_group : Json.t option;
+  rt_base_url : string;
+  rt_keys : string list;
+  rt_protocol : string;
+  rt_auth_type : string;
+  rt_kind : string;
+}
+
+(* Resolve a fetch/test request against the store: the
+   front-end sends form values for a new/edited channel
+   (baseUrl + group key) or just providerId/groupId for a
+   saved channel (test button sends no key at all), so
+   stored baseUrl/key/protocol fill whatever is missing.
+   A masked preview key ("abcd...wxyz") is never sent
+   upstream; the stored key wins instead. *)
+let resolve_relay_target body =
+  let provider =
+    match fld "providerId" body with
+    | Some id when String.trim id <> "" -> find_provider (String.trim id)
+    | _ -> None
+  in
+  let group =
+    match (provider, fld "groupId" body) with
+    | Some provider, Some group_id when String.trim group_id <> "" ->
+        List.find_opt
+          (fun entry -> fld "id" entry = Some (String.trim group_id))
+          (fld_arr "groups" provider)
+    | Some provider, _ -> (
+        match fld_arr "groups" provider with
+        | first :: _ -> Some first
+        | [] -> None)
+    | None, _ -> None
+  in
+  let group_or_empty = Option.value group ~default:(Json.Object []) in
+  let provider_or_empty =
+    Option.value provider ~default:(Json.Object [])
+  in
+  let first_nonempty values =
+    List.find_map
+      (fun value ->
+        let value = String.trim value in
+        if value = "" then None else Some value)
+      values
+  in
+  let base_url =
+    Option.value
+      (first_nonempty
+         [ fld_default "baseUrl" "" body;
+           fld_default "baseURL" "" body;
+           fld_default "baseUrl" "" group_or_empty;
+           fld_default "baseUrl" "" provider_or_empty ])
+      ~default:""
+  in
+  let kind =
+    Option.value
+      (first_nonempty
+         [ fld_default "kind" "" body;
+           fld_default "kind" "" provider_or_empty ])
+      ~default:"responsesRelay"
+  in
+  let protocol =
+    match
+      first_nonempty
+        [ fld_default "protocol" "" body;
+          fld_default "responseProtocol" "" body;
+          fld_default "responseProtocol" "" group_or_empty ]
+    with
+    | Some protocol -> normalize_protocol protocol
+    | None -> (
+        match kind with
+        | "openai" | "ollama" | "lmstudio" -> "openai"
+        | "anthropic" -> "anthropic"
+        | "gemini" -> "gemini"
+        | _ -> "openai-response")
+  in
+  let auth_type =
+    Option.value
+      (first_nonempty
+         [ fld_default "authType" "" body;
+           fld_default "authType" "" group_or_empty ])
+      ~default:"inherit"
+  in
+  let stored_keys =
+    let group_keys = dedup_strings (fld_strings "keys" group_or_empty) in
+    let provider_key = String.trim (fld_default "apiKey" "" provider_or_empty) in
+    match fld_default "credentialMode" "group" group_or_empty with
+    | "provider" -> if provider_key = "" then group_keys else [ provider_key ]
+    | _ ->
+        if group_keys <> [] then group_keys
+        else if provider_key = "" then []
+        else [ provider_key ]
+  in
+  let input_key = String.trim (fld_default "apiKey" "" body) in
+  let keys =
+    if input_key <> "" && not (contains_sub input_key "...") then
+      [ input_key ]
+    else stored_keys
+  in
+  { rt_provider = provider;
+    rt_group = group;
+    rt_base_url = base_url;
+    rt_keys = keys;
+    rt_protocol = protocol;
+    rt_auth_type = auth_type;
+    rt_kind = kind }
+
+(* fetch-models auth caliber (fetch_models_full) *)
+let fetch_auth ~protocol ~auth_type ~key =
+  if key = "" || auth_type = "none" then ([], None)
+  else if auth_type = "google_query_key" && protocol = "gemini" then
+    ([], Some key)
+  else if auth_type = "google_query_key" then
+    ([ ("x-goog-api-key", key) ], None)
+  else
+    let bearer = [ ("Authorization", "Bearer " ^ key) ] in
+    if
+      auth_type = "anthropic"
+      || (auth_type = "inherit" && protocol = "anthropic")
+    then
+      ( [ ("x-api-key", key); ("anthropic-version", "2023-06-01") ]
+        @ bearer,
+        None )
+    else if
+      auth_type = "google_api_key"
+      || (auth_type = "inherit" && protocol = "gemini")
+    then ([ ("x-goog-api-key", key) ], None)
+    else (bearer, None)
+
+(* test auth caliber (auth_headers): native header on top
+   of Authorization; google query key is gemini-only *)
+let test_auth ~protocol ~auth_type ~key =
+  if key = "" || auth_type = "none" then ([], None)
+  else if auth_type = "google_query_key" && protocol = "gemini" then
+    ([], Some key)
+  else
+    let bearer = [ ("Authorization", "Bearer " ^ key) ] in
+    let headers =
+      if
+        auth_type = "bearer" || auth_type = "inherit"
+        || protocol = "openai" || protocol = "openai-response"
+      then bearer
+      else []
+    in
+    let headers =
+      if
+        auth_type = "anthropic"
+        || (auth_type = "inherit" && protocol = "anthropic")
+      then
+        headers
+        @ [ ("x-api-key", key); ("anthropic-version", "2023-06-01") ]
+        @ bearer
+      else headers
+    in
+    let headers =
+      if
+        auth_type = "google_api_key" || auth_type = "google_query_key"
+        || (auth_type = "inherit" && protocol = "gemini")
+      then headers @ [ ("x-goog-api-key", key) ] @ bearer
+      else headers
+    in
+    (dedup_strings (List.map fst headers)
+     |> List.map (fun name -> (name, List.assoc name headers)),
+     None)
+
+let parse_model_ids body_text =
+  match Json.parse body_text with
+  | Error _ -> None
+  | Ok json ->
+      let items =
+        match json with
+        | Json.Array items -> items
+        | _ ->
+            let from field =
+              match Json.find field json with
+              | Some (Json.Array items) -> items
+              | _ -> []
+            in
+            let nested =
+              match Json.find "data" json with
+              | Some data -> (
+                  match Json.find "models" data with
+                  | Some (Json.Array items) -> items
+                  | _ -> [])
+              | None -> []
+            in
+            from "data" @ from "models" @ nested
+      in
+      let strip_models_prefix name =
+        let name = String.trim name in
+        if String.length name > 7 && String.sub name 0 7 = "models/" then
+          String.sub name 7 (String.length name - 7)
+        else name
+      in
+      items
+      |> List.filter_map (fun item ->
+             let name =
+               match item with
+               | Json.String name -> Some name
+               | _ ->
+                   List.find_map
+                     (fun field -> fld field item)
+                     [ "id"; "model"; "name"; "baseModelId"; "displayName" ]
+             in
+             match name with
+             | Some name when String.trim name <> "" ->
+                 Some (strip_models_prefix name)
+             | _ -> None)
+      |> dedup_strings
+      |> List.sort (fun a b ->
+             String.compare (String.lowercase_ascii a)
+               (String.lowercase_ascii b))
+      |> Option.some
+
+(* Shared fetch-models core; also used by the free/omni
+   refresh paths. Error text is key-scrubbed. *)
+let fetch_models_upstream target =
+  if String.trim target.rt_base_url = "" then
+    Error ("Base URL is required", "")
+  else
+    let endpoint =
+      prepare_models_endpoint target.rt_protocol target.rt_base_url
+    in
+    let key = match target.rt_keys with first :: _ -> first | [] -> "" in
+    let provider_or_empty =
+      Option.value target.rt_provider ~default:(Json.Object [])
+    in
+    let group_or_empty =
+      Option.value target.rt_group ~default:(Json.Object [])
+    in
+    if
+      key = "" && target.rt_auth_type <> "none"
+      && target.rt_provider <> None
+      && not (is_free_group provider_or_empty group_or_empty)
+      && not (List.mem target.rt_kind [ "ollama"; "lmstudio" ])
+    then
+      Error
+        ( "no API key for this group: add one first (Key rotation \
+           pool -> Add key), or set credentialMode=provider to \
+           inherit the provider key",
+          endpoint )
+    else
+      let headers, query_key =
+        fetch_auth ~protocol:target.rt_protocol
+          ~auth_type:target.rt_auth_type ~key
+      in
+      let url =
+        match query_key with
+        | Some query_key ->
+            endpoint ^ "?key=" ^ uri_encode_component query_key
+        | None -> endpoint
+      in
+      let headers =
+        [ ("Accept", "application/json");
+          ("User-Agent", "claude-cli/1.0.0 (external, cli)") ]
+        @ headers
+      in
+      match
+        curl_request ~meth:"GET" ~url ~headers ~body:None ~timeout_s:12
+          ~max_bytes:10485760
+      with
+      | Error message -> Error (scrub_secrets target.rt_keys message, endpoint)
+      | Ok reply ->
+          if reply.up_status < 200 || reply.up_status >= 300 then
+            Error
+              ( Printf.sprintf "Failed to fetch models: HTTP %d%s"
+                  reply.up_status
+                  (if reply.up_body = "" then ""
+                   else
+                     " — "
+                     ^ scrub_secrets target.rt_keys
+                         (String.sub reply.up_body 0
+                            (min 200 (String.length reply.up_body)))),
+                endpoint )
+          else
+            (match parse_model_ids reply.up_body with
+             | None ->
+                 Error
+                   ( "model list is not JSON from " ^ redact_url endpoint
+                     ^ ": "
+                     ^ scrub_secrets target.rt_keys
+                         (String.sub reply.up_body 0
+                            (min 120 (String.length reply.up_body))),
+                     endpoint )
+             | Some [] ->
+                 Error ("No models found in provider response", endpoint)
+             | Some models -> Ok (models, endpoint))
+
+let relay_fetch_models body =
+  let target = resolve_relay_target body in
+  match fetch_models_upstream target with
+  | Ok (models, endpoint) ->
+      ( 200,
+        Json.Object
+          [ ( "models",
+              Json.Array
+                (List.map
+                   (fun id -> Json.Object [ ("id", Json.String id) ])
+                   models) );
+            ("error", Json.Null);
+            ("endpoint", Json.String (redact_url endpoint)) ] )
+  | Error (message, endpoint) ->
+      let status =
+        if message = "Base URL is required" then 400 else 502
+      in
+      ( status,
+        Json.Object
+          [ ("models", Json.Array []);
+            ("error", Json.String message);
+            ("endpoint", Json.String (redact_url endpoint)) ] )
+
+let test_prompt = "Reply with exactly: pong"
+
+let relay_test body =
+  let started = Unix.gettimeofday () in
+  let elapsed_ms () =
+    int_of_float ((Unix.gettimeofday () -. started) *. 1000.)
+  in
+  let target = resolve_relay_target body in
+  let provider_or_empty =
+    Option.value target.rt_provider ~default:(Json.Object [])
+  in
+  let group_or_empty =
+    Option.value target.rt_group ~default:(Json.Object [])
+  in
+  let fail ?status_code ?endpoint ?model message =
+    ( 200,
+      Json.Object
+        ([ ("ok", Json.Bool false);
+           ("prompt", Json.String test_prompt);
+           ("message", Json.String (scrub_secrets target.rt_keys message));
+           ("elapsedMs", num_int (elapsed_ms ())) ]
+         @ (match model with
+            | Some model -> [ ("model", Json.String model) ]
+            | None -> [])
+         @ (match endpoint with
+            | Some endpoint ->
+                [ ("endpoint", Json.String (redact_url endpoint)) ]
+            | None -> [])
+         @
+         match status_code with
+         | Some code -> [ ("statusCode", num_int code) ]
+         | None -> []) )
+  in
+  if String.trim target.rt_base_url = "" then
+    fail "Base URL is required"
+  else
+    let default_model =
+      match target.rt_protocol with
+      | "anthropic" -> "claude-sonnet-4-5"
+      | "gemini" -> "gemini-2.5-flash"
+      | _ -> "gpt-4o-mini"
+    in
+    let model =
+      match fld "model" body with
+      | Some model when String.trim model <> "" -> String.trim model
+      | _ -> (
+          match fld_strings "models" group_or_empty with
+          | first :: _ -> first
+          | [] -> (
+              match fld "defaultModel" provider_or_empty with
+              | Some model when String.trim model <> "" -> model
+              | _ -> (
+                  match fld_strings "nativeModels" provider_or_empty with
+                  | first :: _ -> first
+                  | [] -> (
+                      match fetch_models_upstream target with
+                      | Ok (first :: _, _) -> first
+                      | _ -> default_model))))
+    in
+    let base = target.rt_base_url in
+    let strip_hash text =
+      let text = trim_trailing_slash text in
+      if ends_with text "#" then
+        trim_trailing_slash (String.sub text 0 (String.length text - 1))
+      else text
+    in
+    let versioned text =
+      ends_with text "/v1beta" || has_version_segment text
+    in
+    let override = fld "endpointPathOverride" group_or_empty in
+    let expand template =
+      replace_all_sub template "{model}" (uri_encode_component model)
+    in
+    let user_message =
+      Json.Object
+        [ ("role", Json.String "user");
+          ("content", Json.String test_prompt) ]
+    in
+    let chat_body extra =
+      Json.to_string
+        (Json.Object
+           ([ ("model", Json.String model);
+              ("messages", Json.Array [ user_message ]) ]
+            @ extra))
+    in
+    let endpoint, request_body, label =
+      match target.rt_protocol with
+      | "anthropic" ->
+          ( join_relay_endpoint base
+              (match override with
+               | Some path when path <> "" -> expand path
+               | _ -> "/v1/messages"),
+            Json.to_string
+              (Json.Object
+                 [ ("model", Json.String model);
+                   ("max_tokens", num_int 24);
+                   ("messages", Json.Array [ user_message ]) ]),
+            "Anthropic Messages" )
+      | "gemini" ->
+          ( join_relay_endpoint base
+              (expand
+                 (match override with
+                  | Some path when path <> "" -> path
+                  | _ -> "/v1beta/models/{model}:generateContent")),
+            Json.to_string
+              (Json.Object
+                 [ ( "contents",
+                     Json.Array
+                       [ Json.Object
+                           [ ("role", Json.String "user");
+                             ( "parts",
+                               Json.Array
+                                 [ Json.Object
+                                     [ ("text", Json.String test_prompt) ] ]
+                             ) ] ] );
+                   ( "generationConfig",
+                     Json.Object
+                       [ ("maxOutputTokens", num_int 24);
+                         ("temperature", num_int 0) ] ) ]),
+            "Gemini generateContent" )
+      | "mistral" ->
+          let base = strip_hash base in
+          ( (match override with
+             | Some path when path <> "" ->
+                 join_relay_endpoint base (expand path)
+             | _ ->
+                 if ends_with base "/chat/completions" then base
+                 else if versioned base then base ^ "/chat/completions"
+                 else base ^ "/v1/chat/completions"),
+            chat_body
+              [ ("max_tokens", num_int 24); ("temperature", num_int 0) ],
+            "Mistral Chat" )
+      | "cohere" ->
+          let base = strip_hash base in
+          ( (match override with
+             | Some path when path <> "" ->
+                 join_relay_endpoint base (expand path)
+             | _ ->
+                 if ends_with base "/chat" then base
+                 else if ends_with base "/v2" then base ^ "/chat"
+                 else base ^ "/v2/chat"),
+            chat_body
+              [ ("max_tokens", num_int 24); ("temperature", num_int 0) ],
+            "Cohere Chat" )
+      | "openai" ->
+          let base = strip_hash base in
+          ( (if ends_with base "/chat/completions" then base
+             else if versioned base then base ^ "/chat/completions"
+             else base ^ "/v1/chat/completions"),
+            chat_body
+              [ ("max_tokens", num_int 24); ("temperature", num_int 0) ],
+            "Chat Completions" )
+      | _ ->
+          let base = strip_hash base in
+          ( (if ends_with base "/responses" then base
+             else if versioned base then base ^ "/responses"
+             else base ^ "/v1/responses"),
+            Json.to_string
+              (Json.Object
+                 [ ("model", Json.String model);
+                   ("input", Json.String test_prompt);
+                   ("max_output_tokens", num_int 24) ]),
+            "Responses" )
+    in
+    if
+      target.rt_keys = [] && target.rt_auth_type <> "none"
+      && target.rt_provider <> None
+      && not (is_free_group provider_or_empty group_or_empty)
+      && not (List.mem target.rt_kind [ "ollama"; "lmstudio" ])
+    then
+      fail ~endpoint ~model
+        "Relay provider and group have no upstream credential"
+    else
+      let attempts =
+        if target.rt_keys = [] then [ "" ] else target.rt_keys
+      in
+      let rec try_keys = function
+        | [] -> fail ~endpoint ~model (label ^ " test failed: all keys failed")
+        | key :: remaining -> (
+            let auth, query_key =
+              test_auth ~protocol:target.rt_protocol
+                ~auth_type:target.rt_auth_type ~key
+            in
+            let url =
+              match query_key with
+              | Some query_key ->
+                  endpoint
+                  ^ (if String.contains endpoint '?' then "&key="
+                     else "?key=")
+                  ^ uri_encode_component query_key
+              | None -> endpoint
+            in
+            let headers =
+              [ ("Accept", "application/json");
+                ("Content-Type", "application/json");
+                ("User-Agent", "claude-cli/1.0.0 (external, cli)") ]
+              @ auth
+            in
+            match
+              curl_request ~meth:"POST" ~url ~headers
+                ~body:(Some request_body) ~timeout_s:60
+                ~max_bytes:10485760
+            with
+            | Error message ->
+                if remaining = [] then
+                  fail ~endpoint ~model
+                    (label ^ " test failed: " ^ message)
+                else try_keys remaining
+            | Ok reply ->
+                if reply.up_status < 200 || reply.up_status >= 300 then
+                  if remaining = [] then
+                    fail ~endpoint ~model ~status_code:reply.up_status
+                      (Printf.sprintf "%s test failed: HTTP %d - %s" label
+                         reply.up_status
+                         (String.sub reply.up_body 0
+                            (min 240 (String.length reply.up_body))))
+                  else try_keys remaining
+                else
+                  let content =
+                    match Json.parse reply.up_body with
+                    | Ok json ->
+                        let rec find_text json =
+                          match json with
+                          | Json.Object fields ->
+                              List.find_map
+                                (fun (name, value) ->
+                                  match (name, value) with
+                                  | ( ("text" | "output_text" | "content"),
+                                      Json.String value )
+                                    when String.trim value <> "" ->
+                                      Some (String.trim value)
+                                  | _, Json.Array items ->
+                                      List.find_map find_text items
+                                  | _, Json.Object _ -> find_text value
+                                  | _ -> None)
+                                fields
+                          | Json.Array items ->
+                              List.find_map find_text items
+                          | _ -> None
+                        in
+                        find_text json
+                    | Error _ -> None
+                  in
+                  (match content with
+                   | None ->
+                       if remaining = [] then
+                         fail ~endpoint ~model
+                           ~status_code:reply.up_status
+                           (label ^ " test returned no assistant content")
+                       else try_keys remaining
+                   | Some content
+                     when not
+                            (contains_sub
+                               (String.lowercase_ascii content) "pong") ->
+                       if remaining = [] then
+                         fail ~endpoint ~model
+                           ~status_code:reply.up_status
+                           (label
+                            ^ " test reply did not contain pong: "
+                            ^ String.sub content 0
+                                (min 120 (String.length content)))
+                       else try_keys remaining
+                   | Some content ->
+                       ( 200,
+                         Json.Object
+                           [ ("ok", Json.Bool true);
+                             ("model", Json.String model);
+                             ("prompt", Json.String test_prompt);
+                             ( "message",
+                               Json.String
+                                 (Printf.sprintf "ok %dms %s model %s: %s"
+                                    (elapsed_ms ()) label model
+                                    (scrub_secrets target.rt_keys
+                                       (String.sub content 0
+                                          (min 120
+                                             (String.length content))))) );
+                             ( "endpoint",
+                               Json.String (redact_url endpoint) );
+                             ("statusCode", num_int reply.up_status);
+                             ("elapsedMs", num_int (elapsed_ms ())) ] )))
+      in
+      try_keys attempts
+
+(* --- capability catalog preview/import (relayCatalog.ts
+   caliber via cxu_common cxu-catalog): fetch is public
+   (no Authorization ever), 2MB cap, success=true;
+   normalize, derive one group per usable_group
+   (id catalog:<name>), preview counts/changes,
+   merge|replace import stores the full capabilityCatalog
+   on the provider. Manual same-name groups are never
+   hijacked; only catalogManaged groups are replaced. *)
+
+let catalog_default_group ~name ~protocol =
+  Json.Object
+    [ ("id", Json.String (slug_id name));
+      ("name", Json.String name);
+      ("kind", Json.String "text");
+      ( "capabilities",
+        Json.Object
+          [ ("text", Json.Bool true);
+            ("imageGeneration", Json.Bool false);
+            ("imageEdits", Json.Bool false) ] );
+      ("status", Json.String "enabled");
+      ("groupRatio", num_float 1.0);
+      ("quotaUsd", Json.Null);
+      ("usedQuotaUsd", num_float 0.0);
+      ("priority", num_int 1);
+      ("weight", num_int 0);
+      ("keyMode", Json.String "polling");
+      ("models", Json.Array []);
+      ("supportedEndpointTypes", Json.Array []);
+      ("responseProtocol", Json.String protocol);
+      ("responseProtocolMode", Json.String "fixed");
+      ("claudeCodeHeadersEnabled", Json.Bool false);
+      ("promptCacheRouting", Json.String "auto");
+      ("authType", Json.String "inherit");
+      ("credentialMode", Json.String "group");
+      ("catalogManaged", Json.Bool false);
+      ("modelMapping", Json.Array []);
+      ("advancedModelMapping", Json.Array []);
+      ("statusCodeMapping", Json.Array []);
+      ("autoBan", Json.Bool true);
+      ("contextWindow", num_int 0);
+      ("commandBlacklistEnabled", Json.Bool true);
+      ("commandBlacklist", Json.Array []);
+      ("networkAllowlist", Json.Array []);
+      ("keys", Json.Array []);
+      ("enableFallback", Json.Bool false);
+      ("enableTieredContext", Json.Bool false);
+      ("tieredContextRatios", Json.Array []) ]
+
+let catalog_preferred_protocols group_name endpoints =
+  let lower = String.lowercase_ascii group_name in
+  let priority =
+    if contains_sub lower "claude" then
+      [ "anthropic"; "openai-response"; "openai"; "gemini" ]
+    else if contains_sub lower "gemini" then
+      [ "gemini"; "openai-response"; "openai"; "anthropic" ]
+    else [ "openai-response"; "openai"; "anthropic"; "gemini" ]
+  in
+  List.filter (fun protocol -> List.mem protocol endpoints) priority
+
+type catalog_preview_data = {
+  cp_catalog : Json.t;
+  cp_groups : Json.t list;
+  cp_counts : Json.t;
+  cp_changes : Json.t;
+  cp_warnings : string list;
+  cp_model_names : string list;
+}
+
+(* Normalize + derive; [existing] is the stored provider
+   when previewing/importing onto one (None for a new
+   channel draft: every group counts as an add). *)
+let catalog_derive ~existing ~catalog ~source_text =
+  if Json.find "success" catalog <> Some (Json.Bool true) then
+    Error "Capability catalog success must be true"
+  else
+    let warnings = ref (fld_strings "warnings" catalog) in
+    let warn message = warnings := message :: !warnings in
+    let canonical_endpoint value =
+      match String.lowercase_ascii (String.trim value) with
+      | "vidoes" -> "videos"
+      | "openai-responses-compact" -> "openai-response-compact"
+      | "openai-responses-compaction-v2" ->
+          "openai-response-compaction-v2"
+      | other -> other
+    in
+    match Json.find "data" catalog with
+    | Some (Json.Array raw_models) ->
+        let seen = ref [] in
+        let models =
+          List.filter_map
+            (fun model ->
+              match fld "model_name" model with
+              | None ->
+                  warn "Skipped model because model_name is missing.";
+                  None
+              | Some name when List.mem name !seen ->
+                  warn ("Skipped duplicate model_name " ^ name ^ ".");
+                  None
+              | Some name ->
+                  seen := name :: !seen;
+                  let endpoints =
+                    fld_strings "supported_endpoint_types" model
+                    |> List.map canonical_endpoint |> dedup_strings
+                  in
+                  Some
+                    (model
+                     |> set_fld "supported_endpoint_types"
+                          (strings_json endpoints)
+                     |> set_fld "enable_groups"
+                          (strings_json
+                             (dedup_strings
+                                (fld_strings "enable_groups" model)))
+                     |> set_fld "quota_type"
+                          (num_int
+                             (match Json.find "quota_type" model with
+                              | Some value when Json.as_int value = Some 1 ->
+                                  1
+                              | _ -> 0))))
+            raw_models
+        in
+        if models = [] then
+          Error "Capability catalog contains no valid models"
+        else
+          let number_fields field =
+            match Json.find field catalog with
+            | Some (Json.Object fields) ->
+                List.filter_map
+                  (fun (name, value) ->
+                    match Json.as_float value with
+                    | Some number -> Some (name, number)
+                    | None -> None)
+                  fields
+            | _ -> []
+          in
+          let group_ratio = ref (number_fields "group_ratio") in
+          let usable =
+            ref
+              (match Json.find "usable_group" catalog with
+               | Some (Json.Object fields) ->
+                   List.filter_map
+                     (fun (name, value) ->
+                       match value with
+                       | Json.String text -> Some (name, text)
+                       | _ -> None)
+                     fields
+               | _ -> [])
+          in
+          let auto_groups =
+            dedup_strings (fld_strings "auto_groups" catalog)
+          in
+          let referenced =
+            List.concat_map (fld_strings "enable_groups") models
+            |> dedup_strings
+          in
+          List.iter
+            (fun name ->
+              if not (List.mem_assoc name !usable) then begin
+                usable := (name, name) :: !usable;
+                warn
+                  ("Group " ^ name
+                   ^ " is referenced by a model but missing from \
+                      usable_group.")
+              end;
+              if not (List.mem_assoc name !group_ratio) then begin
+                group_ratio := (name, 1.0) :: !group_ratio;
+                warn
+                  ("Group " ^ name
+                   ^ " is missing group_ratio; defaulted to 1.")
+              end)
+            referenced;
+          let group_names =
+            dedup_strings
+              (List.map fst !usable @ List.map fst !group_ratio
+               @ auto_groups @ referenced)
+          in
+          List.iter
+            (fun name ->
+              if not (List.mem_assoc name !usable) then
+                usable := (name, name) :: !usable;
+              if not (List.mem_assoc name !group_ratio) then
+                group_ratio := (name, 1.0) :: !group_ratio;
+              if not (List.mem name referenced) then
+                warn ("Group " ^ name ^ " has no model membership."))
+            group_names;
+          let vendors =
+            match Json.find "vendors" catalog with
+            | Some (Json.Array items) -> items
+            | _ ->
+                warn "vendors is missing or is not an array.";
+                []
+          in
+          let endpoints_obj =
+            match Json.find "supported_endpoint" catalog with
+            | Some (Json.Object fields) -> fields
+            | _ -> []
+          in
+          let warning_list = dedup_strings (List.rev !warnings) in
+          let normalized_catalog =
+            Json.Object
+              [ ("schema", Json.String "codex-react-ui.relay-catalog.v1");
+                ("success", Json.Bool true);
+                ("auto_groups", strings_json auto_groups);
+                ("data", Json.Array models);
+                ( "group_ratio",
+                  Json.Object
+                    (List.map
+                       (fun (name, ratio) -> (name, num_float ratio))
+                       !group_ratio) );
+                ( "usable_group",
+                  Json.Object
+                    (List.map
+                       (fun (name, text) -> (name, Json.String text))
+                       !usable) );
+                ("supported_endpoint", Json.Object endpoints_obj);
+                ("vendors", Json.Array vendors);
+                ( "imported_at",
+                  num_int
+                    (match Json.find "imported_at" catalog with
+                     | Some value -> (
+                         match Json.as_int value with
+                         | Some stamp -> stamp
+                         | None -> int_of_float (now_ms ()))
+                     | None -> int_of_float (now_ms ())) );
+                ( "source_hash",
+                  Json.String
+                    (match fld "source_hash" catalog with
+                     | Some hash -> hash
+                     | None ->
+                         Digest.to_hex (Digest.string source_text)) );
+                ("warnings", strings_json warning_list) ]
+          in
+          let existing_groups =
+            match existing with
+            | Some provider -> fld_arr "groups" provider
+            | None -> []
+          in
+          let catalog_existing name =
+            List.find_opt
+              (fun group ->
+                Json.find "catalogManaged" group = Some (Json.Bool true)
+                && (fld "catalogGroupName" group = Some name
+                    || fld "id" group = Some ("catalog:" ^ name)))
+              existing_groups
+          in
+          let protocols =
+            [ "openai-response"; "openai"; "anthropic"; "gemini";
+              "mistral"; "cohere" ]
+          in
+          let imported =
+            List.mapi
+              (fun index group_name ->
+                let group_models =
+                  List.filter
+                    (fun model ->
+                      List.mem group_name
+                        (fld_strings "enable_groups" model))
+                    models
+                in
+                let endpoints =
+                  List.concat_map
+                    (fld_strings "supported_endpoint_types")
+                    group_models
+                  |> dedup_strings
+                in
+                let common =
+                  match group_models with
+                  | [] -> []
+                  | first :: rest ->
+                      List.fold_left
+                        (fun acc model ->
+                          List.filter
+                            (fun endpoint ->
+                              List.mem endpoint
+                                (fld_strings "supported_endpoint_types"
+                                   model))
+                            acc)
+                        (fld_strings "supported_endpoint_types" first)
+                        rest
+                in
+                let common_protocols =
+                  catalog_preferred_protocols group_name common
+                in
+                let union_protocols =
+                  catalog_preferred_protocols group_name endpoints
+                in
+                let protocol =
+                  match common_protocols @ union_protocols with
+                  | first :: _ -> first
+                  | [] -> "openai-response"
+                in
+                let lower_name = String.lowercase_ascii group_name in
+                let image_group =
+                  contains_sub lower_name "image"
+                  || contains_sub lower_name "banana"
+                  || contains_sub lower_name "video"
+                  || (group_models <> []
+                      && List.for_all
+                           (fun model ->
+                             (match Json.find "quota_type" model with
+                              | Some value -> Json.as_int value = Some 1
+                              | None -> false)
+                             && List.exists
+                                  (fun endpoint ->
+                                    List.mem endpoint
+                                      (fld_strings
+                                         "supported_endpoint_types" model))
+                                  [ "image-generation"; "image-edits";
+                                    "videos" ])
+                           group_models)
+                in
+                let generation =
+                  List.mem "image-generation" endpoints
+                  || List.mem lower_name
+                       [ "gpt-image"; "gpt-image-adobe"; "gpt-azure" ]
+                in
+                let edits =
+                  List.mem "image-edits" endpoints
+                  || List.mem lower_name
+                       [ "gpt-image"; "gpt-image-adobe"; "gpt-azure" ]
+                in
+                let image_config =
+                  if not (generation || edits) then None
+                  else
+                    let default_model =
+                      if
+                        List.mem lower_name
+                          [ "gpt-image"; "gpt-image-adobe" ]
+                      then "gpt-image-2-count"
+                      else if lower_name = "gpt-azure" then "gpt-image-2"
+                      else
+                        Option.value
+                          (List.find_map
+                             (fun model ->
+                               if
+                                 List.mem "image-generation"
+                                   (fld_strings "supported_endpoint_types"
+                                      model)
+                               then fld "model_name" model
+                               else None)
+                             group_models)
+                          ~default:""
+                    in
+                    Some
+                      (Json.Object
+                         ([ ("generations", Json.Bool generation);
+                            ("edits", Json.Bool edits);
+                            ("defaultModel", Json.String default_model);
+                            ( "protocols",
+                              strings_json
+                                ((if generation then [ "openaiImages" ]
+                                  else [])
+                                 @ if edits then [ "openaiImageEdits" ]
+                                   else []) );
+                            ( "defaultProtocol",
+                              Json.String
+                                (if generation then "openaiImages"
+                                 else "openaiImageEdits") ) ]
+                          @
+                          if lower_name = "gpt-image" then
+                            [ ( "billing",
+                                Json.Object
+                                  [ ("mode", Json.String "per_image");
+                                    ("usdPerImage", num_float 0.08);
+                                    ("currency", Json.String "USD") ] ) ]
+                          else if lower_name = "gpt-image-adobe" then
+                            [ ( "billing",
+                                Json.Object
+                                  [ ("mode", Json.String "per_image");
+                                    ("usdPerImage", num_float 0.12);
+                                    ("currency", Json.String "USD") ] ) ]
+                          else if lower_name = "gpt-azure" then
+                            [ ( "billing",
+                                Json.Object
+                                  [ ( "mode",
+                                      Json.String "token_multiplier" );
+                                    ("multiplier", num_float 1.2);
+                                    ("currency", Json.String "USD") ] );
+                              ("availability", Json.String "constrained") ]
+                          else []))
+                in
+                let has_text =
+                  List.exists
+                    (fun model ->
+                      List.exists
+                        (fun endpoint -> List.mem endpoint protocols)
+                        (fld_strings "supported_endpoint_types" model))
+                    group_models
+                in
+                let ratio =
+                  Option.value (List.assoc_opt group_name !group_ratio)
+                    ~default:1.0
+                in
+                let fresh =
+                  catalog_default_group ~name:group_name ~protocol
+                  |> set_fld "id" (Json.String ("catalog:" ^ group_name))
+                  |> set_fld "kind"
+                       (Json.String (if image_group then "image" else "text"))
+                  |> set_fld "capabilities"
+                       (Json.Object
+                          [ ( "text",
+                              Json.Bool
+                                (if image_group then false
+                                 else has_text || not image_group) );
+                            ( "imageGeneration",
+                              Json.Bool (generation || image_group) );
+                            ("imageEdits", Json.Bool (edits || image_group)) ])
+                  |> set_fld "responseProtocolMode"
+                       (Json.String
+                          (if common_protocols <> [] || group_models = []
+                           then "fixed"
+                           else "model_auto"))
+                  |> set_fld "groupRatio" (num_float ratio)
+                  |> set_fld "priority" (num_int (index + 1))
+                  |> set_fld "models"
+                       (strings_json
+                          (List.filter_map (fld "model_name") group_models))
+                  |> set_fld "supportedEndpointTypes"
+                       (strings_json endpoints)
+                  |> set_fld "catalogGroupName" (Json.String group_name)
+                  |> set_fld "catalogManaged" (Json.Bool true)
+                  |> set_fld "credentialMode" (Json.String "provider")
+                  |> set_fld "autoBan" (Json.Bool true)
+                  |> set_fld "remark"
+                       (Json.String
+                          (Option.value
+                             (List.assoc_opt group_name !usable)
+                             ~default:group_name))
+                in
+                let fresh =
+                  match image_config with
+                  | Some config -> set_fld "image" config fresh
+                  | None -> fresh
+                in
+                match catalog_existing group_name with
+                | None -> fresh
+                | Some existing_group ->
+                    List.fold_left
+                      (fun acc field ->
+                        match Json.find field existing_group with
+                        | Some value -> set_fld field value acc
+                        | None -> acc)
+                      (set_fld "id"
+                         (Json.String
+                            (fld_default "id"
+                               ("catalog:" ^ group_name) existing_group))
+                         fresh)
+                      [ "status"; "quotaUsd"; "usedQuotaUsd"; "priority";
+                        "weight"; "keyMode"; "keys"; "credentialMode";
+                        "endpointPathOverride"; "modelMapping";
+                        "advancedModelMapping"; "statusCodeMapping"; "tag";
+                        "requestLimit"; "requestIntervalSeconds";
+                        "contextWindow"; "enableFallback";
+                        "fallbackChannelId"; "fallbackGroupName";
+                        "enableTieredContext"; "tieredContextRatios";
+                        "baseUrl"; "authType"; "responseProtocol";
+                        "responseProtocolMode"; "image"; "capabilities";
+                        "autoBan"; "claudeCodeHeadersEnabled";
+                        "claudeCodeVersion"; "promptCacheRouting";
+                        "commandBlacklistEnabled"; "commandBlacklist";
+                        "networkAllowlist" ])
+              group_names
+          in
+          let add_count =
+            List.length
+              (List.filter
+                 (fun name -> catalog_existing name = None)
+                 group_names)
+          in
+          let unchanged_count =
+            List.length
+              (List.filter
+                 (fun group ->
+                   match
+                     catalog_existing (fld_default "name" "" group)
+                   with
+                   | None -> false
+                   | Some old ->
+                       fld_strings "models" old = fld_strings "models" group
+                       && (match
+                             ( Json.find "groupRatio" old,
+                               Json.find "groupRatio" group )
+                           with
+                           | Some a, Some b ->
+                               Json.as_float a = Json.as_float b
+                           | _ -> false)
+                       && fld_default "kind" "" old
+                          = fld_default "kind" "" group
+                       && fld_strings "supportedEndpointTypes" old
+                          = fld_strings "supportedEndpointTypes" group)
+                 imported)
+          in
+          let remove_count =
+            List.length
+              (List.filter
+                 (fun group ->
+                   Json.find "catalogManaged" group = Some (Json.Bool true)
+                   && not
+                        (List.mem
+                           (Option.value (fld "catalogGroupName" group)
+                              ~default:(fld_default "name" "" group))
+                           group_names))
+                 existing_groups)
+          in
+          let update_count =
+            List.length group_names - add_count - unchanged_count
+          in
+          Ok
+            { cp_catalog = normalized_catalog;
+              cp_groups = imported;
+              cp_counts =
+                Json.Object
+                  [ ("models", num_int (List.length models));
+                    ("groups", num_int (List.length imported));
+                    ("vendors", num_int (List.length vendors));
+                    ("endpoints", num_int (List.length endpoints_obj)) ];
+              cp_changes =
+                Json.Object
+                  [ ("add", num_int add_count);
+                    ("update", num_int update_count);
+                    ("remove", num_int remove_count);
+                    ("unchanged", num_int unchanged_count) ];
+              cp_warnings = warning_list;
+              cp_model_names =
+                List.filter_map (fld "model_name") models }
+    | _ -> Error "Capability catalog is missing data[]"
+
+let catalog_preview_json provider_id preview =
+  Json.Object
+    [ ("provider_id", Json.String provider_id);
+      ("counts", preview.cp_counts);
+      ("changes", preview.cp_changes);
+      ("groups", Json.Array preview.cp_groups);
+      ("warnings", strings_json preview.cp_warnings);
+      ("catalog", preview.cp_catalog) ]
+
+(* Resolve the catalog input: inline [catalog] object, or
+   [catalog_url] fetched publicly (no Authorization, 2MB,
+   15s -- catalog fetch caliber). *)
+let catalog_input body =
+  match Json.find "catalog" body with
+  | Some (Json.Object _ as catalog) ->
+      Ok (catalog, Json.to_string catalog)
+  | Some _ -> Error "catalog must be a JSON object"
+  | None -> (
+      let url =
+        match fld "catalog_url" body with
+        | Some url -> Some url
+        | None -> fld "catalogUrl" body
+      in
+      match url with
+      | None -> Error "catalog or catalog_url is required"
+      | Some url ->
+          let url = String.trim url in
+          if not (is_http_url url) then
+            Error "catalog URL must start with http:// or https://"
+          else
+            match
+              curl_request ~meth:"GET" ~url
+                ~headers:[ ("Accept", "application/json") ] ~body:None
+                ~timeout_s:15 ~max_bytes:2097152
+            with
+            | Error message -> Error message
+            | Ok reply ->
+                if reply.up_status < 200 || reply.up_status >= 300 then
+                  Error
+                    (Printf.sprintf
+                       "Capability catalog request failed (%d)"
+                       reply.up_status)
+                else if String.length reply.up_body > 2 * 1024 * 1024
+                then Error "Capability catalog response exceeds 2 MB"
+                else
+                  (match Json.parse reply.up_body with
+                   | Ok (Json.Object _ as catalog) ->
+                       Ok (catalog, reply.up_body)
+                   | Ok _ ->
+                       Error "Capability catalog response is not valid JSON"
+                   | Error _ ->
+                       Error "Capability catalog response is not valid JSON"))
+
+let catalog_provider_id body =
+  match fld "provider_id" body with
+  | Some id -> String.trim id
+  | None -> String.trim (fld_default "providerId" "" body)
+
+let relay_catalog_preview body =
+  let provider_id = catalog_provider_id body in
+  let existing =
+    if provider_id = "" then None else find_provider provider_id
+  in
+  if provider_id <> "" && existing = None then
+    (404, Json.Object [ ("error", Json.String "Relay not found") ])
+  else
+    match catalog_input body with
+    | Error message ->
+        (400, Json.Object [ ("error", Json.String message) ])
+    | Ok (catalog, source_text) -> (
+        match catalog_derive ~existing ~catalog ~source_text with
+        | Error message ->
+            (400, Json.Object [ ("error", Json.String message) ])
+        | Ok preview -> (200, catalog_preview_json provider_id preview))
+
+let relay_catalog_import body =
+  let provider_id = catalog_provider_id body in
+  let mode = fld_default "mode" "merge" body in
+  if provider_id = "" then
+    (400, Json.Object [ ("error", Json.String "provider_id is required") ])
+  else if mode <> "merge" && mode <> "replace" then
+    ( 400,
+      Json.Object
+        [ ("error", Json.String "mode must be merge or replace") ] )
+  else
+    match find_provider provider_id with
+    | None ->
+        (404, Json.Object [ ("error", Json.String "Relay not found") ])
+    | Some existing -> (
+        match catalog_input body with
+        | Error message ->
+            (400, Json.Object [ ("error", Json.String message) ])
+        | Ok (catalog, source_text) -> (
+            match
+              catalog_derive ~existing:(Some existing) ~catalog
+                ~source_text
+            with
+            | Error message ->
+                (400, Json.Object [ ("error", Json.String message) ])
+            | Ok preview ->
+                let incoming_names =
+                  List.filter_map (fld "catalogGroupName") preview.cp_groups
+                in
+                let kept =
+                  List.filter
+                    (fun group ->
+                      if
+                        Json.find "catalogManaged" group
+                        <> Some (Json.Bool true)
+                      then true
+                      else
+                        let name =
+                          Option.value (fld "catalogGroupName" group)
+                            ~default:(fld_default "name" "" group)
+                        in
+                        if List.mem name incoming_names then false
+                        else if mode = "replace" then false
+                        else true)
+                    (fld_arr "groups" existing)
+                in
+                let provider =
+                  existing
+                  |> set_fld "groups"
+                       (Json.Array (kept @ preview.cp_groups))
+                  |> set_fld "capabilityCatalog" preview.cp_catalog
+                  |> set_fld "nativeModels"
+                       (strings_json
+                          (dedup_strings
+                             (fld_strings "nativeModels" existing
+                              @ preview.cp_model_names)))
+                  |> set_fld "channelMode" (Json.String "advanced")
+                  |> set_fld "updatedAt"
+                       (Json.Number (Printf.sprintf "%.0f" (now_ms ())))
+                in
+                let provider =
+                  match fld "catalog_url" body with
+                  | Some url when String.trim url <> "" ->
+                      set_fld "capabilityCatalogUrl"
+                        (Json.String (String.trim url)) provider
+                  | _ -> provider
+                in
+                write_store
+                  (List.map
+                     (fun entry ->
+                       if fld "id" entry = Some provider_id then provider
+                       else entry)
+                     (store_providers ()));
+                match sync_relays () with
+                | Error message ->
+                    (400, Json.Object [ ("error", Json.String message) ])
+                | Ok () ->
+                    let base = catalog_preview_json provider_id preview in
+                    (match base with
+                     | Json.Object fields ->
+                         ( 200,
+                           Json.Object
+                             (fields
+                              @ [ ( "provider",
+                                    project_provider_public provider );
+                                  ("mode", Json.String mode) ]) )
+                     | _ -> (200, base))))
+
+(* --- free-ollama / omniroute-free / d2api imports ---
+   The original server owned the upstream definitions
+   (public ollama server list; CodexUltraFree group
+   topology incl. the d2api duck route); neither the
+   front-end nor this repo ships them, and the free-ollama
+   card is gated off in shared (FREE_OLLAMA_ENABLED=false).
+   These handlers therefore do the real import/refresh
+   work for (a) an already-stored relay (refresh each
+   group's models from its own baseUrl), (b) an explicitly
+   supplied sourceUrl / upstream / groups definition, and
+   answer an explicit 501 naming the missing upstream
+   definition otherwise -- never a fabricated import. *)
+
+let upsert_provider provider =
+  let id = fld_default "id" "" provider in
+  let providers = store_providers () in
+  if List.exists (fun entry -> fld "id" entry = Some id) providers then
+    write_store
+      (List.map
+         (fun entry -> if fld "id" entry = Some id then provider else entry)
+         providers)
+  else write_store (providers @ [ provider ])
+
+let managed_group ~id ~name ~base_url ~protocol ~auth_type ~models =
+  catalog_default_group ~name ~protocol
+  |> set_fld "id" (Json.String id)
+  |> set_fld "baseUrl" (Json.String base_url)
+  |> set_fld "authType" (Json.String auth_type)
+  |> set_fld "credentialMode" (Json.String "group")
+  |> set_fld "models" (strings_json models)
+  |> set_fld "catalogManaged" (Json.Bool false)
+
+(* Refresh one stored group's model list from its own
+   baseUrl (group override wins, provider baseUrl is the
+   fallback), preserving every other group field. *)
+let refresh_group_models provider group =
+  let body =
+    Json.Object
+      [ ("providerId", Json.String (fld_default "id" "" provider));
+        ("groupId", Json.String (fld_default "id" "" group)) ]
+  in
+  let target = resolve_relay_target body in
+  match fetch_models_upstream target with
+  | Ok (models, _endpoint) ->
+      Ok (set_fld "models" (strings_json models) group, models)
+  | Error (message, _endpoint) -> Error message
+
+(* Bounded parallel map for group/server probes: each
+   probe is a curl subprocess, so threads only wait. *)
+let parallel_map ~width f items =
+  let items = Array.of_list items in
+  let results = Array.make (Array.length items) None in
+  let next = ref 0 in
+  let mutex = Mutex.create () in
+  let worker () =
+    let rec loop () =
+      Mutex.lock mutex;
+      let index = !next in
+      incr next;
+      Mutex.unlock mutex;
+      if index < Array.length items then begin
+        results.(index) <- Some (f items.(index));
+        loop ()
+      end
+    in
+    loop ()
+  in
+  let threads =
+    List.init (min width (max 1 (Array.length items))) (fun _ ->
+        Thread.create worker ())
+  in
+  List.iter Thread.join threads;
+  Array.to_list results |> List.map Option.get
+
+let free_ollama_import body =
+  let source_url =
+    match fld "sourceUrl" body with
+    | Some url when String.trim url <> "" -> Some (String.trim url)
+    | _ -> (
+        match find_provider "free-ollama" with
+        | Some provider -> (
+            match fld "sourceUrl" provider with
+            | Some url when String.trim url <> "" -> Some (String.trim url)
+            | _ -> fld "capabilityCatalogUrl" provider)
+        | None -> None)
+  in
+  match source_url with
+  | None ->
+      ( 501,
+        Json.Object
+          [ ( "error",
+              Json.String
+                "Free Ollama sync is not configured in the ococ \
+                 backend: the public server-list source is not \
+                 shipped with the front-end (FREE_OLLAMA_ENABLED is \
+                 off in the original). Pass sourceUrl pointing at a \
+                 server list to import it." ) ] )
+  | Some source_url ->
+      if not (is_http_url source_url) then
+        ( 400,
+          Json.Object
+            [ ( "error",
+                Json.String "sourceUrl must start with http:// or https://" )
+            ] )
+      else
+        match
+          curl_request ~meth:"GET" ~url:source_url
+            ~headers:[ ("Accept", "application/json") ] ~body:None
+            ~timeout_s:15 ~max_bytes:2097152
+        with
+        | Error message ->
+            (502, Json.Object [ ("error", Json.String message) ])
+        | Ok reply ->
+            if reply.up_status < 200 || reply.up_status >= 300 then
+              ( 502,
+                Json.Object
+                  [ ( "error",
+                      Json.String
+                        (Printf.sprintf
+                           "Free Ollama source request failed (%d)"
+                           reply.up_status) ) ] )
+            else
+              (match Json.parse reply.up_body with
+               | Error _ ->
+                   ( 502,
+                     Json.Object
+                       [ ( "error",
+                           Json.String
+                             "Free Ollama source is not valid JSON" ) ] )
+               | Ok json ->
+                   let servers =
+                     match json with
+                     | Json.Array items -> items
+                     | _ ->
+                         let from field =
+                           match Json.find field json with
+                           | Some (Json.Array items) -> items
+                           | _ -> []
+                         in
+                         from "servers" @ from "data" @ from "items"
+                   in
+                   let minimum_tps =
+                     let from fields =
+                       List.find_map
+                         (fun field ->
+                           Option.bind (Json.find field json) Json.as_float)
+                         fields
+                     in
+                     match
+                       ( from [ "minimumTps"; "minTps"; "minimum_tps" ],
+                         Option.bind (Json.find "minimumTps" body)
+                           Json.as_float )
+                     with
+                     | _, Some value -> value
+                     | Some value, None -> value
+                     | None, None -> 0.
+                   in
+                   let server_url server =
+                     List.find_map
+                       (fun field ->
+                         match fld field server with
+                         | Some url when String.trim url <> "" ->
+                             Some (trim_trailing_slash (String.trim url))
+                         | _ -> None)
+                       [ "baseUrl"; "url"; "endpoint"; "host"; "address" ]
+                   in
+                   let server_tps server =
+                     List.find_map
+                       (fun field ->
+                         Option.bind (Json.find field server) Json.as_float)
+                       [ "tps"; "tokensPerSecond"; "tokens_per_second";
+                         "speed" ]
+                   in
+                   let parsed =
+                     List.filter_map
+                       (fun server ->
+                         match server_url server with
+                         | Some url when is_http_url url ->
+                             Some (server, url, server_tps server)
+                         | _ -> None)
+                       servers
+                   in
+                   let total = List.length parsed in
+                   let eligible =
+                     List.filter
+                       (fun (_server, _url, tps) ->
+                         match tps with
+                         | Some tps -> tps >= minimum_tps
+                         | None -> minimum_tps <= 0.)
+                       parsed
+                   in
+                   let filtered = total - List.length eligible in
+                   (* cap the probe fan-out; the source list is
+                      a demo directory, not a fleet inventory *)
+                   let eligible =
+                     List.filteri (fun index _ -> index < 50) eligible
+                   in
+                   let probe (server, url, _tps) =
+                     let listed_models =
+                       fld_arr "models" server
+                       |> List.filter_map (function
+                            | Json.String name
+                              when String.trim name <> "" ->
+                                Some (String.trim name)
+                            | item ->
+                                List.find_map
+                                  (fun field -> fld field item)
+                                  [ "id"; "name"; "model" ])
+                       |> dedup_strings
+                     in
+                     let models =
+                       if listed_models <> [] then listed_models
+                       else
+                         let target =
+                           { rt_provider = None;
+                             rt_group = None;
+                             rt_base_url = url;
+                             rt_keys = [];
+                             rt_protocol = "openai";
+                             rt_auth_type = "none";
+                             rt_kind = "ollama" }
+                         in
+                         match fetch_models_upstream target with
+                         | Ok (models, _) -> models
+                         | Error _ -> []
+                     in
+                     if models = [] then None
+                     else
+                       let name =
+                         match fld "name" server with
+                         | Some name when String.trim name <> "" ->
+                             String.trim name
+                         | _ -> url
+                       in
+                       Some
+                         (managed_group ~id:(slug_id name) ~name
+                            ~base_url:url ~protocol:"openai"
+                            ~auth_type:"none" ~models)
+                   in
+                   let groups =
+                     parallel_map ~width:8 probe eligible
+                     |> List.filter_map (fun group -> group)
+                   in
+                   if groups = [] then
+                     ( 502,
+                       Json.Object
+                         [ ( "error",
+                             Json.String
+                               "Free Ollama source listed no eligible \
+                                server with models" ) ] )
+                   else
+                     let existing = find_provider "free-ollama" in
+                     let now =
+                       Json.Number (Printf.sprintf "%.0f" (now_ms ()))
+                     in
+                     let all_models =
+                       dedup_strings
+                         (List.concat_map (fld_strings "models") groups)
+                     in
+                     let provider =
+                       Json.Object
+                         [ ("id", Json.String "free-ollama");
+                           ("kind", Json.String "ollama");
+                           ("name", Json.String "Free Ollama");
+                           ( "serviceProvider",
+                             Json.Object
+                               [ ("id", Json.String "free-ollama");
+                                 ("name", Json.String "Free Ollama") ] );
+                           ( "baseUrl",
+                             Json.String
+                               (fld_default "baseUrl" ""
+                                  (List.hd groups)) );
+                           ("apiKey", Json.String "");
+                           ("nativeModels", strings_json all_models);
+                           ("modelAliases", Json.Array []);
+                           ("channelMode", Json.String "advanced");
+                           ("groups", Json.Array groups);
+                           ("quotaUsd", Json.Null);
+                           ("usedQuotaUsd", num_float 0.0);
+                           ("stationType", Json.String "charity");
+                           ("sourceUrl", Json.String source_url);
+                           ( "createdAt",
+                             match
+                               Option.bind existing
+                                 (Json.find "createdAt")
+                             with
+                             | Some stamp -> stamp
+                             | None -> now );
+                           ("updatedAt", now) ]
+                     in
+                     upsert_provider provider;
+                     (match sync_relays () with
+                      | Error message ->
+                          (400, Json.Object [ ("error", Json.String message) ])
+                      | Ok () ->
+                          ( 200,
+                            Json.Object
+                              [ ( "data",
+                                  Json.Object
+                                    [ ("sourceUrl", Json.String source_url);
+                                      ("minimumTps", num_float minimum_tps);
+                                      ("totalServers", num_int total);
+                                      ( "eligibleServers",
+                                        num_int (List.length eligible) );
+                                      ("filteredServers", num_int filtered);
+                                      ( "importedGroups",
+                                        num_int (List.length groups) );
+                                      ( "importedModels",
+                                        num_int (List.length all_models) );
+                                      ( "settings",
+                                        project_provider_public provider )
+                                    ] ) ] )))
+
+(* Refresh/import the omniroute-free relay. Body may carry
+   [groups] (explicit topology: id/name/baseUrl/protocol/
+   authType/apiKey/models) or [upstream]/[sourceUrl]/
+   [baseUrl] for a single free group; with no body it
+   refreshes the stored relay's groups. *)
+let omniroute_import body =
+  let finish provider ~upstream ~fetched ~imported_groups ~imported_models =
+    upsert_provider provider;
+    match sync_relays () with
+    | Error message -> (400, Json.Object [ ("error", Json.String message) ])
+    | Ok () ->
+        ( 200,
+          Json.Object
+            [ ( "data",
+                Json.Object
+                  [ ("providerId", Json.String "omniroute-free");
+                    ("upstream", Json.String upstream);
+                    ("fetchedModels", num_int fetched);
+                    ("importedGroups", num_int imported_groups);
+                    ("importedModels", num_int imported_models);
+                    ("settings", project_provider_public provider) ] ) ] )
+  in
+  let build_provider ~existing ~groups =
+    let now = Json.Number (Printf.sprintf "%.0f" (now_ms ())) in
+    let all_models =
+      dedup_strings (List.concat_map (fld_strings "models") groups)
+    in
+    let base =
+      Option.value existing ~default:(Json.Object [])
+    in
+    base
+    |> set_fld "id" (Json.String "omniroute-free")
+    |> set_fld "kind"
+         (Json.String (fld_default "kind" "responsesRelay" base))
+    |> set_fld "name"
+         (Json.String (fld_default "name" "CodexUltraFree" base))
+    |> set_fld "baseUrl"
+         (Json.String
+            (match fld "baseUrl" base with
+             | Some url when url <> "" -> url
+             | _ -> (
+                 match groups with
+                 | first :: _ -> fld_default "baseUrl" "" first
+                 | [] -> "")))
+    |> set_fld "nativeModels" (strings_json all_models)
+    |> set_fld "channelMode" (Json.String "advanced")
+    |> set_fld "groups" (Json.Array groups)
+    |> set_fld "createdAt"
+         (Option.value (Json.find "createdAt" base) ~default:now)
+    |> set_fld "updatedAt" now
+    |> remove_fld "trashedAt"
+  in
+  let existing = find_provider "omniroute-free" in
+  let group_inputs = fld_arr "groups" body in
+  let upstream_input =
+    List.find_map
+      (fun field ->
+        match fld field body with
+        | Some url when String.trim url <> "" -> Some (String.trim url)
+        | _ -> None)
+      [ "upstream"; "sourceUrl"; "baseUrl" ]
+  in
+  if group_inputs <> [] then
+    (* explicit topology import (incl. a d2api group) *)
+    let probe input =
+      let id =
+        match fld "id" input with
+        | Some id when String.trim id <> "" -> String.trim id
+        | _ -> slug_id (fld_default "name" "group" input)
+      in
+      let name = fld_default "name" id input in
+      let base_url = String.trim (fld_default "baseUrl" "" input) in
+      let protocol =
+        normalize_protocol
+          (fld_default "protocol"
+             (fld_default "responseProtocol" "openai" input)
+             input)
+      in
+      let auth_type = fld_default "authType" "none" input in
+      let api_key = String.trim (fld_default "apiKey" "" input) in
+      let listed = dedup_strings (fld_strings "models" input) in
+      let models =
+        if listed <> [] then listed
+        else if base_url = "" then []
+        else
+          let target =
+            { rt_provider = None;
+              rt_group = None;
+              rt_base_url = base_url;
+              rt_keys = (if api_key = "" then [] else [ api_key ]);
+              rt_protocol = protocol;
+              rt_auth_type = auth_type;
+              rt_kind = "responsesRelay" }
+          in
+          match fetch_models_upstream target with
+          | Ok (models, _) -> models
+          | Error _ -> []
+      in
+      if models = [] then None
+      else
+        let group =
+          managed_group ~id ~name ~base_url ~protocol ~auth_type ~models
+        in
+        let group =
+          if api_key = "" then group
+          else set_fld "keys" (strings_json [ api_key ]) group
+        in
+        Some group
+    in
+    let groups =
+      parallel_map ~width:8 probe group_inputs
+      |> List.filter_map (fun group -> group)
+    in
+    if groups = [] then
+      ( 502,
+        Json.Object
+          [ ( "error",
+              Json.String
+                "CodexUltraFree import: no supplied group returned \
+                 models" ) ] )
+    else
+      let fetched =
+        List.fold_left
+          (fun acc group -> acc + List.length (fld_strings "models" group))
+          0 groups
+      in
+      let provider = build_provider ~existing ~groups in
+      finish provider
+        ~upstream:
+          (Option.value upstream_input
+             ~default:(fld_default "baseUrl" "" provider))
+        ~fetched ~imported_groups:(List.length groups)
+        ~imported_models:
+          (List.length (fld_strings "nativeModels" provider))
+  else
+    match (existing, upstream_input) with
+    | None, None ->
+        ( 501,
+          Json.Object
+            [ ( "error",
+                Json.String
+                  "CodexUltraFree sync is not configured in the ococ \
+                   backend: the omniroute-free upstream definition \
+                   is not shipped with the front-end, and no stored \
+                   omniroute-free relay exists to refresh. Import it \
+                   once with an explicit groups/upstream definition \
+                   (d2api group included), then sync refreshes it." )
+            ] )
+    | None, Some upstream ->
+        (* single free group from an explicit upstream; the
+           group id is the free-compaction default *)
+        let target =
+          { rt_provider = None;
+            rt_group = None;
+            rt_base_url = upstream;
+            rt_keys = [];
+            rt_protocol =
+              normalize_protocol
+                (fld_default "protocol" "openai" body);
+            rt_auth_type = fld_default "authType" "none" body;
+            rt_kind = "responsesRelay" }
+        in
+        (match fetch_models_upstream target with
+         | Error (message, _) ->
+             (502, Json.Object [ ("error", Json.String message) ])
+         | Ok (models, _) ->
+             let group =
+               managed_group ~id:"opencode-free" ~name:"opencode-free"
+                 ~base_url:upstream ~protocol:target.rt_protocol
+                 ~auth_type:target.rt_auth_type ~models
+             in
+             let provider = build_provider ~existing:None ~groups:[ group ] in
+             finish provider ~upstream ~fetched:(List.length models)
+               ~imported_groups:1 ~imported_models:(List.length models))
+    | Some provider, _ ->
+        (* refresh stored groups from their own baseUrls;
+           a group that fails keeps its stored models, all
+           failing is an explicit error, never a fake sync *)
+        let groups = fld_arr "groups" provider in
+        let text_groups =
+          List.filter
+            (fun group ->
+              fld "status" group <> Some "disabled"
+              && fld_default "kind" "text" group <> "image")
+            groups
+        in
+        let results =
+          parallel_map ~width:8
+            (fun group -> (group, refresh_group_models provider group))
+            text_groups
+        in
+        let refreshed =
+          List.filter_map
+            (fun (_group, result) ->
+              match result with Ok (group, models) -> Some (group, models) | Error _ -> None)
+            results
+        in
+        if refreshed = [] then
+          let detail =
+            List.find_map
+              (fun (_group, result) ->
+                match result with Error message -> Some message | Ok _ -> None)
+              results
+            |> Option.value ~default:"no enabled text groups"
+          in
+          ( 502,
+            Json.Object
+              [ ( "error",
+                  Json.String
+                    ("CodexUltraFree sync failed for every group: "
+                     ^ detail) ) ] )
+        else
+          let refreshed_by_id =
+            List.map
+              (fun (group, models) -> (fld_default "id" "" group, (group, models)))
+              refreshed
+          in
+          let next_groups =
+            List.map
+              (fun group ->
+                match
+                  List.assoc_opt (fld_default "id" "" group) refreshed_by_id
+                with
+                | Some (refreshed_group, _) -> refreshed_group
+                | None -> group)
+              groups
+          in
+          let fetched =
+            List.fold_left
+              (fun acc (_group, models) -> acc + List.length models)
+              0 refreshed
+          in
+          let next = build_provider ~existing:(Some provider) ~groups:next_groups in
+          finish next
+            ~upstream:
+              (Option.value upstream_input
+                 ~default:(fld_default "baseUrl" "" next))
+            ~fetched ~imported_groups:(List.length refreshed)
+            ~imported_models:
+              (List.length (fld_strings "nativeModels" next))
+
+(* d2api (duck route) import: upsert the d2api group on
+   the omniroute-free relay from an explicit baseUrl, or
+   refresh the stored d2api group when no baseUrl is
+   given. No stored group and no baseUrl is the explicit
+   501 (the duck upstream is not shipped in the repo). *)
+let d2api_import body =
+  let existing = find_provider "omniroute-free" in
+  let stored_group =
+    Option.bind existing (fun provider ->
+        List.find_opt
+          (fun group -> fld "id" group = Some "d2api")
+          (fld_arr "groups" provider))
+  in
+  let base_url_input =
+    List.find_map
+      (fun field ->
+        match fld field body with
+        | Some url when String.trim url <> "" -> Some (String.trim url)
+        | _ -> None)
+      [ "baseUrl"; "upstream"; "sourceUrl" ]
+  in
+  match (base_url_input, stored_group) with
+  | None, None ->
+      ( 501,
+        Json.Object
+          [ ( "error",
+              Json.String
+                "d2api import is not configured in the ococ backend: \
+                 the duck-route upstream is not shipped with the \
+                 front-end and no stored d2api group exists. Pass \
+                 baseUrl (and apiKey/protocol if needed) to import \
+                 it." ) ] )
+  | _ ->
+      let protocol =
+        normalize_protocol
+          (fld_default "protocol"
+             (match stored_group with
+              | Some group ->
+                  fld_default "responseProtocol" "openai" group
+              | None -> "openai")
+             body)
+      in
+      let auth_type =
+        fld_default "authType"
+          (match stored_group with
+           | Some group -> fld_default "authType" "none" group
+           | None -> "none")
+          body
+      in
+      let api_key = String.trim (fld_default "apiKey" "" body) in
+      let listed = dedup_strings (fld_strings "models" body) in
+      let base_url =
+        Option.value base_url_input
+          ~default:
+            (match stored_group with
+             | Some group -> fld_default "baseUrl" "" group
+             | None -> "")
+      in
+      let models_result =
+        if listed <> [] then Ok listed
+        else if base_url_input <> None then
+          let target =
+            { rt_provider = None;
+              rt_group = None;
+              rt_base_url = base_url;
+              rt_keys = (if api_key = "" then [] else [ api_key ]);
+              rt_protocol = protocol;
+              rt_auth_type = auth_type;
+              rt_kind = "responsesRelay" }
+          in
+          Result.map fst (fetch_models_upstream target)
+          |> Result.map_error fst
+        else
+          (* refresh stored group through the store resolver
+             so its stored key/baseUrl are used *)
+          match (existing, stored_group) with
+          | Some provider, Some group -> (
+              match refresh_group_models provider group with
+              | Ok (_group, models) -> Ok models
+              | Error message -> Error message)
+          | _ -> Error "d2api group not found"
+      in
+      (match models_result with
+       | Error message ->
+           (502, Json.Object [ ("error", Json.String message) ])
+       | Ok models ->
+           let group =
+             match stored_group with
+             | Some group when base_url_input = None ->
+                 set_fld "models" (strings_json models) group
+             | _ ->
+                 let group =
+                   managed_group ~id:"d2api" ~name:"d2api" ~base_url
+                     ~protocol ~auth_type ~models
+                 in
+                 if api_key = "" then group
+                 else set_fld "keys" (strings_json [ api_key ]) group
+           in
+           let groups =
+             match existing with
+             | Some provider ->
+                 let groups = fld_arr "groups" provider in
+                 if
+                   List.exists
+                     (fun entry -> fld "id" entry = Some "d2api")
+                     groups
+                 then
+                   List.map
+                     (fun entry ->
+                       if fld "id" entry = Some "d2api" then group
+                       else entry)
+                     groups
+                 else groups @ [ group ]
+             | None -> [ group ]
+           in
+           (* reuse the omniroute finish shape via a direct
+              upsert so counts describe this import *)
+           let now = Json.Number (Printf.sprintf "%.0f" (now_ms ())) in
+           let all_models =
+             dedup_strings
+               (List.concat_map (fld_strings "models") groups)
+           in
+           let base = Option.value existing ~default:(Json.Object []) in
+           let provider =
+             base
+             |> set_fld "id" (Json.String "omniroute-free")
+             |> set_fld "kind"
+                  (Json.String (fld_default "kind" "responsesRelay" base))
+             |> set_fld "name"
+                  (Json.String (fld_default "name" "CodexUltraFree" base))
+             |> set_fld "baseUrl"
+                  (Json.String
+                     (match fld "baseUrl" base with
+                      | Some url when url <> "" -> url
+                      | _ -> base_url))
+             |> set_fld "nativeModels" (strings_json all_models)
+             |> set_fld "channelMode" (Json.String "advanced")
+             |> set_fld "groups" (Json.Array groups)
+             |> set_fld "createdAt"
+                  (Option.value (Json.find "createdAt" base) ~default:now)
+             |> set_fld "updatedAt" now
+             |> remove_fld "trashedAt"
+           in
+           upsert_provider provider;
+           (match sync_relays () with
+            | Error message ->
+                (400, Json.Object [ ("error", Json.String message) ])
+            | Ok () ->
+                ( 200,
+                  Json.Object
+                    [ ( "data",
+                        Json.Object
+                          [ ("providerId", Json.String "omniroute-free");
+                            ("groupId", Json.String "d2api");
+                            ("upstream", Json.String base_url);
+                            ("fetchedModels", num_int (List.length models));
+                            ("importedGroups", num_int 1);
+                            ( "importedModels",
+                              num_int (List.length models) );
+                            ( "settings",
+                              project_provider_public provider ) ] ) ] )))
 
 (* --- gateway/token stats: same cxu-requests.jsonl the
    cxu gateway appends and TUI cxu-stats reads (user
