@@ -171,6 +171,7 @@ let entries : (string * (string * string) list) list = [
   ("Todos", [("zh", "待办事项"); ("zh-TW", "待辦事項"); ("ja", "TODO"); ("ko", "할 일"); ("vi", "Việc cần làm"); ("de", "Aufgaben"); ("fr", "Tâches"); ("es", "Tareas"); ("pt", "Tarefas")]);
   ("Todo", [("zh", "待办"); ("zh-TW", "待辦"); ("ja", "TODO"); ("ko", "할 일"); ("vi", "Việc cần làm"); ("de", "Aufgabe"); ("fr", "Tâche"); ("es", "Tarea"); ("pt", "Tarefa")]);
   ("Subagents", [("zh", "子智能体"); ("zh-TW", "子代理"); ("ja", "サブエージェント"); ("ko", "하위 에이전트"); ("vi", "Agent phụ"); ("de", "Subagenten"); ("fr", "Sous-agents"); ("es", "Subagentes"); ("pt", "Subagentes")]);
+  ("active", [("zh", "活动中"); ("zh-TW", "活動中"); ("ja", "実行中"); ("ko", "활성"); ("vi", "đang hoạt động"); ("de", "aktiv"); ("fr", "actifs"); ("es", "activos"); ("pt", "ativos")]);
   ("Parent session", [("zh", "父会话"); ("zh-TW", "父會話"); ("ja", "親セッション"); ("ko", "상위 세션"); ("vi", "Phiên cha"); ("de", "Übergeordnete Sitzung"); ("fr", "Session parente"); ("es", "Sesión principal"); ("pt", "Sessão principal")]);
   ("Child session", [("zh", "子会话"); ("zh-TW", "子會話"); ("ja", "子セッション"); ("ko", "하위 세션"); ("vi", "Phiên con"); ("de", "Untergeordnete Sitzung"); ("fr", "Session enfant"); ("es", "Sesión secundaria"); ("pt", "Sessão secundária")]);
   ("Share session", [("zh", "分享会话"); ("zh-TW", "分享會話"); ("ja", "セッションを共有"); ("ko", "세션 공유"); ("vi", "Chia sẻ phiên"); ("de", "Sitzung teilen"); ("fr", "Partager la session"); ("es", "Compartir sesión"); ("pt", "Compartilhar sessão")]);

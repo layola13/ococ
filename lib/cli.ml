@@ -21598,6 +21598,20 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       List.map Acp.json_of_message (Prompt_attach.agents_json mentions),
       List.map Acp.json_of_message (Prompt_attach.skills_json mentions) )
   in
+  Tui_app.set_subagent_jobs_hook (fun () ->
+      with_subagent_jobs (fun () ->
+          Hashtbl.fold
+            (fun child_id job acc ->
+              {
+                Tui_app.job_child_id = child_id;
+                job_parent_id = job.parent_id;
+                job_agent = job.agent;
+                job_description = job.description;
+                job_started_ms = job.started_ms;
+                job_status = job.status;
+              }
+              :: acc)
+            subagent_jobs []));
   Tui_app.set_goal_command_hook
     (fun ~session_id ~text ~files ~mentions ~delivery ->
       match goal_of ctx with

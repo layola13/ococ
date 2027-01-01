@@ -262,6 +262,23 @@ let mcp_status_label = function
    >=85 bad/red; unavailable stays muted. *)
 type host_level = Host_ok | Host_warn | Host_bad | Host_muted | Host_base
 
+(* Subagents activity (user 2027-01-01): live child-session
+   work in the sidebar, shown only while activity > 0 (a
+   just-finished row lingers briefly with a check, then the
+   whole section hides, same caliber as the swarm preview).
+   The caller (tui_app tick) owns the live registry read;
+   rendering stays pure. *)
+type subagent_status = Sub_running | Sub_done
+
+type subagent_activity = {
+  sub_id : string;
+  sub_label : string; (* "Agent: title", tree prefix included *)
+  sub_status : subagent_status;
+  sub_elapsed : string; (* preformatted, e.g. "1m 2s" *)
+  sub_tool : string option; (* current tool name, when known *)
+  sub_done_until : float; (* wall clock; done rows drop after *)
+}
+
 type sidebar = {
   visible : bool;
   (* component/session-frame.tsx sidebarOpen: set only by an
@@ -307,6 +324,11 @@ type sidebar = {
      section, unavailable readings arrive as em dashes *)
   host_rows : (string * host_level) list list;
   host_open : bool;
+  subagents : subagent_activity list;
+  subagents_open : bool;
+  (* spinner frame counter, advanced by the app tick from the
+     wall clock (80ms steps); render ping-pongs it (YOYO) *)
+  subagent_frame : int;
   todos : todo list;
   todo_open : bool;
   onboarding : bool;
@@ -330,7 +352,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     ?compaction_copied ?(subagent_cost = 0.)
     ?limit_left
     ?(limit_danger = false) ?(mcp = []) ?(mcp_open = true)
-    ?(host_rows = []) ?(host_open = true) ?(todos = [])
+    ?(host_rows = []) ?(host_open = true) ?(subagents = [])
+    ?(subagents_open = true) ?(subagent_frame = 0) ?(todos = [])
     ?(todo_open = true) ?(onboarding = false) ?(scroll = 0) ?directory
     ?(directory_hovered = false) ?(disabled_sections = [])
     ?(theme = Tui_theme.default) ?(color_enabled = true) () =
@@ -359,6 +382,9 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     mcp_open;
     host_rows;
     host_open;
+    subagents;
+    subagents_open;
+    subagent_frame;
     todos;
     todo_open;
     onboarding;
@@ -544,6 +570,73 @@ let context_section ?color ~width s =
               ]
             else [])
        else [])
+
+let subagent_spinner_frames =
+  [ "\u{280b}"; "\u{2819}"; "\u{2839}"; "\u{2838}"; "\u{283c}";
+    "\u{2834}"; "\u{2826}"; "\u{2827}"; "\u{2807}"; "\u{280f}" ]
+
+(* YOYO: ping-pong through the frames instead of wrapping, so
+   the marker visibly reverses (user animation caliber) *)
+let subagent_spinner_glyph frame =
+  let n = List.length subagent_spinner_frames in
+  let period = (2 * n) - 2 in
+  let step = ((frame mod period) + period) mod period in
+  let index = if step < n then step else period - step in
+  List.nth subagent_spinner_frames index
+
+let subagents_section ?color ~width s =
+  if s.subagents = [] then []
+  else
+    let running =
+      List.length
+        (List.filter (fun a -> a.sub_status = Sub_running) s.subagents)
+    in
+    let header =
+      sidebar_header ?color ~inner:(width - 5) ~width s
+        ([
+           ((if s.subagents_open then "\u{25bc}" else "\u{25b6}")
+            ^ " ", s.theme.text_base, false);
+           (I18n.tr "Subagents", s.theme.text_base, true);
+         ]
+         @ (if running > 0 then
+              [
+                ( " " ^ subagent_spinner_glyph s.subagent_frame,
+                  s.theme.text_feedback_warning.base, false );
+              ]
+            else [])
+         @ [
+             ( Printf.sprintf " (%d %s)" running (I18n.tr "active"),
+               s.theme.text_muted, false );
+           ])
+    in
+    if not s.subagents_open then [ header ]
+    else
+      header
+      :: List.map
+           (fun a ->
+             let marker, fg =
+               match a.sub_status with
+               | Sub_running ->
+                   ( subagent_spinner_glyph s.subagent_frame,
+                     s.theme.text_feedback_warning.base )
+               | Sub_done ->
+                   ("\u{2713}", s.theme.text_feedback_success.base)
+             in
+             let detail =
+               a.sub_elapsed
+               ^
+               match a.sub_tool with
+               | Some tool when tool <> "" && a.sub_status = Sub_running ->
+                   " \u{00b7} " ^ tool
+               | _ -> ""
+             in
+             sidebar_header ?color ~inner:(width - 5) ~width s
+               [
+                 (marker ^ " ", fg, false);
+                 (a.sub_label ^ " \u{00b7} ", s.theme.text_base, false);
+                 (detail, s.theme.text_muted, false);
+               ])
+           s.subagents
 
 let usage_num value = Tui_util.grouped_float value
 
@@ -941,6 +1034,7 @@ let builtin_sections ?color ~width s =
       (if section_enabled s "opencode.sidebar.context" then
          context_section ?color ~width s
        else []);
+      subagents_section ?color ~width s;
       host_section ?color ~width s;
       usage_section ?color ~width s;
       compaction_section ?color ~width s;
@@ -1055,6 +1149,10 @@ let toggle_compaction s =
       { s with compaction_open = not s.compaction_open }
   | _ -> s
 
+let toggle_subagents s =
+  if s.subagents = [] then s
+  else { s with subagents_open = not s.subagents_open }
+
 let toggle_host s =
   if s.host_rows = [] then s else { s with host_open = not s.host_open }
 
@@ -1077,6 +1175,8 @@ type sidebar_hit =
   | Hit_compaction_copy of compaction_entry
   | Hit_compaction_jump of string
   | Hit_mcp_row of string
+  | Hit_subagents_header
+  | Hit_subagent_row of string (* child session id *)
   | Hit_none
 
 (* Row hit-testing against the rendered sidebar (head 3 rows,
@@ -1126,6 +1226,9 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
         let context =
           add "context" (rows "opencode.sidebar.context" context_section)
         in
+        let subagents =
+          add "subagents" (List.length (subagents_section ~width s))
+        in
         let host = add "host" (List.length (host_section ~width s)) in
         let usage = add "usage" (List.length (usage_section ~width s)) in
         let compaction =
@@ -1136,7 +1239,8 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
         in
         let mcp = add "mcp" (rows "opencode.sidebar.mcp" mcp_section) in
         let todo = add "todo" (rows "opencode.sidebar.todo" todo_section) in
-        context @ host @ usage @ compaction @ limit @ mcp @ todo
+        context @ subagents @ host @ usage @ compaction @ limit @ mcp
+        @ todo
       in
       match
         List.find_opt
@@ -1155,6 +1259,14 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
                       if x < 4 then Hit_compaction_copy entry
                       else Hit_compaction_jump entry.comp_id
                   | None -> Hit_none)
+             | None -> Hit_none)
+      | Some ("subagents", start, _) ->
+          if target = start then Hit_subagents_header
+          else if not s.subagents_open then Hit_none
+          else
+            let index = target - start - 1 in
+            (match List.nth_opt s.subagents index with
+             | Some activity -> Hit_subagent_row activity.sub_id
              | None -> Hit_none)
       | Some ("mcp", start, _) ->
           if target = start then Hit_mcp_header
@@ -1826,6 +1938,10 @@ let load_compaction_open ?path () =
   load_sidebar_open ?path "opencode.sidebar.compaction"
 let save_compaction_open ?path open_ =
   save_sidebar_open ?path "opencode.sidebar.compaction" open_
+let load_subagents_open ?path () =
+  load_sidebar_open ?path "opencode.sidebar.subagents"
+let save_subagents_open ?path open_ =
+  save_sidebar_open ?path "opencode.sidebar.subagents" open_
 
 (* session-tabs-model.ts sessionTabDetail: an empty branch is
    falsy, so it falls through to [branch ?? project] = "". *)

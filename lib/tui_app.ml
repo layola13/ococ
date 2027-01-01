@@ -847,6 +847,7 @@ type action =
   | Sidebar_todo_open_changed of bool
   | Sidebar_usage_open_changed of bool
   | Sidebar_compaction_open_changed of bool
+  | Sidebar_subagents_open_changed of bool
   (* Token usage title / model row click: open the token
      price settings panel (user 2026-12-31); the payload is
      the model to preselect, None = top model *)
@@ -969,6 +970,27 @@ let turn_started_hook : (Session.t -> unit) ref = ref (fun _ -> ())
 let turn_settled_hook : (Session.t -> unit) ref = ref (fun _ -> ())
 let reload_session_hook : (string -> Session.t option) ref =
   ref (fun _ -> None)
+
+(* Live subagent registry (cli subagent_jobs): child id, parent
+   id, agent, description, started ms, status. The child drive
+   runs under the parent's claim, so drive_running(child) is
+   false while it works; this registry is the truth the
+   sidebar activity section reads (user 2027-01-01). *)
+type subagent_job_info = {
+  job_child_id : string;
+  job_parent_id : string;
+  job_agent : string;
+  job_description : string;
+  job_started_ms : int;
+  job_status : string;
+}
+
+let subagent_jobs_hook : (unit -> subagent_job_info list) ref =
+  ref (fun () -> [])
+
+let set_subagent_jobs_hook hook = subagent_jobs_hook := hook
+
+let subagent_jobs () = try !subagent_jobs_hook () with _ -> []
 
 let set_claim_hooks ~started ~settled ~reload =
   turn_started_hook := started;
@@ -1381,7 +1403,8 @@ let is_home state =
    never call out, so any lock order (state -> registry,
    draw -> registry) is safe. Defined early: the split pane
    and animation checks ask [drive_running] per tick/frame. *)
-let drive_registry : (string, int * bool ref * int ref) Hashtbl.t =
+let drive_registry :
+    (string, int * bool ref * int ref * float) Hashtbl.t =
   Hashtbl.create 8
 
 let drive_registry_mutex = Mutex.create ()
@@ -1396,6 +1419,12 @@ let drive_running session_id =
 let drive_running_ids () =
   with_registry_lock (fun () ->
       Hashtbl.fold (fun id _ acc -> id :: acc) drive_registry [])
+
+let drive_started_at session_id =
+  with_registry_lock (fun () ->
+      match Hashtbl.find_opt drive_registry session_id with
+      | Some (_, _, _, started) -> Some started
+      | None -> None)
 
 (* The original's execution.isActive(sessionID) for the viewed
    session: a local drive, the live turn fold, or a foreign-owned
@@ -15986,6 +16015,229 @@ let refresh_host_rows ~now state =
         sidebar = { state.sidebar with Tui_sidebar.host_rows = rows } }
   end
 
+(* Subagents sidebar activity (user 2027-01-01): family child
+   sessions with a live drive or running jobs, refreshed on
+   the tick so the spinner/elapsed move at animation cadence
+   (background_work_active already wakes the loop). A row
+   that was running and settles lingers 4s with a check, then
+   drops; at zero the section hides entirely. Current tool
+   reads the child's stashed live fold when this process
+   drove it; a foreign/other-terminal child shows no tool
+   rather than a guessed one. *)
+let subagent_current_tool state id =
+  match List.assoc_opt id state.live_by_session with
+  | None ->
+      (* no stashed fold (child driven under the parent claim):
+         a running shell job in the child names the tool *)
+      if Background_jobs.running_shells id <> [] then Some "shell"
+      else None
+  | Some live ->
+      Session.history live.Tui_live.app.Tui_notty.tui.Tui.session
+      |> List.rev
+      |> List.find_map (function
+           | Message.Assistant { content; _ } ->
+               content |> List.rev
+               |> List.find_map (function
+                    | Message.Tool
+                        { name; state = Message.Running _; _ } ->
+                        Some name
+                    | Message.Tool
+                        { name; state = Message.Streaming _; _ } ->
+                        Some name
+                    | _ -> None)
+           | _ -> None)
+
+let refresh_subagent_activity ~now state =
+  let previous = state.sidebar.Tui_sidebar.subagents in
+  let running =
+    subagent_family state
+    |> List.filter_map
+         (fun ((entry : Tui_dialog.session_entry), prefix) ->
+           if not (subagent_active state entry.id) then None
+           else
+             let label, _suffix = subagent_label state entry prefix in
+             let started =
+               match drive_started_at entry.id with
+               | Some started -> started
+               | None ->
+                   Int64.to_float entry.created_ms /. 1000.
+             in
+             Some
+               {
+                 Tui_sidebar.sub_id = entry.id;
+                 sub_label = label;
+                 sub_status = Tui_sidebar.Sub_running;
+                 sub_elapsed =
+                   elapsed_label_of_ms ((now -. started) *. 1000.);
+                 sub_tool = subagent_current_tool state entry.id;
+                 sub_done_until = 0.;
+               })
+  in
+  (* state.sessions is a snapshot: a child spawned this turn is
+     not in it until the next refresh_data, so a live drive id
+     missing from the family is resolved through the reload
+     hook once (label cached in the previous rows) and kept
+     while it drives. Ancestor walk accepts only this
+     session's subtree, never another root's child. *)
+  let current_id = Session.id (tui state).Tui.session in
+  let root_id = subagent_root_of state current_id in
+  let known_ids =
+    current_id :: root_id
+    :: List.map
+         (fun ((entry : Tui_dialog.session_entry), _) -> entry.id)
+         (subagent_family state)
+  in
+  let jobs = subagent_jobs () in
+  let rec job_reaches seen parent =
+    List.mem parent known_ids
+    || (not (List.mem parent seen)
+        &&
+        match
+          List.find_opt (fun j -> j.job_child_id = parent) jobs
+        with
+        | Some job -> job_reaches (parent :: seen) job.job_parent_id
+        | None -> false)
+  in
+  let registry_rows =
+    jobs
+    |> List.filter_map (fun job ->
+           if
+             job.job_status <> "running"
+             || job.job_child_id = current_id
+             || List.exists
+                  (fun a -> a.Tui_sidebar.sub_id = job.job_child_id)
+                  running
+             || not (job_reaches [] job.job_parent_id)
+           then None
+           else
+             Some
+               {
+                 Tui_sidebar.sub_id = job.job_child_id;
+                 sub_label =
+                   Tui.titlecase job.job_agent ^ ": "
+                   ^ job.job_description;
+                 sub_status = Tui_sidebar.Sub_running;
+                 sub_elapsed =
+                   elapsed_label_of_ms
+                     (now *. 1000. -. float_of_int job.job_started_ms);
+                 sub_tool =
+                   subagent_current_tool state job.job_child_id;
+                 sub_done_until = 0.;
+               })
+  in
+  let running = running @ registry_rows in
+  let extra =
+    drive_running_ids ()
+    |> List.filter_map (fun id ->
+           if
+             id = current_id
+             || List.exists
+                  (fun a -> a.Tui_sidebar.sub_id = id)
+                  running
+           then None
+           else
+             let previous_row =
+               List.find_opt
+                 (fun a -> a.Tui_sidebar.sub_id = id)
+                 previous
+             in
+             let resolved =
+               match previous_row with
+               | Some row
+                 when row.Tui_sidebar.sub_status
+                      = Tui_sidebar.Sub_running ->
+                   Some row.Tui_sidebar.sub_label
+               | _ -> (
+                   match
+                     try !reload_session_hook id with _ -> None
+                   with
+                   | None -> None
+                   | Some child ->
+                       let rec reaches seen parent =
+                         match parent with
+                         | None -> false
+                         | Some parent ->
+                             List.mem parent known_ids
+                             || (not (List.mem parent seen)
+                                 &&
+                                 match
+                                   try !reload_session_hook parent
+                                   with _ -> None
+                                 with
+                                 | Some session ->
+                                     reaches (parent :: seen)
+                                       session.Session.parentID
+                                 | None -> false)
+                       in
+                       if not (reaches [] child.Session.parentID)
+                       then None
+                       else
+                         let agent =
+                           match child.Session.agent with
+                           | Some agent when agent <> "" ->
+                               Tui.titlecase agent
+                           | _ -> "Subagent"
+                         in
+                         let title =
+                           Option.value child.Session.title
+                             ~default:"Untitled session"
+                         in
+                         Some (agent ^ ": " ^ title))
+             in
+             match resolved with
+             | None -> None
+             | Some label ->
+                 let started =
+                   Option.value (drive_started_at id) ~default:now
+                 in
+                 Some
+                   {
+                     Tui_sidebar.sub_id = id;
+                     sub_label = label;
+                     sub_status = Tui_sidebar.Sub_running;
+                     sub_elapsed =
+                       elapsed_label_of_ms ((now -. started) *. 1000.);
+                     sub_tool = subagent_current_tool state id;
+                     sub_done_until = 0.;
+                   })
+  in
+  let running = running @ extra in
+  let running_ids = List.map (fun a -> a.Tui_sidebar.sub_id) running in
+  let done_rows =
+    previous
+    |> List.filter_map (fun a ->
+           if List.mem a.Tui_sidebar.sub_id running_ids then None
+           else
+             match a.Tui_sidebar.sub_status with
+             | Tui_sidebar.Sub_running ->
+                 Some
+                   {
+                     a with
+                     Tui_sidebar.sub_status = Tui_sidebar.Sub_done;
+                     sub_tool = None;
+                     sub_done_until = now +. 4.0;
+                   }
+             | Tui_sidebar.Sub_done ->
+                 if now < a.Tui_sidebar.sub_done_until then Some a
+                 else None)
+  in
+  let subagents = running @ done_rows in
+  let frame = int_of_float (now /. 0.08) in
+  if
+    subagents = previous
+    && frame = state.sidebar.Tui_sidebar.subagent_frame
+  then state
+  else
+    {
+      state with
+      sidebar =
+        {
+          state.sidebar with
+          Tui_sidebar.subagents;
+          subagent_frame = frame;
+        };
+    }
+
 let tick ?now state =
   let now = Option.value now ~default:(Unix.gettimeofday ()) in
   let state =
@@ -15995,6 +16247,7 @@ let tick ?now state =
     then refresh_host_rows ~now state
     else state
   in
+  let state = refresh_subagent_activity ~now state in
   let state =
     (* MOUSE_CLOSE_HOLD_MS timer / terminal resize / the held
        layout no longer describing the tabs (session-tabs.tsx
@@ -16712,7 +16965,7 @@ let install_interrupt_signal () =
              let ids =
                with_registry_lock (fun () ->
                    Hashtbl.fold
-                     (fun id (_, flag, _) acc ->
+                     (fun id (_, flag, _, _) acc ->
                        flag := true;
                        id :: acc)
                      drive_registry [])
@@ -16737,9 +16990,10 @@ let drive_claim session_id =
           match Hashtbl.find_opt drive_registry session_id with
           | None ->
               let flag = ref false in
-              Hashtbl.replace drive_registry session_id (me, flag, ref 1);
+              Hashtbl.replace drive_registry session_id
+                (me, flag, ref 1, Unix.gettimeofday ());
               Some flag
-          | Some (owner, flag, depth) when owner = me ->
+          | Some (owner, flag, depth, _) when owner = me ->
               incr depth;
               Some flag
           | Some _ -> None)
@@ -16752,7 +17006,8 @@ let drive_claim session_id =
 let drive_release session_id =
   with_registry_lock (fun () ->
       match Hashtbl.find_opt drive_registry session_id with
-      | Some (owner, _, depth) when owner = Thread.id (Thread.self ()) ->
+      | Some (owner, _, depth, _)
+        when owner = Thread.id (Thread.self ()) ->
           decr depth;
           if !depth <= 0 then Hashtbl.remove drive_registry session_id
       | _ -> ());
@@ -16767,7 +17022,7 @@ let drive_interrupt session_id =
   let local =
     with_registry_lock (fun () ->
         match Hashtbl.find_opt drive_registry session_id with
-        | Some (_, flag, _) ->
+        | Some (_, flag, _, _) ->
             flag := true;
             true
         | None -> false)
@@ -16905,6 +17160,7 @@ let mid_turn_action_immediate = function
   | Error_back | Workspace_new | Onboarding_dismiss
   | Sidebar_mcp_open_changed _ | Sidebar_todo_open_changed _
   | Sidebar_usage_open_changed _ | Sidebar_compaction_open_changed _
+  | Sidebar_subagents_open_changed _
   | Token_price_open _
   | Plugin_panel_close | Plugin_panel_close_setting _
   | Layout_changed _ | Plugin_panel_close_layout _
@@ -30352,6 +30608,15 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                    (state, Token_price_open None)
                | Tui_sidebar.Hit_usage_model model ->
                    (state, Token_price_open (Some model))
+               | Tui_sidebar.Hit_subagents_header ->
+                   let sidebar =
+                     Tui_sidebar.toggle_subagents state.sidebar
+                   in
+                   ( { state with sidebar },
+                     Sidebar_subagents_open_changed
+                       sidebar.subagents_open )
+               | Tui_sidebar.Hit_subagent_row session_id ->
+                   (state, Activate_session session_id)
                | Tui_sidebar.Hit_host_header ->
                    let sidebar = Tui_sidebar.toggle_host state.sidebar in
                    ({ state with sidebar }, Continue)

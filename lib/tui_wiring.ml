@@ -1429,7 +1429,8 @@ let sidebar_of ?context_limit ?(context_limits = [])
     | _ -> (None, false)
   in
   let visible, open_, locked, animations, mcp_open, todo_open,
-      usage_open, compaction_open, host_open, host_rows, scroll =
+      usage_open, compaction_open, host_open, host_rows, scroll,
+      subagents, subagents_open, subagent_frame =
     match previous with
     | Some (prev : Tui_sidebar.sidebar) ->
         (* host_open/locked/host_rows ride along like the other
@@ -1440,16 +1441,18 @@ let sidebar_of ?context_limit ?(context_limits = [])
         ( prev.visible, prev.open_, prev.locked, prev.animations,
           prev.mcp_open, prev.todo_open, prev.usage_open,
           prev.compaction_open, prev.host_open, prev.host_rows,
-          prev.scroll )
+          prev.scroll, prev.subagents, prev.subagents_open,
+          prev.subagent_frame )
     | None ->
         ( true, false, false, true, Tui_sidebar.load_mcp_open (),
           Tui_sidebar.load_todo_open (),
           Tui_sidebar.load_usage_open (),
-          Tui_sidebar.load_compaction_open (), true, [], 0 )
+          Tui_sidebar.load_compaction_open (), true, [], 0, [],
+          Tui_sidebar.load_subagents_open (), 0 )
   in
   Tui_sidebar.create_sidebar ~visible ~open_ ~locked ~animations
     ~mcp_open ~todo_open ~usage_open ~compaction_open ~host_open
-    ~host_rows
+    ~host_rows ~subagents ~subagents_open ~subagent_frame
     ?usage_detail ~session_id:session.id
     ~scroll
     ~title:(sidebar_title session)
@@ -8521,6 +8524,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              true
          | Sidebar_compaction_open_changed open_ ->
              Tui_sidebar.save_compaction_open open_;
+             true
+         | Sidebar_subagents_open_changed open_ ->
+             Tui_sidebar.save_subagents_open open_;
              true
          | Token_price_open model ->
              token_price_panel model;

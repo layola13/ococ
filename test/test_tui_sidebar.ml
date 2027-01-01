@@ -1023,4 +1023,91 @@ let () =
   Tui_sidebar.save_compaction_open ~path:comp_path true;
   assert (Tui_sidebar.load_compaction_open ~path:comp_path ());
   Sys.remove comp_path;
+  (* Subagents activity (user 2027-01-01): shown only while
+     activity > 0, foldable, spinner animates (YOYO), rows
+     hit-test to their child session, done rows check-marked *)
+  let activity status =
+    {
+      Tui_sidebar.sub_id = "ses_child1";
+      sub_label = "General: fix parser";
+      sub_status = status;
+      sub_elapsed = "1m 2s";
+      sub_tool = Some "bash";
+      sub_done_until = 0.;
+    }
+  in
+  let sub_sidebar frame =
+    Tui_sidebar.create_sidebar ~title:"Root" ~tokens:100
+      ~subagents:[ activity Tui_sidebar.Sub_running ]
+      ~subagent_frame:frame ~color_enabled:false ()
+  in
+  let sub_text frame =
+    join (Tui_sidebar.render_sidebar ~height:30 (sub_sidebar frame))
+  in
+  assert (contains (sub_text 0) "\u{25bc} Subagents");
+  assert (contains (sub_text 0) "(1 active)");
+  assert (contains (sub_text 0) "General: fix parser");
+  assert (contains (sub_text 0) "1m 2s");
+  assert (contains (sub_text 0) "bash");
+  (* spinner frame moves, and YOYO reverses instead of wrapping *)
+  assert (sub_text 0 <> sub_text 1);
+  assert (
+    Tui_sidebar.subagent_spinner_glyph 9
+    <> Tui_sidebar.subagent_spinner_glyph 10);
+  assert (
+    Tui_sidebar.subagent_spinner_glyph 10
+    = Tui_sidebar.subagent_spinner_glyph 8);
+  (* zero activity hides the section entirely *)
+  let idle_text =
+    join
+      (Tui_sidebar.render_sidebar ~height:30
+         (Tui_sidebar.create_sidebar ~title:"Root" ~tokens:100
+            ~color_enabled:false ()))
+  in
+  assert (not (contains idle_text "Subagents"));
+  (* fold: header keeps count, rows hide *)
+  let folded_sub = Tui_sidebar.toggle_subagents (sub_sidebar 0) in
+  assert (not folded_sub.Tui_sidebar.subagents_open);
+  let folded_sub_text =
+    join (Tui_sidebar.render_sidebar ~height:30 folded_sub)
+  in
+  assert (contains folded_sub_text "\u{25b6} Subagents");
+  assert (contains folded_sub_text "(1 active)");
+  assert (not (contains folded_sub_text "General: fix parser"));
+  (* hit: header folds, row opens the child session *)
+  let sub_lines =
+    Tui_sidebar.render_sidebar ~height:30 (sub_sidebar 0)
+  in
+  let row_of_sub needle =
+    let rec go i = function
+      | [] -> failwith ("row not found: " ^ needle)
+      | line :: rest -> if contains line needle then i else go (i + 1) rest
+    in
+    go 0 sub_lines
+  in
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:30 (sub_sidebar 0) ~x:2
+      ~y:(row_of_sub "Subagents")
+    = Tui_sidebar.Hit_subagents_header);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:30 (sub_sidebar 0) ~x:4
+      ~y:(row_of_sub "General: fix parser")
+    = Tui_sidebar.Hit_subagent_row "ses_child1");
+  (* done row: check mark, no tool *)
+  let done_text =
+    join
+      (Tui_sidebar.render_sidebar ~height:30
+         (Tui_sidebar.create_sidebar ~title:"Root" ~tokens:100
+            ~subagents:[ activity Tui_sidebar.Sub_done ]
+            ~color_enabled:false ()))
+  in
+  assert (contains done_text "\u{2713} General: fix parser");
+  assert (contains done_text "(0 active)");
+  (* fold persistence round-trip *)
+  let sub_path = Filename.temp_file "ococ-subagents-open" ".json" in
+  Tui_sidebar.save_subagents_open ~path:sub_path false;
+  assert (not (Tui_sidebar.load_subagents_open ~path:sub_path ()));
+  Tui_sidebar.save_subagents_open ~path:sub_path true;
+  assert (Tui_sidebar.load_subagents_open ~path:sub_path ());
+  Sys.remove sub_path;
   print_endline "test_tui_sidebar ok"
