@@ -21,7 +21,7 @@ esac
 # The built entries must match the platform suffix: packaging
 # a Linux build as windows-x64 (or vice versa) would ship a
 # plugin the host cannot discover/spawn.
-for entry in server tui; do
+for entry in server tui web-backend; do
   if [ ! -f "$entry$EXE" ]; then
     echo "package.sh: $entry$EXE missing after build (platform $PLATFORM); toolchain/platform mismatch" >&2
     exit 1
@@ -41,11 +41,13 @@ if [ ! -f web/assets/index.html ]; then
 fi
 mkdir -p "$stage/cxu/web/assets"
 cp web/assets/index.html "$stage/cxu/web/assets/"
-cp "server$EXE" "tui$EXE" "frontend$EXE" "cxu$EXE" README.md build.sh package.sh \
+cp "server$EXE" "tui$EXE" "frontend$EXE" "cxu$EXE" "web-backend$EXE" README.md build.sh package.sh \
    cxu_console.ml cxu_common.ml cxu_share_common.ml cxu_git_common.ml \
    explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml \
-   split_common.ml cxu_panels.ml server.ml tui.ml frontend.ml cxu.ml "$stage/cxu/"
-chmod +x "$stage/cxu/server$EXE" "$stage/cxu/tui$EXE" "$stage/cxu/frontend$EXE" "$stage/cxu/cxu$EXE"
+   split_common.ml cxu_panels.ml cxu_web_common.ml \
+   web_ws.ml web_host.ml web_price.ml web_backend.ml web_api.ml web_main.ml \
+   server.ml tui.ml frontend.ml cxu.ml "$stage/cxu/"
+chmod +x "$stage/cxu/server$EXE" "$stage/cxu/tui$EXE" "$stage/cxu/frontend$EXE" "$stage/cxu/cxu$EXE" "$stage/cxu/web-backend$EXE"
 printf '%s\n' "$VERSION" > "$stage/cxu/VERSION"
 printf '{"name":"cxu","version":"%s","platform":"%s","server":"server%s","tui":"tui%s"}\n' "$VERSION" "$PLATFORM" "$EXE" "$EXE" > "$stage/cxu/manifest.json"
 tar czf "cxu-plugin-$VERSION-$PLATFORM.tgz" -C "$stage" cxu

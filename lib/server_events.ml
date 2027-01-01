@@ -2317,12 +2317,6 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                | Some (route, _) -> route.operation = "event.subscribe"
                | None -> false
              in
-             (* cxu front-end WS (stage 2): envelope RPC +
-                notification translation over the same bus.
-                Only while cxu-web is enabled and the upgrade
-                carries the cxu credential (?token=); the
-                session boot advertises /cxu-web/ws, /ws is
-                accepted as the original cxu spelling. *)
              (* Generic plugin web WS: a registered upstream
                 owns its upgrade paths; splice raw bytes to
                 it on this connection thread. The upstream
@@ -2343,115 +2337,17 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                      ~host_port:!Http_server.server_port client
                | None -> false
              in
-             let cxu_ws_result =
+             let plugin_ws_result =
                if plugin_ws_handled then
                  Some
                    (Error
                       { Http_server.status = 400;
                         headers = [ ("x-plugin-web-spliced", "1") ];
                         body = "" })
-               else if
-                 (request.path = "/cxu-web/ws"
-                  || request.path = "/ws")
-                 && Cxu_web.enabled ()
-                 && Cxu_web_api.credential_ok
-                      ~headers:request.headers
-                      ~query:request.query
-                 && not (Http_server.request_site_rejected request)
-               then
-                 match
-                   Http_server.header request "sec-websocket-key"
-                 with
-                 | None ->
-                     Some
-                       (Error
-                          { Http_server.status = 400;
-                            headers = [];
-                            body = "" })
-                 | Some key ->
-                     Http_server.write_all client
-                       (Websocket.handshake_response key);
-                     let state = Cxu_web_api.make_conn_state () in
-                     let sub =
-                       Server_sse.subscribe producer.bus ()
-                     in
-                     let conn_ref = ref None in
-                     let outbox = ref [] in
-                     let send envelope =
-                       let frame =
-                         Websocket.text_frame
-                           (Json.to_string envelope)
-                       in
-                       match !conn_ref with
-                       | Some conn -> Pty_socket.queue conn frame
-                       | None -> outbox := frame :: !outbox
-                     in
-                     let dispatch =
-                       Http_server.cxu_dispatch (handler ctx producer)
-                     in
-                     let conn =
-                       Pty_socket.make ~fd:client
-                         ~detach:(fun () ->
-                           Server_sse.close producer.bus sub)
-                         ~on_message:(fun text ->
-                           Mutex.lock handler_mutex;
-                           Fun.protect
-                             ~finally:(fun () ->
-                               Mutex.unlock handler_mutex)
-                             (fun () ->
-                               Server_handlers.with_mutation_lock
-                                 (fun () ->
-                                   Cxu_web_api.handle_ws_message
-                                     dispatch state ~send text)))
-                         ~tick:(fun () ->
-                           let rec pump () =
-                             match Server_sse.poll sub with
-                             | Some (Ok frame) ->
-                                 let payload =
-                                   let prefix = "data: " in
-                                   if
-                                     String.length frame
-                                     > String.length prefix
-                                     && String.sub frame 0
-                                          (String.length prefix)
-                                        = prefix
-                                   then
-                                     String.sub frame
-                                       (String.length prefix)
-                                       (String.length frame
-                                       - String.length prefix)
-                                   else frame
-                                 in
-                                 (match Json.parse payload with
-                                  | Ok event ->
-                                      List.iter send
-                                        (Cxu_web_api
-                                         .translate_event state
-                                           event)
-                                  | Error _ -> ());
-                                 pump ()
-                             | Some (Error _) -> ()
-                             | None -> ()
-                           in
-                           pump ();
-                           let now = Unix.gettimeofday () in
-                           if now -. state.last_heartbeat >= 15. then begin
-                             state.last_heartbeat <- now;
-                             send
-                               (Cxu_web_api.heartbeat_envelope
-                                  state)
-                           end)
-                         ~keepalive:None
-                     in
-                     conn_ref := Some conn;
-                     List.iter (Pty_socket.queue conn)
-                       (List.rev !outbox);
-                     send (Cxu_web_api.engine_status_envelope ());
-                     Some (Ok conn)
                else None
              in
              let socket_result =
-               match cxu_ws_result with
+               match plugin_ws_result with
                | Some _ as result -> result
                | None -> (
                match matched with

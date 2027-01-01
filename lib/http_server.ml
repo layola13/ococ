@@ -802,7 +802,7 @@ let cookie_authorized request expected =
 (* Peer loopback marker: handle_client injects this header
    from getpeername; parse_request strips any client-sent
    copy, so it cannot be spoofed over the wire. Gates the
-   cxu-web no-password local entry. *)
+   plugin-web no-password local entry and gated paths. *)
 let remote_loopback (request : request) =
   List.assoc_opt "x-ococ-remote-loopback" request.headers
   = Some "1"
@@ -1246,7 +1246,7 @@ let web_pathname raw =
   in
   "/" ^ String.concat "/" (resolve [] segments)
 
-let web_ui_response ?password request =
+let web_ui_response ?password:_password request =
   let raw_path =
     match header request "x-raw-path" with
     | Some raw -> raw
@@ -1270,167 +1270,6 @@ let web_ui_response ?password request =
     || normalized = "/api" || starts "/api/" || starts "/auth/"
     || normalized = "/openapi.json"
   then None
-  else if
-    normalized = "/"
-    && (request.method_ = "GET" || request.method_ = "HEAD")
-    && Cxu_web.enabled ()
-  then
-    (* cxu-web on: the serve root is the cxu front-end, not
-       the original web shell (user 2026-12-30 opened
-       localhost:<port> and got the original UI + password
-       prompt). A token query rides along so the shell route
-       can exchange it for the session cookie. Off keeps the
-       original root exactly. *)
-    let location =
-      match List.assoc_opt "token" request.query with
-      | Some token -> "/cxu-web?token=" ^ token
-      | None ->
-          if remote_loopback request then
-            match Cxu_web.ensure_token () with
-            | Some token -> "/cxu-web?token=" ^ token
-            | None -> "/cxu-web"
-          else "/cxu-web"
-    in
-    Some
-      { status = 302;
-        headers =
-          [ ("location", location); ("cache-control", "no-store") ];
-        body = "" }
-  else if normalized = "/cxu-web" || starts "/cxu-web/" then
-    (* cxu-web plugin surface on the serve port (user
-       2026-12-28): shell before auth like the original web
-       UI, /cxu-web/api/* behind the serve auth, everything
-       404 while the plugin is off (Cxu_web.enabled gate). *)
-    if
-      Cxu_web.is_api_path normalized
-      && not (authorized ?password request)
-      && not
-           (remote_loopback request
-           && Cxu_web_api.credential_ok ~headers:request.headers
-                ~query:request.query)
-    then Some (unauthorized request)
-    else if
-      (normalized = "/cxu-web" || normalized = "/cxu-web/")
-      && (request.method_ = "GET" || request.method_ = "HEAD")
-      && remote_loopback request
-      && Cxu_web.enabled ()
-      && not (authorized ?password request)
-      && not
-           (match List.assoc_opt "token" request.query with
-            | Some token -> Cxu_web.token_ok token
-            | None -> false)
-    then
-      (* Local no-password entry (user 2026-12-30: cxu-web
-         asked for a login password when the token cookie
-         never landed / plain /cxu-web opened). Loopback
-         peers only: mint/ensure the entry token and bounce
-         through the token exchange, which plants the session
-         cookie. Remote peers keep password/token auth. *)
-      match Cxu_web.ensure_token () with
-      | Some token ->
-          Some
-            { status = 302;
-              headers =
-                [ ("location", "/cxu-web?token=" ^ token);
-                  ("cache-control", "no-store") ];
-              body = "" }
-      | None -> None
-    else if
-      (normalized = "/cxu-web" || normalized = "/cxu-web/")
-      && (request.method_ = "GET" || request.method_ = "HEAD")
-      && (match List.assoc_opt "token" request.query with
-          | Some token -> Cxu_web.token_ok token
-          | None -> false)
-    then
-      (* Token entry (user 2026-12-30): /cxu-web on opens
-         /cxu-web?token=...; exchange it for the regular
-         session cookie and redirect to the clean URL so the
-         token leaves the address bar/history. The front-end
-         API calls then ride the cookie, no serve password
-         prompt. Invalid/absent token falls through to the
-         shell exactly as before. *)
-      let cookie_headers =
-        match password with
-        | None | Some "" -> []
-        | Some expected -> (
-            let port =
-              match !server_port with
-              | Some port -> Some port
-              | None -> (
-                  match header request "host" with
-                  | Some host -> (
-                      match String.rindex_opt host ':' with
-                      | Some i ->
-                          int_of_string_opt
-                            (String.sub host (i + 1)
-                               (String.length host - i - 1))
-                      | None -> None)
-                  | None -> None)
-            in
-            match
-              ( port,
-                Server_auth.issue_session
-                  { Server_auth.password = Some expected;
-                    username = "opencode" }
-                  ~now_ms:
-                    (int_of_float (Unix.gettimeofday () *. 1000.)) )
-            with
-            | Some port, Some session ->
-                [ ( "set-cookie",
-                    Printf.sprintf
-                      "opencode_session_%d=%s; Path=/; HttpOnly; \
-                       SameSite=Lax; Max-Age=%d"
-                      port session
-                      Server_auth.session_cookie_seconds ) ]
-            | _ -> [])
-      in
-      Some
-        { status = 302;
-          headers =
-            [ ("location", "/cxu-web");
-              ("cache-control", "no-store") ]
-            @ cookie_headers
-            @ (match List.assoc_opt "token" request.query with
-               | Some token ->
-                   [ ( "set-cookie",
-                       "cxu_web_token=" ^ token
-                       ^ "; Path=/; HttpOnly; SameSite=Lax" ) ]
-               | None -> []);
-          body = "" }
-    else
-      match
-        Cxu_web.handle ~method_:request.method_ ~path:normalized
-          ~query:request.query ~body:request.body
-      with
-      | Some (status, content_type, body) ->
-          (* Shell for an authorized browser (or a
-             passwordless serve) also plants the cxu
-             credential cookie, so the front-end boot
-             GET /api/session is recognized as cxu traffic
-             instead of falling into the native session
-             list. Unauthenticated shell views get no
-             cookie and boot stays on the login path. *)
-          let cxu_cookie =
-            if
-              (normalized = "/cxu-web" || normalized = "/cxu-web/")
-              && status = 200 && authorized ?password request
-            then
-              match Cxu_web.ensure_token () with
-              | Some token ->
-                  [ ( "set-cookie",
-                      "cxu_web_token=" ^ token
-                      ^ "; Path=/; HttpOnly; SameSite=Lax" ) ]
-              | None -> []
-            else []
-          in
-          Some
-            { status;
-              headers =
-                [ ("content-type", content_type);
-                  ("cache-control", "no-store") ]
-                @ cxu_cookie;
-              body }
-      | None -> Some { status = 404; headers = []; body = "" }
   else if raw_starts "/file-preview/" then
     (* Transcript file-path preview on the same serve port
        (File_preview); token-gated, registered files only. *)
@@ -1893,6 +1732,8 @@ let plugin_web_response ?password request =
       ~site_rejected:(request_site_rejected request)
   with
   | Plugin_web_proxy.No_match -> None
+  | Plugin_web_proxy.Not_found ->
+      Some { status = 404; headers = []; body = "" }
   | Plugin_web_proxy.Unauthorized -> Some (unauthorized request)
   | Plugin_web_proxy.Root_redirect (_, location)
   | Plugin_web_proxy.Loopback_entry (_, location) ->
@@ -2018,26 +1859,6 @@ let plugin_web_response ?password request =
           if gated then None
           else Some { status = 404; headers = []; body = "" })
 
-(* Adapter dispatch: invoke an ococ protocol operation
-   in-process (auth already settled by the caller) and
-   hand back (status, parsed JSON body). *)
-let cxu_dispatch (handler : handler) ~method_ ~path ~query ~body =
-  match Protocol.match_route ~method_ ~path with
-  | None -> None
-  | Some (route, params) -> (
-      let request =
-        { method_; path; query; headers = []; body }
-      in
-      match handler request route params with
-      | Some response ->
-          let json =
-            match Json.parse response.body with
-            | Ok json -> json
-            | Error _ -> Json.Null
-          in
-          Some (response.status, json)
-      | None -> None)
-
 let rec handle_inner ?password ~(handler : handler) request =
   (* protocol/groups/server.ts isPairingConnectURL:
      ^/auth/connect/[^/]+$ exactly for the auth exemption.
@@ -2110,32 +1931,6 @@ and handle_inner_dispatch ?password ~(handler : handler) request =
     | None -> handle_inner_dispatch_native ?password ~handler request
 
 and handle_inner_dispatch_native ?password ~(handler : handler) request =
-  (* cxu front-end adapter (stage 2): root paths the copied
-     cxu web UI owns (/api/session boot shape, /api/providers,
-     preferences, thread-runtime, panel stubs). Taken over
-     ONLY while cxu-web is enabled AND the request carries
-     the cxu credential (x-codex-ui-token header, cxu cookie,
-     or token query); otherwise native opencode routing --
-     including GET /api/session as the session list -- is
-     byte-for-byte unchanged. The adapter reaches ococ
-     handlers through cxu_dispatch, never self-HTTP. *)
-  if
-    Cxu_web.enabled ()
-    && Cxu_web_api.is_cxu_http_path ~method_:request.method_
-         ~path:request.path
-    && (remote_loopback request
-       || Cxu_web_api.credential_ok ~headers:request.headers
-            ~query:request.query)
-    && not (request_site_rejected request)
-  then
-    match
-      Cxu_web_api.handle_http (cxu_dispatch handler)
-        ~method_:request.method_ ~path:request.path
-        ~query:request.query ~body:request.body
-    with
-    | Some (status, json) -> json_response ~status json
-    | None -> { status = 404; headers = []; body = "" }
-  else
   (* Web UI before authentication, but API routes win: a path
      the protocol knows is never the shell. Leading duplicate
      slashes collapse in segment matching, as in the original

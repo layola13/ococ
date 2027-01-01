@@ -1,9 +1,11 @@
-(* cxu-web plugin (user 2026-12-28): cxu web front-end in
-   ococ, backend is ococ serve itself, no Bun/Node. This
-   common part owns the state file the core /cxu-web route
-   gates on, serve reuse/spawn, and URL presentation
-   (web-container proxy URL via Image_web_preview detection,
-   shared with the image preview layer). *)
+(* cxu web launcher (user 2026-12-28 front-end, 2027-01-01
+   back-end into the cxu plugin package): owns the state
+   file /cxu-web on|off writes, host serve reuse/spawn,
+   the plugin web backend process (web executable beside
+   this package's server/tui; it registers itself for the
+   core's generic plugin-web reverse proxy), and URL
+   presentation (web-container proxy URL via
+   Image_web_preview detection). *)
 
 let config_dir () =
   let env name =
@@ -375,7 +377,7 @@ let expected_version () =
            | None ->
                read_trimmed
                  (Filename.concat (config_dir ())
-                    "plugins/cxu-web/VERSION")))
+                    "plugins/cxu/VERSION")))
   | None -> None
 
 let expected_build () =
@@ -674,12 +676,320 @@ let spawn_serve port =
           wait 50
         with exn -> Error (Printexc.to_string exn))
 
+(* ---- plugin web backend process ----
+   The back-end is this package's own `web` executable: it
+   binds loopback ephemeral, registers
+   <config>/plugin-web/cxu.json for the core proxy, and
+   calls the host /api over dispatch. Reuse only a backend
+   that proves current identity (version + front-end asset
+   digest via its status route, direct with the registry
+   secret); a stale one is stopped and respawned, same
+   caliber as the stale-serve rule. *)
+
+let registry_path () =
+  Filename.concat
+    (Filename.concat (config_dir ()) "plugin-web")
+    "cxu.json"
+
+type registry = { reg_port : int; reg_pid : int; reg_secret : string }
+
+let read_registry () =
+  match read_trimmed (registry_path ()) with
+  | None -> None
+  | Some text -> (
+      match Json.parse text with
+      | Ok json -> (
+          match
+            ( Option.bind (Json.find "upstreamPort" json) Json.as_int,
+              Option.bind (Json.find "pid" json) Json.as_int,
+              match Json.find "secret" json with
+              | Some (Json.String secret) -> Some secret
+              | _ -> None )
+          with
+          | Some port, Some pid, Some secret ->
+              Some { reg_port = port; reg_pid = pid; reg_secret = secret }
+          | _ -> None)
+      | Error _ -> None)
+
+let pid_alive pid =
+  if Sys.os_type = "Win32" then true
+  else
+    try
+      Unix.kill pid 0;
+      true
+    with Unix.Unix_error (Unix.ESRCH, _, _) -> false
+    | _ -> true
+
+let http_get_secret port path secret =
+  try
+    let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    Unix.connect sock (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+    let request =
+      "GET " ^ path ^ " HTTP/1.0\r\nHost: 127.0.0.1\r\n"
+      ^ "x-plugin-web-secret: " ^ secret ^ "\r\n"
+      ^ "Connection: close\r\n\r\n"
+    in
+    ignore
+      (Unix.write sock (Bytes.of_string request) 0
+         (String.length request));
+    let buf = Buffer.create 4096 in
+    let chunk = Bytes.create 4096 in
+    let rec read_all () =
+      let ready, _, _ = Unix.select [ sock ] [] [] 2.0 in
+      match ready with
+      | [] -> ()
+      | _ ->
+          let n = Unix.read sock chunk 0 4096 in
+          if n > 0 && Buffer.length buf < 262144 then begin
+            Buffer.add_subbytes buf chunk 0 n;
+            read_all ()
+          end
+    in
+    read_all ();
+    Unix.close sock;
+    let raw = Buffer.contents buf in
+    if String.length raw >= 12 && String.sub raw 0 5 = "HTTP/" then
+      let split =
+        let rec find i =
+          if i + 4 > String.length raw then String.length raw
+          else if String.sub raw i 4 = "\r\n\r\n" then i
+          else find (i + 1)
+        in
+        find 0
+      in
+      let body =
+        if split + 4 <= String.length raw then
+          String.sub raw (split + 4) (String.length raw - split - 4)
+        else ""
+      in
+      Some (int_of_string_opt (String.sub raw 9 3), body)
+    else None
+  with _ -> None
+
+let web_identity reg =
+  match
+    http_get_secret reg.reg_port "/cxu-web/api/status" reg.reg_secret
+  with
+  | Some (Some 200, body) -> (
+      match Json.parse body with
+      | Ok json ->
+          let version =
+            match Json.find "version" json with
+            | Some (Json.String v) -> Some v
+            | _ -> None
+          in
+          let build =
+            match Json.find "build" json with
+            | Some (Json.String b) when b <> "" -> Some b
+            | _ -> None
+          in
+          (match (expected_version (), version) with
+           | Some expected, Some actual when expected <> actual ->
+               Stale
+                 (Printf.sprintf "web backend version %s, installed %s"
+                    actual expected)
+           | Some _, None -> Stale "web backend has no version identity"
+           | _ -> (
+               match (expected_build (), build) with
+               | Some expected, Some actual when expected <> actual ->
+                   Stale "web backend front-end asset digest differs"
+               | _ -> Current))
+      | Error _ -> Stale "web backend status is not JSON")
+  | _ -> Stale "web backend did not answer status"
+
+let web_binary () =
+  let exe_dir = Filename.dirname Sys.executable_name in
+  let exe =
+    if Sys.os_type = "Win32" then "web-backend.exe"
+    else "web-backend"
+  in
+  let candidates =
+    (match Sys.getenv_opt "CXU_WEB_BIN" with
+     | Some path when path <> "" -> [ path ]
+     | _ -> [])
+    @ [
+        Filename.concat exe_dir exe;
+        Filename.concat (config_dir ()) ("plugins/cxu/" ^ exe);
+        Filename.concat (Sys.getcwd ()) ("plugins/cxu/" ^ exe);
+        Filename.concat exe_dir ("../cxu/" ^ exe);
+      ]
+  in
+  List.find_opt
+    (fun path ->
+      try
+        Unix.access path [ Unix.X_OK ];
+        true
+      with Unix.Unix_error _ -> false)
+    candidates
+
+let web_log_path () =
+  Filename.concat (config_dir ()) "cxu-web-backend.log"
+
+let spawn_web ~host_port =
+  match web_binary () with
+  | None ->
+      Error
+        "cxu web backend executable not found (plugins/cxu/web-backend); \
+         reinstall the cxu plugin package, then /cxu-web on"
+  | Some bin -> (
+      try
+        (try Unix.mkdir (config_dir ()) 0o755 with _ -> ());
+        let log =
+          Unix.openfile (web_log_path ())
+            [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
+            0o644
+        in
+        let devnull =
+          Unix.openfile
+            (if Sys.os_type = "Win32" then "NUL" else "/dev/null")
+            [ Unix.O_RDONLY ] 0
+        in
+        (* Backend lifecycle follows the terminal that asked
+           for it (parent pid = this plugin host's parent),
+           and it exits on its own when the state turns off. *)
+        let env =
+          Unix.environment () |> Array.to_list
+          |> List.filter (fun entry ->
+                 not
+                   (String.length entry > 22
+                   && String.sub entry 0 22
+                      = "PLUGIN_WEB_PARENT_PID=")
+                 && not
+                      (String.length entry > 21
+                      && String.sub entry 0 21
+                         = "PLUGIN_WEB_HOST_PORT=")
+                 && not
+                      (String.length entry > 18
+                      && String.sub entry 0 18
+                         = "PLUGIN_WEB_SECRET="))
+          |> fun entries ->
+          Array.of_list
+            (entries
+            @ [
+                "PLUGIN_WEB_PARENT_PID="
+                ^ string_of_int (Unix.getppid ());
+                "PLUGIN_WEB_HOST_PORT=" ^ string_of_int host_port;
+              ])
+        in
+        let pid =
+          Unix.create_process_env bin [| bin |] env devnull log log
+        in
+        Unix.close devnull;
+        Unix.close log;
+        let rec wait n =
+          match read_registry () with
+          | Some reg when reg.reg_pid = pid -> (
+              match web_identity reg with
+              | Current -> Ok "web backend started"
+              | Stale _ ->
+                  if n <= 0 then
+                    Error
+                      ("web backend spawned but status not current; \
+                        log: " ^ web_log_path ())
+                  else begin
+                    Unix.sleepf 0.2;
+                    wait (n - 1)
+                  end)
+          | _ -> (
+              match Unix.waitpid [ Unix.WNOHANG ] pid with
+              | 0, _ ->
+                  if n <= 0 then
+                    Error
+                      ("web backend spawned but did not register; \
+                        log: " ^ web_log_path ())
+                  else begin
+                    Unix.sleepf 0.2;
+                    wait (n - 1)
+                  end
+              | _, Unix.WEXITED code ->
+                  Error
+                    (Printf.sprintf
+                       "web backend exited (code %d); log: %s" code
+                       (web_log_path ()))
+              | _, Unix.WSIGNALED signal ->
+                  Error
+                    (Printf.sprintf
+                       "web backend killed by signal %d; log: %s"
+                       signal (web_log_path ()))
+              | _, Unix.WSTOPPED _ ->
+                  Unix.sleepf 0.2;
+                  wait (n - 1))
+        in
+        wait 50
+      with exn -> Error (Printexc.to_string exn))
+
+(* Stop the backend and leave a disabled registration
+   tombstone: the core proxy answers the plugin's owned
+   prefixes 404 (zero presence) instead of falling back to
+   the native web shell, until the next on overwrites it. *)
+let stop_web () =
+  match read_registry () with
+  | None -> ()
+  | Some reg ->
+      if reg.reg_pid <> Unix.getpid () && pid_alive reg.reg_pid then
+        (try Unix.kill reg.reg_pid Sys.sigterm with _ -> ());
+      (try
+         let dir = Filename.dirname (registry_path ()) in
+         (try Unix.mkdir dir 0o755 with _ -> ());
+         let oc = open_out_bin (registry_path ()) in
+         output_string oc
+           (Json.to_string
+              (Json.Object
+                 [
+                   ("id", Json.String "cxu");
+                   ("enabled", Json.Bool false);
+                   ("upstreamPort", Json.Number "0");
+                   ("pid", Json.Number (string_of_int reg.reg_pid));
+                   ("secret", Json.String "");
+                   ( "prefixes",
+                     Json.Array [ Json.String "/cxu-web" ] );
+                 ]));
+         close_out oc;
+         (try Unix.chmod (registry_path ()) 0o600 with _ -> ())
+       with _ -> ())
+
+let ensure_web ~host_port =
+  match read_registry () with
+  | Some reg when reg.reg_port > 0 && pid_alive reg.reg_pid -> (
+      match web_identity reg with
+      | Current -> Ok "web backend already running (reused)"
+      | Stale why ->
+          stop_web ();
+          let rec wait_gone n =
+            if not (pid_alive reg.reg_pid) || n <= 0 then ()
+            else begin
+              Unix.sleepf 0.2;
+              wait_gone (n - 1)
+            end
+          in
+          wait_gone 25;
+          if pid_alive reg.reg_pid then
+            (try Unix.kill reg.reg_pid Sys.sigkill with _ -> ());
+          (match spawn_web ~host_port with
+           | Ok _ ->
+               Ok ("stale web backend restarted (" ^ why ^ ")")
+           | Error message -> Error message))
+  | _ -> spawn_web ~host_port
+
+(* Server-part startup: state already on (previous terminal
+   / manually started serve) -> bring the backend up so the
+   core proxy has an upstream; off stays zero presence.
+   Background thread at the call site; never blocks load. *)
+let ensure_web_on_startup () =
+  try
+    let state = load () in
+    if state.enabled then ignore (ensure_web ~host_port:state.port)
+  with _ -> ()
+
 (* Reuse only a serve that proves it is the current build;
    a stale (pre-upgrade) serve is stopped and respawned from
    the installed binary. A port held by something else, a
    serve that exits, or a serve that never answers is an
    explicit error, never a fake on. *)
 let ensure_serve port =
+  match ensure_web ~host_port:port with
+  | Error message -> Error message
+  | Ok _ ->
   if serve_answering port then
     match serve_identity port with
     | Current -> Ok "serve already running (reused, current build)"

@@ -2,7 +2,6 @@
    serve-auth /cxu-web/api/* gate. Filename sanitization must
    defeat path traversal, size cap is explicit, stored bytes
    round-trip, and same-name uploads never overwrite. *)
-open Ocaml_opencode_lib
 
 let assert_true name cond =
   if not cond then failwith ("assert failed: " ^ name)
@@ -37,40 +36,40 @@ let () =
   Unix.putenv "CXU_WEB_ASSET" (Filename.concat dir "index.html");
 
   assert_true "cap is 12MiB"
-    (Cxu_web.upload_max_bytes = 12 * 1024 * 1024);
+    (Web_backend.upload_max_bytes = 12 * 1024 * 1024);
 
   (* sanitization: traversal, separators, dotfiles, controls *)
   assert_eq "plain name kept" "shot.png"
-    (Cxu_web.sanitize_upload_name "shot.png");
+    (Web_backend.sanitize_upload_name "shot.png");
   assert_eq "unix traversal stripped to basename" "passwd"
-    (Cxu_web.sanitize_upload_name "../../etc/passwd");
+    (Web_backend.sanitize_upload_name "../../etc/passwd");
   assert_eq "windows traversal stripped" "evil.png"
-    (Cxu_web.sanitize_upload_name "..\\..\\evil.png");
+    (Web_backend.sanitize_upload_name "..\\..\\evil.png");
   assert_eq "absolute path stripped" "a.png"
-    (Cxu_web.sanitize_upload_name "/tmp/a.png");
+    (Web_backend.sanitize_upload_name "/tmp/a.png");
   assert_eq "dotfile not hidden" "bashrc"
-    (Cxu_web.sanitize_upload_name ".bashrc");
+    (Web_backend.sanitize_upload_name ".bashrc");
   assert_eq "dots only falls back" "file"
-    (Cxu_web.sanitize_upload_name "../..");
+    (Web_backend.sanitize_upload_name "../..");
   assert_eq "empty falls back" "file"
-    (Cxu_web.sanitize_upload_name "");
+    (Web_backend.sanitize_upload_name "");
   assert_true "no separator survives"
     (not
        (String.contains
-          (Cxu_web.sanitize_upload_name "a/b\\c:d.png") '/'));
+          (Web_backend.sanitize_upload_name "a/b\\c:d.png") '/'));
   assert_true "control chars replaced"
     (not
        (String.contains
-          (Cxu_web.sanitize_upload_name "a\nb\rc.png") '\n'));
+          (Web_backend.sanitize_upload_name "a\nb\rc.png") '\n'));
   assert_true "long name capped"
     (String.length
-       (Cxu_web.sanitize_upload_name (String.make 300 'a' ^ ".png"))
+       (Web_backend.sanitize_upload_name (String.make 300 'a' ^ ".png"))
      <= 120);
 
   (* store: bytes round-trip inside the upload dir only *)
   let body = "\x89PNG\r\n\x1a\nfake-image-bytes" in
   let path1 =
-    match Cxu_web.store_upload ~name:"../../shot 1.png" ~body () with
+    match Web_backend.store_upload ~name:"../../shot 1.png" ~body () with
     | Ok path -> path
     | Error (status, msg) ->
         failwith
@@ -89,7 +88,7 @@ let () =
 
   (* same name again: distinct path, first file intact *)
   let path2 =
-    match Cxu_web.store_upload ~name:"../../shot 1.png" ~body:"second" () with
+    match Web_backend.store_upload ~name:"../../shot 1.png" ~body:"second" () with
     | Ok path -> path
     | Error _ -> failwith "second store failed"
   in
@@ -98,14 +97,14 @@ let () =
   assert_eq "second file content" "second" (read_file path2);
 
   (* empty file is a valid upload *)
-  (match Cxu_web.store_upload ~name:"empty.txt" ~body:"" () with
+  (match Web_backend.store_upload ~name:"empty.txt" ~body:"" () with
    | Ok path -> assert_eq "empty round-trip" "" (read_file path)
    | Error _ -> failwith "empty store failed");
 
   (* oversize: 413, nothing stored *)
   (match
-     Cxu_web.store_upload ~name:"big.bin"
-       ~body:(String.make (Cxu_web.upload_max_bytes + 1) 'x') ()
+     Web_backend.store_upload ~name:"big.bin"
+       ~body:(String.make (Web_backend.upload_max_bytes + 1) 'x') ()
    with
    | Error (413, _) -> ()
    | Error (status, _) ->
@@ -114,7 +113,7 @@ let () =
 
   (* route: disabled plugin -> None (404 upstream, zero presence) *)
   assert_true "disabled: upload route absent"
-    (Cxu_web.handle ~method_:"POST"
+    (Web_backend.handle ~method_:"POST"
        ~path:"/cxu-web/api/terminal/upload"
        ~query:[ ("name", "a.png") ] ~body:"x"
      = None);
@@ -123,7 +122,7 @@ let () =
   output_string oc "{\"enabled\":true,\"port\":4096}";
   close_out oc;
   (match
-     Cxu_web.handle ~method_:"POST"
+     Web_backend.handle ~method_:"POST"
        ~path:"/cxu-web/api/terminal/upload"
        ~query:[ ("name", "../route.png") ] ~body:"route-bytes"
    with
@@ -137,7 +136,7 @@ let () =
        failwith (Printf.sprintf "route status %d %s" status resp)
    | None -> failwith "route missing when enabled");
   (match
-     Cxu_web.handle ~method_:"GET"
+     Web_backend.handle ~method_:"GET"
        ~path:"/cxu-web/api/terminal/upload"
        ~query:[ ("name", "a.png") ] ~body:""
    with
@@ -154,7 +153,7 @@ let () =
   close_out oc;
   let long_ago = Unix.gettimeofday () -. (30. *. 24. *. 3600.) in
   Unix.utimes ancient long_ago long_ago;
-  (match Cxu_web.store_upload ~name:"fresh.png" ~body:"fresh" () with
+  (match Web_backend.store_upload ~name:"fresh.png" ~body:"fresh" () with
    | Ok path ->
        assert_true "fresh upload kept" (Sys.file_exists path)
    | Error _ -> failwith "fresh store failed");
@@ -163,9 +162,9 @@ let () =
 
   (* cleanup policy defaults: 7-day TTL, 256MiB total cap *)
   assert_true "ttl default is 7 days"
-    (Cxu_web.upload_ttl_seconds = 7. *. 24. *. 3600.);
+    (Web_backend.upload_ttl_seconds = 7. *. 24. *. 3600.);
   assert_true "total cap default is 256MiB"
-    (Cxu_web.upload_max_total_bytes = 256 * 1024 * 1024);
+    (Web_backend.upload_max_total_bytes = 256 * 1024 * 1024);
 
   let now = Unix.gettimeofday () in
   let write_aged path content age =
@@ -189,7 +188,7 @@ let () =
   let boundary = aged "boundary.bin" 4 999. in
   let fresh = aged "fresh.bin" 4 10. in
   let removed =
-    Cxu_web.cleanup_uploads ~dir:unit ~now ~ttl_seconds:1000.
+    Web_backend.cleanup_uploads ~dir:unit ~now ~ttl_seconds:1000.
       ~max_total_bytes:1_000_000 ()
   in
   assert_true "ttl removes exactly the expired file" (removed = 1);
@@ -199,7 +198,7 @@ let () =
   (* idempotent: a second pass removes nothing, no error
      for files already gone *)
   assert_true "cleanup idempotent"
-    (Cxu_web.cleanup_uploads ~dir:unit ~now ~ttl_seconds:1000.
+    (Web_backend.cleanup_uploads ~dir:unit ~now ~ttl_seconds:1000.
        ~max_total_bytes:1_000_000 ()
      = 0);
 
@@ -210,7 +209,7 @@ let () =
   let b = aged "b.bin" 80 200. in
   let c = aged "c.bin" 80 100. in
   let removed =
-    Cxu_web.cleanup_uploads ~dir:unit ~now
+    Web_backend.cleanup_uploads ~dir:unit ~now
       ~ttl_seconds:1_000_000. ~max_total_bytes:100 ()
   in
   assert_true "capacity evicts two oldest" (removed = 2);
@@ -223,7 +222,7 @@ let () =
   let a = aged "a.bin" 80 300. in
   let b = aged "b.bin" 80 200. in
   let removed =
-    Cxu_web.cleanup_uploads ~dir:unit ~now
+    Web_backend.cleanup_uploads ~dir:unit ~now
       ~ttl_seconds:1_000_000. ~max_total_bytes:10 ~keep:[ a ] ()
   in
   assert_true "keep evicts the others" (removed = 2);
@@ -244,7 +243,7 @@ let () =
   write_aged inner "inner" 100_000.;
   let old_regular = aged "old-regular.bin" 4 100_000. in
   let removed =
-    Cxu_web.cleanup_uploads ~dir:unit ~now ~ttl_seconds:1000.
+    Web_backend.cleanup_uploads ~dir:unit ~now ~ttl_seconds:1000.
       ~max_total_bytes:0 ()
   in
   assert_true "only the regular file removed" (removed = 1);
@@ -257,11 +256,11 @@ let () =
 
   (* cleanup failure is silent, never an exception *)
   assert_true "cleanup of missing dir is a no-op"
-    (Cxu_web.cleanup_uploads
+    (Web_backend.cleanup_uploads
        ~dir:(Filename.concat dir "no-such-dir") ()
      = 0);
   assert_true "cleanup of a regular file is a no-op"
-    (Cxu_web.cleanup_uploads ~dir:outside () = 0);
+    (Web_backend.cleanup_uploads ~dir:outside () = 0);
 
   (* integration: upload triggers cleanup; a symlink and a
      subdir sitting in the upload dir neither break the
@@ -274,7 +273,7 @@ let () =
   let stale = Filename.concat uploads "stale.bin" in
   write_aged stale (String.make 64 'y') 100_000.;
   (match
-     Cxu_web.store_upload ~ttl_seconds:1000. ~max_total_bytes:1
+     Web_backend.store_upload ~ttl_seconds:1000. ~max_total_bytes:1
        ~name:"brand-new.png" ~body:"new-bytes" ()
    with
    | Ok path ->
@@ -307,7 +306,7 @@ let () =
     in
     write_aged path "x" (float_of_int (600 - i))
   done;
-  let removed = Cxu_web.cleanup_uploads ~dir:count_dir ~now () in
+  let removed = Web_backend.cleanup_uploads ~dir:count_dir ~now () in
   let remaining = Array.length (Sys.readdir count_dir) in
   assert_true "count cap evicts down to 512 files"
     (remaining = 512 && removed = 88);
@@ -317,7 +316,7 @@ let () =
   assert_true "count cap keeps newest"
     (Sys.file_exists (Filename.concat count_dir "f599.bin"));
   assert_true "file count cap default is 512"
-    (Cxu_web.upload_max_files = 512);
+    (Web_backend.upload_max_files = 512);
 
   (* count cap, injected small limit: oldest evicted first,
      and symlinks/subdirectories neither counted nor deleted
@@ -326,7 +325,7 @@ let () =
   let g2 = aged "g2.bin" 1 20. in
   let g3 = aged "g3.bin" 1 10. in
   let removed =
-    Cxu_web.cleanup_uploads ~dir:unit ~now
+    Web_backend.cleanup_uploads ~dir:unit ~now
       ~ttl_seconds:1_000_000. ~max_total_bytes:1_000_000
       ~max_files:2 ()
   in
@@ -342,7 +341,7 @@ let () =
   (* keep beats the count cap too: kept oldest survives,
      everything else evicted even at max_files=0 *)
   let removed =
-    Cxu_web.cleanup_uploads ~dir:unit ~now
+    Web_backend.cleanup_uploads ~dir:unit ~now
       ~ttl_seconds:1_000_000. ~max_total_bytes:1_000_000
       ~max_files:0 ~keep:[ g2 ] ()
   in
@@ -355,7 +354,7 @@ let () =
      itself, evicts older regular uploads, and still leaves
      the planted symlink/subdir and its target alone *)
   (match
-     Cxu_web.store_upload ~max_files:1 ~name:"only.png"
+     Web_backend.store_upload ~max_files:1 ~name:"only.png"
        ~body:"only" ()
    with
    | Ok path ->

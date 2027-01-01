@@ -2,7 +2,14 @@
 
 Independent plugin (not part of the main program): ships as
 its own tarball `cxu-plugin-<version>-linux-x64.tgz` with
-`server`, `tui` and `cxu` (standalone CLI) executables.
+`server`, `tui`, `cxu` (standalone CLI) and `web-backend`
+executables. The cxu web front-end (`web/assets/`) AND
+back-end (`web_backend.ml`/`web_api.ml`, run by
+`web-backend` as its own loopback HTTP+WS process) both
+live in this package (user 2027-01-01); `/cxu-web
+on|off|status|url` is a cxu tui command, and the core only
+reverse-proxies to the registered backend through its
+generic plugin-web extension point.
 
 **cxu is a third-party relay (中转站) provider connector.**
 The data model is copied from

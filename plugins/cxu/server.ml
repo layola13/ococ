@@ -16,4 +16,9 @@ open Plugin_sdk
 let () =
   ignore
     (Thread.create Cxu_common.ensure_gateway_on_startup ());
+  (* cxu-web state left on: bring the plugin web backend
+     up so a manually started serve has an upstream to
+     proxy to; off stays zero presence. Async like the
+     gateway restart. *)
+  ignore (Thread.create Cxu_web_common.ensure_web_on_startup ());
   serve_server { (default_server ~id:"cxu") with needs_state = false }

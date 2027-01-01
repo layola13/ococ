@@ -1,3 +1,18 @@
+# cxu-web plugin (compatibility shim)
+
+Since 2027-01-01 the cxu web front-end, back-end and the
+`/cxu-web` command all live in the **cxu** plugin package
+(`plugins/cxu`: `web/assets/`, `web-backend` executable,
+cxu tui command); the core only reverse-proxies through its
+generic plugin-web extension point. This package is now an
+empty shim (server/tui register nothing) that overwrites
+pre-move installs so the old tui part cannot double-register
+`/cxu-web`. Install/activate/disable/uninstall are the cxu
+package's; deleting this directory once cxu is current is
+safe. The text below is the pre-move description, kept for
+history.
+
+---
 # cxu-web plugin
 
 cxu web front-end inside ococ (user 2026-12-28). The backend

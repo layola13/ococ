@@ -1,18 +1,20 @@
-(* /cxu-web plugin backend surface (user 2026-12-28): cxu web
-   front-end moved into ococ as an independent plugin; the
-   backend is ococ itself (session/model/agent/fs/pty/event/
-   config APIs already exist), no Bun/Node, no copied cxu
-   server. This module is only the true-gap surface the web
-   front-end needs that /api does not carry: relay store view
-   (keys stripped), git status/diff, cxu-web settings, and
-   serving the plugin's self-made front-end asset on the same
-   serve port under /cxu-web. Gated by the plugin state file
-   written by /cxu-web on|off; absent/off means 404, zero
-   presence, and a corrupt enabled value leaves only
-   status/settings reachable for repair. Auth is the serve
-   auth (checked by caller for
-   /cxu-web/api/*; the shell itself follows the original
-   web-ui shape and is served before auth). *)
+(* cxu web back-end surface (user 2026-12-28 front-end,
+   2027-01-01 back-end into the cxu plugin package): this
+   module runs in the plugin's own web process
+   (web_main.ml), no Bun/Node, no copied cxu server. It is
+   the true-gap surface the web front-end needs that the
+   host /api does not carry: relay store view (keys
+   stripped), git status/diff, cxu-web settings, gateway
+   stats, and serving the copied front-end asset under
+   /cxu-web. Gated by the plugin state file written by
+   /cxu-web on|off; absent/off means the process exits and
+   the core proxy has no upstream (404, zero presence), and
+   a corrupt enabled value leaves only status/settings
+   reachable for repair. Serve auth is checked by the core
+   proxy for /cxu-web/api/* before forwarding; the shell
+   itself follows the original web-ui shape. Host-owned
+   logic (token prices, host metrics) is queried through
+   Web_host, never copied. *)
 
 let config_dir () =
   let env name =
@@ -123,11 +125,24 @@ let token () =
       Some text
   | _ -> None
 
+(* Constant-time compare (plugin-local copy of the host
+   Server_auth.ct_equal caliber; the entry token check must
+   not leak timing). *)
+let ct_equal a b =
+  let la = String.length a and lb = String.length b in
+  let diff = ref (la lxor lb) in
+  for i = 0 to max la lb - 1 do
+    let ca = if i < la then Char.code a.[i] else 0 in
+    let cb = if i < lb then Char.code b.[i] else 0 in
+    diff := !diff lor (ca lxor cb)
+  done;
+  !diff = 0
+
 let token_ok candidate =
   enabled ()
   &&
   match token () with
-  | Some expected -> Server_auth.ct_equal candidate expected
+  | Some expected -> ct_equal candidate expected
   | None -> false
 
 let port () =
@@ -145,7 +160,9 @@ let asset_candidates () =
   match Sys.getenv_opt "CXU_WEB_ASSET" with
   | Some path when path <> "" -> [ path ]
   | _ ->
-      [ Filename.concat (config_dir ())
+      [ Filename.concat (Filename.dirname Sys.executable_name)
+          "web/assets/index.html";
+        Filename.concat (config_dir ())
           "plugins/cxu/web/assets/index.html";
         Filename.concat (config_dir ())
           "plugins/cxu-web/assets/index.html" ]
@@ -319,11 +336,29 @@ let run_capture argv =
      never prompt into the TUI tty *)
   try
     let out_r, out_w = Unix.pipe ~cloexec:true () in
-    let devnull = Platform.Process.open_devnull [ Unix.O_RDONLY ] in
+    let devnull =
+      Unix.openfile
+        (if Sys.os_type = "Win32" then "NUL" else "/dev/null")
+        [ Unix.O_RDONLY ] 0
+    in
+    (* noninteractive env (plugin-local minimal copy of the
+       host Platform.Process.noninteractive_env caliber):
+       credential prompts must never reach a tty *)
+    let forced = [ "GIT_TERMINAL_PROMPT"; "GCM_INTERACTIVE" ] in
+    let env =
+      Unix.environment () |> Array.to_list
+      |> List.filter (fun entry ->
+             match String.index_opt entry '=' with
+             | Some i ->
+                 not (List.mem (String.sub entry 0 i) forced)
+             | None -> true)
+      |> fun entries ->
+      Array.of_list
+        (entries
+        @ [ "GIT_TERMINAL_PROMPT=0"; "GCM_INTERACTIVE=never" ])
+    in
     let pid =
-      Platform.Process.create_process_env argv.(0) argv
-        (Platform.Process.noninteractive_env (Unix.environment ()))
-        devnull out_w out_w
+      Unix.create_process_env argv.(0) argv env devnull out_w out_w
     in
     Unix.close devnull;
     Unix.close out_w;
@@ -674,9 +709,10 @@ let upload_json ~query ~body =
 (* Host performance (user 2026-12-29, cxu F41/G11): cxu
    SystemMetrics shape; unavailable readings are null and
    the badge renders an em dash, never invented numbers.
-   Sampling is cached at 1Hz in Host_metrics. *)
+   Sampling is host-side (1Hz cache) and read through the
+   generic plugin-web host-metrics query. *)
 let system_metrics_json () =
-  let m = Host_metrics.sample () in
+  let m = Web_host.sample_host_metrics () in
   let num = function
     | Some value ->
         Json.Number (Printf.sprintf "%.1f" value)
@@ -957,7 +993,7 @@ let store_path () =
 (* mtime/size cache: every relay/providers list request
    re-read and re-parsed cxu.json (user 2026-12-31 list
    loading slow); writes go through write_store and change
-   the stamp, same pattern as Token_price.load_cached *)
+   the stamp, same pattern as Web_price.load_cached *)
 let store_cache : (string * float * int * (string * Json.t) list) option ref =
   ref None
 
@@ -1393,7 +1429,9 @@ let restore_provider id =
 let sync_relays () =
   let exe_dir = Filename.dirname Sys.executable_name in
   let candidates =
-    [ Filename.concat (config_dir ()) "plugins/cxu/cxu";
+    [ Filename.concat exe_dir "cxu";
+      Filename.concat exe_dir "cxu.exe";
+      Filename.concat (config_dir ()) "plugins/cxu/cxu";
       Filename.concat (config_dir ()) "plugin/cxu/cxu";
       Filename.concat exe_dir "plugins/cxu/cxu";
       Filename.concat (Sys.getcwd ()) "plugins/cxu/cxu" ]
@@ -1948,7 +1986,7 @@ type gw_entry = {
      avoids a model-key concat + hash per entry per
      aggregation *)
   mutable gw_price :
-    (Token_price.store * Token_price.price option) option;
+    (Web_price.store * Web_price.price option) option;
 }
 
 let gw_entry_of_json entry =
@@ -2130,7 +2168,7 @@ let entry_ok entry =
    glued provider/group onto the model name and missed). *)
 type entry_pricing = {
   p_usd : float option;
-  p_costs : (Token_price.currency * float) list;
+  p_costs : (Web_price.currency * float) list;
   p_breakdown : (float * float * float * float) option;
       (* input, cachedInput, cacheWrite, output *)
 }
@@ -2244,11 +2282,11 @@ let resolve_model_rate provider_id group_id model =
               | Some _ as exact -> exact
               | None ->
                   let wanted =
-                    Token_price.normalize_model_name model
+                    Web_price.normalize_model_name model
                   in
                   List.find_opt
                     (fun r ->
-                      Token_price.normalize_model_name
+                      Web_price.normalize_model_name
                         (fld_default "model" "" r)
                       = wanted)
                     rates
@@ -2330,7 +2368,7 @@ let model_rates_cost entry ~uncached ~cached_read ~cache_write
       let total = i +. cr +. cw +. o in
       Some
         { p_usd = Some total;
-          p_costs = [ (Token_price.USD, total) ];
+          p_costs = [ (Web_price.USD, total) ];
           p_breakdown = Some breakdown }
 
 (* Price lookup memo: find_for_model normalizes every
@@ -2339,7 +2377,7 @@ let model_rates_cost entry ~uncached ~cached_read ~cache_write
    list identity changes exactly when load_cached reloads,
    so it keys the memo. *)
 let price_memo :
-    (Token_price.store * (string, Token_price.price option) Hashtbl.t)
+    (Web_price.store * (string, Web_price.price option) Hashtbl.t)
     option
     ref =
   ref None
@@ -2356,7 +2394,7 @@ let price_for_model prices model_key =
   match Hashtbl.find_opt table model_key with
   | Some price -> price
   | None ->
-      let price = Token_price.find_for_model prices model_key in
+      let price = Web_price.find_for_model prices model_key in
       Hashtbl.replace table model_key price;
       price
 
@@ -2392,27 +2430,27 @@ let entry_cost prices entry =
   | Some price ->
       let context = uncached +. cached_read +. cache_write in
       let rates =
-        match price.Token_price.tier with
+        match price.Web_price.tier with
         | Some (threshold, tier_rates) when context > threshold ->
             tier_rates
-        | _ -> price.Token_price.base
+        | _ -> price.Web_price.base
       in
       let part tokens rate = tokens *. max 0. rate /. 1_000_000. in
       let breakdown =
-        ( part uncached rates.Token_price.input,
-          part cached_read rates.Token_price.cache_read,
-          part cache_write rates.Token_price.cache_write,
-          part output rates.Token_price.output )
+        ( part uncached rates.Web_price.input,
+          part cached_read rates.Web_price.cache_read,
+          part cache_write rates.Web_price.cache_write,
+          part output rates.Web_price.output )
       in
       let i, cr, cw, o = breakdown in
       let amount = i +. cr +. cw +. o in
       { p_usd =
-          (if price.Token_price.currency = Token_price.USD then
+          (if price.Web_price.currency = Web_price.USD then
              Some amount
            else None);
-        p_costs = [ (price.Token_price.currency, amount) ];
+        p_costs = [ (price.Web_price.currency, amount) ];
         p_breakdown =
-          (if price.Token_price.currency = Token_price.USD then
+          (if price.Web_price.currency = Web_price.USD then
              Some breakdown
            else None) }
   | None -> (
@@ -2425,7 +2463,7 @@ let entry_cost prices entry =
           match entry.gw_cost_usd with
           | Some recorded ->
               { p_usd = Some recorded;
-                p_costs = [ (Token_price.USD, recorded) ];
+                p_costs = [ (Web_price.USD, recorded) ];
                 p_breakdown = None }
           | None -> unpriced))
 
@@ -2435,7 +2473,7 @@ type bucket = {
   mutable b_cached_read : float;
   mutable b_cache_write : float;
   mutable b_cost_usd : float;
-  mutable b_costs : (Token_price.currency * float) list;
+  mutable b_costs : (Web_price.currency * float) list;
   mutable b_breakdown : float * float * float * float;
   mutable b_unpriced : int;
   mutable b_count : int;
@@ -2509,13 +2547,13 @@ let bucket_json bucket =
         Json.Object
           (List.map
              (fun (currency, amount) ->
-               (Token_price.currency_code currency, num amount))
+               (Web_price.currency_code currency, num amount))
              bucket.b_costs) );
-      ("costText", Json.String (Token_price.format_totals bucket.b_costs)) ]
+      ("costText", Json.String (Web_price.format_totals bucket.b_costs)) ]
 
 let bucket_of_entries ?prices entries =
   let prices =
-    Option.value prices ~default:(Token_price.load_cached ())
+    Option.value prices ~default:(Web_price.load_cached ())
   in
   let bucket = empty_bucket () in
   List.iter (bucket_add prices bucket) entries;
@@ -2755,7 +2793,7 @@ type perf_acc = {
 }
 
 let gateway_performance ~dimension ~days ~limit =
-  let prices = Token_price.load_cached () in
+  let prices = Web_price.load_cached () in
   fold_groups ~dimension ~days
     (fun _ ->
       { p_total_ms = 0.; p_count = 0; p_bucket = empty_bucket () })
@@ -2827,7 +2865,7 @@ let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
     | head :: rest -> head :: take (n - 1) rest
   in
   let page = take limit (drop offset filtered_rev) in
-  let prices = Token_price.load_cached () in
+  let prices = Web_price.load_cached () in
   let record index entry =
     let at = entry_at entry in
     let input =
@@ -2894,7 +2932,7 @@ let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
 
 let gateway_tokens_summary () =
   let entries = gateway_entries () in
-  let prices = Token_price.load_cached () in
+  let prices = Web_price.load_cached () in
   let now = Unix.localtime (Unix.gettimeofday ()) in
   let day = day_start_ms 0 in
   let week = day_start_ms ((now.Unix.tm_wday + 6) mod 7) in
@@ -2924,7 +2962,7 @@ let gateway_tokens_summary () =
 
 let gateway_tokens_daily ~days =
   let entries = gateway_entries () in
-  let prices = Token_price.load_cached () in
+  let prices = Web_price.load_cached () in
   let bounds =
     Array.init (days + 1) (fun index -> day_start_ms (days - 1 - index))
   in
@@ -2954,7 +2992,7 @@ let gateway_tokens_daily ~days =
          | _ -> true)
 
 let gateway_tokens_by ~dimension ~days ~limit =
-  let prices = Token_price.load_cached () in
+  let prices = Web_price.load_cached () in
   fold_groups ~dimension ~days
     (fun entry -> (entry.gw_provider, empty_bucket ()))
     (fun (_, bucket) entry -> bucket_add prices bucket entry)
@@ -2993,7 +3031,7 @@ let gateway_analytics ~mode ~dimension ~start_ms ~end_ms ~provider_id
          []
     |> List.rev
   in
-  let prices = Token_price.load_cached () in
+  let prices = Web_price.load_cached () in
   let enrich bucket =
     match bucket_json bucket with
     | Json.Object fields ->
@@ -3081,7 +3119,7 @@ let gateway_reset () =
       ("usageDeleted", Json.Number (string_of_int count));
       ("scopeOwnerId", Json.Null) ]
 
-let internal_version = "0.1.252"
+let internal_version () = Web_host.internal_version ()
 
 let build_digest () =
   try Digest.to_hex (Digest.file (asset_path ())) with _ -> ""
@@ -3091,10 +3129,10 @@ let status_json ~enabled ~recovery =
     [ ("enabled", Json.Bool enabled);
       ("port", Json.Number (string_of_int (port ())));
       ("recovery", Json.Bool recovery);
-      ("version", Json.String internal_version);
+      ("version", Json.String (internal_version ()));
       ("build", Json.String (build_digest ()));
       ( "webContainer",
-        Json.Bool (Image_web_preview.is_web_container ()) ) ]
+        Json.Bool (Web_host.web_container ()) ) ]
 
 (* Returns (status, content_type, body). Caller checks serve
    auth for api paths before calling. Off is zero presence

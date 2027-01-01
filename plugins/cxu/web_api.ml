@@ -4,9 +4,10 @@
    that are not opencode's protocol. This module is the
    translation layer only: HTTP boot surface + WS envelope
    RPC + ococ event -> cxu notification projection, all
-   backed by ococ's own handlers through [dispatch] (the
-   caller supplies it; this module never opens HTTP to
-   itself and never touches the system prompt --
+   backed by the host's own handlers through [dispatch]
+   (Web_host.dispatch: HTTP to the host serve /api with
+   the registration secret; this module never touches the
+   system prompt --
    dynamicTools/developerInstructions from the front-end
    are swallowed, free-model prompt shape is a red line).
    Gating (enabled + cxu credential) is the caller's job;
@@ -56,11 +57,11 @@ let opt_str name = function
    those three presentations counts; a plain native API
    client carries none and keeps native behavior. *)
 let credential_ok ~headers ~query =
-  match Cxu_web.token () with
+  match Web_backend.token () with
   | None -> false
   | Some expected ->
       let matches candidate =
-        Server_auth.ct_equal candidate expected
+        Web_backend.ct_equal candidate expected
       in
       (match List.assoc_opt "x-codex-ui-token" headers with
        | Some value -> matches value
@@ -272,7 +273,7 @@ let relay_auto_entry_id provider_id =
    a composer providerId outside this set is an opencode
    catalog provider (free/connected) and routes directly. *)
 let relay_provider_ids () =
-  match Cxu_web.providers_json_public () with
+  match Web_backend.providers_json_public () with
   | Json.Array providers ->
       List.filter_map (str_field "id") providers
   | _ -> []
@@ -1284,7 +1285,7 @@ let is_cxu_http_path ~method_ ~path =
 
 let relays_directory_json () =
   (* composer relay selector projection of the same store *)
-  match Cxu_web.providers_json_public () with
+  match Web_backend.providers_json_public () with
   | Json.Array providers ->
       Json.Array
         (List.filter_map
@@ -1375,7 +1376,7 @@ let admin_user () =
 
 let session_json () =
   let token =
-    Option.value (Cxu_web.ensure_token ()) ~default:""
+    Option.value (Web_backend.ensure_token ()) ~default:""
   in
   obj
     [ ("authenticated", Json.Bool true);
@@ -1974,10 +1975,10 @@ let find_on_path names =
 
 let relay_enabled_ids () =
   let path =
-    Filename.concat (Cxu_web.config_dir ())
+    Filename.concat (Web_backend.config_dir ())
       "cxu-relay-clients.json"
   in
-  match Cxu_web.read_file path with
+  match Web_backend.read_file path with
   | None -> []
   | Some text -> (
       match Json.parse text with
@@ -2034,7 +2035,7 @@ let cli_installations_json ?kinds () =
                     Some
                       (installation
                          (Filename.concat
-                            (Cxu_web.config_dir ())
+                            (Web_backend.config_dir ())
                             "cxu-relay-clients.json")
                          "relay" false)
                 | _ -> None))
@@ -2077,7 +2078,7 @@ let cli_installations_json ?kinds () =
    stamp is unchanged cannot have new usage records; a
    price-book reload (store identity change) clears it. *)
 let usage_records_cache :
-    (Token_price.store
+    (Web_price.store
     * (string, float * (float * Json.t) list) Hashtbl.t)
     option
     ref =
@@ -2103,16 +2104,16 @@ let handle_http dispatch ~method_ ~path ~query ~body =
               ("codexVersion", s (version_of dispatch)) ] )
   | "GET", "/api/providers" ->
       let relay =
-        match Cxu_web.providers_json_public () with
+        match Web_backend.providers_json_public () with
         | Json.Array providers -> providers
         | _ -> []
       in
       Some
         (200, data (Json.Array (relay @ catalog_providers dispatch)))
   | "GET", "/api/preferences" ->
-      Some (200, data (Cxu_web.preferences_json ()))
+      Some (200, data (Web_backend.preferences_json ()))
   | "PATCH", "/api/preferences" ->
-      let status, json = Cxu_web.patch_preferences body in
+      let status, json = Web_backend.patch_preferences body in
       Some (status, if status = 200 then data json else json)
   | "GET", "/api/workspace/roots" ->
       let cwd = Sys.getcwd () in
@@ -2132,7 +2133,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                         ("label", s (Filename.basename cwd)) ] ] )
             ] )
   | "GET", "/api/system/metrics" ->
-      Some (200, Cxu_web.system_metrics_json ())
+      Some (200, Web_backend.system_metrics_json ())
   | "GET", "/api/version" ->
       Some (200, obj [ ("version", s (version_of dispatch)) ])
   | "GET", "/api/about" ->
@@ -2145,7 +2146,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
           data
             (obj
                [ ("name", s "ococ (opencode-fast)");
-                 ("internalVersion", s Cxu_web.internal_version);
+                 ("internalVersion", s (Web_backend.internal_version ()));
                  ("upstreamVersion", s (version_of dispatch));
                  ( "description",
                    s
@@ -2165,7 +2166,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
              in the web composer on reopen, and vice versa
              the web switch already wrote the session *)
           let persisted =
-            match Cxu_web.thread_runtime_get thread_id with
+            match Web_backend.thread_runtime_get thread_id with
             | Some (Json.Object fields) -> fields
             | _ -> []
           in
@@ -2212,12 +2213,12 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       | None -> Some (200, data Json.Null))
   | "PUT", "/api/thread-runtime" ->
       let status, json =
-        Cxu_web.thread_runtime_put ~merge:false body
+        Web_backend.thread_runtime_put ~merge:false body
       in
       Some (status, if status = 200 then data json else json)
   | "PATCH", "/api/thread-runtime" ->
       let status, json =
-        Cxu_web.thread_runtime_put ~merge:true body
+        Web_backend.thread_runtime_put ~merge:true body
       in
       Some (status, if status = 200 then data json else json)
   | "GET", "/api/auth/config" ->
@@ -2315,12 +2316,12 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       Some
         ( 200,
           data
-            (Json.Array (Cxu_web.relay_settings_list ~trashed:false)) )
+            (Json.Array (Web_backend.relay_settings_list ~trashed:false)) )
   | "GET", "/api/codex/relay-settings/trashed" ->
       Some
         ( 200,
           data
-            (Json.Array (Cxu_web.relay_settings_list ~trashed:true)) )
+            (Json.Array (Web_backend.relay_settings_list ~trashed:true)) )
   | "POST", "/api/codex/relay-settings" -> (
       let json = ws_body body in
       let requested_id =
@@ -2330,7 +2331,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       in
       if
         requested_id <> ""
-        && Cxu_web.find_provider requested_id <> None
+        && Web_backend.find_provider requested_id <> None
       then
         Some
           ( 409,
@@ -2338,21 +2339,21 @@ let handle_http dispatch ~method_ ~path ~query ~body =
               [ ( "error",
                   s ("Relay already exists: " ^ requested_id) ) ] )
       else
-        match Cxu_web.build_relay_provider ~body:json ~existing:None with
+        match Web_backend.build_relay_provider ~body:json ~existing:None with
         | Error message -> Some (400, obj [ ("error", s message) ])
         | Ok provider -> (
             match
-              Cxu_web.save_provider ~provider
+              Web_backend.save_provider ~provider
                 ~api_key:(str_field "apiKey" json) ~merge_into:None
             with
             | Error message -> Some (400, obj [ ("error", s message) ])
             | Ok saved -> (
-                match Cxu_web.sync_relays () with
+                match Web_backend.sync_relays () with
                 | Error message ->
                     Some (400, obj [ ("error", s message) ])
                 | Ok () ->
                     Some
-                      (201, data (Cxu_web.relay_settings_view saved)))))
+                      (201, data (Web_backend.relay_settings_view saved)))))
   | ("GET" | "PUT"), path
     when starts_with "/api/codex/relay-settings/" path -> (
       let provider_id =
@@ -2361,11 +2362,11 @@ let handle_http dispatch ~method_ ~path ~query ~body =
           (String.length path
           - String.length "/api/codex/relay-settings/")
       in
-      match Cxu_web.find_provider provider_id with
+      match Web_backend.find_provider provider_id with
       | None -> Some (404, obj [ ("error", s "Relay not found") ])
       | Some existing ->
           if method_ = "GET" then
-            Some (200, data (Cxu_web.relay_settings_view existing))
+            Some (200, data (Web_backend.relay_settings_view existing))
           else
             let json = ws_body body in
             let body_id = str_field_default "providerId" "" json in
@@ -2376,26 +2377,26 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                     [ ("error", s "providerId cannot be changed") ] )
             else
               match
-                Cxu_web.build_relay_provider ~body:json
+                Web_backend.build_relay_provider ~body:json
                   ~existing:(Some existing)
               with
               | Error message ->
                   Some (400, obj [ ("error", s message) ])
               | Ok provider -> (
                   match
-                    Cxu_web.save_provider ~provider
+                    Web_backend.save_provider ~provider
                       ~api_key:(str_field "apiKey" json) ~merge_into:None
                   with
                   | Error message ->
                       Some (400, obj [ ("error", s message) ])
                   | Ok saved -> (
-                      match Cxu_web.sync_relays () with
+                      match Web_backend.sync_relays () with
                       | Error message ->
                           Some (400, obj [ ("error", s message) ])
                       | Ok () ->
                           Some
                             ( 200,
-                              data (Cxu_web.relay_settings_view saved) ))))
+                              data (Web_backend.relay_settings_view saved) ))))
   | "POST", "/api/codex/relay-settings/omniroute-free/import" ->
       (* CodexUltraFree upstream sync is not implemented in the
          ococ backend yet; say so explicitly instead of a bare
@@ -2412,27 +2413,27 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       | None | Some "" ->
           Some (400, obj [ ("error", s "providerId is required") ])
       | Some provider_id -> (
-          match Cxu_web.find_provider provider_id with
+          match Web_backend.find_provider provider_id with
           | None -> Some (404, obj [ ("error", s "Relay not found") ])
           | Some provider ->
               Some
-                (200, data (Cxu_web.project_provider_public provider))))
+                (200, data (Web_backend.project_provider_public provider))))
   | "GET", "/api/profile/export" ->
       Some
         ( 200,
-          Cxu_web.export_bundle
+          Web_backend.export_bundle
             ~schema:"codex-react-ui.profile.v1"
             ~includes_secrets:false ~profile:true )
   | "GET", "/api/relay-config/export" ->
       Some
         ( 200,
-          Cxu_web.export_bundle
+          Web_backend.export_bundle
             ~schema:"codex-react-ui.relay-config.v1"
             ~includes_secrets:true ~profile:false )
   | "GET", "/api/relay-backup/export" ->
       Some
         ( 200,
-          Cxu_web.export_bundle
+          Web_backend.export_bundle
             ~schema:"codex-react-ui.relay-backup.v1"
             ~includes_secrets:true ~profile:false )
   | "POST",
@@ -2446,11 +2447,11 @@ let handle_http dispatch ~method_ ~path ~query ~body =
         else ("codex-react-ui.relay-backup.v1", true)
       in
       match
-        Cxu_web.import_bundle ~schema ~require_secrets body
+        Web_backend.import_bundle ~schema ~require_secrets body
       with
       | Error message -> Some (400, obj [ ("error", s message) ])
       | Ok result -> (
-          match Cxu_web.sync_relays () with
+          match Web_backend.sync_relays () with
           | Error message -> Some (400, obj [ ("error", s message) ])
           | Ok () -> Some (200, result)))
   | "GET", path
@@ -2484,7 +2485,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                   | Some (Json.Array items) -> items
                   | _ -> [])
             in
-            let prices = Token_price.load_cached () in
+            let prices = Web_price.load_cached () in
             List.filter_map
               (fun message ->
                 if str_field "type" message <> Some "assistant" then
@@ -2519,12 +2520,12 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                       let key = provider_id ^ "/" ^ model_id in
                       let catalog_cost = num "cost" message in
                       let currency, amount =
-                        match Token_price.find_for_model prices key with
+                        match Web_price.find_for_model prices key with
                         | Some price ->
-                            ( price.Token_price.currency,
-                              Token_price.step_cost price ~input ~output
+                            ( price.Web_price.currency,
+                              Web_price.step_cost price ~input ~output
                                 ~reasoning ~cache_read ~cache_write )
-                        | None -> (Token_price.USD, catalog_cost)
+                        | None -> (Web_price.USD, catalog_cost)
                       in
                       let created =
                         match Json.find "time" message with
@@ -2572,13 +2573,13 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                               ( "costUsd",
                                 Json.Number
                                   (Printf.sprintf "%g"
-                                     (if currency = Token_price.USD
+                                     (if currency = Web_price.USD
                                       then amount
                                       else 0.)) );
                               ( "cost",
                                 Json.Number (Printf.sprintf "%g" amount) );
                               ( "currency",
-                                s (Token_price.currency_code currency) );
+                                s (Web_price.currency_code currency) );
                               ( "createdAt",
                                 Json.Number
                                   (Printf.sprintf "%g" created) );
@@ -2599,7 +2600,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                   | Some (Json.Array items) -> items
                   | _ -> [])
             in
-            let prices = Token_price.load_cached () in
+            let prices = Web_price.load_cached () in
             let table =
               match !usage_records_cache with
               | Some (store, table) when store == prices -> table
@@ -2638,13 +2639,13 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       match path with
       | "/api/gateway/overview" ->
           Some
-            (200, data (Cxu_web.gateway_overview ~days:(query_int "days" 30)))
+            (200, data (Web_backend.gateway_overview ~days:(query_int "days" 30)))
       | "/api/gateway/by" ->
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_by
+                   (Web_backend.gateway_by
                       ~dimension:
                         (Option.value (query_str "dimension")
                            ~default:"provider")
@@ -2655,7 +2656,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_by_status
+                   (Web_backend.gateway_by_status
                       ~days:(query_int "days" 30)
                       ~limit:(query_int "limit" 20))) )
       | "/api/gateway/health" ->
@@ -2663,14 +2664,14 @@ let handle_http dispatch ~method_ ~path ~query ~body =
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_health ~days:(query_int "days" 7)
+                   (Web_backend.gateway_health ~days:(query_int "days" 7)
                       ~limit:(query_int "limit" 50))) )
       | "/api/gateway/performance" ->
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_performance
+                   (Web_backend.gateway_performance
                       ~dimension:
                         (Option.value (query_str "dimension")
                            ~default:"model")
@@ -2680,7 +2681,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
           Some
             ( 200,
               data
-                (Cxu_web.gateway_requests
+                (Web_backend.gateway_requests
                    ~limit:(query_int "limit" 50)
                    ~offset:
                      (match query_str "cursor" with
@@ -2698,20 +2699,20 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                       | _ -> None)
                    ~status:(query_str "status")) )
       | "/api/gateway/tokens/summary" ->
-          Some (200, data (Cxu_web.gateway_tokens_summary ()))
+          Some (200, data (Web_backend.gateway_tokens_summary ()))
       | "/api/gateway/tokens/daily" ->
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_tokens_daily
+                   (Web_backend.gateway_tokens_daily
                       ~days:(query_int "days" 30))) )
       | "/api/gateway/tokens/by" ->
           Some
             ( 200,
               data
                 (Json.Array
-                   (Cxu_web.gateway_tokens_by
+                   (Web_backend.gateway_tokens_by
                       ~dimension:
                         (Option.value (query_str "dimension")
                            ~default:"provider")
@@ -2754,7 +2755,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
           Some
             ( 200,
               data
-                (Cxu_web.gateway_analytics
+                (Web_backend.gateway_analytics
                    ~mode:
                      (Option.value (query_str "mode")
                         ~default:"overview")
@@ -2796,7 +2797,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
               (fun acc (_, record) -> acc +. debit_of record)
               0. window
           in
-          let today_start = Cxu_web.day_start_ms 0 in
+          let today_start = Web_backend.day_start_ms 0 in
           let today_debit =
             List.fold_left
               (fun acc (at, record) ->
@@ -2807,8 +2808,8 @@ let handle_http dispatch ~method_ ~path ~query ~body =
           let daily =
             List.init days (fun index ->
                 let offset = days - 1 - index in
-                let start = Cxu_web.day_start_ms offset in
-                let stop = Cxu_web.day_start_ms (offset - 1) in
+                let start = Web_backend.day_start_ms offset in
+                let stop = Web_backend.day_start_ms (offset - 1) in
                 let debit =
                   List.fold_left
                     (fun acc (at, record) ->
@@ -2818,7 +2819,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                     0. records
                 in
                 obj
-                  [ ("date", s (Cxu_web.date_of_ms start));
+                  [ ("date", s (Web_backend.date_of_ms start));
                     ("debit", Json.Number (Printf.sprintf "%g" debit));
                     ("credit", Json.Number "0") ])
           in
@@ -2893,7 +2894,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       let json = ws_body body in
       if str_field "confirm" json <> Some "RESET" then
         Some (400, obj [ ("error", s "confirm RESET is required") ])
-      else Some (200, data (Cxu_web.gateway_reset ()))
+      else Some (200, data (Web_backend.gateway_reset ()))
   | "GET", _ ->
       (* panel stubs: empty shapes, never 500 (docs list) *)
       Some (200, data (Json.Array []))
@@ -3340,7 +3341,7 @@ let handle_ws_message dispatch state ~send text =
                    ("message", s message) ])
           in
           let synced reply =
-            match Cxu_web.sync_relays () with
+            match Web_backend.sync_relays () with
             | Ok () -> send reply
             | Error message -> fail message
           in
@@ -3351,7 +3352,7 @@ let handle_ws_message dispatch state ~send text =
                    ~default:(obj [])
                in
                match
-                 Cxu_web.save_provider ~provider
+                 Web_backend.save_provider ~provider
                    ~api_key:(str_field "apiKey" envelope)
                    ~merge_into:(str_field "mergeIntoProviderId" envelope)
                with
@@ -3361,12 +3362,12 @@ let handle_ws_message dispatch state ~send text =
                      (obj
                         [ ("type", s "provider.saved"); ("id", id);
                           ( "provider",
-                            Cxu_web.project_provider_public saved ) ]))
+                            Web_backend.project_provider_public saved ) ]))
            | "provider.delete" -> (
                let provider_id =
                  str_field_default "providerId" "" envelope
                in
-               match Cxu_web.delete_provider provider_id with
+               match Web_backend.delete_provider provider_id with
                | Error message -> fail message
                | Ok () ->
                    synced
@@ -3377,7 +3378,7 @@ let handle_ws_message dispatch state ~send text =
                let provider_id =
                  str_field_default "providerId" "" envelope
                in
-               match Cxu_web.trash_provider provider_id with
+               match Web_backend.trash_provider provider_id with
                | Error message -> fail message
                | Ok _ ->
                    synced
@@ -3388,14 +3389,14 @@ let handle_ws_message dispatch state ~send text =
                let provider_id =
                  str_field_default "providerId" "" envelope
                in
-               match Cxu_web.restore_provider provider_id with
+               match Web_backend.restore_provider provider_id with
                | Error message -> fail message
                | Ok restored ->
                    synced
                      (obj
                         [ ("type", s "provider.restored"); ("id", id);
                           ( "provider",
-                            Cxu_web.project_provider_public restored ) ])))
+                            Web_backend.project_provider_public restored ) ])))
       | Some "provider.activate" ->
           let id =
             Option.value (Json.find "id" envelope) ~default:Json.Null

@@ -4,8 +4,9 @@
    and WSL read /proc; other platforms go through the same
    interface and report [None] fields (rendered as an em
    dash) instead of invented numbers. The shape mirrors cxu
-   SystemMetrics (packages/shared) so the cxu-web top-bar
-   badge and the TUI sidebar host section read one contract. *)
+   SystemMetrics (packages/shared) so plugin web top-bar
+   badges (via the generic host-metrics query) and the TUI
+   sidebar host section read one contract. *)
 
 type t = {
   timestamp_ms : float;

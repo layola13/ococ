@@ -3,3 +3,13 @@
  (libraries str ocaml_opencode_lib))
 (rule
  (copy ../plugins/cxu/cxu_git_common.ml cxu_git_common.ml))
+; cxu web back-end lives in the plugin package; its unit
+; tests compile the plugin sources directly
+(rule
+ (copy ../plugins/cxu/web_host.ml web_host.ml))
+(rule
+ (copy ../plugins/cxu/web_price.ml web_price.ml))
+(rule
+ (copy ../plugins/cxu/web_backend.ml web_backend.ml))
+(rule
+ (copy ../plugins/cxu/web_api.ml web_api.ml))

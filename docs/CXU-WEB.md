@@ -1,5 +1,21 @@
 # CXU-WEB — cxu web 全功能面搬入 ococ：盘点 + 架构
 
+> **架构更新（2027-01-01，用户令：主体保持清爽，插件 cxu
+> 前后端都是入它插件包）**：前端 `plugins/cxu/web/`、后端
+> `plugins/cxu/web_backend.ml` + `web_api.ml`、启动器
+> `plugins/cxu/cxu_web_common.ml`、`/cxu-web` 命令（cxu tui）
+> 全在 cxu 包；后端是插件自有 loopback 进程
+> `web-backend` 可执行文件，自带 HTTP+WS，注册
+> `<config>/plugin-web/cxu.json`，主体只留通用反向代理钩子
+> （`lib/plugin_web_proxy.ml`：前缀/鉴权前缀/credential 门
+> 共享路径/WS 透传/root 跳转/token 交换，dispatch 密钥回调
+> 宿主 `/api` + 通用 token-prices/host-metrics/info 查询，
+> 主体逻辑不拷贝进插件）。`plugins/cxu-web` 降为无命令兼容
+> 垫片（覆盖旧安装防双注册）。off = 状态关 + 后端进程停 +
+> 注册删除，主体零 cxu-web 存在（404）。lite 无插件宿主，
+> 主体删 cxu_web 残留后 lite 同步时一并消失（lite 分支 bump
+> 时处理）。
+
 状态：盘点/架构文档（2026-12-28）。实现未开始；本文是分阶段勾选的依据，
 未完成项明列，不宣称完成。
 

@@ -7,7 +7,6 @@
    never persist and lock the web surface out of itself,
    while an already-corrupt state file stays recoverable
    through status/settings and a genuine off stays 404. *)
-open Ocaml_opencode_lib
 
 let assert_true name cond =
   if not cond then failwith ("assert failed: " ^ name)
@@ -42,7 +41,7 @@ let state_path = Filename.concat dir "cxu-web.json"
 let store_path = Filename.concat dir "cxu.json"
 
 let handle method_ path body =
-  Cxu_web.handle ~method_ ~path ~query:[] ~body
+  Web_backend.handle ~method_ ~path ~query:[] ~body
 
 let status_of = function Some (s, _, _) -> s | None -> 404
 let body_of = function Some (_, _, b) -> b | None -> ""
@@ -181,6 +180,7 @@ let () =
   write_file state_path {|{"enabled":true,"port":4096}|};
   assert_true "on: status 200"
     (status_of (handle "GET" "/cxu-web/api/status" "") = 200);
+  Unix.putenv "OCOC_INTERNAL_VERSION" "0.1.252";
   assert_true "on: status carries build identity"
     (contains
        (body_of (handle "GET" "/cxu-web/api/status" ""))
@@ -197,9 +197,9 @@ let () =
   write_file state_path
     {|{"enabled":true,"port":4096,"token":"0123456789abcdef0123456789abcdef"}|};
   assert_true "token ok"
-    (Cxu_web.token_ok "0123456789abcdef0123456789abcdef");
+    (Web_backend.token_ok "0123456789abcdef0123456789abcdef");
   assert_true "token wrong rejected"
-    (not (Cxu_web.token_ok "deadbeefdeadbeefdeadbeefdeadbeef"));
+    (not (Web_backend.token_ok "deadbeefdeadbeefdeadbeefdeadbeef"));
   assert_true "settings GET never echoes token"
     (not
        (contains
@@ -210,10 +210,10 @@ let () =
   assert_true "settings POST preserves token on disk"
     (contains (read_file state_path) "0123456789abcdef");
   assert_true "token still ok after settings write"
-    (Cxu_web.token_ok "0123456789abcdef0123456789abcdef");
+    (Web_backend.token_ok "0123456789abcdef0123456789abcdef");
   write_file state_path
     {|{"enabled":false,"port":4096,"token":"0123456789abcdef0123456789abcdef"}|};
   assert_true "token rejected while off"
-    (not (Cxu_web.token_ok "0123456789abcdef0123456789abcdef"));
+    (not (Web_backend.token_ok "0123456789abcdef0123456789abcdef"));
 
   print_endline "test_cxu_web_security: ok"

@@ -1,8 +1,8 @@
-(* cxu-web server part: no tools, no hooks. The web surface
-   rides the ococ serve backend (/api/* plus /cxu-web route);
-   this part exists so the package shape matches the other
-   official plugins and the host lists it. Prompt/tool
-   surface unchanged with the plugin present or absent. *)
+(* cxu-web compatibility shim server part: no tools, no
+   hooks, no commands. The web front-end, back-end and
+   /cxu-web command live in the cxu plugin package (user
+   2027-01-01); this package only overwrites pre-move
+   installs. *)
 open Plugin_sdk
 
 let () =

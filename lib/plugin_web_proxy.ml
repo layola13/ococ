@@ -67,6 +67,7 @@ type token_exchange = {
 
 type entry = {
   id : string;
+  enabled : bool;
   upstream_port : int;
   pid : int option;
   secret : string;
@@ -125,14 +126,21 @@ let valid_prefix path =
   String.length path >= 1 && path.[0] = '/'
 
 let entry_of_json json =
+  let enabled =
+    match Json.find "enabled" json with
+    | Some (Json.Bool false) -> false
+    | _ -> true
+  in
   match
     ( str_field "id" json,
       Option.bind (Json.find "upstreamPort" json) Json.as_int,
       str_field "secret" json )
   with
   | Some id, Some port, Some secret
-    when id <> "" && port >= 1 && port <= 65535
-         && String.length secret >= 16 ->
+    when id <> ""
+         && ((enabled && port >= 1 && port <= 65535
+              && String.length secret >= 16)
+            || not enabled) ->
       let credential =
         match Json.find "credential" json with
         | Some cred -> (
@@ -174,6 +182,7 @@ let entry_of_json json =
       Some
         {
           id;
+          enabled;
           upstream_port = port;
           pid = Option.bind (Json.find "pid" json) Json.as_int;
           secret;
@@ -237,7 +246,8 @@ let entries () =
                    | Ok json -> entry_of_json json
                    | Error _ -> None)
                | None -> None)
-        |> List.filter (fun entry -> pid_alive entry.pid)
+        |> List.filter (fun entry ->
+                   (not entry.enabled) || pid_alive entry.pid)
       with _ -> []
     in
     cache := (now, loaded);
@@ -321,12 +331,13 @@ let dispatch_secret_ok ~headers =
   match List.assoc_opt "x-plugin-web-dispatch" headers with
   | Some secret when String.length secret >= 16 ->
       List.exists
-        (fun entry -> ct_equal secret entry.secret)
+        (fun entry -> entry.enabled && ct_equal secret entry.secret)
         (entries ())
   | _ -> false
 
 type decision =
   | No_match
+  | Not_found
   | Unauthorized
   | Root_redirect of entry * string
   | Token_exchange of entry * string
@@ -338,7 +349,30 @@ let decide ~method_ ~path ~query ~headers ~loopback ~authorized
     ~site_rejected =
   let registered = entries () in
   if registered = [] then No_match
+  else if
+    List.exists
+      (fun entry ->
+        (not entry.enabled)
+        && List.exists
+             (fun prefix -> under_prefix prefix path)
+             entry.prefixes)
+      registered
+    && not
+         (List.exists
+            (fun entry ->
+              entry.enabled
+              && List.exists
+                   (fun prefix -> under_prefix prefix path)
+                   entry.prefixes)
+            registered)
+  then
+    (* plugin turned off: its owned prefixes answer 404
+       (zero presence), never the native web shell *)
+    Not_found
   else
+    let registered =
+      List.filter (fun entry -> entry.enabled) registered
+    in
     let get_like = method_ = "GET" || method_ = "HEAD" in
     let find_map f = List.find_map f registered in
     let root =
@@ -457,7 +491,7 @@ let ws_entry ~path ~query ~headers ~site_rejected =
   else
     List.find_opt
       (fun entry ->
-        List.mem path entry.ws_paths
+        entry.enabled && List.mem path entry.ws_paths
         && credential_ok entry ~headers ~query)
       (entries ())
 

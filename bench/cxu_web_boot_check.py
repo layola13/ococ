@@ -5,8 +5,11 @@ before publishing; 0.1.233 React-not-defined and 0.1.234
 against mock APIs).
 
 Starts the real binary's serve with an isolated HOME, the
-repo's copied cxu front-end asset installed as the cxu
-plugin, then loads /cxu-web in a real Chromium browser (Playwright,
+cxu plugin package installed (copied front-end asset +
+web-backend back-end process, user 2027-01-01: both live
+in the cxu package, core only reverse-proxies), spawns the
+back-end like /cxu-web on does, then loads /cxu-web in a
+real Chromium browser (Playwright,
 real HTTP to the real serve -- no mocked API shapes, user
 2026-12-30: use the real browser, not jsdom) and asserts the
 workbench main UI renders with no error boundary.
@@ -61,6 +64,17 @@ def main():
     dest = os.path.join(cfg, "plugins/cxu/web/assets")
     os.makedirs(dest); os.makedirs(os.path.join(tmp, "proj"))
     shutil.copy(asset, os.path.join(dest, "index.html"))
+    backend = os.path.join(repo, "plugins/cxu/web-backend")
+    if not os.path.exists(backend):
+        # CI builds plugin packages before this gate, which
+        # leaves the binary in-tree; build it here otherwise.
+        subprocess.run(["bash", "plugins/cxu/build.sh"], cwd=repo,
+                       check=False)
+    if not os.path.exists(backend):
+        print("missing cxu web-backend binary (build plugins/cxu first)")
+        return 1
+    shutil.copy(backend, os.path.join(cfg, "plugins/cxu/web-backend"))
+    os.chmod(os.path.join(cfg, "plugins/cxu/web-backend"), 0o755)
     port = free_port()
     token = "bootchecktoken0123456789abcdef"
     with open(os.path.join(cfg, "cxu-web.json"), "w") as f:
@@ -70,6 +84,12 @@ def main():
                XDG_DATA_HOME=os.path.join(home, ".local", "share"),
                XDG_CACHE_HOME=os.path.join(home, ".cache"),
                XDG_STATE_HOME=os.path.join(home, ".local", "state"))
+    benv = dict(env, PLUGIN_WEB_HOST_PORT=str(port),
+                PLUGIN_WEB_PARENT_PID=str(os.getpid()))
+    backend_proc = subprocess.Popen(
+        [os.path.join(cfg, "plugins/cxu/web-backend")],
+        cwd=os.path.join(tmp, "proj"), env=benv,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     proc = subprocess.Popen([binary, "serve", "--port", str(port)],
                             cwd=os.path.join(tmp, "proj"), env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -102,8 +122,11 @@ def main():
         return r.returncode
     finally:
         proc.terminate()
+        backend_proc.terminate()
         try: proc.wait(timeout=5)
         except Exception: proc.kill()
+        try: backend_proc.wait(timeout=5)
+        except Exception: backend_proc.kill()
 
 if __name__ == "__main__":
     sys.exit(main())

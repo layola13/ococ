@@ -65,7 +65,7 @@ let dispatch ~method_ ~path ~query:_ ~body =
   | _ -> None
 
 let rpc_ok name state method_ params =
-  match Cxu_web_api.rpc dispatch state ~method_ ~params with
+  match Web_api.rpc dispatch state ~method_ ~params with
   | Ok result -> result
   | Error message -> failwith (name ^ " rpc error: " ^ message)
 
@@ -91,36 +91,39 @@ let () =
 
   (* credential gate *)
   assert_true "header credential"
-    (Cxu_web_api.credential_ok
+    (Web_api.credential_ok
        ~headers:[ ("x-codex-ui-token", "test-token-1234567890") ]
        ~query:[]);
   assert_true "cookie credential"
-    (Cxu_web_api.credential_ok
+    (Web_api.credential_ok
        ~headers:
          [ ("cookie", "other=1; cxu_web_token=test-token-1234567890") ]
        ~query:[]);
   assert_true "no credential rejected"
-    (not (Cxu_web_api.credential_ok ~headers:[] ~query:[]));
+    (not (Web_api.credential_ok ~headers:[] ~query:[]));
   assert_true "wrong credential rejected"
     (not
-       (Cxu_web_api.credential_ok
+       (Web_api.credential_ok
           ~headers:[ ("x-codex-ui-token", "nope-nope-nope-nope") ]
           ~query:[]));
 
-  (* asset candidates prefer cxu plugin, fallback cxu-web *)
+  (* asset candidates: beside the web-backend executable
+     first (same cxu package), then installed cxu plugin,
+     fallback cxu-web shim asset *)
   Unix.putenv "CXU_WEB_ASSET" "";
-  let candidates = Cxu_web.asset_candidates () in
+  let candidates = Web_backend.asset_candidates () in
   assert_true "asset candidate order"
     (match candidates with
-     | first :: second :: _ ->
-         contains first "plugins/cxu/web/assets/index.html"
-         && contains second "plugins/cxu-web/assets/index.html"
+     | first :: second :: third :: _ ->
+         contains first "web/assets/index.html"
+         && contains second "plugins/cxu/web/assets/index.html"
+         && contains third "plugins/cxu-web/assets/index.html"
      | _ -> false);
 
   (* boot HTTP *)
   let http method_ path ?(query = []) ?(body = "") () =
     match
-      Cxu_web_api.handle_http dispatch ~method_ ~path ~query ~body
+      Web_api.handle_http dispatch ~method_ ~path ~query ~body
     with
     | Some (status, json) -> (status, Json.to_string json)
     | None -> failwith ("no http handler " ^ method_ ^ " " ^ path)
@@ -180,13 +183,13 @@ let () =
   assert_true "version" (contains body "2.6.6");
   assert_true "native path not cxu"
     (not
-       (Cxu_web_api.is_cxu_http_path ~method_:"POST"
+       (Web_api.is_cxu_http_path ~method_:"POST"
           ~path:"/api/session"));
   assert_true "session GET is cxu when credentialed"
-    (Cxu_web_api.is_cxu_http_path ~method_:"GET" ~path:"/api/session");
+    (Web_api.is_cxu_http_path ~method_:"GET" ~path:"/api/session");
 
   (* RPC *)
-  let state = Cxu_web_api.make_conn_state () in
+  let state = Web_api.make_conn_state () in
   let result = rpc_ok "account" state "account/read" (parse "{}") in
   assert_true "account null" (result = Json.Null);
   let result = rpc_ok "config" state "config/read" (parse "{}") in
@@ -326,7 +329,7 @@ let () =
   output_string oc {|{"agy":{"enabled":true}}|};
   close_out oc;
   let text =
-    Json.to_string (Cxu_web_api.cli_installations_json ())
+    Json.to_string (Web_api.cli_installations_json ())
   in
   assert_true "installations opencode embedded"
     (contains text {|"opencode":{"installations":[{"path":|}
@@ -363,7 +366,7 @@ let () =
          && not (contains body "cxu-")
      | None -> false);
   (match
-     Cxu_web_api.rpc dispatch state ~method_:"nope/method"
+     Web_api.rpc dispatch state ~method_:"nope/method"
        ~params:(parse "{}")
    with
    | Error message ->
@@ -374,15 +377,15 @@ let () =
   (* WS envelope *)
   let sent = ref [] in
   let send envelope = sent := Json.to_string envelope :: !sent in
-  Cxu_web_api.handle_ws_message dispatch state ~send
+  Web_api.handle_ws_message dispatch state ~send
     {|{"type":"rpc","id":"ui-1","method":"account/read","params":{}}|};
   assert_true "rpc.result envelope"
     (List.exists (fun t -> contains t "rpc.result") !sent);
-  Cxu_web_api.handle_ws_message dispatch state ~send
+  Web_api.handle_ws_message dispatch state ~send
     {|{"type":"provider.activate","id":"ui-2","providerId":"relay1","groupId":"g1","model":"m1"}|};
   assert_true "provider.activated"
     (List.exists (fun t -> contains t "provider.activated") !sent);
-  Cxu_web_api.handle_ws_message dispatch state ~send
+  Web_api.handle_ws_message dispatch state ~send
     {|{"type":"heartbeat.ping","id":7,"sentAt":1}|};
   assert_true "heartbeat pong"
     (List.exists (fun t -> contains t "heartbeat.pong") !sent);
@@ -390,7 +393,7 @@ let () =
   (* event translation *)
   let event text = parse text in
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.execution.started","data":{"sessionID":"ses_1"}}|})
   in
@@ -399,7 +402,7 @@ let () =
        (fun n -> contains (Json.to_string n) "turn/started")
        notes);
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.text.delta","data":{"sessionID":"ses_1","assistantMessageID":"msg_2","ordinal":0,"delta":"wor"}}|})
   in
@@ -409,7 +412,7 @@ let () =
          contains (Json.to_string n) "item/agentMessage/delta")
        notes);
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.text.ended","data":{"sessionID":"ses_1","assistantMessageID":"msg_2","ordinal":0,"text":"world"}}|})
   in
@@ -420,7 +423,7 @@ let () =
          contains t "item/completed" && contains t "world")
        notes);
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.execution.succeeded","data":{"sessionID":"ses_1"}}|})
   in
@@ -436,7 +439,7 @@ let () =
      composer row reconciles in place instead of stacking
      waiting rows after the assistant *)
   sent := [];
-  Cxu_web_api.handle_ws_message dispatch state ~send
+  Web_api.handle_ws_message dispatch state ~send
     {|{"type":"rpc","id":"ui-9","method":"turn/start","params":{"threadId":"ses_1","input":[{"type":"text","text":"echo me"}]}}|};
   let sent_in_order = List.rev !sent in
   assert_true "userMessage echo before rpc.result"
@@ -451,14 +454,14 @@ let () =
   (* live todowrite: name only on input.started, plan card
      + turn/plan/updated on called/completed *)
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.tool.input.started","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"tt1","name":"todowrite"}}|})
   in
   assert_true "todowrite input.started no empty plan card"
     (notes = []);
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.tool.called","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"tt1","input":{"todos":[{"content":"live step","status":"in_progress"}]},"executed":true}}|})
   in
@@ -472,7 +475,7 @@ let () =
          (fun n -> contains (Json.to_string n) "turn/plan/updated")
          notes);
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.tool.success","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"tt1","content":[{"type":"text","text":"ok"}],"executed":true}}|})
   in
@@ -485,11 +488,11 @@ let () =
   (* live subagent: collab card, child id from progress
      metadata while running, report on completion *)
   ignore
-    (Cxu_web_api.translate_event state
+    (Web_api.translate_event state
        (event
           {|{"type":"session.tool.input.started","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"ts1","name":"subagent"}}|}));
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.tool.called","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"ts1","input":{"agent":"general","description":"explore","prompt":"look"},"executed":true}}|})
   in
@@ -501,7 +504,7 @@ let () =
          && contains t {|"prompt":"look"|})
        notes);
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.tool.progress","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"ts1","metadata":{"sessionID":"ses_kid"}}}|})
   in
@@ -512,7 +515,7 @@ let () =
            {|"receiverThreadIds":["ses_kid"]|})
        notes);
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.tool.success","data":{"sessionID":"ses_1","assistantMessageID":"msg_5","id":"ts1","content":[{"type":"text","text":"kid report"}],"metadata":{"sessionID":"ses_kid"},"executed":true}}|})
   in
@@ -525,7 +528,7 @@ let () =
          && contains t {|"agentStatus":"completed"|})
        notes);
   let notes =
-    Cxu_web_api.translate_event state
+    Web_api.translate_event state
       (event
          {|{"type":"session.created","data":{"sessionID":"ses_kid","parentID":"ses_1","agent":"general","title":"explore"}}|})
   in
@@ -544,7 +547,7 @@ let () =
   let ws_extra = Filename.concat dir "wsextra" in
   Unix.mkdir ws_extra 0o755;
   assert_true "workspace write route is cxu"
-    (Cxu_web_api.is_cxu_http_path ~method_:"POST"
+    (Web_api.is_cxu_http_path ~method_:"POST"
        ~path:"/api/workspace/code-workspace/write");
   let status, _body =
     http "POST" "/api/workspace/code-workspace/write"
@@ -656,7 +659,50 @@ let () =
   output_string oc
     {|{"models":{"relay1/g1/m1":{"currency":"USD","source":"manual","input":10,"output":20,"cacheRead":1,"cacheWrite":2}}}|};
   close_out oc;
-  Token_price.invalidate_cache ();
+  (* price book now lives host-side; stand in for the
+     generic token-prices / normalize queries *)
+  Web_host.dispatch_override :=
+    Some
+      (fun ~method_ ~path ~query:_ ~body ->
+        match (method_, path) with
+        | "GET", "/__plugin-web/token-prices" ->
+            Some
+              ( 200,
+                match
+                  Json.parse
+                    {|{"entries":[{"key":"relay1/g1/m1","normalized":"relay1g1m1","normalizedSuffix":"m1","currency":"USD","base":{"input":10,"output":20,"cacheRead":1,"cacheWrite":2},"tier":null,"source":"manual"}]}|}
+                with
+                | Ok json -> json
+                | Error _ -> Json.Null )
+        | "POST", "/__plugin-web/normalize" -> (
+            match Json.parse body with
+            | Ok json ->
+                let names =
+                  match Json.find "names" json with
+                  | Some (Json.Array items) ->
+                      List.filter_map
+                        (function
+                          | Json.String name -> Some name
+                          | _ -> None)
+                        items
+                  | _ -> []
+                in
+                Some
+                  ( 200,
+                    Json.Object
+                      [
+                        ( "normalized",
+                          Json.Array
+                            (List.map
+                               (fun name ->
+                                 Json.String
+                                   (String.lowercase_ascii name
+                                   |> String.split_on_char '/'
+                                   |> String.concat ""))
+                               names) );
+                      ] )
+            | Error _ -> Some (400, Json.Object []))
+        | _ -> None);
   let now_ms = Unix.gettimeofday () *. 1000. in
   let oc = open_out_bin (Filename.concat dir "cxu-requests.jsonl") in
   Printf.fprintf oc

@@ -30,7 +30,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/cxu-web"
 cp "server$EXE" "tui$EXE" README.md build.sh package.sh \
-   cxu_web_common.ml server.ml tui.ml "$stage/cxu-web/"
+   server.ml tui.ml "$stage/cxu-web/"
 mkdir -p "$stage/cxu-web/assets"
 cp assets/index.html "$stage/cxu-web/assets/"
 # React front-end source (build-time only; the shipped asset
@@ -41,7 +41,7 @@ cp web-src/package.json web-src/package-lock.json web-src/build.mjs \
    web-src/index.template.html web-src/test.mjs "$stage/cxu-web/web-src/"
 cp -r web-src/src "$stage/cxu-web/web-src/"
 mkdir -p "$stage/cxu-web/lib"
-cp ../../lib/json.ml ../../lib/plugin_sdk.ml ../../lib/image_web_preview.ml "$stage/cxu-web/lib/"
+cp ../../lib/json.ml ../../lib/plugin_sdk.ml "$stage/cxu-web/lib/"
 chmod +x "$stage/cxu-web/server$EXE" "$stage/cxu-web/tui$EXE"
 printf '%s\n' "$VERSION" > "$stage/cxu-web/VERSION"
 printf '{"name":"cxu-web","version":"%s","platform":"%s","server":"server%s","tui":"tui%s"}\n' "$VERSION" "$PLATFORM" "$EXE" "$EXE" > "$stage/cxu-web/manifest.json"
