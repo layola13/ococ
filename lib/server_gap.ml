@@ -8970,6 +8970,40 @@ let artifact_handler state request operation params =
             string_field (artifact_info_json item) "id" = Some artifact_id)
           !artifacts
       in
+      (* artifact.ts requireRecord: id AND project_id =
+         location.project.id, so a cross-project id answers
+         ArtifactNotFoundError exactly like a missing one.
+         resolveLocation picks the domain: an explicit directory
+         wins, else update's session location, else
+         Artifact.locate resolves into the artifact's own
+         project (no domain check). Rows seeded without a
+         projectID ride the serve project, as in list. *)
+      let find_in_domain () =
+        match find () with
+        | None -> None
+        | Some item ->
+            let domain_project =
+              if explicit_directory then
+                Some (resolved_project_id state directory)
+              else
+                match (operation, named_session) with
+                | "experimental.artifacts.update", Some session_id -> (
+                    match automation_session state session_id with
+                    | `Known (_, session_directory, _) ->
+                        Some (resolved_project_id state session_directory)
+                    | `Unknown | `Unverifiable -> None)
+                | _ -> None
+            in
+            (match domain_project with
+             | None -> Some item
+             | Some project_id ->
+                 let item_project =
+                   match string_field item "projectID" with
+                   | Some id when id <> "" -> id
+                   | _ -> state.project_id
+                 in
+                 if item_project = project_id then Some item else None)
+      in
       match operation with
       | "experimental.artifacts.providers" ->
           let default_id = artifact_default_provider_id () in
@@ -9227,7 +9261,7 @@ let artifact_handler state request operation params =
                                       persist_artifact state item;
                                       Some (loc info))))))))
       | "experimental.artifacts.get" -> (
-          match find () with
+          match find_in_domain () with
           | None -> Some (artifact_not_found artifact_id)
           | Some item -> (
               let info = artifact_info_json item in
@@ -9358,7 +9392,7 @@ let artifact_handler state request operation params =
                                 ("source", Json.String "live");
                               ])))))
       | "experimental.artifacts.update" -> (
-          match find () with
+          match find_in_domain () with
           | None -> Some (artifact_not_found artifact_id)
           | Some item -> (
               match parse_body request with
@@ -9618,7 +9652,7 @@ let artifact_handler state request operation params =
                                   persist_artifact state updated;
                                   Some (loc info)))))))))
       | "experimental.artifacts.delete" -> (
-          match find () with
+          match find_in_domain () with
           | None -> Some (artifact_not_found artifact_id)
           | Some item -> (
               let provider_id =
