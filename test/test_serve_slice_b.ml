@@ -443414,4 +443414,826 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1669\"}]}";
         "{\"model\":\"m1669\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1669\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1670 Provider_gemini three-hundred-eighty-sixth
+     deep boundary remainder: rotation D1667
+     Provider_gemini three-hundred-eighty-fifth/D1668
+     Ai_core three-hundred-eighty-sixth/D1669
+     Provider_openai three-hundred-eighty-sixth, this
+     Provider_gemini three-hundred-eighty-sixth, next
+     D1671 Ai_core three-hundred-eighty-seventh;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1667-D1669 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_gemini
+     1117 lines with three hundred eighty-five prior
+     faces still has a full remainder (181/256
+     values differ from D1667 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     three-hundred-eighty-sixth is taken. Pins flipped
+     spellings/shapes (1670/3340 numerics, gen1670
+     flips 215/215 gen574 pairs reverse b->a,
+     same base as D1664 direction, opposite D1667,
+     measured forward missing 214
+     reverse missing 0,
+     four-tier forward+single best 213 pair0
+     reverse+single best 1 pair0,
+     unique no-exception zero tier reverse,
+     no-exception tier applied,
+     no exception:
+     gemini-2.055/gemini-2.505 present
+     x1 each in body1667, reverse flip removes them
+     and reintroduces gemini-2.050/gemini-2.500;
+     32768/32767/131072/131073 present, reverse flip
+     reintroduces 16384/16383/65536/65537;
+     trailing gemini-2.5.16671 in body1667,
+     ren+reverse-flip lands gemini-2.5.16700;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1667.1667
+     and 3334.1667 forms placeholder-guarded in ren,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     illegal-backslash baseline 56, no new,
+     no new invalid escape,
+     escapes only quote/1/2/n/r/t,
+     numeric-derived ren, see gen1670.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1667 spellings.
+     (1670/3340 numerics pinned as-is).
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is
+     for muse ruling:
+     see report.md. *)
+  (let module M1670 = struct
+   module G1670 = Provider_gemini let js1670 = Provider_openai.json_to_string let obj1670 f1670 = Message.Object f1670
+   let str1670 s1670 = Message.String s1670 let b1670 = string_of_bool
+   let asset1670 source1670 media_type1670 : Ai_core.Media.asset = { source = source1670; media_type = media_type1670 }
+   let url1670 url media_type1670 = asset1670 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1670 let ref1670 provider id media_type1670 =
+   asset1670 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1670 let b64_1670 data media_type1670 =
+   asset1670 (Ai_core.Media.Base64 { data; media_type = media_type1670 }) media_type1670
+   let bytes1670 data media_type1670 = asset1670 (Ai_core.Media.Bytes { data; media_type = media_type1670 })
+   media_type1670 let try1670 f1670 = try js1670 (f1670 ()) with Failure m1670 -> "Failure: " ^ m1670
+   let req1670 ?(model1670 = "gemini-3-pro") msgs1670 =
+   G1670.default_request ~provider:"google" ~model:model1670 msgs1670 let contents1670 ?model1670 msgs1670 =
+   js1670 (Message.Array (G1670.lower_contents (req1670 ?model1670 msgs1670))) let call1670 id1670 name1670 ?signature1670
+   ?(input1670 = obj1670 [ ("a", Message.Int 1) ]) () : G1670.tool_call =
+   { id = id1670; name = name1670; input = input1670; signature = signature1670 }
+   let asst1670 ?(text1670 = "") ?text_signature1670 ?reasoning1670 ?reasoning_signature1670 ?(tool_calls1670 = []) () =
+   G1670.Assistant { text = text1670; text_signature = text_signature1670;
+   reasoning = reasoning1670; reasoning_signature = reasoning_signature1670; tool_calls = tool_calls1670 }
+   let mcp1670 asset1670 = Ai_core.Content_part.Media { asset = asset1670; filename = None; native = None }
+   let tcp1670 t1670 = Ai_core.Content_part.Text t1670 let tool1670 name1670 : G1670.tool =
+   Provider_openai.make_tool ~name:name1670 ~description:("d-" ^ name1670)
+   ~input_schema:(obj1670 [ ("type", str1670 "object") ]) () let err1670 (e1670 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1670.problem e1670.message
+   (match e1670.status with None -> "-" | Some i1670 -> string_of_int i1670) (Option.value e1670.code ~default:"-")
+   (Option.value e1670.body ~default:"-") (Option.value e1670.cause ~default:"-") let native1670 = function
+   | None -> "None" | Some l1670 -> String.concat "," (List.map (fun (k1670, v1670) -> k1670 ^ "=" ^ js1670 v1670) l1670)
+   let usage1670 = function | None -> "None" | Some u1670 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1670.Turn.inputTokens with
+   | None -> "-" | Some f1670 -> string_of_float f1670) (match u1670.outputTokens with
+   | None -> "-" | Some f1670 -> string_of_float f1670) (match u1670.nonCachedInputTokens with
+   | None -> "-" | Some f1670 -> string_of_float f1670) (match u1670.cacheReadInputTokens with
+   | None -> "-" | Some f1670 -> string_of_float f1670) (match u1670.reasoningTokens with
+   | None -> "-" | Some f1670 -> string_of_float f1670) (match u1670.totalTokens with
+   | None -> "-" | Some f1670 -> string_of_float f1670) (match u1670.cost_usd with
+   | None -> "-" | Some f1670 -> string_of_float f1670) (Option.value u1670.cost_source ~default:"-")
+   let norm_id1670 id1670 = if String.length id1670 > 5 && String.sub id1670 0 5 = "tool_" then "tool_GEN" else id1670
+   let ev1670 = function | Turn.Text_start t1670 -> "Text_start " ^ t1670.id | Turn.Text_delta t1670 ->
+   "Text_delta " ^ t1670.id ^ " " ^ t1670.text ^ " native=" ^ native1670 t1670.native
+   | Turn.Text_end t1670 -> "Text_end " ^ t1670.id ^ " native=" ^ native1670 t1670.native
+   | Turn.Reasoning_start t1670 -> "Reasoning_start " ^ t1670.id | Turn.Reasoning_delta t1670 ->
+   "Reasoning_delta " ^ t1670.id ^ " " ^ t1670.text ^ " native=" ^ native1670 t1670.native | Turn.Reasoning_end t1670 ->
+   "Reasoning_end " ^ t1670.id ^ " native=" ^ native1670 t1670.native | Turn.Tool_call t1670 ->
+   "Tool_call " ^ norm_id1670 t1670.id ^ " " ^ t1670.name ^ " " ^ js1670 t1670.input
+   ^ " native=" ^ native1670 t1670.native | Turn.Finish t1670 ->
+   "Finish " ^ Turn.finish_reason_to_string t1670.finish.reason
+   ^ " raw=" ^ Option.value t1670.finish.raw ~default:"-" ^ " usage=" ^ usage1670 t1670.usage
+   ^ " native=" ^ native1670 t1670.native | Turn.Raw r1670 -> "Raw " ^ js1670 r1670 | _ -> "Other" let evs1670 = function
+   | Error e1670 -> "Error " ^ err1670 e1670 | Ok es1670 -> Printf.sprintf "Ok[%d] %s" (List.length es1670)
+   (String.concat " | " (List.map ev1670 es1670))
+   let step1_1670 payload1670 = evs1670 (G1670.step (G1670.create_parser ()) payload1670) let seq1670 payloads1670 =
+   let parser1670 = G1670.create_parser () in
+   let steps1670 = List.map (fun p1670 -> evs1670 (G1670.step parser1670 p1670)) payloads1670 in
+   String.concat " ;; " steps1670 ^ " ;; finish: " ^ evs1670 (Ok (G1670.finish_events parser1670))
+   let seqnr1670 items1670 = let parser1670 = G1670.create_parser () in let steps1670 = List.map (fun item1670 ->
+   match item1670 with | `S s1670 -> evs1670 (G1670.step parser1670 s1670)
+   | `N -> "next:" ^ evs1670 (Ok (G1670.next_request parser1670))) items1670 in String.concat " ;; " steps1670
+   ^ " ;; finish: " ^ evs1670 (Ok (G1670.finish_events parser1670)) let cand1670 parts1670 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1670 let gen1670 r1670 =
+   js1670 (Option.value (G1670.generation_config r1670) ~default:Message.Null)
+   let body1670 r1670 = js1670 (G1670.body r1670) let contains1670 needle1670 hay1670 =
+   let n1670 = String.length needle1670 and h1670 = String.length hay1670 in let rec go1670 i1670 = i1670 + n1670 <= h1670
+   && (String.sub hay1670 i1670 n1670 = needle1670 || go1670 (i1670 + 1)) in go1670 0 let collected1670 = ref []
+   let p1670 _label1670 value1670 = let buf1670 = Buffer.create (String.length value1670) in String.iter (function
+   | '\n' -> Buffer.add_string buf1670 "\\n" | '\t' -> Buffer.add_string buf1670 "\\t"
+   | '\r' -> Buffer.add_string buf1670 "\\r" | c1670 -> Buffer.add_char buf1670 c1670) value1670;
+   collected1670 := Buffer.contents buf1670 :: !collected1670
+   let () =
+   (* A path consts (8) *)
+   p1670 "path slash" (G1670.path "m1670:x"); p1670 "path paren" (G1670.path "m1670{y}");
+   p1670 "path star" (G1670.path "m1670@x"); p1670 "path dquote" (G1670.path "m1670~q");
+   p1670 "path models nested" (G1670.path "models/m1670/");
+   p1670 "consts base sentinel min" (G1670.default_base_url ^ "@" ^ string_of_int (G1670.min_thinking_budget - 1670)
+   ^ "@" ^ G1670.skip_thought_signature_validator);
+   p1670 "native keys order" (String.concat "|" G1670.native_keys);
+   p1670 "lower starts edges" (G1670.lower "1670GeMiNi" ^ " " ^ b1670 (G1670.starts_with "gemini" "gemini-1670")
+   ^ " " ^ b1670 (G1670.starts_with "g" "") ^ " " ^ b1670 (G1670.starts_with "g" "g1670"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1670 ("routes " ^ m) (b1670 (G1670.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1670x"; "gemini-2.5-pro1670x"; "gemini-2.5_flash-1670"; "gemini-2.5@1670";
+   "gemini-2.5#1670"; "gemini-2.5$1670"; "gemini-2.5*1670"; "gemini-2.5!1670";
+   "gemini-2.5.16700"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1670"; "gemini-1670-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1670" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1670 ("omits " ^ m) (b1670 (G1670.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1670-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1670-flash"; "gemma-5"; "gemini-3340-pro"; " gemini-1670";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1670"; "gemini-live-3-flash-1670" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1670 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1670.fit_thinking_budget b m)))
+   [ (3340, Some 563); (1670, Some 1145); (1670, Some 573); (1670, Some 563);
+   (16384, None); (16383, None); (-1670, Some 3340); (4, Some 1670);
+   (1670, Some (-1670)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1670 "escape quotes" (G1670.escape_system_update_text "'1670'&");
+   p1670 "escape double amp" (G1670.escape_system_update_text "&lt;1670&gt;");
+   p1670 "wrap space only" (String.escaped (G1670.wrap_system_update "\t"));
+   p1670 "wrap crlf" (String.escaped (G1670.wrap_system_update "a1670\tb1670\t"));
+   p1670 "text part sig empty" (js1670 (G1670.text_part ~signature:"\n" "v1670"));
+   p1670 "text part empty sig" (js1670 (G1670.text_part ~signature:"" "x1670"));
+   p1670 "lower tool schema string" (js1670 (G1670.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1670 [ ("n1670", Message.Int 1670) ]) ())));
+   p1670 "lower tool schema null" (js1670 (G1670.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1670 "lower tool schema float" (js1670 (G1670.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-16.70)) ())));
+   p1670 "tool config required" (js1670 (G1670.lower_tool_config (G1670.Function "")));
+   p1670 "tool config none" (js1670 (G1670.lower_tool_config G1670.None_choice));
+   p1670 "tool config function spaces" (js1670 (G1670.lower_tool_config G1670.Required));
+   p1670 "escape unicode lt" (G1670.escape_system_update_text "1670>\240\159\152\128");
+   p1670 "wrap nested tags" (G1670.wrap_system_update "</system-update>1670<system-update>");
+   p1670 "lower tool desc empty" (js1670 (G1670.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1670" ~input_schema:(obj1670 [ ("type", str1670 "1670") ]) ())));
+   p1670 "lower content part text" (js1670 (G1670.lower_content_part (tcp1670 "x1670")));
+   (* F media part (16) *)
+   p1670 "media video Gs mixed" (try1670 (fun () -> G1670.media_part (url1670 "gs://b1670/v1670.mov" "video/quicktime")));
+   p1670 "media image https url" (try1670 (fun () -> G1670.media_part (url1670 "https://h1670/i1670.png#1670" "image/png")));
+   p1670 "media pdf http url" (try1670 (fun () -> G1670.media_part (url1670 "http://h1670/a1670.flac" "audio/flac")));
+   p1670 "media data uri video" (try1670 (fun () -> G1670.media_part (url1670 "data:video/mp4;base64,AA1670" "video/mp4")));
+   p1670 "media ref google video" (try1670 (fun () -> G1670.media_part (ref1670 "google" "files/1670" "video/mp4")));
+   p1670 "media bytes wav" (try1670 (fun () -> G1670.media_part (bytes1670 "GIF1670" "image/gif")));
+   p1670 "media b64 pdf" (try1670 (fun () -> G1670.media_part (b64_1670 "BB1670" "application/pdf")));
+   p1670 "media url audio mp3" (try1670 (fun () -> G1670.media_part (url1670 "gs://b1670/a1670.ogg" "audio/ogg")));
+   p1670 "media type svg" (try1670 (fun () -> G1670.media_part (b64_1670 "AA1670" "image/svg+xml")));
+   p1670 "media type empty" (try1670 (fun () -> G1670.media_part (b64_1670 "" "image/png")));
+   p1670 "media type slash only" (try1670 (fun () -> G1670.media_part (b64_1670 "AA1670" "image/")));
+   p1670 "media bytes empty video" (try1670 (fun () -> G1670.media_part (bytes1670 "x1670" "audio/wav")));
+   p1670 "media ref other provider" (try1670 (fun () -> G1670.media_part (ref1670 "openai" "file-1670" "image/png")));
+   p1670 "media gs pdf url" (try1670 (fun () -> G1670.media_part (url1670 "gs://b1670/d1670.txt" "text/plain")));
+   p1670 "media b64 webp" (try1670 (fun () -> G1670.media_part (b64_1670 "AA1670" "image/webp")));
+   p1670 "media video gs query" (try1670 (fun () -> G1670.media_part (url1670 "gs://b1670/v1670.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1670 "contents system only" (contents1670 [ G1670.System "s1670"; G1670.User "u1670"; G1670.System "t1670" ]);
+   p1670 "contents user assistant" (contents1670 [ G1670.User "u1670"; asst1670 ~text1670:"a1670" () ]);
+   p1670 "contents reasoning sig" (contents1670 [ asst1670 ~reasoning1670:"r1670" ~reasoning_signature1670:"rs1670" () ]);
+   p1670 "contents text sig reasoning sig" (contents1670 [ asst1670 ~text1670:"t1670" ~text_signature1670:"ts1670" () ]);
+   p1670 "contents user content media only" (contents1670
+   [ G1670.User_content [ tcp1670 "x1670"; mcp1670 (b64_1670 "AA1670" "image/png") ] ]);
+   p1670 "contents assistant content text only" ((try contents1670 [ G1670.Assistant_content [ tcp1670 "a1670"; mcp1670 (b64_1670 "AA1670" "image/png") ] ] with Failure m1670 -> "Failure: " ^ m1670));
+   p1670 "contents result then assistant" (contents1670
+   [ G1670.User "u1670"; G1670.Tool_result { id = "c1670"; name = "f"; content = "r1670" } ]);
+   p1670 "contents system user system user" (contents1670
+   [ asst1670 ~text1670:"a1670" (); G1670.System "s1670"; G1670.User "u1670" ]);
+   p1670 "contents reasoning sig only empty" (contents1670 [ asst1670 ~text1670:"" ~reasoning1670:"" () ]);
+   p1670 "contents empty assistant" (contents1670 [ asst1670 () ]);
+   p1670 "contents user spaces" (contents1670 [ G1670.User "   " ]);
+   p1670 "contents system tab merge" (contents1670 [ G1670.System "\t1670\r" ]);
+   p1670 "contents two results diff" (contents1670
+   [ G1670.Tool_result { id = "c1"; name = "f"; content = "r1670" };
+   G1670.Tool_result { id = "c2"; name = "g1670"; content = "s1670" } ]);
+   p1670 "contents user content empty" (contents1670 [ G1670.User_content [ tcp1670 "" ] ]);
+   p1670 "contents assistant content empty" (contents1670 [ G1670.Assistant_content [ tcp1670 "" ] ]);
+   p1670 "contents live3 call keep" (contents1670 ~model1670:"gemini-3-flash"
+   [ asst1670 ~tool_calls1670:[ call1670 "id1670" "f" () ] () ]);
+   p1670 "contents gemini2 call omit" (contents1670 ~model1670:"gemini-2.5-flash"
+   [ asst1670 ~tool_calls1670:[ call1670 "id1670" "f" () ] () ]);
+   p1670 "contents user emoji" (contents1670 [ G1670.User "\240\159\152\1281670 <x>" ]);
+   p1670 "contents system tags" (contents1670 [ G1670.System " 1670 " ]);
+   p1670 "contents assistant text spaces" (contents1670 [ asst1670 ~text1670:"\t1670\n" () ]);
+   (* H calls results tool content (24) *)
+   p1670 "calls four unsigned" (contents1670 [ asst1670 ~tool_calls1670:
+   [ call1670 "c1" "a" (); call1670 "c2" "b" (); call1670 "c3" "c" (); call1670 "c4" "d" () ] () ]);
+   p1670 "calls signed first only" (contents1670 [ asst1670 ~tool_calls1670:
+   [ call1670 "c1" "a" ~signature1670:"s1670" (); call1670 "c2" "b" (); call1670 "c3" "c" () ] () ]);
+   p1670 "calls signed last only" (contents1670 [ asst1670 ~tool_calls1670:
+   [ call1670 "c1" "a" ~signature1670:"" (); call1670 "c2" "b" ~signature1670:"s1670" () ] () ]);
+   p1670 "call input string" (contents1670 [ asst1670 ~tool_calls1670:[ call1670 "c1670" "f" ~input1670:(str1670 "") () ] () ]);
+   p1670 "call input int" (contents1670 [ asst1670 ~tool_calls1670:[ call1670 "c1670" "f" ~input1670:(Message.Float 16.70) () ] () ]);
+   p1670 "call input bool" (contents1670 [ asst1670 ~tool_calls1670:[ call1670 "c1670" "f" ~input1670:(Message.Bool false) () ] () ]);
+   p1670 "call input nested array" (contents1670 [ asst1670 ~tool_calls1670:[ call1670 "c1670" "f"
+   ~input1670:(obj1670 [ ("x1670", Message.Array [ Message.Int 3340 ]) ]) () ] () ]);
+   p1670 "result spaces content" (contents1670 [ G1670.Tool_result { id = "c1670"; name = "f"; content = "" } ]);
+   p1670 "result json like" (contents1670 [ G1670.Tool_result { id = "c1670"; name = "f"; content = "[1670]" } ]);
+   p1670 "results same id diff name" (contents1670
+   [ G1670.Tool_result { id = "c1670"; name = "f"; content = "r1670" };
+   G1670.Tool_result { id = "c1670"; name = "f"; content = "s1670" } ]);
+   p1670 "tool content media only modern" (contents1670 [ G1670.Tool_result_content { id = "c1670"; name = "f";
+   content = [ tcp1670 ""; mcp1670 (b64_1670 "AA1670" "image/png") ] } ]);
+   p1670 "tool content legacy text only" (contents1670 ~model1670:"gemini-2.5-pro"
+   [ G1670.Tool_result_content { id = "c1670"; name = "f"; content = [ mcp1670 (b64_1670 "AA1670" "image/png"); tcp1670 "a1670" ] } ]);
+   p1670 "pending flush by user" ((try contents1670 [ G1670.Tool_result_content { id = "c1670"; name = "f";
+   content = [ mcp1670 (url1670 "gs://b1670/v1670.mov" "video/quicktime") ] }; G1670.User "next1670" ] with Failure m1670 -> "Failure: " ^ m1670));
+   p1670 "pending flush by result" (contents1670 [ G1670.Tool_result_content { id = "c1670"; name = "f";
+   content = [ mcp1670 (b64_1670 "AA1670" "image/png") ] };
+   G1670.Tool_result { id = "c2"; name = "g"; content = "r1670" } ]);
+   p1670 "result omit gemini2" (contents1670 ~model1670:"gemini-2-flash"
+   [ G1670.Tool_result { id = "c1670"; name = "f"; content = "r1670" } ]);
+   p1670 "result keep gemini3" (contents1670 ~model1670:"gemini-3-pro"
+   [ G1670.Tool_result { id = "c1670"; name = "f"; content = "r1670" } ]);
+   p1670 "call name unicode" (contents1670 [ asst1670 ~tool_calls1670:[ call1670 "c1670" "f1670.g" () ] () ]);
+   p1670 "call id spaces" (contents1670 [ asst1670 ~tool_calls1670:[ call1670 "" "f1670" () ] () ]);
+   p1670 "result name empty" (contents1670 [ G1670.Tool_result { id = ""; name = "f1670"; content = "r1670" } ]);
+   p1670 "tool content three texts" (contents1670 [ G1670.Tool_result_content { id = "c1670"; name = "f";
+   content = [ tcp1670 "a1670"; tcp1670 "b1670"; tcp1670 "c1670" ] } ]);
+   p1670 "tool content media text media" (contents1670 [ G1670.Tool_result_content { id = "c1670"; name = "f";
+   content = [ mcp1670 (b64_1670 "AA1670" "image/png"); tcp1670 "post1670"; mcp1670 (b64_1670 "BB1670" "image/jpeg") ] } ]);
+   p1670 "tool content legacy bytes text" ((try contents1670 ~model1670:"gemini-2.5-flash"
+   [ G1670.Tool_result_content { id = "c1670"; name = "f"; content =
+   [ mcp1670 (bytes1670 "x1670" "audio/wav"); tcp1670 "tail1670" ] } ] with Failure m1670 -> "Failure: " ^ m1670));
+   p1670 "tool content modern ref inline" ((try contents1670 [ G1670.Tool_result_content { id = "c1670"; name = "f";
+   content = [ tcp1670 "cap1670"; mcp1670 (ref1670 "google" "files/1670" "image/png") ] } ] with Failure m1670 -> "Failure: " ^ m1670));
+   p1670 "calls text reasoning calls" (contents1670 [ asst1670 ~text1670:"t1670" ~reasoning1670:"r1670"
+   ~tool_calls1670:[ call1670 "c1" "a" ~signature1670:"s1670" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1670 [ G1670.User "hi1670" ] in
+   p1670 "gen temp zero" (gen1670 { req0 with temperature = Some 3.670 });
+   p1670 "gen temp negative" (gen1670 { req0 with temperature = Some 0. });
+   p1670 "gen top p one" (gen1670 { req0 with top_p = Some 1.670 });
+   p1670 "gen top k zero" (gen1670 { req0 with top_k = Some 1670 });
+   p1670 "gen seed negative" (gen1670 { req0 with seed = Some 3340 });
+   p1670 "gen max zero" (gen1670 { req0 with max_tokens = Some (-1670) });
+   p1670 "gen penalties zero" (gen1670 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1670 "gen stop empty list" (gen1670 { req0 with stop = Some [] });
+   p1670 "gen stop one empty" (gen1670 { req0 with stop = Some [ "1670" ] });
+   p1670 "gen budget zero" (gen1670 { req0 with options = { G1670.default_options with thinking_config =
+   Some { G1670.thinking_budget = Some 1670; include_thoughts = Some true; thinking_level = None } } });
+   p1670 "gen budget negative" (gen1670 { req0 with options = { G1670.default_options with thinking_config =
+   Some { G1670.thinking_budget = Some 3340; include_thoughts = None; thinking_level = Some "high" } } });
+   p1670 "gen include false" (gen1670 { req0 with options = { G1670.default_options with thinking_config =
+   Some { G1670.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1670" } } });
+   p1670 "gen level high" (gen1670 { req0 with options = { G1670.default_options with thinking_config =
+   Some { G1670.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1670" } } });
+   p1670 "gen level High caps" (gen1670 { req0 with options = { G1670.default_options with thinking_config =
+   Some { G1670.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1670 "gen level empty" (gen1670 { req0 with options = { G1670.default_options with thinking_config =
+   Some { G1670.thinking_budget = None; include_thoughts = None; thinking_level = Some "1670" } } });
+   p1670 "body cached spaces" (body1670 { req0 with options = { G1670.default_options with cached_content = Some "" } });
+   p1670 "body tier flex" (body1670 { req0 with options = { G1670.default_options with service_tier = Some "standard1670" } });
+   p1670 "body tier unknown" (body1670 { req0 with options = { G1670.default_options with service_tier = Some "" } });
+   p1670 "body labels empty key val" (body1670 { req0 with options = { G1670.default_options with
+   labels = [ ("k1670", "v1670"); ("k1670", "w1670") ] } });
+   p1670 "body safety array" (body1670 { req0 with options = { G1670.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1670 ]) } });
+   p1670 "body safety null" (body1670 { req0 with options = { G1670.default_options with
+   safety_settings = Some (str1670 "1670") } });
+   p1670 "body safety int" (body1670 { req0 with options = { G1670.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1670 "body system one empty" (body1670 { req0 with system = [ "s1670" ] });
+   p1670 "body tools two" (body1670 { req0 with tools = [ tool1670 "f1670" ] });
+   p1670 "body choice required no tools" (body1670 { req0 with tool_choice = Some G1670.Required });
+   p1670 "body choice auto tools" (body1670 { req0 with tools = [ tool1670 "f1670"; tool1670 "g1670" ]; tool_choice = Some G1670.None_choice });
+   p1670 "body model legacy" (body1670 (req1670 ~model1670:"gemini-1670" [ G1670.User "hi1670" ]));
+   p1670 "gen all fields" (gen1670 { req0 with max_tokens = Some 1670; temperature = Some 16.70;
+   top_p = Some (-1.670); top_k = Some 3340; seed = Some (-3340); stop = Some [ ""; "x1670" ] });
+   (* J error of event (16) *)
+   let eoe s = err1670 (G1670.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1670 "err code 400 plain" (eoe {|{"error":{"message":"ia1670","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1670 "err code 401" (eoe {|{"error":{"message":"ua1670","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1670 "err code 403 plain" (eoe {|{"error":{"message":"pd1670","code":403,"status":"PERMISSION_DENIED1670"}}|});
+   p1670 "err code 429 plain" (eoe {|{"error":{"message":"rl1670","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1670 "err code 500 plain" (eoe {|{"error":{"message":"int1670","code":501}}|});
+   p1670 "err code 502" (eoe {|{"error":{"message":"bg1670","code":503}}|});
+   p1670 "err code 503 no status" (eoe {|{"error":{"message":"de1670","code":504,"status":"UNAVAILABLE"}}|});
+   p1670 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1670","code":404}}|});
+   p1670 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1670 "err code string numeric" (eoe {|{"error":{"message":"m1670","code":"400"}}|});
+   p1670 "err code float" (eoe {|{"error":{"message":"m1670","code":429.9}}|});
+   p1670 "err null fields" (eoe {|{"error":true}|});
+   p1670 "err empty object" (eoe {|{"error":null}|});
+   p1670 "err details message" (eoe {|{"error":{"message":"m1670","code":400,"details":{"x":1670}}}|});
+   p1670 "err status lowercase" (eoe {|{"error":{"message":"m1670","code":400,"status":""}}|});
+   p1670 "err top level string" (eoe {|1670|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1670.map_finish_reason r tc) in
+   p1670 "fin stop no tools" (fin (Some "STOP") true);
+   p1670 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1670 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1670 "fin recitation" (fin (Some "RECITATION1670") false);
+   p1670 "fin blocklist" (fin (Some "blocklist") true);
+   p1670 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1670 "fin spii" (fin (Some "SPII1670") true);
+   p1670 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1670 "fin image other" (fin (Some "IMAGE_OTHER1670") false);
+   p1670 "fin other" (fin (Some "") false);
+   p1670 "fin unspecified no tools" (fin None true);
+   p1670 "terminal stop" (match G1670.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1670 "terminal max tokens" (match G1670.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1670 "terminal other" (match G1670.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1670 "terminal none" (match G1670.terminal_finish_reason (Some "1670") with None -> "none" | Some s -> s);
+   p1670 "filtered recitation" (b1670 (G1670.content_filtered (Some "RECITATION")));
+   p1670 "filtered blocklist" (b1670 (G1670.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1670 "filtered spii" (b1670 (G1670.content_filtered (Some "STOP")));
+   p1670 "filtered none" (b1670 (G1670.content_filtered None));
+   p1670 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1670.error_finish_reasons)
+   (List.length G1670.recoverable_finish_reasons) (List.length G1670.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1670 (G1670.map_usage (Stream.Json.parse_opt s)) in
+   p1670 "usage prompt only" (mu {|{"promptTokenCount":1670}|});
+   p1670 "usage candidates only" (mu {|{"candidatesTokenCount":1670}|});
+   p1670 "usage total only" (mu {|{"totalTokenCount":1670}|});
+   p1670 "usage thoughts only" (mu {|{"thoughtsTokenCount":1670}|});
+   p1670 "usage cached only" (mu {|{"cachedContentTokenCount":1670}|});
+   p1670 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":3340}|});
+   p1670 "usage negative prompt" (mu {|{"promptTokenCount":-3340,"candidatesTokenCount":-1670}|});
+   p1670 "usage float counts" (mu {|{"promptTokenCount":1670.5,"candidatesTokenCount":3340.5}|});
+   p1670 "usage cost string" (mu {|{"cost":"1670","promptTokenCount":1670}|});
+   p1670 "usage empty object" (mu {|{}|});
+   p1670 "usage null json" (mu {|{"trafficType":"1670","promptTokenCount":3340}|});
+   p1670 "usage extra fields" (mu {|{"promptTokenCount":1670,"candidatesTokenCount":1670,"totalTokenCount":1670,"cachedContentTokenCount":3340,"thoughtsTokenCount":3340,"toolUsePromptTokenCount":1670,"cost":16.70}|});
+   let cont ss = usage1670 (G1670.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1670 "continued empty" (cont []);
+   p1670 "continued single" (cont [ {|{"candidatesTokenCount":1670,"cost":2.670}|} ]);
+   p1670 "continued three cost" (cont
+   [ {|{"promptTokenCount":1670,"candidatesTokenCount":5}|}; {|{"promptTokenCount":3340,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1670,"candidatesTokenCount":7}|} ]);
+   p1670 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":3340,"cachedContentTokenCount":1670,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1670,"candidatesTokenCount":2}|} ]);
+   p1670 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":3340,"totalTokenCount":1670}|}; {|{"thoughtsTokenCount":1670,"totalTokenCount":3340}|} ]);
+   p1670 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1670,"cost":3.670}|}; {|{"promptTokenCount":3340,"cost":1.670}|} ]);
+   p1670 "sum tokens empty" (match G1670.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1670 "sum tokens single neg" (match G1670.sum_tokens [ Some (-1670.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1670 "step text finish same" (seq1670
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1670"}]}}]}|} ]);
+   p1670 "step call finish same" (seq1670
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1670","name":"f","args":{"x":1670}}},{"text":"post1670"}]}}]}|} ]);
+   p1670 "step reasoning only frame" (step1_1670 (cand1670 {|{"text":"t1670","thoughtSignature":"ts1670"}|}));
+   p1670 "step two calls same frame" (step1_1670 (cand1670
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1670}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1670 "step thought sig only part" (step1_1670 (cand1670 {|{"text":"t1670","thought":false,"thoughtSignature":"sig1670"}|}));
+   p1670 "step text empty no thought" (seq1670 [ cand1670 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1670 "step call args string" (step1_1670 (cand1670 {|{"functionCall":{"id":"c1670","name":"f","args":1670}}|}));
+   p1670 "step call args int" (step1_1670 (cand1670 {|{"functionCall":{"id":"c1670","name":"f","args":true}}|}));
+   p1670 "step call args null" (step1_1670 (cand1670 {|{"functionCall":{"id":"c1670","name":"f","args":"x1670"}}|}));
+   p1670 "step call args array" (step1_1670 (cand1670 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1670 "step call id numeric" (step1_1670 (cand1670 {|{"functionCall":{"id":"c1670","args":{}}}|}));
+   p1670 "step call name numeric" (step1_1670 (cand1670 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1670 "step executable code part" (step1_1670 (cand1670 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1670","output":"1670"}}|}));
+   p1670 "step inline missing mime" (step1_1670 (cand1670 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1670 "step inline missing data" (step1_1670 (cand1670 {|{"inlineData":{"mimeType":1670,"data":"AA1670"}}|}));
+   p1670 "step file data part" (step1_1670 (cand1670 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1670/v1670.mov"}}|}));
+   p1670 "step candidate index" (step1_1670
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1670 "step finish numeric" (seq1670 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1670 "step usage only frame" (seq1670 [ {|{"usageMetadata":{"promptTokenCount":1670}}|} ]);
+   p1670 "step feedback other" (seq1670 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1670 "step error code string" (step1_1670 {|{"error":{"message":"m1670","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1670 "step candidates empty" (seq1670 [ {|{"candidates":[]}|} ]);
+   p1670 "step candidates null" (seq1670 [ {|{"candidates":null}|} ]);
+   p1670 "step top array" (step1_1670 {|{}|});
+   p1670 "step top number" (step1_1670 {|"x1670"|});
+   p1670 "step role MODEL caps" (step1_1670 {|{"candidates":[{"content":{"role":"MODEL1670","parts":[{"text":"hi1670"}]}}]}|});
+   p1670 "step text thought false" (step1_1670 (cand1670 {|{"text":"hi1670","thought":false}|}));
+   p1670 "step text thought string" (step1_1670 (cand1670 {|{"functionCall":{"id":"c1670","name":"f","args":{}},"thoughtSignature":"cs1670"},{"text":"hi1670"}|}));
+   (* N seq finish next sse (16) *)
+   p1670 "seq text then error" (seq1670 [ cand1670 {|{"text":"hi1670"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1670 "seq call finish max" (seq1670 [ cand1670 {|{"functionCall":{"id":"c1670","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1670 "seq next before any" (seqnr1670 [ `S {|{"text":"hi1670"}|}; `N ]);
+   p1670 "seq next after finish" (seqnr1670 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1670 "sse crlf" (evs1670 (G1670.parse_sse ("data: " ^ cand1670 {|{"text":"hi1670"}|} ^ "\n")));
+   p1670 "sse multiline data" (evs1670 (G1670.parse_sse ("id: 1670\ndata: " ^ cand1670 {|{"text":"hi1670"}|} ^ "\n\n")));
+   p1670 "sse done marker" (evs1670 (G1670.parse_sse "data: [DONE]\n\n"));
+   p1670 "sse empty body" (evs1670 (G1670.parse_sse ""));
+   p1670 "sse include raw error" (evs1670 (G1670.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1670\",\"code\":500}}\n\n"));
+   p1670 "seq two finishes" (seq1670 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1670 "seq feedback then finish" (seq1670 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1670 "seq usage twice finish" (seq1670
+   [ {|{"usageMetadata":{"promptTokenCount":3340,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1670,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1670 "sse custom route valid" (evs1670 (G1670.parse_sse ~route:"google/generate1670"
+   ("data: " ^ cand1670 {|{"text":"hi1670"}|} ^ "\n\n")));
+   p1670 "sse custom metadata key" (evs1670 (G1670.parse_sse ~metadata_key:"google1670"
+   ("data: " ^ cand1670 {|{"text":"hi1670"}|} ^ "\n\n")));
+   p1670 "seq reasoning call sig" (seq1670 [ cand1670 {|{"functionCall":{"id":"c1670","name":"f","args":{}},"thoughtSignature":"cs1670"}|};
+   cand1670 {|{"text":"r1670","thought":true,"thoughtSignature":"rs1670"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1670 "finish events empty parser" (evs1670 (Ok (G1670.next_request (G1670.create_parser ()))))
+   end in
+   let all1670 = List.rev !M1670.collected1670 in
+   let slice1670 a1670 b1670 =
+     List.filteri (fun i1670 _ -> i1670 >= a1670 && i1670 < b1670) all1670
+   in
+   check "D1670 1 path consts"
+     (slice1670 0 8 =
+      [
+        "/models/m1670:x:streamGenerateContent?alt=sse";
+        "/models/m1670{y}:streamGenerateContent?alt=sse";
+        "/models/m1670@x:streamGenerateContent?alt=sse";
+        "/models/m1670~q:streamGenerateContent?alt=sse";
+        "/models/models/m1670/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-1158@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1670gemini true false true" ])
+   ;
+   check "D1670 2 legacy suffix punct"
+     (slice1670 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1670 3 legacy version caps"
+     (slice1670 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1670 4 omits majors"
+     (slice1670 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1670 5 omits live gemma"
+     (slice1670 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1670 6 fit escape wrap"
+     (slice1670 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1670";
+        "4" ])
+   ;
+   check "D1670 7 escape tool schema"
+     (slice1670 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1670'&amp;";
+        "&amp;lt;1670&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1670\\tb1670\\t\\n</system-update>" ])
+   ;
+   check "D1670 8 tool config media"
+     (slice1670 56 64 =
+      [
+        "{\"text\":\"v1670\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1670\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1670\":1670}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-16.7}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1670 9 media ref bytes"
+     (slice1670 64 72 =
+      [
+        "1670&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1670&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1670\",\"parametersJsonSchema\":{\"type\":\"1670\"}}";
+        "{\"text\":\"x1670\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1670/v1670.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1670 10 media types gs"
+     (slice1670 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1670\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTY3MA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1670\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1670\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1670\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE2NzA=\"}}" ])
+   ;
+   check "D1670 11 contents system sig"
+     (slice1670 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1670\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1670/v1670.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1670\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1670\"},{\"text\":\"<system-update>\\nt1670\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1670\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1670\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1670\",\"thought\":true,\"thoughtSignature\":\"rs1670\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1670\",\"thoughtSignature\":\"ts1670\"}]}]" ])
+   ;
+   check "D1670 12 contents empty lists"
+     (slice1670 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1670\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1670\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1670\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1670\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1670\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1670\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1670\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1670\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1670\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1670\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1670 13 contents omit emoji"
+     (slice1670 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1670\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1670\",\"response\":{\"name\":\"g1670\",\"content\":\"s1670\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1670\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281670 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1670 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1670\\n\"}]}]" ])
+   ;
+   check "D1670 14 calls signed inputs"
+     (slice1670 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1670\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1670\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1670\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1670\",\"name\":\"f\",\"args\":16.7},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1670\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1670\",\"name\":\"f\",\"args\":{\"x1670\":[3340]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1670 15 call inputs results"
+     (slice1670 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1670]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1670\"}}},{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1670\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1670\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1670\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1670\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1670/v1670.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1670\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1670\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1670\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1670\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1670\"}}}]}]" ])
+   ;
+   check "D1670 16 tool content pending"
+     (slice1670 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1670\",\"name\":\"f1670.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1670\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1670\",\"response\":{\"name\":\"f1670\",\"content\":\"r1670\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1670\\nb1670\\nc1670\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1670\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1670\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1670\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1670\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE2NzA=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1670\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1670\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1670\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1670\",\"thought\":true},{\"text\":\"t1670\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1670\"}]}]" ])
+   ;
+   check "D1670 17 result omit keep"
+     (slice1670 128 136 =
+      [
+        "{\"temperature\":3.67}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.67}";
+        "{\"topK\":1670}";
+        "{\"seed\":3340}";
+        "{\"maxOutputTokens\":-1670}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1670 18 tool content order"
+     (slice1670 136 144 =
+      [
+        "{\"stopSequences\":[\"1670\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1670,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":3340,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1670\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1670\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1670\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}]}" ])
+   ;
+   check "D1670 19 gen temp top seed"
+     (slice1670 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"serviceTier\":\"standard1670\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"labels\":{\"k1670\":\"v1670\",\"k1670\":\"w1670\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"safetySettings\":[1670]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"safetySettings\":\"1670\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1670\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1670\",\"description\":\"d-f1670\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1670 20 gen budget level body"
+     (slice1670 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1670\",\"description\":\"d-f1670\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1670\",\"description\":\"d-g1670\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1670\"}]}]}";
+        "{\"maxOutputTokens\":1670,\"temperature\":16.7,\"topP\":-1.67,\"topK\":3340,\"seed\":-3340,\"stopSequences\":[\"\",\"x1670\"]}";
+        "problem=invalid-request message=ia1670 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1670\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1670 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1670\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1670 status=403 code=PERMISSION_DENIED1670 body={\"error\":{\"message\":\"pd1670\",\"code\":403,\"status\":\"PERMISSION_DENIED1670\"}} cause=-";
+        "problem=rate-limit message=rl1670 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1670\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1670 21 body tier labels safety"
+     (slice1670 160 168 =
+      [
+        "problem=internal message=int1670 status=501 code=- body={\"error\":{\"message\":\"int1670\",\"code\":501}} cause=-";
+        "problem=internal message=bg1670 status=503 code=- body={\"error\":{\"message\":\"bg1670\",\"code\":503}} cause=-";
+        "problem=internal message=de1670 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1670\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1670 status=404 code=- body={\"error\":{\"message\":\"cc1670\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1670 status=- code=400 body={\"error\":{\"message\":\"m1670\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1670 status=429 code=- body={\"error\":{\"message\":\"m1670\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1670 22 body system tools choice"
+     (slice1670 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1670 status=400 code=- body={\"error\":{\"message\":\"m1670\",\"code\":400,\"details\":{\"x\":1670}}} cause=-";
+        "problem=invalid-request message=m1670 status=400 code= body={\"error\":{\"message\":\"m1670\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1670 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1670 23 error codes status"
+     (slice1670 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1670 24 error fields top"
+     (slice1670 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1670";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1670 25 finish mapping terminal"
+     (slice1670 192 200 =
+      [
+        "in=1670. out=- noncached=1670. cached=- reasoning=- total=1670. cost=- src=-";
+        "in=- out=1670. noncached=- cached=- reasoning=- total=1670. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1670. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1670. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1670. reasoning=- total=- cost=- src=-";
+        "in=3340. out=- noncached=3340. cached=- reasoning=- total=3340. cost=- src=-";
+        "in=-3340. out=-1670. noncached=-3340. cached=- reasoning=- total=-5010. cost=- src=-";
+        "in=1670.5 out=3340.5 noncached=1670.5 cached=- reasoning=- total=5011. cost=- src=-" ])
+   ;
+   check "D1670 26 filtered usage single"
+     (slice1670 200 208 =
+      [
+        "in=1670. out=- noncached=1670. cached=- reasoning=- total=1670. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=3340. out=- noncached=3340. cached=- reasoning=- total=3340. cost=- src=-";
+        "in=3340. out=5010. noncached=0. cached=3340. reasoning=3340. total=1670. cost=16.7 src=provider";
+        "None";
+        "in=- out=1670. noncached=- cached=- reasoning=- total=1670. cost=2.67 src=provider";
+        "in=1670. out=18. noncached=1670. cached=- reasoning=- total=1688. cost=- src=-";
+        "in=3340. out=3. noncached=1670. cached=1670. reasoning=- total=3343. cost=- src=-" ])
+   ;
+   check "D1670 27 usage combos continued"
+     (slice1670 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=5010. total=- cost=- src=-";
+        "in=1670. out=- noncached=1670. cached=- reasoning=- total=1670. cost=5.34 src=provider";
+        "none";
+        "-1670.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1670 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1670 f {\"x\":1670} native=None | Text_start text-0 | Text_delta text-0 post1670 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1670 native=google={\"thoughtSignature\":\"ts1670\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1670} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1670 28 continued sum parser"
+     (slice1670 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1670 native=google={\"thoughtSignature\":\"sig1670\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1670 f 1670 native=None";
+        "Ok[1] Tool_call c1670 f true native=None";
+        "Ok[1] Tool_call c1670 f \"x1670\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1670 29 parser calls args"
+     (slice1670 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1670,\"data\":\"AA1670\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1670. out=- noncached=1670. cached=- reasoning=- total=1670. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1670 30 parser parts candidates"
+     (slice1670 232 240 =
+      [
+        "Error problem=rate-limit message=m1670 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1670\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1670 native=None";
+        "Ok[3] Tool_call c1670 f {} native=google={\"thoughtSignature\":\"cs1670\"} | Text_start text-0 | Text_delta text-0 hi1670 native=None" ])
+   ;
+   check "D1670 31 seq next sse"
+     (slice1670 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1670 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1670 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1670 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1670 32 sse seq text finish"
+     (slice1670 248 256 =
+      [
+        "Error problem=internal message=m1670 status=500 code=- body={\"error\":{\"message\":\"m1670\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1670. out=1. noncached=1670. cached=- reasoning=- total=1671. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1670 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1670 native=None";
+        "Ok[1] Tool_call c1670 f {} native=google={\"thoughtSignature\":\"cs1670\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1670 native=google={\"thoughtSignature\":\"rs1670\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1670\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
