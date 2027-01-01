@@ -12802,12 +12802,41 @@ let browser_tunnel state request =
 
 (* --- credential / project.update / permission.saved.update --- *)
 
+(* handlers/credential.ts entries(): the public active flag is
+   derived, not the stored one. selected is overwritten per
+   integrationID while walking credential.all() order (active
+   ASC, time_created ASC, id ASC), so exactly the last row per
+   integration reports active=true -- the newest stored-active
+   row when one exists, otherwise the newest row overall
+   (legacy NULL-active rows select their newest). *)
+let credential_entries rows =
+  let selected =
+    List.fold_left
+      (fun acc item ->
+        match (string_field item "integrationID", string_field item "id") with
+        | Some integration_id, Some id ->
+            (integration_id, id)
+            :: List.filter (fun (key, _) -> key <> integration_id) acc
+        | _ -> acc)
+      [] rows
+  in
+  List.map
+    (fun item ->
+      let active =
+        match (string_field item "integrationID", string_field item "id") with
+        | Some integration_id, Some id ->
+            List.assoc_opt integration_id selected = Some id
+        | _ -> false
+      in
+      merge (Json.Object [ ("active", Json.Bool active) ]) item)
+    rows
+
 let credential_handler state request operation params =
   let credentials = collection state "credential" in
   match operation with
   | "credential.list" -> (
       match sync_credentials state with
-      | Ok () -> Some (data (Json.Array !credentials))
+      | Ok () -> Some (data (Json.Array (credential_entries !credentials)))
       | Error message -> Some (error "UnknownError" [] message))
   | "credential.create" -> (
       match parse_body request with
@@ -12841,7 +12870,21 @@ let credential_handler state request operation params =
                             entry.Credential.id entry.Credential.active;
                           match sync_credentials state with
                           | Ok () ->
-                              Some (data (credential_entry_json entry))
+                              let shaped =
+                                List.find_opt
+                                  (fun item ->
+                                    string_field item "id"
+                                    = Some entry.Credential.id)
+                                  (credential_entries !credentials)
+                              in
+                              Some
+                                (data
+                                   (Option.value shaped
+                                      ~default:
+                                        (merge
+                                           (Json.Object
+                                              [ ("active", Json.Bool false) ])
+                                           (credential_entry_json entry))))
                           | Error message ->
                               Some (error "UnknownError" [] message))
                       | Error (Sqlite_store.Invalid _) ->
@@ -12872,16 +12915,22 @@ let credential_handler state request operation params =
                      [ ("resource", Json.String id) ]
                      ("Credential already exists: " ^ id))
               else
-                let has_active =
-                  List.exists
-                    (fun item ->
-                      string_field item "integrationID" = Some integration_id
-                      && Json.find "active" item = Some (Json.Bool true))
-                    !credentials
+                (* core create: activate unless activate=false and a
+                   current selection exists; pin a legacy selection
+                   (stored inactive) before inserting a newer row. *)
+                let current =
+                  List.fold_left
+                    (fun acc item ->
+                      if
+                        string_field item "integrationID"
+                        = Some integration_id
+                      then Some item
+                      else acc)
+                    None !credentials
                 in
                 let activate =
                   match Json.find "activate" payload with
-                  | Some (Json.Bool false) -> not has_active
+                  | Some (Json.Bool false) -> Option.is_none current
                   | _ -> true
                 in
                 if activate then
@@ -12896,7 +12945,25 @@ let credential_handler state request operation params =
                             (Json.Object [ ("active", Json.Bool false) ])
                             item
                         else item)
-                      !credentials;
+                      !credentials
+                else
+                  (match current with
+                  | Some current
+                    when Json.find "active" current
+                         <> Some (Json.Bool true) ->
+                      credentials :=
+                        List.map
+                          (fun item ->
+                            if
+                              string_field item "id"
+                              = string_field current "id"
+                            then
+                              merge
+                                (Json.Object [ ("active", Json.Bool true) ])
+                                item
+                            else item)
+                          !credentials
+                  | _ -> ());
                 let entry =
                   Json.Object
                     [
@@ -12912,7 +12979,18 @@ let credential_handler state request operation params =
                 in
                 credentials := !credentials @ [ entry ];
                 credential_created_events state integration_id id activate;
-                Some (data entry)))
+                let shaped =
+                  List.find_opt
+                    (fun item -> string_field item "id" = Some id)
+                    (credential_entries !credentials)
+                in
+                Some
+                  (data
+                     (Option.value shaped
+                        ~default:
+                          (merge
+                             (Json.Object [ ("active", Json.Bool false) ])
+                             entry)))))
           | _ ->
               Some
                 (invalid "integrationID and value are required")))
