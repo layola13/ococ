@@ -1472,7 +1472,7 @@ let load_artifacts state db =
         "title"; "entry"; "url"; "visibility"; "destination";
         "manifest"; "receipt"; "time_created"; "time_updated";
       ]
-      "FROM artifact ORDER BY time_updated DESC, id ASC"
+      "FROM artifact ORDER BY time_updated DESC, id DESC"
   with
   | Error _ -> ()
   | Ok rows ->
@@ -9023,6 +9023,26 @@ let artifact_handler state request operation params =
                    match provider with
                    | None -> true
                    | Some id -> string_field info "provider" = Some id)
+            (* artifact.ts list: orderBy desc(time_updated),
+               desc(id) -- most recently updated first, equal
+               stamps break by descending id, whatever order
+               the collection holds (create prepends, update
+               keeps its slot, load seeds). *)
+            |> List.sort (fun a b ->
+                   let info_a = artifact_info_json a in
+                   let info_b = artifact_info_json b in
+                   let updated info =
+                     Option.value (time_field info "updated")
+                       ~default:0
+                   in
+                   match compare (updated info_b) (updated info_a) with
+                   | 0 ->
+                       String.compare
+                         (Option.value (string_field info_b "id")
+                            ~default:"")
+                         (Option.value (string_field info_a "id")
+                            ~default:"")
+                   | order -> order)
             |> List.map artifact_info_json
           in
           Some (loc (Json.Array items))
