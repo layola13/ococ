@@ -12067,6 +12067,102 @@ let blob_list_limit request =
             (pv_kind_error_early "Query"
                "Expected an integer\n  at [\"limit\"]"))
 
+(* experimental.media.get (handlers/media.ts over
+   core/session/blob.ts read): only a blob some message or inbox
+   item still references is served -- a blob_v2 row with a
+   blob_ref_v2 link (bytes under <data>/blobs/<hash>), else a
+   legacy blob row with a blob_ref link (bytes in its data
+   column). Unreferenced or missing reads as FileNotFoundError
+   on the media path. Inline content-type only for
+   png/jpeg/gif/webp; everything else is octet-stream. *)
+let media_get state request params =
+  let hash = Option.value (List.assoc_opt "hash" params) ~default:"" in
+  let not_found =
+    error "FileNotFoundError"
+      [ ("path", Json.String ("/api/experimental/media/" ^ hash)) ]
+      ("Media blob not found: " ^ hash)
+  in
+  let found =
+    match state.db with
+    | None -> None
+    | Some db -> (
+        let v2 =
+          match
+            Sqlite_store.query_one db [ "mime" ]
+              (Printf.sprintf
+                 "FROM blob_v2 WHERE hash = %s AND EXISTS (SELECT 1                   FROM blob_ref_v2 WHERE blob_ref_v2.blob_id =                   blob_v2.id) LIMIT 1"
+                 (Sqlite_store.sql_text hash))
+          with
+          | Ok (Some [ Some mime ]) -> (
+              match
+                read_file_bytes (Filename.concat (blob_dir state) hash)
+              with
+              | Some data -> Some (mime, data)
+              | None -> None)
+          | _ -> None
+        in
+        match v2 with
+        | Some _ as found -> found
+        | None -> (
+            match
+              Sqlite_store.query_one db [ "mime"; "data" ]
+                (Printf.sprintf
+                   "FROM blob WHERE hash = %s AND EXISTS (SELECT 1                     FROM blob_ref WHERE blob_ref.hash = blob.hash)                     LIMIT 1"
+                   (Sqlite_store.sql_text hash))
+            with
+            | Ok (Some [ Some mime; Some data ]) -> Some (mime, data)
+            | _ -> None))
+  in
+  match found with
+  | None -> not_found
+  | Some (mime, data) ->
+      let etag = "\"" ^ hash ^ "\"" in
+      let headers =
+        [
+          ("cache-control", "private, max-age=31536000, immutable");
+          ("etag", etag);
+          ("content-disposition", content_disposition "");
+          ( "content-security-policy",
+            "default-src 'none'; img-src 'self'; media-src 'self'; sandbox"
+          );
+          ("referrer-policy", "no-referrer");
+          ("x-content-type-options", "nosniff");
+        ]
+      in
+      let not_modified =
+        match Http_server.header request "if-none-match" with
+        | Some value ->
+            List.exists
+              (fun tag ->
+                let tag = Http_server.trim tag in
+                let stripped =
+                  if
+                    String.length tag >= 2
+                    && (String.sub tag 0 2 = "W/"
+                       || String.sub tag 0 2 = "w/")
+                  then String.sub tag 2 (String.length tag - 2)
+                  else tag
+                in
+                tag = "*" || stripped = etag)
+              (String.split_on_char ',' value)
+        | None -> false
+      in
+      if not_modified then
+        { Http_server.status = 304; headers; body = "" }
+      else
+        let content_type =
+          if
+            List.mem mime
+              [ "image/png"; "image/jpeg"; "image/gif"; "image/webp" ]
+          then mime
+          else "application/octet-stream"
+        in
+        {
+          Http_server.status = 200;
+          headers = ("content-type", content_type) :: headers;
+          body = data;
+        }
+
 (* handlers/blob.ts over Blob_store (core blob-store.ts): every
    operation queries blob_v2 directly; bytes live on disk under
    their hash, never in a resident collection. Without a
@@ -15641,6 +15737,7 @@ let handler state (request : Http_server.request)
   | "experimental.automation.pause" | "experimental.automation.resume"
   | "experimental.automation.run" | "experimental.automation.delete" ->
       automation_handler state request operation params
+  | "experimental.media.get" -> Some (media_get state request params)
   | "experimental.blob.list" | "experimental.blob.create"
   | "experimental.blob.get" | "experimental.blob.content"
   | "experimental.blob.update" | "experimental.blob.remove" ->
