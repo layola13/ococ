@@ -846,9 +846,13 @@ let flag_registry =
     "sidebar_multi_select"; "env_secrets";
   ]
 
-(* v2.5.1 binary reports three UI flags; sidebar_multi_select /
-   no_project joined the registry after that build. *)
-let flag_ui = [ "full_codemode"; "mcp_apps"; "env_secrets" ]
+(* ConfigFlag.ui at the aligned v2.6.6 (schema/src/config/flag.ts):
+   five keys in this order. The v2.5.1 binary reported only the
+   first three; sidebar_multi_select / no_project joined after
+   that build. *)
+let flag_ui =
+  [ "full_codemode"; "mcp_apps"; "env_secrets"; "sidebar_multi_select";
+    "no_project" ]
 
 let flag_opt_in_only =
   [ "todo"; "codemode_wait"; "env_secrets"; "model_speeds";

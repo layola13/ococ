@@ -138,8 +138,9 @@ let () =
   let r = call "GET" "/api/experimental/automation" () in
   check "automation list" (r.status = 200);
   let r = call "GET" "/api/experimental/flag" () in
-  check "flag ui three keys"
-    (r.status = 200 && not (contains r.body "sidebar_multi_select"));
+  check "flag ui five keys"
+    (r.status = 200 && contains r.body "\"sidebar_multi_select\""
+     && contains r.body "\"no_project\"");
   (* blob cursor nulls + limit validation *)
   let r = call "GET" "/api/experimental/blob" () in
   check "blob cursor empty omitted"

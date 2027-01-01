@@ -14759,12 +14759,20 @@ let handler state (request : Http_server.request)
       Some
         (loc
            (Json.Object
-              (List.filter_map
+              (List.map
                  (fun key ->
-                   Option.map
-                     (fun value -> (key, value))
-                     (Json.find key state.flags))
-                 [ "full_codemode"; "mcp_apps"; "env_secrets" ])))
+                   ( key,
+                     match Json.find key state.flags with
+                     | Some (Json.Bool _ as value) -> value
+                     | _ -> Json.Bool false ))
+                 (* ConfigFlag.ui order at aligned v2.6.6;
+                    sidebar_multi_select / no_project joined
+                    after the v2.5.1 three-key list (par764).
+                    The original resolve produces every registry
+                    key, so flag.get always lists all five; a
+                    missing stored value reads as off. *)
+                 [ "full_codemode"; "mcp_apps"; "env_secrets";
+                   "sidebar_multi_select"; "no_project" ])))
   | "experimental.usage.limits" ->
       (* handlers/usage.ts: UsageLimits.get, null when the
          location is not signed in to Console, Unavailable as
