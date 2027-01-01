@@ -15096,8 +15096,20 @@ let handler state (request : Http_server.request)
   | "websearch.query" -> Some (websearch_query state request)
   | "rpc.call" -> Some (rpc_call state request params)
   | "experimental.job.cancel" -> Some (job_cancel state request params)
-  | "experimental.job.list" ->
+  | "experimental.job.list" -> (
       let session_filter = Http_server.query_param request "sessionID" in
+      (* handlers/job.ts list resolves a supplied sessionID first
+         (sessions.get, Session.NotFoundError mapped by
+         missingSession): an unknown session is a 404
+         SessionNotFoundError before any kind/status/descendants
+         filtering, not an empty list. Resolution reuses the
+         par765 fed lookup hook (cli wires Session_store) with
+         attached-db session rows as fallback; a state with
+         neither cannot verify existence and rides as before. *)
+      match session_filter with
+      | Some session_id when automation_session state session_id = `Unknown ->
+          Some (automation_session_not_found session_id)
+      | _ ->
       let kind_filter = Http_server.query_param request "kind" in
       let status_filter = Http_server.query_param request "status" in
       let descendants =
@@ -15155,7 +15167,7 @@ let handler state (request : Http_server.request)
                   | None -> true
                   | Some status -> field "status" item = Some status)
       in
-      Some (plain (Json.Array jobs))
+      Some (plain (Json.Array jobs)))
   | "experimental.skill.file" -> Some (skill_file state request params)
   | "integration.get" | "experimental.integration.wellknown.add"
   | "integration.connect.key" | "integration.connect.external"
