@@ -493239,4 +493239,813 @@ let () =
         "Ok[1] Tool_call c1730 f {} native=google={\"thoughtSignature\":\"cs1730\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1730 native=google={\"thoughtSignature\":\"rs1730\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1730\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1731 Ai_core four-hundred-seventh
+     deep boundary remainder: rotation D1728
+     Ai_core four-hundred-sixth/D1729
+     Provider_openai four-hundred-sixth/D1730
+     Provider_gemini four-hundred-sixth, this
+     Ai_core four-hundred-seventh, next
+     D1732 Provider_openai four-hundred-seventh;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1728-D1730 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with four
+     hundred and six prior faces still has
+     a full remainder (167/256 values differ
+     from D1728 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1728 with
+     1731/3462 values (gen1731 flips 190/190
+     gen575 pairs forward a->b, opposite D1728
+     base direction, same base as D1725;
+     pair142 reverse exception
+     per D1728 state,
+     pattern matched in normalized
+     spelling value-preserving,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     no new invalid escape,
+     escapes only quote/b/n/r/t/u/x,
+     tier missing measured forward-noexc
+     2, forward+single best 1 pair142,
+     reverse-noexc 186,
+     reverse+single best 185 pair0,
+     forward-adjusted-noexc 1,
+     forward-adjusted+single best 0
+     pair142, unique zero tier fwd-adj+exc,
+     no no-exception zero tier,
+     see gen1731.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1731 = Ai_core in
+   let module M1731 = Ai_core.Media in
+   let module C1731 = Ai_core.Cache_policy in
+   let js1731 = Json.to_string in
+   let parse1731 s1731 =
+     match Json.parse s1731 with Ok j1731 -> j1731 | Error _ -> failwith s1731
+   in
+   let b1731 = string_of_bool in
+   let mjs1731 =
+     let rec go1731 = function
+       | Message.Null -> "null"
+       | Message.Bool x1731 -> string_of_bool x1731
+       | Message.Int i1731 -> string_of_int i1731
+       | Message.Float f1731 -> string_of_float f1731
+       | Message.String s1731 -> "\"" ^ s1731 ^ "\""
+       | Message.Array xs1731 ->
+           "[" ^ String.concat "," (List.map go1731 xs1731) ^ "]"
+       | Message.Object fs1731 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1731, v1731) -> "\"" ^ k1731 ^ "\":" ^ go1731 v1731) fs1731)
+           ^ "}"
+     in
+     go1731
+   in
+   let fo1731 = function None -> "None" | Some f1731 -> string_of_float f1731 in
+   let hex1731 s1731 =
+     String.concat ""
+       (List.init (String.length s1731)
+          (fun i1731 -> Printf.sprintf "%02x" (Char.code s1731.[i1731])))
+   in
+   let collected1731 = ref [] in
+   let p1731 _label1731 v1731 = collected1731 := v1731 :: !collected1731 in
+  (
+  (* token *)
+  p1731 "sub zero neg" (fo1731 (A1731.subtract_tokens (Some 0.) (Some (-1731.))));
+  p1731 "sub inf neginf" (fo1731 (A1731.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1731 "sub nan" (fo1731 (A1731.subtract_tokens (Some nan) (Some nan)));
+  p1731 "sub tiny" (fo1731 (A1731.subtract_tokens (Some 3462.) (Some 1731.5)));
+  p1731 "sum frac pair" (fo1731 (A1731.sum_tokens [Some 1731.5; Some (-1731.5); None]));
+  p1731 "sum big" (fo1731 (A1731.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1731 "sum two none" (fo1731 (A1731.sum_tokens [None; None]));
+  p1731 "sum cancel" (fo1731 (A1731.sum_tokens [Some 2.731; Some (-1.731); Some 3462.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1731 "visible neg o" (string_of_float (A1731.visible_output_tokens (usage (Some 3462.) (Some 3462.))));
+  p1731 "visible r half" (string_of_float (A1731.visible_output_tokens (usage (Some (-1731.)) (Some 0.))));
+  p1731 "visible neg pos r" (string_of_float (A1731.visible_output_tokens (usage None None)));
+  p1731 "visible none r" (string_of_float (A1731.visible_output_tokens (usage (Some 1731.) (Some (-3462.)))));
+  (* tool result *)
+  p1731 "trv text type" (js1731 (A1731.tool_result_value ~result_type:"error" (Json.String "e1731")));
+  p1731 "trv default type" (js1731 (A1731.tool_result_value (Json.Array [Json.Number "1731"])));
+  p1731 "trv empty type" (js1731 (A1731.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1731 "trv caps error" (js1731 (A1731.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1731 ("is_trv2 "^s) (b1731 (A1731.is_tool_result_value (parse1731 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1731"}|};
+     {|{"type":"content","value":1731}|}; {|{"type":"content","value":[{"type":"file","uri":"u1731"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1731|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1731 ("san2 "^l) (hex1731 (A1731.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1731");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1731 "sanjson str top" (js1731 (A1731.sanitize_json (Json.String "a1731\xed\xb0\x80")));
+  p1731 "sanjson key surrogate" (js1731 (A1731.sanitize_json (Json.Object [("k1731\xed\xa0\x80",Json.String "v1731")])));
+  p1731 "sanjson nested arr" (js1731 (A1731.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1731",Json.Array [Json.Object [("c1731",Json.String "\xed\xb0\x801731")]])]])])));
+  (* allow *)
+  p1731 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1731.Allow.atom lor A1731.Allow.collection) (A1731.Allow.all land A1731.Allow.special) (A1731.Allow.bool land A1731.Allow.str) (lnot 1731) (A1731.Allow.infinity land A1731.Allow.neg_infinity) (A1731.Allow.arr lor A1731.Allow.obj) (A1731.Allow.num land A1731.Allow.bool) (A1731.Allow.str lor A1731.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1731 ("repair2 "^String.escaped s) (String.escaped (A1731.repair_json s)))
+    [{|{"i":1731,}|}; "{'j':3462}"; {|"\udc00\ud800"|}; {|"\u1731"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1731 (match allow with None -> A1731.parse_partial s | Some a -> A1731.parse_partial ~allow:a s)
+    with A1731.Partial_json m -> "Partial:"^m | A1731.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1731 ("pp2 "^String.escaped s) (pp s))
+    ["0x1731"; "[1731,3462)"; {|{"a":1731)}|}; "\"x1731\"z"; "[1731:3462]"; "null1731"; "true1731"; "false1731";
+     "[.1731]"; "+1731"; "1731e+"; ".1731"; "\"t1731"; "[1731,3462;]"; {|{'a':1731}|};
+     "[1731e999]"; "\t[1731]\r"];
+  p1731 "pp allow num str2" (pp ~allow:A1731.Allow.num "true");
+  p1731 "pp allow str num2" (pp ~allow:A1731.Allow.str "null");
+  p1731 "pp allow arr obj2" (pp ~allow:A1731.Allow.arr "{\"a\":1731}");
+  p1731 "pp allow obj arr2" (pp ~allow:A1731.Allow.obj "\"s1731\"");
+  p1731 "pp allow inf neg2" (pp ~allow:A1731.Allow.infinity "-Infinity");
+  p1731 "pp allow neginf pos2" (pp ~allow:A1731.Allow.neg_infinity "Infinity");
+  p1731 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1731 "pp allow atom arr2" (pp ~allow:A1731.Allow.atom "{\"a\":1731}");
+  (* merge *)
+  p1731 "merge patch scalar over obj" (js1731 (A1731.merge_json (parse1731 {|{"a":1731}|}) (parse1731 {|{"a":{"b":3462}}|})));
+  p1731 "merge arr over arr" (js1731 (A1731.merge_json (parse1731 {|{"a":[1731]}|}) (parse1731 {|{"a":1731}|})));
+  p1731 "merge empty obj patch" (js1731 (A1731.merge_json (parse1731 {|{"a":1731}|}) (parse1731 {|{}|})));
+  p1731 "merge null base" (js1731 (A1731.merge_json Json.Null (parse1731 {|{"a":1731}|})));
+  p1731 "merge deep keep sibling" (js1731 (A1731.merge_json (parse1731 {|{"a":{"b":1731,"c":3462}}|}) (parse1731 {|{"a":{"c":5193}}|})));
+  p1731 "merge when in patch only" (js1731 (A1731.merge_json (parse1731 {|{"when":{"x":1731},"a":1731}|}) (parse1731 {|{"a":3462}|})));
+  p1731 "merge num base obj patch" (js1731 (A1731.merge_json (Json.String "s1731") (parse1731 {|{"a":1731}|})));
+  (* cost_matches *)
+  let cm w facts = match A1731.cost_matches (parse1731 w) facts with None -> "None" | Some v -> b1731 v in
+  p1731 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1731 "cm all both true" (cm {|{"all":[{"x":{"equals":1731}},{"y":{"equals":3462}}]}|} [("x",A1731.Fact_number 1731.);("y",A1731.Fact_number 1731.)]);
+  p1731 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1731}},{"y":{"equals":3462}}]}|} [("y",A1731.Fact_number 3462.)]);
+  p1731 "cm not missing" (cm {|{"not":{"x":{"equals":1731}}}|} [("x",A1731.Fact_number 1731.)]);
+  p1731 "cm not scalar" (cm {|{"not":"x1731"}|} []);
+  p1731 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1731.Fact_number 1731.)]);
+  p1731 "cm equals num vs str" (cm {|{"x":{"equals":1731}}|} [("x",A1731.Fact_string "1731")]);
+  p1731 "cm in nums" (cm {|{"x":{"in":[1731,3462]}}|} [("x",A1731.Fact_number 3462.)]);
+  p1731 "cm lt str bound" (cm {|{"x":{"lt":1731}}|} [("x",A1731.Fact_number 1731.)]);
+  p1731 "cm gte eq bound" (cm {|{"x":{"gte":3462}}|} [("x",A1731.Fact_number 1731.)]);
+  p1731 "cm lte over" (cm {|{"x":{"lte":3462}}|} [("x",A1731.Fact_number 3462.)]);
+  p1731 "cm unknown key cond" (cm {|{"x":{"neq":1731}}|} [("x",A1731.Fact_number 3462.)]);
+  (* override/factor *)
+  p1731 "override overrides null" (js1731 (A1731.cost_override (parse1731 {|{"price":1731,"overrides":null}|}) []));
+  p1731 "override string item" (js1731 (A1731.cost_override (parse1731 {|{"price":1731,"overrides":["x1731"]}|}) []));
+  p1731 "override no when match" (js1731 (A1731.cost_override (parse1731 {|{"price":1731,"overrides":[{"when":{"x":{"equals":1}},"price":3462},{"price":5193}]}|}) []));
+  p1731 "override when missing fact" (js1731 (A1731.cost_override (parse1731 {|{"price":1731,"overrides":[{"when":{"x":{"equals":1731}},"price":3462},{"price":5193}]}|}) []));
+  let cf f path = string_of_float (A1731.cost_factor_at (parse1731 f) path) in
+  p1731 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1731 "cf deep num" (cf {|{"a":{"b":3462}}|} ["a";"b"]);
+  p1731 "cf scalar mid path" (cf {|{"a":1731}|} ["a";"b"]);
+  p1731 "cf numeric string" (cf {|{"a":"x1731"}|} ["a"]);
+  p1731 "cf empty path obj" (cf {|1731|} []);
+  p1731 "cf arr leaf" (cf {|{"a":[1731,3462]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1731.estimate_cost (parse1731 cost) u facts) in
+  let u = A1731.empty_cost_usage in
+  p1731 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3462.; cache_read_input_tokens=Some 3462.} []);
+  p1731 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1731 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1731.; reasoning_tokens=Some 3462.} []);
+  p1731 "est websearch zero" (est {|{"webSearch":{"price":1731}}|} {u with web_searches=Some 2.} []);
+  p1731 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1731}]}|}
+    {u with input_tokens=Some 1731.} [("x",A1731.Fact_number 1.)]);
+  p1731 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1731}}}|} {u with media=[("audio","input",[("seconds",3462.)])]} []);
+  p1731 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1731000.; input_tokens=Some 3462.} []);
+  p1731 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1731.Fact_string s->s|A1731.Fact_number n->string_of_float n|A1731.Fact_bool x->b1731 x))
+    (A1731.cost_facts ~usage:usg ~body:(parse1731 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1731 "facts tier string" (facts {|{"service_tier":"flex1731","speed":"fast1731"}|} Turn.empty_usage None);
+  p1731 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1731 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3462.; cacheReadInputTokens=Some 3462.} None);
+  p1731 "trim no slash" (String.escaped (A1731.trim_base_url "http://h1731/api/"));
+  p1731 "trim empty" (String.escaped (A1731.trim_base_url "/"));
+  p1731 "encode reserved" (A1731.encode_uri_component "a+b=c&d");
+  p1731 "encode tilde bang" (A1731.encode_uri_component "!1731*()");
+  p1731 "encode space pct" (A1731.encode_uri_component "x@y:z1731");
+  List.iter (fun s -> p1731 ("valid2 "^s) (b1731 (A1731.valid_url s)))
+    ["http://h1731:80/x"; "wss://h/x1731"; "https://h/%2"; "http://h1731-";
+     "https://h/p#1731"; "http://[::1]"; "http://h:0"; "http://.h1731"];
+  p1731 "query append second" (A1731.apply_query "http://h/p#frag" [("z",["1731"])]);
+  p1731 "query empty val" (A1731.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1731 "query dup keys list" (A1731.apply_query "http://h/p?a=0" [("a",["1731";"3462"])]);
+  p1731 "query multi vals2" (A1731.apply_query "http://h/p" [("a",[]);("b",["1731"])]);
+  p1731 "render slash path" (match A1731.endpoint_render ~base_url:"http://h/api/" ~path:"v1731" () with Ok s->s|Error e->e);
+  p1731 "render query list" (match A1731.endpoint_render ~base_url:"http://h/" ~path:"/v1731" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1731 "render no base path" (match A1731.endpoint_render ~base_url:"" ~path:"/v1731" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1731.history_message = { role; content } in
+  let call id name ns pe = A1731.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1731.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1731.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1731.History_text t -> "text:"^t | A1731.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1731.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1731 r.result | A1731.History_file j -> "file:"^js1731 j) m.content)^"]") msgs) in
+  let txt v = parse1731 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1731 "norm call result same msg" (show (A1731.normalize_tool_history [msg "assistant" [A1731.History_text "first1731"]; msg "assistant" [call "c1731" "f1731" None false];
+    msg "tool" [res "c1731" "f1731" None false (txt "ok1731")]]));
+  p1731 "norm pe call only" (show (A1731.normalize_tool_history [msg "assistant" [call "1731" "h1731" (Some "ns1731") true]; msg "tool" [res "1731" "h1731" (Some "ns1731") true (txt "ok1731")]]));
+  p1731 "norm dup result" (show (A1731.normalize_tool_history [msg "assistant" [call "1731" "f" None false; call "3462" "g" None true];
+    msg "tool" [res "1731" "f" None false (txt "a1731"); res "3462" "g" None true (txt "dup1731")]]));
+  p1731 "norm system only" (show (A1731.normalize_tool_history [msg "system" [A1731.History_text "dev1731"]]));
+  p1731 "norm file part" (show (A1731.normalize_tool_history [msg "user" [A1731.History_file (parse1731 {|{"uri":"u1731.png","mime":"image/png"}|})]]));
+  p1731 "norm ns mismatch" (show (A1731.normalize_tool_history [msg "assistant" [call "1731" "f" (Some "a1731") false];
+    msg "tool" [res "1731" "f" None false (txt "x1731")]]));
+  p1731 "norm assistant mid" (show (A1731.normalize_tool_history [msg "assistant" [A1731.History_text "mid1731"]; msg "tool" [res "1731" "f" None false (txt "x1731")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1731.Fold_text t -> "T:"^t.text | A1731.Fold_reasoning r -> "R:"^r.text
+    | A1731.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1731.Fold_tool_result r -> "Res:"^r.id
+    | A1731.Fold_compaction c -> "Comp:"^c.provider) (A1731.fold_content st)) in
+  let fold evs = let st = A1731.fold_empty () in List.iter (fun e -> ignore (A1731.fold_reduce st e)) evs; st in
+  p1731 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1731";text="a1731";native=None};
+    Turn.Reasoning_delta{id="3462";text="r1731";native=None}; Turn.Text_delta{id="1731";text="b1731";native=None}]));
+  p1731 "fold complete stop" (match A1731.fold_complete (fold [Turn.Text_delta{id="1";text="yo1731";native=None};
+    Turn.Text_delta{id="1";text="more1731";native=None}]) with Some _ -> "some" | None -> "none");
+  p1731 "fold partial reasoning" (match A1731.partial_of_fold (fold [Turn.Reasoning_delta{id="1731";text="part1731";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1731 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1731a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1731b";name="g1731";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1731.fold_tool_call) -> c.id) (A1731.fold_tool_calls st)));
+  p1731 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1731 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1731";native=None}]));
+  p1731 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1731 = A1731.Auth in
+  p1731 "secret placeholder2" (b1731 (A1731.Secret.is_placeholder (A1731.Secret.make "placeholder1731")) ^ b1731 (A1731.Secret.is_placeholder (A1731.Secret.make ""))
+    ^ A1731.Secret.to_string (A1731.Secret.make "sk-1731") ^ js1731 (A1731.Secret.to_json (A1731.Secret.make "sk-1731")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1731.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1731 "auth get header exact" (match Au1731.get_header [("X-A","1731");("x-a","3462")] "x-a" with Some v -> v | None -> "none");
+  p1731 "auth set replace dup" (hdrs (Au1731.set_header [("X-A","1731");("x-a","3462")] "X-A" "5193"));
+  p1731 "auth remove exact" (hdrs (Au1731.remove_header [("X-A","1731");("X-B","3462")] "x-b"));
+  p1731 "auth bearer value" (apply (Au1731.bearer "tok1731") []);
+  p1731 "auth header empty name" (apply (Au1731.header "X-1731" "") []);
+  p1731 "auth api_key env first" (apply (Au1731.from_authentication ~env:(fun n -> if n="K2" then Some "v1731" else None) (Au1731.api_key ["K1";"K2"]) None) []);
+  p1731 "auth api_key env none" (apply (Au1731.from_authentication ~env:(fun _ -> Some "env1731") (Au1731.api_key ["K1731"]) None) []);
+  p1731 "auth api_key explicit none" (apply (Au1731.from_authentication ~env:(fun _ -> Some "env1731") (Au1731.api_key ["K"]) (Some (Some "tok1731"))) []);
+  p1731 "auth custom error" (apply (Au1731.custom (fun hs -> Ok hs)) [("a1731","b1731")]);
+  p1731 "auth and_then both ok" (apply (Au1731.and_then (Au1731.header "a" "1731") (Au1731.header "a" "3462")) []);
+  p1731 "auth or_else second" (apply (Au1731.or_else (Au1731.custom (fun _ -> Error (Au1731.missing "x1731"))) (Au1731.header "c" "3462")) []);
+  p1731 "auth to_ai_error named" (let (t,m) = Au1731.to_ai_error (Au1731.missing "K1731") in t^":"^m);
+  p1731 "auth config env set" (apply (Au1731.credential_bearer (Au1731.config ~env:(fun _ -> Some "env1731") "K1731")) []);
+  (* media *)
+  p1731 "kind forms4" (String.concat "," (List.map M1731.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1731 ("detect2 "^l) (match M1731.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1731","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1731 ("ext2 "^s) (match M1731.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1731 "filetype upper ext" (match M1731.file_media_type "junk1731" "photo1731.PNG" with Some t -> t | None -> "none");
+  p1731 "filetype dotfile" (match M1731.file_media_type "junk1731" "noext1731" with Some t -> t | None -> "none");
+  let asset a = a.M1731.media_type ^ "|" ^ (match a.M1731.source with M1731.Bytes r -> "bytes:"^hex1731 r.data | M1731.Base64 r -> "b64:"^r.data | M1731.Url r -> "url:"^r.url | M1731.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1731.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1731 ("dataurl4 "^s) (tryasset (fun () -> M1731.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1731 "parse data url b64" (match M1731.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1731 ("isb64d "^String.escaped s) (b1731 (M1731.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1731 ("decodeheadd "^String.escaped s) (hex1731 (M1731.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1731 "b64 encode3" (String.concat "," (List.map M1731.base64_encode [""; "a"; "ab"; "\x00\x01"; "3462"]));
+  p1731 "make string url" (tryasset (fun () -> M1731.make (M1731.String_input "https://h/x1731.jpg")));
+  p1731 "make bytes png" (tryasset (fun () -> M1731.make (M1731.Bytes_input "GIF89a1731")));
+  p1731 "image data url" (tryasset (fun () -> M1731.image (M1731.String_input "https://h/x1731.mp4")));
+  p1731 "inline bytes2" (match M1731.inline (M1731.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1731 "inline url" (match M1731.inline (M1731.url ~media_type:"video/mp4" "https://h/i1731.mp4") with Some _ -> "some" | None -> "none");
+  p1731 "is_image forms2" (String.concat "," (List.map (fun mt -> b1731 (M1731.is_image_asset (M1731.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1731 "source b64 json" (js1731 (M1731.source_to_json (M1731.Base64 {data="QQ==";media_type="image/gif"})));
+  p1731 "source ref json" (js1731 (M1731.source_to_json (M1731.Ref {provider="openai";id="f1731";media_type=Some "image/png"})));
+  p1731 "source of json ref" (match M1731.source_of_json (parse1731 {|{"type":"url","url":"https://h/z1731.png"}|}) with Some s -> js1731 (M1731.source_to_json s) | None -> "none");
+  p1731 "asset json plain" (js1731 (M1731.asset_to_json (M1731.bytes ~media_type:"image/gif" "GIF89a")));
+  p1731 "local https ok" (match M1731.local_file_rejection (M1731.url "file:///tmp/x1731.png") with Some m -> m | None -> "none");
+  p1731 "expires set" (fo1731 (M1731.expires_at (M1731.url ~expires_at:1731. "https://h/x")));
+  p1731 "from tool file https" (asset (M1731.from_tool_file ~uri:"https://h/t1731.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1731.No_explicit -> "none" | C1731.Explicit_all -> "all" | C1731.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1731 ("gateway4 "^s) (expl (C1731.gateway_cache s)))
+    ["anthropic/claude-1731"; "azure/gpt-1731"; "vertex/gemini-1731"; "cohere/x1731"; "xai/x1731"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1731.r_tools r.C1731.r_system
+    (match r.C1731.r_messages with None -> "none" | Some C1731.Latest_user_message -> "user" | Some C1731.Latest_assistant -> "asst" | Some (C1731.Tail n) -> "tail"^string_of_int n) in
+  p1731 "resolve object tail" (resolved (C1731.resolve (Some (C1731.Object {tools=Some true;system=Some true;messages=Some (Some (C1731.Tail 0));ttl=Some "1h"}))));
+  p1731 "resolve object none-msg" (resolved (C1731.resolve (Some (C1731.Object {tools=Some true;system=Some true;messages=Some (Some C1731.Latest_assistant);ttl=Some "24h"}))));
+  p1731 "resolve absent" (resolved (C1731.resolve None));
+  p1731 "select no-explicit auto" (resolved (C1731.select_policy C1731.No_explicit None));
+  p1731 "select targets auto2" (resolved (C1731.select_policy (C1731.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1731.part = { kind; cache } in
+  let hint ttl : C1731.hint = { ttl } in
+  let req tools system messages cache explicit : C1731.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1731:C1731.part) = p1731.kind^(match p1731.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1731.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1731.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1731.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1731.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1731.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1731.messages)^"]" in
+  let msgc role kinds : C1731.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1731 "cache auto tools sys" (showreq (C1731.apply (req [C1731.Tool{name="b1731";cache=None};C1731.Namespace{name="ns1731";tools=[C1731.Tool{name="a1731";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1731.Auto) C1731.Explicit_all)));
+  p1731 "cache manual tool hint2" (showreq (C1731.with_manual (req [C1731.Tool{name="t1731";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1731.Explicit_all)
+    {C1731.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1731 "cache manual mixed oob" (showreq (C1731.with_manual (req [] [] [] None C1731.Explicit_all)
+    {C1731.tool_hints=[(-1,hint None)];system_hints=[(1731,hint None)];message_hints=[((0,1731),hint None)]}));
+  p1731 "breakpoints cap0" (let bp = C1731.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1731.max_breakpoints);
+  p1731 "cache control hint5m" (let bp = C1731.new_breakpoints () in
+    match C1731.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1731 j | None -> "none");
+  p1731 "cache control drain" (let bp = C1731.new_breakpoints ~cap:2 () in
+    let first = C1731.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1731.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1731 "places none policy" (b1731 (C1731.places_markers (req [] [] [] None C1731.No_explicit)));
+  p1731 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1731 v) (C1731.openai_ttl_fields C1731.Explicit_all (Some (C1731.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1731 "manual of applied2" (let r = C1731.apply (req [C1731.Tool{name="t1731";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1731.Auto) C1731.Explicit_all) in
+    let m = C1731.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1731 "partial to json2" (js1731 (A1731.partial_to_json {A1731.text=""}));
+  p1731 "partial of json text" (match A1731.partial_of_json (parse1731 {|{"text":"hi1731"}|}) with Some x -> x.text | None -> "none");
+  p1731 "partial of json scalar" (match A1731.partial_of_json (parse1731 {|{"text":1731}|}) with Some x -> x.text | None -> "none");
+  p1731 "with partial set" (let e = {A1731.reason_tag="Y1731";message="m1731";partial=None} in
+    match (A1731.with_partial e (Some {A1731.text=""})).partial with Some x -> x.text | None -> "none");
+  p1731 "with partial keep" (let e = {A1731.reason_tag="Y1731";message="m1731";partial=Some {A1731.text=""}} in
+    match (A1731.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1731 = A1731.Extraction in
+  p1731 "ext consts2" (E1731.provider ^ "|" ^ E1731.route_name ^ "|" ^ string_of_int (List.length E1731.answer_types));
+  p1731 "ext endpoint plain" (E1731.endpoint_path "/a/b1731/" ^ "|" ^ E1731.endpoint_path "");
+  p1731 "ext body plain" (js1731 (E1731.body ~model_id:"m1731" ~input:"" ~fields:[] ()));
+  p1731 "ext validate bogus" (match E1731.validate_fields [("f1731", parse1731 {|{"type":"bogus1731"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1731 "ext is answer3" (String.concat "," (List.map (fun t -> b1731 (E1731.is_answer_type t)) ["boolean";"estimate";"bogus1731";""]));
+  let dec t s = match E1731.decode_answer t (parse1731 s) with Ok j -> js1731 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1731 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1731}|}); ("number",{|{"value":"1731"}|});
+     ("date",{|{"value":1731}|}); ("list",{|{"value":"x1731"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1731.decode_response ~fields (parse1731 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1731 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1731 u.inputTokens^"/"^fo1731 u.outputTokens^"/"^fo1731 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1731 "ext resp two fields" (resp [("f",parse1731 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1731"}}}}|});
+  p1731 "ext resp extra answer" (resp [("f",parse1731 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1731}}}}|});
+  p1731 "ext resp empty env" (resp [("f",parse1731 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1731 = A1731.Compaction in
+  p1731 "comp part full" (match Cp1731.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1731");("encrypted",Message.String "enc1731")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1731 "comp part summary only2" (match Cp1731.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1731")]) with
+    Some c -> c.provider | None -> "none");
+  p1731 "comp part null" (match Cp1731.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1731 "comp resp with usage" (match Cp1731.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1731 (u <> None) | None -> "none");
+  p1731 "comp resp scalar" (match Cp1731.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1731 "comp can forms2" (String.concat "," (List.map (fun m -> b1731 (Cp1731.can_compact ?mechanism:m Cp1731.no_compact_api))
+    [Some "endpoint"; Some "trigger1731"; Some ""]));
+  p1731 "comp unsupported trigger2" (match Cp1731.unsupported_compaction ~provider:"p1731" ~route:"r1731" ~mechanism:"endpoint1731" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1731 "comp unsupported endpoint2" (match Cp1731.unsupported_compaction ~provider:"p1731" ~route:"r1731" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1731 = A1731.Request_encoding in
+  p1731 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1731.of_string s with Some e -> Re1731.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1731 "enc threshold2" (string_of_int (Re1731.fast_gzip_threshold / 1731));
+  p1731 "enc headers gzip" (let (hs, body) = Re1731.headers ~encoding:Re1731.Zstd "hi1731" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1731 "enc compress small" (match Re1731.compress "x1731" (Some Re1731.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1731 "enc compress none enc" (match Re1731.compress "x1731" (Some Re1731.None_encoding) with Some _ -> "some" | None -> "none");
+  p1731 "enc decompress plain" (match Re1731.decompress Re1731.Gzip "not-gzip1731" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1731 = A1731.Route_adapter in
+  let proto : (Json.t, string, int) R1731.protocol = { id="p1731";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1731.http ~name:"n1731" ~kind:"k1731" ~protocol:proto ~path:"v1731" in
+  let model = { R1731.id="m1731"; provider="prov1731"; api } in
+  let reqh = R1731.request ~model:{model with api=R1731.with_base_url api "http://h/base1731/"} ~prompt:"hi1731" in
+  p1731 "route compile slash" (match R1731.compile reqh with Ok pr -> pr.url ^ " " ^ js1731 pr.body | Error e -> e.message);
+  p1731 "route terminal ok" (match R1731.require_terminal ~route:"r1731"
+      [Turn.Text_delta{id="1";text="hi1731";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1731 "route terminal no finish" (match R1731.require_terminal ~route:"r1731"
+      [Turn.Text_delta{id="1";text="hi1731";native=None}; Turn.Text_delta{id="2";text="more1731";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1731 "route stream empty" (match R1731.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1731 "route generate finish2" (match R1731.generate ~send:(fun ~url:_ ~body:_ -> "a1731\nb1731\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1731 = List.rev !collected1731 in
+   let slice1731 a1731 b1731 =
+     List.filteri (fun i1731 _ -> i1731 >= a1731 && i1731 < b1731) all1731
+   in
+   check "D1731 1 token sub sum"
+     (slice1731 0 8 =
+      [
+        "1731.";
+        "0.";
+        "nan";
+        "1730.5";
+        "0.";
+        "-inf";
+        "None";
+        "3463." ])
+   ;
+   check "D1731 2 visible tool-result"
+     (slice1731 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "5193.";
+        "{\"type\":\"error\",\"value\":\"e1731\"}";
+        "{\"type\":\"json\",\"value\":[1731]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1731 3 is-value sanitize"
+     (slice1731 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1731 4 sanitize json allow repair"
+     (slice1731 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1731 5 repair parse-partial"
+     (slice1731 32 40 =
+      [
+        "780d0a7931373331";
+        "0b1b";
+        "e29da4";
+        "\"a1731\239\191\189\"";
+        "{\"k1731\239\191\189\":\"v1731\"}";
+        "{\"a\":[{\"b1731\":[{\"c1731\":\"\239\191\1891731\"}]}]}";
+        "511 496 0 -1732 0 12 0 13";
+        "{\\\"i\\\":1731,}" ])
+   ;
+   check "D1731 6 parse-partial shapes"
+     (slice1731 40 48 =
+      [
+        "{'j':3462}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1731\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1731]";
+        "{}" ])
+   ;
+   check "D1731 7 parse-partial allow merge"
+     (slice1731 48 56 =
+      [
+        "\"x1731\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1731" ])
+   ;
+   check "D1731 8 merge cost-matches"
+     (slice1731 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1731\"";
+        "[1731]";
+        "{}";
+        "[1731e999]";
+        "[1731]";
+        "true";
+        "null" ])
+   ;
+   check "D1731 9 cost-matches ops"
+     (slice1731 64 72 =
+      [
+        "{\"a\":1731}";
+        "\"s1731\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1731}";
+        "{\"a\":{\"b\":3462}}";
+        "{\"a\":1731}" ])
+   ;
+   check "D1731 10 override factor"
+     (slice1731 72 80 =
+      [
+        "{\"a\":1731}";
+        "{\"a\":1731}";
+        "{\"a\":{\"b\":1731,\"c\":5193}}";
+        "{\"when\":{\"x\":1731},\"a\":3462}";
+        "{\"a\":1731}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1731 11 factor estimate"
+     (slice1731 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1731 12 estimate facts trim encode"
+     (slice1731 88 96 =
+      [
+        "false";
+        "{\"price\":1731,\"overrides\":null}";
+        "{\"price\":1731,\"overrides\":[\"x1731\"]}";
+        "{\"price\":1731,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":3462},{\"price\":5193}]}";
+        "{\"price\":1731,\"overrides\":[{\"when\":{\"x\":{\"equals\":1731}},\"price\":3462},{\"price\":5193}]}";
+        "1.";
+        "3462.";
+        "1731." ])
+   ;
+   check "D1731 13 encode valid-url"
+     (slice1731 96 104 =
+      [
+        "1.";
+        "1731.";
+        "1.";
+        "0.";
+        "0.";
+        "3462.";
+        "3.462";
+        "3462." ])
+   ;
+   check "D1731 14 valid-url query endpoint"
+     (slice1731 104 112 =
+      [
+        "5992722.";
+        "1731.";
+        "inf";
+        "serviceTier=flex1731,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3462.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1731/api";
+        "" ])
+   ;
+   check "D1731 15 endpoint normalize"
+     (slice1731 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1731*()";
+        "x%40y%3Az1731";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1731 16 normalize fold"
+     (slice1731 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1731";
+        "http://h/p?b=";
+        "http://h/p?a=1731&a=3462";
+        "http://h/p?b=1731";
+        "http://h/apiv1731" ])
+   ;
+   check "D1731 17 fold secret auth"
+     (slice1731 128 136 =
+      [
+        "http://h/v1731?";
+        "InvalidRequest: Invalid request URL: /v1731";
+        "assistant:[text:first1731] | assistant:[call:c1731/f1731] | tool:[res:c1731/f1731={\"type\":\"text\",\"value\":\"ok1731\"}]";
+        "assistant:[call:1731/h1731] | tool:[res:1731/h1731={\"type\":\"text\",\"value\":\"ok1731\"}]";
+        "assistant:[call:1731/f,call:3462/g] | tool:[res:1731/f={\"type\":\"text\",\"value\":\"a1731\"},res:3462/g={\"type\":\"text\",\"value\":\"dup1731\"}]";
+        "system:[text:dev1731]";
+        "user:[file:{\"uri\":\"u1731.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1731/f] | tool:[res:1731/f={\"type\":\"text\",\"value\":\"x1731\"}]" ])
+   ;
+   check "D1731 18 auth headers api-key"
+     (slice1731 136 144 =
+      [
+        "assistant:[text:mid1731] | tool:[res:1731/f={\"type\":\"text\",\"value\":\"x1731\"}]";
+        "T:a1731b1731,R:r1731";
+        "none";
+        "None";
+        "t1731a,t1731b";
+        "";
+        "T:ab1731";
+        "R:r" ])
+   ;
+   check "D1731 19 auth custom media kind"
+     (slice1731 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1731";
+        "x-a=5193";
+        "X-A=1731";
+        "Ok authorization=Bearer tok1731";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1731";
+        "Ok authorization=Bearer env1731" ])
+   ;
+   check "D1731 20 media detect extension"
+     (slice1731 152 160 =
+      [
+        "Ok authorization=Bearer tok1731";
+        "Ok a1731=b1731";
+        "Ok a=3462";
+        "Ok c=3462";
+        "Authentication:Missing auth credential: K1731";
+        "Ok authorization=Bearer env1731";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1731 21 media data-url base64"
+     (slice1731 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1731 22 base64 make inline"
+     (slice1731 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1731 23 inline source asset"
+     (slice1731 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1731 24 asset gateway resolve"
+     (slice1731 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MzQ2Mg==";
+        "application/octet-stream|url:https://h/x1731.jpg";
+        "image/gif|bytes:47494638396131373331";
+        "application/octet-stream|url:https://h/x1731.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1731 25 resolve select cache"
+     (slice1731 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1731\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1731.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1731.";
+        "audio/mpeg|url:https://h/t1731.mp3";
+        "all" ])
+   ;
+   check "D1731 26 cache manual breakpoints"
+     (slice1731 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1731 27 breakpoints places partial"
+     (slice1731 208 216 =
+      [
+        "false true none";
+        "tools[b1731,ns1731(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1731] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1731 28 partial extraction"
+     (slice1731 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1731";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1731 29 extraction decode response"
+     (slice1731 224 232 =
+      [
+        "//a/b1731/|/";
+        "{\"model\":\"m1731\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1731 30 compaction encoding"
+     (slice1731 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1731\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1731/-";
+        "none";
+        "none" ])
+   ;
+   check "D1731 31 encoding route"
+     (slice1731 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1731";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1211";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1731 32 route terminal stream"
+     (slice1731 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1731/v1731 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
