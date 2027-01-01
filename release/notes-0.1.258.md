@@ -23,3 +23,4 @@ aligned 2.6.6; real-device unverified; external CLI
 history media depends on its store projection.
 
 Chat search browser gate seed shape fixed.
+Seed png fixed.
