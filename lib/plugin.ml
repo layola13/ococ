@@ -215,9 +215,50 @@ let is_directory path =
   try Sys.is_directory path with Sys_error _ -> false
 
 (* Lexical "." / ".." collapsing, as path.resolve / file URLs present
-   resolved paths; symlinks are not chased. *)
+   resolved paths; symlinks are not chased.
+
+   Windows spellings must survive: a drive path
+   [C:\Users\...\plugin\cxu] split on '/' alone is one part and
+   the old code prepended '/', yielding [/C:\Users\...], which
+   names nothing on Win32 -- discovered TUI plugins then failed
+   to load (entry not found) and /cxu-replay & friends showed
+   the install hint on Windows while plugin list still showed
+   the row (0.1.259 windows gate). Drive and UNC paths are
+   therefore detected by spelling (so Linux tests can pin the
+   caliber), backslashes become separators there, and the
+   result keeps the drive/UNC root: [C:/Users/.../plugin/cxu],
+   which Win32 file APIs and CreateProcess accept. POSIX paths
+   (backslash is a legal filename byte) are untouched. *)
 let normalize_path path =
-  let absolute = not (Filename.is_relative path) in
+  let length = String.length path in
+  let is_alpha c =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+  in
+  let drive =
+    if length >= 2 && is_alpha path.[0] && path.[1] = ':' then
+      Some (String.sub path 0 2)
+    else None
+  in
+  let unc =
+    length >= 2 && path.[0] = '\\' && path.[1] = '\\'
+  in
+  let windows_spelling =
+    drive <> None || unc || Sys.os_type = "Win32"
+  in
+  let path =
+    if windows_spelling then
+      String.map (fun c -> if c = '\\' then '/' else c) path
+    else path
+  in
+  let prefix, rest, absolute =
+    match drive with
+    | Some drive ->
+        let rest = String.sub path 2 (length - 2) in
+        (drive, rest, String.starts_with ~prefix:"/" rest)
+    | None ->
+        if unc then ("//", String.sub path 2 (length - 2), true)
+        else ("", path, not (Filename.is_relative path))
+  in
   let parts =
     List.fold_left
       (fun parts part ->
@@ -229,12 +270,19 @@ let normalize_path path =
             | _ :: rest -> rest
             | [] -> if absolute then [] else [ ".." ])
         | part -> part :: parts)
-      [] (String.split_on_char '/' path)
+      [] (String.split_on_char '/' rest)
   in
   let joined = String.concat "/" (List.rev parts) in
-  if absolute then "/" ^ joined
-  else if joined = "" then "."
-  else joined
+  match drive with
+  | Some _ ->
+      if absolute then prefix ^ "/" ^ joined
+      else if joined = "" then prefix
+      else prefix ^ joined
+  | None ->
+      if unc then prefix ^ joined
+      else if absolute then "/" ^ joined
+      else if joined = "" then "."
+      else joined
 
 let absolutize path =
   if Filename.is_relative path then

@@ -46,26 +46,25 @@ type plan = { items : plan_item list; diagnostics : string list }
 
 (* Lexical cleanup so "./mine" resolved against the config
    directory and a discovered path naming the same directory
-   compare equal for remove operations. *)
-let normalize_path path =
-  let parts = String.split_on_char '/' path in
-  let rec go acc = function
-    | [] -> List.rev acc
-    | "." :: rest -> go acc rest
-    | ".." :: rest -> (
-        match acc with
-        | [] -> go [ ".." ] rest
-        | ".." :: _ -> go (".." :: acc) rest
-        | "" :: _ -> go acc rest
-        | _ :: tail -> go tail rest)
-    | part :: rest -> go (part :: acc) rest
-  in
-  String.concat "/" (go [] parts)
+   compare equal for remove operations. One implementation
+   (Plugin.normalize_path) so a discovered Windows drive path
+   and the same directory named in config normalize to the
+   same [C:/...] spelling instead of one keeping backslashes
+   and the other gaining a bogus leading '/'. *)
+let normalize_path = Plugin.normalize_path
 
 let is_local_path target =
   String.starts_with ~prefix:"/" target
   || String.starts_with ~prefix:"./" target
   || String.starts_with ~prefix:"../" target
+  || String.starts_with ~prefix:".\\" target
+  || String.starts_with ~prefix:"..\\" target
+  || String.starts_with ~prefix:"\\\\" target
+  || (String.length target >= 3
+      && ((target.[0] >= 'a' && target.[0] <= 'z')
+         || (target.[0] >= 'A' && target.[0] <= 'Z'))
+      && target.[1] = ':'
+      && (target.[2] = '/' || target.[2] = '\\'))
   || Sys.file_exists target
 
 (* Build the load plan: discovery across [config_directories] in

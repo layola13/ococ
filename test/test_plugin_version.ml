@@ -143,4 +143,24 @@ let () =
     (Plugin_ocaml.sibling_executable_for ~os_type:"Unix" plugin_dir
        "frontend"
      = Filename.concat plugin_dir "frontend");
+  (* Windows drive/UNC plugin paths normalize to a spelling
+     Win32 can open, never [/C:\...] (0.1.259 windows gate:
+     discovered TUI plugins failed to load, slash commands
+     showed the install hint). Pinned by spelling so this
+     runs on Linux too. *)
+  check "normalize windows drive plugin path"
+    (Plugin.normalize_path
+       "C:\\Users\\runner\\panel-config\\plugin\\cxu"
+     = "C:/Users/runner/panel-config/plugin/cxu");
+  check "normalize windows drive dotdot"
+    (Plugin.normalize_path "C:\\a\\b\\..\\c" = "C:/a/c");
+  check "normalize windows drive root"
+    (Plugin.normalize_path "C:\\" = "C:/");
+  check "normalize UNC plugin path"
+    (Plugin.normalize_path "\\\\server\\share\\plugin\\cxu"
+     = "//server/share/plugin/cxu");
+  check "normalize posix path unchanged caliber"
+    (Plugin.normalize_path "/a/b/../c" = "/a/c");
+  check "normalize relative path unchanged caliber"
+    (Plugin.normalize_path "./a//b" = "a/b");
   print_endline "test_plugin_version: ok"

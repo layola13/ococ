@@ -29,3 +29,4 @@ carry the lite branch tree at this version.
 CI fix batch: openairouter CRLF build, chat-search gate polling, mcp prompts relist race, runtest baseline re-registered (35 pre-existing verified at 258).
 Windows panel gate: retype slash once if lazy plugin registration lagged.
 Runtest baseline: flaky test_tool_loop/test_tui16 re-registered.
+Windows TUI plugins: drive/UNC plugin paths normalized to C:/... spelling (was /C:\... naming nothing, panels showed install hint).
