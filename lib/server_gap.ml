@@ -16044,6 +16044,26 @@ let handler state (request : Http_server.request)
                && match status_filter with
                   | None -> true
                   | Some status -> field "status" item = Some status)
+        (* job/list.ts read: one creation-ordered list across
+           kinds (durable rows asc(time_created), live jobs in
+           insertion order), SessionBackground.list only
+           filters. The three registries here concatenate by
+           kind and two fold out of Hashtbls, so merge by
+           time.started (row time_created / live started_at);
+           stable, so equal stamps keep registry order -- the
+           notification_id tiebreak is not on the wire. *)
+        |> List.stable_sort (fun a b ->
+               let started item =
+                 match Json.find "time" item with
+                 | Some time -> (
+                     match Json.find "started" time with
+                     | Some (Json.Number value) ->
+                         Option.value (float_of_string_opt value)
+                           ~default:0.
+                     | _ -> 0.)
+                 | None -> 0.
+               in
+               Float.compare (started a) (started b))
       in
       Some (plain (Json.Array jobs)))
   | "experimental.skill.file" -> Some (skill_file state request params)
