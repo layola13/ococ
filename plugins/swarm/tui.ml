@@ -234,6 +234,10 @@ type worker_view = {
   files_scope : string list;
   audit_status : string;
   delivery_status : string;
+  usage : Json.t;
+    (* last host session.usage aggregate persisted by the
+       server part; Null / available=false renders as an
+       em dash, never fabricated zeroes *)
 }
 
 type snapshot = {
@@ -342,6 +346,7 @@ let load_snapshot () : snapshot =
               files_scope = w.files_scope;
               audit_status = w.audit_status;
               delivery_status = w.delivery_status;
+              usage = w.usage;
             })
           st.workers
       in
@@ -796,6 +801,68 @@ let settings_panel () =
 
 (* ---------- worker detail / edit ---------- *)
 
+(* Per-worker token usage formatting (user 2027-01-01):
+   same fields and cache-rate formula as the sidebar Token
+   usage detail. Unavailable usage is an em dash. *)
+let fmt_tokens value =
+  let n = int_of_float (Float.round value) in
+  let digits = string_of_int (abs n) in
+  let len = String.length digits in
+  let buf = Buffer.create (len + len / 3) in
+  if n < 0 then Buffer.add_char buf '-';
+  String.iteri
+    (fun i c ->
+      if i > 0 && (len - i) mod 3 = 0 then Buffer.add_char buf ',';
+      Buffer.add_char buf c)
+    digits;
+  Buffer.contents buf
+
+let usage_available usage = S.jbool "available" usage = Some true
+
+let usage_costs_label usage =
+  match S.jarr "costs" usage with
+  | Some (_ :: _ as costs) ->
+      costs
+      |> List.filter_map (fun entry ->
+             match (S.jstr "currency" entry, S.jfloat "amount" entry) with
+             | Some currency, Some amount ->
+                 let symbol =
+                   match currency with
+                   | "USD" -> "$"
+                   | "CNY" -> "\u{00a5}"
+                   | other -> other ^ " "
+                 in
+                 Some (Printf.sprintf "%s%.4f" symbol amount)
+             | _ -> None)
+      |> String.concat " + "
+  | _ -> "\u{2014}"
+
+let usage_cache_rate usage =
+  let input = Option.value (S.jfloat "input" usage) ~default:0. in
+  let cache_read = Option.value (S.jfloat "cacheRead" usage) ~default:0. in
+  let cache_write =
+    Option.value (S.jfloat "cacheWrite" usage) ~default:0.
+  in
+  let denom = input +. cache_read +. cache_write in
+  if denom <= 0. then None else Some (cache_read *. 100. /. denom)
+
+(* Compact roster suffix: tokens + cost, or em dash. *)
+let usage_compact usage =
+  if not (usage_available usage) then "tokens \u{2014}"
+  else
+    Printf.sprintf "In %s Out %s Cache %s%s \u{00b7} %s \u{00b7} %d steps"
+      (fmt_tokens (Option.value (S.jfloat "input" usage) ~default:0.))
+      (fmt_tokens (Option.value (S.jfloat "output" usage) ~default:0.))
+      (fmt_tokens
+         (Option.value (S.jfloat "cacheRead" usage) ~default:0.
+          +. Option.value (S.jfloat "cacheWrite" usage) ~default:0.))
+      (match usage_cache_rate usage with
+       | Some rate -> Printf.sprintf " (%.1f%%)" rate
+       | None -> "")
+      (usage_costs_label usage)
+      (Option.value (S.jint "steps" usage) ~default:0)
+
+
 let worker_detail cfg (w : worker_view) =
   (* dialog_alert is a plain-text surface like every other
      host dialog (only sidebar slot texts render ANSI):
@@ -879,6 +946,45 @@ let worker_detail cfg (w : worker_view) =
          (if w.coordinator_session_id = "" then "(legacy/unbound)"
           else w.coordinator_session_id);
        color "90" "  Open live session for the realtime waterfall.";
+       "";
+       color "1" "Token usage";
+       (if not (usage_available w.usage) then
+          row "usage" "\u{2014} (no usage recorded for this worker session)"
+        else
+          row "steps"
+            (string_of_int
+               (Option.value (S.jint "steps" w.usage) ~default:0)));
+       (if not (usage_available w.usage) then ""
+        else
+          row "input"
+            (fmt_tokens
+               (Option.value (S.jfloat "input" w.usage) ~default:0.)));
+       (if not (usage_available w.usage) then ""
+        else
+          row "output"
+            (fmt_tokens
+               (Option.value (S.jfloat "output" w.usage) ~default:0.)));
+       (if not (usage_available w.usage) then ""
+        else
+          row "reasoning"
+            (fmt_tokens
+               (Option.value (S.jfloat "reasoning" w.usage) ~default:0.)));
+       (if not (usage_available w.usage) then ""
+        else
+          row "cache read"
+            (fmt_tokens
+               (Option.value (S.jfloat "cacheRead" w.usage) ~default:0.)));
+       (if not (usage_available w.usage) then ""
+        else
+          row "cache write"
+            (fmt_tokens
+               (Option.value (S.jfloat "cacheWrite" w.usage) ~default:0.)));
+       (match usage_cache_rate w.usage with
+        | Some rate when usage_available w.usage ->
+            row "cache rate" (Printf.sprintf "%.1f%%" rate)
+        | _ -> "");
+       (if not (usage_available w.usage) then ""
+        else row "cost" (usage_costs_label w.usage));
        "";
        color "1" (S.t "swarm.detail.gates");
      ]
@@ -1582,6 +1688,87 @@ let wave_lines ?workers snap =
         (Option.value (S.jint "handoffCreations" snap.efficiency)
            ~default:0);
     ]
+  @ (let available =
+       List.filter (fun w -> usage_available w.usage) snap.workers
+     in
+     if available = [] then
+       [ "tokens: \u{2014} (no worker usage yet)" ]
+     else
+       let sum name =
+         List.fold_left
+           (fun acc w ->
+             acc +. Option.value (S.jfloat name w.usage) ~default:0.)
+           0. available
+       in
+       let steps =
+         List.fold_left
+           (fun acc w ->
+             acc + Option.value (S.jint "steps" w.usage) ~default:0)
+           0 available
+       in
+       let costs = ref [] in
+       List.iter
+         (fun w ->
+           List.iter
+             (fun entry ->
+               match (S.jstr "currency" entry, S.jfloat "amount" entry) with
+               | Some currency, Some amount ->
+                   let prev =
+                     Option.value (List.assoc_opt currency !costs)
+                       ~default:0.
+                   in
+                   costs :=
+                     (currency, prev +. amount)
+                     :: List.remove_assoc currency !costs
+               | _ -> ())
+             (Option.value (S.jarr "costs" w.usage) ~default:[]))
+         available;
+       let costs_label divisor =
+         !costs
+         |> List.map (fun (currency, amount) ->
+                let symbol =
+                  match currency with
+                  | "USD" -> "$"
+                  | "CNY" -> "\u{00a5}"
+                  | other -> other ^ " "
+                in
+                Printf.sprintf "%s%.4f" symbol (amount /. divisor))
+         |> String.concat " + "
+       in
+       let verified =
+         List.length
+           (List.filter
+              (fun e -> S.jstr "status" e = Some "verified")
+              snap.ledger)
+       in
+       let input = sum "input" in
+       let cache_read = sum "cacheRead" in
+       let cache_write = sum "cacheWrite" in
+       let denom = input +. cache_read +. cache_write in
+       [
+         Printf.sprintf
+           "tokens (wave, %d/%d workers): In %s \u{00b7} Out %s \u{00b7} Reason %s \u{00b7} Cache read %s \u{00b7} Cache write %s%s \u{00b7} Cost %s \u{00b7} Steps %d"
+           (List.length available) (List.length snap.workers)
+           (fmt_tokens input)
+           (fmt_tokens (sum "output"))
+           (fmt_tokens (sum "reasoning"))
+           (fmt_tokens cache_read) (fmt_tokens cache_write)
+           (if denom <= 0. then ""
+            else
+              Printf.sprintf " \u{00b7} Cache rate %.1f%%"
+                (cache_read *. 100. /. denom))
+           (if !costs = [] then "\u{2014}" else costs_label 1.)
+           steps;
+       ]
+       @
+       if verified = 0 || !costs = [] then
+         [ "cost per verified item: \u{2014} (nothing verified yet)" ]
+       else
+         [
+           Printf.sprintf "cost per verified item (%d verified): %s"
+             verified
+             (costs_label (float_of_int verified));
+         ])
   @ (match S.jarr "suggestions" snap.efficiency with
      | Some (_ :: _ as items) ->
          "efficiency hints:"
@@ -1777,6 +1964,7 @@ let swarm_panel () =
                      else "")
                   ^ (if w.role = "" then "" else w.role ^ " · ")
                   ^ or_default w.model
+                  ^ " · " ^ usage_compact w.usage
                   ^ if w.task = "" then ""
                     else " · " ^ trunc 50 w.task
               in

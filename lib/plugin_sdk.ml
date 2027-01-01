@@ -586,6 +586,10 @@ let session_abort ~session_id =
   call_host "session.abort"
     (Json.Object [ ("sessionID", Json.String session_id) ])
 
+let session_usage ~session_id =
+  call_host "session.usage"
+    (Json.Object [ ("sessionID", Json.String session_id) ])
+
 let session_list ?directory () =
   call_host "session.list"
     (Json.Object

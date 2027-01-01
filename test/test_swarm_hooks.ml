@@ -182,6 +182,15 @@ let () =
                  ("updated", Json.Number "123");
                ]));
       abort = (fun _ -> Ok (obj []));
+      usage =
+        (fun _ ->
+          Ok
+            (obj
+               [
+                 ("available", Json.Bool true);
+                 ("steps", Json.Number "2");
+                 ("input", Json.Number "1000");
+               ]));
       list =
         (fun _ ->
           Ok
@@ -212,6 +221,14 @@ let () =
        (reverse "session.abort" (obj [ ("sessionID", str "ses_fake1") ])));
   let listed = expect_ok "session.list" (reverse "session.list" (obj [])) in
   check "list array" (match listed with Json.Array [ _ ] -> true | _ -> false);
+  let usage =
+    expect_ok "session.usage"
+      (reverse "session.usage" (obj [ ("sessionID", str "ses_fake1") ]))
+  in
+  check "usage available"
+    (Json.find "available" usage = Some (Json.Bool true));
+  expect_error "session.usage missing id" "params.sessionID"
+    (reverse "session.usage" (obj []));
   expect_error "session.list relative directory" "absolute path"
     (reverse "session.list" (obj [ ("directory", str "rel") ]));
   (* A handler that cannot name the session is not a success. *)
@@ -220,6 +237,7 @@ let () =
       Plugin_wiring.spawn = (fun _ -> Ok (obj []));
       status = (fun _ -> Ok (obj [ ("state", str "bogus") ]));
       abort = (fun _ -> Error "nope");
+      usage = (fun _ -> Ok (obj []));
       list = (fun _ -> Ok (obj []));
     };
   expect_error "spawn without sessionID" "no sessionID"
@@ -230,6 +248,8 @@ let () =
     (reverse "session.abort" (obj [ ("sessionID", str "ses_1") ]));
   expect_error "list non-array" "non-array"
     (reverse "session.list" (obj []));
+  expect_error "usage without available flag" "no available flag"
+    (reverse "session.usage" (obj [ ("sessionID", str "ses_1") ]));
   Plugin_wiring.clear_session_handler ();
   expect_error "session.spawn after clear" "no session handler"
     (reverse "session.spawn" spawn_params)

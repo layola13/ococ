@@ -979,8 +979,13 @@ type worker = {
        audit ceremony; large/transcribe/audit work is full *)
   mutable variant : string;
   mutable resume_session_id : string;
-    (* "" | empty | delivered: done with no final text is
-       empty delivery, never counted as delivered *)
+  mutable usage : Json.t;
+    (* last host session.usage aggregate for this worker's
+       session (user 2027-01-01 per-worker token usage):
+       {available,steps,input,output,reasoning,cacheRead,
+       cacheWrite,costs:[{currency,amount}],fetchedAt} or
+       Null when never fetched. available=false is shown
+       as an em dash, never fabricated zeroes. *)
   worker_extras : (string * Json.t) list;
 }
 
@@ -1277,6 +1282,7 @@ let worker_known =
     "ceremony";
     "variant";
     "resumeSessionID";
+    "usage";
   ]
 
 let gate_of_json json name =
@@ -1406,6 +1412,10 @@ let worker_of_json json =
           ceremony = text "ceremony";
           variant = text "variant";
           resume_session_id = text "resumeSessionID";
+          usage =
+            (match Json.find "usage" json with
+             | Some value -> value
+             | None -> Json.Null);
           worker_extras = extras_of worker_known json;
         }
 
@@ -1472,6 +1482,7 @@ let worker_to_json ?cfg (w : worker) =
        ("ceremony", str w.ceremony);
        ("variant", str w.variant);
        ("resumeSessionID", str w.resume_session_id);
+       ("usage", w.usage);
        ("stateLabel", str (state_label w.state));
        ( "gates",
          Json.Object
@@ -3758,6 +3769,7 @@ let create_worker input context =
             ceremony = Option.value (jstr "ceremony" input) ~default:"";
             variant = Option.value (jstr "variant" input) ~default:"";
             resume_session_id = "";
+            usage = Json.Null;
             worker_extras = [];
           }
         in
@@ -9299,6 +9311,220 @@ let efficiency_json st =
       ("recentRounds", Json.Array rounds);
     ]
 
+(* ---------- per-worker token usage (user 2027-01-01) ----------
+   Each worker row carries In/Out/Reason/Cache/Cache rate/
+   Cost/Steps from the host session.usage aggregate -- the
+   same history pass and price book as the sidebar Token
+   usage detail. The server part refreshes it (panel reads
+   state only, no host round-trip on panel load); a worker
+   with no session or no usage yet shows an em dash, never
+   fabricated zeroes. Resume mapping: the live session_id
+   wins, else the resume id the fixed worker will continue. *)
+
+let worker_usage_session_id (w : worker) =
+  if w.session_id <> "" then w.session_id else w.resume_session_id
+
+let refresh_worker_usage ?(force = false) () =
+  if host_calls_allowed () && host_session_enabled () then begin
+    let now = now_ms () in
+    let targets =
+      transact (fun st ->
+          ( List.filter_map
+              (fun (w : worker) ->
+                let session_id = worker_usage_session_id w in
+                let fetched_at =
+                  Option.value (jint "fetchedAt" w.usage) ~default:0
+                in
+                if
+                  session_id <> ""
+                  && (force || now - fetched_at >= 2000)
+                then Some (w.name, session_id)
+                else None)
+              st.workers,
+            false ))
+    in
+    List.iter
+      (fun (name, session_id) ->
+        match
+          (try
+             Plugin_sdk.call_host "session.usage"
+               (Json.Object [ ("sessionID", str session_id) ])
+           with exn -> Error (Printexc.to_string exn))
+        with
+        | Error _ -> ()
+        | Ok result ->
+            let usage =
+              match result with
+              | Json.Object fields ->
+                  Json.Object
+                    (("fetchedAt", num (now_ms ()))
+                     :: List.remove_assoc "fetchedAt" fields)
+              | other -> other
+            in
+            ignore
+              (with_state (fun st ->
+                   match find_worker st name with
+                   | Some w
+                     when worker_usage_session_id w = session_id ->
+                       w.usage <- usage;
+                       ((), true)
+                   | _ -> ((), false))))
+      targets
+  end
+
+let usage_row_json (w : worker) =
+  let available = jbool "available" w.usage = Some true in
+  let field name =
+    if available then
+      Json.Number
+        (Printf.sprintf "%.6f"
+           (Option.value (jfloat name w.usage) ~default:0.))
+    else Json.Null
+  in
+  let cache_rate =
+    if not available then Json.Null
+    else
+      let input = Option.value (jfloat "input" w.usage) ~default:0. in
+      let cache_read =
+        Option.value (jfloat "cacheRead" w.usage) ~default:0.
+      in
+      let cache_write =
+        Option.value (jfloat "cacheWrite" w.usage) ~default:0.
+      in
+      let denom = input +. cache_read +. cache_write in
+      if denom <= 0. then Json.Null
+      else
+        Json.Number
+          (Printf.sprintf "%.4f" (cache_read *. 100. /. denom))
+  in
+  Json.Object
+    [
+      ("worker", str w.name);
+      ("module", str w.module_name);
+      ("state", str w.state);
+      ("sessionID", str (worker_usage_session_id w));
+      ("available", Json.Bool available);
+      ( "steps",
+        if available then
+          num (Option.value (jint "steps" w.usage) ~default:0)
+        else Json.Null );
+      ("input", field "input");
+      ("output", field "output");
+      ("reasoning", field "reasoning");
+      ("cacheRead", field "cacheRead");
+      ("cacheWrite", field "cacheWrite");
+      ("cacheRate", cache_rate);
+      ( "costs",
+        if available then
+          Option.value (jarr "costs" w.usage) ~default:[]
+          |> fun costs -> Json.Array costs
+        else Json.Array [] );
+    ]
+
+(* Wave totals over available workers only, currencies kept
+   separate, plus the ledger-verified unit cost (wave cost
+   amortised over verified items; null when nothing is
+   verified yet -- never a fabricated per-item price). *)
+let usage_aggregate_json st =
+  let rows = List.map usage_row_json st.workers in
+  let available_workers =
+    List.filter (fun (w : worker) -> jbool "available" w.usage = Some true)
+      st.workers
+  in
+  let sum name =
+    List.fold_left
+      (fun acc (w : worker) ->
+        acc +. Option.value (jfloat name w.usage) ~default:0.)
+      0. available_workers
+  in
+  let steps =
+    List.fold_left
+      (fun acc (w : worker) ->
+        acc + Option.value (jint "steps" w.usage) ~default:0)
+      0 available_workers
+  in
+  let costs = ref [] in
+  List.iter
+    (fun (w : worker) ->
+      List.iter
+        (fun entry ->
+          match (jstr "currency" entry, jfloat "amount" entry) with
+          | Some currency, Some amount ->
+              let prev =
+                Option.value (List.assoc_opt currency !costs) ~default:0.
+              in
+              costs :=
+                (currency, prev +. amount)
+                :: List.remove_assoc currency !costs
+          | _ -> ())
+        (Option.value (jarr "costs" w.usage) ~default:[]))
+    available_workers;
+  let verified =
+    List.length
+      (List.filter
+         (fun entry -> jstr "status" entry = Some "verified")
+         st.ledger)
+  in
+  let fnum value = Json.Number (Printf.sprintf "%.6f" value) in
+  let input = sum "input" in
+  let cache_read = sum "cacheRead" in
+  let cache_write = sum "cacheWrite" in
+  let denom = input +. cache_read +. cache_write in
+  Json.Object
+    [
+      ("workers", Json.Array rows);
+      ( "wave",
+        Json.Object
+          [
+            ("availableWorkers", num (List.length available_workers));
+            ("totalWorkers", num (List.length st.workers));
+            ("steps", num steps);
+            ("input", fnum input);
+            ("output", fnum (sum "output"));
+            ("reasoning", fnum (sum "reasoning"));
+            ("cacheRead", fnum cache_read);
+            ("cacheWrite", fnum cache_write);
+            ( "cacheRate",
+              if denom <= 0. then Json.Null
+              else fnum (cache_read *. 100. /. denom) );
+            ( "costs",
+              Json.Array
+                (List.map
+                   (fun (currency, amount) ->
+                     Json.Object
+                       [
+                         ("currency", str currency);
+                         ("amount", fnum amount);
+                       ])
+                   !costs) );
+          ] );
+      ("verifiedItems", num verified);
+      ( "costPerVerified",
+        if verified = 0 then Json.Null
+        else
+          Json.Array
+            (List.map
+               (fun (currency, amount) ->
+                 Json.Object
+                   [
+                     ("currency", str currency);
+                     ("amount", fnum (amount /. float_of_int verified));
+                   ])
+               !costs) );
+    ]
+
+let usage_action () =
+  refresh_worker_usage ~force:true ();
+  transact (fun st ->
+      ( Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("usage", usage_aggregate_json st);
+            ("ledgerStats", ledger_stats st);
+          ],
+        false ))
+
+
 let fixed_pool_action input context =
   let modules =
     match jarr "modules" input with
@@ -9899,10 +10125,12 @@ let audit_action input =
             true ))
 
 let efficiency_action () =
+  refresh_worker_usage ();
   transact (fun st ->
       ( Json.Object
           [
             ("ok", Json.Bool true);
+            ("usage", usage_aggregate_json st);
             ("efficiency", efficiency_json st);
             ("ledgerStats", ledger_stats st);
             ("config", config_to_json st.config);
@@ -9912,6 +10140,7 @@ let efficiency_action () =
 
 let pool_list input context =
   refresh_host_workers ();
+  refresh_worker_usage ();
   (try promote_queued () with _ -> ());
   let scope_session =
     match jstr "scope" input with
@@ -9951,6 +10180,7 @@ let pool_list input context =
             ("ledgerStats", ledger_stats st);
             ("interfaces", Json.Array st.interfaces);
             ("efficiency", efficiency_json st);
+            ("usage", usage_aggregate_json st);
             ("allocationRules", allocation_rules_json);
             ("statePath", str (state_path ()));
             ("locale", str (i18n_locale ()));
@@ -10055,6 +10285,7 @@ let help_json =
                "board.list {channel?,kind?,limit?,sinceSeq?} (sinceSeq cursor: only newer entries + nextSince/hasMore, no duplicate notifications)";
                "schedule {id?,atEpochMs|delayMs,event,channel?} / schedule.list / schedule.cancel {id}";
                "quota {providerID?}";
+               "usage (per-worker In/Out/Reason/Cache/rate/Cost/Steps + wave totals + cost per verified ledger item; unavailable shown as em dash)";
                "workflow.agent {name?,prompt,role?,model?,tier?,background?,timeoutMs?}";
                "workflow.parallel {tasks:[{name?,prompt,...}],await?,timeoutMs?} (spawn wave, background by default; await joins capped)";
                "pool.land {name,force?,ignoreUntracked?,stash?,autoRetire?,removeWorktree?,deleteBranch?} / land {names:[...]|all:true (this session; scope:all global),target?,push?,force?,precheck?,partial?} (done+retired branches land, force:true also error/killed/idle; batch merge-tree conflict precheck, all-or-nothing unless partial:true; after verified land auto-retire+worktree/branch cleanup unless autoRetire:false; worktree kept until land)";
@@ -10299,7 +10530,7 @@ let worker_allowed_action = function
   | "help" | "pool.list" | "board.post" | "board.claim"
   | "board.review" | "board.list" | "quota" | "config"
   | "task.report" | "task.scope" | "ledger" | "ledger.list"
-  | "interface.list" | "efficiency" -> true
+  | "interface.list" | "efficiency" | "usage" -> true
   | _ -> false
 
 let handle ~input ~context =
@@ -10418,6 +10649,7 @@ let handle ~input ~context =
           interface_action input
       | "audit.run" | "audit" | "pool.audit" -> audit_action input
       | "efficiency" | "pool.efficiency" -> efficiency_action ()
+      | "usage" | "pool.usage" | "tokens" -> usage_action ()
       | "config" -> config_get ()
       | "config.set" ->
           let result = config_set input in

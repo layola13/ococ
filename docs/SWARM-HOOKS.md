@@ -38,6 +38,7 @@ unknown method = explicit error, never silent.
 | `session.status` | `{sessionID}` | `{state: running\|idle\|done\|error, updated}` | liveness without polling transcript |
 | `session.abort` | `{sessionID}` | `{}` | interrupt turn (kill semantics for pool) |
 | `session.list` | `{directory?}` | `[{sessionID,title,state}]` | pool reconciliation after restart |
+| `session.usage` | `{sessionID}` | `{available,steps,input,output,reasoning,cacheRead,cacheWrite,costs:[{currency,amount}]}` | per-worker token usage, sidebar Token usage caliber; available=false = no usage yet, never fabricated zeroes |
 | `wakeup.schedule` | `{id, atEpochMs, event}` | `{}` | host timer; fires `event` back to plugin `on_event` + TUI toast; id replaces |
 | `wakeup.cancel` | `{id}` | `{}` | |
 | `board.post` | `{channel, kind, text, meta?}` | `{seq}` | append to host board log for the location; subscribers woken |

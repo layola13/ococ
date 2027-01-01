@@ -398,6 +398,12 @@ type session_handler = {
   status : Json.t -> (Json.t, string) result;
   abort : Json.t -> (Json.t, string) result;
   list : Json.t -> (Json.t, string) result;
+  usage : Json.t -> (Json.t, string) result;
+    (* session.usage: per-session token/cost aggregate in
+       the sidebar Token usage caliber (user 2027-01-01,
+       swarm per-worker token usage). Result carries
+       [available] explicitly: a session with no usage yet
+       is available=false, never fabricated zeroes. *)
 }
 
 let session_handler_slot : session_handler option ref = ref None
@@ -923,6 +929,26 @@ let session_list params =
   | Json.Array _ -> Ok result
   | _ -> Error "session.list handler returned a non-array result"
 
+let session_usage params =
+  let validate params =
+    let* _session_id =
+      required_string "session.usage" params "sessionID" ~max_length:256
+    in
+    Ok ()
+  in
+  let* result =
+    session_dispatch "session.usage" validate
+      (fun handler params -> handler.usage params)
+      params
+  in
+  match Json.find "available" result with
+  | Some (Json.Bool _) -> Ok result
+  | _ ->
+      Error
+        "session.usage handler returned no available flag \
+         (true|false); refusing to report usage that may be \
+         fabricated zeroes"
+
 let on_reverse_from (caller : Plugin_js.host option) method_name params =
   if method_name = "event.publish" then publish_tui_params params
   else if method_name = "board.post" then board_post params
@@ -1092,6 +1118,7 @@ let on_reverse_from (caller : Plugin_js.host option) method_name params =
   else if method_name = "session.status" then session_status params
   else if method_name = "session.abort" then session_abort params
   else if method_name = "session.list" then session_list params
+  else if method_name = "session.usage" then session_usage params
   else if method_name = "vcs.reload" || method_name = "worktree.reload"
   then begin
     let kind = if method_name = "vcs.reload" then "vcs" else "worktree" in

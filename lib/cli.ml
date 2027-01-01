@@ -14602,7 +14602,79 @@ let register_plugin_host_hooks ctx =
                 ])
             sessions))
   in
-  Plugin_wiring.set_session_handler { spawn; status; abort; list };
+  let usage params =
+    (* session.usage (user 2027-01-01, swarm per-worker
+       token usage): same aggregate and price book as the
+       sidebar Token usage detail -- usage_detail_of_history
+       over the worker session history. No usage yet is
+       available=false, never fabricated zeroes; currencies
+       stay separate (hand-set CNY never added to USD). *)
+    match json_string_field "sessionID" params with
+    | None -> Error "session.usage needs sessionID"
+    | Some id -> (
+        match Session_store.get ctx.store id with
+        | None -> Error ("session.usage: unknown session " ^ id)
+        | Some session -> (
+            match
+              Tui_wiring.usage_detail_of_history
+                (Session.history session)
+            with
+            | None ->
+                Ok
+                  (Json.Object
+                     [
+                       ("sessionID", Json.String id);
+                       ("available", Json.Bool false);
+                     ])
+            | Some d ->
+                let num value =
+                  Json.Number (Printf.sprintf "%.6f" value)
+                in
+                let steps =
+                  List.fold_left
+                    (fun acc (m : Tui_sidebar.usage_model) ->
+                      acc + m.steps)
+                    0 d.Tui_sidebar.u_models
+                in
+                Ok
+                  (Json.Object
+                     [
+                       ("sessionID", Json.String id);
+                       ("available", Json.Bool true);
+                       ("steps", Json.Number (string_of_int steps));
+                       ("input", num d.u_input);
+                       ("output", num d.u_output);
+                       ("reasoning", num d.u_reasoning);
+                       ("cacheRead", num d.u_cache_read);
+                       ("cacheWrite", num d.u_cache_write);
+                       ( "costs",
+                         Json.Array
+                           (List.map
+                              (fun (currency, amount) ->
+                                Json.Object
+                                  [
+                                    ( "currency",
+                                      Json.String
+                                        (Token_price.currency_code
+                                           currency) );
+                                    ("amount", num amount);
+                                  ])
+                              d.u_costs) );
+                       ( "models",
+                         Json.Array
+                           (List.map
+                              (fun (m : Tui_sidebar.usage_model) ->
+                                Json.Object
+                                  [
+                                    ("name", Json.String m.model_name);
+                                    ( "steps",
+                                      Json.Number
+                                        (string_of_int m.steps) );
+                                  ])
+                              d.u_models) );
+                     ])))
+  in
+  Plugin_wiring.set_session_handler { spawn; status; abort; list; usage };
   (* quota.query: real aggregates only. *)
   let quota provider_id =
     let config_dir = (Platform.Paths.current ()).config in
