@@ -431986,4 +431986,811 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1655 native=google={\"thoughtSignature\":\"rs1655\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1655\"} | Tool_call c1655 f {} native=google={\"thoughtSignature\":\"cs1655\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1656 Ai_core three-hundred-eighty-second
+     deep boundary remainder: rotation D1653
+     Ai_core three-hundred-eighty-first/D1654
+     Provider_openai three-hundred-eighty-first/D1655
+     Provider_gemini three-hundred-eighty-first, this
+     Ai_core three-hundred-eighty-second, next
+     D1657 Provider_openai three-hundred-eighty-second;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1653-D1655 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred eighty-one prior faces still has
+     a full remainder (167/256 values differ
+     from D1653 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1653 with
+     1656/3312 values (gen1656 flips 190/190
+     gen575 pairs reverse b->a, opposite D1653
+     base direction, same base as D1650;
+     pair142 forward exception
+     per D1653 state,
+     normalized illegal-backslash
+     spelling x1 value-preserving,
+     no new invalid escape,
+     escapes only quote/backslash/n/t/u/x,
+     tier missing measured forward-noexc
+     188, forward+single best 187 pair0,
+     reverse-noexc 1,
+     reverse+single best 0 pair142,
+     forward-adjusted-noexc 188,
+     forward-adjusted+single best 187
+     pair0, unique zero tier rev+exc,
+     see gen1656.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1656 = Ai_core in
+   let module M1656 = Ai_core.Media in
+   let module C1656 = Ai_core.Cache_policy in
+   let js1656 = Json.to_string in
+   let parse1656 s1656 =
+     match Json.parse s1656 with Ok j1656 -> j1656 | Error _ -> failwith s1656
+   in
+   let b1656 = string_of_bool in
+   let mjs1656 =
+     let rec go1656 = function
+       | Message.Null -> "null"
+       | Message.Bool x1656 -> string_of_bool x1656
+       | Message.Int i1656 -> string_of_int i1656
+       | Message.Float f1656 -> string_of_float f1656
+       | Message.String s1656 -> "\"" ^ s1656 ^ "\""
+       | Message.Array xs1656 ->
+           "[" ^ String.concat "," (List.map go1656 xs1656) ^ "]"
+       | Message.Object fs1656 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1656, v1656) -> "\"" ^ k1656 ^ "\":" ^ go1656 v1656) fs1656)
+           ^ "}"
+     in
+     go1656
+   in
+   let fo1656 = function None -> "None" | Some f1656 -> string_of_float f1656 in
+   let hex1656 s1656 =
+     String.concat ""
+       (List.init (String.length s1656)
+          (fun i1656 -> Printf.sprintf "%02x" (Char.code s1656.[i1656])))
+   in
+   let collected1656 = ref [] in
+   let p1656 _label1656 v1656 = collected1656 := v1656 :: !collected1656 in
+  (
+  (* token *)
+  p1656 "sub zero neg" (fo1656 (A1656.subtract_tokens (Some (-1656.)) (Some 1656.)));
+  p1656 "sub inf neginf" (fo1656 (A1656.subtract_tokens (Some infinity) (Some infinity)));
+  p1656 "sub nan" (fo1656 (A1656.subtract_tokens (Some 1656.) (Some nan)));
+  p1656 "sub tiny" (fo1656 (A1656.subtract_tokens (Some 1656.5) (Some 3312.)));
+  p1656 "sum frac pair" (fo1656 (A1656.sum_tokens [Some 1.656; Some 0.431; Some (-1.)]));
+  p1656 "sum big" (fo1656 (A1656.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1656 "sum two none" (fo1656 (A1656.sum_tokens [None; Some 1656.; None]));
+  p1656 "sum cancel" (fo1656 (A1656.sum_tokens [Some (-1656.); Some 1656.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1656 "visible neg o" (string_of_float (A1656.visible_output_tokens (usage (Some 4968.) (Some 1656.))));
+  p1656 "visible r half" (string_of_float (A1656.visible_output_tokens (usage (Some 0.) (Some (-1656.)))));
+  p1656 "visible neg pos r" (string_of_float (A1656.visible_output_tokens (usage None (Some 1656.))));
+  p1656 "visible none r" (string_of_float (A1656.visible_output_tokens (usage (Some (-3312.)) (Some (-1656.)))));
+  (* tool result *)
+  p1656 "trv text type" (js1656 (A1656.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1656 "trv default type" (js1656 (A1656.tool_result_value (Json.Object [("a1656", Json.Bool true)])));
+  p1656 "trv empty type" (js1656 (A1656.tool_result_value ~result_type:"content" (Json.String "x1656")));
+  p1656 "trv caps error" (js1656 (A1656.tool_result_value ~result_type:"Error" (Json.Number "1656")));
+  List.iter (fun s -> p1656 ("is_trv2 "^s) (b1656 (A1656.is_tool_result_value (parse1656 s))))
+    [{|{"type":"error","value":1656}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1656"}|}; {|{"type":"content","value":[{"type":"file","id":"f1656"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1656}]}|};
+     {|{"type":1656,"value":"x"}|};
+     {|[]|}; {|"x1656"|}; {|{"value":1656}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1656 ("san2 "^l) (hex1656 (A1656.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1656\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1656 "sanjson str top" (js1656 (A1656.sanitize_json (Json.String "\xed\xa0\x80b1656")));
+  p1656 "sanjson key surrogate" (js1656 (A1656.sanitize_json (Json.Object [("\xed\xb0\x80k1656",Json.Number "3312")])));
+  p1656 "sanjson nested arr" (js1656 (A1656.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1656",Json.Array [Json.Object [("c1656",Json.String "1656\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1656 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1656.Allow.all land lnot A1656.Allow.atom) (A1656.Allow.atom land A1656.Allow.collection) (A1656.Allow.special lor A1656.Allow.bool) 1656 (A1656.Allow.neg_infinity lor A1656.Allow.infinity) (A1656.Allow.obj land A1656.Allow.arr) (A1656.Allow.str land A1656.Allow.bool) (A1656.Allow.num lor A1656.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1656 ("repair2 "^String.escaped s) (String.escaped (A1656.repair_json s)))
+    [{|{"j":[1656,],}|}; "{'k':3312}"; {|"\ud800\udc00"|}; {|"\u1656x"|}; "\"a\\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1656 (match allow with None -> A1656.parse_partial s | Some a -> A1656.parse_partial ~allow:a s)
+    with A1656.Partial_json m -> "Partial:"^m | A1656.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1656 ("pp2 "^String.escaped s) (pp s))
+    ["0b1656"; "[1656,3312}"; {|{"a":1656]|}; "\"x1656\"y"; "[1656;3312]"; "nul1656"; "tru1656"; "fals1656";
+     "[1656.]"; "-.1656"; "1656e-"; "1656."; "\"s1656"; "[1656,3312,]"; {|{a:1656}|};
+     "[1656e-999]"; "\n [ 1656 ] \n"];
+  p1656 "pp allow num str2" (pp ~allow:A1656.Allow.num "\"s1656\"");
+  p1656 "pp allow str num2" (pp ~allow:A1656.Allow.str "1656");
+  p1656 "pp allow arr obj2" (pp ~allow:A1656.Allow.arr "true");
+  p1656 "pp allow obj arr2" (pp ~allow:A1656.Allow.obj "[1656]");
+  p1656 "pp allow inf neg2" (pp ~allow:A1656.Allow.infinity "Infinity");
+  p1656 "pp allow neginf pos2" (pp ~allow:A1656.Allow.neg_infinity "-Infinity");
+  p1656 "pp allow zero arr2" (pp ~allow:0 "1656");
+  p1656 "pp allow atom arr2" (pp ~allow:A1656.Allow.atom "[1656]");
+  (* merge *)
+  p1656 "merge patch scalar over obj" (js1656 (A1656.merge_json (parse1656 {|{"a":{"b":1656,"c":3312}}|}) (parse1656 {|{"a":3312}|})));
+  p1656 "merge arr over arr" (js1656 (A1656.merge_json (parse1656 {|{"a":[1656,3312]}|}) (parse1656 {|{"a":[3312]}|})));
+  p1656 "merge empty obj patch" (js1656 (A1656.merge_json (parse1656 {|{"a":1656,"b":3312}|}) (parse1656 {|{"c":4968}|})));
+  p1656 "merge null base" (js1656 (A1656.merge_json (Json.Array [Json.Number "1656"]) (parse1656 {|{"a":1656}|})));
+  p1656 "merge deep keep sibling" (js1656 (A1656.merge_json (parse1656 {|{"a":{"b":{"d":1656},"c":3312}}|}) (parse1656 {|{"a":{"b":{"d":3312}}}|})));
+  p1656 "merge when in patch only" (js1656 (A1656.merge_json (parse1656 {|{"a":1656}|}) (parse1656 {|{"when":{"x":1656},"a":3312}|})));
+  p1656 "merge num base obj patch" (js1656 (A1656.merge_json (Json.Number "1656") (parse1656 {|{"a":1656}|})));
+  (* cost_matches *)
+  let cm w facts = match A1656.cost_matches (parse1656 w) facts with None -> "None" | Some v -> b1656 v in
+  p1656 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1656 "cm all both true" (cm {|{"all":[{"x":{"equals":1656}},{"y":{"equals":3312}}]}|} [("x",A1656.Fact_number 1656.);("y",A1656.Fact_number 3312.)]);
+  p1656 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1656}},{"y":{"equals":3312}}]}|} [("x",A1656.Fact_number 1656.)]);
+  p1656 "cm not missing" (cm {|{"not":{"x":{"equals":1656}}}|} []);
+  p1656 "cm not scalar" (cm {|{"not":1656}|} []);
+  p1656 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1656.Fact_number 1656.)]);
+  p1656 "cm equals num vs str" (cm {|{"x":{"equals":"s1656"}}|} [("x",A1656.Fact_number 1656.)]);
+  p1656 "cm in nums" (cm {|{"x":{"in":["a1656","b1656"]}}|} [("x",A1656.Fact_string "c1656")]);
+  p1656 "cm lt str bound" (cm {|{"x":{"lt":"3312"}}|} [("x",A1656.Fact_number 1656.)]);
+  p1656 "cm gte eq bound" (cm {|{"x":{"gte":3312}}|} [("x",A1656.Fact_number 3312.)]);
+  p1656 "cm lte over" (cm {|{"x":{"lte":1656}}|} [("x",A1656.Fact_number 3312.)]);
+  p1656 "cm unknown key cond" (cm {|{"x":{"between":1656}}|} [("x",A1656.Fact_number 3312.)]);
+  (* override/factor *)
+  p1656 "override overrides null" (js1656 (A1656.cost_override (parse1656 {|{"price":1656,"overrides":"x1656"}|}) []));
+  p1656 "override string item" (js1656 (A1656.cost_override (parse1656 {|{"price":1656,"overrides":[1656]}|}) []));
+  p1656 "override no when match" (js1656 (A1656.cost_override (parse1656 {|{"price":1656,"overrides":[{"price":3312},{"when":{},"price":4968}]}|}) []));
+  p1656 "override when missing fact" (js1656 (A1656.cost_override (parse1656 {|{"price":1656,"overrides":[{"when":{"x":{"equals":1656}},"price":3312},{"price":4968}]}|}) [("x",A1656.Fact_number 1656.)]));
+  let cf f path = string_of_float (A1656.cost_factor_at (parse1656 f) path) in
+  p1656 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1656 "cf deep num" (cf {|{"a":{"b":3312}}|} ["a";"b";"c"]);
+  p1656 "cf scalar mid path" (cf {|{"a":[1656]}|} ["a";"b"]);
+  p1656 "cf numeric string" (cf {|{"a":"1656.5x"}|} ["a"]);
+  p1656 "cf empty path obj" (cf {|{"a":1656}|} []);
+  p1656 "cf arr leaf" (cf {|{"a":[1656,3312]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1656.estimate_cost (parse1656 cost) u facts) in
+  let u = A1656.empty_cost_usage in
+  p1656 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3312.; cache_read_input_tokens=Some 1656.} []);
+  p1656 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1656.)} []);
+  p1656 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 3312.; reasoning_tokens=Some 1656.} []);
+  p1656 "est websearch zero" (est {|{"webSearch":{"price":1656}}|} {u with web_searches=Some 0.} []);
+  p1656 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1656}]}|}
+    {u with input_tokens=Some 1656.} [("x",A1656.Fact_number 2.)]);
+  p1656 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1656}}}|} {u with media=[("audio","input",[("minutes",3312.)])]} []);
+  p1656 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 3312000.; input_tokens=Some 3312.} []);
+  p1656 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1656.Fact_string s->s|A1656.Fact_number n->string_of_float n|A1656.Fact_bool x->b1656 x))
+    (A1656.cost_facts ~usage:usg ~body:(parse1656 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1656 "facts tier string" (facts {|{"service_tier":"priority1656","speed":"slow1656"}|} Turn.empty_usage None);
+  p1656 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1656h"));
+  p1656 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3312.; cacheReadInputTokens=Some 1656.} None);
+  p1656 "trim no slash" (String.escaped (A1656.trim_base_url "http://h1656/api"));
+  p1656 "trim empty" (String.escaped (A1656.trim_base_url ""));
+  p1656 "encode reserved" (A1656.encode_uri_component "a/b?c#d");
+  p1656 "encode tilde bang" (A1656.encode_uri_component "~1656._-");
+  p1656 "encode space pct" (A1656.encode_uri_component "x y%z1656");
+  List.iter (fun s -> p1656 ("valid2 "^s) (b1656 (A1656.valid_url s)))
+    ["https://h1656:443/x"; "ws://h/x1656"; "http://h/%zz"; "http://-h1656";
+     "https://h/p?1656"; "http://[::1]:1656"; "http://h:1656x"; "http://h..1656"];
+  p1656 "query append second" (A1656.apply_query "http://h/p?x=1656#frag" [("z",[""])]);
+  p1656 "query empty val" (A1656.apply_query "http://h/p" [("b",["v1656"])]);
+  p1656 "query dup keys list" (A1656.apply_query "http://h/p?a=0&a=1" [("a",["1656"]);("b",["3312"])]);
+  p1656 "query multi vals2" (A1656.apply_query "http://h/p" [("a",["1656";"3312"]);("b",[])]);
+  p1656 "render slash path" (match A1656.endpoint_render ~base_url:"http://h/api" ~path:"/v1656" () with Ok s->s|Error e->e);
+  p1656 "render query list" (match A1656.endpoint_render ~base_url:"http://h" ~path:"/v1656/" ~query:[("a",["1656";"3312"])] () with Ok s->s|Error e->e);
+  p1656 "render no base path" (match A1656.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1656.history_message = { role; content } in
+  let call id name ns pe = A1656.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1656.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1656.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1656.History_text t -> "text:"^t | A1656.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1656.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1656 r.result | A1656.History_file j -> "file:"^js1656 j) m.content)^"]") msgs) in
+  let txt v = parse1656 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1656 "norm call result same msg" (show (A1656.normalize_tool_history [msg "user" [A1656.History_text "first1656"]; msg "assistant" [call "c1656" "f1656" None false];
+    msg "tool" [res "c1656" "f1656" None false (txt "ok1656")]]));
+  p1656 "norm pe call only" (show (A1656.normalize_tool_history [msg "assistant" [call "1656" "h1656" None true]; msg "tool" [res "1656" "h1656" None true (txt "ok1656")]]));
+  p1656 "norm dup result" (show (A1656.normalize_tool_history [msg "assistant" [call "1656" "f" None false; call "3312" "g" None false];
+    msg "tool" [res "1656" "f" None false (txt "a1656"); res "3312" "g" None false (txt "dup1656")]]));
+  p1656 "norm system only" (show (A1656.normalize_tool_history [msg "developer" [A1656.History_text "dev1656"]]));
+  p1656 "norm file part" (show (A1656.normalize_tool_history [msg "user" [A1656.History_file (parse1656 {|{"uri":"u1656.pdf","mime":"application/pdf"}|})]]));
+  p1656 "norm ns mismatch" (show (A1656.normalize_tool_history [msg "assistant" [call "1656" "f" (Some "a1656") false];
+    msg "tool" [res "1656" "f" (Some "b1656") false (txt "x1656")]]));
+  p1656 "norm assistant mid" (show (A1656.normalize_tool_history [msg "user" [A1656.History_text "mid1656"]; msg "tool" [res "1656" "f" None false (txt "x1656")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1656.Fold_text t -> "T:"^t.text | A1656.Fold_reasoning r -> "R:"^r.text
+    | A1656.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1656.Fold_tool_result r -> "Res:"^r.id
+    | A1656.Fold_compaction c -> "Comp:"^c.provider) (A1656.fold_content st)) in
+  let fold evs = let st = A1656.fold_empty () in List.iter (fun e -> ignore (A1656.fold_reduce st e)) evs; st in
+  p1656 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1656";text="a1656";native=None};
+    Turn.Reasoning_delta{id="1656";text="r1656";native=None}; Turn.Text_delta{id="1656";text="b1656";native=None}]));
+  p1656 "fold complete stop" (match A1656.fold_complete (fold [Turn.Text_delta{id="1";text="yo1656";native=None};
+    Turn.Text_delta{id="2";text="more1656";native=None}]) with Some _ -> "some" | None -> "none");
+  p1656 "fold partial reasoning" (match A1656.partial_of_fold (fold [Turn.Text_delta{id="1656";text="part1656";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1656 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1656a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1656a";name="g1656";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1656.fold_tool_call) -> c.id) (A1656.fold_tool_calls st)));
+  p1656 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1656";native=None}]));
+  p1656 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1656";native=None}; Turn.Text_delta{id="1";text="b1656";native=None}]));
+  p1656 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1656";native=None}]));
+  (* secret/auth *)
+  let module Au1656 = A1656.Auth in
+  p1656 "secret placeholder2" (b1656 (A1656.Secret.is_placeholder (A1656.Secret.make "changeme1656")) ^ b1656 (A1656.Secret.is_placeholder (A1656.Secret.make "1656"))
+    ^ A1656.Secret.to_string (A1656.Secret.make "sk-real") ^ js1656 (A1656.Secret.to_json (A1656.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1656.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1656 "auth get header exact" (match Au1656.get_header [("X-A","1656");("x-a","3312")] "X-A" with Some v -> v | None -> "none");
+  p1656 "auth set replace dup" (hdrs (Au1656.set_header [("X-A","1656");("x-a","3312")] "X-C" "4968"));
+  p1656 "auth remove exact" (hdrs (Au1656.remove_header [("X-A","1656");("X-B","3312")] "X-A"));
+  p1656 "auth bearer value" (apply (Au1656.bearer " ") []);
+  p1656 "auth header empty name" (apply (Au1656.header "" "v1656") []);
+  p1656 "auth api_key env first" (apply (Au1656.from_authentication ~env:(fun n -> if n="K1" then Some "v1656" else None) (Au1656.api_key ["K1";"K2"]) None) []);
+  p1656 "auth api_key env none" (apply (Au1656.from_authentication ~env:(fun _ -> Some "env1656") (Au1656.api_key ["K1656"]) (Some None)) []);
+  p1656 "auth api_key explicit none" (apply (Au1656.from_authentication ~env:(fun _ -> Some "env1656") (Au1656.api_key ["K"]) (Some (Some ""))) []);
+  p1656 "auth custom error" (apply (Au1656.custom (fun _ -> Error (Au1656.missing ""))) [("a1656","b1656")]);
+  p1656 "auth and_then both ok" (apply (Au1656.and_then (Au1656.header "a" "1656") (Au1656.header "b" "3312")) []);
+  p1656 "auth or_else second" (apply (Au1656.or_else (Au1656.header "b" "1656") (Au1656.header "c" "3312")) []);
+  p1656 "auth to_ai_error named" (let (t,m) = Au1656.to_ai_error (Au1656.missing "") in t^":"^m);
+  p1656 "auth config env set" (apply (Au1656.credential_bearer (Au1656.config ~env:(fun _ -> None) "K1656")) []);
+  (* media *)
+  p1656 "kind forms4" (String.concat "," (List.map M1656.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1656 ("detect2 "^l) (match M1656.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1656","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1656 ("ext2 "^s) (match M1656.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1656 "filetype upper ext" (match M1656.file_media_type "junk1656" "photo1656.JPG" with Some t -> t | None -> "none");
+  p1656 "filetype dotfile" (match M1656.file_media_type "junk1656" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1656.media_type ^ "|" ^ (match a.M1656.source with M1656.Bytes r -> "bytes:"^hex1656 r.data | M1656.Base64 r -> "b64:"^r.data | M1656.Url r -> "url:"^r.url | M1656.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1656.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1656 ("dataurl4 "^s) (tryasset (fun () -> M1656.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1656"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1656"];
+  p1656 "parse data url b64" (match M1656.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1656 ("isb64d "^String.escaped s) (b1656 (M1656.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1656 ("decodeheadd "^String.escaped s) (hex1656 (M1656.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1656 "b64 encode3" (String.concat "," (List.map M1656.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1656"]));
+  p1656 "make string url" (tryasset (fun () -> M1656.make (M1656.String_input "https://h/x1656.png")));
+  p1656 "make bytes png" (tryasset (fun () -> M1656.make (M1656.Bytes_input "\x89PNG1656")));
+  p1656 "image data url" (tryasset (fun () -> M1656.image (M1656.String_input "https://h/x1656.gif")));
+  p1656 "inline bytes2" (match M1656.inline (M1656.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1656 "inline url" (match M1656.inline (M1656.url ~media_type:"image/png" "https://h/i1656.png") with Some _ -> "some" | None -> "none");
+  p1656 "is_image forms2" (String.concat "," (List.map (fun mt -> b1656 (M1656.is_image_asset (M1656.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1656 "source b64 json" (js1656 (M1656.source_to_json (M1656.Bytes {data="";media_type="image/png"})));
+  p1656 "source ref json" (js1656 (M1656.source_to_json (M1656.Url {url="https://h/y1656.png";media_type=None;expires_at=None})));
+  p1656 "source of json ref" (match M1656.source_of_json (parse1656 {|{"type":"ref","provider":"google","id":"f1656"}|}) with Some s -> js1656 (M1656.source_to_json s) | None -> "none");
+  p1656 "asset json plain" (js1656 (M1656.asset_to_json (M1656.url ~media_type:"image/png" "https://h/a1656.png")));
+  p1656 "local https ok" (match M1656.local_file_rejection (M1656.url "https://h/x1656.png") with Some m -> m | None -> "none");
+  p1656 "expires set" (fo1656 (M1656.expires_at (M1656.url "https://h/x")));
+  p1656 "from tool file https" (asset (M1656.from_tool_file ~uri:"https://h/t1656.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1656.No_explicit -> "none" | C1656.Explicit_all -> "all" | C1656.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1656 ("gateway4 "^s) (expl (C1656.gateway_cache s)))
+    ["anthropic/claude-1656"; "openai/gpt-1656"; "google/gemini-1656"; "mistral/x1656"; "groq/x1656"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1656.r_tools r.C1656.r_system
+    (match r.C1656.r_messages with None -> "none" | Some C1656.Latest_user_message -> "user" | Some C1656.Latest_assistant -> "asst" | Some (C1656.Tail n) -> "tail"^string_of_int n) in
+  p1656 "resolve object tail" (resolved (C1656.resolve (Some (C1656.Object {tools=Some true;system=Some true;messages=Some (Some (C1656.Tail 3));ttl=Some "5m"}))));
+  p1656 "resolve object none-msg" (resolved (C1656.resolve (Some (C1656.Object {tools=Some true;system=Some true;messages=Some (Some C1656.Latest_user_message);ttl=Some "1h"}))));
+  p1656 "resolve absent" (resolved (C1656.resolve (Some (C1656.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1656 "select no-explicit auto" (resolved (C1656.select_policy C1656.Explicit_all None));
+  p1656 "select targets auto2" (resolved (C1656.select_policy (C1656.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1656.part = { kind; cache } in
+  let hint ttl : C1656.hint = { ttl } in
+  let req tools system messages cache explicit : C1656.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1656:C1656.part) = p1656.kind^(match p1656.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1656.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1656.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1656.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1656.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1656.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1656.messages)^"]" in
+  let msgc role kinds : C1656.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1656 "cache auto tools sys" (showreq (C1656.apply (req [C1656.Namespace{name="ns1656";tools=[C1656.Tool{name="a1656";cache=None}]};C1656.Tool{name="b1656";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1656.Auto) C1656.Explicit_all)));
+  p1656 "cache manual tool hint2" (showreq (C1656.with_manual (req [C1656.Tool{name="t1656";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1656.Explicit_all)
+    {C1656.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1656 "cache manual mixed oob" (showreq (C1656.with_manual (req [] [] [] None C1656.Explicit_all)
+    {C1656.tool_hints=[(1656,hint None)];system_hints=[(-1,hint None)];message_hints=[((1656,0),hint None)]}));
+  p1656 "breakpoints cap0" (let bp = C1656.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1656.max_breakpoints);
+  p1656 "cache control hint5m" (let bp = C1656.new_breakpoints () in
+    match C1656.cache_control bp (Some (hint None)) with Some j -> mjs1656 j | None -> "none");
+  p1656 "cache control drain" (let bp = C1656.new_breakpoints ~cap:1 () in
+    let first = C1656.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1656.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1656 "places none policy" (b1656 (C1656.places_markers (req [] [] [] (Some C1656.Auto) C1656.Explicit_all)));
+  p1656 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1656 v) (C1656.openai_ttl_fields C1656.Explicit_all (Some (C1656.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1656 "manual of applied2" (let r = C1656.apply (req [C1656.Tool{name="t1656";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1656.Auto) C1656.Explicit_all) in
+    let m = C1656.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1656 "partial to json2" (js1656 (A1656.partial_to_json {A1656.text="hi1656"}));
+  p1656 "partial of json text" (match A1656.partial_of_json (parse1656 {|{"text":"","extra":1656}|}) with Some x -> x.text | None -> "none");
+  p1656 "partial of json scalar" (match A1656.partial_of_json (parse1656 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1656 "with partial set" (let e = {A1656.reason_tag="Y1656";message="m1656";partial=None} in
+    match (A1656.with_partial e (Some {A1656.text="new1656"})).partial with Some x -> x.text | None -> "none");
+  p1656 "with partial keep" (let e = {A1656.reason_tag="Y1656";message="m1656";partial=Some {A1656.text="old1656"}} in
+    match (A1656.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1656 = A1656.Extraction in
+  p1656 "ext consts2" (E1656.provider ^ "|" ^ E1656.route_name ^ "|" ^ string_of_int (List.length E1656.answer_types));
+  p1656 "ext endpoint plain" (E1656.endpoint_path "a/b/c1656" ^ "|" ^ E1656.endpoint_path "/");
+  p1656 "ext body plain" (js1656 (E1656.body ~model_id:"m1656" ~input:"input1656" ~fields:[("h1656", parse1656 {|{"type":"text"}|});("i1656", parse1656 {|{"type":"list"}|})] ()));
+  p1656 "ext validate bogus" (match E1656.validate_fields [("f1656", parse1656 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1656 "ext is answer3" (String.concat "," (List.map (fun t -> b1656 (E1656.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1656.decode_answer t (parse1656 s) with Ok j -> js1656 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1656 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1656"}|}); ("number",{|{"value":1656.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1656]}|});
+     ("estimate",{|{"value":1656}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1656.decode_response ~fields (parse1656 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1656 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1656 u.inputTokens^"/"^fo1656 u.outputTokens^"/"^fo1656 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1656 "ext resp two fields" (resp [("f",parse1656 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1656"}},"usage":{"inputTokens":1656,"outputTokens":3312,"totalTokens":4968}}}|});
+  p1656 "ext resp extra answer" (resp [("f",parse1656 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1656"}}}}|});
+  p1656 "ext resp empty env" (resp [("f",parse1656 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1656 = A1656.Compaction in
+  p1656 "comp part full" (match Cp1656.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1656");("id",Message.String "i1656");("encrypted",Message.String "enc1656")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1656 "comp part summary only2" (match Cp1656.part_of_json (Message.Object [("provider",Message.String "p1656")]) with
+    Some c -> c.provider | None -> "none");
+  p1656 "comp part null" (match Cp1656.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1656 "comp resp with usage" (match Cp1656.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 3312)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1656 (u <> None) | None -> "none");
+  p1656 "comp resp scalar" (match Cp1656.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1656 "comp can forms2" (String.concat "," (List.map (fun m -> b1656 (Cp1656.can_compact ?mechanism:m Cp1656.no_compact_api))
+    [Some "trigger"; Some "auto1656"; None]));
+  p1656 "comp unsupported trigger2" (match Cp1656.unsupported_compaction ~provider:"p1656" ~route:"r1656" ~mechanism:"trigger1656" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1656 "comp unsupported endpoint2" (match Cp1656.unsupported_compaction ~provider:"p1656" ~route:"r1656" ~mechanism:"auto1656" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1656 = A1656.Request_encoding in
+  p1656 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1656.of_string s with Some e -> Re1656.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1656"]));
+  p1656 "enc threshold2" (string_of_int (Re1656.fast_gzip_threshold mod 1656));
+  p1656 "enc headers gzip" (let (hs, body) = Re1656.headers ~encoding:Re1656.Gzip "hi1656" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1656 "enc compress small" (match Re1656.compress "x1656" (Some Re1656.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1656 "enc compress none enc" (match Re1656.compress "" (Some Re1656.None_encoding) with Some _ -> "some" | None -> "none");
+  p1656 "enc decompress plain" (match Re1656.decompress Re1656.Zstd "not-zstd1656" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1656 = A1656.Route_adapter in
+  let proto : (Json.t, string, int) R1656.protocol = { id="p3312";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1656.http ~name:"n1656" ~kind:"k1656" ~protocol:proto ~path:"/v1656/" in
+  let model = { R1656.id="m1656"; provider="prov1656"; api } in
+  let reqh = R1656.request ~model:{model with api=R1656.with_base_url api "http://h"} ~prompt:"yo1656" in
+  p1656 "route compile slash" (match R1656.compile reqh with Ok pr -> pr.url ^ " " ^ js1656 pr.body | Error e -> e.message);
+  p1656 "route terminal ok" (match R1656.require_terminal ~route:"r1656"
+      [Turn.Text_delta{id="1";text="only1656";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1656 "route terminal no finish" (match R1656.require_terminal ~route:"r1656"
+      [Turn.Text_delta{id="1";text="hi1656";native=None}; Turn.Text_delta{id="2";text="more1656";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1656 "route stream empty" (match R1656.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1656 "route generate finish2" (match R1656.generate ~send:(fun ~url:_ ~body:_ -> "x1656\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1656 = List.rev !collected1656 in
+   let slice1656 a1656 b1656 =
+     List.filteri (fun i1656 _ -> i1656 >= a1656 && i1656 < b1656) all1656
+   in
+   check "D1656 1 token sub sum"
+     (slice1656 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "1.087";
+        "0.";
+        "1656.";
+        "0.5" ])
+   ;
+   check "D1656 2 visible tool-result"
+     (slice1656 8 16 =
+      [
+        "3312.";
+        "1656.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1656\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1656\"}";
+        "{\"type\":\"Error\",\"value\":1656}" ])
+   ;
+   check "D1656 3 is-value sanitize"
+     (slice1656 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1656 4 sanitize json allow repair"
+     (slice1656 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1656 5 repair parse-partial"
+     (slice1656 32 40 =
+      [
+        "7931363536090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1656\"";
+        "{\"\239\191\189k1656\":3312}";
+        "{\"a\":[{\"b1656\":[{\"c1656\":\"1656\239\191\189\"}]}]}";
+        "12 0 496 1656 384 0 0 10";
+        "{\\\"j\\\":[1656,],}" ])
+   ;
+   check "D1656 6 parse-partial shapes"
+     (slice1656 40 48 =
+      [
+        "{'k':3312}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1656x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1656,3312]";
+        "{\"a\":1656}" ])
+   ;
+   check "D1656 7 parse-partial allow merge"
+     (slice1656 48 56 =
+      [
+        "\"x1656\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1656" ])
+   ;
+   check "D1656 8 merge cost-matches"
+     (slice1656 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1656\"";
+        "[1656,3312]";
+        "{}";
+        "[1656e-999]";
+        "[1656]";
+        "\"s1656\"";
+        "1656" ])
+   ;
+   check "D1656 9 cost-matches ops"
+     (slice1656 64 72 =
+      [
+        "true";
+        "[1656]";
+        "Infinity";
+        "-Infinity";
+        "1656";
+        "[1656]";
+        "{\"a\":3312}";
+        "{\"a\":[3312]}" ])
+   ;
+   check "D1656 10 override factor"
+     (slice1656 72 80 =
+      [
+        "{\"a\":1656,\"b\":3312,\"c\":4968}";
+        "{\"a\":1656}";
+        "{\"a\":{\"b\":{\"d\":3312},\"c\":3312}}";
+        "{\"a\":3312,\"when\":{\"x\":1656}}";
+        "{\"a\":1656}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1656 11 factor estimate"
+     (slice1656 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1656 12 estimate facts trim encode"
+     (slice1656 88 96 =
+      [
+        "false";
+        "{\"price\":1656,\"overrides\":\"x1656\"}";
+        "{\"price\":1656,\"overrides\":[1656]}";
+        "{\"price\":4968,\"overrides\":[{\"price\":3312},{\"when\":{},\"price\":4968}],\"when\":{}}";
+        "{\"price\":3312,\"overrides\":[{\"when\":{\"x\":{\"equals\":1656}},\"price\":3312},{\"price\":4968}],\"when\":{\"x\":{\"equals\":1656}}}";
+        "1.";
+        "3312.";
+        "1." ])
+   ;
+   check "D1656 13 encode valid-url"
+     (slice1656 96 104 =
+      [
+        "1.";
+        "1656.";
+        "1.";
+        "1656.";
+        "0.";
+        "3312.";
+        "0.";
+        "1656." ])
+   ;
+   check "D1656 14 valid-url query endpoint"
+     (slice1656 104 112 =
+      [
+        "0.";
+        "3312.";
+        "nan";
+        "serviceTier=priority1656,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1656h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3312.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1656/api";
+        "" ])
+   ;
+   check "D1656 15 endpoint normalize"
+     (slice1656 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1656._-";
+        "x%20y%25z1656";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1656 16 normalize fold"
+     (slice1656 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1656#frag&z=";
+        "http://h/p?b=v1656";
+        "http://h/p?a=1656&b=3312";
+        "http://h/p?a=1656&a=3312";
+        "http://h/api/v1656" ])
+   ;
+   check "D1656 17 fold secret auth"
+     (slice1656 128 136 =
+      [
+        "http://h/v1656/?a=1656&a=3312";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1656] | assistant:[call:c1656/f1656] | tool:[res:c1656/f1656={\"type\":\"text\",\"value\":\"ok1656\"}]";
+        "assistant:[call:1656/h1656] | tool:[res:1656/h1656={\"type\":\"text\",\"value\":\"ok1656\"}]";
+        "assistant:[call:1656/f,call:3312/g] | tool:[res:1656/f={\"type\":\"text\",\"value\":\"a1656\"},res:3312/g={\"type\":\"text\",\"value\":\"dup1656\"}]";
+        "developer:[text:dev1656]";
+        "user:[file:{\"uri\":\"u1656.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1656/f] | tool:[res:1656/f={\"type\":\"text\",\"value\":\"x1656\"}]" ])
+   ;
+   check "D1656 18 auth headers api-key"
+     (slice1656 136 144 =
+      [
+        "user:[text:mid1656] | tool:[res:1656/f={\"type\":\"text\",\"value\":\"x1656\"}]";
+        "T:a1656b1656,R:r1656";
+        "none";
+        "Some:part1656";
+        "t1656a,t1656a";
+        "T:ghost1656";
+        "T:fin1656b1656";
+        "R:r1656" ])
+   ;
+   check "D1656 19 auth custom media kind"
+     (slice1656 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1656";
+        "X-A=1656,x-a=3312,x-c=4968";
+        "X-B=3312";
+        "Ok authorization=Bearer  ";
+        "Ok =v1656";
+        "Ok authorization=Bearer v1656";
+        "Ok " ])
+   ;
+   check "D1656 20 media detect extension"
+     (slice1656 152 160 =
+      [
+        "Ok authorization=Bearer env1656";
+        "Err :Missing auth credential: ";
+        "Ok a=1656,b=3312";
+        "Ok b=1656";
+        "Authentication:Missing auth credential: ";
+        "Err K1656:K1656 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1656 21 media data-url base64"
+     (slice1656 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1656 22 base64 make inline"
+     (slice1656 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1656";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1656 23 inline source asset"
+     (slice1656 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1656 24 asset gateway resolve"
+     (slice1656 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTY1Ng==";
+        "application/octet-stream|url:https://h/x1656.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1656.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1656 25 resolve select cache"
+     (slice1656 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1656.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1656\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1656.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1656.png";
+        "all" ])
+   ;
+   check "D1656 26 cache manual breakpoints"
+     (slice1656 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1656 27 breakpoints places partial"
+     (slice1656 208 216 =
+      [
+        "true false none";
+        "tools[ns1656(1),b1656*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1656*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1656 28 partial extraction"
+     (slice1656 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1656\"}";
+        "";
+        "none";
+        "new1656";
+        "old1656";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1656 29 extraction decode response"
+     (slice1656 224 232 =
+      [
+        "/a/b/c1656|//";
+        "{\"model\":\"m1656\",\"state\":\"input1656\",\"fields\":{\"h1656\":{\"type\":\"text\"},\"i1656\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1656\"}";
+        "{\"value\":1656.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1656]}" ])
+   ;
+   check "D1656 30 compaction encoding"
+     (slice1656 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1656\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1656/i1656";
+        "none";
+        "none" ])
+   ;
+   check "D1656 31 encoding route"
+     (slice1656 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1656";
+        "Unknown compaction mechanism: auto1656";
+        "gzip,zstd,none,none";
+        "656";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1656 32 route terminal stream"
+     (slice1656 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1656/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
