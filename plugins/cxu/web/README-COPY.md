@@ -48,8 +48,10 @@ xterm, SettingsDrawer) into the main script instead of code-splitting,
 embeds the five Monaco workers as strings started from Blob URLs
 (`monacoSetup.ts` rewritten at build time only), turns `/icons/*` and
 `/vendor-logos/*.svg` into data: URIs, inlines the PWA install-prompt
-listener, and drops Google Fonts / manifest / apple-touch-icon (font
-stack falls back to system fonts). See the header comment in `build.mjs`.
+listener, replaces the Google Fonts link with the same families vendored
+in `public/fonts/` (JetBrains Mono / Manrope / Plus Jakarta Sans variable
+woff2 subsets, OFL 1.1, inlined as data: URIs), and drops manifest /
+apple-touch-icon. See the header comment in `build.mjs`.
 
 Sizes at copy time: `assets/index.html` 20,360,273 B (gzip ~5.20 MB),
 of which main JS ~10.2 MB (icons inlined), CSS ~0.37 MB and the Monaco
@@ -63,7 +65,9 @@ for size; the worker sources are strings, parsed only when Monaco opens.
   registration (fails soft where unserved), provider icon paths beyond
   the 17 bundle-referenced `/icons/*` (backend data may name others in
   `public/icons/`; only referenced ones are inlined).
-- Google Fonts dropped: Manrope / Plus Jakarta Sans / JetBrains Mono
-  fall back to system fonts until/unless fonts are embedded.
+- Fonts embedded (2027-01-01, user: cxu-web font differed from the
+  original): the Google Fonts families are vendored under `public/fonts/`
+  and inlined; CJK still falls back to the system stack, as in the
+  original (these families have no CJK subset).
 - No backend wiring, no packaging change: `plugins/cxu-web/` (previous
   hand-written front-end) is untouched by this stage.

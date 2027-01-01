@@ -21,8 +21,10 @@
 //   - /icons/* references found in the bundle and every
 //     /vendor-logos/*.svg become data: URIs (VendorLogo.tsx rewritten at
 //     build time to look slugs up in the embedded map);
-//   - Google Fonts / manifest / apple-touch-icon links are dropped (fonts
-//     fall back to the system stack named in the CSS), the PWA
+//   - the Google Fonts link is replaced by the same families vendored in
+//     public/fonts/ (JetBrains Mono / Manrope / Plus Jakarta Sans variable
+//     woff2 subsets, OFL; inlined as data: URIs below), manifest /
+//     apple-touch-icon links are dropped, the PWA
 //     install-prompt listener is inlined, the favicon/preload icon become
 //     data: URIs.
 // Known same-origin runtime references that remain by design: /api/*,
@@ -174,6 +176,23 @@ for (const name of readdirSync(join(webRoot, "public/vendor-logos")).sort()) {
 }
 console.log(`vendor logos inlined: ${Object.keys(vendorLogos).length}`);
 
+// --- inline original web fonts ----------------------------------------------
+// index.html loads JetBrains Mono / Manrope / Plus Jakarta Sans from Google
+// Fonts; the single file must not fetch them, so public/fonts/fonts.css
+// carries the identical @font-face rules (subsets, weights, unicode-ranges)
+// pointing at vendored woff2 files, inlined here as data: URIs.
+let fontCss = read("public/fonts/fonts.css");
+let fontsInlined = 0;
+fontCss = fontCss.replace(/url\(\/fonts\/([A-Za-z0-9._-]+)\)/g, (_m, name) => {
+  const buf = readFileSync(join(webRoot, "public/fonts", name));
+  fontsInlined++;
+  return `url(data:font/woff2;base64,${buf.toString("base64")})`;
+});
+if (!fontsInlined || fontCss.includes("/fonts/")) {
+  throw new Error(`font inlining failed: ${fontsInlined} faces`);
+}
+console.log(`fonts inlined: ${fontsInlined} faces, css ${fontCss.length} B`);
+
 // --- assemble index.html ------------------------------------------------------
 const buildId = createHash("sha256").update(js).update(css).digest("hex").slice(0, 12);
 const globals =
@@ -200,7 +219,7 @@ mustReplace(/<img class="app-preload__icon" src="\/icons\/icon\.svg" alt="" \/>/
   () => `<img class="app-preload__icon" src="${dataUri("icons/icon.svg")}" alt="" />`, "preload icon");
 mustReplace(/\s*<script type="module" src="\/src\/main\.tsx"><\/script>\s*/, "\n", "entry script");
 mustReplace("</head>",
-  () => `    <meta name="codex-react-ui-build" content="${buildId}" />\n    <style>${css}</style>\n  </head>`, "css inline");
+  () => `    <meta name="codex-react-ui-build" content="${buildId}" />\n    <style>${fontCss}</style>\n    <style>${css}</style>\n  </head>`, "css inline");
 mustReplace("</body>",
   () => `    <script>${escapeScript(globals)}</script>\n    <script>${escapeScript(js)}</script>\n  </body>`, "js inline");
 
