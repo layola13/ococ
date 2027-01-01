@@ -1,7 +1,7 @@
 ococ 0.1.254 (linux-x64, GitHub Actions built)
 
 cxu-web remaining surfaces, swarm efficiency, sidebar
-Subagents activity, serve q72-q74:
+Subagents activity, serve q72-q75:
 
 - cxu-web: terminal exit refreshes host session cache;
   Command Center external CLI real headless dispatch
@@ -29,7 +29,7 @@ Subagents activity, serve q72-q74:
 - serve: permission.saved.update cross-project lookup,
   experimental.media.get referenced-blob,
   experimental.session.instructions.entry table
-  persistence.
+  persistence, experimental.location.scratch no_project gate.
 
 Residuals: SSH remote conversation turn not done (404
 explicit), true sshd/browser real-device unverified,
