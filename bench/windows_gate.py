@@ -205,13 +205,15 @@ def panel_sequence(write, snapshot, wait_markers, settle):
 
     def dump_tail(label):
         # FAIL evidence: what the screen actually held, not
-        # just delta size. ASCII-safe repr, same shape as the
-        # render-failure dump in main().
-        tail = snapshot()[-3000:]
-        print(f'PANEL-FAIL {label} screen-tail={len(tail)}B',
+        # just delta size. Decoded text (ANSI stripped) so the
+        # composer/panel state is readable in the CI log.
+        tail = snapshot()[-20000:].decode(errors='replace')
+        tail = ANSI.sub('', tail)
+        tail = ''.join(c if 32 <= ord(c) < 127 or c == '\n'
+                       else ' ' for c in tail)
+        print(f'PANEL-FAIL {label} screen-text-tail:',
               flush=True)
-        print(repr(tail).encode('ascii', 'backslashreplace')
-              .decode(), flush=True)
+        print(' '.join(tail.split())[-1500:], flush=True)
 
     # First slash only after the composer paints (see
     # COMPOSER_MARKERS): writing it into a still-starting
@@ -1122,6 +1124,19 @@ def main():
             f.write('1\n')
         try:
             install_plugin_packages(plugin_packages, panel_cfg)
+            # Diagnostics: is the panel profile discovering and
+            # loading the installed plugins at all? (Windows
+            # panels failing with a plain home screen: this
+            # separates discovery/spawn failure from TUI input.)
+            for diag in (['plugin', 'list'], ['debug', 'paths']):
+                try:
+                    dcode, dout = run_case(exe, diag, proj,
+                                           panel_env, 60)
+                    print(f'DIAG {diag} exit={dcode}: '
+                          f'{dout[-2000:]!r}', flush=True)
+                except Exception as e:
+                    print(f'DIAG {diag} exception {e!r}',
+                          flush=True)
             (rendered, _replied, screen, _echo, _flood,
              _cpu) = (tui_windows if os.name == 'nt'
                       else tui_posix)(exe, proj, panel_env,
