@@ -1209,47 +1209,45 @@ CAMLprim value ocaml_duck_token_slice_compare(value token,
 static unsigned char duck_ascii_class[256];
 static int duck_ascii_class_ready = 0;
 
-static long duck_token_hash(const unsigned char *p, long lo,
-                            long len) {
-  uint64_t pack = 0;
-  long head = len < 4 ? len : 4;
-  for (long i = 0; i < head; i++) {
-    unsigned char a = p[lo + i];
-    if (a >= 0x41 && a <= 0x5a) a += 32;
-    pack = (pack << 8) | a;
-  }
-  uint64_t last = 0;
-  if (len > 0) {
-    unsigned char a = p[lo + len - 1];
-    if (a >= 0x41 && a <= 0x5a) a += 32;
-    last = (uint64_t)a << 16;
-  }
-  uint64_t h = (((uint64_t)len * 2654435761ULL) ^ pack ^ last) &
-               0x7fffffffffffffffULL;
-  int64_t signed_h =
-      h >= (1ULL << 62) ? (int64_t)(h - (1ULL << 63))
-                        : (int64_t)h;
-  return (long)signed_h;
-}
-
 /* Phase 273: the scan/group core shared by
    [ocaml_duck_ascii_group] and the fused
    group+resolve below, so the two shapes cannot
    diverge.  Distincts live in caller locals
    (phase 266); [tok_d] receives the distinct
    index per token position. */
+static unsigned char duck_ascii_fold[256];
+
+/* Phase 347: the scan also packs the first eight
+   folded bytes big-endian ([d_pack]) while it
+   walks the run: distinct equality for tokens up
+   to eight bytes is then one integer compare
+   (the old form re-compared folded bytes per
+   candidate), longer tokens compare the pack
+   plus the tail, and the grouping hash derives
+   from the pack by shift instead of a second
+   pass over the head bytes ([duck_token_hash]'s
+   exact value: head bytes big-endian, last byte
+   shifted, length mixed).  [tok_off] lets the
+   phase-347 batch build write token->distinct
+   into a shared arena slice. */
 static void duck_ascii_scan(const unsigned char *p, long n,
-                            value tok_d, long *d_lo,
-                            long *d_len, long *d_hash,
-                            long *d_upper, long *d_count,
+                            value tok_d, long tok_off,
+                            long *d_lo, long *d_len,
+                            long *d_hash, long *d_upper,
+                            long *d_count, uint64_t *d_pack,
                             long *nt_out, long *nd_out,
                             long *fallback_out) {
   if (!duck_ascii_class_ready) {
-    for (int i = 0; i < 256; i++) duck_ascii_class[i] = 0;
+    for (int i = 0; i < 256; i++) {
+      duck_ascii_class[i] = 0;
+      duck_ascii_fold[i] = (unsigned char)i;
+    }
     for (int i = 0x30; i <= 0x39; i++)
       duck_ascii_class[i] = 1;
-    for (int i = 0x41; i <= 0x5a; i++)
+    for (int i = 0x41; i <= 0x5a; i++) {
       duck_ascii_class[i] = 3;
+      duck_ascii_fold[i] = (unsigned char)(i + 32);
+    }
     for (int i = 0x61; i <= 0x7a; i++)
       duck_ascii_class[i] = 1;
     duck_ascii_class_ready = 1;
@@ -1270,8 +1268,13 @@ static void duck_ascii_scan(const unsigned char *p, long n,
     }
     long lo = i;
     int has_upper = 0;
+    uint64_t pack = 0;
+    unsigned char last = 0;
     while (i < n && duck_ascii_class[p[i]]) {
       has_upper |= duck_ascii_class[p[i]] & 2;
+      last = duck_ascii_fold[p[i]];
+      if (i - lo < 8)
+        pack |= (uint64_t)last << (56 - 8 * (i - lo));
       i++;
     }
     if (i < n && p[i] >= 128) {
@@ -1281,21 +1284,31 @@ static void duck_ascii_scan(const unsigned char *p, long n,
       break;
     }
     long len = i - lo;
-    long hash = duck_token_hash(p, lo, len);
+    long head = len < 4 ? len : 4;
+    uint64_t h =
+        (((uint64_t)len * 2654435761ULL) ^
+         (pack >> (64 - 8 * head)) ^
+         ((uint64_t)last << 16)) &
+        0x7fffffffffffffffULL;
+    int64_t signed_h =
+        h >= (1ULL << 62) ? (int64_t)(h - (1ULL << 63))
+                          : (int64_t)h;
+    long hash = (long)signed_h;
     long d = -1;
     for (long k = 0; k < nd; k++) {
-      if (d_len[k] != len || d_hash[k] != hash)
+      if (d_len[k] != len || d_pack[k] != pack)
         continue;
-      long dlo = d_lo[k];
-      long j = 0;
-      while (j < len) {
-        unsigned char a = p[lo + j];
-        unsigned char c = p[dlo + j];
-        if (a >= 0x41 && a <= 0x5a) a += 32;
-        if (c >= 0x41 && c <= 0x5a) c += 32;
-        if (a != c) break;
-        j++;
+      if (len <= 8) {
+        d = k;
+        break;
       }
+      if (d_hash[k] != hash) continue;
+      long dlo = d_lo[k];
+      long j = 8;
+      while (j < len &&
+             duck_ascii_fold[p[lo + j]] ==
+                 duck_ascii_fold[p[dlo + j]])
+        j++;
       if (j == len) {
         d = k;
         break;
@@ -1312,9 +1325,10 @@ static void duck_ascii_scan(const unsigned char *p, long n,
       d_hash[d] = hash;
       d_upper[d] = has_upper ? 1 : 0;
       d_count[d] = 0;
+      d_pack[d] = pack;
     }
     d_count[d]++;
-    Field(tok_d, nt) = Val_long(d);
+    Field(tok_d, tok_off + nt) = Val_long(d);
     nt++;
   }
   *nt_out = nt;
@@ -1331,11 +1345,12 @@ CAMLprim value ocaml_duck_ascii_group(value text,
   long d_hash[1024];
   long d_upper[1024];
   long d_count[1024];
+  uint64_t d_pack[1024];
   long nt, nd, fallback;
   duck_ascii_scan((const unsigned char *)Bytes_val(text),
-                  caml_string_length(text), tok_d, d_lo,
-                  d_len, d_hash, d_upper, d_count, &nt,
-                  &nd, &fallback);
+                  caml_string_length(text), tok_d, 0, d_lo,
+                  d_len, d_hash, d_upper, d_count, d_pack,
+                  &nt, &nd, &fallback);
   Field(scratch, 0) = Val_long(nt);
   Field(scratch, 1) = Val_long(fallback);
   Field(scratch, 2) = Val_long(nd);
@@ -3262,6 +3277,374 @@ CAMLprim value ocaml_duck_seen_occurrence(value arena,
     }
     slot = (slot + 1) & mask;
   }
+}
+
+/* Phase 347: batch FTS build for a fresh
+   single-column plain-unicode61 sync (see
+   [sync_index_streaming] in duck_fts.ml).
+   Profiling the 20k-doc shape: refresh ~80ms =
+   fold decode ~5 + sync-pre (digest/seen/key)
+   ~7 + add ~59 (timing-inflated) + encode/
+   persist ~10; the pure C slices inside add
+   (ascii_group ~11.5, build_resolve ~1.9,
+   append_tail ~2) sum to ~15ms, so the rest is
+   per-doc OCaml glue -- closures, plain-opts
+   match, scratch sizing, three FFI calls and
+   the scratch round-trip per doc -- plus miss
+   handling and GC.  This stub processes up to
+   256 buffered docs per call: mode 0 scans and
+   groups each doc (the shared
+   [duck_ascii_scan]), resolves distincts
+   against the cell cache exactly as
+   [ocaml_duck_build_resolve] does, records
+   per-doc headers / token->distinct /
+   distinct records / miss list / grow list in
+   the caller's scratch, and appends nothing;
+   the caller grows the listed cells
+   ([posting_ensure_build]) and calls mode 1,
+   which appends every cache-hit distinct's
+   posting entry and fills positions.  Miss
+   distincts (no cache entry) are listed for
+   the caller, which materializes the token,
+   resolves/creates the cell, fills the cache
+   and appends through [ocaml_duck_append_miss]
+   in doc order -- a token is consistently hit
+   or miss within one batch (the cache only
+   changes in the caller's miss pass), so
+   per-cell entry order stays doc-ascending
+   exactly as the per-doc path.  A doc with a
+   non-ASCII fallback, over 1024 distincts, or
+   over 8192 bytes stops the batch before it
+   (mode 0 returns the processed count); the
+   caller runs that doc through the ordinary
+   [add_doc] and resumes with the rest, so
+   unicode61/CJK semantics are the general
+   path's exactly.  Scratch layout (int array,
+   caller-allocated once per sync, bounded):
+   meta[4] at 0 (processed, miss count, grow
+   count, reserved); doc headers 256*4 at 4
+   (nt, nd, tok_off, dist_off); token arena
+   8192 at 1028; distinct records 8192*4 at
+   9220 (lo, len | upper<<14 | count<<15, hash,
+   cache slot or -1); miss list 8192*2 at
+   41988 (doc, distinct); grow list 1024*2 at
+   58372 (slot, extra words); total 60420.
+   No OCaml allocation in either mode, so no
+   GC can move the rooted arguments mid-call;
+   cell layout is [p_token; p_buf; p_len;
+   p_count] as in [ocaml_duck_append_tail].
+   Returns the processed count (mode 0), 0
+   (mode 1), -1 on a shape mismatch (nothing
+   appended; mode 0 wrote only scratch), or
+   -2 on an internal invariant break in mode 1
+   (possibly partial appends; the caller
+   failwiths rather than double-appending).
+   Portable C99. */
+#define DUCK_BATCH_HDR_OFF 4
+#define DUCK_BATCH_TOK_OFF 1028
+#define DUCK_BATCH_TOK_CAP 8192
+#define DUCK_BATCH_DIST_OFF 9220
+#define DUCK_BATCH_DIST_CAP 8192
+#define DUCK_BATCH_MISS_OFF 41988
+#define DUCK_BATCH_GROW_OFF 58372
+#define DUCK_BATCH_SCRATCH_LEN 60420
+
+CAMLprim value ocaml_duck_build_batch(value texts,
+                                      value n_v,
+                                      value base_did_v,
+                                      value cache_tok,
+                                      value cache_cell,
+                                      value scratch,
+                                      value mode_v) {
+  CAMLparam5(texts, n_v, base_did_v, cache_tok,
+             cache_cell);
+  CAMLxparam2(scratch, mode_v);
+  long n = Long_val(n_v);
+  long base_did = Long_val(base_did_v);
+  long mode = Long_val(mode_v);
+  if (n < 0 || n > 256 || base_did < 0 ||
+      Wosize_val(texts) < (mlsize_t)n ||
+      Wosize_val(cache_tok) != 1024 ||
+      Wosize_val(cache_cell) != 1024 ||
+      Wosize_val(scratch) < DUCK_BATCH_SCRATCH_LEN ||
+      (mode != 0 && mode != 1))
+    CAMLreturn(Val_long(mode == 0 ? -1 : -2));
+  if (mode == 0) {
+    long d_lo[1024];
+    long d_len[1024];
+    long d_hash[1024];
+    long d_upper[1024];
+    long d_count[1024];
+    uint64_t d_pack[1024];
+    long need_words[1024];
+    long touched[1024];
+    long n_touched = 0;
+    for (long s = 0; s < 1024; s++) need_words[s] = 0;
+    long tok_used = 0;
+    long dist_used = 0;
+    long miss_count = 0;
+    long processed = 0;
+    for (long doc = 0; doc < n; doc++) {
+      value text = Field(texts, doc);
+      long text_len = caml_string_length(text);
+      if (text_len > 8192) break;
+      /* worst-case arena need for this doc */
+      if (tok_used + text_len / 2 + 1 >
+              DUCK_BATCH_TOK_CAP ||
+          dist_used + 1024 > DUCK_BATCH_DIST_CAP)
+        break;
+      long nt, nd, fallback;
+      duck_ascii_scan(
+          (const unsigned char *)Bytes_val(text),
+          text_len, scratch,
+          DUCK_BATCH_TOK_OFF + tok_used, d_lo, d_len,
+          d_hash, d_upper, d_count, d_pack, &nt, &nd,
+          &fallback);
+      if (fallback != -1) break;
+      const unsigned char *p =
+          (const unsigned char *)Bytes_val(text);
+      long hdr = DUCK_BATCH_HDR_OFF + 4 * doc;
+      Field(scratch, hdr) = Val_long(nt);
+      Field(scratch, hdr + 1) = Val_long(nd);
+      Field(scratch, hdr + 2) = Val_long(tok_used);
+      Field(scratch, hdr + 3) = Val_long(dist_used);
+      for (long d = 0; d < nd; d++) {
+        long lo = d_lo[d];
+        long len = d_len[d];
+        long h = d_hash[d];
+        uint64_t uh = (uint64_t)h & 0x7fffffffffffffffULL;
+        uint64_t mixed = uh ^ (uh >> 29);
+        long slot = (long)(mixed & 1023);
+        value cached = Field(cache_tok, slot);
+        long hit = 0;
+        if (caml_string_length(cached) == len &&
+            len > 0) {
+          const unsigned char *c =
+              (const unsigned char *)Bytes_val(cached);
+          long j = 0;
+          while (j < len) {
+            unsigned char a = p[lo + j];
+            if (d_upper[d] && a >= 0x41 && a <= 0x5a)
+              a += 32;
+            if (a != c[j]) break;
+            j++;
+          }
+          hit = (j == len);
+        }
+        long rec = DUCK_BATCH_DIST_OFF +
+                   4 * (dist_used + d);
+        Field(scratch, rec) = Val_long(lo);
+        Field(scratch, rec + 1) =
+            Val_long(len | (d_upper[d] << 14) |
+                     (d_count[d] << 15));
+        Field(scratch, rec + 2) = Val_long(h);
+        if (hit) {
+          Field(scratch, rec + 3) = Val_long(slot);
+          if (need_words[slot] == 0)
+            touched[n_touched++] = slot;
+          need_words[slot] += 2 + d_count[d];
+        } else {
+          Field(scratch, rec + 3) = Val_long(-1);
+          long m = DUCK_BATCH_MISS_OFF + 2 * miss_count;
+          Field(scratch, m) = Val_long(doc);
+          Field(scratch, m + 1) = Val_long(d);
+          miss_count++;
+        }
+      }
+      tok_used += nt;
+      dist_used += nd;
+      processed++;
+    }
+    long grow_count = 0;
+    for (long t = 0; t < n_touched; t++) {
+      long slot = touched[t];
+      value cell = Field(cache_cell, slot);
+      if (Wosize_val(cell) != 4)
+        CAMLreturn(Val_long(-1));
+      long p_len = Long_val(Field(cell, 2));
+      long cap = (long)Wosize_val(Field(cell, 1));
+      if (p_len < 0 || Long_val(Field(cell, 3)) < 0)
+        CAMLreturn(Val_long(-1));
+      if (p_len + need_words[slot] > cap) {
+        long g = DUCK_BATCH_GROW_OFF + 2 * grow_count;
+        Field(scratch, g) = Val_long(slot);
+        Field(scratch, g + 1) =
+            Val_long(need_words[slot]);
+        grow_count++;
+      }
+    }
+    Field(scratch, 0) = Val_long(processed);
+    Field(scratch, 1) = Val_long(miss_count);
+    Field(scratch, 2) = Val_long(grow_count);
+    Field(scratch, 3) = Val_long(0);
+    CAMLreturn(Val_long(processed));
+  }
+  /* mode 1: append cache-hit entries + positions.
+     Validate every header/record/cell fit before
+     writing anything. */
+  long processed = Long_val(Field(scratch, 0));
+  if (processed < 0 || processed > n)
+    CAMLreturn(Val_long(-2));
+  long slot_need[1024];
+  long slot_touched[1024];
+  long n_slot_touched = 0;
+  for (long s = 0; s < 1024; s++) slot_need[s] = 0;
+  for (long doc = 0; doc < processed; doc++) {
+    long hdr = DUCK_BATCH_HDR_OFF + 4 * doc;
+    long nt = Long_val(Field(scratch, hdr));
+    long nd = Long_val(Field(scratch, hdr + 1));
+    long tok_off = Long_val(Field(scratch, hdr + 2));
+    long dist_off = Long_val(Field(scratch, hdr + 3));
+    if (nt < 0 || nd < 0 || nd > 1024 ||
+        tok_off < 0 ||
+        tok_off + nt > DUCK_BATCH_TOK_CAP ||
+        dist_off < 0 ||
+        dist_off + nd > DUCK_BATCH_DIST_CAP)
+      CAMLreturn(Val_long(-2));
+    for (long d = 0; d < nd; d++) {
+      long rec = DUCK_BATCH_DIST_OFF + 4 * (dist_off + d);
+      long packed = Long_val(Field(scratch, rec + 1));
+      long count = packed >> 15;
+      long slot = Long_val(Field(scratch, rec + 3));
+      if (count < 0 || slot < -1 || slot >= 1024)
+        CAMLreturn(Val_long(-2));
+      if (slot >= 0) {
+        value cell = Field(cache_cell, slot);
+        if (Wosize_val(cell) != 4 ||
+            Long_val(Field(cell, 2)) < 0 ||
+            Long_val(Field(cell, 3)) < 0)
+          CAMLreturn(Val_long(-2));
+        if (slot_need[slot] == 0)
+          slot_touched[n_slot_touched++] = slot;
+        slot_need[slot] += 2 + count;
+      }
+    }
+    for (long i = 0; i < nt; i++) {
+      long d = Long_val(Field(
+          scratch, DUCK_BATCH_TOK_OFF + tok_off + i));
+      if (d < 0 || d >= nd) CAMLreturn(Val_long(-2));
+    }
+  }
+  for (long t = 0; t < n_slot_touched; t++) {
+    long slot = slot_touched[t];
+    value cell = Field(cache_cell, slot);
+    if (Long_val(Field(cell, 2)) + slot_need[slot] >
+        (long)Wosize_val(Field(cell, 1)))
+      CAMLreturn(Val_long(-2));
+  }
+  for (long doc = 0; doc < processed; doc++) {
+    long hdr = DUCK_BATCH_HDR_OFF + 4 * doc;
+    long nt = Long_val(Field(scratch, hdr));
+    long nd = Long_val(Field(scratch, hdr + 1));
+    long tok_off = Long_val(Field(scratch, hdr + 2));
+    long dist_off = Long_val(Field(scratch, hdr + 3));
+    long cur[1024];
+    value bufs[1024];
+    for (long d = 0; d < nd; d++) {
+      long rec = DUCK_BATCH_DIST_OFF + 4 * (dist_off + d);
+      long packed = Long_val(Field(scratch, rec + 1));
+      long count = packed >> 15;
+      long slot = Long_val(Field(scratch, rec + 3));
+      if (slot < 0) {
+        cur[d] = -1;
+        bufs[d] = Val_unit;
+        continue;
+      }
+      value cell = Field(cache_cell, slot);
+      value buf = Field(cell, 1);
+      long base = Long_val(Field(cell, 2));
+      long size = 2 + count;
+      Field(buf, base) =
+          Val_long((base_did + doc) | (size << 31));
+      Field(buf, base + 1) = Val_long(count << 31);
+      Field(cell, 2) = Val_long(base + size);
+      Field(cell, 3) =
+          Val_long(Long_val(Field(cell, 3)) + 1);
+      bufs[d] = buf;
+      cur[d] = base + 2;
+    }
+    for (long i = 0; i < nt; i++) {
+      long d = Long_val(Field(
+          scratch, DUCK_BATCH_TOK_OFF + tok_off + i));
+      if (cur[d] >= 0) {
+        Field(bufs[d], cur[d]) = Val_long(i);
+        cur[d]++;
+      }
+    }
+  }
+  CAMLreturn(Val_long(0));
+}
+
+CAMLprim value ocaml_duck_build_batch_bc(value *argv,
+                                         int argn) {
+  (void)argn;
+  return ocaml_duck_build_batch(argv[0], argv[1], argv[2],
+                                argv[3], argv[4], argv[5],
+                                argv[6]);
+}
+
+/* Phase 347: append one cache-miss distinct's
+   posting entry after the caller resolved its
+   cell (see [ocaml_duck_build_batch]).
+   [scratch]/[tok_off]/[nt] name the doc's
+   token->distinct arena slice; positions are
+   the indices whose distinct is [d], ascending.
+   Validates shape, capacity and the position
+   count before writing; -1 writes nothing and
+   the caller appends through its OCaml loop
+   exactly.  No allocation.  Portable C99. */
+CAMLprim value ocaml_duck_append_miss(value cell,
+                                      value did_v,
+                                      value scratch,
+                                      value tok_off_v,
+                                      value nt_v,
+                                      value d_v,
+                                      value count_v) {
+  CAMLparam5(cell, did_v, scratch, tok_off_v, nt_v);
+  CAMLxparam2(d_v, count_v);
+  long did = Long_val(did_v);
+  long tok_off = Long_val(tok_off_v);
+  long nt = Long_val(nt_v);
+  long d = Long_val(d_v);
+  long count = Long_val(count_v);
+  if (Wosize_val(cell) != 4 || did < 0 || tok_off < 0 ||
+      nt < 0 || d < 0 || count < 0 ||
+      DUCK_BATCH_TOK_OFF + tok_off + nt >
+          (long)Wosize_val(scratch) ||
+      Long_val(Field(cell, 2)) < 0 ||
+      Long_val(Field(cell, 3)) < 0 ||
+      Long_val(Field(cell, 2)) + 2 + count >
+          (long)Wosize_val(Field(cell, 1)))
+    CAMLreturn(Val_long(-1));
+  long seen = 0;
+  for (long i = 0; i < nt; i++)
+    if (Long_val(Field(scratch,
+                       DUCK_BATCH_TOK_OFF + tok_off + i)) ==
+        d)
+      seen++;
+  if (seen != count) CAMLreturn(Val_long(-1));
+  value buf = Field(cell, 1);
+  long base = Long_val(Field(cell, 2));
+  long size = 2 + count;
+  Field(buf, base) = Val_long(did | (size << 31));
+  Field(buf, base + 1) = Val_long(count << 31);
+  long cur = base + 2;
+  for (long i = 0; i < nt; i++)
+    if (Long_val(Field(scratch,
+                       DUCK_BATCH_TOK_OFF + tok_off + i)) ==
+        d)
+      Field(buf, cur++) = Val_long(i);
+  Field(cell, 2) = Val_long(base + size);
+  Field(cell, 3) = Val_long(Long_val(Field(cell, 3)) + 1);
+  CAMLreturn(Val_long(0));
+}
+
+CAMLprim value ocaml_duck_append_miss_bc(value *argv,
+                                         int argn) {
+  (void)argn;
+  return ocaml_duck_append_miss(argv[0], argv[1], argv[2],
+                                argv[3], argv[4], argv[5],
+                                argv[6]);
 }
 
 /* Phase 310: monotonic clock seconds for every

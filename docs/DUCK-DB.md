@@ -37996,3 +37996,118 @@ phase249 reader RSS 与 phase346 亦复跑
 绿）。全量后生产代码仅 arena 池/madvise
 一处调整，不冒充单次全过。TMPDIR 钉
 .tmp346 并清理。
+
+## 第三百四十七阶段（2027-01-01，FFI+C 第三刀：FTS build 批处理 C 化——256 文档一批 scan/group/resolve/append，miss 由 OCaml 按文档序收尾；独立二进制/daemon 口径不变，保持 PIE）
+
+用户 2027-01-01 主聊天亲令 duck 性能走
+FFI+C。先剖析 fts_create 构成（合成 20000
+行，预热2+测5 中位，DUCK268/269 分段 +
+微测）：嵌入式 refresh 约 80–89ms =
+ensure-sync 约 78ms（sync-add 约 59ms、
+sync-pre digest/seen/key 约 7ms、fold 解码
+约 5ms、其余 fingerprint/removed/compact）
++ ensure-post-sync 约 11ms（encode 约 7ms：
+estimate 约 1.3、docs 约 1.2、token sort
+约 1.6、token entries 约 2.3；sidecar
+checksum+write 约 3.3ms，无 fsync——sidecar
+是 best-effort cache，ack 耐久边界在主文件
+fsync，未改）；registry commit save
+（fsync）中位约 29–37ms，与 helper build
+重叠后委托 fts_create 约 120–140ms。纯 C
+段微测：ascii_group 约 11.5ms、build_resolve
+约 1.9ms、append_tail 约 2ms，合计约
+15ms；add 切片其余是每文档 OCaml 胶水
+（闭包、plain-opts 匹配、scratch 尺寸、
+三次 FFI 与 scratch 往返）、miss 处理与
+GC（minor 约 2690k words/refresh）。encode/
+persist 与 fsync 地板不碰。
+
+本阶段改动（生产代码 lib/duck_stubs.c +
+lib/duck_fts.ml）：1) 新鲜构建窄条件
+（n_docs=0、next_did=0、单列、plain
+unicode61、rows-lazy、无 lazy postings）
+走批处理：fold 回调缓冲至多 256 文档，
+新 stub ocaml_duck_build_batch mode 0 一次
+完成整批 scan/group（共享 duck_ascii_scan）、
+cell cache resolve、miss/grow 清单记录
+（不 append），OCaml 按 grow 清单
+posting_ensure_build 后 mode 1 append 全部
+cache-hit distinct 的 posting entry 并填
+位置；miss distinct 由 OCaml 按文档序
+materialize + posting_cell_of + 填 cache，
+经新 stub ocaml_duck_append_miss append
+（-1 不写、OCaml 精确回退）。同一 token
+在批内 hit/miss 一致（cache 只在 miss
+收尾时变），per-cell entry 序保持文档升序
+与逐文档路径一致。非 ASCII fallback、
+>1024 distinct、>8192B 的文档在批前停批，
+由普通 add_doc 精确处理后继续——
+unicode61 解码、CJK 超集、bm25 同序同分
+语义不变。scratch 一次 sync 分配、约
+480KiB 有界，sync 后释放。2) 共享 ASCII
+scan 升级：扫描时打包前八字节 folded
+bytes（BE），distinct 等价对 ≤8 字节 token
+为一次整数比较、长 token 比 pack+尾部，
+grouping hash 由 pack 移位导出（与
+token_hash_of_string 逐字等值），免二次
+扫描与逐候选字节重比。OPENCODE_DUCK_FTS_
+BATCH_C=off 回滚逐文档路径作 A/B。GC 审计
+（phase274/345/346 类）：两 stub 零 OCaml
+分配，参数 CAMLparam 扎根，跨调用只持
+scratch 整数与栈上 locals，cell 布局
+[p_token; p_buf; p_len; p_count] 与
+append_tail 同；mode 1 先全量校验
+header/record/tok 与 per-slot 累计容量再
+写，append_miss 先验容量与位置计数再写，
+形状不符 -1 不写、内部不变式破坏 -2 由
+调用方 failwith 不双 append。ack 前 fsync
+未改；保持 PIE。
+
+等价与读数（合成 20000 行）：batch on/off
+编码 blob 逐字一致（形状语料 2014 文档/
+3572 terms：CJK、重音、长文档、>1024
+distinct、大小写、重复行、int/null body、
+跨多批 cache churn；同文件 trust stat
+不变故 blob 可逐字比），20k 形 blob 长度
+一致，stats 与 search/bm25（phrase/prefix/
+OR/CJK/重音/长 token 等十查询，分数
+%.17g）逐字一致；packed scan hash =
+token_hash_of_string 于长短/大小写形状；
+stub 形状不符 -1 不写。嵌入式 refresh
+交错 A/B 中位 batch on 53.8ms 对 off
+77.4ms（约 -31%；剖析轮 55–58 对
+89–91ms），minor words 2691k→1792k。
+挂着复测：热态树 Pss 中位 27808KiB（约
+27.2MiB，门 <40MiB，helper 双峰落点）；
+fts_create 委托 88.9ms 对 sqlite rebuild
+164.1ms（WAL+FULL，本轮低、历轮互有高低
+且 fsync 漂移大，不报稳定反超）；
+checkpoint 8x50 p50/p95/max
+37.2/123.2/345.2ms、checkpoints 16、
+reload 2.1ms；CJK 含叶 duck
+21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集（有意设计），database 序一致；大
+base load off 0.31/on 5.29ms、append save
+on 36.89ms；churn reload 中位 14.99ms；
+混合读 p50/p95/max 0.053/0.142/3.554ms。
+预算门逐项不回退。
+
+界：批处理只覆盖新鲜构建单列 plain
+unicode61 rows-lazy 形，增量 sync、多列、
+porter/trigram/ascii、非 rows-lazy 仍逐
+文档路径；批内 miss token 的 cache 填充
+时点后移至批尾（最终 cache 与 postings
+与逐文档一致，见上）；scratch 约 480KiB
+在 build 期间计入 helper 峰值；encode/
+persist 约 10ms 与 registry fsync 地板
+未动；两真阻塞不变（真实 opencode.db
+本体差分、Win/mac CI，等用户裁定），
+不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase347 28/28。
+顺序全量 test_duck 330 文件 329 pass/
+1 fail（运行时重启中断于 51/330 后分段
+顺序续跑，不冒充单次全过；唯一 fail
+phase312 conc-oom 已知抖动，隔离复跑
+47/48、父提交 8e356ed 同条件复跑亦
+47/48，非本阶段引入）。TMPDIR 钉 .tmp347 并清理。

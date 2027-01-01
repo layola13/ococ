@@ -3349,6 +3349,25 @@ external seen_occurrence_c :
 
 let seen_c_enabled = ref true
 
+(* Phase 347: batch build (see duck_stubs.c);
+   the knob plus OPENCODE_DUCK_FTS_BATCH_C=off
+   are the A/B / rollback switches.  Off (or a
+   shape mismatch before any append) runs the
+   per-doc [add_doc] path exactly. *)
+external build_batch_c :
+  string array -> int -> int -> string array ->
+  posting_cell array -> int array -> int -> int
+  = "ocaml_duck_build_batch_bc"
+    "ocaml_duck_build_batch"
+
+external append_miss_c :
+  posting_cell -> int -> int array -> int -> int ->
+  int -> int -> int
+  = "ocaml_duck_append_miss_bc"
+    "ocaml_duck_append_miss"
+
+let build_batch_c_enabled = ref true
+
 (* Phase 273: top-level (not a per-doc closure --
    the closure environment was about 7 words per
    doc of build allocation) fallback seeding for
@@ -4310,6 +4329,189 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
   let key_scratch = ref (Bytes.create 512) in
   let added = ref 0 in
   let count = ref 0 in
+  (* Phase 347: batch build for the fresh-build
+     shape (see duck_stubs.c for the profile and
+     the stub contract).  Narrow conditions: a
+     fresh index ([n_docs = 0], [next_did = 0],
+     so every folded row is an add and dids are
+     sequential), single column, plain
+     unicode61 options (the [add_doc_single_col]
+     grouped shape), rows-lazy (terms deferred,
+     no doc rows retained), no lazy postings.
+     Anything else -- and any doc the batch
+     stops before (non-ASCII fallback, over
+     1024 distincts, over 8192 bytes) -- runs
+     the ordinary per-doc [add_doc] exactly, so
+     tokenization/bm25 semantics are unchanged.
+     Buffered rows retain only key/ord/row/text
+     for at most 256 docs; the C scratch is
+     allocated once for this sync and freed with
+     it (bounded, about 480KiB). *)
+  let batch_col =
+    match col_idxs with
+    | [ col_idx ]
+      when !build_batch_c_enabled
+           && !build_group_c_enabled
+           && not (D.env_is_off "OPENCODE_DUCK_FTS_BATCH_C")
+           && idx.n_docs = 0 && idx.next_did = 0
+           && idx.rows_lazy && idx.docs_lazy
+           && idx.lazy_postings = None
+           && not idx.build_busy -> (
+        match idx.tokenizer with
+        | Unicode61 -> Some col_idx
+        | Unicode61_opts _ -> (
+            match u61_of_tokenizer idx.tokenizer with
+            | Some (false, opts)
+              when opts.Duck_tokenizer.u61_categories
+                   = None
+                   && opts.Duck_tokenizer.u61_overrides
+                      = [] ->
+                Some col_idx
+            | _ -> None)
+        | Ascii | Trigram _ | Porter -> None)
+    | _ -> None
+  in
+  let batch_scratch =
+    match batch_col with
+    | Some _ -> Array.make 60420 0
+    | None -> [||]
+  in
+  let buf_keys = Array.make 256 "" in
+  let buf_ords = Array.make 256 0 in
+  let buf_rows = Array.make 256 [] in
+  let buf_texts = Array.make 256 "" in
+  let buf_n = ref 0 in
+  let buf_tok_est = ref 0 in
+  let batch_shift from =
+    let keep = !buf_n - from in
+    if keep > 0 && from > 0 then begin
+      Array.blit buf_keys from buf_keys 0 keep;
+      Array.blit buf_ords from buf_ords 0 keep;
+      Array.blit buf_rows from buf_rows 0 keep;
+      Array.blit buf_texts from buf_texts 0 keep
+    end;
+    buf_n := keep;
+    buf_tok_est := 0;
+    for i = 0 to keep - 1 do
+      buf_tok_est :=
+        !buf_tok_est + (String.length buf_texts.(i) / 2) + 1
+    done
+  in
+  let batch_flush () =
+    while !buf_n > 0 do
+      if Array.length idx.cell_cache_tok = 0 then begin
+        idx.cell_cache_tok <- Array.make 1024 "";
+        idx.cell_cache_cell <-
+          Array.make 1024 (new_posting_cell "")
+      end;
+      let base_did = idx.next_did in
+      let processed =
+        build_batch_c buf_texts !buf_n base_did
+          idx.cell_cache_tok idx.cell_cache_cell
+          batch_scratch 0
+      in
+      if processed <= 0 then begin
+        (* shape mismatch (-1, nothing appended)
+           or the first buffered doc stops the
+           batch: run it through [add_doc]
+           exactly and resume with the rest *)
+        incr added;
+        mark_seen
+          (add_doc idx buf_keys.(0) buf_ords.(0)
+             buf_rows.(0) col_idxs);
+        batch_shift 1
+      end
+      else begin
+        let miss_count = batch_scratch.(1) in
+        let grow_count = batch_scratch.(2) in
+        for g = 0 to grow_count - 1 do
+          let slot = batch_scratch.(58372 + (2 * g)) in
+          let extra =
+            batch_scratch.(58372 + (2 * g) + 1)
+          in
+          posting_ensure_build idx
+            idx.cell_cache_cell.(slot) extra
+        done;
+        let appended =
+          build_batch_c buf_texts processed base_did
+            idx.cell_cache_tok idx.cell_cache_cell
+            batch_scratch 1
+        in
+        if appended <> 0 then
+          failwith "duck fts build_batch invariant";
+        for doc = 0 to processed - 1 do
+          let hdr = 4 + (4 * doc) in
+          let nt = batch_scratch.(hdr) in
+          let did = alloc_did idx in
+          if did <> base_did + doc then
+            failwith "duck fts build_batch did invariant";
+          let doc_rec =
+            { key = buf_keys.(doc); key_compact = true;
+              did; row = []; ord = buf_ords.(doc);
+              len = 4 * nt; terms = [||] }
+          in
+          idx.docs_by_id.(did) <- Some doc_rec;
+          idx.n_docs <- idx.n_docs + 1;
+          idx.total_len <- idx.total_len + doc_rec.len;
+          idx.terms_deferred <- true;
+          incr added;
+          mark_seen did
+        done;
+        for m = 0 to miss_count - 1 do
+          let doc = batch_scratch.(41988 + (2 * m)) in
+          let d = batch_scratch.(41988 + (2 * m) + 1) in
+          let hdr = 4 + (4 * doc) in
+          let nt = batch_scratch.(hdr) in
+          let tok_off = batch_scratch.(hdr + 2) in
+          let dist_off = batch_scratch.(hdr + 3) in
+          let rec_at = 9220 + (4 * (dist_off + d)) in
+          let lo = batch_scratch.(rec_at) in
+          let packed = batch_scratch.(rec_at + 1) in
+          let len = packed land 16383 in
+          let has_upper = packed land 16384 <> 0 in
+          let n_pos = packed lsr 15 in
+          let hash =
+            let h = batch_scratch.(rec_at + 2) in
+            h lxor (h lsr 29)
+          in
+          let text = buf_texts.(doc) in
+          let cell =
+            posting_cell_of idx
+              (materialize_span text lo (lo + len)
+                 has_upper)
+          in
+          let slot = hash land 1023 in
+          idx.cell_cache_tok.(slot) <- cell.p_token;
+          idx.cell_cache_cell.(slot) <- cell;
+          posting_ensure_build idx cell (2 + n_pos);
+          if
+            append_miss_c cell (base_did + doc)
+              batch_scratch tok_off nt d n_pos
+            <> 0
+          then begin
+            (* exact OCaml append (the stub wrote
+               nothing on -1) *)
+            let size = 2 + n_pos in
+            let buf = cell.p_buf in
+            let base = cell.p_len in
+            buf.(base) <- pack_header (base_did + doc) size;
+            buf.(base + 1) <- pack_header 0 n_pos;
+            let cur = ref (base + 2) in
+            for i = 0 to nt - 1 do
+              if batch_scratch.(1028 + tok_off + i) = d
+              then begin
+                buf.(!cur) <- i;
+                incr cur
+              end
+            done;
+            cell.p_len <- base + size;
+            cell.p_count <- cell.p_count + 1
+          end
+        done;
+        batch_shift processed
+      end
+    done
+  in
   match
     (* Phase 263: row-at-a-time fold -- the
        collecting form materialized the whole
@@ -4363,9 +4565,24 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
              mark_seen doc.did;
              if not idx.rows_lazy then doc.row <- row;
              doc.ord <- !count
-         | None ->
-             incr added;
-             mark_seen (add_doc idx key !count row col_idxs));
+         | None -> (
+             match batch_col with
+             | Some col_idx ->
+                 let text = cell_text row col_idx in
+                 buf_keys.(!buf_n) <- key;
+                 buf_ords.(!buf_n) <- !count;
+                 buf_rows.(!buf_n) <- row;
+                 buf_texts.(!buf_n) <- text;
+                 incr buf_n;
+                 buf_tok_est :=
+                   !buf_tok_est
+                   + (String.length text / 2) + 1;
+                 if !buf_n >= 256 || !buf_tok_est > 8192
+                 then batch_flush ()
+             | None ->
+                 incr added;
+                 mark_seen
+                   (add_doc idx key !count row col_idxs)));
         if timing269_enabled then
           timing269_add_id 5
             (D.monotonic_now () -. t269_1);
@@ -4373,6 +4590,7 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
   with
   | Error _ as e -> e
   | Ok () ->
+      batch_flush ();
       let removed =
         Array.fold_left
           (fun acc -> function
