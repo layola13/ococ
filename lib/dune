@@ -17,7 +17,7 @@
  (action
   (with-stdout-to
    ocamlopt_flags.sexp
-   (run %{ocaml} %{dep:ocamlopt_flags.ml}))))
+   (run %{ocaml} %{dep:ocamlopt_flags.ml} %{architecture}))))
 
 ; OS/arch-conditional C flags via c_flags.ml (explicit -O2:
 ; foreign_stubs flags replace the profile c_flags, so stubs
