@@ -38690,3 +38690,48 @@ p50/p95/max 0.059/0.156/3.714ms。预算门
 phase312 conc-oom 已知抖动 47/48，隔离
 复跑仍 47/48，同 phase347/348，非本
 阶段引入。TMPDIR 钉 .tmp357 并清理。
+
+## 第三百五十八阶段（2027-01-02，守成续 + 差分面自取一面；lion 停刀门槛不再开 C 刀；保持 PIE、ack 前 fsync）
+
+守成内容：无生产代码改动（本轮未发现真
+bug），只新增 phase358 测试并复跑全量。
+docs 清单核过期声称：phase275 三档清单
+与两真阻塞条目仍在、口径未过期，无
+「全面超越/稳定反超」声称（grep 仅命中
+否定句）。两真阻塞（真实 opencode.db
+本体差分、Win/mac CI 实跑）等用户裁定，
+本轮不执行、不触发。合成数据。
+
+sqlite 差分面（自取：sync_rows 全量期望集
+分类 + save/reload 终态）：初始
+a1/b2/c3/d4/e5，候选序 c3/b22/f6/a1。
+分类 added=f、modified=b、deleted=d,e、
+unchanged=2，终态 a:1,b:22,c:3,f:6。
+sqlite oracle 同初始/候选集 plain SQL
+差分后 delete/update/insert，分类与终态
+逐字一致，无偏离。
+
+挂着复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 29384KiB
+（约 28.7MiB，门 <40MiB，helper 双峰
+落点）；fts_create 委托 101.1ms 对 sqlite
+rebuild 149.4ms（WAL+FULL，本轮低、历轮
+互有高低，不报稳定反超）；checkpoint
+8x50 p50/p95/max 18.7/81.9/298.6ms、
+checkpoints 15、reload 2.2ms；CJK 含叶
+duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database
+序一致 17,19,20,0；大 base load off
+0.28/on 3.57ms、append save on 48.78ms；
+churn reload 中位 15.47ms；混合读
+p50/p95/max 0.068/0.192/2.400ms。预算门
+逐项不回退。两真阻塞不变，等用户裁定，
+不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase358 20/20
+（守成 19 + 差分 1）。顺序全量 test_duck
+341 文件（DAEMON=off、每文件 timeout
+900s）：340 pass/1 fail，唯一 fail
+phase312 conc-oom 已知抖动 47/48，隔离
+复跑仍 47/48，同 phase347/348，非本
+阶段引入。TMPDIR 钉 .tmp358 并清理。
