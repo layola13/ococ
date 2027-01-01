@@ -509,6 +509,131 @@ CAMLprim value ocaml_duck_lane128_into(value buf, value pos,
   CAMLreturn(Val_unit);
 }
 
+
+/* Phase 345: whole-region base digest in C (user
+   direction 2027-01-01: duck performance hotspots
+   go FFI+C; the independent-binary / daemon shape
+   is unchanged).  The OCaml loop in
+   [base_region_digest_fd_locked] drove one
+   [Unix.read] + [lane128_into] per 64KiB chunk and
+   framed/hexed per 1MiB segment in OCaml; this
+   stub performs the identical framing in one call:
+   segments of 1MiB from [first_seg], each chunk
+   read with pread (64KiB buffer, short reads
+   looped, EINTR retried), framed 64KiB chunk
+   digests (BE32 relative offset + lane128) combined
+   by a final lane128, hex-encoded.  Returns the
+   concatenated segment hex, or the empty string on
+   any failure (bad bounds, short read, IO error,
+   malloc failure, non-POSIX platform); the caller
+   then falls back to the OCaml loop exactly, so a
+   failure here can never change the digest value
+   or weaken the same-size / stale-base guards that
+   consume it.  GC audit (phase-274 class): the
+   only OCaml allocation is the result string at
+   the very end, rooted with CAMLlocal1; every
+   pointer held across it is malloc'ed C memory,
+   never a heap block; fd/len/first_seg are plain
+   ints extracted before any allocation.  Lengths
+   stay in int64/off_t end to end (no (int) casts),
+   so >2GiB regions hash exactly as the OCaml loop
+   did.  No blocking section: the OCaml loop it
+   replaces also held the runtime lock, and the
+   caller serializes on [digest_scratch_lock]. */
+#if defined(__unix__) || defined(__APPLE__)
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#endif
+
+CAMLprim value ocaml_duck_base_digest_fd(value fd_v,
+                                         value len_v,
+                                         value first_seg_v) {
+  CAMLparam3(fd_v, len_v, first_seg_v);
+  CAMLlocal1(out);
+#if defined(__unix__) || defined(__APPLE__)
+  static const char hexd[] = "0123456789abcdef";
+  const long segment = 1024 * 1024;
+  const long chunk = 64 * 1024;
+  int fd = Int_val(fd_v);
+  int64_t len = (int64_t)Long_val(len_v);
+  int64_t first_seg = (int64_t)Long_val(first_seg_v);
+  int64_t nsegs =
+      len > 0 ? (len + segment - 1) / segment : 0;
+  if (len <= 0 || first_seg < 0 || first_seg >= nsegs)
+    CAMLreturn(caml_alloc_string(0));
+  int64_t hex_len = 32 * (nsegs - first_seg);
+  /* 64KiB read buffer, not a whole segment: the
+     slim reader's RSS budget (phase249, <4608KiB)
+     cannot carry a touched 1MiB malloc */
+  unsigned char *seg_buf =
+      (unsigned char *)malloc((size_t)chunk);
+  char *hex_buf = (char *)malloc((size_t)hex_len);
+  if (seg_buf == NULL || hex_buf == NULL) {
+    free(seg_buf);
+    free(hex_buf);
+    CAMLreturn(caml_alloc_string(0));
+  }
+  int ok = 1;
+  for (int64_t seg = first_seg; ok && seg < nsegs; seg++) {
+    int64_t seg_start = seg * segment;
+    int64_t seg_len =
+        len - seg_start < segment ? len - seg_start : segment;
+    unsigned char acc[20 * 16];
+    int64_t nchunks = (seg_len + chunk - 1) / chunk;
+    for (int64_t c = 0; ok && c < nchunks; c++) {
+      int64_t rel = c * chunk;
+      int64_t want =
+          seg_len - rel < chunk ? seg_len - rel : chunk;
+      int64_t got = 0;
+      while (got < want) {
+        ssize_t r = pread(fd, seg_buf + got,
+                          (size_t)(want - got),
+                          (off_t)(seg_start + rel + got));
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) {
+          ok = 0;
+          break;
+        }
+        got += r;
+      }
+      if (!ok) break;
+      unsigned char *at = acc + 20 * c;
+      at[0] = (unsigned char)((rel >> 24) & 255);
+      at[1] = (unsigned char)((rel >> 16) & 255);
+      at[2] = (unsigned char)((rel >> 8) & 255);
+      at[3] = (unsigned char)(rel & 255);
+      duck_lane128(seg_buf, (long)want, at + 4);
+    }
+    if (!ok) break;
+    unsigned char digest[16];
+    duck_lane128(acc, (long)(20 * nchunks), digest);
+    char *hp = hex_buf + 32 * (seg - first_seg);
+    for (int k = 0; k < 16; k++) {
+      hp[2 * k] = hexd[digest[k] >> 4];
+      hp[2 * k + 1] = hexd[digest[k] & 15];
+    }
+  }
+  if (!ok) {
+    free(seg_buf);
+    free(hex_buf);
+    CAMLreturn(caml_alloc_string(0));
+  }
+  out = caml_alloc_string((mlsize_t)hex_len);
+  memcpy(Bytes_val(out), hex_buf, (size_t)hex_len);
+  free(seg_buf);
+  free(hex_buf);
+  CAMLreturn(out);
+#else
+  (void)fd_v;
+  (void)len_v;
+  (void)first_seg_v;
+  out = caml_alloc_string(0);
+  CAMLreturn(out);
+#endif
+}
+
 /* Phase 255: incremental lane64 word feed in C.
    [state] is a 48-byte in-memory block (native
    endian uint64s): h0 h1 h2 h3 pos full_end.
@@ -2040,13 +2165,20 @@ CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
   long ref_bytes = Long_val(ref_bytes_v);
   long name_len = Long_val(name_len_v);
   /* matched rows pending verification, in groups
-     of four for the interleaved FNV */
-  value rows[4];
-  long lens[4];
-  uint64_t checksums[4];
+     of eight for the interleaved FNV (phase 345:
+     widened from four, typical rows encode into
+     stack buffers instead of malloc) */
+  value rows[8];
+  long lens[8];
+  uint64_t checksums[8];
   int group = 0;
-  unsigned char *bufs[4] = {NULL, NULL, NULL, NULL};
-  long buf_caps[4] = {0, 0, 0, 0};
+  unsigned char stack_bufs[8][1024];
+  unsigned char *bufs[8];
+  long buf_caps[8];
+  for (int g = 0; g < 8; g++) {
+    bufs[g] = stack_bufs[g];
+    buf_caps[g] = 1024;
+  }
   int ok = 1;
   long p = 0;
   long prev_targeted = -1;
@@ -2072,9 +2204,9 @@ CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
           (uint64_t)duck_be63(rec + 12, 8) & mask;
       group++;
       p++;
-      if (group == 4 || p == n) {
+      if (group == 8 || p == n) {
         /* encode each row's cells and verify */
-        long cells_len[4];
+        long cells_len[8];
         for (int g = 0; g < group && ok; g++) {
           long need = 0;
           value cl = rows[g];
@@ -2094,7 +2226,7 @@ CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
             break;
           }
           if (buf_caps[g] < need) {
-            free(bufs[g]);
+            if (bufs[g] != stack_bufs[g]) free(bufs[g]);
             bufs[g] = (unsigned char *)malloc(
                 need > 0 ? (size_t)need : 1);
             if (bufs[g] == NULL) {
@@ -2131,7 +2263,7 @@ CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
           }
         }
         if (ok) {
-          uint64_t hs[4];
+          uint64_t hs[8];
           long max_len = 0;
           for (int g = 0; g < group; g++) {
             hs[g] = h_header;
@@ -2151,7 +2283,8 @@ CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
       }
     }
   }
-  for (int g = 0; g < 4; g++) free(bufs[g]);
+  for (int g = 0; g < 8; g++)
+    if (bufs[g] != stack_bufs[g]) free(bufs[g]);
   if (p != n) ok = 0;
   CAMLreturn(Val_bool(ok));
 }

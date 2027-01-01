@@ -4132,6 +4132,16 @@ external base_lane128_into :
   Bytes.t -> int -> int -> Bytes.t -> int -> unit
   = "ocaml_duck_lane128_into"
 
+(* Phase 345: whole-region digest in C (see
+   duck_stubs.c).  Returns the concatenated hex of
+   segments [first_seg, nsegs), or [""] on any
+   failure; the caller falls back to the OCaml loop
+   below exactly.  [OPENCODE_DUCK_DIGEST_C=off]
+   forces the OCaml loop (A/B / rollback). *)
+external base_digest_fd_c :
+  Unix.file_descr -> int -> int -> string
+  = "ocaml_duck_base_digest_fd"
+
 let base_digest_window = 4096
 let base_digest_segment = 1024 * 1024
 
@@ -4230,6 +4240,29 @@ let base_region_digest_fd_locked ?reuse fd len =
               | Some (hex, seg) -> (hex, seg)
               | None -> ("", 0)
             in
+            let nsegs_c =
+              (len + base_digest_segment - 1)
+              / base_digest_segment
+            in
+            let c_hex =
+              if
+                env_is_off "OPENCODE_DUCK_DIGEST_C"
+                || first_seg >= nsegs_c
+              then None
+              else
+                match base_digest_fd_c fd len first_seg with
+                | hex
+                  when String.length hex
+                       = 32 * (nsegs_c - first_seg) ->
+                    Some hex
+                | _ -> None
+            in
+            match c_hex with
+            | Some hex ->
+                Some
+                  ("S" ^ string_of_int len ^ ":"
+                  ^ reused_hex ^ hex)
+            | None ->
             let chunk = 64 * 1024 in
             if Bytes.length !digest_buf < chunk then
               digest_buf := Bytes.create chunk;

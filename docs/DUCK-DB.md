@@ -37805,3 +37805,95 @@ off、每文件 timeout 900s，清单含
 phase344 共 327；运行时重启中断分两段
 顺序续跑 196+131 披露，不冒充单次
 跑完）。TMPDIR 钉 .tmp344 并清理。
+
+## 第三百四十五阶段（2027-01-01，FFI+C 第一刀：reload 全区哈希整循环 C 化 + overlay-ref verify 8 路交织；独立二进制/daemon 口径不变，保持 PIE）
+
+用户 2027-01-01 主聊天亲令：duck 性能问题走
+FFI+C（duck 内部热点 C 化，不改 ococ 调用
+架构）。先剖析（合成 20000 行，预热2+测5
+中位）：churn reload 基线中位 18.16ms
+（phase344 为 18.66ms）中，全区哈希约
+1.55ms（FULL_DIGEST on/off 差），journal
+重放约 16.4ms 占大头（keyed apply 约
+9.3ms/load、overlay-ref verify 约 4.2ms、
+keyed maintain 约 1.3ms、insert run flush
+约 0.7ms；segment 目录解码为懒加载，
+base load 去哈希仅约 0.22ms）；大 base
+（20797240B）load 基线 on 4.13/off 0.17ms，
+哈希约 3.96ms。哈希的 lane128 本体此前已
+在 C，但整循环（每 64KiB 一次 Unix.read +
+lane128_into、framing/hex 在 OCaml）仍由
+OCaml 驱动。
+
+本阶段改动（生产代码 lib/duck_stubs.c +
+lib/duck_db.ml）：新增 C stub
+ocaml_duck_base_digest_fd，单次调用完成
+全区哈希：pread 64KiB 缓冲（不用 1MiB
+segment 缓冲：slim reader RSS 预算
+<4608KiB 扛不住触碰过的 1MiB malloc，
+phase249 守卫抓出后改小）、64KiB
+framing（BE32 相对偏移 + lane128）与
+segment 合并、hex 输出与旧实现逐字一致；
+失败（界外/短读/IO/malloc/非 POSIX）返回
+空串，调用方回退 OCaml 循环精确；
+OPENCODE_DUCK_DIGEST_C=off 强制 OCaml
+循环作 A/B 与回滚。GC 审计（phase274
+类）：唯一 OCaml 分配是末尾结果串并以
+CAMLlocal1 扎根，跨分配只持有 malloc
+内存，fd/len/first_seg 先取为纯 int；
+长度全程 int64/off_t 无 (int) 强转，
+>2GiB 区与旧实现同。overlay-ref verify
+（ocaml_duck_ov_verify_batch）FNV 交织
+4 路扩 8 路、典型行编码改栈缓冲免
+malloc，失败形状不变。语义不变：
+same-size 替换检出、stale_base、
+vanished/shrunk 守卫不弱化；ack 前
+fsync 未改；保持 PIE。
+
+等价与读数（合成 20000 行，预热2+测5
+中位，loadavg 约 1.8）：C 哈希与 OCaml
+哈希逐字一致——边界尺寸 1/4095/4096/
+65535/65536/65537/1MiB-1/1MiB/1MiB+1/
+2.5MiB、大 base、churn 文件、append
+reuse、截断 len 两路同 None、同尺寸
+翻转检出，全过。大 base 全区哈希 A/B
+中位 C 2.90ms 对 OCaml 3.74ms（约
+-22%）；大 base load on 中位 3.74ms
+（phase344 4.94ms、剖析基线 4.13ms）、
+off 0.29ms，append save on 34.38ms。
+churn reload 中位 16.97ms（phase344
+18.66ms；仍远高于 sqlite reopen 不同
+口径，不声称超越）。挂着复测：热态树
+Pss 中位 27156KiB（约 26.5MiB，门
+<40MiB）；fts_create 委托 120.2ms 对
+sqlite rebuild 103.9ms（WAL+FULL，本轮
+高、历轮互有高低，不报稳定反超）；
+checkpoint 8x50 p50/p95/max
+19.3/216.8/353.9ms、checkpoints 15、
+reload 2.3ms；CJK 含叶 duck
+21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集（有意设计），database 序一致；
+混合读 p50/p95/max 0.053/0.167/2.346ms。
+预算门逐项不回退。
+
+界：journal 重放 apply/maintain 仍是
+churn reload 大头（OCaml 哈希表结构，
+下一刀候选）；mmap 零拷贝哈希未做
+（截断 SIGBUS 须与 phase304 守卫联动，
+本阶段不冒进）；C 哈希在非 POSIX 平台
+回退 OCaml 循环；两真阻塞不变（真实
+opencode.db 本体差分、Win/mac CI，等
+用户裁定），不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase345 27/27。
+顺序全量 test_duck 328 文件：首跑运行时
+重启中断于 150/328，分段顺序续跑
+150+103+75，326 pass/2 fail——phase249
+reader RSS 预算（1MiB 哈希缓冲所致，
+改 64KiB 后隔离复跑绿，reader open/point
+VmHWM 4412/4528KiB <4608KiB）与
+phase312 conc-oom 已知抖动（隔离复跑
+绿）；缓冲改小后哈希/守卫相关
+phase281-287/295-299/301-303 与
+phase345 均复跑绿。不冒充单次全过。
+TMPDIR 钉 .tmp345 并清理。
