@@ -45,8 +45,14 @@ grep -q 'let builtin_instructions' "$stage/system_prompt.ml" || {
 # identity / worktree_hint live after the truncation point but have no
 # Instructions dependency; extract them verbatim so the system parts
 # match the core assembly exactly.
-awk '/^let identity /,/^$/' "$LIB/system_prompt.ml" >> "$stage/system_prompt.ml"
-awk '/^let worktree_hint/,/^$/' "$LIB/system_prompt.ml" >> "$stage/system_prompt.ml"
+# Strip CR first: a Windows (CRLF) checkout makes the blank
+# line "\r", so the /^$/ range end never matches and both
+# extractions run to EOF, duplicating later definitions
+# (catalog_entry) in the staged file.
+tr -d '\r' < "$LIB/system_prompt.ml" > "$stage/system_prompt.full.ml"
+awk '/^let identity /,/^$/' "$stage/system_prompt.full.ml" >> "$stage/system_prompt.ml"
+awk '/^let worktree_hint/,/^$/' "$stage/system_prompt.full.ml" >> "$stage/system_prompt.ml"
+rm -f "$stage/system_prompt.full.ml"
 grep -q 'let identity' "$stage/system_prompt.ml" || {
   echo "build.sh: identity extraction failed" >&2; exit 1; }
 grep -q 'let worktree_hint' "$stage/system_prompt.ml" || {

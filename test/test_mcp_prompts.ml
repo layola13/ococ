@@ -324,9 +324,16 @@ let () =
     (wait_changed "mcp.prompts.changed" 400);
   check "resources changed recorded"
     (wait_changed "mcp.resources.changed" 400);
+  (* the relist itself is async too: poll like wait_changed
+     above instead of reading once (CI flake: changed event
+     recorded, relist not yet landed) *)
+  let rec wait_relisted n =
+    let prompts = Mcp_wiring.prompts registry in
+    List.map (fun (p : Mcp.prompt) -> p.name) prompts = [ "extra"; "greet" ]
+    || (n > 0 && (Unix.sleepf 0.05; wait_relisted (n - 1)))
+  in
+  check "prompts relisted" (wait_relisted 400);
   let prompts = Mcp_wiring.prompts registry in
-  check "prompts relisted"
-    (List.map (fun (p : Mcp.prompt) -> p.name) prompts = [ "extra"; "greet" ]);
   Mcp_wiring.close_all registry;
 
   (* markdown command scan + command.list merge *)

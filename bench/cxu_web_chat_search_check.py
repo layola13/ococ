@@ -22,6 +22,17 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on("pageerror", e => errors.push("pageerror: " + e.message));
 let fail = "";
+// Poll for expected text instead of fixed sleeps: under CI
+// load the search panel data can land seconds after the
+// click, and a fixed 800ms read false-fails all scopes.
+async function waitText(needle, ms = 20000) {
+  try {
+    await page.waitForFunction(
+      (n) => (document.body.textContent || "").includes(n),
+      needle, { timeout: ms });
+    return true;
+  } catch (e) { return false; }
+}
 await page.goto(`${base}/cxu-web`, { waitUntil: "domcontentloaded", timeout: 60000 });
 await page.waitForTimeout(4000);
 const skip = page.getByText("Skip guide", { exact: true }).first();
@@ -37,24 +48,22 @@ catch (e) { console.log("BODY:", (await page.evaluate(() => document.body.textCo
 await openBtn.click();
 await page.waitForTimeout(600);
 await page.locator("[data-testid='chat-search-input']").fill("cat");
-await page.waitForTimeout(800);
-let t = await page.evaluate(() => document.body.textContent || "");
-if (!t.includes("searchseed cat photo")) fail += "keyword result missing\n";
+if (!(await waitText("searchseed cat photo"))) fail += "keyword result missing\n";
 await page.locator("[data-testid='chat-search-scope-image']").click();
-await page.waitForTimeout(800);
+const imgOk = await waitText("cat.png");
 const imgItems = await page.locator("[data-testid='chat-search-media-item']").count();
-t = await page.evaluate(() => document.body.textContent || "");
-if (!imgItems || !t.includes("cat.png")) fail += "image list missing cat.png\n";
+if (!imgItems || !imgOk) fail += "image list missing cat.png\n";
 await page.screenshot({ path: `${shotDir}/01-image-list.png` });
 await page.locator("[data-testid='chat-search-scope-video']").click();
-await page.waitForTimeout(800);
-t = await page.evaluate(() => document.body.textContent || "");
-if (!t.includes("clip.mp4")) fail += "video list missing clip.mp4\n";
+if (!(await waitText("clip.mp4"))) fail += "video list missing clip.mp4\n";
 const vid = page.locator("[data-testid='chat-search-media-item']").first();
 if (await vid.count()) { await vid.click(); await page.waitForTimeout(800); }
 await page.screenshot({ path: `${shotDir}/02-video-list.png` });
 console.log("ERRORS:", errors.slice(0, 8).join(" | "));
-if (fail) { console.log("FLOW FAIL\n" + fail); process.exit(1); }
+if (fail) {
+  console.log("BODY:", (await page.evaluate(() => document.body.textContent || "")).slice(0, 3000));
+  console.log("FLOW FAIL\n" + fail); process.exit(1);
+}
 console.log("FLOW OK (real chromium)");
 await browser.close();
 """
