@@ -46,6 +46,20 @@ type store = entry list
 let finite_nonneg value =
   if Float.is_finite value && value >= 0. then value else 0.
 
+let step_cost_parts price ~input ~output ~reasoning ~cache_read
+    ~cache_write =
+  let context = input +. cache_read +. cache_write in
+  let rates =
+    match price.tier with
+    | Some (threshold, tier_rates) when context > threshold ->
+        tier_rates
+    | _ -> price.base
+  in
+  ( input *. finite_nonneg rates.input /. 1_000_000.,
+    cache_read *. finite_nonneg rates.cache_read /. 1_000_000.,
+    cache_write *. finite_nonneg rates.cache_write /. 1_000_000.,
+    (output +. reasoning) *. finite_nonneg rates.output /. 1_000_000. )
+
 let step_cost price ~input ~output ~reasoning ~cache_read ~cache_write =
   let context = input +. cache_read +. cache_write in
   let rates =

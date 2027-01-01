@@ -102,6 +102,9 @@ export type TokenUsageBreakdown = {
     cacheWrite: number;
     output: number;
   };
+  steps?: number;
+  turns?: number;
+  unpricedCount?: number;
 };
 
 export type ThreadTokenUsageState = {
@@ -858,7 +861,7 @@ function ChatPanelImpl({
             zIndex: 4
           }}
         >
-          <StatsPanel stats={stats} t={t} onClose={onStatsClose} />
+          <StatsPanel stats={stats} t={t} onClose={onStatsClose} sessionToken={sessionToken} />
         </Box>
       )}
     </Box>
@@ -953,7 +956,37 @@ function GoalBanner({
   );
 }
 
-function StatsPanel({ stats, t, onClose }: { stats: WorkbenchStatsState; t: TranslateFn; onClose?: () => void }) {
+type ProjectUsageResponse = {
+  projectThreads?: number;
+  project?: TokenUsageBreakdown;
+  thread?: TokenUsageBreakdown;
+  lastTurn?: TokenUsageBreakdown | null;
+};
+
+function StatsPanel({ stats, t, onClose, sessionToken }: { stats: WorkbenchStatsState; t: TranslateFn; onClose?: () => void; sessionToken?: string | null }) {
+  // Authoritative turn/thread/project aggregate from the backend
+  // (same session-history records + price book as the TUI sidebar);
+  // the in-browser usage store only knows opened threads and its
+  // turn ids miss restored records, which left Project/Turn cards
+  // on "waiting for usage" (user 2027-01-01).
+  const [authoritative, setAuthoritative] = useState<ProjectUsageResponse | null>(null);
+  const threadId = stats.activeThreadId;
+  useEffect(() => {
+    if (!threadId) { setAuthoritative(null); return; }
+    let cancelled = false;
+    const headers: Record<string, string> = {};
+    if (sessionToken) headers["x-codex-ui-token"] = sessionToken;
+    fetch(`/api/project-usage?threadId=${encodeURIComponent(threadId)}`, { headers, cache: "no-store" })
+      .then((response) => response.json())
+      .then((body) => { if (!cancelled && body && typeof body === "object" && body.data) setAuthoritative(body.data as ProjectUsageResponse); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [threadId, sessionToken]);
+  const threadTotal = authoritative?.thread ?? stats.threadUsage?.total;
+  const lastTurn = authoritative?.lastTurn ?? stats.lastTurnUsage ?? stats.threadUsage?.last;
+  const project = authoritative?.project ?? stats.projectUsage;
+  const projectTurns = authoritative?.project?.turns ?? stats.projectTurns;
+  const projectThreads = authoritative?.projectThreads ?? stats.projectThreads;
   return (
     <Paper
       data-testid="slash-stats-panel"
@@ -986,29 +1019,76 @@ function StatsPanel({ stats, t, onClose }: { stats: WorkbenchStatsState; t: Tran
             gap: 0.75
           }}
         >
-          <StatsMetric label="Thread tokens" value={formatTokenValue(stats.threadUsage?.total.totalTokens)} />
-          <StatsMetric label="Project tokens" value={formatTokenValue(stats.projectUsage?.totalTokens)} />
-          <StatsMetric label={t("chat.stats.turnInput")} value={formatTokenValue(stats.lastTurnUsage?.inputTokens)} />
-          <StatsMetric label={t("chat.stats.turnOutput")} value={formatTokenValue(stats.lastTurnUsage?.outputTokens)} />
-          <StatsMetric label={t("chat.stats.turnCost")} value={formatStatsCost(stats.lastTurnUsage?.estimatedCostUsd)} />
-          <StatsMetric label={t("chat.stats.threadCost")} value={formatStatsCost(stats.threadUsage?.total.estimatedCostUsd)} />
-          <StatsMetric label={t("chat.stats.projectCost")} value={formatStatsCost(stats.projectUsage?.estimatedCostUsd)} />
+          <StatsMetric label="Thread tokens" value={formatTokenValue(threadTotal?.totalTokens)} />
+          <StatsMetric label="Project tokens" value={formatTokenValue(project?.totalTokens)} />
+          <StatsMetric label={t("chat.stats.turnInput")} value={formatTokenValue(lastTurn?.inputTokens)} />
+          <StatsMetric label={t("chat.stats.turnOutput")} value={formatTokenValue(lastTurn?.outputTokens)} />
+          <StatsMetric label={t("chat.stats.turnCost")} value={formatStatsCost(lastTurn?.estimatedCostUsd)} />
+          <StatsMetric label={t("chat.stats.threadCost")} value={formatStatsCost(threadTotal?.estimatedCostUsd)} />
+          <StatsMetric label={t("chat.stats.projectCost")} value={formatStatsCost(project?.estimatedCostUsd)} />
           <StatsMetric label="Thread turns" value={formatNumber(stats.sessionTurns)} />
-          <StatsMetric label="Project turns" value={formatNumber(stats.projectTurns)} />
+          <StatsMetric label="Project turns" value={formatNumber(projectTurns)} />
           <StatsMetric label="Model" value={stats.model || "Engine default"} compact />
           <StatsMetric label="Provider" value={stats.provider || "default"} compact />
           <StatsMetric label="Reasoning" value={stats.reasoningEffort} compact />
           <StatsMetric label="Permissions" value={stats.permissionLabel} compact />
         </Box>
+        <Stack spacing={0.35}>
+          <UsageDetailRow label="Turn detail" usage={lastTurn} />
+          <UsageDetailRow label="Thread detail" usage={threadTotal} />
+          <UsageDetailRow label="Project detail" usage={project} />
+        </Stack>
         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
           <Chip size="small" label={stats.modes.fast ? "Fast on" : "Fast off"} color={stats.modes.fast ? "warning" : "default"} icon={<BoltIcon />} />
           <Chip size="small" label={stats.modes.plan ? "Plan on" : "Plan off"} color={stats.modes.plan ? "primary" : "default"} icon={<ChecklistIcon />} />
           <Chip size="small" label={stats.goal ? `Goal ${goalStatusLabel(stats.goal.status)}` : "No goal"} />
-          <Chip size="small" label={`${formatNumber(stats.projectThreads)} threads indexed`} />
+          <Chip size="small" label={`${formatNumber(projectThreads)} threads indexed`} />
           <Chip size="small" label={`${formatNumber(stats.sessionItems)} items in thread`} />
         </Stack>
       </Stack>
     </Paper>
+  );
+}
+
+// Detailed input/output/reasoning/cache split per layer (user
+// 2027-01-01). inputTokens is normalized to include cache read +
+// write (frontend convention), so raw input is the remainder and
+// cache rate = cacheRead / inputTokens, same caliber as the TUI
+// sidebar; band colors match the sidebar six bands.
+function cacheRateColor(percent: number): string | undefined {
+  if (percent >= 90) return "#2e7d32";
+  if (percent >= 80) return "#f9a825";
+  if (percent >= 70) return "#fb8c00";
+  if (percent >= 60) return "#d32f2f";
+  if (percent >= 50) return "#7b1fa2";
+  return undefined;
+}
+
+function UsageDetailRow({ label, usage }: { label: string; usage?: TokenUsageBreakdown | null }) {
+  if (!usage) {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        {label}: waiting for usage
+      </Typography>
+    );
+  }
+  const rawInput = Math.max(0, usage.inputTokens - usage.cachedInputTokens - usage.cacheWriteInputTokens);
+  const rawOutput = Math.max(0, usage.outputTokens - usage.reasoningOutputTokens);
+  const cacheRate = usage.inputTokens > 0 ? (usage.cachedInputTokens / usage.inputTokens) * 100 : null;
+  const breakdown = usage.costBreakdownUsd;
+  return (
+    <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+      <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>{label}: </Box>
+      {`In ${formatNumber(rawInput)} · Out ${formatNumber(rawOutput)} · Reasoning ${formatNumber(usage.reasoningOutputTokens)} · Cache read ${formatNumber(usage.cachedInputTokens)} · Cache write ${formatNumber(usage.cacheWriteInputTokens)} · `}
+      {cacheRate != null ? (
+        <Box component="span" sx={{ color: cacheRateColor(cacheRate), fontWeight: 700 }}>
+          {`Cache rate ${cacheRate.toFixed(1)}%`}
+        </Box>
+      ) : "Cache rate —"}
+      {` · Cost ${formatStatsCost(usage.estimatedCostUsd)}`}
+      {breakdown ? ` (in ${formatStatsCost(breakdown.input)} · cache read ${formatStatsCost(breakdown.cachedInput)} · cache write ${formatStatsCost(breakdown.cacheWrite)} · out ${formatStatsCost(breakdown.output)})` : ""}
+      {usage.unpricedCount ? ` · ${formatNumber(usage.unpricedCount)} unpriced steps` : ""}
+    </Typography>
   );
 }
 

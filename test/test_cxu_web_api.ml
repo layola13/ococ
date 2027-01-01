@@ -53,7 +53,7 @@ let dispatch ~method_ ~path ~query:_ ~body =
       Some
         ( 200,
           json
-            {|{"data":[{"id":"msg_1","type":"user","text":"hello","time":{"created":1700000000000}},{"id":"msg_2","type":"assistant","content":[{"type":"tool","id":"t0","name":"todowrite","state":{"status":"completed","input":{"todos":[{"content":"step one","status":"completed"},{"content":"step two","status":"in_progress"}]},"content":[{"type":"text","text":"ok"}]}},{"type":"tool","id":"t9","name":"subagent","state":{"status":"completed","input":{"agent":"general","description":"explore","prompt":"look around"},"metadata":{"sessionID":"ses_child"},"content":[{"type":"text","text":"child report"}]}},{"type":"text","text":"world"},{"type":"tool","id":"t1","name":"bash","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"out"}]}}],"time":{"created":1700000001000,"completed":1700000002000}},{"id":"msg_3","type":"user","text":"again","time":{"created":1700000003000}},{"id":"msg_4","type":"assistant","content":[{"type":"text","text":"second"}],"time":{"created":1700000004000,"completed":1700000005000}}],"cursor":{"next":null}}|} )
+            {|{"data":[{"id":"msg_1","type":"user","text":"hello","time":{"created":1700000000000}},{"id":"msg_2","type":"assistant","parentID":"msg_1","model":{"providerID":"relay1/g1","id":"m1"},"tokens":{"input":100,"output":50,"reasoning":10,"cache":{"read":1000,"write":20}},"cost":0,"content":[{"type":"tool","id":"t0","name":"todowrite","state":{"status":"completed","input":{"todos":[{"content":"step one","status":"completed"},{"content":"step two","status":"in_progress"}]},"content":[{"type":"text","text":"ok"}]}},{"type":"tool","id":"t9","name":"subagent","state":{"status":"completed","input":{"agent":"general","description":"explore","prompt":"look around"},"metadata":{"sessionID":"ses_child"},"content":[{"type":"text","text":"child report"}]}},{"type":"text","text":"world"},{"type":"tool","id":"t1","name":"bash","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"out"}]}}],"time":{"created":1700000001000,"completed":1700000002000}},{"id":"msg_3","type":"user","text":"again","time":{"created":1700000003000}},{"id":"msg_4","type":"assistant","parentID":"msg_3","model":{"providerID":"other","id":"free1"},"tokens":{"input":200,"output":20,"reasoning":0,"cache":{"read":0,"write":0}},"cost":0,"content":[{"type":"text","text":"second"}],"time":{"created":1700000004000,"completed":1700000005000}}],"cursor":{"next":null}}|} )
   | "POST", "/api/session/ses_1/prompt" ->
       Some (200, json {|{"data":{"id":"x","type":"user"}}|})
   | "POST", "/api/session/ses_1/model" -> Some (204, Json.Null)
@@ -764,6 +764,27 @@ let () =
   let status, body =
     http "GET" "/api/thread-usage" ~query:[ ("threadId", "ses_1") ] ()
   in
-  assert_true "thread usage route"
-    (status = 200 && contains body {|"data":[]|});
+  (* turnId is the user prompt id (frontend turn id), priced
+     step carries costUsd + breakdown, unpriced step omits
+     costUsd instead of faking $0 *)
+  assert_true "thread usage records"
+    (status = 200 && contains body {|"turnId":"msg_1"|}
+    && contains body {|"turnId":"msg_3"|}
+    && contains body {|"costUsd":0.00324|}
+    && contains body {|"costBreakdownUsd"|}
+    && contains body {|"cachedInput":0.001|}
+    && contains body {|"priced":false|});
+  let status, body =
+    http "GET" "/api/project-usage" ~query:[ ("threadId", "ses_1") ] ()
+  in
+  (* thread: total 1400, input(normalized) 1320, cache read
+     1000, cost 0.00324, 1 unpriced; last turn unpriced *)
+  assert_true "project usage aggregate"
+    (status = 200 && contains body {|"projectThreads":1|}
+    && contains body {|"totalTokens":1400|}
+    && contains body {|"inputTokens":1320|}
+    && contains body {|"cachedInputTokens":1000|}
+    && contains body {|"estimatedCostUsd":0.00324|}
+    && contains body {|"unpricedCount":1|}
+    && contains body {|"turns":2|});
   print_endline "test_cxu_web_api ok"

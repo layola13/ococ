@@ -207,7 +207,7 @@ export function ConversationView({
             sessionTurns: threadTurns.length,
             sessionItems: threadTurns.reduce((total: number, turn: WorkbenchTurn) => total + turn.items.length, 0),
             threadUsage: topicUsage.threadUsage,
-            lastTurnUsage: findLastTurnUsage(threadTurns, topicUsage.turnUsage),
+            lastTurnUsage: findLastTurnUsage(threadTurns, topicUsage.turnUsage) ?? topicUsage.threadUsage?.last,
             goal: threadGoal
           };
         }

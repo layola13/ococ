@@ -1918,7 +1918,15 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   （手设 > OpenRouter > 日志 costUsd，阶梯/币种分组，
   CNY 进 costsByCurrency/costText）；`/api/thread-usage` 与
   `/api/usage/summary|ledger` 从 session 历史同口径聚合
-  （与 TUI sidebar Token usage 同源）。日志无 reasoning/
+  （与 TUI sidebar Token usage 同源）。Session Status 面板
+  （2027-01-01）走 `GET /api/project-usage?threadId=` 三层
+  聚合（lastTurn/thread/project，同 project 全部 session）：
+  input/output/reasoning/cache read/cache write 分项 tokens、
+  分项 cost（costBreakdownUsd）、cache rate 六档色与 sidebar
+  同口径；未计价步省略 costUsd 并计 unpricedCount，面板显
+  — 不假 $0，CNY 价格不冒充 USD。前端原版卡片只有总
+  tokens/turn in/out/三层 cost，细项以 detail 行承载；
+  per-model 明细与 CNY 金额原版卡片无字段，未硬塞 UI。日志无 reasoning/
   costBreakdown/endpoint/cli 归属字段，回 0/默认值明列。
 - Settings 左栏暂时只保留 Relay / Gateway Stats / About
   （用户令，其余导航隐藏不删代码，默认落 Relay）；About

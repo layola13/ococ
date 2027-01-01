@@ -129,6 +129,7 @@ export function useThreadOpening(input: {
             usageStore.restoreRequest(threadId, record.turnId, record.requestId, {
               ...usage,
               ...(typeof record.costUsd === "number" ? { estimatedCostUsd: record.costUsd } : {}),
+              ...(record.costBreakdownUsd ? { costBreakdownUsd: record.costBreakdownUsd } : {}),
               ...(record.billingSnapshot ? { billingSnapshot: parseTokenUsageBillingSnapshot(record.billingSnapshot) } : {})
             });
           }

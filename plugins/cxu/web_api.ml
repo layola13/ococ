@@ -1261,6 +1261,7 @@ let is_cxu_http_path ~method_ ~path =
          || starts_with "/api/pricing" path
          || starts_with "/api/image-history" path
          || starts_with "/api/thread-usage" path
+         || starts_with "/api/project-usage" path
          || starts_with "/api/codex/free-model-access" path
          || starts_with "/api/codex/freebuff" path
          || starts_with "/api/codex/cline" path
@@ -2460,7 +2461,8 @@ let handle_http dispatch ~method_ ~path ~query ~body =
   | "GET", path
     when starts_with "/api/gateway/" path
          || starts_with "/api/usage/" path
-         || path = "/api/thread-usage" -> (
+         || path = "/api/thread-usage"
+         || path = "/api/project-usage" -> (
       let query_int name default =
         match List.assoc_opt name query with
         | Some text -> (
@@ -2522,13 +2524,29 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                       let model_id = str_field_default "id" "" model in
                       let key = provider_id ^ "/" ^ model_id in
                       let catalog_cost = num "cost" message in
-                      let currency, amount =
+                      (* priced only when the price book hits or
+                         the catalog recorded a positive cost;
+                         unpriced steps omit costUsd instead of
+                         faking $0 (251 gateway caliber), and a
+                         CNY price never renders as USD 0 *)
+                      let currency, amount, breakdown =
                         match Web_price.find_for_model prices key with
                         | Some price ->
+                            let a, b, c, d =
+                              Web_price.step_cost_parts price ~input
+                                ~output ~reasoning ~cache_read
+                                ~cache_write
+                            in
                             ( price.Web_price.currency,
-                              Web_price.step_cost price ~input ~output
-                                ~reasoning ~cache_read ~cache_write )
-                        | None -> (Web_price.USD, catalog_cost)
+                              a +. b +. c +. d,
+                              Some (a, b, c, d) )
+                        | None -> (Web_price.USD, catalog_cost, None)
+                      in
+                      let priced =
+                        breakdown <> None || catalog_cost > 0.
+                      in
+                      let num_json value =
+                        Json.Number (Printf.sprintf "%g" value)
                       in
                       let created =
                         match Json.find "time" message with
@@ -2538,10 +2556,18 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                       Some
                         ( created,
                           obj
-                            [ ("ownerId", s "admin");
+                            ([ ("ownerId", s "admin");
                               ("threadId", s session_id);
                               ( "turnId",
-                                s (str_field_default "id" "" message) );
+                                s
+                                  (match
+                                     str_field "parentID" message
+                                   with
+                                   | Some parent when parent <> "" ->
+                                       parent
+                                   | _ ->
+                                       str_field_default "id" ""
+                                         message) );
                               ( "requestId",
                                 s (str_field_default "id" "" message) );
                               ("source", s "session");
@@ -2573,14 +2599,26 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                                            (input +. cache_read
                                            +. cache_write +. output
                                            +. reasoning)) ) ] );
-                              ( "costUsd",
-                                Json.Number
-                                  (Printf.sprintf "%g"
-                                     (if currency = Web_price.USD
-                                      then amount
-                                      else 0.)) );
-                              ( "cost",
-                                Json.Number (Printf.sprintf "%g" amount) );
+                              ("priced", Json.Bool priced) ]
+                            @ (if priced
+                                 && currency = Web_price.USD
+                               then
+                                 [ ("costUsd", num_json amount) ]
+                               else [])
+                            @ (match breakdown with
+                               | Some (a, b, c, d)
+                                 when currency = Web_price.USD ->
+                                   [ ( "costBreakdownUsd",
+                                       obj
+                                         [ ("input", num_json a);
+                                           ("cachedInput", num_json b);
+                                           ("cacheWrite", num_json c);
+                                           ("output", num_json d) ] )
+                                   ]
+                               | _ -> [])
+                            @ [ ( "cost",
+                                  Json.Number
+                                    (Printf.sprintf "%g" amount) );
                               ( "currency",
                                 s (Web_price.currency_code currency) );
                               ( "createdAt",
@@ -2588,7 +2626,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                                   (Printf.sprintf "%g" created) );
                               ( "updatedAt",
                                 Json.Number
-                                  (Printf.sprintf "%g" created) ) ] ))
+                                  (Printf.sprintf "%g" created) ) ]) ))
               messages
       in
       let all_records () =
@@ -2638,6 +2676,153 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                                records)
                        | None -> session_records id))
             |> List.sort (fun (a, _) (b, _) -> compare a b)
+      in
+
+      (* Session Status aggregate (user 2027-01-01): turn /
+         thread / project layers from the same session-history
+         records the sidebar aggregates, detailed input /
+         output / reasoning / cache read / cache write plus
+         per-component cost. Unpriced steps are counted, never
+         folded in as $0. *)
+      let aggregate_records records =
+        let get name json =
+          Option.value
+            (Option.bind (Json.find name json) Json.as_float)
+            ~default:0.
+        in
+        let usage_field name record =
+          match Json.find "usage" record with
+          | Some usage -> get name usage
+          | None -> 0.
+        in
+        let sum f =
+          List.fold_left (fun acc (_, r) -> acc +. f r) 0. records
+        in
+        let turns =
+          records
+          |> List.filter_map (fun (_, r) -> str_field "turnId" r)
+          |> List.sort_uniq compare
+        in
+        let priced_records =
+          List.filter
+            (fun (_, r) -> Json.find "costUsd" r <> None)
+            records
+        in
+        let breakdown_sum name =
+          sum (fun r ->
+              match Json.find "costBreakdownUsd" r with
+              | Some b -> get name b
+              | None -> 0.)
+        in
+        let has_breakdown =
+          List.exists
+            (fun (_, r) -> Json.find "costBreakdownUsd" r <> None)
+            records
+        in
+        let num_json value = Json.Number (Printf.sprintf "%g" value) in
+        obj
+          ([ ( "totalTokens",
+               num_json (sum (usage_field "totalTokens")) );
+             ("inputTokens", num_json (sum (usage_field "inputTokens")));
+             ( "cachedInputTokens",
+               num_json (sum (usage_field "cachedInputTokens")) );
+             ( "cacheWriteInputTokens",
+               num_json (sum (usage_field "cacheWriteInputTokens")) );
+             ("outputTokens", num_json (sum (usage_field "outputTokens")));
+             ( "reasoningOutputTokens",
+               num_json (sum (usage_field "reasoningOutputTokens")) );
+             ("steps", num_json (float_of_int (List.length records)));
+             ("turns", num_json (float_of_int (List.length turns)));
+             ( "unpricedCount",
+               num_json
+                 (float_of_int
+                    (List.length records
+                    - List.length priced_records)) ) ]
+          @ (if priced_records = [] then []
+             else
+               [ ( "estimatedCostUsd",
+                   num_json (sum (fun r -> get "costUsd" r)) ) ])
+          @
+          if has_breakdown then
+            [ ( "costBreakdownUsd",
+                obj
+                  [ ("input", num_json (breakdown_sum "input"));
+                    ( "cachedInput",
+                      num_json (breakdown_sum "cachedInput") );
+                    ( "cacheWrite",
+                      num_json (breakdown_sum "cacheWrite") );
+                    ("output", num_json (breakdown_sum "output")) ] )
+            ]
+          else [])
+      in
+      let project_usage_json thread_id =
+        let sessions =
+          match call dispatch ~method_:"GET" ~path:"/api/session" () with
+          | Error _ -> []
+          | Ok json -> (
+              match json with
+              | Json.Array items -> items
+              | _ -> (
+                  match Json.find "data" json with
+                  | Some (Json.Array items) -> items
+                  | _ -> []))
+        in
+        let project_key session =
+          match str_field "projectID" session with
+          | Some key when key <> "" -> key
+          | _ -> (
+              match Json.find "location" session with
+              | Some location ->
+                  str_field_default "directory" "" location
+              | None -> str_field_default "directory" "" session)
+        in
+        let mine =
+          List.find_opt
+            (fun s -> str_field "id" s = Some thread_id)
+            sessions
+        in
+        let key = Option.map project_key mine in
+        let project_ids =
+          sessions
+          |> List.filter (fun s ->
+                 match key with
+                 | Some k -> project_key s = k
+                 | None -> str_field "id" s = Some thread_id)
+          |> List.filter_map (fun s -> str_field "id" s)
+        in
+        let project_ids =
+          if List.mem thread_id project_ids then project_ids
+          else thread_id :: project_ids
+        in
+        let records_by_thread =
+          List.map
+            (fun id -> (id, session_records id))
+            project_ids
+        in
+        let thread_records =
+          Option.value
+            (List.assoc_opt thread_id records_by_thread)
+            ~default:[]
+        in
+        let last_turn_records =
+          match List.rev thread_records with
+          | [] -> []
+          | (_, last) :: _ ->
+              let turn = str_field "turnId" last in
+              List.filter
+                (fun (_, r) -> str_field "turnId" r = turn)
+                thread_records
+        in
+        obj
+          [ ("threadId", s thread_id);
+            ("projectThreads", Json.Number (string_of_int (List.length project_ids)));
+            ( "project",
+              aggregate_records
+                (List.concat_map snd records_by_thread) );
+            ("thread", aggregate_records thread_records);
+            ( "lastTurn",
+              if last_turn_records = [] then Json.Null
+              else aggregate_records last_turn_records ) ]
       in
       match path with
       | "/api/gateway/overview" ->
@@ -2780,6 +2965,12 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                   data
                     (Json.Array
                        (List.map snd (session_records thread_id))) ))
+      | "/api/project-usage" -> (
+          match query_str "threadId" with
+          | None | Some "" ->
+              Some (400, obj [ ("error", s "threadId is required") ])
+          | Some thread_id ->
+              Some (200, data (project_usage_json thread_id)))
       | "/api/usage/summary" ->
           let days = query_int "days" 7 in
           let records = all_records () in

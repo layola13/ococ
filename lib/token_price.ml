@@ -77,18 +77,28 @@ let finite_nonneg value =
 (* One assistant step at [price]. Tier selection mirrors
    Session_usage.calculate_cost: context strictly greater
    than the threshold takes the tier rates for the step. *)
-let step_cost price ~input ~output ~reasoning ~cache_read ~cache_write =
+(* Per-component step cost (input, cache read, cache write,
+   output incl. reasoning) so web stats can show the same
+   breakdown the sidebar price book implies. *)
+let step_cost_parts price ~input ~output ~reasoning ~cache_read
+    ~cache_write =
   let context = input +. cache_read +. cache_write in
   let rates =
     match price.tier with
     | Some (threshold, tier_rates) when context > threshold -> tier_rates
     | _ -> price.base
   in
-  (input *. finite_nonneg rates.input
-  +. ((output +. reasoning) *. finite_nonneg rates.output)
-  +. (cache_read *. finite_nonneg rates.cache_read)
-  +. (cache_write *. finite_nonneg rates.cache_write))
-  /. 1_000_000.
+  ( input *. finite_nonneg rates.input /. 1_000_000.,
+    cache_read *. finite_nonneg rates.cache_read /. 1_000_000.,
+    cache_write *. finite_nonneg rates.cache_write /. 1_000_000.,
+    (output +. reasoning) *. finite_nonneg rates.output /. 1_000_000. )
+
+let step_cost price ~input ~output ~reasoning ~cache_read ~cache_write =
+  let a, b, c, d =
+    step_cost_parts price ~input ~output ~reasoning ~cache_read
+      ~cache_write
+  in
+  a +. b +. c +. d
 
 (* Panel numeric input: non-negative finite decimal, grouped
    commas and surrounding space tolerated; empty/invalid is

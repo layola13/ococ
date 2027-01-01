@@ -77,6 +77,8 @@ export type ThreadRequestUsageRecord = {
   model?: string;
   usage: Record<string, unknown>;
   costUsd?: number;
+  costBreakdownUsd?: { input: number; cachedInput: number; cacheWrite: number; output: number };
+  priced?: boolean;
   billingSnapshot?: Record<string, unknown>;
   createdAt: number;
   updatedAt: number;
