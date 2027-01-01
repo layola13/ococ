@@ -97,10 +97,10 @@ let write_all fd text =
   in
   go 0
 
-let connect port =
+let connect ?(recv_timeout_s = 600.) port =
   let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
   try
-    Unix.setsockopt_float sock Unix.SO_RCVTIMEO 600.;
+    Unix.setsockopt_float sock Unix.SO_RCVTIMEO recv_timeout_s;
     Unix.setsockopt_float sock Unix.SO_SNDTIMEO 60.;
     Unix.connect sock (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
     Some sock
@@ -241,14 +241,18 @@ let dispatch_override :
     ref =
   ref None
 
-let dispatch ~method_ ~path ~query ~body =
+(* [recv_timeout_s] bounds the wait for the host answer;
+   the default suits turn-length /api calls, while notice
+   style queries (session refresh on terminal exit) use
+   [dispatch_bounded] so a hung host cannot stall them. *)
+let dispatch_impl ~recv_timeout_s ~method_ ~path ~query ~body =
   match !dispatch_override with
   | Some override -> override ~method_ ~path ~query ~body
   | None -> (
   match host_port () with
   | None -> None
   | Some port -> (
-      match connect port with
+      match connect ~recv_timeout_s port with
       | None -> None
       | Some sock -> (
           try
@@ -287,6 +291,12 @@ let dispatch ~method_ ~path ~query ~body =
           with _ ->
             (try Unix.close sock with _ -> ());
             None)))
+
+let dispatch ~method_ ~path ~query ~body =
+  dispatch_impl ~recv_timeout_s:600. ~method_ ~path ~query ~body
+
+let dispatch_bounded ~recv_timeout_s ~method_ ~path ~query ~body =
+  dispatch_impl ~recv_timeout_s ~method_ ~path ~query ~body
 
 let query_json path =
   match dispatch ~method_:"GET" ~path ~query:[] ~body:"" with

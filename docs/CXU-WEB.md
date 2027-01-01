@@ -2143,9 +2143,13 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
 - 生命周期：PTY 服务端常驻（unmount/切 tab 重附着，原版
   语义）；Switch to WEB 走 `thread/tui/stop` 杀 PTY 后
   前端重载历史；TUI 子进程是另一进程写同一 store，终端
-  退出时经 `session_refresh_hook` 丢弃 serve 进程的
-  session 缓存副本，否则重载读到 pre-TUI 快照、TUI 轮次
-  在瀑布流消失（bench 抓到）；WS 断开后最后订阅者离开起 grace
+  退出时插件经通用 host query
+  `POST /__plugin-web/session/refresh` 通知宿主刷新 serve
+  进程的 session 缓存副本（干净副本丢弃、次读重载；带未存
+  本地状态的副本 merge-reload 保本地消息；serve 正在跑该
+  session 时不动），否则重载读到 pre-TUI 快照、TUI 轮次
+  在瀑布流消失（bench 抓到；0.1.253 后端迁插件进程时
+  旧 in-process hook 曾断线，此为接通形）；WS 断开后最后订阅者离开起 grace
   （默认 30s，`OCOC_CXUWEB_TERM_GRACE_S` 可调）回收，
   关页面不留孤儿、短暂重连不断终端。鉴权沿用 WS 层
   （cxu-web enabled + token + site 检查），未鉴权开不了

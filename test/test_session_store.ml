@@ -214,4 +214,104 @@ let () =
     match Session_store.remove store root_id with
     | Error (Session_store.Not_found _) -> true
     | _ -> false);
+  (* --- refresh_external: another process wrote the store
+     (cxu-web terminal TUI child exit) --- *)
+  let backend_rows : (string, Session.t) Hashtbl.t = Hashtbl.create 4 in
+  let refresh_store = Session_store.create_store () in
+  Session_store.set_backend refresh_store
+    {
+      load = (fun id -> Hashtbl.find_opt backend_rows id);
+      load_metadata = (fun id -> Hashtbl.find_opt backend_rows id);
+      list =
+        (fun ~order:_ ~parent:_ ~search:_ ~directory:_ ~project_id:_
+             ~subpath:_ ~archived:_ ~limit:_ -> []);
+      save = (fun _ -> true);
+      remove = (fun _ -> ());
+      message_owner = (fun _ -> None);
+    };
+  (* Not cached: nothing stale, and no eager load pins it. *)
+  assert (
+    Session_store.refresh_external refresh_store "ses_absent"
+    = `Not_cached);
+  assert (not (Session_store.is_cached refresh_store "ses_absent"));
+  (* Clean persisted copy: dropped, next get reloads the
+     foreign writer's version (pre-TUI snapshot gone). *)
+  let msg_web = Message.user "web turn" in
+  let msg_tui = Message.user "tui turn" in
+  let cached_v1 = Session.create ~title:"before TUI" "ses_refresh" in
+  ignore (Session.add_message cached_v1 msg_web);
+  Hashtbl.replace backend_rows "ses_refresh" cached_v1;
+  (match Session_store.get refresh_store "ses_refresh" with
+   | Some loaded -> assert (loaded == cached_v1)
+   | None -> assert false);
+  let foreign_v2 = Session.create ~title:"after TUI" "ses_refresh" in
+  ignore (Session.add_message foreign_v2 msg_web);
+  ignore (Session.add_message foreign_v2 msg_tui);
+  Hashtbl.replace backend_rows "ses_refresh" foreign_v2;
+  assert (
+    Session_store.refresh_external refresh_store "ses_refresh"
+    = `Forgotten);
+  assert (not (Session_store.is_cached refresh_store "ses_refresh"));
+  (match Session_store.get refresh_store "ses_refresh" with
+   | Some loaded ->
+       assert (loaded == foreign_v2);
+       assert (
+         List.map Message.text_of (Session.history loaded)
+         = [ "web turn"; "tui turn" ])
+   | None -> assert false);
+  (* Dirty local copy (unsaved append): merge-reload keeps
+     the local-only message and the live object identity. *)
+  ignore
+    (Session.add_message foreign_v2 (Message.user "queued locally"));
+  let foreign_v3 = Session.create ~title:"after TUI 2" "ses_refresh" in
+  ignore (Session.add_message foreign_v3 msg_web);
+  ignore (Session.add_message foreign_v3 msg_tui);
+  ignore (Session.add_message foreign_v3 (Message.user "tui turn 2"));
+  Hashtbl.replace backend_rows "ses_refresh" foreign_v3;
+  assert (
+    Session_store.refresh_external refresh_store "ses_refresh"
+    = `Reloaded);
+  (match Session_store.cached refresh_store "ses_refresh" with
+   | Some live ->
+       assert (live == foreign_v2);
+       assert (
+         List.map Message.text_of (Session.history live)
+         = [ "web turn"; "tui turn"; "tui turn 2"; "queued locally" ])
+   | None -> assert false);
+  (* Backend row gone + dirty local copy: kept, never dropped
+     (it may be the only copy). *)
+  ignore
+    (Session.add_message foreign_v2 (Message.user "only copy"));
+  Hashtbl.remove backend_rows "ses_refresh";
+  assert (
+    Session_store.refresh_external refresh_store "ses_refresh" = `Kept);
+  assert (Session_store.is_cached refresh_store "ses_refresh");
+  (* Generic host query routing for the plugin notice. *)
+  Plugin_web_proxy.session_refresh_hook := None;
+  (match
+     Plugin_web_proxy.generic_query ~method_:"POST"
+       ~path:"/__plugin-web/session/refresh"
+       ~body:{|{"sessionID":"ses_refresh"}|}
+   with
+   | Some (503, _) -> ()
+   | _ -> assert false);
+  Plugin_web_proxy.session_refresh_hook :=
+    Some (fun id -> "forgotten:" ^ id);
+  (match
+     Plugin_web_proxy.generic_query ~method_:"POST"
+       ~path:"/__plugin-web/session/refresh"
+       ~body:{|{"sessionID":"ses_refresh"}|}
+   with
+   | Some (200, json) ->
+       assert (
+         Json.find "outcome" json
+         = Some (Json.String "forgotten:ses_refresh"))
+   | _ -> assert false);
+  (match
+     Plugin_web_proxy.generic_query ~method_:"POST"
+       ~path:"/__plugin-web/session/refresh" ~body:{|{}|}
+   with
+   | Some (400, _) -> ()
+   | _ -> assert false);
+  Plugin_web_proxy.session_refresh_hook := None;
   print_endline "test_session_store ok"

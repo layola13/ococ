@@ -452,12 +452,87 @@ let reload store session_id =
                   session.Session.messages_rev <-
                     List.rev (loaded_history @ local_only);
                   session.Session.history_cache <- None;
+                  (* Keep the hydrated-bytes total honest across
+                     the size change (an evicted shell counted 0). *)
+                  let new_bytes = estimate_bytes session in
+                  store.hydrated_bytes_total <-
+                    store.hydrated_bytes_total
+                    + (new_bytes
+                      - if entry.evicted then 0 else entry.bytes);
                   entry.evicted <- false;
                   entry.persisted <- true;
-                  entry.bytes <- estimate_bytes session;
+                  entry.bytes <- new_bytes;
                   entry.fingerprint <- fingerprint session;
                   touch store entry;
                   Some session))
+
+(* Another process wrote this session through the same backend
+   (the cxu-web terminal TUI child is the standing case: it
+   exits, the plugin notifies the host, and the next WEB read
+   must not serve the pre-TUI snapshot). Outcomes:
+   - [`Forgotten]: the cached copy was clean and persisted, so
+     it is dropped and the next [get] reloads from the
+     backend. Dropping (not eager reload) is deliberate: the
+     writer may still be flushing when the notice arrives, and
+     a lazy reload after that flush cannot re-cache a stale
+     snapshot.
+   - [`Reloaded]: the cached copy carries unsaved local state
+     (dirty fingerprint, history-evicted shell, or never
+     persisted), so it is merged with the backend row via
+     [reload] instead of dropped -- local-only messages
+     survive.
+   - [`Not_cached]: nothing stale to refresh; the next read
+     loads fresh anyway.
+   - [`Active]: this process is running a turn on the
+     session; its live object is the writer, not a snapshot,
+     so it is left alone.
+   - [`Kept]: no backend row to refresh from (or no backend
+     at all) and the cached copy may be the only copy. *)
+type refresh_outcome =
+  [ `Forgotten | `Reloaded | `Not_cached | `Active | `Kept ]
+
+let refresh_external store session_id : refresh_outcome =
+  if Session_execution.is_active session_id then `Active
+  else
+    let entry =
+      with_lock store (fun () -> Hashtbl.find_opt store.table session_id)
+    in
+    match entry with
+    | None -> `Not_cached
+    | Some entry
+      when store.backend <> None && entry.persisted
+           && not entry.evicted
+           && fingerprint entry.session = entry.fingerprint ->
+        (* Re-verify under the lock: a local append landing
+           between the check above and the drop must not be
+           forgotten with the snapshot. *)
+        let dropped =
+          with_lock store (fun () ->
+              match Hashtbl.find_opt store.table session_id with
+              | Some current
+                when current == entry && current.persisted
+                     && not current.evicted
+                     && fingerprint current.session
+                        = current.fingerprint ->
+                  store.hydrated_bytes_total <-
+                    store.hydrated_bytes_total - current.bytes;
+                  Hashtbl.remove store.table session_id;
+                  true
+              | _ -> false)
+        in
+        if dropped then `Forgotten
+        else
+          (* State moved under us; fall through to the merge. *)
+          (match reload store session_id with
+           | Some _ -> `Reloaded
+           | None -> `Kept)
+    | Some _ -> (
+        match store.backend with
+        | None -> `Kept
+        | Some _ -> (
+            match reload store session_id with
+            | Some _ -> `Reloaded
+            | None -> `Kept))
 
 (* Full session without retaining it: the cached copy when present
    (unsaved mutations visible), otherwise a backend load that is

@@ -1927,13 +1927,37 @@ let term_on_data term chunk =
           [ ("terminalId", s term.id);
             ("chunkBase64", s (base64_encode chunk)) ]))
 
-(* Set by the server wiring: drop the serve process's
-   cached copy of a session so the next read reloads it
-   from the backend. The TUI child is another process
-   writing the same store; without this, Switch to WEB
-   reloads the pre-TUI snapshot and TUI turns vanish
-   from the waterfall (bench-caught). *)
-let session_refresh_hook : (string -> unit) option ref = ref None
+(* Terminal exit -> host session-cache refresh. The TUI
+   child is another process writing the same store; without
+   this, Switch to WEB reloads the serve process's pre-TUI
+   snapshot and TUI turns vanish from the waterfall
+   (bench-caught). Since the backend moved into this plugin
+   process (0.1.253) the refresh rides the generic host
+   query POST /__plugin-web/session/refresh: the host drops
+   (or merge-reloads) its cached copy, so the next WEB read
+   reloads from the backend. Bounded wait: exit handling
+   runs under the terminal mutex / inside thread/tui/stop,
+   so a hung host must not stall it; a failed notice is
+   logged, never silently counted as refreshed. The hook
+   ref stays as a test seam. *)
+let notify_host_session_refresh thread_id =
+  match
+    Web_host.dispatch_bounded ~recv_timeout_s:5. ~method_:"POST"
+      ~path:"/__plugin-web/session/refresh" ~query:[]
+      ~body:(Json.to_string (obj [ ("sessionID", s thread_id) ]))
+  with
+  | Some (200, _) -> ()
+  | Some (status, _) ->
+      Printf.eprintf
+        "cxu-web: session refresh for %s: host answered %d\n%!"
+        thread_id status
+  | None ->
+      Printf.eprintf
+        "cxu-web: session refresh for %s: no host route\n%!"
+        thread_id
+
+let session_refresh_hook : (string -> unit) option ref =
+  ref (Some notify_host_session_refresh)
 
 let term_on_exit term code =
   if term.exited = None then begin
@@ -2051,9 +2075,12 @@ let spawn_term ~thread_id ~backend ~label ~command ~args ~cwd ~cols
              term_append term attachment.Web_pty.replay;
            attachment.Web_pty.activate ()
        | Error `Exited ->
-           term.exited <-
-             Some (Option.value info.Web_pty.exit_code ~default:0)
-       | Error `Not_found -> term.exited <- Some 0);
+           (* Already dead at attach: run the same exit path
+              (session-cache refresh + broadcast) as a polled
+              exit, not a bare flag flip. *)
+           term_on_exit term
+             (Option.value info.Web_pty.exit_code ~default:0)
+       | Error `Not_found -> term_on_exit term 0);
       Ok term
 
 let term_json term =

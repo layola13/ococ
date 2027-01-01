@@ -44,8 +44,9 @@
    dispatch requests skip the proxy (no loop) and count as
    authorized (the plugin already runs as the user). The
    same secret gates the generic host queries under
-   /__plugin-web/ (token prices, host metrics, info) so
-   plugin backends never copy host logic. Proxied requests
+   /__plugin-web/ (token prices, host metrics, info,
+   session kill-foreign / refresh) so plugin backends never
+   copy host logic. Proxied requests
    carry x-plugin-web-secret (upstream rejects direct
    loopback callers without it), x-plugin-web-loopback,
    x-plugin-web-authorized and x-plugin-web-host-port;
@@ -968,6 +969,17 @@ let host_metrics_json () =
       ("appRss", opt_num m.app_rss);
     ]
 
+(* Registered by the serve wiring (Server_events.serve_fd):
+   refresh this process's cached copy of a session another
+   process wrote through the same store (a plugin terminal's
+   TUI child exiting is the standing case). Returns the
+   outcome word Session_store.refresh_external produced
+   ("forgotten" / "reloaded" / "not-cached" / "active" /
+   "kept"). Unregistered (no serve store in this process)
+   answers 503 so the plugin never mistakes silence for a
+   refresh. *)
+let session_refresh_hook : (string -> string) option ref = ref None
+
 let generic_query ~method_ ~path ~body =
   match (method_, path) with
   | "GET", "/__plugin-web/token-prices" ->
@@ -1033,6 +1045,25 @@ let generic_query ~method_ ~path ~body =
                     | Some pid ->
                         [ ("pid", Json.Number (string_of_int pid)) ]
                     | None -> []) )
+          | _ -> Some (400, Json.Object []))
+      | Error _ -> Some (400, Json.Object []))
+  | "POST", "/__plugin-web/session/refresh" -> (
+      match Json.parse body with
+      | Ok json -> (
+          match Json.find "sessionID" json with
+          | Some (Json.String session_id) when session_id <> "" -> (
+              match !session_refresh_hook with
+              | Some refresh ->
+                  Some
+                    ( 200,
+                      Json.Object
+                        [ ( "outcome",
+                            Json.String (refresh session_id) ) ] )
+              | None ->
+                  Some
+                    ( 503,
+                      Json.Object
+                        [ ("outcome", Json.String "no-host-store") ] ))
           | _ -> Some (400, Json.Object []))
       | Error _ -> Some (400, Json.Object []))
   | _ -> None

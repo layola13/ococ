@@ -1151,6 +1151,59 @@ let () =
                entries))
    | _ -> failwith "terminal/list after reap");
   Unix.putenv "OCOC_CXUWEB_TERM_GRACE_S" "30";
+  (* terminal exit notifies the host to refresh its cached
+     session copy (Switch to WEB must not read the pre-TUI
+     snapshot): thread-bound PTY exits -> generic host query
+     POST /__plugin-web/session/refresh with the thread id *)
+  let refresh_calls = ref [] in
+  let previous_override = !Web_host.dispatch_override in
+  Web_host.dispatch_override :=
+    Some
+      (fun ~method_ ~path ~query ~body ->
+        if path = "/__plugin-web/session/refresh" then begin
+          refresh_calls := (method_, body) :: !refresh_calls;
+          Some
+            ( 200,
+              Json.Object
+                [ ("outcome", Json.String "forgotten") ] )
+        end
+        else
+          match previous_override with
+          | Some override -> override ~method_ ~path ~query ~body
+          | None -> None);
+  let refresh_term_id =
+    match
+      Web_api.rpc dispatch term_state ~method_:"terminal/create"
+        ~params:
+          (parse
+             {|{"cwd":"/tmp","cols":80,"rows":24,"threadId":"ses_refresh","command":["/bin/sh","-c","exit 0"]}|})
+    with
+    | Ok result -> (
+        match Json.find "id" result with
+        | Some (Json.String id) -> id
+        | _ -> failwith "refresh terminal/create id")
+    | Error message -> failwith ("refresh terminal/create: " ^ message)
+  in
+  let rec wait_refresh attempts =
+    Web_api.poll_terminals ();
+    if !refresh_calls <> [] then ()
+    else if attempts <= 0 then
+      failwith "terminal exit never notified session refresh"
+    else begin
+      Thread.delay 0.1;
+      wait_refresh (attempts - 1)
+    end
+  in
+  wait_refresh 50;
+  assert_true "exit refresh notice shape"
+    (match !refresh_calls with
+     | [ ("POST", body) ] -> contains body {|"sessionID":"ses_refresh"|}
+     | _ -> false);
+  ignore
+    (Web_api.rpc dispatch term_state ~method_:"terminal/forget"
+       ~params:
+         (Json.Object [ ("terminalId", Json.String refresh_term_id) ]));
+  Web_host.dispatch_override := previous_override;
   (* right panel: git/fs/orchestration/group/settings real *)
   Unix.putenv "PATH" "/usr/bin:/bin";
   let repo = Filename.concat dir "repo" in

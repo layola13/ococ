@@ -2228,6 +2228,25 @@ let log_poll conn =
 
 let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
     ?should_stop ~ctx producer fd =
+  (* Plugin web backends notify the host when a terminal TUI
+     child exits (POST /__plugin-web/session/refresh): the
+     child wrote the same store from another process, so this
+     serve process's cached session copy must refresh before
+     the next WEB read serves the pre-TUI snapshot. The store
+     refreshed is this serving ctx's -- the one WEB reads go
+     through. *)
+  Plugin_web_proxy.session_refresh_hook :=
+    Some
+      (fun session_id ->
+        match
+          Session_store.refresh_external ctx.Server_handlers.store
+            session_id
+        with
+        | `Forgotten -> "forgotten"
+        | `Reloaded -> "reloaded"
+        | `Not_cached -> "not-cached"
+        | `Active -> "active"
+        | `Kept -> "kept");
   let stopped () = match should_stop with Some f -> f () | None -> false in
   let connections = ref [] in
   let sockets = ref [] in
