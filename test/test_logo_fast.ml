@@ -123,6 +123,64 @@ let () =
        ultra_stacked);
   check "codexultra stacked badge"
     (contains (strip_ansi (List.nth ultra_stacked 3)) "𝓯𝓪𝓼𝓽");
+  (* multi-word DIY (user 2027-01-01): space/- separates
+     words, one-glyph gap, muted/bold alternate per word *)
+  Tui.set_logo_custom (Some "OPEN ULTRA");
+  let words = Tui.logo_block ~width:80 ~height:24 state in
+  check "words rows" (List.length words = 4);
+  check "words logo_width" (Tui.logo_width ~width:80 ~height:24 = 47);
+  check "words gap"
+    (contains (strip_ansi (List.nth words 1)) "█▀▀▄    █  █");
+  check "words width"
+    (List.for_all (fun l -> Tui.text_width (strip_ansi l) = 80) words);
+  check "words badge" (contains (strip_ansi (List.nth words 0)) "𝓯𝓪𝓼𝓽");
+  let words_stacked = Tui.logo_block ~width:30 ~height:24 state in
+  check "words stacked rows" (List.length words_stacked = 7);
+  check "words stacked badge"
+    (contains (strip_ansi (List.nth words_stacked 3)) "𝓯𝓪𝓼𝓽");
+  Tui.set_logo_custom (Some "CODEX-ULTRA");
+  check "hyphen logo_width" (Tui.logo_width ~width:80 ~height:24 = 52);
+  let hyphen = Tui.logo_block ~width:80 ~height:24 state in
+  check "hyphen gap"
+    (contains (strip_ansi (List.nth hyphen 1)) "    ");
+  (* custom badge: script, 15-char class, positions *)
+  Tui.set_logo_badge (Some (Some "base on opencode"));
+  let badged = Tui.logo_block ~width:80 ~height:24 state in
+  check "badge script"
+    (contains (strip_ansi (List.nth badged 0)) "𝓫𝓪𝓼𝓮 𝓸𝓷 𝓸𝓹𝓮𝓷𝓬𝓸𝓭𝓮");
+  check "badge red" (contains (List.nth badged 0) "38;2;225;6;0");
+  check "badge width"
+    (List.for_all (fun l -> Tui.text_width (strip_ansi l) = 80) badged);
+  Tui.set_logo_badge_pos (Some "first");
+  let first = Tui.logo_block ~width:80 ~height:24 state in
+  let first_row = strip_ansi (List.nth first 0) in
+  check "badge first"
+    (contains first_row "𝓫𝓪𝓼𝓮"
+    && Tui.text_width first_row = 80
+    && (let rec lead i =
+          if i < String.length first_row && first_row.[i] = ' ' then
+            lead (i + 1)
+          else i
+        in
+        lead 0 < 20));
+  Tui.set_logo_badge_pos (Some "middle");
+  let middle = Tui.logo_block ~width:80 ~height:24 state in
+  check "badge middle"
+    (contains (strip_ansi (List.nth middle 0)) "𝓫𝓪𝓼𝓮"
+    && strip_ansi (List.nth middle 0) <> first_row);
+  Tui.set_logo_badge_pos (Some "bottom");
+  let bottom = Tui.logo_block ~width:80 ~height:24 state in
+  check "badge bottom rows" (List.length bottom = 4);
+  check "badge bottom last row"
+    (contains (strip_ansi (List.nth bottom 3)) "𝓫𝓪𝓼𝓮");
+  check "badge bottom top clean"
+    (not (contains (strip_ansi (List.nth bottom 0)) "𝓫"));
+  Tui.set_logo_badge_pos None;
+  Tui.set_logo_badge (Some (Some ""));
+  let hidden = Tui.logo_block ~width:80 ~height:24 state in
+  check "badge hidden"
+    (not (List.exists (fun l -> contains (strip_ansi l) "𝓫") hidden));
+  Tui.set_logo_badge None;
   Tui.set_logo_variant (Some false);
   check "diy off restores"
     (Tui.logo_block ~width:80 ~height:24 state = wide);

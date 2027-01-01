@@ -287,13 +287,22 @@ There are no per-action commands:
                in this session with history intact, does not
                rotate or reset the count, and pauses
                re-triggering until a setting changes.
-/cxu-logo on|off|status|set TEXT
+/cxu-logo on|off|status|set TEXT|badge TEXT|badge-pos POS
                Home first-screen wordmark: on = OPENFAST
                (or your DIY text), off = opencode (default),
                set TEXT = DIY logo in the original glyph
-               style (1-10 chars A-Z 0-9 - _ . !), clear =
-               drop DIY text. Persists cli.json logo +
-               logo_text, swaps live without restart.
+               style, up to 12 glyphs A-Z 0-9 _ . !; space,
+               - or | separates words (not counted), words
+               get a one-glyph gap and alternate muted/bold
+               (set OPEN ULTRA, set codex-ultra), clear =
+               drop DIY text. badge TEXT = small red script
+               badge top-right, up to 15 chars (badge base
+               on opencode); badge alone hides it, badge
+               default restores fast. badge-pos
+               last|middle|first|bottom (default last =
+               top-right over the last letter). Persists
+               cli.json logo + logo_text + logo_badge +
+               logo_badge_pos, swaps live without restart.
 /cxu-tips on|off|status
                Prompt prediction (T3 Code style): ghost-text
                suggestion while typing from prompt history +

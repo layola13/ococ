@@ -301,14 +301,21 @@ let relay_restart_command () =
           Ok []);
   }
 
-(* /cxu-logo on|off|status|set TEXT|diy TEXT (user
-   2026-12-26): home first-screen wordmark. on = OPENFAST
-   (or the DIY text when set), off = opencode, set/diy TEXT
-   = custom wordmark in the original glyph geometry
-   (1-10 chars A-Z 0-9 - _ . !). Persists cli.json "logo"
-   + "logo_text"; core reads it live (mtime cache), so the
-   home logo swaps without restart and first frame never
-   waits on this plugin. *)
+(* /cxu-logo on|off|status|set TEXT|badge TEXT (user
+   2026-12-26, words+badge 2027-01-01): home first-screen
+   wordmark. on = OPENFAST (or the DIY text when set),
+   off = opencode, set/diy TEXT = custom wordmark in the
+   original glyph geometry, up to 12 glyphs A-Z 0-9 _ . !;
+   space, '-' and '|' separate words (not counted), words
+   render with a one-glyph gap and alternate muted/bold
+   (e.g. set OPEN ULTRA, set codex-ultra). badge TEXT =
+   small red script badge at top-right, up to 15 non-space
+   chars (e.g. badge base on opencode); badge with no
+   text hides it, badge default restores "fast". Quotes
+   around TEXT are accepted. Persists cli.json "logo" +
+   "logo_text" + "logo_badge"; core reads it live (mtime
+   cache), so the home logo swaps without restart and
+   first frame never waits on this plugin. *)
 let logo_command () =
   let cli_path =
     Filename.concat (Cxu_common.config_dir ()) "cli.json"
@@ -329,9 +336,21 @@ let logo_command () =
       | Some (Json.String t) when t <> "" -> Some t
       | _ -> None
     in
-    (mode, text)
+    let badge =
+      match Json.find "logo_badge" cli with
+      | Some (Json.String b) -> Some b
+      | _ -> None
+    in
+    let badge_pos =
+      match Json.find "logo_badge_pos" cli with
+      | Some (Json.String pos) -> pos
+      | _ -> "last"
+    in
+    (mode, text, badge, badge_pos)
   in
-  let apply mode text =
+  (* badge: None = keep, Some None = remove (default fast),
+     Some (Some b) = set ("" hides) *)
+  let apply mode text badge badge_pos =
     let cli = read_cli () in
     let cli = Cxu_common.set_field "logo" (Json.String mode) cli in
     let cli =
@@ -339,29 +358,100 @@ let logo_command () =
       | Some t -> Cxu_common.set_field "logo_text" (Json.String t) cli
       | None -> cli
     in
+    let cli =
+      match badge with
+      | None -> cli
+      | Some None -> Cxu_common.remove_field "logo_badge" cli
+      | Some (Some b) ->
+          Cxu_common.set_field "logo_badge" (Json.String b) cli
+    in
+    let cli =
+      match badge_pos with
+      | None -> cli
+      | Some pos ->
+          Cxu_common.set_field "logo_badge_pos" (Json.String pos) cli
+    in
     Cxu_common.write_file ~perm:0o644 cli_path
       (Json.to_string_pretty cli ^ "\n")
   in
-  let valid text =
+  let unquote text =
+    let text = String.trim text in
     let n = String.length text in
-    n >= 1 && n <= 10
+    if
+      n >= 2
+      && ((text.[0] = '"' && text.[n - 1] = '"')
+          || (text.[0] = '\'' && text.[n - 1] = '\''))
+    then String.trim (String.sub text 1 (n - 2))
+    else text
+  in
+  let is_separator c = c = ' ' || c = '-' || c = '|' in
+  (* collapse separator runs to the first separator char,
+     trim separator ends: "open  ultra" -> "OPEN ULTRA",
+     "codex-ultra" stays "CODEX-ULTRA" *)
+  let normalize text =
+    let buf = Buffer.create (String.length text) in
+    let pending = ref None in
+    String.iter
+      (fun c ->
+        if is_separator c then begin
+          if Buffer.length buf > 0 && !pending = None then
+            pending := Some c
+        end
+        else begin
+          (match !pending with
+           | Some sep ->
+               Buffer.add_char buf sep;
+               pending := None
+           | None -> ());
+          Buffer.add_char buf c
+        end)
+      text;
+    Buffer.contents buf
+  in
+  let valid text =
+    let glyphs =
+      String.fold_left
+        (fun n c -> if is_separator c then n else n + 1)
+        0 text
+    in
+    glyphs >= 1 && glyphs <= 12 && String.length text <= 24
     && String.for_all
          (fun c ->
            (c >= 'A' && c <= 'Z')
            || (c >= '0' && c <= '9')
-           || c = '-' || c = '_' || c = '.' || c = '!')
+           || c = '_' || c = '.' || c = '!' || is_separator c)
+         text
+  in
+  let badge_valid text =
+    let letters =
+      String.fold_left (fun n c -> if c = ' ' then n else n + 1) 0 text
+    in
+    letters <= 15 && String.length text <= 20
+    && String.for_all
+         (fun c ->
+           (c >= 'A' && c <= 'Z')
+           || (c >= 'a' && c <= 'z')
+           || (c >= '0' && c <= '9')
+           || c = ' ' || c = '-' || c = '_' || c = '.' || c = '!')
          text
   in
   let usage =
-    "usage: /cxu-logo on|off|status|set TEXT (DIY logo, \
-     1-10 chars A-Z 0-9 - _ . !)"
+    "usage: /cxu-logo on|off|status|set TEXT|badge TEXT      (set: up to 12 glyphs A-Z 0-9 _ . !, space or -      separates words, e.g. set OPEN ULTRA / set      codex-ultra; badge: small red script, up to 15      chars, e.g. badge base on opencode, badge alone      hides it, badge default = fast; badge-pos      last|middle|first|bottom, default last)"
+  in
+  let badge_note badge pos =
+    (match badge with
+     | None -> "badge fast"
+     | Some "" -> "badge hidden"
+     | Some b -> "badge '" ^ b ^ "'")
+    ^ " at " ^ pos
   in
   {
     (default_tui_command ~key:"cxu-logo") with
     id = Some "cxu-logo";
     title = Some "cxu logo";
     description =
-      Some "Home logo OPENFAST/DIY on|off|status|set TEXT";
+      Some
+        "Home logo OPENFAST/DIY on|off|status|set TEXT|badge          TEXT (space/- separates words)";
     slash_name = Some "cxu-logo";
     slash_arguments = true;
     run =
@@ -380,52 +470,91 @@ let logo_command () =
           match word with
           | "on" -> (
               match current () with
-              | _, Some text ->
-                  apply "custom" (Some text);
+              | _, Some text, _, _ ->
+                  apply "custom" (Some text) None None;
                   Ok [ "logo: " ^ text ^ " (DIY, home first screen)" ]
-              | _, None ->
-                  apply "openfast" None;
+              | _, None, _, _ ->
+                  apply "openfast" None None None;
                   Ok [ "logo: OPENFAST (home first screen)" ])
           | "off" ->
-              apply "opencode" None;
+              apply "opencode" None None None;
               Ok [ "logo: opencode (home first screen)" ]
           | "set" | "diy" ->
-              let text = String.uppercase_ascii rest in
+              let text =
+                normalize (String.uppercase_ascii (unquote rest))
+              in
               if text = "" then Error usage
               else if not (valid text) then
                 Error
-                  ("logo text must be 1-10 chars A-Z 0-9 - _ . ! \
-                    (got '" ^ rest ^ "')")
+                  ("logo text must be up to 12 glyphs A-Z 0-9                     _ . ! with space or - between words, e.g.                     /cxu-logo set OPEN ULTRA or set                     codex-ultra (got '" ^ rest ^ "')")
               else begin
-                apply "custom" (Some text);
+                apply "custom" (Some text) None None;
                 Ok
                   [
                     "logo: " ^ text
-                    ^ " (DIY, home first screen; /cxu-logo off \
-                       to restore)";
+                    ^ " (DIY, home first screen; /cxu-logo off                        to restore)";
                   ]
               end
+          | "badge" ->
+              let text = normalize (unquote rest) in
+              if text = "" then begin
+                let mode, _, _, _ = current () in
+                apply mode None (Some (Some "")) None;
+                Ok [ "logo badge hidden (/cxu-logo badge default                       to restore fast)" ]
+              end
+              else if String.lowercase_ascii text = "default" then begin
+                let mode, _, _, _ = current () in
+                apply mode None (Some None) None;
+                Ok [ "logo badge: fast (default)" ]
+              end
+              else if not (badge_valid text) then
+                Error
+                  ("logo badge must be up to 15 chars A-Z a-z                     0-9 space - _ . !, e.g. /cxu-logo badge                     base on opencode (got '" ^ rest ^ "')")
+              else begin
+                let mode, _, _, _ = current () in
+                apply mode None (Some (Some text)) None;
+                Ok [ "logo badge: " ^ text ]
+              end
+          | "badge-pos" ->
+              let pos = String.lowercase_ascii (unquote rest) in
+              if
+                List.mem pos [ "last"; "middle"; "first"; "bottom" ]
+              then begin
+                let mode, _, _, _ = current () in
+                apply mode None None (Some pos);
+                Ok
+                  [
+                    "logo badge position: " ^ pos
+                    ^ (match pos with
+                       | "last" -> " (top-right, over last letter)"
+                       | "middle" -> " (top center)"
+                       | "first" -> " (top-left, title start)"
+                       | _ -> " (bottom row, at the end)");
+                  ]
+              end
+              else
+                Error
+                  ("usage: /cxu-logo badge-pos                     last|middle|first|bottom (got '" ^ rest ^ "')")
           | "clear" ->
-              apply "openfast" (Some "");
+              apply "openfast" (Some "") None None;
               Ok [ "logo: OPENFAST (DIY text cleared)" ]
           | "" | "status" ->
-              let mode, text = current () in
+              let mode, text, badge, badge_pos = current () in
               Ok
                 [
                   (match (mode, text) with
                    | "custom", Some t ->
                        "logo: " ^ t
-                       ^ " DIY on (/cxu-logo set TEXT to change, \
-                          off to restore)"
+                       ^ " DIY on (/cxu-logo set TEXT to change,                           off to restore), " ^ badge_note badge badge_pos
                    | "openfast", _ ->
-                       "logo: OPENFAST on (/cxu-logo set TEXT for \
-                          DIY, off to restore)"
+                       "logo: OPENFAST on (/cxu-logo set TEXT for                           DIY, off to restore), " ^ badge_note badge badge_pos
                    | _, Some t ->
                        "logo: opencode off (DIY " ^ t
-                       ^ " saved; /cxu-logo on to use it)"
+                       ^ " saved; /cxu-logo on to use it), "
+                       ^ badge_note badge badge_pos
                    | _, None ->
-                       "logo: opencode off (/cxu-logo on for \
-                          OPENFAST, set TEXT for DIY)");
+                       "logo: opencode off (/cxu-logo on for                           OPENFAST, set TEXT for DIY), "
+                       ^ badge_note badge badge_pos);
                 ]
           | other -> Error (usage ^ " (got '" ^ other ^ "')")
         with exn ->

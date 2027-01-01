@@ -486,19 +486,161 @@ let set_logo_custom text =
 
 let logo_cache = ref (0.0, 0.0, Logo_opencode)
 
-(* DIY logo text: 1-10 chars (codexultra fits) A-Z 0-9 - _ . ! (uppercased).
+(* DIY logo text (user 2027-01-01): up to 12 glyphs A-Z 0-9
+   _ . ! (uppercased); space, '-' and '|' separate words
+   (separators do not count toward the 12). Multi-word logos
+   render a one-glyph-wide gap between words and alternate
+   text.muted / text.base bold per word, the original
+   open/code two-tone logic per word; a single word keeps
+   the old left-muted / right-bold halves. The small red
+   script badge at top-right defaults to "fast" and is
+   customizable via /cxu-logo badge TEXT (cli.json
+   "logo_badge", up to 15 non-space chars, empty hides it).
    Rendered below in the original logo.ts geometry: 4-cell
-   glyphs, 1-cell gap, 3 rows, left half text.muted, right
-   half text.base bold, _ ^ ~ shadow glyphs. *)
+   glyphs, 1-cell gap, 3 rows, _ ^ ~ shadow glyphs. *)
+let logo_is_separator c = c = ' ' || c = '-' || c = '|'
+
+let logo_words text =
+  let words = ref [] and cur = Buffer.create 8 in
+  let flush () =
+    if Buffer.length cur > 0 then begin
+      words := Buffer.contents cur :: !words;
+      Buffer.clear cur
+    end
+  in
+  String.iter
+    (fun c -> if logo_is_separator c then flush () else Buffer.add_char cur c)
+    text;
+  flush ();
+  List.rev !words
+
 let logo_custom_valid text =
-  let n = String.length text in
-  n >= 1 && n <= 10
+  let glyphs =
+    String.fold_left
+      (fun n c -> if logo_is_separator c then n else n + 1)
+      0 text
+  in
+  glyphs >= 1 && glyphs <= 12 && String.length text <= 24
   && String.for_all
        (fun c ->
          (c >= 'A' && c <= 'Z')
          || (c >= '0' && c <= '9')
-         || c = '-' || c = '_' || c = '.' || c = '!')
+         || c = '_' || c = '.' || c = '!' || logo_is_separator c)
        text
+
+let logo_badge_valid text =
+  let letters =
+    String.fold_left (fun n c -> if c = ' ' then n else n + 1) 0 text
+  in
+  letters <= 15 && String.length text <= 20
+  && String.for_all
+       (fun c ->
+         (c >= 'A' && c <= 'Z')
+         || (c >= 'a' && c <= 'z')
+         || (c >= '0' && c <= '9')
+         || c = ' ' || c = '-' || c = '_' || c = '.' || c = '!')
+       text
+
+let logo_badge_override : string option option ref = ref None
+let set_logo_badge text = logo_badge_override := text
+let logo_badge_cache = ref (0.0, 0.0, ("fast", "last"))
+let logo_badge_pos_override : string option ref = ref None
+let set_logo_badge_pos pos = logo_badge_pos_override := pos
+
+let logo_badge_pos_valid = function
+  | "last" | "middle" | "first" | "bottom" -> true
+  | _ -> false
+
+let logo_badge_cli_state () =
+  let now = Unix.gettimeofday () in
+  let checked, mtime, value = !logo_badge_cache in
+  if now -. checked < 0.25 then value
+  else
+    let path =
+      Filename.concat
+        (Platform.Paths.current ()).Platform.Paths.config
+        "cli.json"
+    in
+    let file_mtime =
+      try (Unix.stat path).Unix.st_mtime
+      with Unix.Unix_error _ -> 0.0
+    in
+    if file_mtime = mtime then begin
+      logo_badge_cache := (now, mtime, value);
+      value
+    end
+    else
+      let value =
+        try
+          let ic = open_in_bin path in
+          let text =
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr ic)
+              (fun () -> really_input_string ic (in_channel_length ic))
+          in
+          match Json.parse text with
+          | Ok json ->
+              let badge =
+                match Json.find "logo_badge" json with
+                | Some (Json.String t) when logo_badge_valid t -> t
+                | _ -> "fast"
+              in
+              let pos =
+                match Json.find "logo_badge_pos" json with
+                | Some (Json.String pos) when logo_badge_pos_valid pos ->
+                    pos
+                | _ -> "last"
+              in
+              (badge, pos)
+          | Error _ -> ("fast", "last")
+        with _ -> ("fast", "last")
+      in
+      logo_badge_cache := (now, file_mtime, value);
+      value
+
+let logo_badge_state () =
+  let cli_text, cli_pos = logo_badge_cli_state () in
+  let text =
+    match !logo_badge_override with
+    | Some text -> Option.value text ~default:"fast"
+    | None -> (
+        match Sys.getenv_opt "OPENCODE_LOGO_BADGE" with
+        | Some text -> if logo_badge_valid text then text else "fast"
+        | None -> cli_text)
+  in
+  let pos =
+    match !logo_badge_pos_override with
+    | Some pos when logo_badge_pos_valid pos -> pos
+    | _ -> (
+        match Sys.getenv_opt "OPENCODE_LOGO_BADGE_POS" with
+        | Some pos when logo_badge_pos_valid pos -> pos
+        | _ -> cli_pos)
+  in
+  (text, pos)
+
+let logo_badge_text () = fst (logo_badge_state ())
+let logo_badge_pos () = snd (logo_badge_state ())
+
+(* badge text in mathematical bold script (handwritten look),
+   one cell per char; digits/punctuation stay plain *)
+let logo_badge_script text =
+  let buf = Buffer.create (String.length text * 4) in
+  let add_cp cp =
+    Buffer.add_char buf (Char.chr (0xF0 lor (cp lsr 18)));
+    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 12) land 0x3F)));
+    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3F)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
+  in
+  String.iter
+    (fun c ->
+      if c >= 'A' && c <= 'Z' then add_cp (0x1D4D0 + Char.code c - 65)
+      else if c >= 'a' && c <= 'z' then add_cp (0x1D4EA + Char.code c - 97)
+      else Buffer.add_char buf c)
+    text;
+  Buffer.contents buf
+
+let logo_badge_rendered () = logo_badge_script (logo_badge_text ())
+let logo_badge_width () = String.length (logo_badge_text ())
 
 let logo_variant () =
   match !logo_variant_override with
@@ -631,6 +773,24 @@ let logo_custom_halves text =
 let logo_word_width text =
   if text = "" then 0 else String.length text * 5 - 1
 
+(* multi-word: one glyph cell (4) of blank between words *)
+let logo_custom_width text =
+  match logo_words text with
+  | [] -> 0
+  | [ word ] -> logo_word_width word
+  | words ->
+      List.fold_left (fun n w -> n + logo_word_width w) 0 words
+      + (4 * (List.length words - 1))
+
+let logo_custom_stack_width text =
+  match logo_words text with
+  | [] -> 0
+  | [ word ] ->
+      let left, _ = logo_custom_halves word in
+      logo_word_width left
+  | words ->
+      List.fold_left (fun n w -> max n (logo_word_width w)) 0 words
+
 (* /cxu-tips (user 2026-12-26): cli.json "tips": true enables
    composer ghost-text prompt prediction. Same mtime cache as
    logo; OPENCODE_TIPS=1/0 overrides for tests. *)
@@ -686,8 +846,33 @@ let logo_lines = List.map2 (fun l r -> l ^ " " ^ r) logo_left logo_right
    unchanged at every terminal width. *)
 let fast_badge = "𝓯𝓪𝓼𝓽"
 let fast_badge_red = Tui_theme.rgb 225 6 0
-let logo_right_badge_row = "             ▄ " ^ fast_badge
-let logo_right_fast_badge_row = String.make 15 ' ' ^ fast_badge
+
+(* badge right-aligned in the 19-cell right half, extending
+   the row when a custom badge is wider; the original row
+   (with its lower-half dot) is kept verbatim for "fast" *)
+let logo_badge_pad width =
+  let bw = logo_badge_width () in
+  match logo_badge_pos () with
+  | "first" -> 0
+  | "middle" -> max 0 ((width - bw) / 2)
+  | _ -> max 0 (width - bw)
+
+let logo_badge_row_in width =
+  let badge = logo_badge_rendered () in
+  let bw = logo_badge_width () in
+  if bw = 0 then String.make width ' '
+  else
+    let pad = logo_badge_pad width in
+    String.make pad ' ' ^ badge
+    ^ String.make (max 0 (width - pad - bw)) ' '
+
+
+let logo_right_badge_row () =
+  if logo_badge_text () = "fast" && logo_badge_pos () = "last"
+  then "             ▄ " ^ fast_badge
+  else logo_badge_row_in 19
+
+let logo_right_fast_badge_row () = logo_badge_row_in 19
 
 (* util/presentation.ts epilogue: printed to stdout after the TUI
    closes when a session route was active and/or a local update
@@ -766,10 +951,17 @@ let logo_segment ?color state fg bold segment =
           if code < 0x80 then 1 else if code < 0xE0 then 2 else if code < 0xF0 then 3 else 4
         in
         let glyph = String.sub segment i step in
-        (* fast badge glyphs: red italic script, not the logo fg *)
+        (* badge glyphs (mathematical bold script): red
+           italic, not the logo fg *)
         if
           step = 4
-          && List.mem glyph [ "𝓯"; "𝓪"; "𝓼"; "𝓽" ]
+          && (let cp =
+                ((Char.code segment.[i] land 0x07) lsl 18)
+                lor ((Char.code segment.[i + 1] land 0x3F) lsl 12)
+                lor ((Char.code segment.[i + 2] land 0x3F) lsl 6)
+                lor (Char.code segment.[i + 3] land 0x3F)
+              in
+              cp >= 0x1D4D0 && cp <= 0x1D503)
         then
           Buffer.add_string buf
             (styled ?color state ~fg:fast_badge_red ~bold:true
@@ -784,23 +976,53 @@ let logo_segment ?color state fg bold segment =
   (try go 0 with Exit -> ());
   Buffer.contents buf
 
-let logo_line ?color ~width state index =
-  let left = List.nth logo_left index in
-  let right =
-    if index = 0 then
-      if logo_openfast () then logo_right_fast_badge_row
-      else logo_right_badge_row
-    else List.nth (logo_right_current ()) index
-  in
-  let visible = text_width left + 1 + text_width right in
+(* badge position (user 2027-01-01): last = top-right over
+   the last letter (default), first = top-left at the title
+   start, middle = top center, bottom = own row under the
+   logo at the end. First/middle/bottom replace the blank
+   top row across the full logo width. *)
+let logo_badge_line ?color ~width state visible =
+  let visible = max visible (logo_badge_width ()) in
   let left_pad = max 0 ((width - visible + 1) / 2) in
-  let rendered =
-    String.make left_pad ' '
-    ^ logo_segment ?color state state.theme.text_muted false left
-    ^ " "
-    ^ logo_segment ?color state state.theme.text_base true right
-  in
-  rendered ^ String.make (max 0 (width - left_pad - visible)) ' '
+  let pad = logo_badge_pad visible in
+  String.make left_pad ' ' ^ String.make pad ' '
+  ^ styled ?color state ~fg:fast_badge_red ~bold:true ~italic:true
+      (logo_badge_rendered ())
+  ^ String.make
+      (max 0 (width - left_pad - pad - logo_badge_width ()))
+      ' '
+
+let logo_line ?color ~width state index =
+  if index = 0 && logo_badge_pos () <> "last" then
+    if logo_badge_pos () = "bottom" then
+      (* plain top row; badge row appended by logo_block *)
+      let visible = 39 in
+      let left_pad = max 0 ((width - visible + 1) / 2) in
+      String.make left_pad ' '
+      ^ logo_segment ?color state state.theme.text_muted false
+          (List.nth logo_left 0)
+      ^ " "
+      ^ logo_segment ?color state state.theme.text_base true
+          (List.nth (logo_right_current ()) 0)
+      ^ String.make (max 0 (width - left_pad - visible)) ' '
+    else logo_badge_line ?color ~width state 39
+  else
+    let left = List.nth logo_left index in
+    let right =
+      if index = 0 then
+        if logo_openfast () then logo_right_fast_badge_row ()
+        else logo_right_badge_row ()
+      else List.nth (logo_right_current ()) index
+    in
+    let visible = text_width left + 1 + text_width right in
+    let left_pad = max 0 ((width - visible + 1) / 2) in
+    let rendered =
+      String.make left_pad ' '
+      ^ logo_segment ?color state state.theme.text_muted false left
+      ^ " "
+      ^ logo_segment ?color state state.theme.text_base true right
+    in
+    rendered ^ String.make (max 0 (width - left_pad - visible)) ' '
 
 (* component/logo.tsx responsive forms: height < 12 no logo;
    width < 22 only go.right (slice 1) in text.base bold;
@@ -821,73 +1043,138 @@ let logo_width ~width ~height =
   else
     match logo_custom_text () with
     | Some text ->
-        let total = logo_word_width text in
-        let left, _ = logo_custom_halves text in
-        let half = logo_word_width left in
-        if width >= total + 2 then total
-        else if width >= half + 2 then half
+        let total = logo_custom_width text in
+        let stack = logo_custom_stack_width text in
+        if width >= total + 2 then max total (logo_badge_width ())
+        else if width >= stack + 2 then max stack (logo_badge_width ())
         else 4
     | None ->
-        if width < 22 then 4 else if width < 44 then 19 else 39
+        if width < 22 then 4
+        else if width < 44 then max 19 (logo_badge_width ())
+        else max 39 (20 + max 19 (logo_badge_width ()))
 
 
 (* DIY logo block: same forms as the original (side by side,
-   stacked halves, single-glyph go form), left half muted,
-   right half bold, red fast badge on the top row. *)
+   stacked, single-glyph go form), red script badge on the
+   top row right-aligned to the logo width. Multi-word
+   (space/'-'/'|' separated): one glyph cell of blank
+   between words, muted/bold alternating per word.
+   Single word: old left-muted / right-bold halves. *)
 let logo_custom_block ?color ~width ~term_w state text =
-  let left_text, right_text = logo_custom_halves text in
-  let left_rows = logo_word_rows left_text in
-  let right_rows =
-    if right_text = "" then [ ""; ""; "" ] else logo_word_rows right_text
-  in
-  let total = logo_word_width text in
-  let half = logo_word_width left_text in
+  let words = logo_words text in
+  let total = logo_custom_width text in
+  let stack = logo_custom_stack_width text in
   let center_line visible rendered =
     let left_pad = max 0 ((width - visible + 1) / 2) in
     String.make left_pad ' ' ^ rendered
     ^ String.make (max 0 (width - left_pad - visible)) ' '
   in
-  let badge_row visible =
-    (* badge replaces trailing blanks, as the original *)
-    if visible >= 4 then
-      String.make (visible - 4) ' ' ^ fast_badge
-    else String.make visible ' '
+  let badge_line visible =
+    let visible = max visible (logo_badge_width ()) in
+    let pad = logo_badge_pad visible in
+    center_line visible
+      (String.make pad ' '
+       ^ styled ?color state ~fg:fast_badge_red ~bold:true
+           ~italic:true (logo_badge_rendered ())
+       ^ String.make
+           (max 0 (visible - pad - logo_badge_width ()))
+           ' ')
   in
-  if term_w >= total + 2 then
-    center_line total
-      (logo_segment ?color state state.theme.text_base true
-         (badge_row total))
-    :: List.map2
-         (fun l r ->
-           center_line total
-             (logo_segment ?color state state.theme.text_muted false l
-              ^ " "
-              ^ logo_segment ?color state state.theme.text_base true r))
-         left_rows right_rows
-  else if term_w >= half + 2 then
-    List.map
-      (fun segment ->
-        center_line half
-          (logo_segment ?color state state.theme.text_muted false segment))
-      left_rows
-    @ (if right_text = "" then []
-       else
-         center_line half
-           (logo_segment ?color state state.theme.text_base true
-              (badge_row half))
-         :: List.map
-              (fun segment ->
-                center_line half
-                  (logo_segment ?color state state.theme.text_base true
-                     segment))
-              right_rows)
-  else
-    let glyph = logo_glyph text.[String.length text - 1] in
-    List.map
-      (fun segment ->
-        center_line 4
-          (logo_segment ?color state state.theme.text_base true segment))
-      glyph
+  let word_fg index =
+    if index mod 2 = 0 then (state.theme.text_muted, false)
+    else (state.theme.text_base, true)
+  in
+  match words with
+  | [ word ] ->
+      let left_text, right_text = logo_custom_halves word in
+      let left_rows = logo_word_rows left_text in
+      let right_rows =
+        if right_text = "" then [ ""; ""; "" ]
+        else logo_word_rows right_text
+      in
+      if term_w >= total + 2 then
+        let rows =
+          List.map2
+            (fun l r ->
+              center_line total
+                (logo_segment ?color state state.theme.text_muted
+                   false l
+                 ^ " "
+                 ^ logo_segment ?color state state.theme.text_base
+                     true r))
+            left_rows right_rows
+        in
+        if logo_badge_pos () = "bottom" then rows @ [ badge_line total ]
+        else badge_line total :: rows
+      else if term_w >= stack + 2 then
+        List.map
+          (fun segment ->
+            center_line stack
+              (logo_segment ?color state state.theme.text_muted
+                 false segment))
+          left_rows
+        @ (if right_text = "" then []
+           else
+             let rows =
+               List.map
+                 (fun segment ->
+                   center_line stack
+                     (logo_segment ?color state state.theme.text_base
+                        true segment))
+                 right_rows
+             in
+             if logo_badge_pos () = "bottom" then
+               rows @ [ badge_line stack ]
+             else badge_line stack :: rows)
+      else
+        let glyph = logo_glyph word.[String.length word - 1] in
+        List.map
+          (fun segment ->
+            center_line 4
+              (logo_segment ?color state state.theme.text_base true
+                 segment))
+          glyph
+  | _ ->
+      if term_w >= total + 2 then
+        let rows =
+          List.init 3 (fun row ->
+              center_line total
+                (String.concat "    "
+                   (List.mapi
+                      (fun index word ->
+                        let fg, bold = word_fg index in
+                        logo_segment ?color state fg bold
+                          (List.nth (logo_word_rows word) row))
+                      words)))
+        in
+        if logo_badge_pos () = "bottom" then rows @ [ badge_line total ]
+        else badge_line total :: rows
+      else if term_w >= stack + 2 then
+        let last = List.length words - 1 in
+        List.concat
+          (List.mapi
+             (fun index word ->
+               let fg, bold = word_fg index in
+               (if index = last && logo_badge_pos () <> "bottom" then
+                  [ badge_line stack ]
+                else [])
+               @ List.map
+                   (fun segment ->
+                     center_line stack
+                       (logo_segment ?color state fg bold segment))
+                   (logo_word_rows word))
+             words)
+        @ (if logo_badge_pos () = "bottom" then [ badge_line stack ]
+           else [])
+      else
+        let word = List.nth words (List.length words - 1) in
+        let glyph = logo_glyph word.[String.length word - 1] in
+        List.map
+          (fun segment ->
+            center_line 4
+              (logo_segment ?color state state.theme.text_base true
+                 segment))
+          glyph
 
 let logo_block ?color ?terminal_width ?terminal_height ~width ~height state =
   let term_w = Option.value terminal_width ~default:width in
@@ -918,14 +1205,20 @@ let logo_block ?color ?terminal_width ?terminal_height ~width ~height state =
     @ List.mapi
         (fun index segment ->
           stacked
-            (if index = 0 then
-               if logo_openfast () then logo_right_fast_badge_row
-               else logo_right_badge_row
+            (if index = 0 && logo_badge_pos () <> "bottom" then
+               if logo_openfast () then logo_right_fast_badge_row ()
+               else logo_right_badge_row ()
              else segment)
             state.theme.text_base true)
         (logo_right_current ())
+    @ (if logo_badge_pos () = "bottom" then
+         [ logo_badge_line ?color ~width state 19 ]
+       else [])
   else
     List.mapi (fun index _ -> logo_line ?color ~width state index) logo_left
+    @ (if logo_badge_pos () = "bottom" then
+         [ logo_badge_line ?color ~width state 39 ]
+       else [])
 
 (* Prompt box: left border, padding 2 (1 under width 44), input line,
    metadata line, bottom-left ╹. See component/prompt/index.tsx. *)

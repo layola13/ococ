@@ -3159,8 +3159,10 @@ let slash_arg_options state name args =
   | "cxu-save", [ "rotate" ] -> [ "on"; "off" ]
   | "savm-safe", [] -> [ "on"; "off"; "status" ]
   | "cxu-savmtool", [] -> [ "on"; "off"; "status" ]
-  | "cxu-logo", [] -> [ "on"; "off"; "status"; "set" ]
-  | "cxu-logo", [ "set" ] -> [ "<text>" ]
+  | "cxu-logo", [] -> [ "on"; "off"; "status"; "set"; "badge"; "badge-pos" ]
+  | "cxu-logo", [ "set" ] -> [ "<words>" ]
+  | "cxu-logo", [ "badge" ] -> [ "<text>" ]
+  | "cxu-logo", [ "badge-pos" ] -> [ "last"; "middle"; "first"; "bottom" ]
   | "cxu-tips", [] -> [ "on"; "off"; "status" ]
   | "cxu-replay", [] -> [ "status"; "start"; "stop"; "on"; "off" ]
   | "cxu-access", [] ->
