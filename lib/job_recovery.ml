@@ -769,10 +769,93 @@ let pending_shell (db : Sqlite_store.t option) =
       | Ok rows -> List.filter_map shell_record_of_row rows
       | Error _ -> [])
 
-(* The durable row of a live backgrounded shell job, written by
-   the Background_jobs persist hook on background/settle/cancel.
-   A claimed (wait read it inline) or quiet-cancelled job deletes
-   its row instead of resurrecting a terminal one. *)
+(* ---------- generic background rows (job.ts persistBackground
+   for the image/codemode/subagent kinds; shell/video keep
+   their typed records above) ----------
+
+   Recovery shapes (job/recovery.ts): image {kind, sessionID,
+   path, model}, codemode {kind, sessionID, jobID}, subagent
+   {kind, parentSessionID, childSessionID, agent, description}
+   (outstanding/afterSeq ride along when present). Row title
+   is recoveryTitle: image path, "Code Mode script", subagent
+   description. The conflict update touches only status /
+   output / error / recovery / time_updated, as
+   upsertBackground does. *)
+
+let image_recovery_json ~session_id ~path ~model =
+  Json.Object
+    [ ("kind", Json.String "image");
+      ("sessionID", Json.String session_id);
+      ("path", Json.String path);
+      ("model", Json.String model) ]
+
+let codemode_recovery_json ~session_id ~job_id =
+  Json.Object
+    [ ("kind", Json.String "codemode");
+      ("sessionID", Json.String session_id);
+      ("jobID", Json.String job_id) ]
+
+let subagent_recovery_json ~parent_session_id ~child_session_id ~agent
+    ~description =
+  Json.Object
+    [ ("kind", Json.String "subagent");
+      ("parentSessionID", Json.String parent_session_id);
+      ("childSessionID", Json.String child_session_id);
+      ("agent", Json.String agent);
+      ("description", Json.String description) ]
+
+(* No database attached: generic rows live in this table so
+   persist/delete still pair up within the process. *)
+let generic_memory : (string, unit) Hashtbl.t = Hashtbl.create 16
+
+let persist_row_db (db : Sqlite_store.t option) ~notification_id ~id
+    ~session_id ~child_session_id ~kind ~title ~status ~output ~error
+    ~recovery ~time_created =
+  match db with
+  | None ->
+      with_memory (fun () ->
+          Hashtbl.replace generic_memory notification_id ());
+      true
+  | Some db -> (
+      let sql =
+        "INSERT INTO job (notification_id, id, session_id, \
+         child_session_id, kind, title, status, output, error, \
+         recovery, time_created, time_updated) VALUES ("
+        ^ String.concat ", "
+            [ Sqlite_store.sql_text notification_id;
+              Sqlite_store.sql_text id;
+              Sqlite_store.sql_text session_id;
+              Sqlite_store.sql_text_opt child_session_id;
+              Sqlite_store.sql_text kind;
+              Sqlite_store.sql_text_opt title;
+              Sqlite_store.sql_text (status_to_string status);
+              Sqlite_store.sql_text_opt output;
+              Sqlite_store.sql_text_opt error;
+              Sqlite_store.sql_text (Json.to_string recovery);
+              Sqlite_store.sql_int64 time_created;
+              Sqlite_store.sql_int64 (Message.now_ms ()) ]
+        ^ ") ON CONFLICT(notification_id) DO UPDATE SET status = \
+           excluded.status, output = excluded.output, error = \
+           excluded.error, recovery = excluded.recovery, \
+           time_updated = excluded.time_updated;"
+      in
+      match Sqlite_store.exec db sql with
+      | Ok _ -> true
+      | Error _ -> false)
+
+let delete_row_db (db : Sqlite_store.t option) notification_id =
+  match db with
+  | None ->
+      with_memory (fun () -> Hashtbl.remove generic_memory notification_id);
+      true
+  | Some _ -> delete db notification_id
+
+(* The durable row of a live backgrounded shell/image job,
+   written by the Background_jobs persist hook on
+   background/settle/cancel. A claimed (wait read it inline)
+   or quiet-cancelled job deletes its row instead of
+   resurrecting a terminal one. Video rows are written by
+   [track] itself, not this hook. *)
 let persist_shell_job (db : Sqlite_store.t option) (job : Background_jobs.job) =
   match (job.kind, job.notification_id, job.recovery) with
   | Background_jobs.Shell, Some notification_id, Some recovery_json -> (
@@ -805,12 +888,45 @@ let persist_shell_job (db : Sqlite_store.t option) (job : Background_jobs.job) =
                      Int64.of_float (job.started_at *. 1000.);
                    shell_time_updated = Message.now_ms ();
                  }))
+  | Background_jobs.Image, Some notification_id, Some recovery_json -> (
+      (* image-generate.ts: background from creation, recovery
+         {kind:image, sessionID, path, model}, title = path. *)
+      match
+        ( string_field recovery_json "kind",
+          string_field recovery_json "sessionID",
+          string_field recovery_json "path",
+          string_field recovery_json "model" )
+      with
+      | Some "image", Some session_id, Some path, Some _model ->
+          if job.claimed || job.quiet_cancelled then
+            ignore (delete_row_db db notification_id)
+          else
+            let status =
+              match job.status with
+              | Background_jobs.Running -> Running
+              | Background_jobs.Completed -> Completed
+              | Background_jobs.Error_status -> Error_status
+              | Background_jobs.Cancelled -> Cancelled
+            in
+            ignore
+              (persist_row_db db ~notification_id ~id:job.id ~session_id
+                 ~child_session_id:None ~kind:"image" ~title:(Some path)
+                 ~status
+                 ~output:
+                   (if status = Completed then Some job.body else None)
+                 ~error:
+                   (if status = Error_status then Some job.body else None)
+                 ~recovery:recovery_json
+                 ~time_created:(Int64.of_float (job.started_at *. 1000.)))
+      | _ -> ())
   | _ -> ()
 
 let complete_shell_job (db : Sqlite_store.t option) (job : Background_jobs.job) =
   match (job.kind, job.notification_id) with
   | Background_jobs.Shell, Some notification_id ->
       ignore (delete_shell db notification_id)
+  | Background_jobs.Image, Some notification_id ->
+      ignore (delete_row_db db notification_id)
   | _ -> ()
 
 (* Install the durable-row hooks against [db] (memory fallback
@@ -822,6 +938,45 @@ let attach (db : Sqlite_store.t option) =
   attached_db := Some db;
   Background_jobs.persist_hook := Some (persist_shell_job db);
   Background_jobs.complete_hook := Some (complete_shell_job db)
+
+(* Creation-side rows for the registries that live outside
+   Background_jobs (codemode_exec, the cli subagent table).
+   No attach yet means no store is wired: nothing persists,
+   matching the shell hook never being installed. *)
+let persist_codemode_row ~notification_id ~id ~session_id ~status ~output
+    ~error ~started_ms =
+  match !attached_db with
+  | None -> ()
+  | Some db ->
+      ignore
+        (persist_row_db db ~notification_id ~id ~session_id
+           ~child_session_id:None ~kind:"codemode"
+           ~title:(Some "Code Mode script") ~status ~output ~error
+           ~recovery:(codemode_recovery_json ~session_id ~job_id:id)
+           ~time_created:(Int64.of_int started_ms))
+
+let persist_subagent_row ~notification_id ~parent_session_id
+    ~child_session_id ~agent ~description ~status ~output ~error
+    ~started_ms =
+  match !attached_db with
+  | None -> ()
+  | Some db ->
+      ignore
+        (persist_row_db db ~notification_id ~id:child_session_id
+           ~session_id:parent_session_id
+           ~child_session_id:(Some child_session_id) ~kind:"subagent"
+           ~title:(Some description) ~status ~output ~error
+           ~recovery:
+             (subagent_recovery_json ~parent_session_id ~child_session_id
+                ~agent ~description)
+           ~time_created:(Int64.of_int started_ms))
+
+(* completeBackground: the notice was admitted (or wait
+   claimed the result inline), so the row goes. *)
+let delete_row notification_id =
+  match !attached_db with
+  | None -> ()
+  | Some db -> ignore (delete_row_db db notification_id)
 
 (* Reconnect (shell.ts reconnect): the notification id of the
    shell's existing durable row, if a previous server left one. *)
