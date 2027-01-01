@@ -136,7 +136,7 @@ ococ 定位冲突或依赖外部运行时，列明理由等用户裁定，不默
 |---|---|---|---|
 | F47 | PWA：manifest、service worker、安装提示、离线壳 | ococ `web/` 已有 manifest/sw.js 先例；cxu-web 自带一份（scope `/cxu-web/`） | 有（前端） |
 | F48 | Mobile 布局：顶栏/抽屉/触控、窄屏分屏降级 | 纯前端响应式；与 F29 共用布局状态 | 有（前端） |
-| F49 | 远程访问：SSH 工作区/远程线程/系统指标、web 容器代理 URL | SSH 全家桶不搬（§5）；容器代理 URL 复用 `image_web_preview.preview_url`（Cloud Shell/Codespaces 探测） | 部分 |
+| F49 | 远程访问：SSH 工作区/远程线程/系统指标、web 容器代理 URL | SSH 工作区（目录/文件/git/终端/metrics）已做（§10.10）；远程线程未做明列；容器代理 URL 复用 `image_web_preview.preview_url`（Cloud Shell/Codespaces 探测） | 部分 |
 
 ### J. 其它参考面（逐项交代，不默默丢）
 
@@ -2426,3 +2426,74 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   大仓靠 truncated + 收窄 query；Windows 下祖先
   .gitignore 的路径分隔符未归一（工作区内 .gitignore
   正常），真机未验。
+### 10.10 SSH 工作区（节8，2027-01-01）
+
+- 此前现状：复制前端 SSH 面齐全（sshUtils/useSshWorkspace/
+  WorkspacePicker/SystemMetrics badge），后端 `/api/ssh/*`
+  全未路由，git 对 SSH 元数据明示不支持，command/exec 与
+  fs RPC 忽略 workspace 元数据（会在本地错跑）。
+- 本节后端真实现在 `plugins/cxu/web_ssh.ml`（新模块，
+  web_panel/web_api 接线，主体零改动）：
+  - HTTP：`POST /api/ssh/{list-directory,read-file,write-file,
+    create-file,create-directory,delete-path,rename-path,
+    copy-path,preflight,ensure-agents,system-metrics,
+    install-codex,config-hosts/probe}` + `GET
+    /api/ssh/config-hosts`，形状对齐本地 `/api/workspace/*`
+    与前端解析器（entries/data 信封/{error}）。
+  - Git：`ui/git/*` 带 workspace `{type:"ssh",command,cwd}`
+    时同一套 git 逻辑经 runner 抽象在远端执行（status/diff/
+    history/show/branches/stash + 全部 mutation；fetch/pull/
+    push 300s，其余 60s）；本地路径不变。
+  - 终端：`command/exec` 带 SSH 元数据在远端 cwd 执行
+    transcript 命令，write/terminate 走既有进程表（stdin
+    喂 ssh、terminate 断连接）；`terminal/create` 带 SSH
+    元数据时本地 PTY 跑 `ssh -tt` 落远端 cwd。`fs/readFile|
+    writeFile` RPC 同样认 SSH 元数据。
+  - preflight：ready = 连通 + cwd 存在/可读/可写（文件/
+    git/终端不依赖远端 codex）；codexPath/codexVersion/
+    appServerAvailable 如实探测供安装对话框与远程线程节。
+    连通失败回 200 + ready:false + reasons（前端对话框
+    从 data 渲染），不假 ready。install-codex 只在前端
+    确认对话框调用时跑固定官方安装命令（Linux/macOS
+    远端），无用户输入插值。
+  - config-hosts：解析 `~/.ssh/config`（含 Include/通配
+    Host 字段继承、首值优先），只回 alias/hostname/user/
+    port/configFile，IdentityFile 永不回显；probe 只接受
+    config 中已存在的 alias。
+- 安全：鉴权沿用 gated `/api/`（loopback 或 cxu
+  credential）+ 插件注册 secret，不开新面。ssh 命令
+  分词校验后 argv 直 exec、绝不经本地 shell；拒绝
+  ProxyCommand/LocalCommand/PermitLocalCommand/
+  KnownHostsCommand/PKCS11Provider/SecurityKeyProvider
+  与 -A/-X/-Y/-L/-R/-D/-W 及连接串夹带远端命令；
+  BatchMode=yes 强制（只走 key/agent，API 不收密码、
+  凭据不落盘、命令串不进日志）；远端脚本固定串 +
+  路径单引号转义；StrictHostKeyChecking 缺省
+  accept-new（TOFU，key 变更仍拒绝），用户显式设置
+  不覆盖。文件读写 16MiB 上限与本地一致；delete 拒
+  `/`/`~`/`$HOME`。
+- 验证：`test_cxu_web_ssh`（mock ssh 记录 argv + 本地
+  执行远端脚本：解析拒绝表、文件全家、preflight/
+  ensure-agents/install、config-hosts/probe/metrics、
+  git status/stage/commit/history、command/exec +
+  stdin write + terminate、fs RPC、PTY terminal/create、
+  真 ssh 客户端连拒绝端口 connected=false）+
+  `bench/cxu_web_ssh_check.py` 直驱 web-backend 进程
+  HTTP 全链（无 Chromium）。
+- 明示残留（分段未做，不假成功）：
+  - 远程线程全家桶未做：`/api/ssh/remote-thread/start`、
+    `remote-thread-routes/*`、`thread-bridges/close`
+    仍未路由（前端 codexClient 调用会 404 明示）；
+    SSH 线程的对话回合仍在本地 session 执行，工具
+    cwd 不在远端——这是下一节，不是本节假装完成。
+  - 复制前端 `terminal/create` 不带 workspace 元数据，
+    故右面板 PTY 在 SSH 工作区仍开本地 shell（后端
+    已支持带元数据时 ssh -tt）；前端接线或等上游
+    形态裁定。SSH 终端当前真路径是 command/exec
+    transcript（原版形态，全屏 TUI 前端已明示拒绝）。
+  - 远端假设 POSIX sh（Linux/macOS/BSD）；Windows
+    远端 shell 不支持，脚本错误原样显。write-file
+    为原地截断写（与本地一致），非原子替换。
+  - 真 sshd/真机未验（本机无 sshd，mock 替身 + 真
+    ssh 客户端负例）；浏览器真机未验（本节令不跑
+    Chromium）。

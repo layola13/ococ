@@ -3018,12 +3018,45 @@ let terminal_rpc dispatch state ~method_ ~params =
               List.filter_map Json.as_string rest )
         | _ -> (None, [])
       in
-      match
-        spawn_term
-          ~thread_id:(str_field "threadId" params)
-          ~backend:None ~label:None ~command ~args ~cwd ~cols ~rows
-          ~env:[]
-      with
+      (* SSH workspace PTY: the local PTY runs the ssh
+         client with -tt; the remote side lands in the
+         workspace cwd (login shell, or the requested
+         argv). The copied front-end does not yet send
+         workspace metadata on terminal/create, so this
+         activates when it does; command/exec is the
+         front-end's current SSH terminal track. *)
+      let spawn =
+        match Web_ssh.workspace_of_params params with
+        | Some (ssh_command, ssh_cwd) -> (
+            match Web_ssh.parse_command ssh_command with
+            | Error message -> Error message
+            | Ok target ->
+                let remote_cwd =
+                  if ssh_cwd <> "" then ssh_cwd else cwd
+                in
+                let script =
+                  Web_ssh.cd_prefix remote_cwd
+                  ^ (match command with
+                     | Some head ->
+                         "exec "
+                         ^ Web_ssh.argv_expr (head :: args)
+                     | None -> "exec \"${SHELL:-/bin/sh}\" -l")
+                in
+                (match Web_ssh.pty_argv target (Some script) with
+                 | program :: rest ->
+                     spawn_term
+                       ~thread_id:(str_field "threadId" params)
+                       ~backend:None ~label:None
+                       ~command:(Some program) ~args:rest
+                       ~cwd:remote_cwd ~cols ~rows ~env:[]
+                 | [] -> Error "SSH command is required"))
+        | None ->
+            spawn_term
+              ~thread_id:(str_field "threadId" params)
+              ~backend:None ~label:None ~command ~args ~cwd ~cols
+              ~rows ~env:[]
+      in
+      match spawn with
       | Error message -> Error message
       | Ok term ->
           term_subscribe state term;
@@ -3893,6 +3926,8 @@ let ends_with_suffix text suffix =
 (* Root paths the cxu front-end owns. Anything else falls
    through to native routing untouched. *)
 let is_cxu_http_path ~method_ ~path =
+  Web_ssh.is_ssh_http_path ~method_ ~path
+  ||
   match (method_, path) with
   | "GET", "/api/session" -> true
   | "POST", "/api/engine/start" -> true
@@ -4418,14 +4453,7 @@ let ws_code_workspace_write body =
                       ws_error (Unix.error_message error))))
 
 (* workspaceAgents.ts merge semantics *)
-let ws_agents_rule =
-  String.concat "\n"
-    [ "在 Windows PowerShell 环境中处理包含中文的文件时，必须显式使用 UTF-8 编码。";
-      "";
-      "代码与文本文件读取、统计行数、文本搜索优先使用封装增强工具（read_file, read_lines, count_lines, grep_search 等），避免在终端中使用慢速命令阅读文件或搜索代码";
-      "写入文本文件优先使用 apply_patch；如必须用 PowerShell 写文件，使用 Set-Content -Encoding UTF8 或 Add-Content -Encoding UTF8";
-      "不要用未指定编码的 Set-Content 或 Out-File 处理中文、Markdown、TOML、JSON 等文本文件";
-      "终端输出出现乱码时，先用 UTF-8 重新读取确认，不要直接认定文件内容损坏" ]
+let ws_agents_rule = Web_ssh.agents_rule
 
 let ws_ensure_agents body =
   let json = ws_body body in
@@ -7463,6 +7491,9 @@ let handle_raw ~method_ ~path ~body =
 
 let handle_http dispatch ~headers ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
+  match Web_ssh.handle_http ~method_ ~path ~body with
+  | Some _ as ssh_result -> ssh_result
+  | None ->
   match (method_, path) with
   | "POST", "/api/attachments/upload" ->
       (* composer/side-chat/terminal attachment upload:

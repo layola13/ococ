@@ -363,7 +363,34 @@ let run_in ~cwd ?timeout ?stdin_data ?env_pairs argv =
                   "\n[command timed out and was killed]"
                 else "" }
 
-let git ~cwd args = run_in ~cwd ("git" :: args)
+(* Git panel runner: argv -> capture, executed either
+   locally in cwd or on the SSH workspace host. The git
+   logic below is shared verbatim; only transport
+   differs. SSH argv words are shell-quoted by Web_ssh,
+   credential prompts are disabled on both sides. *)
+type git_runner = string list -> capture
+
+let local_git_runner ~cwd ?timeout () : git_runner =
+ fun argv -> run_in ~cwd ?timeout argv
+
+let ssh_git_runner ~command ~cwd ?timeout () : git_runner =
+ fun argv ->
+  let script =
+    Web_ssh.cd_prefix cwd
+    ^ "export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; exec "
+    ^ Web_ssh.argv_expr argv
+  in
+  match
+    Web_ssh.run_remote ~command
+      ~timeout:(Option.value timeout ~default:60.)
+      ~stdout_cap:(32 * 1024 * 1024) script
+  with
+  | Ok capture ->
+      { exit_code = capture.Web_ssh.exit_code;
+        stdout = capture.Web_ssh.stdout;
+        stderr = capture.Web_ssh.stderr }
+  | Error message ->
+      { exit_code = 255; stdout = ""; stderr = message }
 
 let trim text =
   let length = String.length text in
@@ -392,8 +419,8 @@ let lines_of text =
 
 (* --- Git panel (ui/git/...) --- *)
 
-let git_status_json ~cwd =
-  let root = git ~cwd [ "rev-parse"; "--show-toplevel" ] in
+let git_status_json ~(run : git_runner) =
+  let root = run [ "git"; "rev-parse"; "--show-toplevel" ] in
   if root.exit_code <> 0 then
     obj
       [ ("isRepository", bool false); ("repoRoot", s "");
@@ -404,12 +431,12 @@ let git_status_json ~cwd =
     let repo_root = trim root.stdout in
     let branch =
       trim
-        (git ~cwd [ "rev-parse"; "--abbrev-ref"; "HEAD" ]).stdout
+        (run [ "git"; "rev-parse"; "--abbrev-ref"; "HEAD" ]).stdout
     in
     let upstream =
       trim
-        (git ~cwd
-           [ "rev-parse"; "--abbrev-ref";
+        (run
+           [ "git"; "rev-parse"; "--abbrev-ref";
              "--symbolic-full-name"; "@{upstream}" ])
           .stdout
     in
@@ -417,8 +444,8 @@ let git_status_json ~cwd =
       if upstream = "" then (0, 0)
       else
         let counts =
-          git ~cwd
-            [ "rev-list"; "--left-right"; "--count";
+          run
+            [ "git"; "rev-list"; "--left-right"; "--count";
               "HEAD...@{upstream}" ]
         in
         match
@@ -430,8 +457,8 @@ let git_status_json ~cwd =
         | _ -> (0, 0)
     in
     let status =
-      git ~cwd
-        [ "status"; "--porcelain=v1"; "-z";
+      run
+        [ "git"; "status"; "--porcelain=v1"; "-z";
           "--untracked-files=all" ]
     in
     let entries = ref [] in
@@ -500,13 +527,13 @@ let paths_of params =
   |> List.filter_map Json.as_string
   |> List.filter (fun path -> path <> "" && path.[0] <> '-')
 
-let git_mutation ~cwd params args =
-  let result = git ~cwd args in
+let git_mutation ~(run : git_runner) params args =
+  let result = run ("git" :: args) in
   if result.exit_code <> 0 then Error (git_error result)
   else
     Ok
       (obj
-         [ ("status", git_status_json ~cwd);
+         [ ("status", git_status_json ~run);
            ("message", s (trim (result.stdout ^ result.stderr))) ])
   |> fun outcome ->
   ignore params;
@@ -518,21 +545,24 @@ let git_rpc ~method_ ~params : (Json.t, string) result =
     | Some cwd when cwd <> "" -> cwd
     | _ -> Sys.getcwd ()
   in
-  if
-    match str_field "workspaceMode" params with
-    | Some "ssh" -> true
-    | _ -> (
-        match Json.find "workspace" params with
-        | Some workspace ->
-            str_field "type" workspace = Some "ssh"
-        | None -> false)
-  then
-    Error
-      "SSH workspace git is not supported by the ococ \
-       back-end yet"
-  else
+  (* SSH workspace metadata routes the same git argv to
+     the remote host; network operations get a longer
+     budget than local panel calls *)
+  let timeout =
     match method_ with
-    | "ui/git/status" -> Ok (git_status_json ~cwd)
+    | "ui/git/fetch" | "ui/git/pull" | "ui/git/push" -> 300.
+    | _ -> 60.
+  in
+  let run =
+    match Web_ssh.workspace_of_params params with
+    | Some (command, ssh_cwd) ->
+        ssh_git_runner ~command
+          ~cwd:(if ssh_cwd <> "" then ssh_cwd else cwd)
+          ~timeout ()
+    | None -> local_git_runner ~cwd ~timeout ()
+  in
+  match method_ with
+    | "ui/git/status" -> Ok (git_status_json ~run)
     | "ui/git/diff" ->
         let path = str_field_default "path" "" params in
         if path = "" then Error "path is required"
@@ -543,13 +573,13 @@ let git_rpc ~method_ ~params : (Json.t, string) result =
             @ (if staged then [ "--cached" ] else [])
             @ [ "--"; path ]
           in
-          let result = git ~cwd args in
+          let result = run ("git" :: args) in
           if result.exit_code <> 0 then Error (git_error result)
           else if result.stdout = "" && not staged then
             (* untracked file: diff against /dev/null *)
             let untracked =
-              git ~cwd
-                [ "diff"; "--no-color"; "--no-index"; "--";
+              run
+                [ "git"; "diff"; "--no-color"; "--no-index"; "--";
                   "/dev/null"; path ]
             in
             Ok (obj [ ("patch", s untracked.stdout) ])
@@ -563,8 +593,8 @@ let git_rpc ~method_ ~params : (Json.t, string) result =
           "%H%x1f%h%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%D"
         in
         let result =
-          git ~cwd
-            [ "log"; "--max-count=" ^ string_of_int limit;
+          run
+            [ "git"; "log"; "--max-count=" ^ string_of_int limit;
               "--pretty=format:" ^ format ]
         in
         if result.exit_code <> 0 then
@@ -605,22 +635,22 @@ let git_rpc ~method_ ~params : (Json.t, string) result =
           Error "sha is required"
         else
           let result =
-            git ~cwd [ "show"; "--no-color"; "--stat"; sha ]
+            run [ "git"; "show"; "--no-color"; "--stat"; sha ]
           in
           if result.exit_code <> 0 then Error (git_error result)
           else Ok (obj [ ("patch", s result.stdout) ])
     | "ui/git/branches" ->
         let format = "%(refname:short)%x1f%(HEAD)%x1f%(upstream:short)%x1f%(objectname:short)%x1f%(refname)" in
         let result =
-          git ~cwd
-            [ "for-each-ref"; "--format=" ^ format;
+          run
+            [ "git"; "for-each-ref"; "--format=" ^ format;
               "refs/heads"; "refs/remotes" ]
         in
         if result.exit_code <> 0 then Error (git_error result)
         else
           let current =
             trim
-              (git ~cwd [ "rev-parse"; "--abbrev-ref"; "HEAD" ])
+              (run [ "git"; "rev-parse"; "--abbrev-ref"; "HEAD" ])
                 .stdout
           in
           let branches =
@@ -653,8 +683,8 @@ let git_rpc ~method_ ~params : (Json.t, string) result =
                  ("current", s current) ])
     | "ui/git/stash-list" ->
         let result =
-          git ~cwd
-            [ "stash"; "list";
+          run
+            [ "git"; "stash"; "list";
               "--pretty=format:%gd%x1f%at%x1f%s" ]
         in
         if result.exit_code <> 0 then Error (git_error result)
@@ -682,44 +712,46 @@ let git_rpc ~method_ ~params : (Json.t, string) result =
           in
           Ok (obj [ ("entries", Json.Array entries) ])
     | "ui/git/stage" ->
-        git_mutation ~cwd params
+        git_mutation ~run params
           ([ "add"; "--" ] @ paths_of params)
     | "ui/git/unstage" ->
-        git_mutation ~cwd params
+        git_mutation ~run params
           ([ "restore"; "--staged"; "--" ] @ paths_of params)
     | "ui/git/stage-all" ->
-        git_mutation ~cwd params [ "add"; "-A" ]
+        git_mutation ~run params [ "add"; "-A" ]
     | "ui/git/unstage-all" ->
-        git_mutation ~cwd params [ "restore"; "--staged"; "." ]
+        git_mutation ~run params [ "restore"; "--staged"; "." ]
     | "ui/git/discard" ->
         let paths = paths_of params in
         if bool_field "untracked" params then
           (* delete untracked paths, confined to the repo *)
           let root =
             trim
-              (git ~cwd [ "rev-parse"; "--show-toplevel" ]).stdout
+              (run [ "git"; "rev-parse"; "--show-toplevel" ]).stdout
           in
           if root = "" then Error "not a git repository"
           else begin
             List.iter
               (fun path ->
-                let full = Filename.concat root path in
-                if starts_with (root ^ "/") full then
-                  try
-                    if Sys.is_directory full then
-                      ignore
-                        (run_in ~cwd:root
-                           [ "rm"; "-rf"; "--"; path ])
-                    else Sys.remove full
-                  with _ -> ())
+                (* confined to the repo, lexically: no ..
+                   component may escape the root, on either
+                   transport *)
+                let escapes =
+                  String.split_on_char '/' path
+                  |> List.exists (fun part -> part = "..")
+                in
+                let full = root ^ "/" ^ path in
+                if (not escapes) && starts_with (root ^ "/") full
+                then
+                  ignore (run [ "rm"; "-rf"; "--"; full ]))
               paths;
             Ok
               (obj
-                 [ ("status", git_status_json ~cwd);
+                 [ ("status", git_status_json ~run);
                    ("message", s "") ])
           end
         else
-          git_mutation ~cwd params
+          git_mutation ~run params
             ([ "restore"; "--" ] @ paths)
     | "ui/git/commit" ->
         let message =
@@ -728,40 +760,40 @@ let git_rpc ~method_ ~params : (Json.t, string) result =
         if message = "" && not (bool_field "amend" params)
         then Error "commit message is required"
         else
-          git_mutation ~cwd params
+          git_mutation ~run params
             ([ "commit" ]
             @ (if bool_field "amend" params then [ "--amend" ]
                else [])
             @ if message = "" then [ "--no-edit" ]
               else [ "-m"; message ])
     | "ui/git/fetch" ->
-        git_mutation ~cwd params [ "fetch"; "--all"; "--prune" ]
+        git_mutation ~run params [ "fetch"; "--all"; "--prune" ]
     | "ui/git/pull" ->
-        git_mutation ~cwd params [ "pull"; "--ff-only" ]
-    | "ui/git/push" -> git_mutation ~cwd params [ "push" ]
+        git_mutation ~run params [ "pull"; "--ff-only" ]
+    | "ui/git/push" -> git_mutation ~run params [ "push" ]
     | "ui/git/checkout" ->
         let branch = str_field_default "branch" "" params in
         if branch = "" || branch.[0] = '-' then
           Error "branch is required"
         else if bool_field "create" params then
-          git_mutation ~cwd params [ "checkout"; "-b"; branch ]
-        else git_mutation ~cwd params [ "checkout"; branch ]
+          git_mutation ~run params [ "checkout"; "-b"; branch ]
+        else git_mutation ~run params [ "checkout"; branch ]
     | "ui/git/branch-delete" ->
         let branch = str_field_default "branch" "" params in
         if branch = "" || branch.[0] = '-' then
           Error "branch is required"
         else
-          git_mutation ~cwd params [ "branch"; "-D"; branch ]
+          git_mutation ~run params [ "branch"; "-D"; branch ]
     | "ui/git/stash-push" ->
         let message = str_field_default "message" "" params in
-        git_mutation ~cwd params
+        git_mutation ~run params
           ([ "stash"; "push"; "--include-untracked" ]
           @ if message = "" then [] else [ "-m"; message ])
     | "ui/git/stash-apply" ->
         let index =
           Option.value (int_field "index" params) ~default:0
         in
-        git_mutation ~cwd params
+        git_mutation ~run params
           [ "stash";
             (if bool_field "pop" params then "pop" else "apply");
             Printf.sprintf "stash@{%d}" index ]
@@ -769,7 +801,7 @@ let git_rpc ~method_ ~params : (Json.t, string) result =
         let index =
           Option.value (int_field "index" params) ~default:0
         in
-        git_mutation ~cwd params
+        git_mutation ~run params
           [ "stash"; "drop"; Printf.sprintf "stash@{%d}" index ]
     | _ -> Error ("unsupported git method: " ^ method_)
 
@@ -1023,6 +1055,44 @@ let fs_route ~path ~body : (int * Json.t) option =
   | _ -> None
 
 let fs_rpc ~method_ ~params : (Json.t, string) result option =
+  match Web_ssh.workspace_of_params params with
+  | Some (command, _ssh_cwd) -> (
+      (* SSH workspace: the fs RPC fallback surface reads
+         and writes on the remote host *)
+      match method_ with
+      | "fs/readFile" -> (
+          match str_field "path" params with
+          | Some path ->
+              Some
+                (match Web_ssh.read_file ~command ~path with
+                 | Ok content ->
+                     Ok
+                       (obj
+                          [ ( "dataBase64",
+                              s (Web_ssh.base64_encode content) );
+                            ("path", s path) ])
+                 | Error message -> Error message)
+          | None -> Some (Error "path is required"))
+      | "fs/writeFile" -> (
+          match str_field "path" params with
+          | Some path ->
+              let content =
+                match str_field "dataBase64" params with
+                | Some encoded ->
+                    Option.value
+                      (Web_ssh.base64_decode encoded)
+                      ~default:""
+                | None -> str_field_default "content" "" params
+              in
+              Some
+                (match
+                   Web_ssh.write_file ~command ~path ~content
+                 with
+                 | Ok () -> Ok (obj [ ("path", s path) ])
+                 | Error message -> Error message)
+          | None -> Some (Error "path is required"))
+      | _ -> None)
+  | None ->
   let cwd =
     match str_field "cwd" params with
     | Some cwd when cwd <> "" -> expand_home cwd
@@ -1091,8 +1161,39 @@ let command_exec ~params ~notify : (Json.t, string) result =
     | Some cwd when cwd <> "" -> expand_home cwd
     | _ -> Sys.getcwd ()
   in
+  (* SSH workspace transcript: the local child is the ssh
+     client, the command argv runs on the remote host in
+     the workspace cwd. write/terminate keep working on
+     the process table entry (stdin feeds ssh, terminate
+     drops the connection). *)
+  let argv, cwd =
+    if argv = [] then (argv, cwd)
+    else
+    match Web_ssh.workspace_of_params params with
+    | Some (command, ssh_cwd) -> (
+        match Web_ssh.parse_command command with
+        | Ok target ->
+            let remote_cwd =
+              if ssh_cwd <> "" then ssh_cwd else cwd
+            in
+            let script =
+              Web_ssh.cd_prefix remote_cwd
+              ^ "exec " ^ Web_ssh.argv_expr argv
+            in
+            ( Web_ssh.argv_of target ~tty:false script,
+              Sys.getcwd () )
+        | Error _ -> ([], cwd))
+    | None -> (argv, cwd)
+  in
   match argv with
-  | [] -> Error "command is required"
+  | [] ->
+      Error
+        (match Web_ssh.workspace_of_params params with
+         | Some (command, _) -> (
+             match Web_ssh.parse_command command with
+             | Error message -> message
+             | Ok _ -> "command is required")
+         | None -> "command is required")
   | program :: _ ->
       let stdin_r, stdin_w = Unix.pipe () in
       let stdout_r, stdout_w = Unix.pipe () in
