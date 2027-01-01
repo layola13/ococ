@@ -5,6 +5,9 @@
 #include "ococ_cshim.h"
 
 #include <errno.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <fcntl.h>
 #include <pty.h>
 #include <signal.h>
@@ -645,4 +648,34 @@ int ocsh_signal_watch(int sig) {
   int rc = ocsh_signal_pipe(&read_fd);
   if (rc != 0) return rc;
   return install_disposition(sig, signal_pipe_handler);
+}
+
+/* glibc malloc tuning (lib/mem_stubs.c shape): fixed mmap
+ * threshold keeps heap chunks in their own mapping so freeing
+ * unmaps; arena cap bounds per-thread reservations. Non-glibc:
+ * no tuning surface, return 0 (false) like the OCaml stub. */
+int ocsh_malloc_tune(long mmap_threshold, long arena_max) {
+#if defined(__GLIBC__)
+  if (mmap_threshold > 0) mallopt(M_MMAP_THRESHOLD, (int)mmap_threshold);
+  if (arena_max > 0) mallopt(M_ARENA_MAX, (int)arena_max);
+  return 1;
+#else
+  (void)mmap_threshold; (void)arena_max;
+  return 0;
+#endif
+}
+
+int ocsh_malloc_trim(void) {
+#if defined(__GLIBC__)
+  return malloc_trim(0) ? 1 : 0;
+#else
+  return 0;
+#endif
+}
+
+int ocsh_unsetenv(const char *name) {
+  if (!name || !name[0] || strchr(name, '=')) return -EINVAL;
+  if (unsetenv(name) != 0) return neg_errno();
+  tzset();
+  return 0;
 }

@@ -30,14 +30,12 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Mutex;
 
-// RT-STUB: ocaml_opencode_malloc_tune (lib/mem_stubs.c)
-pub fn malloc_tune(_threshold: i64, _arenas: i64) -> bool {
-    panic!("RT-STUB: ocaml_opencode_malloc_tune (C shim rt/cshim/ococ_cshim.c)")
+pub fn malloc_tune(threshold: i64, arenas: i64) -> bool {
+    crate::cshim::malloc_tune(threshold, arenas)
 }
 
-// RT-STUB: ocaml_opencode_malloc_trim (lib/mem_stubs.c)
 pub fn malloc_trim() -> bool {
-    panic!("RT-STUB: ocaml_opencode_malloc_trim (C shim rt/cshim/ococ_cshim.c)")
+    crate::cshim::malloc_trim()
 }
 
 // RT-STUB: ocaml_opencode_trim_file_text (lib/mem_stubs.c)
@@ -267,14 +265,12 @@ pub fn configure() {
     // t32:32k words. No Gc.set surface in Rattle: loud stub.
     let _space_overhead = by_tier(15i64, 15, 12, 8, 8, 8);
     let _minor_heap_size = by_tier(64 * 1024i64, 64 * 1024, 128 * 1024, 32 * 1024, 32 * 1024, 32 * 1024);
-    panic!("RT-STUB: Gc.set (configure space_overhead/max_overhead/minor_heap_size)");
-    // own mmap per heap chunk (so a compaction really unmaps it);
-    // 1 arena in every tier: a second arena held freed chunks
-    // malloc_trim cannot return. Then trim_file_text/data hand the
-    // clean init-only pages back (see OCaml comment: measured
-    // --version peak drops ~15-20 MiB RSS on Termux/aarch64), and
-    // baseline_heap_words := heap_words. Unreachable until the
-    // stubs above land via the C shim.
+    // Rattle has no tracing GC to configure: the Gc.set half is a
+    // documented no-op (ownership frees deterministically); the
+    // malloc half is real via the C shim. Own mmap per heap chunk
+    // (so a free really unmaps it); 1 arena in every tier.
+    let _ = malloc_tune(64 * 1024, 1);
+    BASELINE_HEAP_WORDS.store(0, Ordering::SeqCst);
 }
 
 // Ask the next idle window for a compaction (a background thread

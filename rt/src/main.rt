@@ -335,10 +335,12 @@ pub mod x25519;
 // gc_policy::tier). Taken out of argv before anything else reads it and
 // exported as OPENCODE_MEM so children (pty daemon, subagents) run in
 // the same tier.
-// RT-STUB: std::env::set_var does not exist in rattle std; route is
-// the C shim setenv (rt/C-SHIM.md). Loud until it lands.
 fn set_env_stub(name: &str, value: &str) {
-    panic!("RT-STUB: setenv({}={}), C shim not landed", name, value)
+    // Real setenv via the C shim (children/daemon see the tier);
+    // failure is loud, matching Unix.putenv raising.
+    if let Err(e) = crate::cshim::putenv(name, value) {
+        panic!("setenv({}={}) failed: {}", name, value, e.errno)
+    }
 }
 
 fn valid_mb(mb: &str) -> bool {
@@ -379,8 +381,11 @@ fn strip_mem(mut acc: Vec<String>, args: &[String]) -> Vec<String> {
 
 #[unconfined]
 fn main() {
-    // RT-STUB: Sys.set_signal sigpipe ignore (no std equivalent pinned yet)
-    // RT-STUB: set_binary_mode_in/out stdin/stdout/stderr (Windows CRT)
+    // Sys.set_signal sigpipe ignore via the C shim: EPIPE surfaces
+    // as an error, not process death.
+    let _ = crate::cshim::signal_ignore(13);
+    // set_binary_mode_in/out: Windows CRT only; POSIX fds are
+    // already binary, nothing to do here.
     let raw: Vec<String> = std::env::args().collect();
     let argv: Vec<String> = if raw.is_empty() {
         raw

@@ -69,6 +69,9 @@ unsafe extern "C" {
     fn ocsh_localtime(t: f64, fields: *mut i64) -> i32;
     fn ocsh_mktime(fields: *const i64, out_t: *mut f64) -> i32;
     fn ocsh_putenv(name: *const c_char, value: *const c_char) -> i32;
+    fn ocsh_unsetenv(name: *const c_char) -> i32;
+    fn ocsh_malloc_tune(mmap_threshold: i64, arena_max: i64) -> i32;
+    fn ocsh_malloc_trim() -> i32;
     fn ocsh_random_bytes(buf: *mut u8, len: usize) -> i32;
     fn ocsh_socketpair(out_a: *mut i32, out_b: *mut i32) -> i32;
     fn ocsh_shutdown(fd: i32, how: i32) -> i32;
@@ -580,4 +583,22 @@ pub fn signal_pipe() -> Result<RawFd, Error> {
 /// previous disposition; signal_ignore/signal_default restore.
 pub fn signal_watch(sig: i32) -> Result<(), Error> {
     check("signal_watch", unsafe { ocsh_signal_watch(sig) })
+}
+
+/// unsetenv + tzset (Unix.unsetenv shape; loud Err on failure).
+pub fn unsetenv(name: &str) -> Result<(), Error> {
+    let name_c = CString::new(name)
+        .map_err(|_| Error { op: "unsetenv name", errno: 22 })?;
+    check("unsetenv", unsafe { ocsh_unsetenv(name_c.as_c_str().as_ptr()) })
+}
+
+/// glibc mallopt tuning (mem_stubs.c ocaml_opencode_malloc_tune):
+/// true when applied, false on non-glibc (no tuning surface).
+pub fn malloc_tune(mmap_threshold: i64, arena_max: i64) -> bool {
+    unsafe { ocsh_malloc_tune(mmap_threshold, arena_max) != 0 }
+}
+
+/// glibc malloc_trim(0): true when pages were returned.
+pub fn malloc_trim() -> bool {
+    unsafe { ocsh_malloc_trim() != 0 }
 }
