@@ -228,6 +228,12 @@ type worker_view = {
      while the record still reads passed *)
   tip_sha : string;
   worktree_dirty : bool;
+  module_name : string;
+  fixed_slot : int;
+  round_no : int;
+  files_scope : string list;
+  audit_status : string;
+  delivery_status : string;
 }
 
 type snapshot = {
@@ -238,6 +244,9 @@ type snapshot = {
   schedules : S.schedule list;
   last_quota : Json.t option;
   quota_checked_at : int option;
+  ledger : Json.t list;
+  interfaces : Json.t list;
+  efficiency : Json.t;
 }
 
 (* Effective gate status as land sees it (blocking_gates):
@@ -327,6 +336,12 @@ let load_snapshot () : snapshot =
                      S.gate_names
                 && Sys.file_exists w.worktree
                 && S.worktree_dirty w.worktree;
+              module_name = w.module_name;
+              fixed_slot = w.fixed_slot;
+              round_no = w.round_no;
+              files_scope = w.files_scope;
+              audit_status = w.audit_status;
+              delivery_status = w.delivery_status;
             })
           st.workers
       in
@@ -338,6 +353,9 @@ let load_snapshot () : snapshot =
           schedules = st.schedules;
           last_quota = st.last_quota;
           quota_checked_at = st.quota_checked_at;
+          ledger = st.ledger;
+          interfaces = st.interfaces;
+          efficiency = S.efficiency_json st;
         }
   end
 
@@ -1526,6 +1544,54 @@ let wave_lines ?workers snap =
     "latest wave events:";
   ]
   @ last_wave
+  @ [
+      "";
+      (let stats =
+         Json.Object
+           [
+             ("total", S.num (List.length snap.ledger));
+           ]
+       in
+       ignore stats;
+       Printf.sprintf
+         "ledger: %d entries (transcribed %d · verified %d · pending %d) · interfaces %d"
+         (List.length snap.ledger)
+         (List.length
+            (List.filter
+               (fun e -> S.jstr "status" e = Some "transcribed")
+               snap.ledger))
+         (List.length
+            (List.filter
+               (fun e -> S.jstr "status" e = Some "verified")
+               snap.ledger))
+         (List.length
+            (List.filter
+               (fun e -> S.jstr "status" e = Some "pending")
+               snap.ledger))
+         (List.length snap.interfaces));
+      Printf.sprintf
+        "efficiency: rounds %d · files %d/%d (%d%%) · queue %dms · run %dms · audit %dms · reused %d · handoffs %d"
+        (Option.value (S.jint "rounds" snap.efficiency) ~default:0)
+        (Option.value (S.jint "filesDone" snap.efficiency) ~default:0)
+        (Option.value (S.jint "filesTotal" snap.efficiency) ~default:0)
+        (Option.value (S.jint "completionPct" snap.efficiency) ~default:0)
+        (Option.value (S.jint "queueWaitMs" snap.efficiency) ~default:0)
+        (Option.value (S.jint "runMs" snap.efficiency) ~default:0)
+        (Option.value (S.jint "auditMs" snap.efficiency) ~default:0)
+        (Option.value (S.jint "reusedRounds" snap.efficiency) ~default:0)
+        (Option.value (S.jint "handoffCreations" snap.efficiency)
+           ~default:0);
+    ]
+  @ (match S.jarr "suggestions" snap.efficiency with
+     | Some (_ :: _ as items) ->
+         "efficiency hints:"
+         :: List.filter_map
+              (fun item ->
+                match Json.as_string item with
+                | Some text -> Some ("- " ^ text)
+                | None -> None)
+              items
+     | _ -> [])
   @ (match snap.schedules with
      | [] -> []
      | schedules ->
@@ -1703,7 +1769,13 @@ let swarm_panel () =
                     (or_default w.model)
                     (if w.session_id = "" then "-" else w.session_id)
                 else
-                  (if w.role = "" then "" else w.role ^ " · ")
+                  (if w.module_name = "" then ""
+                   else w.module_name ^ " r" ^ string_of_int w.round_no ^ " · ")
+                  ^ (if w.delivery_status = "empty" then "EMPTY-DELIVERY · "
+                     else if w.audit_status <> "" then
+                       "audit:" ^ w.audit_status ^ " · "
+                     else "")
+                  ^ (if w.role = "" then "" else w.role ^ " · ")
                   ^ or_default w.model
                   ^ if w.task = "" then ""
                     else " · " ^ trunc 50 w.task
@@ -2156,8 +2228,12 @@ let compute_slot_texts () =
               active );
         ]
     in
+    (* 0 active: auto-hide sidebar + preview (user
+       2027-01-01 screenshot Swarm 0 active/3 still occupying
+       preview); manual /swarm still shows history *)
     let sidebar =
-      if display_visible = [] || not (sidebar_plugin_enabled "swarm")
+      if active = 0 || display_visible = []
+         || not (sidebar_plugin_enabled "swarm")
       then []
       else
         let collapsed = sidebar_collapsed () in
@@ -2222,7 +2298,7 @@ let compute_slot_texts () =
        No fallback to all running workers. *)
     let preview_visible = display_visible in
     let preview =
-      if preview_visible = [] then []
+      if active = 0 || preview_visible = [] then []
       else
         let names = List.map (fun (w : S.worker) -> w.name) preview_visible in
         let board =

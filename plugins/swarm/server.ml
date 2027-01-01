@@ -45,7 +45,9 @@ let swarm_tool =
                         board.list | schedule | schedule.list | \
                         schedule.cancel | quota | workflow.agent | \
                         workflow.parallel | workflow.log | config | \
-                        config.set | help" );
+                        config.set | pool.fixed | task.scope | \
+                        task.report | ledger | interface.register | \
+                        interface.list | audit.run | efficiency | help" );
                    ("name", string_prop "Worker name (pool/workflow)");
                    ( "prompt",
                      string_prop "Task prompt for the worker" );
@@ -179,6 +181,17 @@ let swarm_tool =
                    ("dedupeKey", string_prop "board.post idempotency key");
                    ("recreateWorktree", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "pool.retry: re-add a removed worktree from its branch") ]);
                    ("meta", Json.Object [ ("description", Json.String "Board metadata") ]);
+                   ("module", string_prop "Fixed-pool module affinity: dispatch without name reuses that module worker/session/worktree");
+                   ("modules", Json.Object [ ("type", Json.String "array"); ("description", Json.String "pool.fixed module names (default fixed-1..N, size default 3)") ]);
+                   ("size", Json.Object [ ("type", Json.String "integer"); ("description", Json.String "fixed pool size") ]);
+                   ("files", Json.Object [ ("type", Json.String "array"); ("description", Json.String "explicit per-round scoped files (repo-relative, taskFileLimit default 8)") ]);
+                   ("items", Json.Object [ ("type", Json.String "array"); ("description", Json.String "task.report [{file,status:done|partial|not-started}] covering every scoped file") ]);
+                   ("commit", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "task.report: incremental scoped commit now") ]);
+                   ("entries", Json.Object [ ("type", Json.String "array"); ("description", Json.String "ledger [{upstream,upstreamFunction?,target,status,worker,sha?,missingDeps?}]") ]);
+                   ("definition", string_prop "interface.register contract definition (conflicting redefinition refused)");
+                   ("fixedPoolSize", Json.Object [ ("type", Json.String "integer") ]);
+                   ("taskFileLimit", Json.Object [ ("type", Json.String "integer"); ("description", Json.String "per-round file cap, 0=unlimited") ]);
+                   ("requireAudit", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "land requires coordinator audit pass for scoped/fixed workers") ]);
                  ] );
              ("required", Json.Array [ Json.String "action" ]);
              ("additionalProperties", Json.Bool true);

@@ -14352,7 +14352,7 @@ let register_plugin_host_hooks ctx =
                     id =
                       String.sub raw (slash + 1)
                         (String.length raw - slash - 1);
-                    variant = None;
+                    variant = json_string_field "variant" params;
                   }
               | _ ->
                   Option.value (default_model_ref ctx)
@@ -14368,7 +14368,28 @@ let register_plugin_host_hooks ctx =
                   Option.value (default_model_ref ctx)
                     ~default:empty_model_ref)
         in
+        (* Resume (generic hook): a fixed worker re-dispatch
+           passes its previous sessionID so context is fixed
+           with the worker, not rebuilt from a fresh brief.
+           Unknown resume id is an explicit error, never a
+           silent fresh session. *)
+        let resume =
+          match json_string_field "resumeSessionID" params with
+          | None -> Ok None
+          | Some id -> (
+              match Session_store.get ctx.store id with
+              | Some session -> Ok (Some session)
+              | None ->
+                  Error
+                    ("session.spawn resumeSessionID not found: " ^ id))
+        in
+        match resume with
+        | Error message -> Error message
+        | Ok resume_session ->
         let child =
+          match resume_session with
+          | Some session -> session
+          | None ->
           Session.create_new
             ?parentID:
               (Option.map (fun (s : Session.t) -> s.id) parent)
@@ -14411,11 +14432,15 @@ let register_plugin_host_hooks ctx =
              + board signal for subscribers. *)
           (match parent with
            | Some session ->
+               (* Empty final text stays empty: masking it
+                  with a synthetic sentence made empty
+                  completions count as deliveries
+                  (2027-01-01). The plugin marks empty
+                  delivery and auto-retries. *)
                let body =
                  match outcome with
                  | Ok () ->
-                     Option.value (last_assistant_text child)
-                       ~default:"Worker completed without a text response."
+                     Option.value (last_assistant_text child) ~default:""
                  | Error message -> message
                in
                let text =
@@ -14455,6 +14480,14 @@ let register_plugin_host_hooks ctx =
                       ("to", Json.String "coordinator");
                       ("sessionID", Json.String child.Session.id);
                       ("state", Json.String state);
+                      ( "output",
+                        Json.String
+                          (match outcome with
+                           | Ok () ->
+                               Option.value
+                                 (last_assistant_text child)
+                                 ~default:""
+                           | Error message -> message) );
                     ])
                ());
           outcome

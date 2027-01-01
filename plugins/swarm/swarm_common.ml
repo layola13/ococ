@@ -790,6 +790,16 @@ type config = {
   mutable require_test : bool;
   mutable require_acceptance : bool;
   mutable gate_max_rounds : int;
+  mutable fixed_pool_size : int;
+    (* fixed worker pool (user 2027-01-01 efficiency
+       feedback): default 3 long-lived workers reused by
+       module affinity instead of a fresh worker per round *)
+  mutable task_file_limit : int;
+    (* default per-round task granularity cap: max files
+       in one scoped dispatch (0 = unlimited) *)
+  mutable require_audit : bool;
+    (* coordinator independent audit must pass before land
+       for scoped/fixed workers (default on) *)
     (* review/test/acceptance fail-fix-retest loop cap:
        after this many failed/changes rounds on one gate,
        the same reviewer may not simply re-review again --
@@ -938,6 +948,39 @@ type worker = {
        event, auto-commit, land, spawn record -- can
        tell it is stale and must not touch the new run.
        0 = never dispatched (pre-fix records too). *)
+  mutable module_name : string;
+    (* module affinity for the fixed pool: tasks naming
+       this module reuse this worker/session/worktree *)
+  mutable fixed_slot : int;
+    (* 0 = not a fixed-pool member; 1..fixedPoolSize *)
+  mutable round_no : int;
+    (* completed+current rounds on this fixed worker *)
+  mutable files_scope : string list;
+    (* explicit file list for the current round *)
+  mutable file_report : Json.t;
+    (* per-file done|partial|not-started report *)
+  mutable queued_at : int;
+  mutable dispatch_at : int;
+  mutable audit_status : string;
+    (* "" | passed | failed (coordinator independent audit) *)
+  mutable audit_note : string;
+  mutable audit_at : int;
+  mutable audit_run_id : int;
+  mutable audit_sha : string;
+  mutable audit_ms : int;
+  mutable empty_retries : int;
+  mutable delivery_status : string;
+  mutable generation : int;
+    (* name generation: retired name reuses same name with
+       generation+1; identity (name+module) decoupled from
+       batch (generation+run) *)
+  mutable ceremony : string;
+    (* light | full: small scoped tasks skip claim/review/
+       audit ceremony; large/transcribe/audit work is full *)
+  mutable variant : string;
+  mutable resume_session_id : string;
+    (* "" | empty | delivered: done with no final text is
+       empty delivery, never counted as delivered *)
   worker_extras : (string * Json.t) list;
 }
 
@@ -976,6 +1019,12 @@ type state = {
   mutable next_schedule : int;
   mutable last_quota : Json.t option;
   mutable quota_checked_at : int option;
+  mutable ledger : Json.t list;
+    (* coverage ledger entries (upstream->target) *)
+  mutable interfaces : Json.t list;
+    (* registered cross-module interface contracts *)
+  mutable rounds : Json.t list;
+    (* per-round efficiency metrics, newest last, capped *)
   state_extras : (string * Json.t) list;
 }
 
@@ -1006,6 +1055,9 @@ let default_config () =
     require_test = false;
     require_acceptance = false;
     gate_max_rounds = 3;
+    fixed_pool_size = 3;
+    task_file_limit = 8;
+    require_audit = true;
     config_extras = [];
   }
 
@@ -1021,6 +1073,9 @@ let empty_state () =
     next_schedule = 1;
     last_quota = None;
     quota_checked_at = None;
+    ledger = [];
+    interfaces = [];
+    rounds = [];
     state_extras = [];
   }
 
@@ -1039,6 +1094,9 @@ let config_known =
     "requireTest";
     "requireAcceptance";
     "gateMaxRounds";
+    "fixedPoolSize";
+    "taskFileLimit";
+    "requireAudit";
   ]
 
 let config_of_json json =
@@ -1102,6 +1160,16 @@ let config_of_json json =
        with
        | Some value when value >= 0 -> value
        | _ -> 3);
+    fixed_pool_size =
+      (match jint "fixedPoolSize" json with
+       | Some value when value >= 0 && value <= 64 -> value
+       | _ -> base.fixed_pool_size);
+    task_file_limit =
+      (match jint "taskFileLimit" json with
+       | Some value when value >= 0 && value <= 1000 -> value
+       | _ -> base.task_file_limit);
+    require_audit =
+      Option.value (jbool "requireAudit" json) ~default:true;
     config_extras = extras_of config_known json;
   }
 
@@ -1125,6 +1193,9 @@ let config_to_json (cfg : config) =
              ("strong", str cfg.tier_strong);
            ] );
        ("wakeupIntervalMs", num cfg.wakeup_interval_ms);
+       ("fixedPoolSize", num cfg.fixed_pool_size);
+       ("taskFileLimit", num cfg.task_file_limit);
+       ("requireAudit", Json.Bool cfg.require_audit);
        ( "gates",
          Json.Object
            [
@@ -1192,6 +1263,20 @@ let worker_known =
     "requestedName";
     "gates";
     "stateLabel";
+    "module";
+    "fixedSlot";
+    "round";
+    "filesScope";
+    "fileReport";
+    "queuedAt";
+    "dispatchAt";
+    "audit";
+    "emptyRetries";
+    "deliveryStatus";
+    "generation";
+    "ceremony";
+    "variant";
+    "resumeSessionID";
   ]
 
 let gate_of_json json name =
@@ -1277,6 +1362,50 @@ let worker_of_json json =
             Option.value (jbool "interrupted" json) ~default:false;
           requested_name = text "requestedName";
           run_id = Option.value (jint "taskRunId" json) ~default:0;
+          module_name = text "module";
+          fixed_slot = Option.value (jint "fixedSlot" json) ~default:0;
+          round_no = Option.value (jint "round" json) ~default:0;
+          files_scope =
+            (Option.value (jarr "filesScope" json) ~default:[]
+            |> List.filter_map Json.as_string);
+          file_report =
+            (match Json.find "fileReport" json with
+             | Some value -> value
+             | None -> Json.Null);
+          queued_at = Option.value (jint "queuedAt" json) ~default:0;
+          dispatch_at = Option.value (jint "dispatchAt" json) ~default:0;
+          audit_status =
+            (match jobj "audit" json with
+             | Some audit -> Option.value (jstr "status" audit) ~default:""
+             | None -> "");
+          audit_note =
+            (match jobj "audit" json with
+             | Some audit -> Option.value (jstr "note" audit) ~default:""
+             | None -> "");
+          audit_at =
+            (match jobj "audit" json with
+             | Some audit -> Option.value (jint "at" audit) ~default:0
+             | None -> 0);
+          audit_run_id =
+            (match jobj "audit" json with
+             | Some audit -> Option.value (jint "runId" audit) ~default:0
+             | None -> 0);
+          audit_sha =
+            (match jobj "audit" json with
+             | Some audit -> Option.value (jstr "sha" audit) ~default:""
+             | None -> "");
+          audit_ms =
+            (match jobj "audit" json with
+             | Some audit -> Option.value (jint "ms" audit) ~default:0
+             | None -> 0);
+          empty_retries =
+            Option.value (jint "emptyRetries" json) ~default:0;
+          delivery_status = text "deliveryStatus";
+          generation =
+            max 1 (Option.value (jint "generation" json) ~default:1);
+          ceremony = text "ceremony";
+          variant = text "variant";
+          resume_session_id = text "resumeSessionID";
           worker_extras = extras_of worker_known json;
         }
 
@@ -1320,6 +1449,29 @@ let worker_to_json ?cfg (w : worker) =
        ("taskRunId", num w.run_id);
        ("interrupted", Json.Bool w.interrupted);
        ("requestedName", str w.requested_name);
+       ("module", str w.module_name);
+       ("fixedSlot", num w.fixed_slot);
+       ("round", num w.round_no);
+       ("filesScope", Json.Array (List.map str w.files_scope));
+       ("fileReport", w.file_report);
+       ("queuedAt", num w.queued_at);
+       ("dispatchAt", num w.dispatch_at);
+       ( "audit",
+         Json.Object
+           [
+             ("status", str w.audit_status);
+             ("note", str w.audit_note);
+             ("at", num w.audit_at);
+             ("runId", num w.audit_run_id);
+             ("sha", str w.audit_sha);
+             ("ms", num w.audit_ms);
+           ] );
+       ("emptyRetries", num w.empty_retries);
+       ("deliveryStatus", str w.delivery_status);
+       ("generation", num w.generation);
+       ("ceremony", str w.ceremony);
+       ("variant", str w.variant);
+       ("resumeSessionID", str w.resume_session_id);
        ("stateLabel", str (state_label w.state));
        ( "gates",
          Json.Object
@@ -1475,6 +1627,9 @@ let state_known =
     "nextSchedule";
     "lastQuota";
     "quotaCheckedAt";
+    "ledger";
+    "interfaces";
+    "rounds";
   ]
 
 let state_of_json json =
@@ -1510,6 +1665,9 @@ let state_of_json json =
       max 1 (Option.value (jint "nextSchedule" json) ~default:1);
     last_quota = Json.find "lastQuota" json;
     quota_checked_at = jint "quotaCheckedAt" json;
+    ledger = Option.value (jarr "ledger" json) ~default:[];
+    interfaces = Option.value (jarr "interfaces" json) ~default:[];
+    rounds = Option.value (jarr "rounds" json) ~default:[];
     state_extras = extras_of state_known json;
   }
 
@@ -1530,6 +1688,9 @@ let state_to_json (st : state) =
        ( "lastQuota",
          match st.last_quota with Some value -> value | None -> Json.Null );
        ("quotaCheckedAt", opt_num st.quota_checked_at);
+       ("ledger", Json.Array st.ledger);
+       ("interfaces", Json.Array st.interfaces);
+       ("rounds", Json.Array st.rounds);
      ]
     @ st.state_extras)
 
@@ -1796,10 +1957,11 @@ let normalize_role = function
   | None -> None
 
 let normalize_kind = function
-  | Some ("plan" | "review" | "code" | "test" as kind) -> Some kind
+  | Some ("plan" | "review" | "code" | "test" | "transcribe" | "audit" as kind) ->
+      Some kind
   | Some other ->
       fail
-        "swarm: unknown task kind %S (expected plan, review, code or test)"
+        "swarm: unknown task kind %S (expected plan, review, code, test, transcribe or audit)"
         other
   | None -> None
 
@@ -2609,6 +2771,31 @@ let ensure_board_subscription () =
         board_subscribed := true
     | Error _ -> ()
 
+(* Empty completion (user 2027-01-01): a worker that
+   settles done with no final text is NOT a delivery.
+   Root causes seen in the wild: model empty reply,
+   final part not persisted, resumed-session context
+   loss, truncated tool result -- all surface here as
+   done+empty output. Mark error/empty-delivery so it
+   never counts as done, never auto-commits/lands, and
+   tick auto-retries with an explicit final-text ask
+   (cap 2). Non-empty settle clears the counter. *)
+let settle_done (w : worker) =
+  if String.trim w.output_tail = "" && not w.kill_requested then begin
+    w.state <- "error";
+    w.land_status <- "empty-delivery";
+    w.delivery_status <- "empty";
+    w.empty_retries <- w.empty_retries + 1
+  end
+  else begin
+    w.state <- (if w.kill_requested then "killed" else "done");
+    if w.state = "done" then begin
+      w.delivery_status <- "delivered";
+      w.empty_retries <- 0;
+      if w.land_status = "empty-delivery" then w.land_status <- ""
+    end
+  end
+
 let refresh_worker (w : worker) =
   if w.state <> "running" then false
   else if w.session_id <> "" && host_calls_allowed () then
@@ -2632,14 +2819,10 @@ let refresh_worker (w : worker) =
         let tail = output_tail_of output in
         match jstr "state" result with
         | Some "done" ->
-            w.state <- "done";
             w.exit_code <- Some 0;
             w.finished_at <- Some (now_ms ());
-            (* empty output on the settle poll must not erase
-               the tail accumulated while running (the
-               error/idle paths and refresh_host_workers
-               already preserve it) *)
             if output <> "" then w.output_tail <- tail;
+            settle_done w;
             touch w;
             true
         | Some "error" ->
@@ -2657,9 +2840,9 @@ let refresh_worker (w : worker) =
                finished task as running forever (audit R5).
                exitCode stays unknown, like the reaped-pid
                path; killRequested still wins. *)
-            w.state <- (if w.kill_requested then "killed" else "done");
             w.finished_at <- Some (now_ms ());
             if output <> "" then w.output_tail <- tail;
+            settle_done w;
             touch w;
             true
         | _ ->
@@ -2674,10 +2857,10 @@ let refresh_worker (w : worker) =
     | None -> false
     | Some pid ->
         let finish state exit_code =
-          w.state <- state;
           w.exit_code <- exit_code;
           w.finished_at <- Some (now_ms ());
           w.output_tail <- tail_of_file w.log_path 4000;
+          if state = "done" then settle_done w else w.state <- state;
           touch w;
           true
         in
@@ -2765,7 +2948,12 @@ let settle_from_board st (w : worker) =
           | Some _ -> "error"
           | None -> "done"
         in
-        w.state <- (if w.kill_requested then "killed" else state);
+        (match jstr "output" entry.meta with
+         | Some output when output <> "" ->
+             w.output_tail <- output_tail_of output
+         | _ -> ());
+        if state = "done" then settle_done w
+        else w.state <- (if w.kill_requested then "killed" else state);
         if w.finished_at = None then
           w.finished_at <- Some entry.board_created_at;
         touch w;
@@ -2849,10 +3037,13 @@ let refresh_host_workers ?only () =
                          when w.state = "running"
                               && w.session_id = session_id
                               && w.run_id = run_id ->
-                           w.state <-
-                             (if w.kill_requested then "killed"
-                              else if state = "error" then "error"
-                              else "done");
+                           if output <> "" then
+                             w.output_tail <- output_tail_of output;
+                           if state = "error" then
+                             w.state <-
+                               (if w.kill_requested then "killed"
+                                else "error")
+                           else settle_done w;
                            (* match refresh_worker: a host done
                               is exit 0; idle/error/killed stay
                               unknown *)
@@ -3073,9 +3264,15 @@ let allocation_of_input (cfg : config) st input ~task_text =
    foo-2 ask continues at foo-3). requestedName records
    the ask so the coordinator sees the rename. *)
 let fresh_name_for st requested =
+  (* Generation semantics (2027-01-01): a retired name is
+     reused as-is with generation+1 (create_worker drops
+     the retired record); only a live same-name worker
+     forces the foo-2 increment. Identity is decoupled
+     from batch. *)
   let taken candidate =
-    find_worker st candidate <> None
-    || List.mem candidate st.retired_names
+    match find_worker st candidate with
+    | Some w -> w.state <> "retired"
+    | None -> false
   in
   if not (taken requested) then requested
   else
@@ -3290,9 +3487,13 @@ let finish_creation ?(revive = false) name input context =
       if base <> "" && base.[0] = '-' then
         fail "swarm: invalid baseRef %S for worker %S" base name;
       mkdir_p (Filename.dirname worktree);
+      (* generation reuse: same-name worker's worktree is
+         still registered on the same branch -- reuse it *)
       let code, output =
-        run_capture (git_bin ())
-          [ "-C"; repo; "worktree"; "add"; "-b"; branch; worktree; base ]
+        if Sys.file_exists (Filename.concat worktree ".git") then (0, "")
+        else
+          run_capture (git_bin ())
+            [ "-C"; repo; "worktree"; "add"; "-b"; branch; worktree; base ]
       in
       (* Re-dispatch after a partial wave: the branch may
          already exist from the first attempt. Reuse it
@@ -3406,6 +3607,19 @@ let create_worker input context =
          | Some w when w.state <> "retired" ->
              fail "swarm: worker %S already exists in the pool" requested
          | _ -> ());
+        let generation =
+          match find_worker st requested with
+          | Some w when w.state = "retired" -> w.generation + 1
+          | _ -> 1
+        in
+        if generation > 1 then begin
+          st.workers <-
+            List.filter
+              (fun (w : worker) -> w.name <> requested)
+              st.workers;
+          st.retired_names <-
+            List.filter (fun n -> n <> requested) st.retired_names
+        end;
         let name = fresh_name_for st requested in
         validate_name name;
         let cap = pool_cap st in
@@ -3522,6 +3736,28 @@ let create_worker input context =
             interrupted = false;
             requested_name = (if name = requested then "" else requested);
             run_id = 0;
+            module_name =
+              Option.value (jstr_any [ "module"; "affinity" ] input)
+                ~default:"";
+            fixed_slot =
+              Option.value (jint "fixedSlot" input) ~default:0;
+            round_no = 0;
+            files_scope = [];
+            file_report = Json.Null;
+            queued_at = 0;
+            dispatch_at = 0;
+            audit_status = "";
+            audit_note = "";
+            audit_at = 0;
+            audit_run_id = 0;
+            audit_sha = "";
+            audit_ms = 0;
+            empty_retries = 0;
+            delivery_status = "";
+            generation;
+            ceremony = Option.value (jstr "ceremony" input) ~default:"";
+            variant = Option.value (jstr "variant" input) ~default:"";
+            resume_session_id = "";
             worker_extras = [];
           }
         in
@@ -3599,6 +3835,36 @@ let worker_brief prompt =
    a queued dispatch must record its model/agent at queue
    time, or promotion spawns with the pool's stale
    assignment (audit R4). *)
+let files_of_input input =
+  match jarr "files" input with
+  | Some items -> List.filter_map Json.as_string items
+  | None -> (
+      match jarr "filesScope" input with
+      | Some items -> List.filter_map Json.as_string items
+      | None -> [])
+
+let validate_files_scope cfg files =
+  let files =
+    List.map String.trim files |> List.filter (fun f -> f <> "")
+    |> List.sort_uniq String.compare
+  in
+  List.iter
+    (fun file ->
+      if
+        Filename.is_relative file = false
+        || List.mem ".." (String.split_on_char '/' file)
+      then
+        fail
+          "swarm: scoped file %S must be a repo-relative path without .."
+          file)
+    files;
+  if cfg.task_file_limit > 0 && List.length files > cfg.task_file_limit
+  then
+    fail
+      "swarm: task scope has %d files, over the per-round limit %d        (efficiency default: shrink the round or raise taskFileLimit        via config.set); split into smaller rounds on the fixed pool"
+      (List.length files) cfg.task_file_limit;
+  files
+
 let apply_run_input st (w : worker) input task_prompt =
   (* Fixed assignments stick: explicit dispatch model,
      panel-picked model, and explicit tier. Judged by the
@@ -3619,6 +3885,48 @@ let apply_run_input st (w : worker) input task_prompt =
   if reallocates then
     apply_allocation w
       (allocation_of_input st.config st input ~task_text:task_prompt);
+  (match jstr_any [ "module"; "affinity" ] input with
+   | Some module_name -> w.module_name <- module_name
+   | None -> ());
+  let files = files_of_input input in
+  if files <> [] then begin
+    w.files_scope <- validate_files_scope st.config files;
+    w.file_report <- Json.Null
+  end;
+  (* ceremony tiers: explicit ceremony wins; else small
+     scoped task (<=2 files, not transcribe/audit kind) is
+     light (no claim/review/audit ceremony), else full *)
+  (match jstr "ceremony" input with
+   | Some ("light" | "full" as ceremony) -> w.ceremony <- ceremony
+   | Some other ->
+       fail "swarm: ceremony %S must be light|full" other
+   | None ->
+       let kind =
+         Option.value
+           (jstr_any [ "kind"; "taskKind" ] input)
+           ~default:w.task_kind
+       in
+       w.ceremony <-
+         (if
+            List.length w.files_scope > 0
+            && List.length w.files_scope <= 2
+            && not (List.mem kind [ "transcribe"; "audit"; "review" ])
+          then "light"
+          else "full"));
+  (* variant floor: transcribe/audit work never below
+     medium reasoning variant *)
+  let kind_now =
+    Option.value (jstr_any [ "kind"; "taskKind" ] input) ~default:w.task_kind
+  in
+  let requested_variant =
+    Option.value (jstr "variant" input) ~default:w.variant
+  in
+  w.variant <-
+    (if
+       List.mem kind_now [ "transcribe"; "audit"; "review" ]
+       && List.mem requested_variant [ ""; "low"; "minimal"; "none" ]
+     then "medium"
+     else requested_variant);
   match jstr_present "agent" input with
   | Some agent -> w.agent <- agent
   | None -> ()
@@ -3711,6 +4019,14 @@ let gate_block_message name blocking =
 
 let begin_run cfg (w : worker) =
   w.run_id <- w.run_id + 1;
+  w.round_no <- w.round_no + 1;
+  w.dispatch_at <- now_ms ();
+  if w.session_id <> "" then w.resume_session_id <- w.session_id;
+  w.audit_status <- "";
+  w.audit_note <- "";
+  w.audit_run_id <- 0;
+  w.audit_sha <- "";
+  if w.delivery_status <> "empty" then w.delivery_status <- "";
   (* a new run must not show the previous run's output as
      its own while queued/running (host refresh only
      overwrites on non-empty output) *)
@@ -3772,8 +4088,8 @@ let start_run_now ?parent_session_id ?(from_queue = false)
             started; not started"
            name
    | None -> ());
-  let prompt = worker_brief task_prompt in
-  let worktree, log_path, model, agent, run_id =
+  let worktree, log_path, model, agent, run_id, resume_id, variant,
+      round_no, module_name, files_scope =
     transact (fun st ->
         let _ = refresh_all_local st in
         match find_worker st name with
@@ -3853,7 +4169,32 @@ let start_run_now ?parent_session_id ?(from_queue = false)
               w.finished_at <- None;
               touch w
             end;
-            ((w.worktree, w.log_path, w.model, w.agent, run_id), true))
+            ( ( w.worktree,
+                w.log_path,
+                w.model,
+                w.agent,
+                run_id,
+                w.resume_session_id,
+                w.variant,
+                w.round_no,
+                w.module_name,
+                w.files_scope ),
+              true ))
+  in
+  (* Incremental brief: round 1 gets the full worker brief;
+     later rounds on the fixed worker send only the delta
+     plus ledger/scope pointers -- context resumes with the
+     session, re-sending the whole brief each round was
+     pure handoff cost. *)
+  let prompt =
+    if round_no <= 1 || resume_id = "" then worker_brief task_prompt
+    else
+      task_prompt
+      ^ Printf.sprintf
+          "\n\n[swarm delta round %d module %s] Continue in the            same session/worktree. Scoped files: [%s]. Coverage            ledger: swarm tool action ledger (transcribed !=            verified). Report per-file done|partial|not-started            via task.report; structured delivery goes on the            board, not only final text."
+          round_no
+          (if module_name = "" then "-" else module_name)
+          (String.concat ", " files_scope)
   in
   try
     (* Prefer a real host child session (session.spawn reverse
@@ -3878,6 +4219,11 @@ let start_run_now ?parent_session_id ?(from_queue = false)
                 ]
                @ (if model <> "" then [ ("model", str model) ] else [])
                @ (if agent <> "" then [ ("agent", str agent) ] else [])
+               @ (if variant <> "" then [ ("variant", str variant) ]
+                  else [])
+               @ (if resume_id <> "" then
+                    [ ("resumeSessionID", str resume_id) ]
+                  else [])
                @
                match parent_session_id with
                | Some id when id <> "" -> [ ("parentSessionID", str id) ]
@@ -4071,6 +4417,7 @@ let start_run ?parent_session_id ?(from_pending = false) name input prompt =
                  startedAt must not read as this run's *)
               w.started_at <- None;
               w.finished_at <- None;
+              w.queued_at <- now_ms ();
               w.queued_order <- st.next_seq;
               st.next_seq <- st.next_seq + 1;
               w.queued_input <-
@@ -4089,6 +4436,10 @@ let start_run ?parent_session_id ?(from_pending = false) name input prompt =
                                 "quota";
                                 "quotaState";
                                 "agent";
+                                "files";
+                                "filesScope";
+                                "module";
+                                "affinity";
                               ])
                           fields)
                  | _ -> Json.Object []);
@@ -6019,7 +6370,21 @@ let land_snapshot name =
               w.land_status,
               w.landed_sha,
               w.landed_target,
-              blocking_gates st.config w ),
+              blocking_gates st.config w
+              @ (if
+                   st.config.require_audit && w.ceremony <> "light"
+                   && (w.files_scope <> [] || w.fixed_slot > 0)
+                   && not
+                        (w.audit_status = "passed"
+                        && w.audit_run_id = w.run_id)
+                 then
+                   [
+                     ( "audit",
+                       (if w.audit_status = "" then "pending"
+                        else w.audit_status),
+                       "coordinator independent audit must pass before                         land (audit.run); branch stays isolated" );
+                   ]
+                 else []) ),
             dirty ))
 
 (* done lands; a retired worker's branch still lands
@@ -7699,7 +8064,46 @@ let tick () =
   (* auto-commit finished worktree workers outside the
      state lock; on the scheduler thread this is free, at
      a tool-call head it is one small git commit *)
-  List.iter auto_commit_worker !finished_done
+  List.iter auto_commit_worker !finished_done;
+  (* Empty-delivery auto-retry: done with no final text
+     is not a delivery; re-ask the same worker (same
+     worktree/session affinity) for its final report,
+     cap 2, then leave it error/empty for the coordinator
+     (switch model / re-dispatch). *)
+  let empty_retry =
+    transact (fun st ->
+        let names =
+          List.filter_map
+            (fun (w : worker) ->
+              if
+                w.state = "error" && w.land_status = "empty-delivery"
+                && w.delivery_status = "empty" && w.empty_retries <= 2
+                && String.trim w.task <> "" && w.worktree <> ""
+              then begin
+                w.delivery_status <- "retrying";
+                Some (w.name, w.task)
+              end
+              else None)
+            st.workers
+        in
+        (names, names <> []))
+  in
+  List.iter
+    (fun (name, task) ->
+      try
+        ignore
+          (start_run name (Json.Object [])
+             (task
+             ^ "\n\n[swarm empty-delivery retry] Your previous run                 completed with no final text, which does not count                 as a delivery. Continue in this same worktree and                 finish with a concrete final report: what changed,                 per-file done/partial/not-started for your scoped                 files, commit SHA if any, and remaining gaps."))
+      with _ ->
+        ignore
+          (with_state (fun st ->
+               (match find_worker st name with
+                | Some w when w.delivery_status = "retrying" ->
+                    w.delivery_status <- "empty"
+                | _ -> ());
+               ((), true))))
+    empty_retry
 
 let scheduler_started = ref false
 
@@ -7966,6 +8370,21 @@ let config_set input =
                fail "swarm: gates.maxRounds must be 0..100 (0 = unlimited)";
              cfg.gate_max_rounds <- value
          | None -> ());
+        (match jint "fixedPoolSize" input with
+         | Some value ->
+             if value < 0 || value > 64 then
+               fail "swarm: fixedPoolSize must be 0..64";
+             cfg.fixed_pool_size <- value
+         | None -> ());
+        (match jint "taskFileLimit" input with
+         | Some value ->
+             if value < 0 || value > 1000 then
+               fail "swarm: taskFileLimit must be 0..1000 (0=unlimited)";
+             cfg.task_file_limit <- value
+         | None -> ());
+        (match jbool "requireAudit" input with
+         | Some value -> cfg.require_audit <- value
+         | None -> ());
         (config_json st, true))
   in
   match result with
@@ -8079,6 +8498,32 @@ let prompt_of input =
    promotion owns the start, even if it already happened
    by the time the caller looks. *)
 let ensure_worker input context =
+  (* Fixed-pool module affinity: a dispatch naming a
+     module but no worker reuses that module's fixed
+     worker (same session/worktree/branch) instead of
+     creating a fresh worker every round. *)
+  let input =
+    match (jstr "name" input, jstr_any [ "module"; "affinity" ] input) with
+    | None, Some module_name -> (
+        let fixed_name =
+          transact (fun st ->
+              ( (match
+                   List.find_opt
+                     (fun (w : worker) ->
+                       w.module_name = module_name
+                       && w.state <> "retired")
+                     st.workers
+                 with
+                 | Some w -> Some w.name
+                 | None -> None),
+                false ))
+        in
+        match (fixed_name, input) with
+        | Some name, Json.Object fields ->
+            Json.Object (("name", str name) :: fields)
+        | _ -> input)
+    | _ -> input
+  in
   match jstr "name" input with
   | Some name ->
       let existing =
@@ -8699,6 +9144,772 @@ let parallel_action input context =
    counted, not listed as residue. scope:"all" is the
    explicit global view. No session in context (panel/CLI)
    keeps the global list, labelled scope "all". *)
+
+(* ---------- fixed pool / scope / ledger / audit / efficiency ----------
+   User 2027-01-01 swarm efficiency feedback: fixed workers
+   reused by module, per-round explicit file list, coverage
+   ledger (transcribed != verified), coordinator independent
+   audit before land, registered interface contracts, branch
+   isolation until audit passes, efficiency metrics with
+   automatic adjustment hints. Empty delivery never counts. *)
+
+let scoped_name_of input =
+  match jstr_any [ "name"; "worker" ] input with
+  | Some name -> name
+  | None -> fail "swarm: this action needs a worker name"
+
+let ledger_stats st =
+  let count status =
+    List.length
+      (List.filter
+         (fun entry -> jstr "status" entry = Some status)
+         st.ledger)
+  in
+  Json.Object
+    [
+      ("total", num (List.length st.ledger));
+      ("pending", num (count "pending"));
+      ("transcribed", num (count "transcribed"));
+      ("verified", num (count "verified"));
+      ( "missingDeps",
+        num
+          (List.fold_left
+             (fun acc entry ->
+               acc
+               + List.length
+                   (Option.value (jarr "missingDeps" entry) ~default:[]))
+             0 st.ledger) );
+    ]
+
+let record_round st (w : worker) ~files_done ~files_total =
+  let queue_wait =
+    match w.started_at with
+    | Some started when w.queued_at > 0 && started >= w.queued_at ->
+        started - w.queued_at
+    | _ -> 0
+  in
+  let run_ms =
+    match (w.started_at, w.finished_at) with
+    | Some started, Some finished when finished >= started ->
+        finished - started
+    | Some started, _ -> max 0 (now_ms () - started)
+    | _ -> 0
+  in
+  let entry =
+    Json.Object
+      [
+        ("worker", str w.name);
+        ("module", str w.module_name);
+        ("round", num w.round_no);
+        ("runId", num w.run_id);
+        ("filesDone", num files_done);
+        ("filesTotal", num files_total);
+        ("queueWaitMs", num queue_wait);
+        ("runMs", num run_ms);
+        ("auditMs", num w.audit_ms);
+        ("reused", Json.Bool (w.round_no > 1));
+        ("emptyRetries", num w.empty_retries);
+        ("at", num (now_ms ()));
+      ]
+  in
+  (* replace same worker+run entry (report then audit) *)
+  let kept =
+    List.filter
+      (fun e ->
+        not
+          (jstr "worker" e = Some w.name
+          && jint "runId" e = Some w.run_id))
+      st.rounds
+  in
+  let rounds = kept @ [ entry ] in
+  let excess = List.length rounds - 200 in
+  st.rounds <-
+    (if excess > 0 then
+       List.filteri (fun i _ -> i >= excess) rounds
+     else rounds)
+
+let efficiency_json st =
+  let rounds = st.rounds in
+  let sum field =
+    List.fold_left
+      (fun acc e -> acc + Option.value (jint field e) ~default:0)
+      0 rounds
+  in
+  let files_done = sum "filesDone" in
+  let files_total = sum "filesTotal" in
+  let queue_wait = sum "queueWaitMs" in
+  let run_ms = sum "runMs" in
+  let audit_ms = sum "auditMs" in
+  let reused =
+    List.length
+      (List.filter (fun e -> jbool "reused" e = Some true) rounds)
+  in
+  let idle_workers =
+    List.length
+      (List.filter
+         (fun (w : worker) -> w.state = "idle" && w.fixed_slot > 0)
+         st.workers)
+  in
+  let empty_workers =
+    List.filter
+      (fun (w : worker) -> w.delivery_status = "empty")
+      st.workers
+    |> List.map (fun (w : worker) -> w.name)
+  in
+  let completion_pct =
+    if files_total = 0 then 100 else files_done * 100 / files_total
+  in
+  let suggestions = ref [] in
+  let suggest text = suggestions := text :: !suggestions in
+  if files_total > 0 && completion_pct < 50 then
+    suggest
+      "completion below 50%: shrink per-round file scope \
+       (taskFileLimit) before adding workers";
+  if run_ms > 0 && queue_wait > run_ms then
+    suggest
+      "queue wait exceeds run time: raise threads or reduce \
+       concurrent dispatches (fewer, larger rounds on fixed pool)";
+  if idle_workers > 0 && List.length rounds > 0 && reused = 0 then
+    suggest
+      "fixed workers idle while new workers are created: dispatch \
+       by module affinity to reuse sessions/worktrees";
+  if audit_ms > 0 && run_ms > 0 && audit_ms > run_ms / 2 then
+    suggest
+      "audit time is over half of run time: audit incrementally \
+       per file batch instead of one end-of-round audit";
+  if empty_workers <> [] then
+    suggest
+      ("empty deliveries (not counted): "
+      ^ String.concat ", " empty_workers
+      ^ " -- auto-retry asks for final text; if repeated, switch model");
+  Json.Object
+    [
+      ("rounds", num (List.length rounds));
+      ("filesDone", num files_done);
+      ("filesTotal", num files_total);
+      ("completionPct", num completion_pct);
+      ("queueWaitMs", num queue_wait);
+      ("runMs", num run_ms);
+      ("auditMs", num audit_ms);
+      ("reusedRounds", num reused);
+      ("handoffCreations", num (List.length rounds - reused));
+      ("idleFixedWorkers", num idle_workers);
+      ("emptyDeliveries", Json.Array (List.map str empty_workers));
+      ("suggestions", Json.Array (List.map str (List.rev !suggestions)));
+      ("recentRounds", Json.Array rounds);
+    ]
+
+let fixed_pool_action input context =
+  let modules =
+    match jarr "modules" input with
+    | Some items -> List.filter_map Json.as_string items
+    | None -> (
+        match jstr_any [ "module"; "affinity" ] input with
+        | Some module_name -> [ module_name ]
+        | None -> [])
+  in
+  let size =
+    match jint "size" input with
+    | Some n -> n
+    | None ->
+        if modules <> [] then List.length modules
+        else
+          transact (fun st -> (st.config.fixed_pool_size, false))
+  in
+  if size < 1 || size > 64 then
+    fail "swarm: fixed pool size must be 1..64";
+  let modules =
+    if modules <> [] then modules
+    else List.init size (fun i -> Printf.sprintf "fixed-%d" (i + 1))
+  in
+  if List.length modules > size && jint "size" input <> None then
+    fail "swarm: modules (%d) exceed fixed pool size %d"
+      (List.length modules) size;
+  transact (fun st ->
+      st.config.fixed_pool_size <- size;
+      ((), true));
+  let created = ref 0 in
+  let reused = ref 0 in
+  let workers =
+    List.mapi
+      (fun i module_name ->
+        let existing =
+          transact (fun st ->
+              ( List.find_opt
+                  (fun (w : worker) ->
+                    w.module_name = module_name && w.state <> "retired")
+                  st.workers
+                |> Option.map (fun (w : worker) -> w.name),
+                false ))
+        in
+        match existing with
+        | Some name ->
+            incr reused;
+            transact (fun st ->
+                (match find_worker st name with
+                 | Some w -> w.fixed_slot <- i + 1
+                 | None -> ());
+                ((), true));
+            worker_snapshot name
+        | None ->
+            incr created;
+            (* prewarm: create idle with worktree now, so the
+               first dispatch does not pay creation handoff *)
+            let create_input =
+              Json.Object
+                ([
+                   ("name", str module_name);
+                   ("module", str module_name);
+                   ("fixedSlot", num (i + 1));
+                   ("spawn", Json.Bool false);
+                 ]
+                @ (match input with
+                   | Json.Object fields ->
+                       List.filter
+                         (fun (key, _) ->
+                           List.mem key
+                             [ "repo"; "directory"; "model"; "tier";
+                               "role"; "agent"; "branch"; "baseRef" ])
+                         fields
+                   | _ -> []))
+            in
+            let name, _pending = create_worker create_input context in
+            worker_snapshot name)
+      modules
+  in
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ("fixedPoolSize", num size);
+      ("created", num !created);
+      ("reused", num !reused);
+      ("workers", Json.Array workers);
+      ( "note",
+        str
+          "fixed workers are prewarmed idle; dispatch with \
+           module:<name> (no worker name) to reuse the same \
+           session/worktree/branch each round" );
+    ]
+
+let scope_action input =
+  let name = scoped_name_of input in
+  let files = files_of_input input in
+  if files = [] then
+    fail "swarm: task.scope needs files:[repo-relative paths]";
+  transact (fun st ->
+      match find_worker st name with
+      | None -> fail "swarm: no worker named %S" name
+      | Some w ->
+          w.files_scope <- validate_files_scope st.config files;
+          w.file_report <- Json.Null;
+          (match jstr_any [ "module"; "affinity" ] input with
+           | Some module_name -> w.module_name <- module_name
+           | None -> ());
+          (* interface references must be registered first *)
+          let refs =
+            match jarr "interfaces" input with
+            | Some items -> List.filter_map Json.as_string items
+            | None -> []
+          in
+          List.iter
+            (fun ref_name ->
+              if
+                not
+                  (List.exists
+                     (fun e -> jstr "name" e = Some ref_name)
+                     st.interfaces)
+              then
+                fail
+                  "swarm: interface %S is not registered; register it \
+                   with interface.register before dispatch (workers \
+                   must not invent cross-module contracts)"
+                  ref_name)
+            refs;
+          touch w;
+          ( Json.Object
+              [
+                ("ok", Json.Bool true);
+                ("worker", worker_to_json ~cfg:st.config w);
+                ("filesScope", Json.Array (List.map str w.files_scope));
+              ],
+            true ))
+
+let apply_sparse_checkout name =
+  (* Shared object pool is inherent to git worktree; sparse
+     checkout additionally limits the working tree to the
+     scoped directories when OPENCODE_SWARM_SPARSE=1. *)
+  if env "OPENCODE_SWARM_SPARSE" = Some "1" then
+    let target =
+      transact (fun st ->
+          ( (match find_worker st name with
+             | Some w when w.worktree <> "" && w.files_scope <> [] ->
+                 Some (w.worktree, w.files_scope)
+             | _ -> None),
+            false ))
+    in
+    match target with
+    | None -> ()
+    | Some (worktree, files) ->
+        let dirs =
+          List.map Filename.dirname files
+          |> List.sort_uniq String.compare
+        in
+        ignore (git worktree [ "sparse-checkout"; "init"; "--cone" ]);
+        ignore
+          (git worktree ("sparse-checkout" :: "set" :: dirs))
+
+let report_action input =
+  let name = scoped_name_of input in
+  let items =
+    match jarr "items" input with
+    | Some items -> items
+    | None -> fail "swarm: task.report needs items:[{file,status}]"
+  in
+  let parsed =
+    List.map
+      (fun item ->
+        let file =
+          match jstr "file" item with
+          | Some file -> file
+          | None -> fail "swarm: task.report item needs file"
+        in
+        let status =
+          match jstr "status" item with
+          | Some ("done" | "partial" | "not-started" as status) -> status
+          | _ ->
+              fail
+                "swarm: task.report status for %S must be \
+                 done|partial|not-started"
+                file
+        in
+        (file, status, item))
+      items
+  in
+  let snapshot, files_done, files_total, worktree, scope =
+    transact (fun st ->
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w ->
+            if w.delivery_status = "empty" then
+              fail
+                "swarm: worker %S has an empty delivery (done with \
+                 no final text); it does not count -- wait for the \
+                 auto-retry or re-dispatch before reporting coverage"
+                name;
+            if w.files_scope = [] then
+              fail
+                "swarm: worker %S has no file scope; set task.scope \
+                 or dispatch with files:[...] first"
+                name;
+            List.iter
+              (fun (file, _, _) ->
+                if not (List.mem file w.files_scope) then
+                  fail
+                    "swarm: report file %S is outside worker %S scope \
+                     [%s]; out-of-scope work is not counted"
+                    file name (String.concat ", " w.files_scope))
+              parsed;
+            let missing =
+              List.filter
+                (fun file ->
+                  not (List.exists (fun (f, _, _) -> f = file) parsed))
+                w.files_scope
+            in
+            if missing <> [] then
+              fail
+                "swarm: task.report must cover every scoped file; \
+                 missing: %s (mark not-started explicitly)"
+                (String.concat ", " missing);
+            w.file_report <- Json.Array items;
+            let done_count =
+              List.length
+                (List.filter (fun (_, status, _) -> status = "done") parsed)
+            in
+            record_round st w ~files_done:done_count
+              ~files_total:(List.length w.files_scope);
+            ignore
+              (append_board st ~channel:"swarm" ~kind:"task-report"
+                 ~text:
+                   (Printf.sprintf
+                      "worker %s round %d report: %d/%d files done"
+                      name w.round_no done_count
+                      (List.length w.files_scope))
+                 ~from_:name ~to_:"coordinator" ~task_id:""
+                 ~claim_ref:""
+                 ~meta:
+                   (Json.Object
+                      [
+                        ("structuredDelivery", Json.Bool true);
+                        ("worker", str name);
+                        ("round", num w.round_no);
+                        ("generation", num w.generation);
+                        ("filesDone", num done_count);
+                        ("filesTotal", num (List.length w.files_scope));
+                        ("items", Json.Array items);
+                      ]));
+            touch w;
+            ( ( worker_to_json ~cfg:st.config w,
+                done_count,
+                List.length w.files_scope,
+                w.worktree,
+                w.files_scope ),
+              true ))
+  in
+  (* incremental submit: commit scoped files now, do not
+     wait for the whole batch/round to land *)
+  let committed =
+    if jbool "commit" input = Some true && worktree <> "" then begin
+      let code, output = git worktree ("add" :: "--" :: scope) in
+      if code <> 0 then
+        fail "swarm: scoped git add failed in %s: %s" worktree output;
+      refuse_staged_sensitive worktree;
+      let staged_code, _ =
+        git worktree [ "diff"; "--cached"; "--quiet" ]
+      in
+      if staged_code = 0 then ""
+      else begin
+        let code, output =
+          run_capture (git_bin ())
+            (git_identity_args worktree
+            @ [ "-C"; worktree; "commit"; "-m";
+                Printf.sprintf "swarm: %s round scoped files" name ])
+        in
+        if code <> 0 then
+          fail "swarm: scoped commit failed for %S: %s" name output;
+        let _, sha = git worktree [ "rev-parse"; "HEAD" ] in
+        String.trim sha
+      end
+    end
+    else ""
+  in
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ("worker", snapshot);
+      ("filesDone", num files_done);
+      ("filesTotal", num files_total);
+      ("committedSha", str committed);
+    ]
+
+let ledger_action input =
+  let entries =
+    match jarr "entries" input with
+    | Some entries -> entries
+    | None -> (
+        match Json.find "entry" input with
+        | Some entry -> [ entry ]
+        | None -> [])
+  in
+  transact (fun st ->
+      List.iter
+        (fun entry ->
+          let upstream =
+            match jstr "upstream" entry with
+            | Some value -> value
+            | None -> fail "swarm: ledger entry needs upstream"
+          in
+          let target =
+            match jstr "target" entry with
+            | Some value -> value
+            | None -> fail "swarm: ledger entry needs target"
+          in
+          let status =
+            match jstr "status" entry with
+            | Some ("pending" | "transcribed" | "verified" as status) ->
+                status
+            | Some other ->
+                fail
+                  "swarm: ledger status %S must be \
+                   pending|transcribed|verified"
+                  other
+            | None -> "pending"
+          in
+          (* verified is coordinator-audited equivalence, not
+             worker self-report; empty delivery never counts *)
+          (if status = "verified" then
+             match jstr "worker" entry with
+             | Some worker_name -> (
+                 match find_worker st worker_name with
+                 | Some w
+                   when w.audit_status = "passed"
+                        && w.delivery_status <> "empty" ->
+                     ()
+                 | Some _ ->
+                     fail
+                       "swarm: ledger verified for %S needs worker %S \
+                        audit passed with a real delivery first \
+                        (transcribed != verified)"
+                       upstream worker_name
+                 | None ->
+                     fail "swarm: ledger worker %S not in pool"
+                       worker_name)
+             | None ->
+                 fail
+                   "swarm: ledger verified entry needs worker with a \
+                    passed audit");
+          let normalized =
+            Json.Object
+              [
+                ("upstream", str upstream);
+                ( "upstreamFunction",
+                  str
+                    (Option.value (jstr "upstreamFunction" entry)
+                       ~default:"") );
+                ("target", str target);
+                ("status", str status);
+                ("worker", str (Option.value (jstr "worker" entry) ~default:""));
+                ("sha", str (Option.value (jstr "sha" entry) ~default:""));
+                ( "missingDeps",
+                  Json.Array
+                    (Option.value (jarr "missingDeps" entry) ~default:[]) );
+                ("updatedAt", num (now_ms ()));
+              ]
+          in
+          st.ledger <-
+            normalized
+            :: List.filter
+                 (fun e ->
+                   not
+                     (jstr "upstream" e = Some upstream
+                     && jstr "target" e = Some target))
+                 st.ledger)
+        entries;
+      ( Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("ledger", Json.Array st.ledger);
+            ("stats", ledger_stats st);
+          ],
+        entries <> [] ))
+
+let interface_action input =
+  let name = jstr "name" input in
+  let definition = jstr_any [ "definition"; "contract"; "signature" ] input in
+  transact (fun st ->
+      (match (name, definition) with
+       | Some name, Some definition -> (
+           match
+             List.find_opt (fun e -> jstr "name" e = Some name) st.interfaces
+           with
+           | Some existing
+             when jstr "definition" existing <> Some definition ->
+               fail
+                 "swarm: interface %S already registered with a \
+                  different definition (%S); workers must use the \
+                  registered contract, not invent their own -- \
+                  update it explicitly with force:true"
+                 name
+                 (Option.value (jstr "definition" existing) ~default:"")
+           | _ ->
+               if jbool "force" input = Some true then
+                 st.interfaces <-
+                   List.filter
+                     (fun e -> jstr "name" e <> Some name)
+                     st.interfaces;
+               if
+                 not
+                   (List.exists
+                      (fun e -> jstr "name" e = Some name)
+                      st.interfaces)
+               then
+                 st.interfaces <-
+                   Json.Object
+                     [
+                       ("name", str name);
+                       ("definition", str definition);
+                       ( "owner",
+                         str (Option.value (jstr "owner" input) ~default:"") );
+                       ("updatedAt", num (now_ms ()));
+                     ]
+                   :: st.interfaces)
+       | Some _, None ->
+           fail "swarm: interface.register needs definition"
+       | _ -> ());
+      ( Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("interfaces", Json.Array st.interfaces);
+          ],
+        name <> None ))
+
+let changed_files_of (w : worker) =
+  let dirty =
+    if w.worktree = "" || not (Sys.file_exists w.worktree) then []
+    else
+      let code, status = git w.worktree [ "status"; "--porcelain" ] in
+      if code <> 0 then []
+      else
+        String.split_on_char '\n' status
+        |> List.filter_map (fun line ->
+               (* git helper trims the whole output, so the
+                  first porcelain line may lose its leading
+                  space: parse by last space / rename arrow *)
+               let line = String.trim line in
+               if line = "" then None
+               else
+                 match String.rindex_opt line ' ' with
+                 | Some i ->
+                     Some
+                       (String.sub line (i + 1)
+                          (String.length line - i - 1))
+                 | None -> Some line)
+  in
+  let committed =
+    if w.repo = "" || w.branch = "" then []
+    else
+      let code, base =
+        git w.repo [ "merge-base"; "HEAD"; w.branch ]
+      in
+      if code <> 0 then []
+      else
+        let code, names =
+          git w.repo
+            [ "diff"; "--name-only"; String.trim base ^ ".." ^ w.branch ]
+        in
+        if code <> 0 then []
+        else
+          String.split_on_char '\n' names
+          |> List.map String.trim
+          |> List.filter (fun f -> f <> "")
+  in
+  List.sort_uniq String.compare (dirty @ committed)
+
+let audit_action input =
+  let name = scoped_name_of input in
+  let started = now_ms () in
+  let snapshot =
+    transact (fun st ->
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w -> ((w, st.ledger, st.interfaces), false))
+  in
+  let w, ledger, interfaces = snapshot in
+  let changed = changed_files_of w in
+  let out_of_scope =
+    if w.files_scope = [] then []
+    else List.filter (fun f -> not (List.mem f w.files_scope)) changed
+  in
+  let reported_done =
+    match w.file_report with
+    | Json.Array items ->
+        List.filter_map
+          (fun item ->
+            if jstr "status" item = Some "done" then jstr "file" item
+            else None)
+          items
+    | _ -> []
+  in
+  let omissions =
+    List.filter
+      (fun file -> not (List.mem file reported_done))
+      w.files_scope
+  in
+  let pending_ledger =
+    List.filter
+      (fun e ->
+        jstr "worker" e = Some name && jstr "status" e = Some "pending")
+      ledger
+    |> List.filter_map (fun e -> jstr "upstream" e)
+  in
+  (* simplification markers in added lines of the branch diff *)
+  let simplified =
+    if w.repo = "" || w.branch = "" then []
+    else
+      let code, base = git w.repo [ "merge-base"; "HEAD"; w.branch ] in
+      if code <> 0 then []
+      else
+        let code, diff =
+          git w.repo [ "diff"; String.trim base ^ ".." ^ w.branch ]
+        in
+        if code <> 0 then []
+        else
+          String.split_on_char '\n' diff
+          |> List.filter (fun line ->
+                 String.length line > 1 && line.[0] = '+'
+                 && List.exists (contains (lowercase line))
+                      [ "todo"; "fixme"; "not implemented"; "stub";
+                        "placeholder"; "simplified" ])
+          |> List.map (fun line -> utf8_truncate line 120)
+  in
+  let interface_conflicts =
+    let seen = Hashtbl.create 16 in
+    List.filter_map
+      (fun e ->
+        match (jstr "name" e, jstr "definition" e) with
+        | Some n, Some d -> (
+            match Hashtbl.find_opt seen n with
+            | Some prev when prev <> d -> Some n
+            | _ ->
+                Hashtbl.replace seen n d;
+                None)
+        | _ -> None)
+      interfaces
+  in
+  let problems =
+    (if w.delivery_status = "empty" then [ "empty delivery" ] else [])
+    @ List.map (fun f -> "out-of-scope: " ^ f) out_of_scope
+    @ List.map (fun f -> "not done: " ^ f) omissions
+    @ List.map (fun f -> "ledger pending: " ^ f) pending_ledger
+    @ List.map (fun f -> "simplification marker: " ^ f) simplified
+    @ List.map (fun f -> "interface conflict: " ^ f) interface_conflicts
+  in
+  let passed = problems = [] in
+  let audit_ms = max 0 (now_ms () - started) in
+  let tip =
+    if w.repo <> "" && w.branch <> "" then
+      let code, sha = git w.repo [ "rev-parse"; "--verify"; w.branch ] in
+      if code = 0 then String.trim sha else ""
+    else ""
+  in
+  transact (fun st ->
+      match find_worker st name with
+      | None -> fail "swarm: no worker named %S" name
+      | Some worker ->
+          worker.audit_status <- (if passed then "passed" else "failed");
+          worker.audit_note <- String.concat "; " problems;
+          worker.audit_at <- now_ms ();
+          worker.audit_run_id <- worker.run_id;
+          worker.audit_sha <- tip;
+          worker.audit_ms <- audit_ms;
+          record_round st worker
+            ~files_done:(List.length reported_done)
+            ~files_total:(List.length worker.files_scope);
+          ignore
+            (append_board st ~channel:"swarm" ~kind:"audit"
+               ~text:
+                 (Printf.sprintf "audit %s %s (%dms)%s" name
+                    worker.audit_status audit_ms
+                    (if problems = [] then ""
+                     else ": " ^ String.concat "; " problems))
+               ~from_:"coordinator" ~to_:name ~task_id:"" ~claim_ref:""
+               ~meta:Json.Null);
+          touch worker;
+          ( Json.Object
+              [
+                ("ok", Json.Bool true);
+                ("worker", worker_to_json ~cfg:st.config worker);
+                ("auditPassed", Json.Bool passed);
+                ("problems", Json.Array (List.map str problems));
+                ("changedFiles", Json.Array (List.map str changed));
+                ("outOfScope", Json.Array (List.map str out_of_scope));
+                ("omissions", Json.Array (List.map str omissions));
+                ("auditMs", num audit_ms);
+                ("efficiency", efficiency_json st);
+              ],
+            true ))
+
+let efficiency_action () =
+  transact (fun st ->
+      ( Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("efficiency", efficiency_json st);
+            ("ledgerStats", ledger_stats st);
+            ("config", config_to_json st.config);
+          ],
+        false ))
+
+
 let pool_list input context =
   refresh_host_workers ();
   (try promote_queued () with _ -> ());
@@ -8736,6 +9947,10 @@ let pool_list input context =
             ( "retiredNames",
               Json.Array (List.map str st.retired_names) );
             ("config", config_to_json st.config);
+            ("ledger", Json.Array st.ledger);
+            ("ledgerStats", ledger_stats st);
+            ("interfaces", Json.Array st.interfaces);
+            ("efficiency", efficiency_json st);
             ("allocationRules", allocation_rules_json);
             ("statePath", str (state_path ()));
             ("locale", str (i18n_locale ()));
@@ -8843,7 +10058,14 @@ let help_json =
                "workflow.agent {name?,prompt,role?,model?,tier?,background?,timeoutMs?}";
                "workflow.parallel {tasks:[{name?,prompt,...}],await?,timeoutMs?} (spawn wave, background by default; await joins capped)";
                "pool.land {name,force?,ignoreUntracked?,stash?,autoRetire?,removeWorktree?,deleteBranch?} / land {names:[...]|all:true (this session; scope:all global),target?,push?,force?,precheck?,partial?} (done+retired branches land, force:true also error/killed/idle; batch merge-tree conflict precheck, all-or-nothing unless partial:true; after verified land auto-retire+worktree/branch cleanup unless autoRetire:false; worktree kept until land)";
-               "config / config.set {maxWorkers?,threads? (0..64 concurrency cap, 0=unlimited; /swarm-threads),models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong}}";
+               "config / config.set {maxWorkers?,threads? (0..64 concurrency cap, 0=unlimited; /swarm-threads),models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong},fixedPoolSize? (default 3),taskFileLimit? (default 8 files/round),requireAudit? (default true)}";
+               "pool.fixed {modules:[...],size?,repo?,model?} (prewarm fixed workers; dispatch module:<name> without name reuses same session/worktree/branch)";
+               "dispatch files:[...] / task.scope {name,files,interfaces?} (explicit per-round file list, limit enforced; out-of-scope changes blocked at audit/land)";
+               "task.report {name,items:[{file,status:done|partial|not-started}],commit?} (must cover every scoped file; commit:true incremental scoped commit; empty delivery cannot report)";
+               "ledger {entries:[{upstream,upstreamFunction?,target,status:pending|transcribed|verified,worker,sha?,missingDeps?}]} (verified needs passed audit + real delivery; transcribed != verified)";
+               "interface.register {name,definition,owner?,force?} / interface.list (conflicting redefinition refused)";
+               "audit.run {name} (coordinator independent check: out-of-scope/omissions/ledger pending/simplification markers/interface conflicts/empty delivery; land blocked until passed for scoped/fixed workers)";
+               "efficiency (rounds, files done/total, completion%, queue wait, run/audit ms, reuse vs handoff creations, empty deliveries, adjustment suggestions)";
              ]) );
       ("allocationRules", allocation_rules_json);
       ( "toolPriority",
@@ -9075,7 +10297,9 @@ let caller_is_worker context =
 
 let worker_allowed_action = function
   | "help" | "pool.list" | "board.post" | "board.claim"
-  | "board.review" | "board.list" | "quota" | "config" -> true
+  | "board.review" | "board.list" | "quota" | "config"
+  | "task.report" | "task.scope" | "ledger" | "ledger.list"
+  | "interface.list" | "efficiency" -> true
   | _ -> false
 
 let handle ~input ~context =
@@ -9183,6 +10407,17 @@ let handle ~input ~context =
       | "workflow.agent" -> agent_action input context
       | "workflow.parallel" -> parallel_action input context
       | "pool.land" | "workflow.land" | "land" -> land_action input context
+      | "pool.fixed" | "fixed" -> fixed_pool_action input context
+      | "task.scope" | "pool.scope" ->
+          let result = scope_action input in
+          (try apply_sparse_checkout (scoped_name_of input) with _ -> ());
+          result
+      | "task.report" | "pool.report" -> report_action input
+      | "ledger" | "ledger.add" | "ledger.list" -> ledger_action input
+      | "interface.register" | "interface.list" | "interface" ->
+          interface_action input
+      | "audit.run" | "audit" | "pool.audit" -> audit_action input
+      | "efficiency" | "pool.efficiency" -> efficiency_action ()
       | "config" -> config_get ()
       | "config.set" ->
           let result = config_set input in

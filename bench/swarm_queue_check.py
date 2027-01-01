@@ -135,7 +135,7 @@ status[w["beta"]["sessionID"]] = "done"; workers()
 next_sid = f"ses_{seq[0] + 1}"
 ev = {"type": "board.message", "kind": "worker-done", "channel": "swarm",
       "text": f"worker {next_sid} done",
-      "meta": {"to": "coordinator", "sessionID": next_sid, "state": "done"}}
+      "meta": {"to": "coordinator", "sessionID": next_sid, "state": "done", "output": "final text"}}
 call("emit_event", {"event": ev})
 r = tool({"action": "workflow.agent", "name": "gamma", "prompt": "TASK-G", "worktree": False},
          {"directory": ROOT + "/repo", "sessionID": "parent-3"})
@@ -163,6 +163,7 @@ status[w["beta"]["sessionID"]] = "done"; workers()
 # Seed a worker record pointing at our zombie child; the server is not
 # its parent, so this is the panel/restarted-server view.
 zombie = subprocess.Popen(["true"]); time.sleep(0.3)
+open(ROOT + "/zomb.log", "w").write("final text\n")
 st = json.load(open(ROOT + "/swarm.json"))
 st["workers"].append({
     "name": "zomb", "role": "worker", "model": "", "modelRule": "", "tier": "",

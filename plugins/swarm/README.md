@@ -264,3 +264,72 @@ the plugin directory (state file can stay or be deleted).
 Lite builds have no plugin host and are unaffected. The
 bundled coordinator skill is at
 `skills/swarm-coordinator/SKILL.md`.
+
+## Fixed pool, scope, ledger, audit, efficiency (2027-01-01)
+
+- `pool.fixed {modules:[...], size?}` prewarms fixed workers
+  (default size 3, `fixedPoolSize`); dispatch with
+  `module:<name>` and no worker name reuses that module's
+  worker/session/worktree/branch every round instead of
+  creating a fresh worker (less handoff/queue cost).
+- Per-round explicit file scope: dispatch `files:[...]` or
+  `task.scope {name, files, interfaces?}`; repo-relative
+  only, `taskFileLimit` default 8 files/round enforced.
+  `task.report {name, items:[{file,status}], commit?}` must
+  cover every scoped file (`done|partial|not-started`);
+  out-of-scope report/audit changes are blocked, and
+  `commit:true` incrementally commits scoped files without
+  waiting for the whole batch.
+- Coverage ledger: `ledger {entries:[{upstream,
+  upstreamFunction?, target, status, worker, sha?,
+  missingDeps?}]}`; `transcribed` and `verified` are counted
+  separately, and `verified` requires a passed coordinator
+  audit with a real delivery.
+- Interface contracts: `interface.register {name, definition}`
+  refuses conflicting redefinition; scoped dispatch may only
+  reference registered interfaces.
+- Coordinator independent audit: `audit.run {name}` checks
+  out-of-scope files, omissions, pending ledger entries,
+  simplification markers, interface conflicts and empty
+  delivery. Land is blocked until audit passes for
+  scoped/fixed workers (`requireAudit` default true); the
+  branch stays isolated until then.
+- Efficiency: `efficiency` and the panel wave view show
+  rounds, files done/total + completion %, queue wait,
+  run/audit ms, reused rounds vs handoff creations, idle
+  fixed workers, empty deliveries and adjustment hints
+  (shrink scope / raise threads / reuse by module / audit
+  incrementally / switch model).
+- Empty completion is not a delivery: a worker settling
+  done with no final text becomes `error` /
+  `empty-delivery`, is auto-retried with an explicit
+  final-report ask (cap 2), never auto-commits, cannot
+  report coverage, and is shown as EMPTY-DELIVERY.
+- With 0 active workers the composer preview and sidebar
+  Swarm section auto-hide; manual `/swarm` still opens
+  history.
+
+Root-cause efficiency (2027-01-01, second round):
+1. Session resume: re-dispatch passes `resumeSessionID`
+   (previous session) to the generic host `session.spawn`
+   hook; fixed worker = fixed context. Unknown resume id
+   is an explicit host error, never a silent fresh session.
+2. Name generations: a retired name is reused as-is with
+   `generation+1` (worktree/branch reused); identity is
+   decoupled from batch. Only a live same-name clash
+   increments to `foo-2`.
+3. Incremental brief: round 1 full brief; later rounds
+   send only the delta + scope/ledger pointers.
+4. Structured delivery: `task.report` posts board meta
+   `{structuredDelivery, filesDone/Total, items, round,
+   generation}`; audit reads report/ledger, not the
+   4000-char outputTail.
+5. Variant floor: `transcribe`/`audit`/`review` kinds
+   never run below `medium` variant (host model ref
+   carries it).
+6. Ceremony tiers: small scoped tasks (<=2 files, not
+   transcribe/audit/review) are `light` — no audit/land
+   ceremony; explicit `ceremony:"light"|"full"` wins.
+7. Sparse/shared: git worktree already shares the object
+   pool; `OPENCODE_SWARM_SPARSE=1` applies sparse-checkout
+   limited to scoped directories on `task.scope`.

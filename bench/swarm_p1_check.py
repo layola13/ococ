@@ -223,8 +223,8 @@ check("4 setup: landStatus landed + auto-retired", w1["landStatus"] == "landed"
       and w1["state"] == "retired", w1)
 r = srv.tool({"action": "workflow.agent", "name": "w1", "prompt": "TASK-2"}, repo4)
 w1 = r["worker"]
-check("4 re-dispatch increments retired name, fresh land state",
-      w1["name"] == "w1-2" and w1.get("requestedName") == "w1"
+check("4 re-dispatch reuses retired name generation 2, fresh land state",
+      w1["name"] == "w1" and w1.get("generation") == 2
       and w1["landStatus"] == "" and w1["committedSha"] == ""
       and w1["landedSha"] == "", w1)
 sid2 = w1["sessionID"]
@@ -235,12 +235,12 @@ srv.call("emit_event", {"event": {
     "meta": {"to": "coordinator", "sessionID": sid1, "state": "done",
              "taskRunId": run1}}})
 check("4 stale worker-done does not settle new run",
-      srv.workers(repo4)["w1-2"]["state"] == "running",
-      srv.workers(repo4)["w1-2"])
+      srv.workers(repo4)["w1"]["state"] == "running",
+      srv.workers(repo4)["w1"])
 with open(w1["worktree"] + "/two.txt", "w") as f:
     f.write("two\n")
 srv.status[sid2] = "done"
-check("4 task2 done", srv.workers(repo4)["w1-2"]["state"] == "done")
+check("4 task2 done", srv.workers(repo4)["w1"]["state"] == "done")
 r = srv.tool({"action": "pool.land", "all": True}, repo4)
 check("4 land all lands reused worker's new work",
       r.get("landed") == 1 and os.path.exists(repo4 + "/two.txt"), r)
