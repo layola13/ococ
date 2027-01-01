@@ -5787,10 +5787,20 @@ function itemImages(item: Record<string, unknown>): WorkbenchImage[] | undefined
         }]
       : undefined;
   }
+  /* Backend history projection (chat search, user 2027-01-01)
+     carries attachments as top-level images/files on the item;
+     content blocks are the other shape. Read both. */
+  const topImages = (Array.isArray(item.images) ? item.images : [])
+    .map((entry): WorkbenchImage | null => {
+      const block = asRecord(entry);
+      const url = stringValue(block.url) ?? stringValue(block.path);
+      return url ? { url, name: stringValue(block.name), detail: stringValue(block.detail) } : null;
+    })
+    .filter(isPresent);
   if (!Array.isArray(item.content)) {
-    return undefined;
+    return topImages.length > 0 ? topImages : undefined;
   }
-  const images = item.content
+  const images = [...topImages, ...item.content
     .map((entry): WorkbenchImage | null => {
       const block = asRecord(entry);
       if (block.type === "image") {
@@ -5807,15 +5817,30 @@ function itemImages(item: Record<string, unknown>): WorkbenchImage[] | undefined
       }
       return null;
     })
-    .filter(isPresent);
+    .filter(isPresent)];
   return images.length > 0 ? images : undefined;
 }
 
 function itemFiles(item: Record<string, unknown>): WorkbenchFile[] | undefined {
+  const topFiles = (Array.isArray(item.files) ? item.files : [])
+    .map((entry): WorkbenchFile | null => {
+      const block = asRecord(entry);
+      const name = stringValue(block.name) ?? stringValue(block.path) ?? stringValue(block.url);
+      return name
+        ? {
+            name,
+            path: stringValue(block.path),
+            url: stringValue(block.url),
+            mediaType: stringValue(block.mediaType) ?? stringValue(block.mimeType) ?? stringValue(block.mime),
+            size: numberValue(block.size)
+          }
+        : null;
+    })
+    .filter(isPresent);
   if (!Array.isArray(item.content)) {
-    return undefined;
+    return topFiles.length > 0 ? topFiles : undefined;
   }
-  const files = item.content
+  const files = [...topFiles, ...item.content
     .map((entry): WorkbenchFile | null => {
       const block = asRecord(entry);
       if (block.type === "mention") {
@@ -5839,7 +5864,7 @@ function itemFiles(item: Record<string, unknown>): WorkbenchFile[] | undefined {
       }
       return null;
     })
-    .filter(isPresent);
+    .filter(isPresent)];
   return files.length > 0 ? files : undefined;
 }
 
