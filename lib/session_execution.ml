@@ -24,6 +24,15 @@ let on_moved hook = moved_hooks := !moved_hooks @ [ hook ]
 let notify_moved session_id =
   List.iter (fun hook -> try hook session_id with _ -> ()) !moved_hooks
 
+(* Interrupt subscribers (background compaction cancel): fired on
+   every interrupt, idle included -- a background summary outlives
+   the turn that started it, so stopping an idle session must still
+   stop it (2.7 execution.interrupt). *)
+let interrupt_hooks : (string -> unit) list ref = ref []
+let on_interrupt hook = interrupt_hooks := !interrupt_hooks @ [ hook ]
+let notify_interrupted session_id =
+  List.iter (fun hook -> try hook session_id with _ -> ()) !interrupt_hooks
+
 (* InteractionSettlement seam: pending form asks cancel before
    remove awaits idle, so a drain blocked on a form can end. *)
 let settle_hooks : (string -> unit) list ref = ref []
@@ -71,13 +80,17 @@ let await_idle session_id =
   Mutex.unlock mutex
 
 (* execution.interrupt: mark the active drain interrupted; idle or
-   unowned sessions are a no-op returning false. The drain observes
-   the flag at step boundaries / blocked asks settle separately. *)
+   unowned sessions return false. The drain observes the flag at
+   step boundaries / blocked asks settle separately. Interrupt
+   subscribers fire either way: background work that outlives the
+   turn (a background compaction summary) stops even when the
+   session is idle. *)
 let interrupt session_id =
   Mutex.lock mutex;
   let active = Hashtbl.mem running session_id in
   if active then Hashtbl.replace interrupted session_id ();
   Mutex.unlock mutex;
+  notify_interrupted session_id;
   active
 
 let is_interrupted session_id =

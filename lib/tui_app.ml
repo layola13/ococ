@@ -16607,10 +16607,17 @@ let install_interrupt_signal () =
       Sys.set_signal Sys.sigusr1
         (Sys.Signal_handle
            (fun _ ->
-             with_registry_lock (fun () ->
-                 Hashtbl.iter
-                   (fun _ (_, flag, _) -> flag := true)
-                   drive_registry)))
+             let ids =
+               with_registry_lock (fun () ->
+                   Hashtbl.fold
+                     (fun id (_, flag, _) acc ->
+                       flag := true;
+                       id :: acc)
+                     drive_registry [])
+             in
+             (* A foreign interrupt stops the background
+                compaction summary too (2.7). *)
+             List.iter Session_execution.notify_interrupted ids))
     with _ -> ()
   end
 
@@ -16650,6 +16657,11 @@ let drive_release session_id =
   Session_claim.release session_id
 
 let drive_interrupt session_id =
+  (* Stopping the session stops its background compaction summary
+     too, which outlives the turn (2.7 runner onInterrupt). A
+     foreign-owned turn gets the same through the owner's signal /
+     poll path. *)
+  Session_execution.notify_interrupted session_id;
   let local =
     with_registry_lock (fun () ->
         match Hashtbl.find_opt drive_registry session_id with
@@ -17090,6 +17102,7 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
                   ~since:drive_since
               then begin
                 Session_claim.clear_interrupt session_id;
+                Session_execution.notify_interrupted session_id;
                 interrupt_flag := true;
                 true
               end

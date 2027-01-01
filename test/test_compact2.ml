@@ -378,8 +378,9 @@ let () =
        assert (summary = summary_text)
    | _ -> assert false);
 
-  (* compaction_jobs: lists read at publish time land in metadata
-     and render into the checkpoint. *)
+  (* Checkpoint lists (2.7: shipped by default, no flag): lists
+     read at publish time land in metadata and render into the
+     checkpoint even though no jobs flag is set. *)
   let store = Session_store.create_store () in
   let deep = Session_deep.make_state () in
   let session = make_session store ~exchanges:3 () in
@@ -405,7 +406,6 @@ let () =
            Ok { Compaction_exec.text = summary_text; usage = None }))
       with
       limit_of = (fun _ -> limit 200_000);
-      jobs = true;
       running_background =
         (fun () ->
           [
@@ -482,5 +482,140 @@ let () =
        assert (contains "- video (/tmp/v.mp4)");
        assert (contains "the lists are newer")
    | _ -> assert false);
+
+  (* Interrupt stops a background summary still being written
+     (2.7 #76460): the session is idle, interrupt returns false,
+     yet the held summary is dropped so compaction no longer
+     waits for it and writes its own; the stopped call's late
+     result lands nowhere and no second compaction follows. *)
+  let store = Session_store.create_store () in
+  let deep = Session_deep.make_state () in
+  let session =
+    make_session store ~first_measured:1000. ~last_measured:90_000.
+      ~exchanges:4 ()
+  in
+  let session_id = Session.id session in
+  let calls = ref 0 in
+  let started = ref false in
+  let release = ref false in
+  let ops =
+    {
+      (Compaction_exec.default_ops
+         ~summarize:(fun ~session_id:_ ~messages:_ ->
+           incr calls;
+           if !calls = 1 then begin
+             started := true;
+             while not !release do
+               Thread.delay 0.005
+             done
+           end;
+           Ok { Compaction_exec.text = summary_text; usage = None }))
+      with
+      limit_of = (fun _ -> limit 100_000);
+    }
+  in
+  let exec = Compaction_exec.create ~deep ~store ~ops in
+  Compaction_exec.precompute exec ~session_id ~estimate_total:80_000 ();
+  while not !started do
+    Thread.delay 0.005
+  done;
+  assert (not (Session_execution.interrupt session_id));
+  assert (Compaction_exec.held exec session_id = None);
+  ignore (Compaction_exec.compact exec ~session_id ());
+  assert (!calls = 2);
+  (match (let _, _, status = last_compaction session in status) with
+   | Message.Compaction_completed { summary; _ } ->
+       assert (summary = summary_text)
+   | _ -> assert false);
+  release := true;
+  Thread.delay 0.1;
+  assert (!calls = 2);
+  assert (Compaction_exec.held exec session_id = None);
+  assert (
+    Session.history session
+    |> List.filter (function Message.Compaction _ -> true | _ -> false)
+    |> List.length = 1);
+
+  (* A finished background summary survives interrupt: it costs
+     nothing to keep and the next compaction still uses it. *)
+  let store = Session_store.create_store () in
+  let deep = Session_deep.make_state () in
+  let session =
+    make_session store ~first_measured:1000. ~last_measured:90_000.
+      ~exchanges:4 ()
+  in
+  let session_id = Session.id session in
+  let calls = ref 0 in
+  let ops =
+    {
+      (Compaction_exec.default_ops
+         ~summarize:(fun ~session_id:_ ~messages:_ ->
+           incr calls;
+           Ok { Compaction_exec.text = summary_text; usage = None }))
+      with
+      limit_of = (fun _ -> limit 100_000);
+    }
+  in
+  let exec = Compaction_exec.create ~deep ~store ~ops in
+  Compaction_exec.precompute exec ~session_id ~estimate_total:80_000 ();
+  ignore (wait_held exec session_id);
+  assert (not (Session_execution.interrupt session_id));
+  assert (Compaction_exec.held exec session_id <> None);
+  (match Compaction_exec.auto exec ~session_id with
+   | Compaction_exec.Completed _ -> ()
+   | _ -> assert false);
+  assert (!calls = 1);
+
+  (* Cancelling during the retry wait stops the background
+     summary retrying the provider: no second request is sent. *)
+  let store = Session_store.create_store () in
+  let deep = Session_deep.make_state () in
+  let session =
+    make_session store ~first_measured:1000. ~last_measured:90_000.
+      ~exchanges:4 ()
+  in
+  let session_id = Session.id session in
+  let calls = ref 0 in
+  let sleeping = ref false in
+  let release = ref false in
+  let ops =
+    {
+      (Compaction_exec.default_ops
+         ~summarize:(fun ~session_id:_ ~messages:_ ->
+           incr calls;
+           if !calls = 1 then
+             Error
+               ( Session_runner.provider_error
+                   {
+                     Message.type_ = "rate-limit";
+                     message = "slow down";
+                     status = None;
+                     retryAfterMs = None;
+                     response_body = None;
+                   },
+                 None )
+           else Ok { Compaction_exec.text = summary_text; usage = None }))
+      with
+      limit_of = (fun _ -> limit 100_000);
+      retry_sleep =
+        (fun _ ->
+          sleeping := true;
+          while not !release do
+            Thread.delay 0.005
+          done);
+    }
+  in
+  let exec = Compaction_exec.create ~deep ~store ~ops in
+  Compaction_exec.precompute exec ~session_id ~estimate_total:80_000 ();
+  while not !sleeping do
+    Thread.delay 0.005
+  done;
+  assert (Compaction_exec.cancel_background exec session_id);
+  assert (Compaction_exec.held exec session_id = None);
+  release := true;
+  Thread.delay 0.1;
+  assert (!calls = 1);
+  ignore (Compaction_exec.compact exec ~session_id ());
+  assert (!calls = 2);
 
   print_endline "test_compact2 ok"

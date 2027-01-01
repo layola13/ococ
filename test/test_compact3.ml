@@ -328,7 +328,6 @@ let () =
          ~summarize:(fun ~session_id:_ ~messages:_ ->
            Ok { Compaction_exec.text = summary_text; usage = None }))
       with
-      jobs = true;
       running_background =
         (fun () ->
           [

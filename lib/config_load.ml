@@ -3705,7 +3705,7 @@ let normalize_legacy value =
                "codemode_wait"; "subagent_join"; "codemode_repl";
                "codemode_shell_timeout"; "codemode_agents"; "machines";
                "home_memory"; "project_overlay"; "opencode_api";
-               "idle_compaction"; "compaction_jobs"; "sqlite_fts";
+               "idle_compaction"; "sqlite_fts";
                "portkey"; "bifrost"; "gateway_discovery";
                "identity_status"; "browser_stream_tunnel"; "rich_media";
                "mcp_apps"; "no_project"; "sidebar_multi_select";

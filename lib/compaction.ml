@@ -605,7 +605,7 @@ let message_to_text = function
     ->
       ""
 
-(* ---------- compaction_jobs lists (compaction-subagents.ts +
+(* ---------- checkpoint lists (compaction-subagents.ts +
    compaction-background.ts + subagent-completion.ts clean/truncate/line) ---------- *)
 
 (* clean: one line, whitespace runs collapsed. *)
@@ -1404,17 +1404,18 @@ let summary_rules =
 - Do not mention the summary process or that context was compacted.|}
 
 (* buildPrompt: [update] when a previous checkpoint exists, [legacy]
-   when it carries the old template's catch-all heading, [jobs] under
-   the compaction_jobs flag. *)
-let build_prompt ?(legacy = false) ?(jobs = false) ~update () =
+   when it carries the old template's catch-all heading. The
+   checkpoint always lists subagents/background work itself (2.7
+   shipped compaction_jobs by default and dropped the flag), so the
+   prompt always names those wrapper tags. *)
+let build_prompt ?(legacy = false) ~update () =
   let shared =
     [
       "Summarize only what the user and the assistant said and did. Leave \
        out instructions and setup the assistant was given rather than told \
        by the user: repository conventions, instruction files such as \
-       AGENTS.md, and environment details like "
-      ^ (if jobs then "this session's ID" else "the session ID")
-      ^ ". The next agent receives current versions of all of these \
+       AGENTS.md, and environment details like this session's ID. \
+       The next agent receives current versions of all of these \
          separately.";
       summary_template;
       summary_rules;
@@ -1454,12 +1455,10 @@ let build_prompt ?(legacy = false) ?(jobs = false) ~update () =
            context. Reconcile Work State and Next Move: move completed \
            work out of Active, remove resolved blockers and answered \
            questions, and preserve unresolved or pending work.";
-          "Return only the updated Markdown sections. Do not reproduce the "
-          ^ (if jobs then
-               "`<conversation-checkpoint>`, `<summary>`, \
-                `<recent-context>`, `<subagents>`, or `<background-work>`"
-             else "`<conversation-checkpoint>`, `<summary>`, or `<recent-context>`")
-          ^ " wrapper tags from the previous checkpoint.";
+          "Return only the updated Markdown sections. Do not reproduce \
+           the `<conversation-checkpoint>`, `<summary>`, \
+           `<recent-context>`, `<subagents>`, or `<background-work>` \
+           wrapper tags from the previous checkpoint.";
         ]
       @ shared)
 
@@ -1758,7 +1757,7 @@ type plan =
    manual; auto skips when not due; overflow budgets below the
    rejected estimate; the summary prompt updates a previous
    checkpoint when one leads the history. *)
-let plan ?(jobs = false) ~settings ~limit ~model ~reason ~estimate entries =
+let plan ~settings ~limit ~model ~reason ~estimate entries =
   if reason <> Manual_trigger && not settings.auto then Skipped
   else
     let ceiling = calculate_ceiling limit settings.buffer in
@@ -1781,7 +1780,7 @@ let plan ?(jobs = false) ~settings ~limit ~model ~reason ~estimate entries =
           prompt =
             build_prompt ~update:(previous <> None)
               ~legacy:(Option.fold ~none:false ~some:is_legacy_summary previous)
-              ~jobs ();
+              ();
           update = previous <> None;
         }
 

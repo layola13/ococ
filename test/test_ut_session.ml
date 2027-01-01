@@ -379,10 +379,12 @@ let () =
           (Compaction.build_prompt ~update ())
           "Do not continue the task or call tools"))
     [ false; true ];
-  (* "compaction prompt mentions subagents only under the
-     compaction_jobs flag" *)
-  assert (contains (Compaction.build_prompt ~jobs:true ~update:true ()) "<subagents>");
-  assert (not (contains (Compaction.build_prompt ~update:true ()) "<subagents>"))
+  (* 2.7 shipped compaction_jobs by default: the update prompt
+     always names the subagents/background-work wrapper tags, and
+     the shared text says "this session's ID". *)
+  assert (contains (Compaction.build_prompt ~update:true ()) "<subagents>");
+  assert (contains (Compaction.build_prompt ~update:true ()) "<background-work>");
+  assert (contains (Compaction.build_prompt ~update:false ()) "this session's ID")
 
 (* ---------- config/compaction.test.ts (pure settings part) ----------
    The original cases run the compaction service under Effect;

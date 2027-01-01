@@ -5897,7 +5897,7 @@ let running_listed_jobs session_id =
   List.sort (fun (a : job_info) b -> compare a.started_at b.started_at) running
 
 (* Claim a job's result inline; false when already claimed. *)
-(* Every running job, for compaction_jobs outstanding lists. *)
+(* Every running job, for compaction checkpoint outstanding lists. *)
 let all_running_jobs () =
   Mutex.lock jobs_mutex;
   let running =

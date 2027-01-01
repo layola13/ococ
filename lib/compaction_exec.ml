@@ -23,8 +23,12 @@
    background precompute holds a summary written near the ceiling
    (or armed for idle) and compact() swaps it in when the tail
    still fits; foreground summary text streams as
-   session.compaction.delta; under compaction_jobs the ended
-   metadata lists subagents/background work read at publish time.
+   session.compaction.delta; the ended metadata lists
+   subagents/background work read at publish time (2.7 shipped
+   compaction_jobs by default). Interrupting a session stops and
+   drops a background summary still being written, even when the
+   session is idle (2.7 execution.interrupt); a finished summary
+   is kept.
 
    The summary model call is injected ([summarize] receives the
    full request messages and returns reply text + recorded
@@ -91,7 +95,11 @@ type held_result = {
 
 (* Precomputed: a background summary of everything before keep_id,
    held until automatic compaction is due. The fiber is a thread;
-   interrupting marks it cancelled and its result is discarded. *)
+   interrupting marks it cancelled, drops it from the held table
+   (so compaction never waits for it), and its result is discarded
+   with no further provider requests -- the in-flight call itself
+   cannot be preempted on an OCaml thread, so it finishes into
+   the void. *)
 type precomputed = {
   idle : idle_window option ref;
   first_id : string option;
@@ -181,7 +189,6 @@ type ops = {
   override_error_of : string -> Message.error option;
   (* context.model.limit for the selected model. *)
   limit_of : Message.model_ref -> Compaction.limit;
-  jobs : bool;
   summarize_stream :
     (session_id:string ->
     messages:Message.t list ->
@@ -243,7 +250,6 @@ let default_ops ~summarize =
     override_error_of = (fun _ -> None);
     limit_of =
       (fun _ -> { Compaction.context = 0; input = 0; output = 0 });
-    jobs = false;
     summarize_stream = None;
     native_of = (fun _ -> false);
     native_compact =
@@ -361,7 +367,8 @@ let append_compaction session ~id ~reason ~metadata status =
    [keep_id] is the tail kept beside the summary (undefined for a
    non-idle background summary, whose tail is whatever follows). *)
 let run_summary ops ~session_id ~agent ~entries ~window ~keep_id ~prompt ~budget
-    ~(limit : Compaction.limit) ~model ~estimate:_ ~trigger ~spend ~on_delta =
+    ~(limit : Compaction.limit) ~model ~estimate:_ ~trigger ~spend ~on_delta
+    ?(cancelled = ref false) () =
                (* deliver() inputs (summarize): the unchanged
                   conversation window, the same window without the
                   kept tail, and the flattened transcript of the
@@ -433,6 +440,17 @@ let run_summary ops ~session_id ~agent ~entries ~window ~keep_id ~prompt ~budget
                      limit
                  in
                  let call extra messages =
+                   if !cancelled then
+                     Error
+                       (Session_runner.provider_error
+                          {
+                            Message.type_ = "compaction.interrupted";
+                            message = "Compaction was interrupted";
+                            status = None;
+                            retryAfterMs = None;
+                            response_body = None;
+                          })
+                   else
                    let input =
                      match size with
                      | Some (size : Compaction.estimate) ->
@@ -512,6 +530,17 @@ let run_summary ops ~session_id ~agent ~entries ~window ~keep_id ~prompt ~budget
                  - overhead
                in
                let rec deliver ~target ~fit ~rejections ~rejected ~as_text =
+                 if !cancelled then
+                   Error
+                     (Session_runner.provider_error
+                        {
+                          Message.type_ = "compaction.interrupted";
+                          message = "Compaction was interrupted";
+                          status = None;
+                          retryAfterMs = None;
+                          response_body = None;
+                        })
+                 else
                  let measured =
                    if rejections = 0 then
                      Option.map Compaction.total measured_estimate
@@ -758,13 +787,13 @@ let execute_locked ops store ~session_id ~reason ~input_id ?held ?lists
       in
       let plan =
         match
-          Compaction.plan ~jobs:ops.jobs ~settings:ops.settings ~limit
+          Compaction.plan ~settings:ops.settings ~limit
             ~model:model_ref ~reason:trigger ~estimate entries
         with
         | Compaction.Skipped when force ->
             (* resume(): a ready idle summary is taken without the
                due check. *)
-            Compaction.plan ~jobs:ops.jobs ~settings:ops.settings ~limit
+            Compaction.plan ~settings:ops.settings ~limit
               ~model:model_ref ~reason:Compaction.Manual_trigger ~estimate
               entries
         | plan -> plan
@@ -923,7 +952,8 @@ let execute_locked ops store ~session_id ~reason ~input_id ?held ?lists
                  | None ->
                  let from_held held =
                    let index = held_index held entries in
-                   if
+                   if !(held.cancelled) && !(held.result) = None then None
+                   else if
                      native || held.model <> model || index < 0
                      || Compaction.tail_tokens entries index
                         > Compaction.tail_limit budget
@@ -971,6 +1001,7 @@ let execute_locked ops store ~session_id ~reason ~input_id ?held ?lists
                               (fun text ->
                                 ops.publish
                                   (Compaction_delta { session_id; text })))
+                         ()
                        |> Result.map (fun summary ->
                               Some
                                 {
@@ -996,11 +1027,9 @@ let execute_locked ops store ~session_id ~reason ~input_id ?held ?lists
                        lands, under the outcome's own metadata. *)
                     let metadata =
                       let listed =
-                        if ops.jobs then
-                          Option.value
-                            (Option.map (fun collect -> collect ()) lists)
-                            ~default:[]
-                        else []
+                        Option.value
+                          (Option.map (fun collect -> collect ()) lists)
+                          ~default:[]
                       in
                       let acquired_metadata =
                         match
@@ -1123,16 +1152,6 @@ type t = {
   timers : (string, bool ref) Hashtbl.t;
 }
 
-let create ~deep ~store ~ops =
-  {
-    deep;
-    store;
-    ops;
-    active = Hashtbl.create 8;
-    precomputed = Hashtbl.create 8;
-    timers = Hashtbl.create 8;
-  }
-
 let take_held t session_id =
   let held = Hashtbl.find_opt t.precomputed session_id in
   Hashtbl.remove t.precomputed session_id;
@@ -1145,7 +1164,40 @@ let cancel_timer t session_id =
       Hashtbl.remove t.timers session_id
   | None -> ()
 
-(* ---------- compaction_jobs lists (publish) ---------- *)
+(* compaction.cancel (2.7): stop and drop a background summary
+   still being written, so an interrupted session sends no more
+   requests. A finished summary costs nothing to keep and the
+   next compaction can still use it, so it stays. An armed idle
+   timer is dropped too, or it would start a fresh summary after
+   the interrupt. Returns whether a running summary was dropped. *)
+let cancel_background t session_id =
+  cancel_timer t session_id;
+  match Hashtbl.find_opt t.precomputed session_id with
+  | Some held when !(held.result) = None ->
+      Hashtbl.remove t.precomputed session_id;
+      held.cancelled := true;
+      true
+  | _ -> false
+
+let create ~deep ~store ~ops =
+  let t =
+    {
+      deep;
+      store;
+      ops;
+      active = Hashtbl.create 8;
+      precomputed = Hashtbl.create 8;
+      timers = Hashtbl.create 8;
+    }
+  in
+  (* execution.interrupt stops the background summary even when
+     the session is idle; only executors that exist can hold one,
+     so registering here never boots anything. *)
+  Session_execution.on_interrupt (fun session_id ->
+      ignore (cancel_background t session_id));
+  t
+
+(* ---------- checkpoint lists (publish) ---------- *)
 
 let json_field fields key = List.assoc_opt key fields
 
@@ -1430,7 +1482,7 @@ let consume_boundary t ~session_id ~reach =
                   ~lists:(collect_lists t session_id) ()
               in
               (match (outcome, held) with
-               | Skipped, Some held ->
+               | Skipped, Some held when not !(held.cancelled) ->
                    Hashtbl.replace t.precomputed session_id held
                | _ -> ());
               outcome
@@ -1569,7 +1621,8 @@ let run_trigger t ~session_id ~reason ?summary_model () =
         raise exn
     in
     (match (outcome, held) with
-     | Skipped, Some held -> Hashtbl.replace t.precomputed session_id held
+     | Skipped, Some held when not !(held.cancelled) ->
+         Hashtbl.replace t.precomputed session_id held
      | _ -> ());
     Hashtbl.remove t.active session_id;
     (match !pending with
@@ -1803,7 +1856,7 @@ let start_summary t session entries ?window ?(idle = false) () =
                                   (Compaction.previous_summary
                                      background_entries
                                   <> None)
-                                ~jobs:t.ops.jobs ()
+                                ()
                             in
                             let window_messages =
                               background_entries
@@ -1839,7 +1892,7 @@ let start_summary t session entries ?window ?(idle = false) () =
                                   (fun recorded ->
                                     usage := recorded :: !usage)
                                   recorded)
-                              ~on_delta:None
+                              ~on_delta:None ~cancelled ()
                             |> Result.map (fun summary ->
                                    {
                                      summary;

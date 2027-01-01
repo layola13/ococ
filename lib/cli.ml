@@ -15322,7 +15322,6 @@ and build_compaction_executor ctx =
         override_of;
         override_error_of;
         limit_of;
-        jobs = flag_of ctx "compaction_jobs";
         summarize_stream =
           Some
             (fun ~session_id ~messages ~on_delta ->
