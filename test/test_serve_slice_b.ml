@@ -427088,4 +427088,810 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1649 native=google={\"thoughtSignature\":\"rs1649\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1649\"} | Tool_call c1649 f {} native=google={\"thoughtSignature\":\"cs1649\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1650 Ai_core three-hundred-eightieth
+     deep boundary remainder: rotation D1647
+     Ai_core three-hundred-seventy-ninth/D1648
+     Provider_openai three-hundred-seventy-ninth/D1649
+     Provider_gemini three-hundred-seventy-ninth, this
+     Ai_core three-hundred-eightieth, next
+     D1651 Provider_openai three-hundred-eightieth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1647-D1649 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred seventy-nine prior faces still has
+     a full remainder (167/256 values differ
+     from D1647 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1647 with
+     1650/3300 values (gen1650 flips 190/190
+     gen575 pairs reverse b->a, opposite D1647
+     base direction, same base as D1644;
+     pair142 forward exception
+     per D1647 state,
+     illegal-backslash spelling x1 normalized
+     value-preserving, no new invalid escape,
+     escapes only quote/backslash/n/t/u/x,
+     tier missing measured forward-noexc
+     188, forward+single best 187 pair0,
+     reverse-noexc 1,
+     reverse+single best 0 pair142,
+     forward-adjusted-noexc 188,
+     forward-adjusted+single best 187
+     pair0, unique zero tier rev+exc,
+     see gen1650.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1650 = Ai_core in
+   let module M1650 = Ai_core.Media in
+   let module C1650 = Ai_core.Cache_policy in
+   let js1650 = Json.to_string in
+   let parse1650 s1650 =
+     match Json.parse s1650 with Ok j1650 -> j1650 | Error _ -> failwith s1650
+   in
+   let b1650 = string_of_bool in
+   let mjs1650 =
+     let rec go1650 = function
+       | Message.Null -> "null"
+       | Message.Bool x1650 -> string_of_bool x1650
+       | Message.Int i1650 -> string_of_int i1650
+       | Message.Float f1650 -> string_of_float f1650
+       | Message.String s1650 -> "\"" ^ s1650 ^ "\""
+       | Message.Array xs1650 ->
+           "[" ^ String.concat "," (List.map go1650 xs1650) ^ "]"
+       | Message.Object fs1650 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1650, v1650) -> "\"" ^ k1650 ^ "\":" ^ go1650 v1650) fs1650)
+           ^ "}"
+     in
+     go1650
+   in
+   let fo1650 = function None -> "None" | Some f1650 -> string_of_float f1650 in
+   let hex1650 s1650 =
+     String.concat ""
+       (List.init (String.length s1650)
+          (fun i1650 -> Printf.sprintf "%02x" (Char.code s1650.[i1650])))
+   in
+   let collected1650 = ref [] in
+   let p1650 _label1650 v1650 = collected1650 := v1650 :: !collected1650 in
+  (
+  (* token *)
+  p1650 "sub zero neg" (fo1650 (A1650.subtract_tokens (Some (-1650.)) (Some 1650.)));
+  p1650 "sub inf neginf" (fo1650 (A1650.subtract_tokens (Some infinity) (Some infinity)));
+  p1650 "sub nan" (fo1650 (A1650.subtract_tokens (Some 1650.) (Some nan)));
+  p1650 "sub tiny" (fo1650 (A1650.subtract_tokens (Some 1650.5) (Some 3300.)));
+  p1650 "sum frac pair" (fo1650 (A1650.sum_tokens [Some 1.650; Some 0.431; Some (-1.)]));
+  p1650 "sum big" (fo1650 (A1650.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1650 "sum two none" (fo1650 (A1650.sum_tokens [None; Some 1650.; None]));
+  p1650 "sum cancel" (fo1650 (A1650.sum_tokens [Some (-1650.); Some 1650.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1650 "visible neg o" (string_of_float (A1650.visible_output_tokens (usage (Some 4950.) (Some 1650.))));
+  p1650 "visible r half" (string_of_float (A1650.visible_output_tokens (usage (Some 0.) (Some (-1650.)))));
+  p1650 "visible neg pos r" (string_of_float (A1650.visible_output_tokens (usage None (Some 1650.))));
+  p1650 "visible none r" (string_of_float (A1650.visible_output_tokens (usage (Some (-3300.)) (Some (-1650.)))));
+  (* tool result *)
+  p1650 "trv text type" (js1650 (A1650.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1650 "trv default type" (js1650 (A1650.tool_result_value (Json.Object [("a1650", Json.Bool true)])));
+  p1650 "trv empty type" (js1650 (A1650.tool_result_value ~result_type:"content" (Json.String "x1650")));
+  p1650 "trv caps error" (js1650 (A1650.tool_result_value ~result_type:"Error" (Json.Number "1650")));
+  List.iter (fun s -> p1650 ("is_trv2 "^s) (b1650 (A1650.is_tool_result_value (parse1650 s))))
+    [{|{"type":"error","value":1650}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1650"}|}; {|{"type":"content","value":[{"type":"file","id":"f1650"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1650}]}|};
+     {|{"type":1650,"value":"x"}|};
+     {|[]|}; {|"x1650"|}; {|{"value":1650}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1650 ("san2 "^l) (hex1650 (A1650.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1650\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1650 "sanjson str top" (js1650 (A1650.sanitize_json (Json.String "\xed\xa0\x80b1650")));
+  p1650 "sanjson key surrogate" (js1650 (A1650.sanitize_json (Json.Object [("\xed\xb0\x80k1650",Json.Number "3300")])));
+  p1650 "sanjson nested arr" (js1650 (A1650.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1650",Json.Array [Json.Object [("c1650",Json.String "1650\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1650 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1650.Allow.all land lnot A1650.Allow.atom) (A1650.Allow.atom land A1650.Allow.collection) (A1650.Allow.special lor A1650.Allow.bool) 1650 (A1650.Allow.neg_infinity lor A1650.Allow.infinity) (A1650.Allow.obj land A1650.Allow.arr) (A1650.Allow.str land A1650.Allow.bool) (A1650.Allow.num lor A1650.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1650 ("repair2 "^String.escaped s) (String.escaped (A1650.repair_json s)))
+    [{|{"j":[1650,],}|}; "{'k':3300}"; {|"\ud800\udc00"|}; {|"\u1650x"|}; "\"a\\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1650 (match allow with None -> A1650.parse_partial s | Some a -> A1650.parse_partial ~allow:a s)
+    with A1650.Partial_json m -> "Partial:"^m | A1650.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1650 ("pp2 "^String.escaped s) (pp s))
+    ["0b1650"; "[1650,3300}"; {|{"a":1650]|}; "\"x1650\"y"; "[1650;3300]"; "nul1650"; "tru1650"; "fals1650";
+     "[1650.]"; "-.1650"; "1650e-"; "1650."; "\"s1650"; "[1650,3300,]"; {|{a:1650}|};
+     "[1650e-999]"; "\n [ 1650 ] \n"];
+  p1650 "pp allow num str2" (pp ~allow:A1650.Allow.num "\"s1650\"");
+  p1650 "pp allow str num2" (pp ~allow:A1650.Allow.str "1650");
+  p1650 "pp allow arr obj2" (pp ~allow:A1650.Allow.arr "true");
+  p1650 "pp allow obj arr2" (pp ~allow:A1650.Allow.obj "[1650]");
+  p1650 "pp allow inf neg2" (pp ~allow:A1650.Allow.infinity "Infinity");
+  p1650 "pp allow neginf pos2" (pp ~allow:A1650.Allow.neg_infinity "-Infinity");
+  p1650 "pp allow zero arr2" (pp ~allow:0 "1650");
+  p1650 "pp allow atom arr2" (pp ~allow:A1650.Allow.atom "[1650]");
+  (* merge *)
+  p1650 "merge patch scalar over obj" (js1650 (A1650.merge_json (parse1650 {|{"a":{"b":1650,"c":3300}}|}) (parse1650 {|{"a":3300}|})));
+  p1650 "merge arr over arr" (js1650 (A1650.merge_json (parse1650 {|{"a":[1650,3300]}|}) (parse1650 {|{"a":[3300]}|})));
+  p1650 "merge empty obj patch" (js1650 (A1650.merge_json (parse1650 {|{"a":1650,"b":3300}|}) (parse1650 {|{"c":4950}|})));
+  p1650 "merge null base" (js1650 (A1650.merge_json (Json.Array [Json.Number "1650"]) (parse1650 {|{"a":1650}|})));
+  p1650 "merge deep keep sibling" (js1650 (A1650.merge_json (parse1650 {|{"a":{"b":{"d":1650},"c":3300}}|}) (parse1650 {|{"a":{"b":{"d":3300}}}|})));
+  p1650 "merge when in patch only" (js1650 (A1650.merge_json (parse1650 {|{"a":1650}|}) (parse1650 {|{"when":{"x":1650},"a":3300}|})));
+  p1650 "merge num base obj patch" (js1650 (A1650.merge_json (Json.Number "1650") (parse1650 {|{"a":1650}|})));
+  (* cost_matches *)
+  let cm w facts = match A1650.cost_matches (parse1650 w) facts with None -> "None" | Some v -> b1650 v in
+  p1650 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1650 "cm all both true" (cm {|{"all":[{"x":{"equals":1650}},{"y":{"equals":3300}}]}|} [("x",A1650.Fact_number 1650.);("y",A1650.Fact_number 3300.)]);
+  p1650 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1650}},{"y":{"equals":3300}}]}|} [("x",A1650.Fact_number 1650.)]);
+  p1650 "cm not missing" (cm {|{"not":{"x":{"equals":1650}}}|} []);
+  p1650 "cm not scalar" (cm {|{"not":1650}|} []);
+  p1650 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1650.Fact_number 1650.)]);
+  p1650 "cm equals num vs str" (cm {|{"x":{"equals":"s1650"}}|} [("x",A1650.Fact_number 1650.)]);
+  p1650 "cm in nums" (cm {|{"x":{"in":["a1650","b1650"]}}|} [("x",A1650.Fact_string "c1650")]);
+  p1650 "cm lt str bound" (cm {|{"x":{"lt":"3300"}}|} [("x",A1650.Fact_number 1650.)]);
+  p1650 "cm gte eq bound" (cm {|{"x":{"gte":3300}}|} [("x",A1650.Fact_number 3300.)]);
+  p1650 "cm lte over" (cm {|{"x":{"lte":1650}}|} [("x",A1650.Fact_number 3300.)]);
+  p1650 "cm unknown key cond" (cm {|{"x":{"between":1650}}|} [("x",A1650.Fact_number 3300.)]);
+  (* override/factor *)
+  p1650 "override overrides null" (js1650 (A1650.cost_override (parse1650 {|{"price":1650,"overrides":"x1650"}|}) []));
+  p1650 "override string item" (js1650 (A1650.cost_override (parse1650 {|{"price":1650,"overrides":[1650]}|}) []));
+  p1650 "override no when match" (js1650 (A1650.cost_override (parse1650 {|{"price":1650,"overrides":[{"price":3300},{"when":{},"price":4950}]}|}) []));
+  p1650 "override when missing fact" (js1650 (A1650.cost_override (parse1650 {|{"price":1650,"overrides":[{"when":{"x":{"equals":1650}},"price":3300},{"price":4950}]}|}) [("x",A1650.Fact_number 1650.)]));
+  let cf f path = string_of_float (A1650.cost_factor_at (parse1650 f) path) in
+  p1650 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1650 "cf deep num" (cf {|{"a":{"b":3300}}|} ["a";"b";"c"]);
+  p1650 "cf scalar mid path" (cf {|{"a":[1650]}|} ["a";"b"]);
+  p1650 "cf numeric string" (cf {|{"a":"1650.5x"}|} ["a"]);
+  p1650 "cf empty path obj" (cf {|{"a":1650}|} []);
+  p1650 "cf arr leaf" (cf {|{"a":[1650,3300]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1650.estimate_cost (parse1650 cost) u facts) in
+  let u = A1650.empty_cost_usage in
+  p1650 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3300.; cache_read_input_tokens=Some 1650.} []);
+  p1650 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1650.)} []);
+  p1650 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 3300.; reasoning_tokens=Some 1650.} []);
+  p1650 "est websearch zero" (est {|{"webSearch":{"price":1650}}|} {u with web_searches=Some 0.} []);
+  p1650 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1650}]}|}
+    {u with input_tokens=Some 1650.} [("x",A1650.Fact_number 2.)]);
+  p1650 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1650}}}|} {u with media=[("audio","input",[("minutes",3300.)])]} []);
+  p1650 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 3300000.; input_tokens=Some 3300.} []);
+  p1650 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1650.Fact_string s->s|A1650.Fact_number n->string_of_float n|A1650.Fact_bool x->b1650 x))
+    (A1650.cost_facts ~usage:usg ~body:(parse1650 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1650 "facts tier string" (facts {|{"service_tier":"priority1650","speed":"slow1650"}|} Turn.empty_usage None);
+  p1650 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1650h"));
+  p1650 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3300.; cacheReadInputTokens=Some 1650.} None);
+  p1650 "trim no slash" (String.escaped (A1650.trim_base_url "http://h1650/api"));
+  p1650 "trim empty" (String.escaped (A1650.trim_base_url ""));
+  p1650 "encode reserved" (A1650.encode_uri_component "a/b?c#d");
+  p1650 "encode tilde bang" (A1650.encode_uri_component "~1650._-");
+  p1650 "encode space pct" (A1650.encode_uri_component "x y%z1650");
+  List.iter (fun s -> p1650 ("valid2 "^s) (b1650 (A1650.valid_url s)))
+    ["https://h1650:443/x"; "ws://h/x1650"; "http://h/%zz"; "http://-h1650";
+     "https://h/p?1650"; "http://[::1]:1650"; "http://h:1650x"; "http://h..1650"];
+  p1650 "query append second" (A1650.apply_query "http://h/p?x=1650#frag" [("z",[""])]);
+  p1650 "query empty val" (A1650.apply_query "http://h/p" [("b",["v1650"])]);
+  p1650 "query dup keys list" (A1650.apply_query "http://h/p?a=0&a=1" [("a",["1650"]);("b",["3300"])]);
+  p1650 "query multi vals2" (A1650.apply_query "http://h/p" [("a",["1650";"3300"]);("b",[])]);
+  p1650 "render slash path" (match A1650.endpoint_render ~base_url:"http://h/api" ~path:"/v1650" () with Ok s->s|Error e->e);
+  p1650 "render query list" (match A1650.endpoint_render ~base_url:"http://h" ~path:"/v1650/" ~query:[("a",["1650";"3300"])] () with Ok s->s|Error e->e);
+  p1650 "render no base path" (match A1650.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1650.history_message = { role; content } in
+  let call id name ns pe = A1650.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1650.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1650.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1650.History_text t -> "text:"^t | A1650.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1650.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1650 r.result | A1650.History_file j -> "file:"^js1650 j) m.content)^"]") msgs) in
+  let txt v = parse1650 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1650 "norm call result same msg" (show (A1650.normalize_tool_history [msg "user" [A1650.History_text "first1650"]; msg "assistant" [call "c1650" "f1650" None false];
+    msg "tool" [res "c1650" "f1650" None false (txt "ok1650")]]));
+  p1650 "norm pe call only" (show (A1650.normalize_tool_history [msg "assistant" [call "1650" "h1650" None true]; msg "tool" [res "1650" "h1650" None true (txt "ok1650")]]));
+  p1650 "norm dup result" (show (A1650.normalize_tool_history [msg "assistant" [call "1650" "f" None false; call "3300" "g" None false];
+    msg "tool" [res "1650" "f" None false (txt "a1650"); res "3300" "g" None false (txt "dup1650")]]));
+  p1650 "norm system only" (show (A1650.normalize_tool_history [msg "developer" [A1650.History_text "dev1650"]]));
+  p1650 "norm file part" (show (A1650.normalize_tool_history [msg "user" [A1650.History_file (parse1650 {|{"uri":"u1650.pdf","mime":"application/pdf"}|})]]));
+  p1650 "norm ns mismatch" (show (A1650.normalize_tool_history [msg "assistant" [call "1650" "f" (Some "a1650") false];
+    msg "tool" [res "1650" "f" (Some "b1650") false (txt "x1650")]]));
+  p1650 "norm assistant mid" (show (A1650.normalize_tool_history [msg "user" [A1650.History_text "mid1650"]; msg "tool" [res "1650" "f" None false (txt "x1650")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1650.Fold_text t -> "T:"^t.text | A1650.Fold_reasoning r -> "R:"^r.text
+    | A1650.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1650.Fold_tool_result r -> "Res:"^r.id
+    | A1650.Fold_compaction c -> "Comp:"^c.provider) (A1650.fold_content st)) in
+  let fold evs = let st = A1650.fold_empty () in List.iter (fun e -> ignore (A1650.fold_reduce st e)) evs; st in
+  p1650 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1650";text="a1650";native=None};
+    Turn.Reasoning_delta{id="1650";text="r1650";native=None}; Turn.Text_delta{id="1650";text="b1650";native=None}]));
+  p1650 "fold complete stop" (match A1650.fold_complete (fold [Turn.Text_delta{id="1";text="yo1650";native=None};
+    Turn.Text_delta{id="2";text="more1650";native=None}]) with Some _ -> "some" | None -> "none");
+  p1650 "fold partial reasoning" (match A1650.partial_of_fold (fold [Turn.Text_delta{id="1650";text="part1650";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1650 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1650a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1650a";name="g1650";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1650.fold_tool_call) -> c.id) (A1650.fold_tool_calls st)));
+  p1650 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1650";native=None}]));
+  p1650 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1650";native=None}; Turn.Text_delta{id="1";text="b1650";native=None}]));
+  p1650 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1650";native=None}]));
+  (* secret/auth *)
+  let module Au1650 = A1650.Auth in
+  p1650 "secret placeholder2" (b1650 (A1650.Secret.is_placeholder (A1650.Secret.make "changeme1650")) ^ b1650 (A1650.Secret.is_placeholder (A1650.Secret.make "1650"))
+    ^ A1650.Secret.to_string (A1650.Secret.make "sk-real") ^ js1650 (A1650.Secret.to_json (A1650.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1650.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1650 "auth get header exact" (match Au1650.get_header [("X-A","1650");("x-a","3300")] "X-A" with Some v -> v | None -> "none");
+  p1650 "auth set replace dup" (hdrs (Au1650.set_header [("X-A","1650");("x-a","3300")] "X-C" "4950"));
+  p1650 "auth remove exact" (hdrs (Au1650.remove_header [("X-A","1650");("X-B","3300")] "X-A"));
+  p1650 "auth bearer value" (apply (Au1650.bearer " ") []);
+  p1650 "auth header empty name" (apply (Au1650.header "" "v1650") []);
+  p1650 "auth api_key env first" (apply (Au1650.from_authentication ~env:(fun n -> if n="K1" then Some "v1650" else None) (Au1650.api_key ["K1";"K2"]) None) []);
+  p1650 "auth api_key env none" (apply (Au1650.from_authentication ~env:(fun _ -> Some "env1650") (Au1650.api_key ["K1650"]) (Some None)) []);
+  p1650 "auth api_key explicit none" (apply (Au1650.from_authentication ~env:(fun _ -> Some "env1650") (Au1650.api_key ["K"]) (Some (Some ""))) []);
+  p1650 "auth custom error" (apply (Au1650.custom (fun _ -> Error (Au1650.missing ""))) [("a1650","b1650")]);
+  p1650 "auth and_then both ok" (apply (Au1650.and_then (Au1650.header "a" "1650") (Au1650.header "b" "3300")) []);
+  p1650 "auth or_else second" (apply (Au1650.or_else (Au1650.header "b" "1650") (Au1650.header "c" "3300")) []);
+  p1650 "auth to_ai_error named" (let (t,m) = Au1650.to_ai_error (Au1650.missing "") in t^":"^m);
+  p1650 "auth config env set" (apply (Au1650.credential_bearer (Au1650.config ~env:(fun _ -> None) "K1650")) []);
+  (* media *)
+  p1650 "kind forms4" (String.concat "," (List.map M1650.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1650 ("detect2 "^l) (match M1650.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1650","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1650 ("ext2 "^s) (match M1650.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1650 "filetype upper ext" (match M1650.file_media_type "junk1650" "photo1650.JPG" with Some t -> t | None -> "none");
+  p1650 "filetype dotfile" (match M1650.file_media_type "junk1650" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1650.media_type ^ "|" ^ (match a.M1650.source with M1650.Bytes r -> "bytes:"^hex1650 r.data | M1650.Base64 r -> "b64:"^r.data | M1650.Url r -> "url:"^r.url | M1650.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1650.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1650 ("dataurl4 "^s) (tryasset (fun () -> M1650.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1650"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1650"];
+  p1650 "parse data url b64" (match M1650.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1650 ("isb64d "^String.escaped s) (b1650 (M1650.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1650 ("decodeheadd "^String.escaped s) (hex1650 (M1650.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1650 "b64 encode3" (String.concat "," (List.map M1650.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1650"]));
+  p1650 "make string url" (tryasset (fun () -> M1650.make (M1650.String_input "https://h/x1650.png")));
+  p1650 "make bytes png" (tryasset (fun () -> M1650.make (M1650.Bytes_input "\x89PNG1650")));
+  p1650 "image data url" (tryasset (fun () -> M1650.image (M1650.String_input "https://h/x1650.gif")));
+  p1650 "inline bytes2" (match M1650.inline (M1650.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1650 "inline url" (match M1650.inline (M1650.url ~media_type:"image/png" "https://h/i1650.png") with Some _ -> "some" | None -> "none");
+  p1650 "is_image forms2" (String.concat "," (List.map (fun mt -> b1650 (M1650.is_image_asset (M1650.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1650 "source b64 json" (js1650 (M1650.source_to_json (M1650.Bytes {data="";media_type="image/png"})));
+  p1650 "source ref json" (js1650 (M1650.source_to_json (M1650.Url {url="https://h/y1650.png";media_type=None;expires_at=None})));
+  p1650 "source of json ref" (match M1650.source_of_json (parse1650 {|{"type":"ref","provider":"google","id":"f1650"}|}) with Some s -> js1650 (M1650.source_to_json s) | None -> "none");
+  p1650 "asset json plain" (js1650 (M1650.asset_to_json (M1650.url ~media_type:"image/png" "https://h/a1650.png")));
+  p1650 "local https ok" (match M1650.local_file_rejection (M1650.url "https://h/x1650.png") with Some m -> m | None -> "none");
+  p1650 "expires set" (fo1650 (M1650.expires_at (M1650.url "https://h/x")));
+  p1650 "from tool file https" (asset (M1650.from_tool_file ~uri:"https://h/t1650.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1650.No_explicit -> "none" | C1650.Explicit_all -> "all" | C1650.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1650 ("gateway4 "^s) (expl (C1650.gateway_cache s)))
+    ["anthropic/claude-1650"; "openai/gpt-1650"; "google/gemini-1650"; "mistral/x1650"; "groq/x1650"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1650.r_tools r.C1650.r_system
+    (match r.C1650.r_messages with None -> "none" | Some C1650.Latest_user_message -> "user" | Some C1650.Latest_assistant -> "asst" | Some (C1650.Tail n) -> "tail"^string_of_int n) in
+  p1650 "resolve object tail" (resolved (C1650.resolve (Some (C1650.Object {tools=Some true;system=Some true;messages=Some (Some (C1650.Tail 3));ttl=Some "5m"}))));
+  p1650 "resolve object none-msg" (resolved (C1650.resolve (Some (C1650.Object {tools=Some true;system=Some true;messages=Some (Some C1650.Latest_user_message);ttl=Some "1h"}))));
+  p1650 "resolve absent" (resolved (C1650.resolve (Some (C1650.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1650 "select no-explicit auto" (resolved (C1650.select_policy C1650.Explicit_all None));
+  p1650 "select targets auto2" (resolved (C1650.select_policy (C1650.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1650.part = { kind; cache } in
+  let hint ttl : C1650.hint = { ttl } in
+  let req tools system messages cache explicit : C1650.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1650:C1650.part) = p1650.kind^(match p1650.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1650.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1650.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1650.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1650.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1650.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1650.messages)^"]" in
+  let msgc role kinds : C1650.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1650 "cache auto tools sys" (showreq (C1650.apply (req [C1650.Namespace{name="ns1650";tools=[C1650.Tool{name="a1650";cache=None}]};C1650.Tool{name="b1650";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1650.Auto) C1650.Explicit_all)));
+  p1650 "cache manual tool hint2" (showreq (C1650.with_manual (req [C1650.Tool{name="t1650";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1650.Explicit_all)
+    {C1650.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1650 "cache manual mixed oob" (showreq (C1650.with_manual (req [] [] [] None C1650.Explicit_all)
+    {C1650.tool_hints=[(1650,hint None)];system_hints=[(-1,hint None)];message_hints=[((1650,0),hint None)]}));
+  p1650 "breakpoints cap0" (let bp = C1650.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1650.max_breakpoints);
+  p1650 "cache control hint5m" (let bp = C1650.new_breakpoints () in
+    match C1650.cache_control bp (Some (hint None)) with Some j -> mjs1650 j | None -> "none");
+  p1650 "cache control drain" (let bp = C1650.new_breakpoints ~cap:1 () in
+    let first = C1650.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1650.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1650 "places none policy" (b1650 (C1650.places_markers (req [] [] [] (Some C1650.Auto) C1650.Explicit_all)));
+  p1650 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1650 v) (C1650.openai_ttl_fields C1650.Explicit_all (Some (C1650.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1650 "manual of applied2" (let r = C1650.apply (req [C1650.Tool{name="t1650";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1650.Auto) C1650.Explicit_all) in
+    let m = C1650.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1650 "partial to json2" (js1650 (A1650.partial_to_json {A1650.text="hi1650"}));
+  p1650 "partial of json text" (match A1650.partial_of_json (parse1650 {|{"text":"","extra":1650}|}) with Some x -> x.text | None -> "none");
+  p1650 "partial of json scalar" (match A1650.partial_of_json (parse1650 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1650 "with partial set" (let e = {A1650.reason_tag="Y1650";message="m1650";partial=None} in
+    match (A1650.with_partial e (Some {A1650.text="new1650"})).partial with Some x -> x.text | None -> "none");
+  p1650 "with partial keep" (let e = {A1650.reason_tag="Y1650";message="m1650";partial=Some {A1650.text="old1650"}} in
+    match (A1650.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1650 = A1650.Extraction in
+  p1650 "ext consts2" (E1650.provider ^ "|" ^ E1650.route_name ^ "|" ^ string_of_int (List.length E1650.answer_types));
+  p1650 "ext endpoint plain" (E1650.endpoint_path "a/b/c1650" ^ "|" ^ E1650.endpoint_path "/");
+  p1650 "ext body plain" (js1650 (E1650.body ~model_id:"m1650" ~input:"input1650" ~fields:[("h1650", parse1650 {|{"type":"text"}|});("i1650", parse1650 {|{"type":"list"}|})] ()));
+  p1650 "ext validate bogus" (match E1650.validate_fields [("f1650", parse1650 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1650 "ext is answer3" (String.concat "," (List.map (fun t -> b1650 (E1650.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1650.decode_answer t (parse1650 s) with Ok j -> js1650 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1650 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1650"}|}); ("number",{|{"value":1650.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1650]}|});
+     ("estimate",{|{"value":1650}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1650.decode_response ~fields (parse1650 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1650 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1650 u.inputTokens^"/"^fo1650 u.outputTokens^"/"^fo1650 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1650 "ext resp two fields" (resp [("f",parse1650 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1650"}},"usage":{"inputTokens":1650,"outputTokens":3300,"totalTokens":4950}}}|});
+  p1650 "ext resp extra answer" (resp [("f",parse1650 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1650"}}}}|});
+  p1650 "ext resp empty env" (resp [("f",parse1650 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1650 = A1650.Compaction in
+  p1650 "comp part full" (match Cp1650.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1650");("id",Message.String "i1650");("encrypted",Message.String "enc1650")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1650 "comp part summary only2" (match Cp1650.part_of_json (Message.Object [("provider",Message.String "p1650")]) with
+    Some c -> c.provider | None -> "none");
+  p1650 "comp part null" (match Cp1650.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1650 "comp resp with usage" (match Cp1650.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 3300)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1650 (u <> None) | None -> "none");
+  p1650 "comp resp scalar" (match Cp1650.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1650 "comp can forms2" (String.concat "," (List.map (fun m -> b1650 (Cp1650.can_compact ?mechanism:m Cp1650.no_compact_api))
+    [Some "trigger"; Some "auto1650"; None]));
+  p1650 "comp unsupported trigger2" (match Cp1650.unsupported_compaction ~provider:"p1650" ~route:"r1650" ~mechanism:"trigger1650" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1650 "comp unsupported endpoint2" (match Cp1650.unsupported_compaction ~provider:"p1650" ~route:"r1650" ~mechanism:"auto1650" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1650 = A1650.Request_encoding in
+  p1650 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1650.of_string s with Some e -> Re1650.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1650"]));
+  p1650 "enc threshold2" (string_of_int (Re1650.fast_gzip_threshold mod 1650));
+  p1650 "enc headers gzip" (let (hs, body) = Re1650.headers ~encoding:Re1650.Gzip "hi1650" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1650 "enc compress small" (match Re1650.compress "x1650" (Some Re1650.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1650 "enc compress none enc" (match Re1650.compress "" (Some Re1650.None_encoding) with Some _ -> "some" | None -> "none");
+  p1650 "enc decompress plain" (match Re1650.decompress Re1650.Zstd "not-zstd1650" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1650 = A1650.Route_adapter in
+  let proto : (Json.t, string, int) R1650.protocol = { id="p3300";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1650.http ~name:"n1650" ~kind:"k1650" ~protocol:proto ~path:"/v1650/" in
+  let model = { R1650.id="m1650"; provider="prov1650"; api } in
+  let reqh = R1650.request ~model:{model with api=R1650.with_base_url api "http://h"} ~prompt:"yo1650" in
+  p1650 "route compile slash" (match R1650.compile reqh with Ok pr -> pr.url ^ " " ^ js1650 pr.body | Error e -> e.message);
+  p1650 "route terminal ok" (match R1650.require_terminal ~route:"r1650"
+      [Turn.Text_delta{id="1";text="only1650";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1650 "route terminal no finish" (match R1650.require_terminal ~route:"r1650"
+      [Turn.Text_delta{id="1";text="hi1650";native=None}; Turn.Text_delta{id="2";text="more1650";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1650 "route stream empty" (match R1650.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1650 "route generate finish2" (match R1650.generate ~send:(fun ~url:_ ~body:_ -> "x1650\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1650 = List.rev !collected1650 in
+   let slice1650 a1650 b1650 =
+     List.filteri (fun i1650 _ -> i1650 >= a1650 && i1650 < b1650) all1650
+   in
+   check "D1650 1 token sub sum"
+     (slice1650 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "1.081";
+        "0.";
+        "1650.";
+        "0.5" ])
+   ;
+   check "D1650 2 visible tool-result"
+     (slice1650 8 16 =
+      [
+        "3300.";
+        "1650.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1650\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1650\"}";
+        "{\"type\":\"Error\",\"value\":1650}" ])
+   ;
+   check "D1650 3 is-value sanitize"
+     (slice1650 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1650 4 sanitize json allow repair"
+     (slice1650 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1650 5 repair parse-partial"
+     (slice1650 32 40 =
+      [
+        "7931363530090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1650\"";
+        "{\"\239\191\189k1650\":3300}";
+        "{\"a\":[{\"b1650\":[{\"c1650\":\"1650\239\191\189\"}]}]}";
+        "12 0 496 1650 384 0 0 10";
+        "{\\\"j\\\":[1650,],}" ])
+   ;
+   check "D1650 6 parse-partial shapes"
+     (slice1650 40 48 =
+      [
+        "{'k':3300}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1650x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1650,3300]";
+        "{\"a\":1650}" ])
+   ;
+   check "D1650 7 parse-partial allow merge"
+     (slice1650 48 56 =
+      [
+        "\"x1650\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1650" ])
+   ;
+   check "D1650 8 merge cost-matches"
+     (slice1650 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1650\"";
+        "[1650,3300]";
+        "{}";
+        "[1650e-999]";
+        "[1650]";
+        "\"s1650\"";
+        "1650" ])
+   ;
+   check "D1650 9 cost-matches ops"
+     (slice1650 64 72 =
+      [
+        "true";
+        "[1650]";
+        "Infinity";
+        "-Infinity";
+        "1650";
+        "[1650]";
+        "{\"a\":3300}";
+        "{\"a\":[3300]}" ])
+   ;
+   check "D1650 10 override factor"
+     (slice1650 72 80 =
+      [
+        "{\"a\":1650,\"b\":3300,\"c\":4950}";
+        "{\"a\":1650}";
+        "{\"a\":{\"b\":{\"d\":3300},\"c\":3300}}";
+        "{\"a\":3300,\"when\":{\"x\":1650}}";
+        "{\"a\":1650}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1650 11 factor estimate"
+     (slice1650 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1650 12 estimate facts trim encode"
+     (slice1650 88 96 =
+      [
+        "false";
+        "{\"price\":1650,\"overrides\":\"x1650\"}";
+        "{\"price\":1650,\"overrides\":[1650]}";
+        "{\"price\":4950,\"overrides\":[{\"price\":3300},{\"when\":{},\"price\":4950}],\"when\":{}}";
+        "{\"price\":3300,\"overrides\":[{\"when\":{\"x\":{\"equals\":1650}},\"price\":3300},{\"price\":4950}],\"when\":{\"x\":{\"equals\":1650}}}";
+        "1.";
+        "3300.";
+        "1." ])
+   ;
+   check "D1650 13 encode valid-url"
+     (slice1650 96 104 =
+      [
+        "1.";
+        "1650.";
+        "1.";
+        "1650.";
+        "0.";
+        "3300.";
+        "0.";
+        "1650." ])
+   ;
+   check "D1650 14 valid-url query endpoint"
+     (slice1650 104 112 =
+      [
+        "0.";
+        "3300.";
+        "nan";
+        "serviceTier=priority1650,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1650h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3300.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1650/api";
+        "" ])
+   ;
+   check "D1650 15 endpoint normalize"
+     (slice1650 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1650._-";
+        "x%20y%25z1650";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1650 16 normalize fold"
+     (slice1650 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1650#frag&z=";
+        "http://h/p?b=v1650";
+        "http://h/p?a=1650&b=3300";
+        "http://h/p?a=1650&a=3300";
+        "http://h/api/v1650" ])
+   ;
+   check "D1650 17 fold secret auth"
+     (slice1650 128 136 =
+      [
+        "http://h/v1650/?a=1650&a=3300";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1650] | assistant:[call:c1650/f1650] | tool:[res:c1650/f1650={\"type\":\"text\",\"value\":\"ok1650\"}]";
+        "assistant:[call:1650/h1650] | tool:[res:1650/h1650={\"type\":\"text\",\"value\":\"ok1650\"}]";
+        "assistant:[call:1650/f,call:3300/g] | tool:[res:1650/f={\"type\":\"text\",\"value\":\"a1650\"},res:3300/g={\"type\":\"text\",\"value\":\"dup1650\"}]";
+        "developer:[text:dev1650]";
+        "user:[file:{\"uri\":\"u1650.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1650/f] | tool:[res:1650/f={\"type\":\"text\",\"value\":\"x1650\"}]" ])
+   ;
+   check "D1650 18 auth headers api-key"
+     (slice1650 136 144 =
+      [
+        "user:[text:mid1650] | tool:[res:1650/f={\"type\":\"text\",\"value\":\"x1650\"}]";
+        "T:a1650b1650,R:r1650";
+        "none";
+        "Some:part1650";
+        "t1650a,t1650a";
+        "T:ghost1650";
+        "T:fin1650b1650";
+        "R:r1650" ])
+   ;
+   check "D1650 19 auth custom media kind"
+     (slice1650 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1650";
+        "X-A=1650,x-a=3300,x-c=4950";
+        "X-B=3300";
+        "Ok authorization=Bearer  ";
+        "Ok =v1650";
+        "Ok authorization=Bearer v1650";
+        "Ok " ])
+   ;
+   check "D1650 20 media detect extension"
+     (slice1650 152 160 =
+      [
+        "Ok authorization=Bearer env1650";
+        "Err :Missing auth credential: ";
+        "Ok a=1650,b=3300";
+        "Ok b=1650";
+        "Authentication:Missing auth credential: ";
+        "Err K1650:K1650 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1650 21 media data-url base64"
+     (slice1650 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1650 22 base64 make inline"
+     (slice1650 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1650";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1650 23 inline source asset"
+     (slice1650 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1650 24 asset gateway resolve"
+     (slice1650 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTY1MA==";
+        "application/octet-stream|url:https://h/x1650.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1650.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1650 25 resolve select cache"
+     (slice1650 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1650.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1650\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1650.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1650.png";
+        "all" ])
+   ;
+   check "D1650 26 cache manual breakpoints"
+     (slice1650 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1650 27 breakpoints places partial"
+     (slice1650 208 216 =
+      [
+        "true false none";
+        "tools[ns1650(1),b1650*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1650*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1650 28 partial extraction"
+     (slice1650 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1650\"}";
+        "";
+        "none";
+        "new1650";
+        "old1650";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1650 29 extraction decode response"
+     (slice1650 224 232 =
+      [
+        "/a/b/c1650|//";
+        "{\"model\":\"m1650\",\"state\":\"input1650\",\"fields\":{\"h1650\":{\"type\":\"text\"},\"i1650\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1650\"}";
+        "{\"value\":1650.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1650]}" ])
+   ;
+   check "D1650 30 compaction encoding"
+     (slice1650 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1650\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1650/i1650";
+        "none";
+        "none" ])
+   ;
+   check "D1650 31 encoding route"
+     (slice1650 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1650";
+        "Unknown compaction mechanism: auto1650";
+        "gzip,zstd,none,none";
+        "2";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1650 32 route terminal stream"
+     (slice1650 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1650/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
