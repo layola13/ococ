@@ -3896,10 +3896,12 @@ let usage_records_cache :
    (dispatch fan-out, race, split), relay store, CLI
    settings, preferences/theme, orchestration board/
    inbox/gates, global memory file. External CLI
-   backends have no ococ execution path in the web
-   surface: dispatching to one is an explicit action
-   error, never a fake success (mini/opencode/
-   opencode-v2/freehand all run on the ococ store). *)
+   backends (codex/claude/agy/...) run for real via
+   Web_panel.dispatch_external (cxu-relay launcher when
+   relay is on, bare binary otherwise; not installed
+   is an explicit action error, never a fake success).
+   mini/opencode/opencode-v2/freehand run on the ococ
+   store. *)
 
 let assistant_backends =
   [ "mini"; "freehand"; "opencode"; "opencode-v2" ]
@@ -4134,20 +4136,44 @@ let wait_thread dispatch thread_id timeout_sec =
   in
   loop ()
 
+(* One dispatch, either an ococ session (mini/opencode
+   family) or a real external CLI process
+   (codex/claude/agy/... via Web_panel.dispatch_external,
+   cxu-relay launcher when relay is on). [wait] blocks up
+   to the timeout for race/split; create returns at once
+   and the result lands in inbox+board either way. *)
+type dispatched = {
+  thread_id : string;
+  dispatch_id : string;
+  wait : int -> bool * string;
+}
+
 let dispatch_thread dispatch ~kind action =
   let backend =
     str_field_default "cliBackend" "mini" action
   in
-  if not (List.mem backend assistant_backends) then
+  let prompt = str_field_default "prompt" "" action in
+  if String.trim prompt = "" then Error "prompt is required"
+  else if Web_panel.is_external_cli backend then
+    match
+      Web_panel.dispatch_external ~backend
+        ~model:(str_field "model" action)
+        ~cwd:(str_field "cwd" action) ~prompt ~kind ()
+    with
+    | Error message -> Error message
+    | Ok (thread_id, dispatch_id) ->
+        Ok
+          { thread_id; dispatch_id;
+            wait =
+              (fun timeout ->
+                Web_panel.wait_external thread_id timeout) }
+  else if not (List.mem backend assistant_backends) then
     Error
       (Printf.sprintf
-         "CLI backend %s has no execution path in the ococ \
-          web surface yet; use mini/opencode"
+         "unknown CLI backend %s; use mini/opencode or an \
+          installed external CLI (codex/claude/agy/...)"
          backend)
   else
-    let prompt = str_field_default "prompt" "" action in
-    if String.trim prompt = "" then Error "prompt is required"
-    else
       let cwd = str_field "cwd" action in
       let body =
         obj
@@ -4188,16 +4214,75 @@ let dispatch_thread dispatch ~kind action =
                      let done_, text =
                        wait_thread dispatch thread_id 1800
                      in
+                     let status =
+                       if done_ then "completed" else "failed"
+                     in
                      Web_panel.finish_dispatch ~id:dispatch_id
-                       ~status:
-                         (if done_ then "completed" else "failed")
+                       ~status
                        ~body:
                          (Printf.sprintf "thread=%s %s" thread_id
-                            (if String.length text > 500 then
-                               String.sub text 0 500
-                             else text)))
+                            (Web_panel.truncate_text 4000 text));
+                     ignore
+                       (Web_panel.append_board
+                          ~thread_id:(Some thread_id)
+                          ~author_backend:backend
+                          ~kind:
+                            (if done_ then "result" else "error")
+                          ~title:
+                            (Printf.sprintf "%s dispatch %s %s"
+                               backend dispatch_id status)
+                          ~body:
+                            (Web_panel.truncate_text 4000 text)))
                    ());
-              Ok (thread_id, dispatch_id))
+              Ok
+                { thread_id; dispatch_id;
+                  wait =
+                    (fun timeout ->
+                      wait_thread dispatch thread_id timeout) })
+
+(* Status of any dispatched thread: external CLI runs
+   live in the Web_panel registry, ococ sessions in the
+   store. *)
+let thread_status dispatch thread_id =
+  match Web_panel.external_status thread_id with
+  | Some (status, text) -> (status, text)
+  | None -> session_last_text dispatch thread_id
+
+(* Follow-up prompt to a dispatched thread. External:
+   a fresh headless run on the same thread id/backend/
+   model/cwd (no CLI session resume -- the previous
+   output is not replayed; explicit in the result).
+   ococ: steer prompt as before. *)
+let send_to_thread dispatch ~thread_id ~prompt =
+  match Web_panel.external_run_info thread_id with
+  | Some (backend, model, cwd, _status, _output) -> (
+      match
+        Web_panel.dispatch_external ~thread_id ~backend ~model
+          ~cwd:(Some cwd) ~prompt ~kind:"send" ()
+      with
+      | Error message -> Error message
+      | Ok (thread_id, dispatch_id) ->
+          Ok
+            { thread_id; dispatch_id;
+              wait =
+                (fun timeout ->
+                  Web_panel.wait_external thread_id timeout) })
+  | None -> (
+      match
+        call dispatch ~method_:"POST"
+          ~path:("/api/session/" ^ thread_id ^ "/prompt")
+          ~body:
+            (obj
+               [ ("text", s prompt); ("delivery", s "steer") ])
+          ()
+      with
+      | Error message -> Error message
+      | Ok _ ->
+          Ok
+            { thread_id; dispatch_id = "";
+              wait =
+                (fun timeout ->
+                  wait_thread dispatch thread_id timeout) })
 
 let memory_path () =
   Filename.concat (Web_backend.config_dir ()) "global-memory.md"
@@ -4218,10 +4303,10 @@ let execute_assistant_action dispatch action =
     match name with
     | "create_thread" -> (
         match dispatch_thread dispatch ~kind:"create" action with
-        | Ok (thread_id, dispatch_id) ->
+        | Ok dispatched ->
             ok
-              (Printf.sprintf "thread=%s dispatch=%s" thread_id
-                 dispatch_id)
+              (Printf.sprintf "thread=%s dispatch=%s"
+                 dispatched.thread_id dispatched.dispatch_id)
         | Error message -> fail message)
     | "race_threads" ->
         let prompt = str_field_default "prompt" "" action in
@@ -4251,19 +4336,25 @@ let execute_assistant_action dispatch action =
               ~default:600
             |> max 10 |> min 1800
           in
+          let deadline =
+            Unix.gettimeofday () +. float_of_int timeout
+          in
           let results =
             started
             |> List.map (function
-                 | Ok (thread_id, dispatch_id) ->
+                 | Ok dispatched ->
+                     let remaining =
+                       max 0
+                         (int_of_float
+                            (deadline -. Unix.gettimeofday ()))
+                     in
                      let done_, text =
-                       wait_thread dispatch thread_id timeout
+                       dispatched.wait remaining
                      in
                      Printf.sprintf "%s thread=%s dispatch=%s %s"
                        (if done_ then "completed" else "timeout")
-                       thread_id dispatch_id
-                       (if String.length text > 300 then
-                          String.sub text 0 300
-                        else text)
+                       dispatched.thread_id dispatched.dispatch_id
+                       (Web_panel.truncate_text 300 text)
                  | Error message -> "failed: " ^ message)
           in
           ok (String.concat "\n" results)
@@ -4285,19 +4376,25 @@ let execute_assistant_action dispatch action =
               ~default:600
             |> max 10 |> min 1800
           in
+          let deadline =
+            Unix.gettimeofday () +. float_of_int timeout
+          in
           let results =
             started
             |> List.map (function
-                 | Ok (thread_id, dispatch_id) ->
+                 | Ok dispatched ->
+                     let remaining =
+                       max 0
+                         (int_of_float
+                            (deadline -. Unix.gettimeofday ()))
+                     in
                      let done_, text =
-                       wait_thread dispatch thread_id timeout
+                       dispatched.wait remaining
                      in
                      Printf.sprintf "%s thread=%s dispatch=%s %s"
                        (if done_ then "completed" else "timeout")
-                       thread_id dispatch_id
-                       (if String.length text > 300 then
-                          String.sub text 0 300
-                        else text)
+                       dispatched.thread_id dispatched.dispatch_id
+                       (Web_panel.truncate_text 300 text)
                  | Error message -> "failed: " ^ message)
           in
           ok (String.concat "\n" results)
@@ -4307,41 +4404,26 @@ let execute_assistant_action dispatch action =
         if thread_id = "" || prompt = "" then
           fail "threadId and prompt are required"
         else
-          match
-            call dispatch ~method_:"POST"
-              ~path:("/api/session/" ^ thread_id ^ "/prompt")
-              ~body:
-                (obj
-                   [ ("text", s prompt);
-                     ("delivery", s "steer") ])
-              ()
-          with
+          match send_to_thread dispatch ~thread_id ~prompt with
           | Error message -> fail message
-          | Ok _ ->
+          | Ok dispatched ->
               let timeout =
                 Option.value (int_field "timeoutSec" action)
                   ~default:180
                 |> max 10 |> min 600
               in
-              let done_, text =
-                wait_thread dispatch thread_id timeout
-              in
+              let done_, text = dispatched.wait timeout in
               ok
                 (Printf.sprintf "%s thread=%s %s"
                    (if done_ then "completed" else "timeout")
                    thread_id
-                   (if String.length text > 1000 then
-                      String.sub text 0 1000
-                    else text)))
+                   (Web_panel.truncate_text 1000 text)))
     | "read_thread" ->
         let thread_id = str_field_default "threadId" "" action in
-        let status, text = session_last_text dispatch thread_id in
+        let status, text = thread_status dispatch thread_id in
         ok
           (Printf.sprintf "thread=%s status=%s %s" thread_id
-             status
-             (if String.length text > 1000 then
-                String.sub text 0 1000
-              else text))
+             status (Web_panel.truncate_text 1000 text))
     | "list_threads" -> (
         let limit =
           Option.value (int_field "limit" action) ~default:30
@@ -4550,25 +4632,16 @@ let execute_assistant_action dispatch action =
                  for _check = 1 to max_checks do
                    Thread.delay (float_of_int interval);
                    let status, _text =
-                     session_last_text dispatch thread_id
+                     thread_status dispatch thread_id
                    in
                    if status = "completed" && !nudged < 2 then begin
                      incr nudged;
                      ignore
-                       (call dispatch ~method_:"POST"
-                          ~path:
-                            ("/api/session/" ^ thread_id
-                           ^ "/prompt")
-                          ~body:
-                            (obj
-                               [ ( "text",
-                                   s
-                                     (str_field_default
-                                        "prompt"
-                                        "继续把任务做完，完成后汇报结果。"
-                                        action) );
-                                 ("delivery", s "steer") ])
-                          ())
+                       (send_to_thread dispatch ~thread_id
+                          ~prompt:
+                            (str_field_default "prompt"
+                               "继续把任务做完，完成后汇报结果。"
+                               action))
                    end
                  done;
                  ignore
@@ -4761,7 +4834,7 @@ let setting_assistant_chat dispatch body =
                     "回复格式固定为 JSON（不要输出 JSON 之外的文字）：{\"reply\":\"对用户的简短回复（中文）\",\"actions\":[{\"action\":\"...\"}]}";
                     "不需要动作时 actions 为空数组。";
                     "支持的 actions：create_thread{cliBackend,providerId,groupId,model,reasoningEffort,cwd,prompt} 新建对话派发（一次最多3条，并行多条）；race_threads{prompt,candidates[{cliBackend,providerId,groupId,model,cwd}],timeoutSec} 赛马；split_threads{parts[{prompt,cliBackend,providerId,groupId,model,cwd}],timeoutSec} 分工；send_thread{threadId,prompt,timeoutSec}；read_thread{threadId}；list_threads{limit}；list_tasks；check_inbox{peek,limit}；ack_inbox{deliveryId}；board_write{title,body,kind}；create_gate{question,options}；resolve_gate{gateId,resolution}；toggle_cli{backend,enabled}；add_relay{providerId,providerName,baseUrl,apiKey,models,groupName}；set_setting_assistant{providerId,model}；set_preference{key,value}；set_theme{themeMode|mood}；remember{content}；watch_thread{threadId,intervalSec,prompt,maxChecks}。";
-                    "cliBackend 只能是 mini/freehand/opencode/opencode-v2（ococ 后端）；外部 CLI（codex/claude 等）在 web 面无执行路径，不要派给它们，说明并改用 ococ 后端。providerId/groupId/model 必须从状态快照真实项选。用户没给 cwd 时用 state.currentCwd 并在 reply 说明。派发后不要声称已完成。";
+                    "cliBackend 可以是 mini/freehand/opencode/opencode-v2（ococ 后端），也可以是状态快照 installedExternalClis 里已装的外部 CLI（codex/claude/agy 等，真跑 headless 派工，结果回流 board/inbox；cxu-relay 开着的 CLI 走 relay 路由，model 用 relay 分组模型名）。未装的外部 CLI 派工会明示报错，不要派。providerId/groupId/model 必须从状态快照真实项选。用户没给 cwd 时用 state.currentCwd 并在 reply 说明。派发后不要声称已完成。";
                     "选型：简单/量小优先便宜或免费模型，复杂代码优先强模型；reply 里一句话说明选型理由。";
                     "当前状态（不含密钥）："
                     ^ Json.to_string
@@ -4772,6 +4845,13 @@ let setting_assistant_chat dispatch body =
                              ("settingAssistantModel", s model);
                              ( "currentCwd",
                                s (Sys.getcwd ()) );
+                             ( "installedExternalClis",
+                               Json.Array
+                                 (assistant_all_backends
+                                  |> List.filter
+                                       Web_panel
+                                       .external_cli_installed
+                                  |> List.map s) );
                              ( "orchestration",
                                s
                                  (Web_panel
@@ -5339,38 +5419,89 @@ let handle_http dispatch ~method_ ~path ~query ~body =
             let thread_id =
               str_field_default "threadId" "" member
             in
-            if thread_id <> "" then
-              ignore
-                (Thread.create
-                   (fun () ->
-                     ignore
-                       (call dispatch ~method_:"POST"
-                          ~path:
-                            ("/api/session/" ^ thread_id
-                           ^ "/prompt")
-                          ~body:
-                            (obj
-                               [ ( "text",
-                                   s
-                                     ("[指挥中心群聊] " ^ text)
-                                 );
-                                 ("delivery", s "steer") ])
-                          ());
-                     let _done, reply =
-                       wait_thread dispatch thread_id 1800
-                     in
-                     if String.trim reply <> "" then
-                       ignore
-                         (Web_panel.group_append_message
-                            ~sender_type:"member"
-                            ~sender_member_id:
-                              (str_field "id" member)
-                            ~sender_name:
-                              (str_field_default "name" "成员"
-                                 member)
-                            ~thread_id:(Some thread_id)
-                            ~text:reply))
-                   ()))
+            let backend =
+              str_field_default "cliBackend" "mini" member
+            in
+            let member_name =
+              str_field_default "name" "成员" member
+            in
+            let reply_to_group ~thread_id text =
+              if String.trim text <> "" then
+                ignore
+                  (Web_panel.group_append_message
+                     ~sender_type:"member"
+                     ~sender_member_id:(str_field "id" member)
+                     ~sender_name:member_name
+                     ~thread_id:
+                       (if thread_id = "" then None
+                        else Some thread_id)
+                     ~text)
+            in
+            ignore
+              (Thread.create
+                 (fun () ->
+                   if Web_panel.is_external_cli backend then
+                     (* external member: real headless CLI run
+                        (cxu-relay launcher when relay on);
+                        result also lands in board/inbox via
+                        the dispatch engine; not-installed /
+                        failure is explicit in the timeline *)
+                     match
+                       Web_panel.dispatch_external
+                         ?thread_id:
+                           (if thread_id = "" then None
+                            else Some thread_id)
+                         ~backend
+                         ~model:
+                           (match str_field "model" member with
+                            | Some model when model <> "" ->
+                                Some model
+                            | _ -> None)
+                         ~cwd:
+                           (match str_field "cwd" member with
+                            | Some dir when dir <> "" -> Some dir
+                            | _ -> None)
+                         ~prompt:("[指挥中心群聊] " ^ text)
+                         ~kind:"group" ()
+                     with
+                     | Error message ->
+                         reply_to_group ~thread_id
+                           (Printf.sprintf "[%s 派工失败] %s"
+                              backend message)
+                     | Ok (ext_thread_id, _dispatch_id) ->
+                         let _done, reply =
+                           Web_panel.wait_external ext_thread_id
+                             1800
+                         in
+                         reply_to_group ~thread_id:ext_thread_id
+                           reply
+                   else if thread_id = "" then
+                     reply_to_group ~thread_id
+                       (Printf.sprintf
+                          "[投递失败] 成员 %s 没有 threadId"
+                          member_name)
+                   else
+                     match
+                       call dispatch ~method_:"POST"
+                         ~path:
+                           ("/api/session/" ^ thread_id
+                          ^ "/prompt")
+                         ~body:
+                           (obj
+                              [ ( "text",
+                                  s ("[指挥中心群聊] " ^ text) );
+                                ("delivery", s "steer") ])
+                         ()
+                     with
+                     | Error message ->
+                         reply_to_group ~thread_id
+                           ("[投递失败] " ^ message)
+                     | Ok _ ->
+                         let _done, reply =
+                           wait_thread dispatch thread_id 1800
+                         in
+                         reply_to_group ~thread_id reply)
+                 ()))
           targets;
         Some (200, data (obj [ ("message", message) ]))
       end

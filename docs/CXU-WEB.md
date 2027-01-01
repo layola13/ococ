@@ -2206,15 +2206,51 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
     add_relay（build/save/sync 同手动面）、set_theme、
     set_preference、set_setting_assistant、remember、
     board/inbox/gates、watch_thread 盯梢）。
-- 明示未做（不假执行）：外部 CLI 后端真执行（codex/claude
-  等派工 action 明示报错，mini/opencode 系走 ococ store）；
-  schedule_task/cancel_schedule/chain_threads/open_preview/
-  cancel_watch action 明示未实现；receipt/openPreview/
-  groupUpdated 下行通知未发（前端靠轮询 status/group）；
-  SSH 工作区全套未做；Explorer 全仓搜索未做；终端图片
-  粘贴上传端点未做。
+  - 外部 CLI 真执行派工（节2）：create/race/split 的
+    cliBackend 为 codex/claude/codebuddy/agy/auggie/
+    cline/command-code/grok/muse/pi/kilo/kiro/copilot
+    时真跑 headless 子进程（codex exec、claude -p、
+    kilo run、kiro-cli chat --no-interactive 等，
+    prompt 末参、model 透传、cwd 校验、1800s 超时杀、
+    stdin 关闭、无 tty）；group 外部成员投递同路，
+    回复回群时间线；send_thread 对外部 thread 同
+    backend/model/cwd 新跑一轮（不 resume CLI 会话，
+    上轮输出不重放）；read/watch 走外部 run 注册表。
+    与 cxu-relay 协同：`/cxu-relay-<cli> on` 时用其
+    launcher（gateway env+model args+gateway-ensure+
+    follow 分组解析）作程序，走 relay 路由不走 CLI
+    自有登录；未开 relay 用 PATH 裸 binary 自有配置。
+    kiro 例外：launcher 强制 `chat --v3 --tui` 不能
+    headless，改裸 kiro-cli + cxu-export env 文件注入
+    （follow 分组 launch 解析丢失，用 relay on 时钉住
+    的路由）。未装 CLI 明示报错（action error / 群
+    时间线 `[<cli> 派工失败] ... not installed`），
+    不建假 dispatch。结果回流：finish_dispatch 写
+    inbox + board result/error 条目（ococ 系派工同
+    步补 board）。不加权限 bypass 旗，CLI 自有配置/
+    默认权限生效。assistant 状态快照带
+    installedExternalClis，提示词据此选型。
+- 明示未做（不假执行）：schedule_task/cancel_schedule/
+  chain_threads/open_preview/cancel_watch action 明示
+  未实现；receipt/openPreview/groupUpdated 下行通知
+  未发（前端靠轮询 status/group）；SSH 工作区全套未
+  做；Explorer 全仓搜索未做；终端图片粘贴上传端点未
+  做。外部 CLI 残留：agy/auggie/grok/cline/
+  command-code/muse 的 headless argv 按各 CLI 文档
+  print 形式，未在真 binary 验（开发机只有 codex；
+  旗错时 CLI 自身 stderr 回 inbox/board，不假成功）；
+  超时只杀直接子进程，孙进程可能残留；Windows
+  fork 路径同 git 面未真机验；外部 thread 不进
+  history 列表（无 ococ store 记录，靠 board/inbox/
+  群时间线回流）。
 - 验证：`test_cxu_web_api`（git status→stage→commit→
   history、explorer 读/写落盘、board 写读、group 成员/
-  消息、toggle 回读、assistant 路由/空消息 400）+
+  消息、toggle 回读、assistant 路由/空消息 400、mock
+  CLI 二进制真跑派工 argv/cwd、未装明示、失败 stderr
+  回 board、relay launcher 优先、group 外部成员回复/
+  未装明示、assistant create/race/split 外部派工）+
   `bench/cxu_web_panel_check.py` 真 Chromium（mock 上游
-  127.0.0.1 助手派工 + 五 tab 点击截图）。
+  127.0.0.1 助手派工 + 五 tab 点击截图）+
+  `bench/cxu_web_cmdcenter_check.py` serve 活体
+  （mock CLI + mock 助手上游，HTTP 全程，不跑
+  Chromium）。

@@ -136,10 +136,11 @@ let now_ms () = Unix.gettimeofday () *. 1000.
 
 type capture = { exit_code : int; stdout : string; stderr : string }
 
-let panel_env () =
+let panel_env ?(extra = []) () =
   let base = Unix.environment () |> Array.to_list in
   let overridden =
     [ "GIT_TERMINAL_PROMPT"; "GCM_INTERACTIVE"; "TERM" ]
+    @ List.map fst extra
   in
   let kept =
     List.filter
@@ -156,7 +157,8 @@ let panel_env () =
   Array.of_list
     (kept
     @ [ "GIT_TERMINAL_PROMPT=0"; "GCM_INTERACTIVE=never";
-        "TERM=dumb" ])
+        "TERM=dumb" ]
+    @ List.map (fun (name, value) -> name ^ "=" ^ value) extra)
 
 let read_all_fd fd =
   let buffer = Buffer.create 4096 in
@@ -165,8 +167,12 @@ let read_all_fd fd =
      let rec loop () =
        let read = Unix.read fd chunk 0 (Bytes.length chunk) in
        if read > 0 then begin
-         Buffer.add_subbytes buffer chunk 0 read;
-         if Buffer.length buffer < 8 * 1024 * 1024 then loop ()
+         (* keep draining past the cap: stopping the read
+            fills the pipe and blocks the child until the
+            timeout kill (external CLI dispatch output) *)
+         if Buffer.length buffer < 8 * 1024 * 1024 then
+           Buffer.add_subbytes buffer chunk 0 read;
+         loop ()
        end
      in
      loop ()
@@ -261,7 +267,7 @@ let run_capture ?(timeout = 60.) ?stdin_data ~cwd argv =
 (* create_process_env has no cwd; run through a shell-free
    chdir wrapper only for git -C style callers. For a real
    cwd we fork manually. *)
-let run_in ~cwd ?timeout ?stdin_data argv =
+let run_in ~cwd ?timeout ?stdin_data ?env_pairs argv =
   match argv with
   | [] -> { exit_code = 127; stdout = ""; stderr = "empty command" }
   | program :: _ ->
@@ -282,7 +288,9 @@ let run_in ~cwd ?timeout ?stdin_data argv =
                [ stdin_r; stdin_w; stdout_r; stdout_w; stderr_r;
                  stderr_w ];
              Unix.execvpe program (Array.of_list argv)
-               (panel_env ())
+               (panel_env
+                  ~extra:(Option.value env_pairs ~default:[])
+                  ())
            with _ -> ());
           Unix._exit 127
       | pid ->
@@ -1461,6 +1469,374 @@ let orchestration_summary () =
                 str_field "status" entry = Some "dispatched")
               dispatches))
         (List.length inbox) (List.length gates))
+
+(* --- Command Center external CLI dispatch ---
+   Real headless execution of an installed external CLI
+   (codex/claude/agy/...) for setting-assistant
+   create/race/split, group-chat members, send/read on
+   the synthetic thread id. cxu-relay coordination: when
+   /cxu-relay-<cli> is on, its generated launcher
+   (cxu-relay-clients.json wrapper: gateway env + model
+   args + gateway-ensure + follow-group resolution) is
+   the program, so dispatch rides the same relay route
+   and never the CLI's own login flow; otherwise the
+   bare binary on PATH runs with its own config. A CLI
+   that is not installed is an explicit error, never a
+   fake dispatch. Results return through
+   finish_dispatch (inbox) + a board entry.
+   kiro exception: its relay launcher forces
+   [chat --v3 --tui], unusable headless, so dispatch
+   runs bare kiro-cli with the cxu-export env file
+   pairs injected instead (follow-group resolution at
+   launch is lost there; the env file is the pinned
+   route from relay on). *)
+
+(* backend, binary names on PATH, cxu-relay client id *)
+let external_cli_spec = function
+  | "codex" -> Some ([ "codex" ], "codex")
+  | "claude" -> Some ([ "claude" ], "claude")
+  | "codebuddy" -> Some ([ "codebuddy" ], "codebuddy")
+  | "agy" -> Some ([ "agy" ], "agy")
+  | "auggie" -> Some ([ "auggie" ], "auggie")
+  | "cline" -> Some ([ "cline" ], "cline")
+  | "command-code" ->
+      Some ([ "command-code"; "commandcode" ], "command-code")
+  | "grok" -> Some ([ "grok" ], "grok")
+  | "muse" -> Some ([ "muse" ], "meta")
+  | "pi" -> Some ([ "pi" ], "pi")
+  | "kilo" -> Some ([ "kilo" ], "kilo")
+  | "kiro" -> Some ([ "kiro-cli"; "kiro" ], "kiro")
+  | "copilot" -> Some ([ "copilot" ], "copilot")
+  | _ -> None
+
+let is_external_cli backend = external_cli_spec backend <> None
+
+let find_on_path names =
+  let dirs =
+    match Sys.getenv_opt "PATH" with
+    | Some path ->
+        String.split_on_char (if Sys.win32 then ';' else ':') path
+        |> List.filter (fun dir -> dir <> "")
+    | None -> []
+  in
+  let suffixes =
+    if Sys.win32 then [ ".exe"; ".cmd"; ".bat"; "" ] else [ "" ]
+  in
+  List.find_map
+    (fun name ->
+      List.find_map
+        (fun dir ->
+          List.find_map
+            (fun suffix ->
+              let candidate =
+                Filename.concat dir (name ^ suffix)
+              in
+              try
+                Unix.access candidate [ Unix.X_OK ];
+                if Sys.is_directory candidate then None
+                else Some candidate
+              with _ -> None)
+            suffixes)
+        dirs)
+    names
+
+let relay_wrapper_of relay_id =
+  let path =
+    Filename.concat (Web_backend.config_dir ())
+      "cxu-relay-clients.json"
+  in
+  match Web_backend.read_file path with
+  | None -> None
+  | Some text -> (
+      match Json.parse text with
+      | Ok json -> (
+          match Json.find relay_id json with
+          | Some entry -> (
+              match str_field "wrapper" entry with
+              | Some wrapper
+                when wrapper <> ""
+                     && Sys.file_exists wrapper ->
+                  Some wrapper
+              | _ -> None)
+          | None -> None)
+      | Error _ -> None)
+
+(* cxu-export/<id>.env: [export NAME='value'] lines with
+   shell_quote escaping; parse back to pairs. *)
+let relay_env_pairs relay_id =
+  let path =
+    List.fold_left Filename.concat (Web_backend.config_dir ())
+      [ "cxu-export"; relay_id ^ ".env" ]
+  in
+  match Web_backend.read_file path with
+  | None -> []
+  | Some text ->
+      let unquote value =
+        let length = String.length value in
+        if
+          length >= 2 && value.[0] = '\''
+          && value.[length - 1] = '\''
+        then
+          let inner = String.sub value 1 (length - 2) in
+          let buffer = Buffer.create (String.length inner) in
+          let rec go index =
+            if index < String.length inner then
+              if
+                index + 3 < String.length inner
+                && String.sub inner index 4 = "'\\''"
+              then begin
+                Buffer.add_char buffer '\'';
+                go (index + 4)
+              end
+              else begin
+                Buffer.add_char buffer inner.[index];
+                go (index + 1)
+              end
+          in
+          go 0;
+          Buffer.contents buffer
+        else value
+      in
+      String.split_on_char '\n' text
+      |> List.filter_map (fun line ->
+             let line = trim line in
+             if starts_with "export " line then
+               let rest =
+                 String.sub line 7 (String.length line - 7)
+               in
+               match String.index_opt rest '=' with
+               | Some index ->
+                   Some
+                     ( String.sub rest 0 index,
+                       unquote
+                         (String.sub rest (index + 1)
+                            (String.length rest - index - 1)) )
+               | None -> None
+             else None)
+
+(* Headless argv per CLI (prompt last). codex exec /
+   claude -p / copilot -p / pi -p / kilo run /
+   kiro-cli chat --no-interactive are the documented
+   non-interactive forms; agy/auggie/grok/cline/
+   command-code/muse print forms follow each CLI's
+   documented print flag but are unverified on a real
+   binary here (only codex is installed on the dev
+   box) -- a wrong flag surfaces as the CLI's own
+   stderr in the inbox/board, never a fake success.
+   No permission-bypass flags are added: the CLI's own
+   config/defaults (or the cxu-relay route) govern. *)
+let external_cli_argv ~backend ~model ~prompt =
+  let model_args flag =
+    match model with
+    | Some model when String.trim model <> "" ->
+        [ flag; String.trim model ]
+    | _ -> []
+  in
+  match backend with
+  | "codex" -> [ "exec" ] @ model_args "-m" @ [ prompt ]
+  | "claude" | "codebuddy" ->
+      [ "-p" ] @ model_args "--model" @ [ prompt ]
+  | "agy" -> model_args "--model" @ [ "-p"; prompt ]
+  | "auggie" -> model_args "--model" @ [ "--print"; prompt ]
+  | "cline" -> model_args "-m" @ [ prompt ]
+  | "command-code" -> model_args "-m" @ [ "-p"; prompt ]
+  | "grok" -> model_args "-m" @ [ "-p"; prompt ]
+  | "muse" -> [ "exec" ] @ model_args "--model" @ [ prompt ]
+  | "pi" -> [ "-p" ] @ model_args "--model" @ [ prompt ]
+  | "kilo" -> [ "run" ] @ model_args "--model" @ [ prompt ]
+  | "kiro" ->
+      [ "chat"; "--no-interactive" ]
+      @ model_args "--model" @ [ prompt ]
+  | "copilot" -> [ "-p" ] @ model_args "--model" @ [ prompt ]
+  | _ -> [ prompt ]
+
+type external_run = {
+  backend : string;
+  model : string option;
+  cwd : string;
+  mutable status : string; (* running|completed|failed *)
+  mutable output : string;
+}
+
+let external_runs : (string, external_run) Hashtbl.t =
+  Hashtbl.create 16
+
+let external_runs_lock = Mutex.create ()
+
+let external_run_of thread_id =
+  Mutex.lock external_runs_lock;
+  let run = Hashtbl.find_opt external_runs thread_id in
+  Mutex.unlock external_runs_lock;
+  run
+
+let truncate_text limit text =
+  if String.length text > limit then
+    String.sub text 0 limit ^ "\n[truncated]"
+  else text
+
+(* Resolve program+argv+env, or an explicit
+   not-installed / unknown-backend error. *)
+let external_cli_command ~backend ~model ~prompt =
+  match external_cli_spec backend with
+  | None -> Error ("unknown CLI backend: " ^ backend)
+  | Some (binaries, relay_id) -> (
+      let args = external_cli_argv ~backend ~model ~prompt in
+      let wrapper =
+        if backend = "kiro" then None
+        else relay_wrapper_of relay_id
+      in
+      match wrapper with
+      | Some wrapper ->
+          (* relay on: launcher injects gateway env/model;
+             a .cmd launcher needs cmd /c on Windows *)
+          if Sys.win32 then
+            Ok ("cmd" :: "/c" :: wrapper :: args, [])
+          else Ok (wrapper :: args, [])
+      | None -> (
+          match find_on_path binaries with
+          | None ->
+              Error
+                (Printf.sprintf
+                   "%s CLI is not installed on this machine \
+                    (looked for %s on PATH); install it or \
+                    dispatch to an installed CLI / mini"
+                   backend (String.concat "/" binaries))
+          | Some binary ->
+              let env_pairs =
+                if backend = "kiro" then relay_env_pairs relay_id
+                else []
+              in
+              Ok (binary :: args, env_pairs)))
+
+let external_cli_installed backend =
+  match external_cli_spec backend with
+  | None -> false
+  | Some (binaries, relay_id) ->
+      find_on_path binaries <> None
+      || relay_wrapper_of relay_id <> None
+
+(* Start a dispatch. Returns (thread_id, dispatch_id);
+   the run finishes asynchronously into inbox+board.
+   [thread_id] reuses a previous external thread (group
+   member / send_thread follow-up); a still-running
+   thread is an explicit error, not a silent queue. *)
+let dispatch_external ?thread_id ~backend ~model ~cwd ~prompt
+    ~kind () =
+  if String.trim prompt = "" then Error "prompt is required"
+  else
+    let cwd =
+      match cwd with
+      | Some dir when String.trim dir <> "" -> String.trim dir
+      | _ -> Sys.getcwd ()
+    in
+    if not (Sys.file_exists cwd && Sys.is_directory cwd) then
+      Error ("cwd does not exist or is not a directory: " ^ cwd)
+    else
+      match external_cli_command ~backend ~model ~prompt with
+      | Error message -> Error message
+      | Ok (argv, env_pairs) -> (
+          let thread_id =
+            match thread_id with
+            | Some id when id <> "" -> id
+            | _ -> mint_id ("ext-" ^ backend)
+          in
+          match external_run_of thread_id with
+          | Some run when run.status = "running" ->
+              Error
+                (Printf.sprintf
+                   "%s thread %s is still running; wait for \
+                    its inbox/board result before sending more"
+                   backend thread_id)
+          | _ ->
+              let dispatch_id =
+                begin_dispatch ~thread_id:(Some thread_id)
+                  ~cli_backend:backend ~model ~kind
+              in
+              let run =
+                { backend; model; cwd; status = "running";
+                  output = "" }
+              in
+              Mutex.lock external_runs_lock;
+              Hashtbl.replace external_runs thread_id run;
+              Mutex.unlock external_runs_lock;
+              ignore
+                (Thread.create
+                   (fun () ->
+                     let result =
+                       try
+                         run_in ~cwd ~timeout:1800. ~env_pairs argv
+                       with error ->
+                         { exit_code = 127; stdout = "";
+                           stderr = Printexc.to_string error }
+                     in
+                     let output =
+                       let stdout = trim result.stdout in
+                       let stderr = trim result.stderr in
+                       if result.exit_code = 0 then
+                         if stdout <> "" then stdout else stderr
+                       else
+                         Printf.sprintf
+                           "%s exited with code %d%s%s" backend
+                           result.exit_code
+                           (if stdout = "" then ""
+                            else "\n" ^ stdout)
+                           (if stderr = "" then ""
+                            else "\n" ^ stderr)
+                     in
+                     let status =
+                       if result.exit_code = 0 then "completed"
+                       else "failed"
+                     in
+                     run.output <- output;
+                     run.status <- status;
+                     finish_dispatch ~id:dispatch_id ~status
+                       ~body:
+                         (Printf.sprintf "thread=%s %s" thread_id
+                            (truncate_text 4000 output));
+                     ignore
+                       (append_board
+                          ~thread_id:(Some thread_id)
+                          ~author_backend:backend
+                          ~kind:
+                            (if status = "completed" then
+                               "result"
+                             else "error")
+                          ~title:
+                            (Printf.sprintf "%s dispatch %s %s"
+                               backend dispatch_id status)
+                          ~body:(truncate_text 4000 output)))
+                   ());
+              Ok (thread_id, dispatch_id))
+
+let external_status thread_id =
+  match external_run_of thread_id with
+  | None -> None
+  | Some run -> Some (run.status, run.output)
+
+let external_run_info thread_id =
+  match external_run_of thread_id with
+  | None -> None
+  | Some run ->
+      Some (run.backend, run.model, run.cwd, run.status, run.output)
+
+let wait_external thread_id timeout_sec =
+  let deadline =
+    Unix.gettimeofday () +. float_of_int timeout_sec
+  in
+  let rec loop () =
+    match external_run_of thread_id with
+    | None -> (false, "")
+    | Some run ->
+        if run.status <> "running" then
+          (run.status = "completed", run.output)
+        else if Unix.gettimeofday () > deadline then
+          (false, run.output)
+        else begin
+          Thread.delay 0.2;
+          loop ()
+        end
+  in
+  loop ()
 
 (* --- Command Center group chat --- *)
 

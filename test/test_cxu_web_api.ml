@@ -1270,4 +1270,241 @@ let () =
       ~body:{|{"messages":[]}|} ()
   in
   assert_true "assistant empty messages 400" (status = 400);
+
+  (* Command Center external CLI dispatch: mock binaries
+     on PATH, real subprocess, board/inbox return *)
+  let mockbin = Filename.concat dir "mockbin" in
+  Unix.mkdir mockbin 0o755;
+  let write_exe name text =
+    let path = Filename.concat mockbin name in
+    let oc = open_out_bin path in
+    output_string oc text;
+    close_out oc;
+    Unix.chmod path 0o755;
+    path
+  in
+  ignore
+    (write_exe "codex"
+       "#!/bin/sh\necho \"mock-codex cwd=$(pwd) args=$*\"\n");
+  ignore
+    (write_exe "claude"
+       "#!/bin/sh\necho mock-claude-out\necho mock-claude-err >&2\nexit 3\n");
+  Unix.putenv "PATH" (mockbin ^ ":/usr/bin:/bin");
+  assert_true "external installed probe"
+    (Web_panel.external_cli_installed "codex"
+    && not (Web_panel.external_cli_installed "agy"));
+  (match
+     Web_panel.dispatch_external ~backend:"codex"
+       ~model:(Some "m1") ~cwd:(Some repo)
+       ~prompt:"do the thing" ~kind:"create" ()
+   with
+   | Error message -> failwith ("codex dispatch: " ^ message)
+   | Ok (thread_id, dispatch_id) ->
+       let done_, output =
+         Web_panel.wait_external thread_id 30
+       in
+       assert_true "codex mock completed" done_;
+       assert_true "codex argv exec+model+prompt"
+         (contains output "args=exec -m m1 do the thing");
+       assert_true "codex cwd honoured"
+         (contains output ("cwd=" ^ repo));
+       let _, body =
+         http "GET" "/api/codex/orchestration/status" ()
+       in
+       assert_true "dispatch completed in status"
+         (contains body dispatch_id
+         && contains body {|"status":"completed"|});
+       assert_true "result returned to board"
+         (contains body "mock-codex"
+         && contains body {|"authorBackend":"codex"|});
+       assert_true "result returned to inbox"
+         (contains body "mock-codex"
+         && contains body "inboxPeek");
+       (* follow-up on same thread id *)
+       (match
+          Web_panel.dispatch_external ~thread_id
+            ~backend:"codex" ~model:(Some "m1")
+            ~cwd:(Some repo) ~prompt:"again" ~kind:"send" ()
+        with
+        | Error message -> failwith ("codex send: " ^ message)
+        | Ok (thread_id2, _) ->
+            assert_true "send reuses thread"
+              (thread_id2 = thread_id);
+            let done_, output =
+              Web_panel.wait_external thread_id 30
+            in
+            assert_true "codex send completed"
+              (done_ && contains output "again")));
+  (* not installed: explicit error, no fake dispatch *)
+  (match
+     Web_panel.dispatch_external ~backend:"agy" ~model:None
+       ~cwd:(Some repo) ~prompt:"hi" ~kind:"create" ()
+   with
+   | Ok _ -> failwith "agy must error when not installed"
+   | Error message ->
+       assert_true "agy not-installed explicit"
+         (contains message "not installed"));
+  (match
+     Web_panel.dispatch_external ~backend:"nope" ~model:None
+       ~cwd:(Some repo) ~prompt:"hi" ~kind:"create" ()
+   with
+   | Ok _ -> failwith "unknown backend must error"
+   | Error message ->
+       assert_true "unknown backend explicit"
+         (contains message "unknown CLI backend"));
+  (match
+     Web_panel.dispatch_external ~backend:"codex" ~model:None
+       ~cwd:(Some "/nonexistent-dir-xyz") ~prompt:"hi"
+       ~kind:"create" ()
+   with
+   | Ok _ -> failwith "bad cwd must error"
+   | Error message ->
+       assert_true "bad cwd explicit" (contains message "cwd"));
+  (* failing CLI: status failed, stderr in board/inbox *)
+  (match
+     Web_panel.dispatch_external ~backend:"claude"
+       ~model:None ~cwd:(Some repo) ~prompt:"boom"
+       ~kind:"create" ()
+   with
+   | Error message -> failwith ("claude dispatch: " ^ message)
+   | Ok (thread_id, _) ->
+       let done_, output =
+         Web_panel.wait_external thread_id 30
+       in
+       assert_true "claude mock failed" (not done_);
+       assert_true "claude exit+stderr surfaced"
+         (contains output "exited with code 3"
+         && contains output "mock-claude-err");
+       (match Web_panel.external_status thread_id with
+        | Some ("failed", _) -> ()
+        | _ -> failwith "claude status failed");
+       let _, body =
+         http "GET" "/api/codex/orchestration/status" ()
+       in
+       assert_true "failure returned to board"
+         (contains body {|"authorBackend":"claude"|}
+         && contains body "mock-claude-err"));
+  (* cxu-relay coordination: relay launcher wins over the
+     bare binary when relay is on for that CLI *)
+  let wrapper =
+    write_exe "codex-launch"
+      "#!/bin/sh\necho \"relay-wrapper args=$*\"\n"
+  in
+  let oc =
+    open_out_bin
+      (Filename.concat dir "cxu-relay-clients.json")
+  in
+  output_string oc
+    (Printf.sprintf {|{"codex":{"wrapper":%S}}|} wrapper);
+  close_out oc;
+  (match
+     Web_panel.dispatch_external ~backend:"codex"
+       ~model:None ~cwd:(Some repo) ~prompt:"via relay"
+       ~kind:"create" ()
+   with
+   | Error message -> failwith ("relay dispatch: " ^ message)
+   | Ok (thread_id, _) ->
+       let done_, output =
+         Web_panel.wait_external thread_id 30
+       in
+       assert_true "relay wrapper used"
+         (done_ && contains output "relay-wrapper"
+         && contains output "exec via relay"));
+  Sys.remove (Filename.concat dir "cxu-relay-clients.json");
+  (* group member on an external CLI: reply in timeline *)
+  let status, _ =
+    http "POST" "/api/codex/command-center/group/members"
+      ~body:
+        (Printf.sprintf
+           {|{"threadId":"","name":"乙","cwd":%S,"model":"m1","cliBackend":"codex"}|}
+           repo)
+      ()
+  in
+  assert_true "group add external member" (status = 200);
+  let status, _ =
+    http "POST" "/api/codex/command-center/group/messages"
+      ~body:{|{"text":"@乙 干活"}|} ()
+  in
+  assert_true "group external message accepted" (status = 200);
+  let rec poll_group attempts =
+    let _, body =
+      http "GET" "/api/codex/command-center/group" ()
+    in
+    if contains body "mock-codex" then body
+    else if attempts <= 0 then
+      failwith ("group external reply missing: " ^ body)
+    else begin
+      Thread.delay 0.2;
+      poll_group (attempts - 1)
+    end
+  in
+  ignore (poll_group 50);
+  (* group member on an uninstalled CLI: explicit in
+     timeline, not silent *)
+  let status, _ =
+    http "POST" "/api/codex/command-center/group/members"
+      ~body:
+        (Printf.sprintf
+           {|{"threadId":"ext-agy-1","name":"丙","cwd":%S,"model":"","cliBackend":"agy"}|}
+           repo)
+      ()
+  in
+  assert_true "group add uninstalled member" (status = 200);
+  let status, _ =
+    http "POST" "/api/codex/command-center/group/messages"
+      ~body:{|{"text":"@丙 干活"}|} ()
+  in
+  assert_true "group uninstalled message accepted"
+    (status = 200);
+  let rec poll_group_error attempts =
+    let _, body =
+      http "GET" "/api/codex/command-center/group" ()
+    in
+    if contains body "not installed" then body
+    else if attempts <= 0 then
+      failwith ("group uninstalled error missing: " ^ body)
+    else begin
+      Thread.delay 0.2;
+      poll_group_error (attempts - 1)
+    end
+  in
+  ignore (poll_group_error 50);
+  (* setting-assistant actions dispatch to external CLIs *)
+  let action text =
+    Json.to_string
+      (Web_api.execute_assistant_action dispatch (parse text))
+  in
+  let body =
+    action
+      (Printf.sprintf
+         {|{"action":"create_thread","cliBackend":"codex","model":"m1","cwd":%S,"prompt":"assistant job"}|}
+         repo)
+  in
+  assert_true "assistant create_thread codex ok"
+    (contains body {|"status":"ok"|} && contains body "thread=ext-codex");
+  let body =
+    action
+      (Printf.sprintf
+         {|{"action":"race_threads","prompt":"race job","timeoutSec":30,"candidates":[{"cliBackend":"codex","cwd":%S},{"cliBackend":"agy","cwd":%S}]}|}
+         repo repo)
+  in
+  assert_true "assistant race codex completes, agy explicit"
+    (contains body "completed thread=ext-codex"
+    && contains body "failed:"
+    && contains body "not installed");
+  let body =
+    action
+      (Printf.sprintf
+         {|{"action":"split_threads","timeoutSec":30,"parts":[{"cliBackend":"codex","cwd":%S,"prompt":"part one"}]}|}
+         repo)
+  in
+  assert_true "assistant split codex completes"
+    (contains body "completed thread=ext-codex"
+    && contains body "part one");
+  (* read/send on the external thread from create *)
+  let _, status_body =
+    http "GET" "/api/codex/orchestration/status" ()
+  in
+  assert_true "assistant dispatch in orchestration"
+    (contains status_body "ext-codex");
   print_endline "test_cxu_web_api ok"
