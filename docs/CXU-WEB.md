@@ -2073,3 +2073,47 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   `bench/cxu_web_workdir_check.py` 真 Chromium（chip→
   picker 切目录→bash marker 落新目录→无效目录报错→切回
   原目录 marker 落回）。
+## Composer slash 命令全支持（2027-01-01）
+
+用户令：cxu-web composer input 支持所有已有 /slash 命令。此前
+前端只解析 cxu 自带 codex 风格命令集，其余 /name（如 /models、
+/undo、/cxu-replay）落成普通 prompt 发给模型。
+
+- 后端 `lib/cxu_web_api.ml` slash 目录（原版注册表 + 用户新增
+  + cxu/swarm/savm/priten 插件命令）三类分发，turn/start 拦截：
+  - 真通（dispatch 同 TUI handler）：help、models/model、
+    agents/agent、variants、sessions、new/clear、compact、
+    rename、fork、undo（revert/stage 最后 user 消息）、redo
+    （DELETE revert）、cd（session/move）、diff、export、
+    usage/stats/status、kill-currentsession。
+  - 服务器命令（POST /api/session/:id/command，session.command
+    同 TUI）：goal、init、review、automation 及 config/custom/
+    MCP 命令；未知名字先试此路，CommandNotFound 才报未知，
+    不进模型。粘贴路径（/mnt/e/projects，参数含 /）仍是普通
+    prompt。
+  - TUI 面板类（connect/themes/settings/mcps/skills/plugins/
+    editor/timeline/find/copy/terminal/worktrees/open/
+    automations/highlights/update/pair/restart/reload/debug/
+    exit/memory/fps/icon-mean/files/btw、cxu-*、cxu-relay-*、
+    swarm/swarm-threads、savmtool/savm-safe(-config)、
+    priten-rule、opencode、mini、share）：回明确提示去哪
+    （web 等价面或 TUI 面板），不假执行、不无声吞。
+  结果以一个已完成回合呈现（user 回显 + agentMessage +
+  turn/completed，同 TUI toast）：命令回合不进历史，效果持久。
+- 前端：composer 输入 / 弹补全菜单（全目录、描述、点击/Tab
+  接受），输满命令名+空格显参数提示行（usage+描述）；
+  parse 增 backend 类型转发后端分发，/model <arg>、/agent <arg>
+  带参真切换（裸命令仍开 web 等价面板）；外部 CLI 后端保留
+  原生 slash 转发。bundle 已重建。
+- 验证：test_cxu_web_api slash 用例（help/model/agent/variant/
+  compact/rename/fork/undo/redo/cd/diff/export/sessions/status/
+  goal 服务器命令/面板提示/未知报错/路径不拦截，均断言不发
+  prompt）+ bench/cxu_web_slash_check.py 真 Chromium（补全
+  菜单、Tab 接受、参数提示、/model 切换、/help、/cxu-replay
+  提示、未知命令、undo/redo、/compact、/new，mock 断言 slash
+  文本未达模型）。
+- 残留：命令回合刷新后消失（同 TUI toast 口径）；/new、/fork
+  后端建会话但 UI 不自动切换（前端 /new 走新会话流程、/fork
+  结果给 id 从 Conversations 打开）；goal/review 前端 cxu
+  语义优先于 ococ 服务器命令；custom 命令补全不在菜单
+  （后端按名可跑）。

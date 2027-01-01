@@ -850,6 +850,11 @@ type conn_state = {
      echo), flushed by handle_ws_message around the result
      in the original back-end's emit order *)
   mutable pending_notifications : Json.t list;
+  (* notifications flushed after the rpc.result (slash
+     command turn/completed: sent before the result, the
+     front-end creates the running turn from the result and
+     never settles it) *)
+  mutable post_notifications : Json.t list;
   mutable heartbeat_seq : int;
   mutable last_heartbeat : float;
 }
@@ -861,6 +866,7 @@ let make_conn_state () =
     tool_names = Hashtbl.create 16;
     tool_inputs = Hashtbl.create 16;
     pending_notifications = [];
+    post_notifications = [];
     heartbeat_seq = 0;
     last_heartbeat = 0. }
 
@@ -912,6 +918,833 @@ let thread_id_of params =
       | _ -> Error "threadId is required")
 
 let ( let* ) = Result.bind
+
+(* --- composer slash commands (user 2027-01-01: cxu-web
+   composer supports every existing /slash command) ---
+
+   The copied cxu front-end parses its own codex-flavoured
+   slash set; every other /name used to fall through as a
+   plain prompt, so /models, /undo, /cxu-replay ... were
+   sent to the model as text. The adapter now intercepts
+   slash text on turn/start and dispatches it here, against
+   the same ococ handlers the TUI drives:
+
+   - Exec: truly executed through dispatch (model/agent/
+     variant switch, compact, rename, fork, undo/redo,
+     cd, diff, export, sessions, usage, kill-currentsession)
+   - Server: opencode server commands (goal/init/review/
+     automation + config/custom/MCP commands) through
+     POST /api/session/:id/command, the session.command
+     route the TUI uses; unknown names try this route too
+     and only then report unknown, never reaching the model
+   - Tui: panel-only commands answer with where the web
+     equivalent lives or that the TUI panel is required;
+     never fake-executed, never silently swallowed
+
+   The result renders as one completed turn (user echo +
+   agentMessage + turn/completed), like a TUI toast: the
+   command turn itself is not persisted into history, its
+   effects are. *)
+
+type slash_kind = Slash_exec | Slash_server | Slash_tui of string
+
+type slash_command = {
+  slash_name : string;
+  slash_aliases : string list;
+  slash_usage : string;
+  slash_description : string;
+  slash_kind : slash_kind;
+}
+
+let slash_cmd ?(aliases = []) ?(usage = "") ~kind name description =
+  { slash_name = name;
+    slash_aliases = aliases;
+    slash_usage = usage;
+    slash_description = description;
+    slash_kind = kind }
+
+let tui_only where = Slash_tui where
+
+let slash_catalog =
+  [
+    slash_cmd ~kind:Slash_exec ~usage:"[command]" "help"
+      "List slash commands";
+    slash_cmd ~kind:Slash_exec ~aliases:[ "model" ]
+      ~usage:"[provider/model]" "models" "Switch model";
+    slash_cmd ~kind:Slash_exec ~aliases:[ "agent" ]
+      ~usage:"[name]" "agents" "Switch agent";
+    slash_cmd ~kind:Slash_exec
+      ~aliases:[ "variant"; "thinking"; "effort" ]
+      ~usage:"[name|default]" "variants" "Switch model variant";
+    slash_cmd ~kind:Slash_exec
+      ~aliases:[ "session"; "resume"; "continue" ] "sessions"
+      "List sessions";
+    slash_cmd ~kind:Slash_exec "new" "New session";
+    slash_cmd ~kind:Slash_exec "clear" "Clear session (new session)";
+    slash_cmd ~kind:Slash_exec "compact" "Compact session";
+    slash_cmd ~kind:Slash_exec ~usage:"<title>" "rename"
+      "Rename session";
+    slash_cmd ~kind:Slash_exec "fork" "Fork session";
+    slash_cmd ~kind:Slash_exec "undo" "Undo previous message";
+    slash_cmd ~kind:Slash_exec "redo" "Redo (clear staged undo)";
+    slash_cmd ~kind:Slash_exec ~usage:"<directory>" "cd"
+      "Change working directory";
+    slash_cmd ~kind:Slash_exec "diff" "Show session diff";
+    slash_cmd ~kind:Slash_exec "export" "Export session transcript";
+    slash_cmd ~kind:Slash_exec "usage" "View usage";
+    slash_cmd ~kind:Slash_exec "stats" "Usage statistics";
+    slash_cmd ~kind:Slash_exec "status" "View status";
+    slash_cmd ~kind:Slash_exec "kill-currentsession"
+      "Stop the other terminal driving this session";
+    slash_cmd ~kind:Slash_server
+      ~usage:"[objective|pause|resume|clear]" "goal"
+      "Keep working until an objective is met";
+    slash_cmd ~kind:Slash_server "init" "Guided AGENTS.md setup";
+    slash_cmd ~kind:Slash_server
+      ~usage:"[commit|branch|pr]" "review" "Review changes";
+    slash_cmd ~kind:Slash_server ~usage:"[args]" "automation"
+      "Create/list/update automations";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Connect providers in the TUI with /connect, or add \
+            a relay in Settings > Relay here.")
+      ~aliases:[ "login"; "auth" ] "connect"
+      "Connect an integration";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "MCP servers are managed in the TUI (/mcps); this web \
+            build has no MCP panel yet.")
+      ~aliases:[ "mcp" ] "mcps" "MCP servers";
+    slash_cmd
+      ~kind:(tui_only "Skills are listed in the TUI (/skills).")
+      "skills" "Skills";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Plugins are toggled in the TUI (/plugins); installed \
+            plugin commands still run from here by name where \
+            they are server commands.")
+      "plugins" "Plugins";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Themes switch in the TUI (/themes); the web theme \
+            follows Settings here.")
+      ~aliases:[ "theme" ] "themes" "Switch theme";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Web settings live under Settings (Relay / Gateway \
+            Stats / About); full settings are in the TUI \
+            (/settings).")
+      "settings" "Open settings";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "The external editor is a TUI surface (/editor); type \
+            directly in the composer here.")
+      "editor" "Open editor";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Jump-to-message is in the TUI (/timeline); scroll the \
+            waterfall here.")
+      "timeline" "Jump to message";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Find-in-session is in the TUI (/find); use the \
+            browser find here.")
+      "find" "Find in session";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Use the copy button on the message here; /copy is \
+            the TUI form.")
+      "copy" "Copy last assistant message";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Use the terminal tab / Switch to TUI here; /terminal \
+            opens one in the TUI.")
+      "terminal" "New terminal";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Workspaces are managed in the TUI (/worktrees); \
+            change directory with /cd here.")
+      ~aliases:[ "worktree" ] "worktrees" "Manage workspaces";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Open another session from Conversations here; \
+            /open is the TUI picker.")
+      ~aliases:[ "projects"; "project" ] "open"
+      "Open session or project";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "The automations dialog is in the TUI (/automations); \
+            /automation runs the server command here.")
+      "automations" "Automations";
+    slash_cmd
+      ~kind:(tui_only "Release highlights show in the TUI.")
+      "highlights" "Show release highlights";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Update from the TUI (/update) or reinstall; the web \
+            cannot replace the binary.")
+      "update" "Update OpenCode";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Device pairing is in the TUI (/pair); you are already \
+            in the web UI.")
+      ~aliases:[ "web" ] "pair" "Pair device";
+    slash_cmd
+      ~kind:(tui_only "Restart the service from the TUI (/restart).")
+      "restart" "Restart service";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Reload configuration from the TUI (/reload); relay \
+            edits here hot-sync on save.")
+      "reload" "Reload configuration";
+    slash_cmd
+      ~kind:(tui_only "Debug info is in the TUI (/debug).")
+      "debug" "View debug info";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Close the browser tab; /exit quits the TUI.")
+      ~aliases:[ "quit"; "q" ] "exit" "Exit the app";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Global memory toggles in the TUI (/memory on|off|status).")
+      ~usage:"on|off|status" "memory" "Global memory";
+    slash_cmd
+      ~kind:(tui_only "The FPS counter is a TUI surface (/fps).")
+      ~usage:"on|off|status" "fps" "Show FPS";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Info-bar icon meanings are explained in the TUI \
+            (/icon-mean).")
+      "icon-mean" "Icon meanings";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "File preview opens from file paths in the waterfall \
+            here; /files is the TUI picker.")
+      ~usage:"[path]" "files" "Preview file";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Ask side questions in the side chat here (/btw opens \
+            it); the TUI form answers inline.")
+      ~usage:"<question>" "btw" "Ask a side question";
+    (* cxu plugin panels: web equivalents where they exist *)
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Relays are edited in Settings > Relay here (same \
+            cxu.json, hot-synced); /cxu-replay is the TUI panel.")
+      "cxu-replay" "CxU relay panel";
+    slash_cmd
+      ~kind:(tui_only "The git panel is in the TUI (/cxu-git).")
+      "cxu-git" "CxU git panel";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Use the explorer workspace tab here; /cxu-explorer \
+            is the TUI panel.")
+      "cxu-explorer" "CxU explorer panel";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "CxU themes apply in the TUI (/cxu-theme); web theme \
+            follows Settings here.")
+      "cxu-theme" "CxU theme panel";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Language switches in the TUI (/cxu-lang); the web \
+            language selector is in the top bar.")
+      "cxu-lang" "CxU language panel";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Permission presets are set in the TUI (/cxu-access).")
+      "cxu-access" "CxU permission presets";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "You are already in cxu-web; /cxu-web toggles it from \
+            the TUI.")
+      "cxu-web" "CxU web UI";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Cheap-model compaction is configured in the TUI \
+            (/cxu-save); /compact here uses the session model.")
+      "cxu-save" "CxU cheap compaction";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Relay sharing import/export lives in Settings > \
+            Relay here; /cxu-share is the TUI form.")
+      "cxu-share" "CxU relay share";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Split view is a TUI layout (/cxu-splitview); open a \
+            second tab here.")
+      "cxu-splitview" "CxU split view";
+    slash_cmd
+      ~kind:(tui_only "The logo badge is set in the TUI (/cxu-logo).")
+      "cxu-logo" "CxU logo";
+    slash_cmd
+      ~kind:(tui_only "Tips are a TUI surface (/cxu-tips).")
+      "cxu-tips" "CxU tips";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "External-CLI relay toggles are in the TUI \
+            (/cxu-relay-<cli> on|off|status, /cxu-relay-setall, \
+            /cxu-relay-restart).")
+      ~usage:"<cli> on|off|status" "cxu-relay" "CxU relay for CLIs";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Swarm runs from the TUI (/swarm); the web shows \
+            subagent cards in the waterfall.")
+      ~usage:"<task>" "swarm" "Swarm multi-agent";
+    slash_cmd
+      ~kind:(tui_only "Swarm concurrency is set in the TUI (/swarm-threads).")
+      "swarm-threads" "Swarm threads";
+    slash_cmd
+      ~kind:(tui_only "savmtool runs in the TUI (/savmtool).")
+      "savmtool" "AST tool";
+    slash_cmd
+      ~kind:(tui_only "The safety shield toggles in the TUI (/savm-safe).")
+      "savm-safe" "Safety shield";
+    slash_cmd
+      ~kind:(tui_only "Shield rules are configured in the TUI (/savm-safe-config).")
+      "savm-safe-config" "Safety shield config";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Auto-followup is configured in the TUI (/priten-rule).")
+      "priten-rule" "Auto follow-up";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "You are in the web front-end; /opencode returns to \
+            the TUI front-end in the terminal.")
+      "opencode" "Back to opencode TUI";
+    slash_cmd
+      ~kind:(tui_only "Mini is a terminal front-end; this is the web UI.")
+      "mini" "Mini front-end";
+    slash_cmd
+      ~kind:
+        (tui_only
+           "Sharing a session link is in the TUI (/share); relay \
+            sharing is Settings > Relay here.")
+      "share" "Share session";
+  ]
+
+let resolve_slash name =
+  List.find_opt
+    (fun c -> c.slash_name = name || List.mem name c.slash_aliases)
+    slash_catalog
+
+(* "/name args" / "//name args" (the TUI //cd deviation);
+   a name is [a-z][a-z0-9-]* and args containing another
+   slash only count for known commands, so a pasted path
+   like /mnt/e/projects stays a plain prompt. *)
+let parse_slash text =
+  let text = String.trim text in
+  let len = String.length text in
+  if len < 2 || text.[0] <> '/' then None
+  else
+    let start = if len > 2 && text.[1] = '/' then 2 else 1 in
+    let rec scan i =
+      if i < len then
+        let c = text.[i] in
+        if
+          (c >= 'a' && c <= 'z')
+          || (c >= '0' && c <= '9')
+          || c = '-'
+        then scan (i + 1)
+        else i
+      else i
+    in
+    let stop = scan start in
+    if stop = start || not (text.[start] >= 'a' && text.[start] <= 'z')
+    then None
+    else
+      let name = String.sub text start (stop - start) in
+      let args =
+        if stop >= len then ""
+        else if text.[stop] = ' ' || text.[stop] = '\t'
+                || text.[stop] = '\n'
+        then String.trim (String.sub text stop (len - stop))
+        else "\000not-a-command"
+      in
+      if args = "\000not-a-command" then None
+      else if
+        resolve_slash name = None && String.contains args '/'
+      then None
+      else Some (name, args)
+
+let slash_help_text only =
+  let line c =
+    Printf.sprintf "- `/%s%s` — %s%s" c.slash_name
+      (if c.slash_usage = "" then "" else " " ^ c.slash_usage)
+      c.slash_description
+      (match c.slash_kind with
+       | Slash_exec -> ""
+       | Slash_server -> " (server command)"
+       | Slash_tui _ -> " (TUI panel)")
+  in
+  match only with
+  | Some name -> (
+      match resolve_slash name with
+      | Some c ->
+          line c
+          ^ (match c.slash_kind with
+             | Slash_tui where -> "\n\n" ^ where
+             | _ -> "")
+      | None ->
+          Printf.sprintf
+            "Unknown command `/%s`. Type `/help` for the list; \
+             config/custom commands also run by name."
+            name)
+  | None ->
+      "Slash commands (all existing ococ commands; panel-only \
+       ones say where they live):\n\n"
+      ^ String.concat "\n" (List.map line slash_catalog)
+      ^ "\n\nConfig/custom/MCP commands run by name too."
+
+let session_info dispatch thread_id =
+  call dispatch ~method_:"GET" ~path:("/api/session/" ^ thread_id) ()
+
+let slash_result_text dispatch ~thread_id name args =
+  let ok text = text in
+  let err message = "⚠ /" ^ name ^ ": " ^ message in
+  let of_call result f =
+    match result with Ok value -> f value | Error m -> err m
+  in
+  match name with
+  | "help" ->
+      ok (slash_help_text (if args = "" then None else Some args))
+  | "compact" ->
+      of_call
+        (call dispatch ~method_:"POST"
+           ~path:("/api/session/" ^ thread_id ^ "/compact")
+           ~body:(obj []) ())
+        (fun _ -> "Compaction started for this session.")
+  | "rename" ->
+      if args = "" then err "usage: /rename <title>"
+      else
+        of_call
+          (call dispatch ~method_:"PATCH"
+             ~path:("/api/session/" ^ thread_id)
+             ~body:(obj [ ("title", s args) ]) ())
+          (fun _ -> "Renamed to “" ^ args ^ "”.")
+  | "fork" ->
+      of_call
+        (call dispatch ~method_:"POST"
+           ~path:("/api/session/" ^ thread_id ^ "/fork")
+           ~body:(obj []) ())
+        (fun forked ->
+          Printf.sprintf
+            "Forked to session `%s` — open it from Conversations."
+            (str_field_default "id" "?" forked))
+  | "new" | "clear" ->
+      of_call
+        (call dispatch ~method_:"POST" ~path:"/api/session"
+           ~body:(obj []) ())
+        (fun created ->
+          Printf.sprintf
+            "New session `%s` created — open it from \
+             Conversations (the New Chat button switches \
+             directly)."
+            (str_field_default "id" "?" created))
+  | "cd" ->
+      if args = "" then
+        of_call (session_info dispatch thread_id) (fun info ->
+            let dir =
+              match Json.find "location" info with
+              | Some location ->
+                  str_field_default "directory" "?" location
+              | None -> "?"
+            in
+            "Working directory: `" ^ dir
+            ^ "` — /cd <directory> to change.")
+      else
+        of_call
+          (call dispatch ~method_:"POST"
+             ~path:("/api/session/" ^ thread_id ^ "/move")
+             ~body:(obj [ ("directory", s args) ]) ())
+          (fun _ -> "Working directory: `" ^ args ^ "`.")
+  | "undo" -> (
+      match fetch_messages dispatch thread_id with
+      | Error m -> err m
+      | Ok messages -> (
+          let last_user =
+            List.fold_left
+              (fun acc message ->
+                if str_field "type" message = Some "user" then
+                  Some message
+                else acc)
+              None messages
+          in
+          match last_user with
+          | None -> err "nothing to undo"
+          | Some message ->
+              let message_id = str_field_default "id" "" message in
+              of_call
+                (call dispatch ~method_:"POST"
+                   ~path:
+                     ("/api/session/" ^ thread_id ^ "/revert/stage")
+                   ~body:(obj [ ("messageID", s message_id) ]) ())
+                (fun _ ->
+                  "Undid the last message (staged revert, files \
+                   included). /redo restores it. Undone text:\n\n> "
+                  ^ str_field_default "text" "" message)))
+  | "redo" ->
+      of_call
+        (call dispatch ~method_:"DELETE"
+           ~path:("/api/session/" ^ thread_id ^ "/revert") ())
+        (fun _ -> "Redo done — staged undo cleared.")
+  | "models" | "model" ->
+      if args = "" then
+        let current =
+          match session_info dispatch thread_id with
+          | Ok info -> (
+              match Json.find "model" info with
+              | Some model ->
+                  Printf.sprintf "%s/%s"
+                    (str_field_default "providerID" "?" model)
+                    (str_field_default "id" "?" model)
+              | None -> "(session default)")
+          | Error _ -> "(unknown)"
+        in
+        let listed =
+          match
+            call dispatch ~method_:"GET" ~path:"/api/model" ()
+          with
+          | Ok (Json.Array models) ->
+              models
+              |> List.filter_map (fun entry ->
+                     match
+                       ( str_field "providerID" entry,
+                         str_field "id" entry )
+                     with
+                     | Some provider, Some id ->
+                         Some (provider ^ "/" ^ id)
+                     | _ -> None)
+              |> List.filteri (fun i _ -> i < 30)
+              |> List.map (fun m -> "- `" ^ m ^ "`")
+              |> String.concat "\n"
+          | _ -> "(model list unavailable)"
+        in
+        ok
+          ("Current model: `" ^ current
+         ^ "`\n\n/model <provider/model> to switch, or use the \
+            composer model selector. Available (first 30):\n"
+         ^ listed)
+      else
+        let provider, model_id =
+          match String.index_opt args '/' with
+          | Some i when i > 0 ->
+              ( String.sub args 0 i,
+                String.sub args (i + 1)
+                  (String.length args - i - 1) )
+          | _ -> (
+              match
+                call dispatch ~method_:"GET" ~path:"/api/model" ()
+              with
+              | Ok (Json.Array models) -> (
+                  match
+                    List.find_opt
+                      (fun entry -> str_field "id" entry = Some args)
+                      models
+                  with
+                  | Some entry ->
+                      ( str_field_default "providerID" "" entry,
+                        args )
+                  | None -> ("", args))
+              | _ -> ("", args))
+        in
+        if provider = "" then
+          err ("model not found: " ^ args ^ " (/models lists them)")
+        else
+          of_call
+            (call dispatch ~method_:"POST"
+               ~path:("/api/session/" ^ thread_id ^ "/model")
+               ~body:
+                 (obj
+                    [ ( "model",
+                        obj
+                          [ ("id", s model_id);
+                            ("providerID", s provider) ] ) ])
+               ())
+            (fun _ ->
+              "Model switched to `" ^ provider ^ "/" ^ model_id
+              ^ "` for this session.")
+  | "agents" | "agent" ->
+      if args = "" then
+        let listed =
+          match
+            call dispatch ~method_:"GET" ~path:"/api/agent" ()
+          with
+          | Ok (Json.Array agents) ->
+              agents
+              |> List.filter_map (fun entry ->
+                     match str_field "id" entry with
+                     | Some _ as id -> id
+                     | None -> str_field "name" entry)
+              |> List.map (fun a -> "- `" ^ a ^ "`")
+              |> String.concat "\n"
+          | _ -> "(agent list unavailable)"
+        in
+        ok ("Agents (/agent <name> to switch):\n" ^ listed)
+      else
+        of_call
+          (call dispatch ~method_:"POST"
+             ~path:("/api/session/" ^ thread_id ^ "/agent")
+             ~body:(obj [ ("agent", s args) ]) ())
+          (fun _ -> "Agent switched to `" ^ args ^ "`.")
+  | "variants" | "variant" | "thinking" | "effort" -> (
+      match session_info dispatch thread_id with
+      | Error m -> err m
+      | Ok info -> (
+          match Json.find "model" info with
+          | None ->
+              err
+                "no model set on this session yet; pick one with \
+                 /model first"
+          | Some model ->
+              let provider =
+                str_field_default "providerID" "" model
+              in
+              let model_id = str_field_default "id" "" model in
+              let current =
+                Option.value (str_field "variant" model)
+                  ~default:"default"
+              in
+              if args = "" then
+                ok
+                  (Printf.sprintf
+                     "Variant: `%s` on `%s/%s`. /variants \
+                      <name|default> to switch (e.g. low, \
+                      medium, high, xhigh, max — depends on the \
+                      model)."
+                     current provider model_id)
+              else
+                let variant =
+                  if args = "default" || args = "none" then []
+                  else [ ("variant", s args) ]
+                in
+                of_call
+                  (call dispatch ~method_:"POST"
+                     ~path:("/api/session/" ^ thread_id ^ "/model")
+                     ~body:
+                       (obj
+                          [ ( "model",
+                              obj
+                                ([ ("id", s model_id);
+                                   ("providerID", s provider) ]
+                                @ variant) ) ])
+                     ())
+                  (fun _ -> "Variant switched to `" ^ args ^ "`.")))
+  | "sessions" | "session" | "resume" | "continue" ->
+      of_call
+        (dispatch ~method_:"GET" ~path:"/api/session"
+           ~query:[ ("limit", "20"); ("order", "desc") ] ~body:""
+         |> function
+         | Some (status, json) when status >= 200 && status < 300 ->
+             Ok json
+         | Some (status, json) ->
+             Error
+               (Printf.sprintf "session list failed (%d): %s" status
+                  (str_field_default "message" "" json))
+         | None -> Error "no ococ route for session list")
+        (fun json ->
+          let rows =
+            match Json.find "data" json with
+            | Some (Json.Array sessions) ->
+                sessions
+                |> List.map (fun session ->
+                       Printf.sprintf "- `%s` %s"
+                         (str_field_default "id" "?" session)
+                         (str_field_default "title" "(untitled)"
+                            session))
+                |> String.concat "\n"
+            | _ -> "(none)"
+          in
+          "Recent sessions (open from Conversations):\n" ^ rows)
+  | "diff" ->
+      of_call
+        (call dispatch ~method_:"GET"
+           ~path:("/api/session/" ^ thread_id ^ "/diff") ())
+        (fun diffs ->
+          match diffs with
+          | Json.Array [] -> "No file changes in this session yet."
+          | Json.Array files ->
+              "Session diff:\n"
+              ^ String.concat "\n"
+                  (List.map
+                     (fun file ->
+                       Printf.sprintf "- `%s` +%s -%s (%s)"
+                         (str_field_default "file" "?" file)
+                         (match Json.find "additions" file with
+                          | Some (Json.Number n) -> n
+                          | _ -> "0")
+                         (match Json.find "deletions" file with
+                          | Some (Json.Number n) -> n
+                          | _ -> "0")
+                         (str_field_default "status" "" file))
+                     files)
+          | _ -> "Diff unavailable.")
+  | "export" ->
+      of_call
+        (call dispatch ~method_:"GET"
+           ~path:
+             ("/api/experimental/session/" ^ thread_id ^ "/export")
+           ())
+        (fun exported ->
+          let count =
+            match Json.find "messages" exported with
+            | Some (Json.Array messages) -> List.length messages
+            | _ -> 0
+          in
+          let text = Json.to_string exported in
+          let preview =
+            if String.length text > 6000 then
+              String.sub text 0 6000 ^ "\n… (truncated)"
+            else text
+          in
+          Printf.sprintf
+            "Exported %d messages (JSON preview; full export \
+             via the TUI /export or the serve API):\n\n```json\n%s\n```"
+            count preview)
+  | "usage" | "stats" | "status" ->
+      of_call (session_info dispatch thread_id) (fun info ->
+          let model =
+            match Json.find "model" info with
+            | Some model ->
+                Printf.sprintf "%s/%s"
+                  (str_field_default "providerID" "?" model)
+                  (str_field_default "id" "?" model)
+            | None -> "(default)"
+          in
+          let dir =
+            match Json.find "location" info with
+            | Some location ->
+                str_field_default "directory" "?" location
+            | None -> "?"
+          in
+          Printf.sprintf
+            "Session `%s`\n- Title: %s\n- Model: `%s`\n- \
+             Directory: `%s`\n\nToken/cost detail: Settings > \
+             Gateway Stats here, or the TUI sidebar."
+            thread_id
+            (str_field_default "title" "(untitled)" info)
+            model dir)
+  | "kill-currentsession" -> (
+      match Session_claim.kill_foreign thread_id with
+      | Session_claim.No_foreign ->
+          "No other terminal is driving this session."
+      | Session_claim.Owned_by_self ->
+          "This web backend itself drives the session; use the \
+           stop button to interrupt the turn."
+      | Session_claim.Released_cooperative pid ->
+          Printf.sprintf
+            "Stopped the other terminal (pid %d); this session \
+             can continue here."
+            pid
+      | Session_claim.Released_term pid ->
+          Printf.sprintf
+            "Stopped the other terminal (pid %d, needed TERM); \
+             this session can continue here."
+            pid
+      | Session_claim.Failed message -> err message)
+  | _ -> err ("no web execution for /" ^ name)
+
+(* Server commands + unknown names: session.command route.
+   CommandNotFound is the only "unknown" verdict; other
+   failures surface verbatim. *)
+let slash_server_text dispatch ~thread_id name args =
+  match
+    dispatch ~method_:"POST"
+      ~path:("/api/session/" ^ thread_id ^ "/command")
+      ~query:[]
+      ~body:
+        (Json.to_string
+           (obj
+              [ ("name", s name); ("text", s args);
+                ("delivery", s "steer") ]))
+  with
+  | Some (status, _) when status >= 200 && status < 300 ->
+      Some
+        (Printf.sprintf
+           "`/%s` accepted — it runs as a server command turn \
+            in this session."
+           name)
+  | Some (_, json) ->
+      let message = str_field_default "message" "" json in
+      let kind = str_field_default "name" "" json in
+      if
+        kind = "CommandNotFoundError"
+        || String.length message >= 18
+           && String.sub message 0 18 = "Command not found:"
+      then None
+      else Some ("⚠ /" ^ name ^ ": " ^ message)
+  | None -> None
+
+let slash_dispatch dispatch ~thread_id name args =
+  match resolve_slash name with
+  | Some { slash_kind = Slash_exec; slash_name; _ } ->
+      slash_result_text dispatch ~thread_id slash_name args
+  | Some { slash_kind = Slash_tui where; slash_name; _ } ->
+      Printf.sprintf "`/%s` is a TUI panel command. %s" slash_name
+        where
+  | Some { slash_kind = Slash_server; slash_name; _ } -> (
+      match slash_server_text dispatch ~thread_id slash_name args with
+      | Some text -> text
+      | None ->
+          Printf.sprintf
+            "⚠ /%s: server command not available in this \
+             session."
+            slash_name)
+  | None -> (
+      (* cxu-relay-<cli> family + config/custom/MCP commands *)
+      if
+        String.length name > 10
+        && String.sub name 0 10 = "cxu-relay-"
+      then
+        Printf.sprintf
+          "`/%s` is a TUI panel command. External-CLI relay \
+           toggles are in the TUI (/cxu-relay-<cli> \
+           on|off|status, /cxu-relay-setall, \
+           /cxu-relay-restart)."
+          name
+      else
+        match slash_server_text dispatch ~thread_id name args with
+        | Some text -> text
+        | None ->
+            Printf.sprintf
+              "⚠ Unknown command `/%s`. Type `/help` for all \
+               commands. (Not sent to the model.)"
+              name)
+
 
 let rpc dispatch state ~method_ ~params =
   (* dynamicTools / developerInstructions / vmPolicy /
@@ -1155,6 +1988,78 @@ let rpc dispatch state ~method_ ~params =
           (match cwd_result with
            | Error message -> message
            | Ok () -> "Failed to switch workspace directory")
+      else if files = [] && parse_slash text <> None then begin
+        (* composer slash command (user 2027-01-01): dispatch
+           here instead of sending "/models" to the model as
+           text. One completed turn carries the result, like
+           a TUI toast; effects persist, the command turn
+           does not enter history. *)
+        let name, args =
+          match parse_slash text with
+          | Some pair -> pair
+          | None -> ("", "")
+        in
+        let result_text =
+          slash_dispatch dispatch ~thread_id name args
+        in
+        let prompt_id = mint_turn_id () in
+        Hashtbl.replace state.watched thread_id ();
+        let user =
+          user_item ~id:prompt_id ~turn_id:prompt_id ~thread_id
+            ~text ~started_at:(Some (num (now_s ())))
+        in
+        let agent =
+          obj
+            [ ("id", s (prompt_id ^ ":slash"));
+              ("type", s "agentMessage");
+              ("turnId", s prompt_id);
+              ("threadId", s thread_id);
+              ("status", s "completed");
+              ("text", s result_text) ]
+        in
+        state.pending_notifications <-
+          state.pending_notifications
+          @ [ notification "turn/started"
+                (obj
+                   [ ("threadId", s thread_id);
+                     ( "turn",
+                       obj
+                         [ ("id", s prompt_id);
+                           ("threadId", s thread_id);
+                           ("status", s "inProgress");
+                           ("startedAt", num (now_s ())) ] ) ]);
+              notification "item/completed"
+                (obj
+                   [ ("threadId", s thread_id);
+                     ("turnId", s prompt_id);
+                     ("item", user) ]) ];
+        state.post_notifications <-
+          state.post_notifications
+          @ [ notification "item/completed"
+                (obj
+                   [ ("threadId", s thread_id);
+                     ("turnId", s prompt_id);
+                     ("item", agent) ]);
+              notification "turn/completed"
+                (obj
+                   [ ("threadId", s thread_id);
+                     ( "turn",
+                       obj
+                         [ ("id", s prompt_id);
+                           ("threadId", s thread_id);
+                           ("status", s "completed");
+                           ("startedAt", num (now_s ()));
+                           ("completedAt", num (now_s ())) ] ) ]) ];
+        Ok
+          (obj
+             [ ( "turn",
+                 obj
+                   [ ("id", s prompt_id);
+                     ("threadId", s thread_id);
+                     ("status", s "inProgress");
+                     ("startedAt", num (now_s ()));
+                     ("items", Json.Array [ user; agent ]) ] ) ])
+      end
       else begin
         (* model selection may ride the turn; switch first
            so this turn runs on the chosen channel *)
@@ -3756,6 +4661,14 @@ let handle_ws_message dispatch state ~send text =
                     [ ("type", s "rpc.result");
                       ("id", id);
                       ("result", result) ]);
+               let post = state.post_notifications in
+               state.post_notifications <- [];
+               (* let the front-end register the turn from
+                  the result first; a turn/completed that
+                  lands before that is dropped and the
+                  composer stays Running forever *)
+               if post <> [] then Thread.delay 0.3;
+               List.iter send post;
                if method_ = "thread/start" then
                  (match Json.find "thread" result with
                   | Some thread ->
@@ -3765,6 +4678,7 @@ let handle_ws_message dispatch state ~send text =
                   | None -> ())
            | Error message ->
                state.pending_notifications <- [];
+               state.post_notifications <- [];
                send
                  (obj
                     [ ("type", s "rpc.error");

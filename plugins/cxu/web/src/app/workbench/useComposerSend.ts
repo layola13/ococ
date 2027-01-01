@@ -268,6 +268,15 @@ export function useComposerSend(input: ComposerCoreInput & {
           setRightWorkspaceTab(command.tab);
           setRightWorkspaceVisible(true);
           return;
+        case "backend":
+          // ococ slash dispatch lives in the back-end adapter
+          // (turn/start intercepts /name): exec commands run,
+          // server commands go through session.command, panel
+          // commands answer where they live, unknown names
+          // error explicitly. External CLIs keep their own
+          // native slash handling via the raw turn.
+          await startCodexTurn(`/${command.name}${command.rest ? ` ${command.rest}` : ""}`, images, mentions);
+          return;
         case "unsupported":
           if (isClaudeBackend || isAgyBackend || isGrokBackend || isPiBackend || isOpencodeBackend || isOpencodeV2Backend) {
             // The Claude/AGY CLI interprets some slash commands through its own

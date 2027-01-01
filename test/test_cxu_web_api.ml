@@ -62,6 +62,35 @@ let dispatch ~method_ ~path ~query:_ ~body =
   | "DELETE", "/api/session/ses_1" -> Some (204, Json.Null)
   | "POST", "/api/session/ses_1/compact" -> Some (204, Json.Null)
   | "POST", "/api/session/ses_1/move" -> Some (204, Json.Null)
+  | "POST", "/api/session/ses_1/agent" -> Some (204, Json.Null)
+  | "GET", "/api/agent" ->
+      Some
+        ( 200,
+          json
+            {|{"data":[{"id":"build"},{"id":"plan"}]}|} )
+  | "POST", "/api/session/ses_1/fork" ->
+      Some (200, json {|{"data":{"id":"ses_fork"}}|})
+  | "POST", "/api/session/ses_1/move" -> Some (204, Json.Null)
+  | "POST", "/api/session/ses_1/revert/stage" ->
+      Some (200, json {|{"data":{}}|})
+  | "DELETE", "/api/session/ses_1/revert" -> Some (204, Json.Null)
+  | "GET", "/api/session/ses_1/diff" ->
+      Some
+        ( 200,
+          json
+            {|{"data":[{"file":"a.ml","patch":"@@","additions":3,"deletions":1,"status":"modified"}]}|} )
+  | "GET", "/api/experimental/session/ses_1/export" ->
+      Some
+        ( 200,
+          json
+            {|{"data":{"info":{"id":"ses_1"},"messages":[{"id":"msg_1"}]}}|} )
+  | "POST", "/api/session/ses_1/command" ->
+      if contains body {|"name":"nosuchcmd"|} then
+        Some
+          ( 404,
+            json
+              {|{"name":"CommandNotFoundError","message":"Command not found: nosuchcmd"}|} )
+      else Some (204, Json.Null)
   | "GET", "/api/config" -> Some (200, json {|{"data":[]}|})
   | _ -> None
 
@@ -911,4 +940,120 @@ let () =
       ()
   in
   assert_true "thread-runtime ssh remote cwd passes" (status = 200);
+  (* composer slash dispatch (user 2027-01-01): every
+     existing command executes, answers where it lives, or
+     errors explicitly -- never reaches the model as text *)
+  let slash text =
+    calls := [];
+    let result =
+      rpc_ok ("slash " ^ text) state "turn/start"
+        (parse
+           (Printf.sprintf
+              {|{"threadId":"ses_1","input":[{"type":"text","text":%S}]}|}
+              text))
+    in
+    Json.to_string result
+  in
+  let prompted () =
+    List.exists
+      (fun (m, p, _) -> m = "POST" && p = "/api/session/ses_1/prompt")
+      !calls
+  in
+  let body = slash "/help" in
+  assert_true "slash help lists catalog, no prompt"
+    (contains body "/cxu-replay" && contains body "/kill-currentsession"
+    && contains body {|"status":"completed"|} && not (prompted ()));
+  let body = slash "/model opencode/iceman" in
+  assert_true "slash model switch exec"
+    (contains body "Model switched to"
+    && List.exists
+         (fun (m, p, b) ->
+           m = "POST" && p = "/api/session/ses_1/model"
+           && contains b {|"providerID":"opencode"|})
+         !calls
+    && not (prompted ()));
+  let body = slash "/models" in
+  assert_true "slash models list current"
+    (contains body "Current model" && contains body "opencode/iceman");
+  let body = slash "/agent plan" in
+  assert_true "slash agent switch exec"
+    (contains body "Agent switched to"
+    && List.exists
+         (fun (m, p, b) ->
+           m = "POST" && p = "/api/session/ses_1/agent"
+           && contains b {|"agent":"plan"|})
+         !calls);
+  let body = slash "/agents" in
+  assert_true "slash agents list" (contains body "`build`");
+  let body = slash "/variants high" in
+  assert_true "slash variant switch exec"
+    (contains body "Variant switched to"
+    && List.exists
+         (fun (m, p, b) ->
+           m = "POST" && p = "/api/session/ses_1/model"
+           && contains b {|"variant":"high"|})
+         !calls);
+  let body = slash "/compact" in
+  assert_true "slash compact exec"
+    (contains body "Compaction started"
+    && List.exists
+         (fun (m, p, _) ->
+           m = "POST" && p = "/api/session/ses_1/compact")
+         !calls);
+  let body = slash "/rename My Title" in
+  assert_true "slash rename exec" (contains body "Renamed to");
+  let body = slash "/fork" in
+  assert_true "slash fork exec" (contains body "ses_fork");
+  let body = slash "/undo" in
+  assert_true "slash undo stages revert on last user"
+    (contains body "Undid the last message"
+    && List.exists
+         (fun (m, p, b) ->
+           m = "POST" && p = "/api/session/ses_1/revert/stage"
+           && contains b {|"messageID":"msg_3"|})
+         !calls);
+  let body = slash "/redo" in
+  assert_true "slash redo clears revert"
+    (contains body "Redo done"
+    && List.exists
+         (fun (m, p, _) -> m = "DELETE" && p = "/api/session/ses_1/revert")
+         !calls);
+  let body = slash "/cd /tmp" in
+  assert_true "slash cd exec"
+    (contains body "Working directory"
+    && List.exists
+         (fun (m, p, b) ->
+           m = "POST" && p = "/api/session/ses_1/move"
+           && contains b {|"directory":"/tmp"|})
+         !calls);
+  let body = slash "/diff" in
+  assert_true "slash diff exec"
+    (contains body "a.ml" && contains body "+3");
+  let body = slash "/export" in
+  assert_true "slash export exec" (contains body "Exported 1 messages");
+  let body = slash "/sessions" in
+  assert_true "slash sessions list" (contains body "ses_1");
+  let body = slash "/status" in
+  assert_true "slash status exec" (contains body "Session `ses_1`");
+  let body = slash "/goal ship it" in
+  assert_true "slash goal server command"
+    (contains body "accepted"
+    && List.exists
+         (fun (m, p, b) ->
+           m = "POST" && p = "/api/session/ses_1/command"
+           && contains b {|"name":"goal"|})
+         !calls
+    && not (prompted ()));
+  let body = slash "/cxu-replay" in
+  assert_true "slash panel says where, no prompt"
+    (contains body "TUI panel command"
+    && contains body "Settings > Relay" && not (prompted ()));
+  let body = slash "/cxu-relay-claude on" in
+  assert_true "slash cxu-relay family panel"
+    (contains body "TUI panel command" && not (prompted ()));
+  let body = slash "/nosuchcmd" in
+  assert_true "slash unknown explicit, no prompt"
+    (contains body "Unknown command" && not (prompted ()));
+  let _ = slash "/mnt/e/projects please look" in
+  assert_true "pasted path stays a prompt" (prompted ());
   print_endline "test_cxu_web_api ok"

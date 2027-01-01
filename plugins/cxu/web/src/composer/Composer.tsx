@@ -91,6 +91,7 @@ import { JEV_ERROR_EVENT, JEV_RESULT_EVENT, shouldAcceptJevVerdictForThread, sta
 import { jevBaseHost, loadJevConfig, saveJevConfig, type JevConfig } from "../../frontends/jev/src/jev/jevConfig";
 import { buildJevNudgeText, buildJevPlanNudgeText, buildJevSubNudgeText, formatJevCauseAction, formatJevPlanLabel, formatJevSubLabel, formatJevVerdictLabel, type JevPlanVerdict, type JevSubVerdict, type JevVerdict } from "../../frontends/jev/src/jev/jevQuestions";
 import { loadWorkspaceVmPolicy } from "../utils/recentWorkspaces";
+import { SLASH_COMPLETIONS } from "./composerSlashCommands";
 
 type Props = {
   cwd: string;
@@ -298,6 +299,7 @@ export function Composer({
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [commandMenuAnchorEl, setCommandMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [skillMenuAnchorEl, setSkillMenuAnchorEl] = useState<HTMLElement | null>(null);
+  const [slashMenuAnchorEl, setSlashMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [waterfallMenuAnchorEl, setWaterfallMenuAnchorEl] = useState<HTMLElement | null>(null);
   // ococ composer entries (user 2027-01-01): existing TUI
   // features (global memory, savm-safe, priten, cxu-save,
@@ -596,6 +598,23 @@ export function Composer({
       .filter(Boolean)
       .some((value) => String(value).toLowerCase().includes(query)));
   }, [activeSkillQuery, skills]);
+  // Slash completion (user 2027-01-01): typing /name at the
+  // start of the composer lists every existing ococ command;
+  // once a full name + space is typed, the usage hint line
+  // under the input is the parameter ghost.
+  const slashQuery = useMemo(() => {
+    const match = /^\/([\w-]*)$/.exec(text.trim());
+    return match ? (match[1] ?? "").toLowerCase() : null;
+  }, [text]);
+  const slashMatches = useMemo(
+    () => (slashQuery === null ? [] : SLASH_COMPLETIONS.filter((c) => c.name.startsWith(slashQuery)).slice(0, 12)),
+    [slashQuery]
+  );
+  const slashHint = useMemo(() => {
+    const match = /^\/([\w-]+)\s/.exec(text.trimStart());
+    if (!match) return null;
+    return SLASH_COMPLETIONS.find((c) => c.name === (match[1] ?? "").toLowerCase()) ?? null;
+  }, [text]);
   const personalSkills = useMemo(() => visibleSkills.filter((skill) => isWorkspaceSkillPath(skill.path, cwd)), [cwd, visibleSkills]);
   const systemSkills = useMemo(() => visibleSkills.filter((skill) => !isWorkspaceSkillPath(skill.path, cwd)), [cwd, visibleSkills]);
 
@@ -1136,6 +1155,11 @@ export function Composer({
             {modeBadges.goalActive && <Chip size="small" color="success" variant="outlined" icon={<FlagIcon />} label={t("composer.goalBadge")} data-testid="composer-goal-badge" />}
           </Stack>
         )}
+        {slashHint && (
+          <Typography variant="caption" color="text.secondary" data-testid="composer-slash-hint" sx={{ order: 19, px: 1 }}>
+            {`/${slashHint.name}${slashHint.usage ? ` ${slashHint.usage}` : ""} — ${slashHint.description}`}
+          </Typography>
+        )}
         <Box sx={{ position: "relative", order: 20 }}>
           <TextField
             inputRef={draftInput}
@@ -1174,6 +1198,11 @@ export function Composer({
                 setSkillMenuAnchorEl(event.currentTarget);
               } else {
                 setSkillMenuAnchorEl(null);
+              }
+              if (/^\/[\w-]*$/.test(nextText.trim())) {
+                setSlashMenuAnchorEl(event.currentTarget);
+              } else {
+                setSlashMenuAnchorEl(null);
               }
               setText(openAddMenu ? "" : nextText);
               setHistoryCursor(null);
@@ -2134,6 +2163,47 @@ export function Composer({
           </Typography>}
         </Menu>
         <Menu
+          anchorEl={slashMenuAnchorEl}
+          open={Boolean(slashMenuAnchorEl) && slashMatches.length > 0}
+          onClose={() => setSlashMenuAnchorEl(null)}
+          disableAutoFocus
+          disableEnforceFocus
+          hideBackdrop
+          disableScrollLock
+          anchorOrigin={{ vertical: "top", horizontal: "left" }}
+          transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+          slotProps={{
+            paper: {
+              sx: {
+                width: { xs: "calc(100vw - 48px)", sm: 520 },
+                maxWidth: 620,
+                maxHeight: "min(480px, calc(100vh - 96px))",
+                borderRadius: 3,
+                p: 0.75,
+                boxShadow: "0 20px 50px rgba(15, 23, 42, 0.18)"
+              }
+            }
+          }}
+        >
+          {slashMatches.map((command) => (
+            <MenuItem
+              key={command.name}
+              data-testid={`composer-slash-${command.name}`}
+              onClick={() => {
+                setText(`/${command.name}${command.usage ? " " : ""}`);
+                setSlashMenuAnchorEl(null);
+                draftInput.current?.focus();
+              }}
+              sx={{ borderRadius: 2, minHeight: 38, alignItems: "flex-start", py: 0.65 }}
+            >
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography variant="body2" noWrap>{`/${command.name}${command.usage ? ` ${command.usage}` : ""}`}</Typography>
+                <Typography variant="caption" color="text.secondary" noWrap>{command.description}</Typography>
+              </Box>
+            </MenuItem>
+          ))}
+        </Menu>
+        <Menu
           anchorEl={commandMenuAnchorEl}
           open={Boolean(commandMenuAnchorEl)}
           onClose={() => setCommandMenuAnchorEl(null)}
@@ -2445,6 +2515,20 @@ export function Composer({
   function handleTextFieldKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     const target = event.target as HTMLTextAreaElement | null;
     if (!target || target.tagName !== "TEXTAREA") {
+      return;
+    }
+    if (event.key === "Tab" && !event.shiftKey && slashQuery !== null && slashMatches.length > 0) {
+      event.preventDefault();
+      const first = slashMatches[0];
+      if (first) {
+        setText(`/${first.name}${first.usage ? " " : ""}`);
+        setSlashMenuAnchorEl(null);
+      }
+      return;
+    }
+    if (event.key === "Escape" && slashMenuAnchorEl) {
+      event.preventDefault();
+      setSlashMenuAnchorEl(null);
       return;
     }
     if (event.key === "Tab" && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !running && onTogglePlanMode) {
