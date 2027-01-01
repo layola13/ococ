@@ -9012,11 +9012,20 @@ let artifact_handler state request operation params =
             Option.map String.trim
               (Http_server.query_param request "provider")
           in
+          (* artifact.ts list: eq(project_id, location.project.id)
+             scopes the list before session/provider filters, so
+             another project's artifacts never leak in. Rows
+             seeded without a projectID ride the serve project,
+             as persist_artifact defaults them. *)
+          let project_id = resolved_project_id state directory in
           let items =
             !artifacts
             |> List.filter (fun item ->
                    let info = artifact_info_json item in
-                   (match session_id with
+                   (match string_field item "projectID" with
+                    | Some id when id <> "" -> id = project_id
+                    | _ -> state.project_id = project_id)
+                   && (match session_id with
                    | None -> true
                    | Some id -> string_field info "sessionID" = Some id)
                    &&
@@ -9194,8 +9203,13 @@ let artifact_handler state request operation params =
                                                      ( path,
                                                        Json.String content ))
                                                    bundle.published) );
+                                            (* artifact.ts create stamps
+                                               location.project.id, not
+                                               the serve directory's. *)
                                             ( "projectID",
-                                              Json.String state.project_id );
+                                              Json.String
+                                                (resolved_project_id state
+                                                   directory) );
                                             ( "directory",
                                               Json.String directory );
                                             ( "destination",

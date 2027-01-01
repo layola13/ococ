@@ -25,7 +25,9 @@ let () =
   let root = Filename.temp_file "par782" "" in
   Sys.remove root;
   Unix.mkdir root 0o755;
-  let state = Server_gap.make_state ~directory:root () in
+  let state =
+    Server_gap.make_state ~directory:root ~project_id:"proj_782" ()
+  in
   Server_gap.set_flags state
     (Json.Object [ ("artifacts", Json.Bool true) ]);
   let item ?session_id id provider updated =
