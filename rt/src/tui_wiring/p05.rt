@@ -912,7 +912,7 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                                             pty_attachments, pty_current, pty_output,
                                                             pty_registry, refresh, resume_term,
                                                             run_async_command, running_terminal_entries,
-                                                            show_plugin_toast, state, suspend_term, apply_goal_changed, pending_event, last_activity, resume_attempted, last_foreign_check, bg_was_active, drain_was_active, bg_reload_until, startup_prompt_pending, stash_watch_last, last_idle_slot_poll_at, apply_editor_transport, state_ptr, {
+                                                            show_plugin_toast, state, suspend_term, epilogue_updated_version, palette_lookup_slot, connect_polling, mcp_toggles, rename_results, automations_actions, mcp_toggle_mutex, rename_mutex, automations_mutex, persist_update_dismiss, start_automations_fetch, token_price_panel, drive, apply_goal_changed, pending_event, last_activity, resume_attempted, last_foreign_check, bg_was_active, drain_was_active, bg_reload_until, startup_prompt_pending, stash_watch_last, last_idle_slot_poll_at, apply_editor_transport, state_ptr, {
                                                             crate::tui_wiring_run_p12!(action,
                                                                 connect_polling, draw,
                                                                 epilogue_updated_version, exn,

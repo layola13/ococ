@@ -158,7 +158,7 @@ pub fn serve_with_events( paths: &crate::platform::paths::Paths, options: crate:
             *replaced.lock() }) };
     crate::debug_log::log("serve stage: serve_fd");
     crate::server_events::serve_fd( Some(resolved.password.clone()), None, Some(should_stop),
-        std::sync::Arc::new(server_ctx), producer, fd, );
+        std::sync::Arc::new(std::sync::Mutex::new(server_ctx)), producer, fd, );
     crate::debug_log::log("serve stage: serve_fd returned");
     let _ = crate::cshim::close(fd);
     if resolved.mode == crate::service::ServeMode::ServiceMode {

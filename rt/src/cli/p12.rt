@@ -114,7 +114,7 @@ pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::sessio
                 }
             }
         }),
-        server_state: crate::server_gap::default_state.lock().clone(),
+        server_state: crate::server_gap::shared_state(crate::server_gap::default_state.lock().clone()),
         mcp: std::sync::Arc::new(move |()| {
             let cached = namespace_mcp_registry.lock().clone();
             match cached {

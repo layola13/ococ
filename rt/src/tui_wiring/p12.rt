@@ -25,7 +25,7 @@ macro_rules! tui_wiring_run_p12 {
                 true
             }
             crate::tui_app::Action::Palette_session_lookup(session_id) => {
-                $draw(true, ());
+                (*$draw.get_mut())(true, ());
                 let hooks = $hooks.clone();
                 let slot = $palette_lookup_slot.clone();
                 let _ = thread_create(move |_: ()| {
@@ -94,11 +94,11 @@ macro_rules! tui_wiring_run_p12 {
             | crate::tui_app::Action::Connect_oauth_copy(_)
             | crate::tui_app::Action::Connect_oauth_complete(_, _)
             | crate::tui_app::Action::Connect_form_answer(_, _, _) => {
-                $draw(true, ());
+                (*$draw.get_mut())(true, ());
                 *$state_ptr.get_mut() = (($hooks.on_connect_action)($state_ptr.get_mut().clone()))(($action).clone());
                 let (next, active) = ($hooks.on_connect_poll)($state_ptr.get_mut().clone());
                 *$state_ptr.get_mut() = next;
-                $connect_polling = active;
+                *$connect_polling.get_mut() = active;
                 true
             }
             crate::tui_app::Action::Composer_select(tab, index) => {
@@ -206,9 +206,9 @@ macro_rules! tui_wiring_run_p12 {
                 // idle tick
                 let slot: std::sync::Arc<std::sync::Mutex<Option<Option<String>>>> =
                     std::sync::Arc::new(std::sync::Mutex::new(None));
-                mutex_lock(&$mcp_toggle_mutex);
-                $mcp_toggles.push((name.clone(), slot.clone()));
-                mutex_unlock(&$mcp_toggle_mutex);
+                mutex_lock($mcp_toggle_mutex.get_mut());
+                $mcp_toggles.get_mut().push((name.clone(), slot.clone()));
+                mutex_unlock($mcp_toggle_mutex.get_mut());
                 (($hooks.on_mcp_toggle)(name))(
                     std::sync::Arc::new(move |error: Option<String>| {
                         *slot.lock() = Some(error);
@@ -219,7 +219,7 @@ macro_rules! tui_wiring_run_p12 {
                 *$state_ptr.get_mut() = ((($hooks.on_mcp_sign_in)($state_ptr.get_mut().clone()))(integration))(server);
                 let (next, active) = ($hooks.on_connect_poll)($state_ptr.get_mut().clone());
                 *$state_ptr.get_mut() = next;
-                $connect_polling = active;
+                *$connect_polling.get_mut() = active;
                 true
             }
             crate::tui_app::Action::Debug_copy(text) => {
@@ -243,9 +243,9 @@ macro_rules! tui_wiring_run_p12 {
                 }
                 let slot: std::sync::Arc<std::sync::Mutex<Option<Option<String>>>> =
                     std::sync::Arc::new(std::sync::Mutex::new(None));
-                mutex_lock(&$rename_mutex);
-                $rename_results.push(slot.clone());
-                mutex_unlock(&$rename_mutex);
+                mutex_lock($rename_mutex.get_mut());
+                $rename_results.get_mut().push(slot.clone());
+                mutex_unlock($rename_mutex.get_mut());
                 let hooks = $hooks.clone();
                 let _ = thread_create(move |_: ()| {
                     let result = match ((hooks.on_rename_submit)(session_id))(title) {
@@ -359,7 +359,7 @@ macro_rules! tui_wiring_run_p12 {
             crate::tui_app::Action::Update_action(update_action) => {
                 match update_action.clone() {
                     crate::tui_screens::UpdateAction::Update_skip => {
-                        $persist_update_dismiss();
+                        (*$persist_update_dismiss.get_mut())();
                         // context/update-notification.tsx dismiss():
                         // history persists, the home slot hides
                         let mut next = $state_ptr.get_mut().clone();

@@ -70,12 +70,12 @@ pub struct PushDevice {
 // returns its inbound event handlers.
 #[derive(Drop)]
 pub struct BrowserSocket {
-    pub send_binary: std::sync::Arc<dyn Fn(String) -> () + Drop>,
-    pub close: std::sync::Arc<dyn Fn(i64, String) -> () + Drop>,
-    pub ping: std::sync::Arc<dyn Fn(()) -> () + Drop>,
-    pub buffered_amount: std::sync::Arc<dyn Fn(()) -> i64 + Drop>,
-    pub ready_state: std::sync::Arc<dyn Fn(()) -> i64 + Drop>,
-    pub terminate: std::sync::Arc<dyn Fn(()) -> () + Drop>,
+    pub send_binary: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub close: std::sync::Arc<dyn Fn(i64, String) -> () + Send + Sync + Drop>,
+    pub ping: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
+    pub buffered_amount: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync + Drop>,
+    pub ready_state: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync + Drop>,
+    pub terminate: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
 }
 
 #[derive(Drop)]

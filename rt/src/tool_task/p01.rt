@@ -496,8 +496,9 @@ pub mod subagent {
         Other(String),
     }
 
+    #[derive(Drop)]
     pub struct StoreOps {
-        pub get: Box<dyn Fn(&str) -> Option<crate::session::T>>,
+        pub get: Box<dyn Fn(&str) -> Option<crate::session::T> + Drop>,
         // create ~parentID ~agent ?model ~title
         pub create: Box<
             dyn Fn(
@@ -505,11 +506,11 @@ pub mod subagent {
                 &str,
                 Option<crate::message::ModelRef>,
                 &str,
-            ) -> std::result::Result<crate::session::T, CreateError>,
+            ) -> std::result::Result<crate::session::T, CreateError> + Drop,
         >,
         // Session_store.append_message with Message.user text.
-        pub append_user_message: Box<dyn Fn(&str, &str)>,
-        pub touch: Box<dyn Fn(&str)>,
+        pub append_user_message: Box<dyn Fn(&str, &str) + Drop>,
+        pub touch: Box<dyn Fn(&str) + Drop>,
     }
 
     // SubagentDepth.reached: the configured limit if another
@@ -584,7 +585,8 @@ pub mod subagent {
         pub description: String,
     }
 
-    pub struct ExecuteOptions {
+    #[derive(Drop)]
+    pub struct ExecuteOptions<'a> {
         pub depth_limit: Option<i64>,
         pub wait: Option<bool>,
         pub join: Option<bool>,
@@ -592,15 +594,15 @@ pub mod subagent {
             Box<
                 dyn Fn(
                     &str,
-                ) -> std::result::Result<crate::message::ModelRef, String>,
+                ) -> std::result::Result<crate::message::ModelRef, String> + Drop,
             >,
         >,
-        pub is_running: Option<Box<dyn Fn(&str) -> bool>>,
-        pub on_progress: Option<Box<dyn Fn(&str)>>,
+        pub is_running: Option<Box<dyn Fn(&str) -> bool + Drop>>,
+        pub on_progress: Option<Box<dyn Fn(&str) + Drop + 'a>>,
         pub admit: Option<
-            Box<dyn Fn(&PromptAdmission) -> std::result::Result<(), String>>,
+            Box<dyn Fn(&PromptAdmission) -> std::result::Result<(), String> + Drop>,
         >,
-        pub start_job: Option<Box<dyn Fn(&Recovery)>>,
+        pub start_job: Option<Box<dyn Fn(&Recovery) + Drop>>,
         // sessions.switchAgent+switchModel for a continued child.
         pub switch: Option<
             Box<
@@ -608,7 +610,7 @@ pub mod subagent {
                     &crate::session::T,
                     &str,
                     Option<crate::message::ModelRef>,
-                ) -> std::result::Result<(), String>,
+                ) -> std::result::Result<(), String> + Drop,
             >,
         >,
         pub create_child: Option<
@@ -616,12 +618,12 @@ pub mod subagent {
                 dyn Fn() -> std::result::Result<
                     crate::session::T,
                     CreateError,
-                >,
+                > + Drop,
             >,
         >,
     }
 
-    impl Default for ExecuteOptions {
+    impl Default for ExecuteOptions<'_> {
         fn default() -> Self {
             ExecuteOptions {
                 depth_limit: None,
@@ -648,7 +650,7 @@ pub mod subagent {
         agents: &crate::agent::Registry,
         authorize: &dyn Fn(&PermissionRequest) -> bool,
         parent_session_id: &str,
-        options: &ExecuteOptions,
+        options: &ExecuteOptions<'_>,
         input: Input,
     ) -> std::result::Result<Result, Failure> {
         let input = normalize_input(input);
@@ -857,7 +859,7 @@ pub mod subagent {
         agents: &crate::agent::Registry,
         authorize: &dyn Fn(&PermissionRequest) -> bool,
         parent_session_id: &str,
-        options: &ExecuteOptions,
+        options: &ExecuteOptions<'_>,
         input: Input,
     ) -> std::result::Result<Result, String> {
         execute_typed(store, agents, authorize, parent_session_id, options, input)

@@ -341,8 +341,7 @@ pub fn make_service(
     // The polling closures run on the schedule timer thread, so
     // they capture only Send pieces: the schedule, the cancel
     // slot shared with the Service, and a sources snapshot the
-    // (main-thread) notify refreshes on every state change. The
-    // Rc plugin_transform state itself never crosses threads.
+    // (main-thread) notify refreshes on every state change.
     let polling_cancel: std::sync::Arc<
         std::sync::Mutex<Option<std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>>>,
     > = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -412,17 +411,17 @@ pub fn make_service(
         })
     };
     *sync_slot.lock() = Some(sync_polling.clone());
-    let notify: std::rc::Rc<dyn Fn(Sources) + Drop> = {
+    let notify: std::sync::Arc<dyn Fn(Sources) + Send + Sync + Drop> = {
         let repos = repos.clone();
         let snapshot = snapshot.clone();
         let sync_polling = sync_polling.clone();
         let refresh = refresh.clone();
         let publish = publish.clone();
         crate::plugin_transform::state::changes(
-            std::rc::Rc::new(move |sources: Sources| {
+            std::sync::Arc::new(move |sources: Sources| {
                 infos_to_json(list_of(&repos, sources.lock().clone()))
             }),
-            std::rc::Rc::new(move |sources: Sources| {
+            std::sync::Arc::new(move |sources: Sources| {
                 let sources = sources.lock().clone();
                 *snapshot.lock() = sources.clone();
                 sync_polling(sources.clone());
@@ -433,8 +432,8 @@ pub fn make_service(
     };
     let state = crate::plugin_transform::state::create(
         Some("reference".to_string()),
-        std::rc::Rc::new(|| std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Source)>::new()))),
-        std::rc::Rc::new(|sources: Sources| {
+        std::sync::Arc::new(|| std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Source)>::new()))),
+        std::sync::Arc::new(|sources: Sources| {
             let add_sources = sources.clone();
             let remove_sources = sources.clone();
             let list_sources = sources.clone();
@@ -484,67 +483,26 @@ pub fn transform(
 ) {
     let _unregister = crate::plugin_transform::state::transform(
         &service.state,
-        std::rc::Rc::new(move |editor: Editor| update(&editor)),
+        std::sync::Arc::new(move |editor: Editor| update(&editor)),
     );
 }
 
-thread_local! {
-    static UNREGISTERS: std::cell::RefCell<
-        std::collections::HashMap<i64, std::rc::Rc<dyn Fn() + Drop>>,
-    > = std::cell::RefCell::new(std::collections::HashMap::new());
-}
-static NEXT_UNREGISTER: std::sync::Mutex<i64> = std::sync::Mutex::new(1);
-static LIVE_UNREGISTERS: std::sync::Mutex<Vec<i64>> =
-    std::sync::Mutex::new(Vec::new());
-
 /* As [transform], returning the unregister function (scope
-   close in the original). The state unregister thunk is Rc
-   (plugin_transform::state is not Send), so it stays in a
-   thread-local registry and the returned Send closure carries
-   only its id: calling it on the registering thread unregisters,
-   calling it again is a no-op (as the original remove), and
-   calling it from another thread panics loudly instead of
-   touching Rc state across threads. */
+   close in the original). Calling it again is a no-op, as the
+   original remove. */
 pub fn transform_scoped(
     service: &Service,
     update: std::sync::Arc<dyn Fn(&Editor) -> () + Send + Sync + Drop>,
 ) -> std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop> {
     let unregister = crate::plugin_transform::state::transform(
         &service.state,
-        std::rc::Rc::new(move |editor: Editor| update(&editor)),
+        std::sync::Arc::new(move |editor: Editor| update(&editor)),
     );
-    let id = {
-        let mut next = NEXT_UNREGISTER.lock();
-        let id = *next;
-        *next += 1;
-        id
-    };
-    LIVE_UNREGISTERS.lock().push(id);
-    UNREGISTERS.with(|registry| {
-        registry.borrow_mut().insert(id, unregister);
-    });
+    let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(unregister)));
     std::sync::Arc::new(move |_unit: ()| {
-        let live = {
-            let mut live = LIVE_UNREGISTERS.lock();
-            match live.iter().position(|candidate| *candidate == id) {
-                Some(index) => {
-                    live.remove(index);
-                    true
-                }
-                None => false,
-            }
-        };
-        if !live {
-            return;
-        }
-        let unregister = UNREGISTERS.with(|registry| {
-            registry.borrow_mut().remove(&id)
-        });
-        match unregister {
-            Some(unregister) => unregister(),
-            None => panic!(
-                "reference transform unregister called from a thread other than the registering thread"
-            ),
+        let unregister = slot.lock().take();
+        if let Some(unregister) = unregister {
+            unregister();
         }
     })
 }

@@ -128,14 +128,15 @@ pub fn session_interrupt(mut env: Env, mut input: crate::message::Json) -> Outco
 
 // ---------- server-gap backed groups (artifact / automation) ----------
 pub fn ensure_server_flags(mut env: &mut Env) {
-    let mut existing = match &env.server_state.flags { Json::Object(fields) => { fields.clone() }, _ => { Vec::new() } };
+    let mut existing = match &env.server_state.lock().flags { Json::Object(fields) => { fields.clone() }, _ => { Vec::new() } };
     let mut set = |mut name: String, mut value: bool, mut fields: Vec<(String, Json)>| {
         cons((name.clone(), Json::Bool(value)), list_remove_assoc(name, fields))
     };
-    env.server_state.flags = Json::Object((set("machines".to_string(), env.gates.machines, set("automations".to_string(), env.gates.automations, set("artifacts".to_string(), env.gates.artifacts, existing)))));
-    env.server_state.machines_enabled = env.gates.machines;
-    env.server_state.directory = env.directory.clone();
-    env.server_state.project_id = env.project_id.clone();
+    let mut server_state = env.server_state.lock();
+    server_state.flags = Json::Object((set("machines".to_string(), env.gates.machines, set("automations".to_string(), env.gates.automations, set("artifacts".to_string(), env.gates.artifacts, existing)))));
+    server_state.machines_enabled = env.gates.machines;
+    server_state.directory = env.directory.clone();
+    server_state.project_id = env.project_id.clone();
 }
 
 pub fn server_call(mut env: &mut Env, mut operation: String, mut params: Option<Vec<(String, String)>>, mut body: Option<Json>, mut handler: fn(&mut crate::server_gap::State, &crate::http_server::Request, String, &Vec<(String, String)>) -> Option<crate::http_server::Response>) -> Result<Json, String> {
@@ -146,7 +147,7 @@ pub fn server_call(mut env: &mut Env, mut operation: String, mut params: Option<
         let mut request = crate::http_server::Request {
             method_: "POST".to_string(), path: "/".to_string(), query: Vec::new(), headers: Vec::new(), body: crate::json::to_string(&body)
         };
-        match handler(&mut env.server_state, &request, operation, &params) {
+        match handler(&mut *env.server_state.lock(), &request, operation, &params) {
             None => { Err("No handler".to_string()) },
             Some(response) => {
                 (match crate::json::parse(&response.body) {

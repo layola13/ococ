@@ -22,10 +22,10 @@ pub fn root_usage_service(ctx: AuthCtx) -> crate::usage_limits::Service {
                             let state_dir = crate::platform::paths::current().state;
                             let _ = std::fs::create_dir_all(&state_dir);
                             let env = crate::server_gap::RtShared::new(std::rc::Rc::new(build(ctx.0.clone())));
-                            let store = ctx.credentials.lock().clone();
+                            let mut store = ctx.credentials.lock().clone();
                             match crate::oauth_exec::resolve_credential(
                                 env.get(),
-                                &store,
+                                &mut store,
                                 Some(&state_dir),
                                 &entry.id,
                             ) {

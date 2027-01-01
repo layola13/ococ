@@ -583,7 +583,7 @@ pub fn automation(mut env: &mut Env, mut path: &str, mut input: &crate::message:
         None => { fail((session_not_found(env.session_id.clone()))) },
         Some(caller_session) => {
             ensure_server_flags(env);
-            if (!(crate::server_gap::automations_enabled_for(&mut env.server_state, caller_session.location.directory.clone()))) {
+            if (!(crate::server_gap::automations_enabled_for(&mut *env.server_state.lock(), caller_session.location.directory.clone()))) {
                 fail("Automations are disabled. Set automations to true in config to enable them.".to_string())
             }
             else {
@@ -605,8 +605,9 @@ pub fn automation(mut env: &mut Env, mut path: &str, mut input: &crate::message:
                             },
                             other => { other }
                         };
-                        env.server_state.project_id = project_id.clone();
-                        env.server_state.directory = caller_session.location.directory.clone();
+                        { let mut server_state = env.server_state.lock();
+                          server_state.project_id = project_id.clone();
+                          server_state.directory = caller_session.location.directory.clone(); }
                         changed("Created", (server_call(env, "experimental.automation.create".to_string(),
                             None, Some(body), crate::server_gap::automation_handler)))
                     },
@@ -616,7 +617,7 @@ pub fn automation(mut env: &mut Env, mut path: &str, mut input: &crate::message:
                                 Some(Json::String(value)) => { (value == project_id) },
                                 _ => { true }
                             }
-                        }, crate::server_gap::collection(&mut env.server_state, "automation".to_string()).lock().clone()));
+                        }, crate::server_gap::collection(&mut *env.server_state.lock(), "automation".to_string()).lock().clone()));
                         let mut now = now_iso();
                         ok((message_of_json((Json::Object(vec![("now".to_string(), Json::String(now.clone())), ("automations".to_string(), Json::Array(items.clone()))])))),
                             (crate::tool_namespace::automation_list_content(&now, &(list_map(message_of_json, items)))))
@@ -624,7 +625,7 @@ pub fn automation(mut env: &mut Env, mut path: &str, mut input: &crate::message:
                     "automation.update" | "automation.pause" | "automation.resume" | "automation.delete" => {
                         ( {
                             let mut id = option_value((string_field(input, "id")), "".to_string());
-                            let mut items = crate::server_gap::collection(&mut env.server_state, "automation".to_string()).lock().clone();
+                            let mut items = crate::server_gap::collection(&mut *env.server_state.lock(), "automation".to_string()).lock().clone();
                             let mut owned = list_find_opt(|mut item: Json| {
                                 ((match crate::json::find("id", &item) {
                                     Some(Json::String(value)) => { (value == id) },
@@ -678,7 +679,7 @@ pub fn automation(mut env: &mut Env, mut path: &str, mut input: &crate::message:
 // Create body is the input plus sessionID only; the
 // service derives directory/project from the session.
 // ---------- machine ----------
-pub fn machine_registry(mut env: &mut Env) -> crate::machine_link::Registry { ensure_server_flags(env); crate::server_gap::registry_of(&mut env.server_state) }
+pub fn machine_registry(mut env: &mut Env) -> crate::machine_link::Registry { ensure_server_flags(env); crate::server_gap::registry_of(&mut *env.server_state.lock()) }
 
 pub fn split_machine_path(mut path: &str) -> (Option<String>, String) {
     match crate::tool_namespace::machine_of_path(path) {

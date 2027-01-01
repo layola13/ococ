@@ -26,7 +26,7 @@ macro_rules! tui_wiring_run_p13 {
                    progress before the synchronous creation; finishSubmit
                    clears the staged destination and progress either way */
                 if $state_ptr.get_mut().move_progress.is_some() {
-                    $draw(true, ());
+                    (*$draw.get_mut())(true, ());
                     match ((($hooks.on_workspace_move)($state_ptr.get_mut().clone()))(
                             "Select".to_string()))(selection.clone()) {
                         Ok(session) => {
@@ -60,7 +60,7 @@ macro_rules! tui_wiring_run_p13 {
                 true
             }
             crate::tui_app::Action::Workspace_staged_submit(staged) => {
-                $draw(true, ());
+                (*$draw.get_mut())(true, ());
                 /* prompt/index.tsx submitInner getDirectory: paint
                    "Creating worktree..." before the synchronous creation,
                    then "Creating session..." while the entry replays in
@@ -77,7 +77,7 @@ macro_rules! tui_wiring_run_p13 {
                             crate::worktree::move_progress_creating_session
                                 .to_string());
                         *$state_ptr.get_mut() = next;
-                        $draw(true, ());
+                        (*$draw.get_mut())(true, ());
                         // move.tsx startSubmit: shell/ordinary entries
                         // paint "Submitting prompt" before the replay; a
                         // server command keeps "Creating session"
@@ -85,7 +85,7 @@ macro_rules! tui_wiring_run_p13 {
                             $state_ptr.get_mut().clone(), staged.clone());
                         if started.move_progress != $state_ptr.get_mut().move_progress {
                             *$state_ptr.get_mut() = started;
-                            $draw(true, ());
+                            (*$draw.get_mut())(true, ());
                         }
                         let (next, action) = crate::tui_app::complete_staged_submit(
                             $state_ptr.get_mut().clone(), staged);
@@ -123,7 +123,7 @@ macro_rules! tui_wiring_run_p13 {
                 // prompt/index.tsx pendingDirectory: paint the pending
                 // label before the (synchronous) change
                 if $state_ptr.get_mut().pending_directory.is_some() {
-                    $draw(true, ());
+                    (*$draw.get_mut())(true, ());
                 }
                 match (($hooks.on_cd_directory)($state_ptr.get_mut().clone()))(directory) {
                     Ok(session) => {
@@ -148,7 +148,7 @@ macro_rules! tui_wiring_run_p13 {
                 true
             }
             crate::tui_app::Action::Automations_fetch(directory) => {
-                $start_automations_fetch(directory);
+                (*$start_automations_fetch.get_mut())(directory);
                 true
             }
             crate::tui_app::Action::Automation_action(id, act) => {
@@ -173,9 +173,9 @@ macro_rules! tui_wiring_run_p13 {
                 let slot: std::sync::Arc<std::sync::Mutex<Option<(
                     Option<crate::tui_automations::Row>, Option<String>)>>> =
                     std::sync::Arc::new(std::sync::Mutex::new(None));
-                mutex_lock(&$automations_mutex);
-                $automations_actions.push((id.clone(), slot.clone()));
-                mutex_unlock(&$automations_mutex);
+                mutex_lock($automations_mutex.get_mut());
+                $automations_actions.get_mut().push((id.clone(), slot.clone()));
+                mutex_unlock($automations_mutex.get_mut());
                 ((($hooks.on_automation_action)(id))(act))(
                     std::sync::Arc::new(move |result| {
                         *slot.lock() = Some(result);
@@ -225,7 +225,7 @@ macro_rules! tui_wiring_run_p13 {
                 true
             }
             crate::tui_app::Action::Token_price_open(model) => {
-                $token_price_panel(model);
+                (*$token_price_panel.get_mut())(model);
                 true
             }
             crate::tui_app::Action::Layout_changed(writes) => {
@@ -305,7 +305,7 @@ macro_rules! tui_wiring_run_p13 {
             crate::tui_app::Action::Go_upsell_action(text)
                 if text == "subscribe" => {
                 let _ = crate::tui_effects::open_url(&crate::tui_screens::go_url());
-                $draw(true, ());
+                (*$draw.get_mut())(true, ());
                 // dialogs/go_upsell.rs connect(): the device sign-in
                 // starts beside the subscribe link
                 *$state_ptr.get_mut() = (($hooks.on_connect_action)($state_ptr.get_mut().clone()))(
@@ -313,7 +313,7 @@ macro_rules! tui_wiring_run_p13 {
                         "subscribe".to_string()));
                 let (next, active) = ($hooks.on_connect_poll)($state_ptr.get_mut().clone());
                 *$state_ptr.get_mut() = next;
-                $connect_polling = active;
+                *$connect_polling.get_mut() = active;
                 true
             }
             crate::tui_app::Action::Go_connect_cancel => {
@@ -512,20 +512,20 @@ macro_rules! tui_wiring_run_p13 {
                 *$state_ptr.get_mut() = next;
                 match action {
                     crate::tui_app::Action::Submit(prompt) => {
-                        $draw(true, ());
-                        $drive(prompt);
-                        $refresh();
+                        (*$draw.get_mut())(true, ());
+                        (*$drive.get_mut())(prompt);
+                        (*$refresh.get_mut())();
                     }
                     _ => {
-                        $execute_goal_command("resume".to_string());
+                        (*$execute_goal_command.get_mut())("resume".to_string());
                     }
                 }
-                $draw(true, ());
+                (*$draw.get_mut())(true, ());
                 true
             }
             crate::tui_app::Action::Goal_command(text) => {
-                $execute_goal_command(text);
-                $draw(true, ());
+                (*$execute_goal_command.get_mut())(text);
+                (*$draw.get_mut())(true, ());
                 true
             }
             crate::tui_app::Action::Go_upsell_action(_)
@@ -551,12 +551,12 @@ macro_rules! tui_wiring_run_p13 {
                     .map(|v| !v.is_empty()).unwrap_or(false)
                     || sys_getenv_opt("EDITOR".to_string())
                         .map(|v| !v.is_empty()).unwrap_or(false);
-                if editor_configured { $suspend_term(); }
+                if editor_configured { (*$suspend_term.get_mut())(); }
                 let result = crate::tui_input::open_editor(
                     Some(($directory).clone()),
                     None::<fn()>, None::<fn()>,
                     &text);
-                if editor_configured { $resume_term(); }
+                if editor_configured { (*$resume_term.get_mut())(); }
                 match result {
                     Ok(content) => {
                         // restoreExtmarksFromPrompt after the editor

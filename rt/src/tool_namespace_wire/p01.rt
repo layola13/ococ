@@ -238,7 +238,7 @@ pub struct Env {
     // recursive child walk lives in [handler].
     pub interrupt_session: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
     pub worktree: std::sync::Arc<dyn Fn(()) -> (crate::worktree::Service, crate::worktree::Project) + Send + Sync + Drop>,
-    pub server_state: crate::server_gap::State,
+    pub server_state: crate::server_gap::SharedState,
     pub mcp: std::sync::Arc<dyn Fn(()) -> crate::mcp_wiring::McpWiring + Send + Sync + Drop>,
 }
 

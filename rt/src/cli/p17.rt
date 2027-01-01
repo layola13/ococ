@@ -134,8 +134,7 @@ calls, turn.invalid.clone(), ), } }; *active_tool_message_id.lock() = None;
 for settled in &result.settled { let result_json = crate::tool_loop::tool_result_json(settled); let result_value = match result_json { crate::message::Json::Object(fields) => fields
 .into_iter() .find(|(key, _)| key == "result") .map(|(_, value)| value) .unwrap_or(crate::message::Json::Null), _ => crate::message::Json::Null, }; let own = match &settled.outcome {
 crate::tool_loop::Outcome::Completed { metadata, .. } => { metadata.clone() } crate::tool_loop::Outcome::Failed(_) | crate::tool_loop::Outcome::Declined => None, }; let metadata = match (
-progress_by_id.lock().get(&settled.call.id).cloned(), own, ) { (None, own) => own, (Some(progress), None) => Some(progress), (Some(progress), Some(own)) => Some( progress .into_iter()
-.filter(|(key, _)| { !own.iter().any(|(own_key, _)| own_key == key) }) .chain(own) .collect(), ), }; emit(crate::turn::Event::Tool_result { id: settled.call.id.clone(),
+progress_by_id.lock().get(&settled.call.id).cloned(), own, ) { (None, own) => own, (Some(progress), None) => Some(progress), (Some(progress), Some(own)) => Some({ let filtered: Vec<_> = progress.into_iter().filter(|(key, _)| { !own.iter().any(|(own_key, _)| own_key == key) }).collect(); filtered.into_iter().chain(own).collect() }), }; emit(crate::turn::Event::Tool_result { id: settled.call.id.clone(),
 name: settled.call.name.clone(), namespace: None, result: result_value, providerExecuted: None, native: None, metadata, }); } if result.declined { break Err(cli_p17_provider_error( false,
 cli_p17_error("aborted", "Step interrupted"), )); } if result.needs_continuation { let mut remaining = result.settled.clone(); let settled_content: Vec<crate::message::AssistantContent> =
 turn .content .iter() .map(|content| match content { crate::message::AssistantContent::Tool { id, .. } => { match remaining .iter() .position(|settled| settled.call.id == *id) {

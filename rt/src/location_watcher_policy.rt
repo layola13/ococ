@@ -37,8 +37,8 @@ pub fn create() -> LocationWatcherPolicy {
   let self_notify = self_ref.clone();
   let state = crate::plugin_transform::state::create(
     Some("location-watcher-policy".to_string()),
-    std::rc::Rc::new(|| -> IgnoreRef { std::sync::Arc::new(std::sync::Mutex::new(vec![])) }),
-    std::rc::Rc::new(|ignore: IgnoreRef| {
+    std::sync::Arc::new(|| -> IgnoreRef { std::sync::Arc::new(std::sync::Mutex::new(vec![])) }),
+    std::sync::Arc::new(|ignore: IgnoreRef| {
       let ignore_add = ignore.clone();
       let ignore_list = ignore.clone();
       Editor {
@@ -48,7 +48,7 @@ pub fn create() -> LocationWatcherPolicy {
         list: std::sync::Arc::new(move |_: ()| ignore_list.lock().clone()),
       }
     }),
-    Some(std::rc::Rc::new(move |_state: IgnoreRef| {
+    Some(std::sync::Arc::new(move |_state: IgnoreRef| {
       // Read per listener, as the original notify does.
       let policy = self_notify.lock().clone();
       if let Some(policy) = policy {
@@ -70,7 +70,7 @@ pub fn transform(
 ) {
   let _unregister = crate::plugin_transform::state::transform(
     &policy.state,
-    std::rc::Rc::new(move |editor: Editor| update(editor)),
+    std::sync::Arc::new(move |editor: Editor| update(editor)),
   );
 }
 

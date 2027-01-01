@@ -736,9 +736,10 @@ pub fn resolved_credential_value(
 > {
   match (&entry.value, &config.oauth_env) {
     (crate::credential::Value::OAuth { .. }, Some(env)) => {
+      let mut credentials = config.credentials.clone();
       match crate::oauth_exec::resolve_credential(
         &std::rc::Rc::new(env.clone()),
-        &config.credentials,
+        &mut credentials,
         config.credential_lock_dir.as_deref(),
         &entry.id,
       ) {

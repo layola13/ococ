@@ -485,7 +485,7 @@ if !((crate::pty_socket::origin_allowed(request))) { Err((ws_empty(403))) } else
                 // The mux sends from its own threads; the outbound
 // queue is single-writer.
 let queue_mutex = std::sync::Arc::new(std::sync::Mutex::new(())); 
-                    let enqueue: std::sync::Arc<dyn Fn(String) + Drop> = { let queue_mutex = queue_mutex.clone(); let conn_ref = conn_ref.clone(); let pending = pending.clone(); std::sync::Arc::new(move |frame: String| { let _rt_guard1 = (
+                    let enqueue: std::sync::Arc<dyn Fn(String) + Send + Sync + Drop> = { let queue_mutex = queue_mutex.clone(); let conn_ref = conn_ref.clone(); let pending = pending.clone(); std::sync::Arc::new(move |frame: String| { let _rt_guard1 = (
                              queue_mutex).lock(); 
                   (match (*conn_ref.lock()).clone() { 
                     Some(conn) => { crate::pty_socket::queue(&conn.inner, &frame) }
