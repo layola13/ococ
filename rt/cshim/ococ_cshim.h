@@ -57,6 +57,14 @@ int ocsh_spawn_ex(const char *const *argv, const char *const *envp,
  * id (= pid). Fails with -EPERM for a process-group leader. */
 int ocsh_setsid(int *out_sid);
 
+/* fork(): *out_pid is 0 in the child, the child pid in the
+ * parent; -errno on failure. The child must only run work that
+ * tolerates a copied address space (locks held by other threads
+ * at fork time stay locked in the child) and leave via
+ * ocsh_exit, never returning into parent cleanup. */
+int ocsh_fork(int *out_pid);
+void ocsh_exit(int code); /* _exit: no atexit, no flush */
+
 /* waitpid wrapper. options is passed through (0, WNOHANG=1, ...).
  * On reap: *kind 0 = exited (*code = exit status), 1 = signaled
  * (*code = signal), 2 = stopped (*code = signal), 3 = continued.
@@ -134,6 +142,14 @@ int ocsh_socketpair(int *out_a, int *out_b);
 /* Unix.shutdown: how 0 = SHUT_RD, 1 = SHUT_WR, 2 = SHUT_RDWR
  * (OCaml SHUTDOWN_RECEIVE/SEND/ALL order). Other how: -EINVAL. */
 int ocsh_shutdown(int fd, int how);
+
+/* Http_server.listen: getaddrinfo(host, port, SOCK_STREAM),
+ * first result, socket + FD_CLOEXEC + SO_REUSEADDR (+
+ * IPV6_ONLY=0 best-effort on v6), bind, listen(128).
+ * *out_fd is the listening fd; -errno on failure (EADDRINUSE
+ * preserved so callers can try the next port), -EAI_NONAME
+ * mapped to -ENOENT when the host does not resolve. */
+int ocsh_bind_listen(const char *host, int port, int *out_fd);
 
 /* Platform.Process.select [fd] [] [] timeout, single-fd readable
  * form: waits up to timeout_secs (negative waits forever, like

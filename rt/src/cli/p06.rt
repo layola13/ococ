@@ -190,8 +190,13 @@ pub fn console_watches_flag(shared: &LoadShared) -> bool { flag_of_entries(&shar
 }
 
 pub fn discover_console( shared: &LoadShared, catalog: Vec<crate::models_catalog::Snapshot>,
-) -> Vec<crate::models_catalog::Snapshot> { let credential = crate::credential::active_entry(
-        &shared.credentials.lock().clone(), "opencode", ) .or_else(|| credential_for(shared, "opencode"));
+) -> Vec<crate::models_catalog::Snapshot> {
+    // Snapshot first: a lock-guard temporary in the receiver
+    // lives through or_else, and credential_for re-locks the
+    // same mutex (self-deadlock, observed on serve startup).
+    let snapshot = { let guard = shared.credentials.lock(); guard.clone() };
+    let credential = crate::credential::active_entry(&snapshot, "opencode")
+        .or_else(|| credential_for(shared, "opencode"));
     let entry = match credential { None => {
             *console_entry.lock() = None;
             *console_connection.lock() = None; crate::console_watch::sync(None); return catalog; }

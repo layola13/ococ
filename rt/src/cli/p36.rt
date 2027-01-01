@@ -332,7 +332,12 @@ pub fn seed_server_lists( ctx: std::sync::Arc<Context>, paths: crate::platform::
     crate::server_gap::set_skill_provider( &mut crate::server_gap::default_state.lock(),
         std::sync::Arc::new(move |directory: String| { crate::server_seed::skills(&skills_of( Some(directory),
                 skill_ctx.clone(), )) }), );
-    let mcp_registry = seed_registry_for( &ctx, &paths, directory, &ctx.config.lock().clone(), ctx.config_entries.lock().clone(), );
+    // Snapshot first: lock-guard temporaries in the argument
+    // list live through the call, and seed_registry_for
+    // re-locks config/config_entries (self-deadlock).
+    let config_snapshot = { let guard = ctx.config.lock(); guard.clone() };
+    let entries_snapshot = { let guard = ctx.config_entries.lock(); guard.clone() };
+    let mcp_registry = seed_registry_for( &ctx, &paths, directory, &config_snapshot, entries_snapshot, );
     /* Location load connects MCP servers; failures are statuses,
        prompts then feed command.list. */
     let _ = crate::mcp_wiring::connect_all(&mcp_registry);

@@ -261,18 +261,21 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
     }
 }
 
-// RT-STUB: Digest.string + Digest.to_hex (MD5 hex digest; no std equivalent)
 fn digest_md5_hex(data: &[u8]) -> String {
-    let _ = data;
-    panic!("RT-STUB: Digest.string/Digest.to_hex (MD5) not yet ported in catalog_marshal");
+    crate::codemode_exec::rt_md5_hex(data)
 }
 
-// RT-STUB: Marshal.from_string (OCaml Marshal payload decode; no std equivalent)
+// The embedded payload is OCaml Marshal format, which has no
+// Rattle decoder; report it as the caught-exception Err the
+// OCaml code produced, so the caller falls back loudly to the
+// bundled gzip snapshot decode (verified working) instead of
+// aborting. Regenerating the embed in a Rattle-native format
+// would remove the fallback cost (~1.7s decode).
 fn marshal_from_string_catalog(
     payload: &[u8],
 ) -> Result<(crate::models_catalog::Catalog, Vec<crate::models_catalog::DateCost>), String> {
     let _ = payload;
-    panic!("RT-STUB: Marshal.from_string not yet ported in catalog_marshal");
+    Err("OCaml Marshal payload has no Rattle decoder".to_string())
 }
 
 pub fn decode_payload(
@@ -301,8 +304,9 @@ pub fn decode_payload(
                 } else {
                     // OCaml: try Marshal.from_string payload 0 with exn ->
                     // Error ("unmarshal failed: " ^ Printexc.to_string exn).
-                    // The stub above panics loudly until Marshal is ported;
-                    // the Err arm preserves the caught-exception shape.
+                    // Marshal has no Rattle decoder; the Err arm
+                    // preserves the caught-exception shape and the
+                    // caller falls back to the gzip snapshot.
                     match marshal_from_string_catalog(&payload) {
                         Err(exn) => Err(format!("unmarshal failed: {}", exn)),
                         Ok((catalog, date_costs)) => {

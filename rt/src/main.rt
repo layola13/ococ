@@ -369,14 +369,14 @@ fn strip_mem(mut acc: Vec<String>, args: &[String]) -> Vec<String> {
             return strip_mem(acc, &args[1..]);
 }
         if a == "--" {
-            let mut out: Vec<String> = acc.into_iter().rev().collect();
+            let mut out: Vec<String> = acc;
             out.extend(args.iter().cloned());
             return out;
 }
         acc.push(a.clone());
         return strip_mem(acc, &args[1..]);
 }
-    acc.into_iter().rev().collect()
+    acc
 }
 
 #[unconfined]

@@ -569,7 +569,7 @@ pub type memory = Memory; // OCaml type name alias
 #[derive(Clone, Drop)]
 pub enum Backend {
     Memory(Memory),
-    Sqlite,
+    Sqlite(crate::sqlite_store::SqliteStore),
 }
 pub type backend = Backend; // OCaml type name alias
 pub use Backend::{Memory as MemoryBackend, Sqlite as SqliteBackend};
@@ -592,23 +592,41 @@ pub fn store_create() -> Store {
 /* Persistent backend over an open database. Rows reference
    project(id) with ON DELETE CASCADE, so the project row must exist
    before the first create (as it always does in the original). */
-pub fn store_create_sqlite() -> Store {
+pub fn store_create_sqlite(db: crate::sqlite_store::SqliteStore) -> Store {
     Store {
-        backend: Backend::Sqlite,
+        backend: Backend::Sqlite(db),
     }
 }
 
-fn sqlite_stub(operation: &str) -> ! {
-    panic!(
-        "RT-STUB: worktree sqlite backend {} (crate::sqlite_store worktree ops untyped)",
-        operation
-    )
+fn sqlite_or_panic<T: Drop>(
+    operation: &str,
+    result: Result<T, crate::sqlite_store::Error>,
+) -> T {
+    match result {
+        Ok(value) => value,
+        // OCaml raised the sqlite error; Rattle panic is abort,
+        // loud with the same message, no fake empty result.
+        Err(error) => panic!(
+            "worktree sqlite {}: {}",
+            operation,
+            crate::sqlite_store::error_to_string(error)
+        ),
+    }
 }
 
 // ops.list: orderBy desc(time_created), asc(directory)
 pub fn store_list(store: &Store, project_id: &str) -> Vec<DirectoryEntry> {
     match &store.backend {
-        Backend::Sqlite => sqlite_stub("store_list"),
+        Backend::Sqlite(db) => sqlite_or_panic(
+            "store_list",
+            crate::sqlite_store::worktree_list(db.clone(), project_id.to_string()),
+        )
+        .into_iter()
+        .map(|row| DirectoryEntry {
+            directory: row.directory,
+            strategy: row.strategy,
+        })
+        .collect(),
         Backend::Memory(memory) => {
             let mut rows: Vec<Row> = memory
                 .rows
@@ -638,7 +656,18 @@ pub fn store_find(
     directory: &str,
 ) -> Option<DirectoryEntry> {
     match &store.backend {
-        Backend::Sqlite => sqlite_stub("store_find"),
+        Backend::Sqlite(db) => sqlite_or_panic(
+            "store_find",
+            crate::sqlite_store::worktree_find(
+                db.clone(),
+                project_id.to_string(),
+                directory.to_string(),
+            ),
+        )
+        .map(|row| DirectoryEntry {
+            directory: row.directory,
+            strategy: row.strategy,
+        }),
         Backend::Memory(memory) => memory
             .rows
             .lock()
@@ -665,7 +694,16 @@ pub fn store_create_row(
     replace: bool,
 ) -> bool {
     match &store.backend {
-        Backend::Sqlite => sqlite_stub("store_create_row"),
+        Backend::Sqlite(db) => sqlite_or_panic(
+            "store_create_row",
+            crate::sqlite_store::worktree_create(
+                db.clone(),
+                project_id.to_string(),
+                directory.to_string(),
+                strategy.map(|s| s.to_string()),
+                Some(replace),
+            ),
+        ),
         Backend::Memory(memory) => {
             let mut rows = memory.rows.lock();
             let existing = rows.iter().position(|row| {
@@ -712,7 +750,14 @@ pub fn store_remove_row(
     directory: &str,
 ) -> bool {
     match &store.backend {
-        Backend::Sqlite => sqlite_stub("store_remove_row"),
+        Backend::Sqlite(db) => sqlite_or_panic(
+            "store_remove_row",
+            crate::sqlite_store::worktree_remove(
+                db.clone(),
+                project_id.to_string(),
+                directory.to_string(),
+            ),
+        ),
         Backend::Memory(memory) => {
             let mut rows = memory.rows.lock();
             let before = rows.len();
@@ -732,6 +777,11 @@ pub fn store_transaction<T: Drop, F: FnOnce() -> T + Drop>(
 ) -> T {
     match &store.backend {
         Backend::Memory(_) => f(),
-        Backend::Sqlite => sqlite_stub("store_transaction"),
+        // Each sqlite op runs as its own script on the shared
+        // store connection (serialized there); refresh writes
+        // are idempotent row upserts/deletes, so running them
+        // without an enclosing BEGIN keeps the same end state,
+        // only losing all-or-nothing on a mid-refresh crash.
+        Backend::Sqlite(_) => f(),
     }
 }

@@ -315,7 +315,8 @@ pub fn credential_for(
     shared: &LoadShared,
     integration_id: &str,
 ) -> Option<crate::credential::Entry> {
-    crate::credential::all(&shared.credentials.lock().clone())
+    let snapshot = { let guard = shared.credentials.lock(); guard.clone() };
+    crate::credential::all(&snapshot)
         .into_iter()
         .find(|entry| entry.integration_id == integration_id)
 }

@@ -13,8 +13,8 @@
 
 use crate::json::Json;
 
-// RT-STUB: Unix.localtime / Unix.mktime have no std equivalent; the C
-// shim (rt/cshim/ococ_cshim.c) is the route. Loud, never fake success.
+// Unix.localtime / Unix.mktime over the C shim
+// (rt/cshim/ococ_cshim.c ocsh_localtime/ocsh_mktime).
 #[derive(Clone, Copy, Drop, PartialEq)]
 pub struct UnixTm {
     pub tm_sec: i64,
@@ -28,12 +28,46 @@ pub struct UnixTm {
     pub tm_isdst: bool,
 }
 
-pub fn unix_localtime(_t: f64) -> UnixTm {
-    panic!("RT-STUB: Unix.localtime (C shim rt/cshim/ococ_cshim.c)")
+pub fn unix_localtime(t: f64) -> UnixTm {
+    match crate::cshim::localtime(t) {
+        Ok(tm) => UnixTm {
+            tm_sec: tm.tm_sec,
+            tm_min: tm.tm_min,
+            tm_hour: tm.tm_hour,
+            tm_mday: tm.tm_mday,
+            tm_mon: tm.tm_mon,
+            tm_year: tm.tm_year,
+            tm_wday: tm.tm_wday,
+            tm_yday: tm.tm_yday,
+            tm_isdst: tm.tm_isdst,
+        },
+        Err(error) => panic!(
+            "Unix_error({}, \"localtime\", \"\"): errno {}",
+            error.errno, error.errno
+        ),
+    }
 }
 
-pub fn unix_mktime(_tm: UnixTm) -> (f64, UnixTm) {
-    panic!("RT-STUB: Unix.mktime (C shim rt/cshim/ococ_cshim.c)")
+pub fn unix_mktime(tm: UnixTm) -> (f64, UnixTm) {
+    let c_tm = crate::cshim::Tm {
+        tm_sec: tm.tm_sec,
+        tm_min: tm.tm_min,
+        tm_hour: tm.tm_hour,
+        tm_mday: tm.tm_mday,
+        tm_mon: tm.tm_mon,
+        tm_year: tm.tm_year,
+        tm_wday: tm.tm_wday,
+        tm_yday: tm.tm_yday,
+        tm_isdst: tm.tm_isdst,
+    };
+    match crate::cshim::mktime(&c_tm) {
+        // OCaml Unix.mktime returns (time, normalized tm).
+        Ok(t) => (t, unix_localtime(t)),
+        Err(error) => panic!(
+            "Unix_error({}, \"mktime\", \"\"): errno {}",
+            error.errno, error.errno
+        ),
+    }
 }
 
 // ---------- small string helpers (JS string semantics approximated) ------

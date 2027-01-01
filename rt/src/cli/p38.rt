@@ -261,9 +261,15 @@ pub fn configure_server_hooks( ctx: std::sync::Arc<Context>, directory: &str,
                         None => Err(( "rpc.unavailable".to_string(), format!("RPC is unavailable: {}", rpc_id), None,
                         )), } }, )); } }
 // make_context hooks are plain fn pointers; stash ctx for them.
-thread_local! { pub static serve_ctx_stash: std::cell::RefCell<Option<std::sync::Arc<Context>>> =
-        std::cell::RefCell::new(None); }
-pub fn serve_stashed_ctx() -> Option<std::sync::Arc<Context>> { serve_ctx_stash.with(|slot| slot.borrow().clone()) }
+// Global, not thread_local: HTTP handlers run on connection
+// threads, which must see the same ctx (a thread_local stash
+// made /api/model answer [] from handler threads).
+pub static serve_ctx_stash: std::sync::Mutex<Option<std::sync::Arc<Context>>> =
+    std::sync::Mutex::new(None);
+pub fn serve_stashed_ctx() -> Option<std::sync::Arc<Context>> {
+    let guard = serve_ctx_stash.lock();
+    guard.clone()
+}
 pub fn serve_compaction_wake(session_id: &str) {
     /* Original execution.wake is async: the compact response
        returns with the item still in the inbox, drain settles
@@ -323,8 +329,7 @@ pub fn serve_remove_session(session_id: &str) -> Result<(), String> { let ctx = 
     }
     result }
 pub fn serve_with_ctx( ctx: std::sync::Arc<Context>, options: crate::service::ServeOptions, ) -> i64 {
-    serve_ctx_stash.with(|slot| {
-        *slot.borrow_mut() = Some(ctx.clone()); });
+    { let mut guard = serve_ctx_stash.lock(); *guard = Some(ctx.clone()); }
     let paths = crate::platform::paths::current();
     let directory = rt_sys_getcwd();
     /* Database-backed services attach before serving: space

@@ -36,7 +36,7 @@ pub fn finalize_catalog( shared: &LoadShared, connected_ids: &RtRef<Vec<String>>
     /* config/plugin/policy.ts: provider.use / integration.use deny
        removes the provider from the catalog. */
     let statements = crate::managed_policy::statements_of_entries(&shared.config_entries);
-    let credentials = shared.credentials.lock().clone();
+    let credentials = { let guard = shared.credentials.lock(); guard.clone() };
     let mut catalog: Vec<crate::models_catalog::Snapshot> = catalog .into_iter() .filter(|snap| {
             !crate::managed_policy::denied(&statements, "provider.use", &snap.provider.id)
                 && !crate::managed_policy::integration_denied( &statements, &credentials, snap.provider
@@ -150,8 +150,7 @@ pub fn load_context( defer_plugins: bool, defer_catalog: bool, tolerate_config_d
                 let ctx = shared.ctx_ref.lock().clone(); if let Some(ctx) = ctx {
                     *ctx.connected.lock() = *connected.lock();
                     *ctx.connected_ids.lock() = ids;
-                    *ctx.catalog.lock() = finalize_catalog( &shared, &connected_ids, &connected,
-                        merged_base.lock().clone(), ); } } }) }; let ctx = std::sync::Arc::new(Context {
+                    { let finalized = finalize_catalog( &shared, &connected_ids, &connected, merged_base.lock().clone(), ); *ctx.catalog.lock() = finalized; } } } }) }; let ctx = std::sync::Arc::new(Context {
         config: rt_ref(config.clone()), config_entries: rt_ref(insert_console_entry(config_entries.clone())),
         wired: wired.clone(), store, credentials: credentials.clone(), catalog: rt_ref(finalize_catalog( &shared,
             &connected_ids, &connected, catalog_base.lock().clone(), )), connected: rt_ref(*connected.lock()),
@@ -181,7 +180,7 @@ pub fn load_context( defer_plugins: bool, defer_catalog: bool, tolerate_config_d
             *catalog_base.lock() = base.clone();
             *merged_base.lock() = base.clone(); let entries = ctx.config_entries.lock().clone();
             *ctx.config_entries.lock() = insert_console_entry(entries);
-            *ctx.catalog.lock() = finalize_catalog(&shared, &connected_ids, &connected, base);
+            { let finalized = finalize_catalog(&shared, &connected_ids, &connected, base); *ctx.catalog.lock() = finalized; }
             crate::gc_policy::trace("refresh.apply.finalized"); }) };
     let refresh_agents: std::sync::Arc<dyn Fn() + Send + Sync + Drop> = { let shared = shared.clone();
         let ctx = ctx.clone(); std::sync::Arc::new(move || { let entries = ctx.config_entries.lock().clone();
@@ -198,8 +197,7 @@ pub fn load_context( defer_plugins: bool, defer_catalog: bool, tolerate_config_d
         let applied_notify_key = applied_notify_key.clone(); std::sync::Arc::new(move |_overlay| {
             let entries = ctx.config_entries.lock().clone();
             *ctx.config_entries.lock() = insert_remote_entries(entries);
-            *ctx.catalog.lock() = finalize_catalog( &shared, &connected_ids, &connected, merged_base.lock().clone(),
-            ); let notify_key = shared.discovery_state.lock().notify_key.clone();
+            { let finalized = finalize_catalog( &shared, &connected_ids, &connected, merged_base.lock().clone(), ); *ctx.catalog.lock() = finalized; } let notify_key = shared.discovery_state.lock().notify_key.clone();
             if notify_key != *applied_notify_key.lock() {
                 *applied_notify_key.lock() = notify_key; refresh_agents(); } }) }; let landed = {
         let mut state = discovery_state.lock();
@@ -254,10 +252,10 @@ pub fn load_context( defer_plugins: bool, defer_catalog: bool, tolerate_config_d
         std::sync::Arc::new(move || { let base = discover_wellknown(&shared, merged_base.lock().clone());
             *merged_base.lock() = base.clone(); let entries = ctx.config_entries.lock().clone();
             *ctx.config_entries.lock() = insert_remote_entries(entries);
-            *ctx.catalog.lock() = finalize_catalog(&shared, &connected_ids, &connected, base); refresh_agents(); }) };
+            { let finalized = finalize_catalog(&shared, &connected_ids, &connected, base); *ctx.catalog.lock() = finalized; } refresh_agents(); }) };
     *wellknown_reload_hook.lock() = Some(reload_remote.clone()); { let shared = shared.clone();
         let reload_remote = reload_remote.clone(); let state = discovery_state.clone();
-        crate::credential::subscribe_switched( &mut credentials.lock(),
+        { let mut guard = credentials.lock(); crate::credential::subscribe_switched( &mut guard,
             std::sync::Arc::new(move |integration_id: String, _id| { let service = wellknown_service_of_db( shared
                         .wired .as_ref() .map(|wired| crate::store_wiring::db(wired)), );
                 if crate::wellknown::origins(&service.lock()).contains(&integration_id) {
@@ -273,7 +271,7 @@ pub fn load_context( defer_plugins: bool, defer_catalog: bool, tolerate_config_d
                     // OCaml swallows a callback defect; a panic
                     // is abort in Rattle.
                     for apply in callbacks { apply(Vec::new()); } let state = state.clone();
-                    rt_ignore(rt_thread_create(move || discovery_poll(&state))); } }), ); } {
+                    rt_ignore(rt_thread_create(move || discovery_poll(&state))); } }), ); } } {
         let service = wellknown_service_of_db( wired.as_ref().map(|wired| crate::store_wiring::db(wired)), );
         if !crate::wellknown::snapshot(&service.lock()).is_empty() && !*wellknown_polling.lock() {
             *wellknown_polling.lock() = true; rt_ignore(rt_thread_create(move || loop { rt_thread_delay(600.0);
@@ -304,7 +302,7 @@ pub fn load_context( defer_plugins: bool, defer_catalog: bool, tolerate_config_d
                     seed_commands.clone(), );
             *deferred_ctx.agents.lock() = agents;
             *merged_base.lock() = catalog.clone();
-            *deferred_ctx.catalog.lock() = finalize_catalog(&shared, &connected_ids, &connected, catalog);
+            { let finalized = finalize_catalog(&shared, &connected_ids, &connected, catalog); *deferred_ctx.catalog.lock() = finalized; }
             *deferred_ctx.plugin_commands.lock() = plugin_commands;
             *deferred_ctx.plugin_default_model.lock() = plugin_default_model;
             *deferred_ctx.plugin_wiring.lock() = plugin_wiring;
@@ -332,7 +330,7 @@ pub fn load_context( defer_plugins: bool, defer_catalog: bool, tolerate_config_d
                reactive model store. A turn waits the re-apply
                out (ensure_catalog_full). */
             *merged_base.lock() = base.clone();
-            *deferred_ctx.catalog.lock() = finalize_catalog(&shared, &connected_ids, &connected, base); {
+            { let finalized = finalize_catalog(&shared, &connected_ids, &connected, base); *deferred_ctx.catalog.lock() = finalized; } {
                 let hook = catalog_loaded_hook.lock().clone(); if let Some(hook) = hook { hook(deferred_ctx.clone());
                 } } if *plugins_applied.lock() { let landed: RtRef<bool> = rt_ref(false);
                 let landed_cond = std::sync::Arc::new(std::sync::Condvar::new()); { let landed = landed.clone();

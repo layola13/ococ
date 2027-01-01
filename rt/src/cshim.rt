@@ -66,6 +66,8 @@ unsafe extern "C" {
         parent_stderr: *mut i32,
     ) -> i32;
     fn ocsh_setsid(out_sid: *mut i32) -> i32;
+    fn ocsh_fork(out_pid: *mut i32) -> i32;
+    fn ocsh_exit(code: i32);
     fn ocsh_localtime(t: f64, fields: *mut i64) -> i32;
     fn ocsh_mktime(fields: *const i64, out_t: *mut f64) -> i32;
     fn ocsh_putenv(name: *const c_char, value: *const c_char) -> i32;
@@ -75,6 +77,7 @@ unsafe extern "C" {
     fn ocsh_random_bytes(buf: *mut u8, len: usize) -> i32;
     fn ocsh_socketpair(out_a: *mut i32, out_b: *mut i32) -> i32;
     fn ocsh_shutdown(fd: i32, how: i32) -> i32;
+    fn ocsh_bind_listen(host: *const c_char, port: i32, out_fd: *mut i32) -> i32;
     fn ocsh_select_readable(fd: i32, timeout_secs: f64, out_ready: *mut i32) -> i32;
     fn ocsh_flock(fd: i32, lock: i32) -> i32;
     fn ocsh_signal_pipe(out_read_fd: *mut i32) -> i32;
@@ -601,4 +604,37 @@ pub fn malloc_tune(mmap_threshold: i64, arena_max: i64) -> bool {
 /// glibc malloc_trim(0): true when pages were returned.
 pub fn malloc_trim() -> bool {
     unsafe { ocsh_malloc_trim() != 0 }
+}
+
+/// fork(): Ok(0) in the child, Ok(child_pid) in the parent.
+/// The child must leave via exit_process, never return into
+/// parent cleanup, and only run work that tolerates a copied
+/// address space.
+pub fn fork() -> Result<i32, Error> {
+    let mut pid: i32 = -1;
+    check("fork", unsafe { ocsh_fork(&mut pid) })?;
+    Ok(pid)
+}
+
+pub fn exit_process(code: i32) -> ! {
+    unsafe { ocsh_exit(code) }
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+    }
+}
+
+
+/// Http_server.listen over the C shim: Ok(listening fd), or
+/// Err with the real errno (EADDRINUSE preserved for the
+/// next-port retry; unresolvable host is ENOENT).
+pub fn bind_listen(host: &str, port: i32) -> Result<RawFd, Error> {
+    let host_c = match CString::new(host) {
+        Ok(s) => s,
+        Err(_) => return Err(Error { op: "bind_listen", errno: 22 }),
+    };
+    let mut fd: RawFd = -1;
+    check("bind_listen", unsafe {
+        ocsh_bind_listen(host_c.as_c_str().as_ptr(), port, &mut fd)
+    })?;
+    Ok(fd)
 }

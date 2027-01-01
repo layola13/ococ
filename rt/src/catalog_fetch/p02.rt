@@ -224,13 +224,13 @@ pub fn fetch_api(t: &CatalogFetch, etag: Option<String>) -> Result<Option<crate:
 pub fn decode_bundled(bundled: &Bundled) -> Option<crate::models_catalog::Catalog> {
     match bundled {
         Bundled::Raw_gzip_base64(encoded) => {
-            let streamed = base64_decode(encoded).and_then(|gz| {
+            let streamed = base64_decode_bytes(encoded).and_then(|gz| {
                 gunzip_stream(gz, |ic: &mut std::fs::File| crate::models_catalog::decode_catalog_channel(None, None, ic))
             });
             if streamed.is_some() {
                 return streamed;
             }
-            match base64_decode(encoded).and_then(gunzip_text) {
+            match base64_decode_bytes(encoded).and_then(gunzip_text) {
                 Some(text) => match crate::models_catalog::decode_catalog_text(&text) {
                     Ok(catalog) => Some(catalog),
                     Err(_) => None,

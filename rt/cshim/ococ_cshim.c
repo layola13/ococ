@@ -23,6 +23,8 @@
 #include <unistd.h>
 #include <sys/random.h>
 #include <sys/socket.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <sys/file.h>
 #include <sys/select.h>
 
@@ -94,8 +96,11 @@ static void close_plan_parent(struct stdio_plan *plan) {
 }
 
 /* Child-side stdio setup; dies via child_fail on error. */
-static void child_stdio(struct stdio_plan *plan, int target, int is_stdin,
+static void child_stdio(struct stdio_plan *plans, int index,
                         int errpipe_w) {
+  struct stdio_plan *plan = &plans[index];
+  int target = index;
+  int is_stdin = index == 0;
   int src = -1;
   if (plan->mode == OCSH_INHERIT) return;
   if (plan->mode == OCSH_PIPE) src = plan->child_end;
@@ -106,7 +111,18 @@ static void child_stdio(struct stdio_plan *plan, int target, int is_stdin,
   }
   if (src != target) {
     if (dup2(src, target) < 0) child_fail(errpipe_w, errno);
-    close(src);
+    /* The same given fd may serve two targets (stdout and
+       stderr merged onto one pipe, the sqlite3 shape): closing
+       the source after the first dup2 would make the second
+       dup2 fail EBADF. Keep it while a later plan needs it. */
+    int needed_later = 0;
+    for (int j = index + 1; j < 3; j++) {
+      int later_src = plans[j].mode == OCSH_PIPE ? plans[j].child_end
+                      : plans[j].mode == OCSH_FD ? plans[j].given_fd
+                                                 : -1;
+      if (later_src == src) needed_later = 1;
+    }
+    if (!needed_later && src > 2) close(src);
   }
 }
 
@@ -160,7 +176,7 @@ static int spawn_impl(const char *const *argv, const char *const *envp,
       child_fail(errpipe[1], errno);
     for (int i = 0; i < 3; i++) {
       if (plans[i].parent_end >= 0) close(plans[i].parent_end);
-      child_stdio(&plans[i], i, i == 0, errpipe[1]);
+      child_stdio(plans, i, errpipe[1]);
     }
     if (cwd && cwd[0] != '\0' && chdir(cwd) != 0)
       child_fail(errpipe[1], errno);
@@ -454,6 +470,52 @@ int ocsh_setsid(int *out_sid) {
   pid_t sid = setsid();
   if (sid < 0) return neg_errno();
   if (out_sid) *out_sid = (int)sid;
+  return 0;
+}
+
+int ocsh_fork(int *out_pid) {
+  if (!out_pid) return -EINVAL;
+  pid_t pid = fork();
+  if (pid < 0) return neg_errno();
+  *out_pid = (int)pid;
+  return 0;
+}
+
+void ocsh_exit(int code) { _exit(code); }
+
+int ocsh_bind_listen(const char *host, int port, int *out_fd) {
+  if (!host || !out_fd || port < 0 || port > 65535) return -EINVAL;
+  char service[8];
+  snprintf(service, sizeof(service), "%d", port);
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_socktype = SOCK_STREAM;
+  struct addrinfo *res = NULL;
+  int gai = getaddrinfo(host, service, &hints, &res);
+  if (gai != 0) return gai == EAI_NONAME ? -ENOENT : -EIO;
+  if (!res) return -ENOENT;
+  int fd = socket(res->ai_family, SOCK_STREAM, 0);
+  if (fd < 0) {
+    int e = neg_errno();
+    freeaddrinfo(res);
+    return e;
+  }
+  int flags = fcntl(fd, F_GETFD);
+  if (flags >= 0) fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+  int one = 1;
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  if (res->ai_family == AF_INET6) {
+    int zero = 0;
+    setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
+  }
+  if (bind(fd, res->ai_addr, res->ai_addrlen) != 0 || listen(fd, 128) != 0) {
+    int e = neg_errno();
+    close(fd);
+    freeaddrinfo(res);
+    return e;
+  }
+  freeaddrinfo(res);
+  *out_fd = fd;
   return 0;
 }
 

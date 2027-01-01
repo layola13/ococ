@@ -48,24 +48,52 @@ pub fn trim_file_data() -> i64 {
     panic!("RT-STUB: ocaml_opencode_trim_file_data (C shim rt/cshim/ococ_cshim.c)")
 }
 
-// RT-STUB: Gc.quick_stat heap_words (OCaml GC statistics)
+// Rattle has no OCaml GC: heap size is the process RSS from
+// /proc/self/statm (resident pages), the observable the OCaml
+// heap_words thresholds were guarding. Compact is malloc_trim
+// via the C shim, returning freed pages to the OS.
+static TOP_HEAP_WORDS: AtomicI64 = AtomicI64::new(0);
+static MAJOR_COLLECTIONS: AtomicI64 = AtomicI64::new(0);
+
 fn gc_heap_words() -> i64 {
-    panic!("RT-STUB: Gc.quick_stat heap_words")
+    let words = match std::fs::read_to_string("/proc/self/statm") {
+        Ok(text) => {
+            let resident_pages: i64 = text
+                .split_whitespace()
+                .nth(1)
+                .and_then(|field| field.parse().ok())
+                .unwrap_or(0);
+            resident_pages * 4096 / 8
+        }
+        Err(_) => 0,
+    };
+    let mut top = TOP_HEAP_WORDS.load(Ordering::SeqCst);
+    while words > top {
+        match TOP_HEAP_WORDS.compare_exchange(
+            top,
+            words,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => break,
+            Err(current) => top = current,
+        }
+    }
+    words
 }
 
-// RT-STUB: Gc.quick_stat top_heap_words (OCaml GC statistics)
 fn gc_top_heap_words() -> i64 {
-    panic!("RT-STUB: Gc.quick_stat top_heap_words")
+    let _ = gc_heap_words();
+    TOP_HEAP_WORDS.load(Ordering::SeqCst)
 }
 
-// RT-STUB: Gc.quick_stat major_collections (OCaml GC statistics)
 fn gc_major_collections() -> i64 {
-    panic!("RT-STUB: Gc.quick_stat major_collections")
+    MAJOR_COLLECTIONS.load(Ordering::SeqCst)
 }
 
-// RT-STUB: Gc.compact (OCaml GC control)
 fn gc_compact() {
-    panic!("RT-STUB: Gc.compact")
+    let _ = malloc_trim();
+    MAJOR_COLLECTIONS.fetch_add(1, Ordering::SeqCst);
 }
 
 pub fn mem_total_kb() -> Option<i64> {
@@ -465,8 +493,11 @@ pub fn reclaim_gently() {
     let start = gc_major_collections();
     let mut n: i64 = 400;
     while n > 0 && gc_major_collections() < start + 2 {
-        // RT-STUB: Gc.major_slice
-        panic!("RT-STUB: Gc.major_slice");
+        // No incremental major slice in Rattle: one malloc_trim
+        // pass per cycle, yielding between passes.
+        gc_compact();
+        std::thread::yield_now();
+        n -= 1;
     }
 }
 

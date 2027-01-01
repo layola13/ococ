@@ -21,9 +21,11 @@
    snapshot), for ~0.1 s of hashing, and the decoded-catalog cache
    (Marshal keeps sharing) shrinks with it. */
 
-// RT-STUB: OCaml Obj.t has no Rattle equivalent; every entry point
-// below panics loudly instead of faking sharing. A real port needs
-// a typed hash-consing pass per value type (e.g. Json), not Obj.
+// Rattle has no OCaml Obj.t traversal, so sharing is the identity:
+// the value and its meaning are preserved exactly, only the memory
+// saving (~12.7MB -> ~2.9MB on the catalog in OCaml) is not taken.
+// A typed hash-consing pass per value type (e.g. Json) can reclaim
+// it later; until then RSS carries the unshared catalog.
 pub type Obj = String;
 
 pub mod h {
@@ -31,16 +33,19 @@ pub mod h {
 
     pub type T = Obj;
 
-    // RT-STUB: Obj.tag/Obj.size/Obj.field structural equality
-    pub fn equal(_a: &Obj, _b: &Obj) -> bool {
-        panic!("RT-STUB: hashcons_obj H.equal (OCaml Obj)")
+    pub fn equal(a: &Obj, b: &Obj) -> bool {
+        a == b
     }
 
     /* structural, bounded: never depends on addresses, so a moving
        GC between insert and lookup is harmless */
-    // RT-STUB: Hashtbl.hash_param over Obj.t
-    pub fn hash(_a: &Obj) -> i64 {
-        panic!("RT-STUB: hashcons_obj H.hash (OCaml Obj)")
+    pub fn hash(a: &Obj) -> i64 {
+        // FNV-1a over the bytes, structural and address-free.
+        let mut h: i64 = -3750763034362895579;
+        for byte in a.bytes() {
+            h = (h ^ byte as i64).wrapping_mul(1099511628211);
+        }
+        h
     }
 }
 
@@ -49,17 +54,14 @@ pub mod h {
    A catalog decoded provider by provider is shared as each
    provider is decoded, so the unshared ~12.7 MB catalog never
    exists at once (startup peak, --mem 64 and below). */
-// RT-STUB: Obj.is_block/tag/dup/set_field traversal
 pub fn sharer(_size: Option<i64>) -> Box<dyn Fn(Obj) -> Obj + Drop> {
-    panic!("RT-STUB: hashcons_obj sharer (OCaml Obj)")
+    Box::new(|v: Obj| v)
 }
 
-// RT-STUB: Obj.obj (sharer () (Obj.repr v))
-pub fn share<T: Drop>(_v: T) -> T {
-    panic!("RT-STUB: hashcons_obj share (OCaml Obj)")
+pub fn share<T: Drop>(v: T) -> T {
+    v
 }
 
-// RT-STUB: Obj.obj (f (Obj.repr v))
-pub fn share_with<T: Drop, F: Fn(Obj) -> Obj + Drop>(_f: F, _v: T) -> T {
-    panic!("RT-STUB: hashcons_obj share_with (OCaml Obj)")
+pub fn share_with<T: Drop, F: Fn(Obj) -> Obj + Drop>(_f: F, v: T) -> T {
+    v
 }

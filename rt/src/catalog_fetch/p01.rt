@@ -355,10 +355,13 @@ pub fn gzip_text(text: String) -> Option<String> {
     }
 }
 
-pub fn gunzip_text(text: String) -> Option<String> {
+pub fn gunzip_text(text: Vec<u8>) -> Option<String> {
     match gunzip_program() {
         None => None,
-        Some((gzip, args)) => match run_capture(gzip, args, Some(text)) {
+        Some((gzip, args)) => match run_capture_with(gzip, args, Some(move |channel: &mut std::fs::File| {
+            use std::io::Write;
+            let _ = channel.write_all(&text);
+        })) {
             (0, out, _) => Some(out),
             _ => None,
         },
@@ -372,7 +375,7 @@ pub fn gunzip_text(text: String) -> Option<String> {
    Spawn/pipe/waitpid through crate::cshim (rt/C-SHIM.md);
    spawn/temp failures are None, the OCaml Unix_error/Sys_error
    catch. */
-pub fn gunzip_stream<A: Drop, F: Fn(&mut std::fs::File) -> Option<A> + Drop>(gz: String, f: F) -> Option<A> {
+pub fn gunzip_stream<A: Drop, F: Fn(&mut std::fs::File) -> Option<A> + Drop>(gz: Vec<u8>, f: F) -> Option<A> {
     use std::io::{Read, Write};
     use std::os::unix::io::FromRawFd;
     let (gzip, mut args) = gunzip_program()?;
@@ -382,7 +385,7 @@ pub fn gunzip_stream<A: Drop, F: Fn(&mut std::fs::File) -> Option<A> + Drop>(gz:
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true).mode(0o600);
         let mut channel = options.open(&tmp)?;
-        channel.write_all(gz.as_bytes())
+        channel.write_all(&gz)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -454,13 +457,13 @@ pub fn encode_base(catalog: &crate::models_catalog::Catalog) -> String {
 }
 
 pub fn decode_base(base: &str) -> Option<crate::models_catalog::Catalog> {
-    let streamed = base64_decode(base).and_then(|gz| {
+    let streamed = base64_decode_bytes(base).and_then(|gz| {
         gunzip_stream(gz, |ic: &mut std::fs::File| crate::models_catalog::catalog_of_json_channel(ic))
     });
     if streamed.is_some() {
         return streamed;
     }
-    let text = base64_decode(base).and_then(gunzip_text);
+    let text = base64_decode_bytes(base).and_then(gunzip_text);
     let text = match text {
         Some(text) => text,
         None => base.to_string(),

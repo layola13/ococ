@@ -224,11 +224,36 @@ pub fn service_url(hostname: &str, port: i64) -> String {
     )
 }
 
-/* listen(): an explicit port binds once; no port tries 4096 upward.
-   Socket listen is a loud RT-STUB per rt/C-SHIM.md (crate::http_server
-   listen signature untyped). */
-pub fn listen_serve(_resolved: &ResolvedServe) -> i64 {
-    panic!("RT-STUB: service listen_serve socket listen (C shim)")
+/* listen(): an explicit port binds once; no port tries 4096 upward
+   on EADDRINUSE (lib/service.ml listen_serve). Bind/listen over
+   the C shim so the errno survives for the retry; other failures
+   panic loud with the errno, as OCaml raised Unix_error. */
+pub fn listen_serve(resolved: &ResolvedServe) -> i64 {
+    let host = resolved.hostname.trim_start_matches('[').trim_end_matches(']');
+    match resolved.port {
+        Some(port) => match crate::cshim::bind_listen(host, port as i32) {
+            Ok(fd) => fd as i64,
+            Err(error) => panic!(
+                "Unix_error({}, \"bind\", \"{}\"): bind_listen errno {}",
+                error.errno, resolved.hostname, error.errno
+            ),
+        },
+        None => {
+            let mut port = 4096i64;
+            loop {
+                match crate::cshim::bind_listen(host, port as i32) {
+                    Ok(fd) => return fd as i64,
+                    Err(error) if error.errno == 98 && port < 65_535 => {
+                        port += 1;
+                    }
+                    Err(error) => panic!(
+                        "Unix_error({}, \"bind\", \"{}\"): bind_listen errno {}",
+                        error.errno, resolved.hostname, error.errno
+                    ),
+                }
+            }
+        }
+    }
 }
 
 /* Run the server process. handler is the app; version is registered

@@ -622,25 +622,36 @@ pub mod process {
         spawn_via_cshim(options, prog, argv, stdin, stdout, stderr, false)
     }
 
-    // Double-fork detached work (migration).
-    pub fn fork_detached<F: FnOnce() + Send + 'static>(f: F) {
+    // Double-fork detached work (migration): the grandchild is
+    // reparented and cannot corrupt the parent; a panic there
+    // aborts only the grandchild. The closure runs in the copied
+    // address space, so it must not touch locks other threads may
+    // hold at fork time (the migration caller only opens its own
+    // sqlite connection and files).
+    pub fn fork_detached<F: FnOnce() + Send + Drop + 'static>(f: F) {
         if crate::platform::is_windows() {
             std::thread::spawn(f);
-        } else {
-            // RT-STUB: double-fork of an arbitrary closure has no
-            // faithful route here. The C shim has landed with
-            // spawn/spawn_setsid (exec of a program), but no fork
-            // binding, and a closure cannot cross exec; a thread
-            // would share process state (the OCaml grandchild is
-            // reparented and cannot corrupt the parent, and its
-            // exit cannot reap the parent's other children), and
-            // re-execing self cannot carry the closure either.
-            // Stay loud until the shim grows fork or the caller
-            // gets a self re-exec entry protocol.
-            let _ = f;
-            panic!(
-                "RT-STUB: process::fork_detached (double-fork closure), no fork in C shim"
-            )
+            return;
+        }
+        match crate::cshim::fork() {
+            Err(error) => panic!(
+                "fork_detached: fork failed errno {}",
+                error.errno
+            ),
+            Ok(0) => {
+                let _ = crate::cshim::setsid();
+                match crate::cshim::fork() {
+                    Ok(0) => {
+                        f();
+                        crate::cshim::exit_process(0);
+                    }
+                    Ok(_) => crate::cshim::exit_process(0),
+                    Err(_) => crate::cshim::exit_process(127),
+                }
+            }
+            Ok(pid) => {
+                let _ = crate::cshim::wait_pid(pid, 0);
+            }
         }
     }
 
