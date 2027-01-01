@@ -107,6 +107,9 @@ console.log("FLOW OK (real chromium)");
 await browser.close();
 """
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cxu_web_harness import spawn_backend, stop_backend
+
 def free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]; s.close(); return port
@@ -185,6 +188,11 @@ def main():
                XDG_DATA_HOME=os.path.join(home, ".local", "share"),
                XDG_CACHE_HOME=os.path.join(home, ".cache"),
                XDG_STATE_HOME=os.path.join(home, ".local", "state"))
+    # web-backend back end (0.1.253: core only proxies /api/*;
+    # serve alone answers 401) -- spawn like /cxu-web on does.
+    backend_proc = spawn_backend(repo, cfg, env, port, proj)
+    if backend_proc is None:
+        return 1
     proc = subprocess.Popen([binary, "serve", "--port", str(port)],
                             cwd=proj, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -242,6 +250,7 @@ def main():
         return r.returncode
     finally:
         proc.terminate()
+        stop_backend(backend_proc)
         try: proc.wait(timeout=5)
         except Exception: proc.kill()
 

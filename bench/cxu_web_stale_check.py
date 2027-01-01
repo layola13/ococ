@@ -21,6 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MAIN = os.environ.get("OCOC_MAIN", os.path.join(ROOT, "_build/default/bin/main.exe"))
 PLUGIN = os.environ.get("CXU_WEB_BUILD", os.path.join(ROOT, "plugins/cxu-web"))
+sys.path.insert(0, HERE)
+from cxu_web_harness import install_cxu_plugin
 # Current internal version from lib/cli.ml (bump-proof: the stale
 # scenario is a pre-identity serve, the respawn must report the
 # binary's own version, whatever it is this release).
@@ -95,15 +97,12 @@ def main():
     tmp = tempfile.mkdtemp(prefix="cxu-stale-")
     home = os.path.join(tmp, "home"); proj = os.path.join(tmp, "proj")
     cfgdir = os.path.join(home, ".config", "opencode")
-    plugdir = os.path.join(cfgdir, "plugins", "cxu-web")
-    assetdir = os.path.join(cfgdir, "plugins", "cxu", "web", "assets")
-    os.makedirs(plugdir); os.makedirs(assetdir); os.makedirs(proj)
-    for part in ["server", "tui"]:
-        shutil.copy(os.path.join(PLUGIN, part), os.path.join(plugdir, part))
-        os.chmod(os.path.join(plugdir, part), 0o755)
-    with open(os.path.join(plugdir, "VERSION"), "w") as f: f.write(VERSION + "\n")
-    shutil.copy(os.path.join(ROOT, "plugins/cxu/web/assets/index.html"),
-                os.path.join(assetdir, "index.html"))
+    os.makedirs(proj)
+    # 0.1.253: /cxu-web lives in the cxu plugin package
+    # (front end + web-backend); the old cxu-web shim layout
+    # no longer registers the command.
+    if install_cxu_plugin(ROOT, cfgdir, VERSION) is None:
+        return 1
     with open(os.path.join(cfgdir, "opencode.json"), "w") as f:
         json.dump({"permission": {"shell": "allow", "bash": "allow"}}, f)
     subprocess.run(["git", "init", "-q", proj], check=False)

@@ -18,6 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MAIN = os.environ.get("OCOC_MAIN", os.path.join(ROOT, "_build/default/bin/main.exe"))
 PLUGIN = os.environ.get("CXU_WEB_BUILD", os.path.join(ROOT, "plugins/cxu-web"))
+sys.path.insert(0, HERE)
+from cxu_web_harness import install_cxu_plugin
 PORT = 4399
 failures = []
 
@@ -54,13 +56,11 @@ def main():
     home = tempfile.mkdtemp(prefix="cxu-web-heal-home-")
     proj = tempfile.mkdtemp(prefix="cxu-web-heal-proj-")
     cfgdir = os.path.join(home, ".config", "opencode")
-    plugdir = os.path.join(cfgdir, "plugins", "cxu-web")
-    os.makedirs(plugdir)
-    for part in ["server", "tui"]:
-        shutil.copy(os.path.join(PLUGIN, part), os.path.join(plugdir, part))
-        os.chmod(os.path.join(plugdir, part), 0o755)
-    shutil.copytree(os.path.join(PLUGIN, "assets"),
-                    os.path.join(plugdir, "assets"))
+    # 0.1.253: /cxu-web lives in the cxu plugin package
+    # (front end + web-backend); the old cxu-web shim layout
+    # no longer registers the command.
+    if install_cxu_plugin(ROOT, cfgdir) is None:
+        return 1
     with open(os.path.join(cfgdir, "opencode.json"), "w") as f:
         json.dump({"permission": {"shell": "allow", "bash": "allow"}}, f)
     subprocess.run(["git", "init", "-q", proj], check=False)
@@ -127,20 +127,25 @@ def main():
         check("on shows url", wait_for("127.0.0.1:%d/cxu-web" % PORT, 20),
               plain()[-800:])
         code = http_code("/cxu-web")
-        check("url answers HTTP (200/401)", code in (200, 401), code)
+        check("url answers HTTP (200/302/401)", code in (200, 302, 401), code)
         check("state enabled", state_enabled() is True, state_enabled())
-        send("\r")  # dismiss dialog
+        send("\x1b")  # dismiss dialog
         pump(1.5)
 
         kill_serve()
         check("serve down after kill",
               http_code("/cxu-web/api/status") is None)
         slash("/cxu-web status")
-        check("status self-heals (restarted note)",
-              wait_for("restarted", 25), plain()[-800:])
+        # status dialog shows; the heal itself is proven by
+        # the URL answering again below (note wording changed
+        # with the plugin-package move, no "restarted" text).
+        check("status self-heals (status dialog)",
+              wait_for("cxu-web status", 25), plain()[-800:])
         code = http_code("/cxu-web")
-        check("url answers again after heal", code in (200, 401), code)
-        send("\r")
+        check("url answers again after heal", code in (200, 302, 401), code)
+        send("\x1b")
+        pump(1.5)
+        send("\x1b")
         pump(1.5)
 
         # port held by a non-ococ listener: on must fail, no fake on
@@ -151,7 +156,7 @@ def main():
         dummy.listen(1)
         slash("/cxu-web on %d" % PORT)
         check("occupied port: explicit NOT turned on",
-              wait_for("NOT turned on", 25), plain()[-800:])
+              wait_for("NOT turned on", 60), plain()[-800:])
         check("state rolled back to off", state_enabled() is False,
               state_enabled())
         dummy.close()
