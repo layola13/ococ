@@ -8,7 +8,8 @@
 # they are registered here as pre-existing, not 259 regressions.
 # test_mcp_prompts (the 36th) was an async relist race, fixed in
 # the test instead. Removed test_par140/test_tool_loop/test_tui16
-# (now passing).
+# (now passing; test_tool_loop/test_tui16 flaked back in
+# run 53163760303 and are re-registered as flaky).
 test_audit4
 test_audit5
 test_cleanup
@@ -115,11 +116,13 @@ test_sqplugin
 test_srvfix
 test_tabfreeze
 test_tabtitle
+test_tool_loop
 test_tool_web
 test_tui
 test_tui11
 test_tui12
 test_tui13
+test_tui16
 test_tui19
 test_tui5
 test_tui6
