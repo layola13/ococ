@@ -30,7 +30,7 @@ BIN="${PREFIX:-$HOME/.local/bin}"; mkdir -p "$BIN"
 CONFDIR="${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
 PLUGDIR="$CONFDIR/plugins"; mkdir -p "$PLUGDIR"
 tar -xzf "$TMP/opencode-$PLAT.tar.gz" -C "$TMP"
-install -m755 "$TMP/opencode" "$BIN/opencode"; ln -sf opencode "$BIN/ococ"
+install -m755 "$TMP/opencode" "$BIN/opencode"; ln -sf opencode "$BIN/ococ"; ln -sf opencode "$BIN/cxu"
 [ -f "$TMP/sqrequest" ] && install -m755 "$TMP/sqrequest" "$BIN/sqrequest" || true
 for tier in 16 10; do
   f="$TMP/opencode-$PLAT-lite${tier}m.tar.gz"
@@ -41,5 +41,5 @@ for tier in 16 10; do
   fi
 done
 for f in "$TMP"/*-plugin-*.tgz; do [ -f "$f" ] || continue; n="$(basename "$f" | sed "s/-plugin-.*//")"; rm -rf "$PLUGDIR/$n"; mkdir -p "$TMP/pl-$n"; tar -xzf "$f" -C "$TMP/pl-$n"; cp -R "$TMP/pl-$n/$n" "$PLUGDIR/$n" 2>/dev/null || cp -R "$TMP/pl-$n" "$PLUGDIR/$n"; rm -rf "$CONFDIR/plugin/$n"; v="$(cat "$PLUGDIR/$n/VERSION" 2>/dev/null || echo unknown)"; echo "plugin $n $v -> $PLUGDIR/$n"; [ "$v" = "$VER" ] || { echo "plugin $n version mismatch: installed $v, expected $VER" >&2; exit 1; }; done
-echo "done: $BIN/ococ $BIN/opencode $BIN/ococ16 $BIN/ococ10, plugins in $PLUGDIR"
+echo "done: $BIN/ococ $BIN/opencode $BIN/cxu $BIN/ococ16 $BIN/ococ10, plugins in $PLUGDIR"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "note: add $BIN to PATH" ;; esac

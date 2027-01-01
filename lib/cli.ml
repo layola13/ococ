@@ -37,6 +37,7 @@ let global_flags =
       "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
       "  --proxy [url]                                                       Use a proxy: explicit URL, or bare for local sing-box (opencode-fast addition, not in original opencode)";
       "  --clean-codex                                                       Back up legacy codex plugin state (codex-skin.json, plugin/codex-skin) and exit (opencode-fast addition)";
+      "  --doctor                                                            Check third-party CLIs (codex, claude, agy, ...) and exit (opencode-fast addition)";
     ]
 
 let server_global_flags =
@@ -35668,6 +35669,20 @@ let rec run argv =
              before_dashdash args) ->
        List.iter print_endline (Codex_clean.run ());
        exit 0
+   | _ -> ());
+  (* --doctor (opencode-fast addition, user-ordered 2027-01-01):
+     cxu-original environment check minus Bun; default startup
+     never detects third-party CLIs. *)
+  (match Array.to_list argv with
+   | _ :: args
+     when List.exists
+            (fun arg -> arg = "--doctor")
+            (let rec before_dashdash = function
+               | [] | "--" :: _ -> []
+               | arg :: rest -> arg :: before_dashdash rest
+             in
+             before_dashdash args) ->
+       exit (Doctor.run ())
    | _ -> ());
   let argv =
     match proxy_prepare argv with
