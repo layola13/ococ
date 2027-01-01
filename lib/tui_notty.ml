@@ -1976,8 +1976,9 @@ type input_decoder = {
   mutable queue_front : term_event list;
   mutable queue_back : term_event list;
   (* Inside bracketed paste (ESC[200~ .. ESC[201~): CRLF there
-     is pasted text, not an Enter key, and must not coalesce
-     below. *)
+     is pasted text, not an Enter key; it merges to a single
+     LF below so Windows clipboard CRLF does not double every
+     pasted line. *)
   mutable pasting : bool;
 }
 
@@ -2021,7 +2022,8 @@ let decoder_feed decoder bytes =
      results found") for the whole 60s wait, while later
      panels (raw mode restored, Enter = CR alone) passed.
      Coalesce a same-read CRLF outside bracketed paste into
-     the single CR; a lone LF (ctrl+j) and CR CR (two Enter
+     the single CR, and inside bracketed paste into a single
+     LF newline; a lone LF (ctrl+j) and CR CR (two Enter
      presses) stay two distinct keys. *)
   let text =
     if not (String.contains text '\r') then text

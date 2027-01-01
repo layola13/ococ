@@ -9,6 +9,21 @@ HARVEST="$ROOT/release/harvest_assets.sh"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+
+# make_plugin_tgz <path> <plugin> <version> <platform>: a real
+# plugin tarball in the package.sh shape (single top directory
+# with VERSION + manifest.json); the completeness gate opens
+# every expected plugin tgz and rejects unreadable fixtures.
+make_plugin_tgz() {
+    stage="$(mktemp -d)"
+    mkdir -p "$stage/$2"
+    : > "$stage/$2/server"
+    printf '%s\n' "$3" > "$stage/$2/VERSION"
+    printf '{"name":"%s","version":"%s","platform":"%s","server":"server","tui":"tui"}\n' \
+        "$2" "$3" "$4" > "$stage/$2/manifest.json"
+    tar czf "$1" -C "$stage" "$2"
+    rm -rf "$stage"
+}
 PASS=0
 FAIL=0
 
@@ -46,7 +61,8 @@ done
 mkdir -p "$IN/special-opencode-fast-linux-x64-debuginfo/debuginfo"
 echo dbg > "$IN/special-opencode-fast-linux-x64-debuginfo/debuginfo/opencode.debug"
 for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
-    echo "plugin $p" > "$IN/$p-plugin-0.1.205-linux-x64.tgz"
+    make_plugin_tgz "$IN/$p-plugin-0.1.205-linux-x64.tgz" \
+        "$p" 0.1.205 linux-x64
 done
 expect "linux-x64 harvest+checksums+gate passes" 0 "PASS: release asset set complete" \
     bash "$HARVEST" --version 0.1.205 --mode linux-x64 "$IN" "$TMP/out1"
@@ -84,7 +100,8 @@ for slot in android-termux-musl-arm64 android-termux-musl-arm64-lite16m \
     echo x > "$IN/special-opencode-fast-$slot.tar.gz"
 done
 for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
-    echo x > "$IN/$p-plugin-0.1.205-linux-x64.tgz"
+    make_plugin_tgz "$IN/$p-plugin-0.1.205-linux-x64.tgz" \
+        "$p" 0.1.205 linux-x64
 done
 expect "five-platform mixed-prefix harvest passes gate" 0 "payload 20/20" \
     bash "$HARVEST" --version 0.1.205 --mode five-platform --with-plugins \
@@ -147,6 +164,34 @@ mkdir -p "$TMP/in9"
 echo note > "$TMP/in9/README.txt"
 expect "empty input fails" 1 "no release payload" \
     bash "$HARVEST" --version 0.1.205 "$TMP/in9" "$TMP/out9"
+
+# 10. Five-platform all-plugins shape from 0.1.259: 15
+#     platform payloads + seven plugins x four plugin-leg
+#     platforms + install.sh = 44 payloads.
+IN="$TMP/in10"; mkdir -p "$IN"
+for slot in linux-x64 linux-x64-lite16m linux-x64-lite10m \
+            linux-arm64 linux-arm64-lite16m linux-arm64-lite10m \
+            darwin-arm64 darwin-arm64-lite16m darwin-arm64-lite10m \
+            android-termux-musl-arm64 \
+            android-termux-musl-arm64-lite16m \
+            android-termux-musl-arm64-lite10m; do
+    echo x > "$IN/special-opencode-fast-$slot.tar.gz"
+done
+for slot in windows-x64 windows-x64-lite16m windows-x64-lite10m; do
+    echo x > "$IN/special-opencode-fast-$slot.zip"
+done
+for plat in linux-x64 linux-arm64 darwin-arm64 windows-x64; do
+    for p in cxu cxu-savmtool swarm savm-safe priten-rule \
+             openairouter cxu-web; do
+        make_plugin_tgz "$IN/$p-plugin-0.1.259-$plat.tgz" \
+            "$p" 0.1.259 "$plat"
+    done
+done
+echo x > "$IN/install.sh"
+expect "five-platform 259 all-plugins harvest passes gate" 0 \
+    "payload 44/44" \
+    bash "$HARVEST" --version 0.1.259 --mode five-platform \
+        --with-plugins "$IN" "$TMP/out10"
 
 echo "----"
 echo "harvest self-test: $PASS passed, $FAIL failed"

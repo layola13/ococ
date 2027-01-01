@@ -15,7 +15,7 @@ jobs:
           # source cuts are what actually gets built.  lite ''
           # = full; compact = OCC_LITE_COMPACT; plugins =
           # plugin package platform built+gate-installed on
-          # that leg (full darwin-arm64 only; lite has no
+          # that leg (full darwin/linux arm64; lite has no
           # plugin host, linux legs get theirs from the
           # linux-x64 release workflow); idle_max is the
           # idle-RSS sanity bound in MiB (tier * 1.3), '' =
@@ -35,7 +35,7 @@ jobs:
             lite: ''
             compact: ''
             idle_max: ''
-            plugins: ''
+            plugins: linux-arm64
           - os: ubuntu-22.04
             artifact: special-opencode-fast-linux-x64
             nopie: ''
@@ -79,7 +79,10 @@ jobs:
             nopie: ''
             ref: lite-split-10M
             lite: '10'
-            compact: '1'
+            # arm64: -compact overflows tbnz/b.cond range in
+            # the 1.38MB tui_app.ml; lite10 branch flags also
+            # guard by arch.
+            compact: ''
             idle_max: ''
             plugins: ''
           - os: macos-15
@@ -95,7 +98,7 @@ jobs:
             nopie: ''
             ref: lite-split-10M
             lite: '10'
-            compact: '1'
+            compact: ''
             idle_max: ''
             plugins: ''
     runs-on: ${{ matrix.os }}
@@ -190,14 +193,15 @@ jobs:
           ls -la stage
           uname -a
           which sqlite3 || true
-      # Plugin packages on the full darwin-arm64 leg only:
-      # the five shipped plugins built natively on this
+      # Plugin packages on the full darwin-arm64 and
+      # linux-arm64 legs: the seven shipped plugins built
+      # natively on this
       # runner (package.sh <version> darwin-arm64; VERSION +
       # manifest.json platform darwin-arm64). The gate below
       # installs them and opens the panels; they are uploaded
       # as a workflow artifact only -- no GitHub Release is
       # published from this workflow.
-      - name: Build plugin packages (full darwin-arm64)
+      - name: Build plugin packages (full arm64 legs)
         if: matrix.plugins != ''
         id: plugins
         run: |
@@ -205,7 +209,7 @@ jobs:
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p plugin-packages
-          for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
+          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web; do
             (cd "plugins/$p" && opam exec -- bash package.sh "$VERSION" "${{ matrix.plugins }}")
             cp "plugins/$p/$p-plugin-$VERSION-${{ matrix.plugins }}.tgz" plugin-packages/
           done

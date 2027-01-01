@@ -118,18 +118,24 @@ fi
 classify() {
     name="$1"
     case "$name" in
-        *.sha256|*.debug|checksums.txt|checksums-*.txt|install.sh|latest.txt|cli-*.tgz|*.deb)
+        *.sha256|*.debug|checksums.txt|checksums-*.txt|latest.txt|cli-*.tgz|*.deb)
             echo "SKIP"; return ;;
+        install.sh)
+            echo "install.sh"; return ;;
     esac
     # Plugin packages keep their name; version must match.
-    for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
-        case "$name" in
-            "$p-plugin-$VERSION-linux-x64.tgz")
-                echo "$name"; return ;;
-            "$p-plugin-"*-linux-x64.tgz)
-                echo "ERROR:stale plugin package $name (want $p-plugin-$VERSION-linux-x64.tgz)"
-                return ;;
-        esac
+    # Seven plugins x the four platforms with a plugin leg
+    # (android termux has none yet).
+    for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web; do
+        for plat in linux-x64 linux-arm64 darwin-arm64 windows-x64; do
+            case "$name" in
+                "$p-plugin-$VERSION-$plat.tgz")
+                    echo "$name"; return ;;
+                "$p-plugin-"*"-$plat.tgz")
+                    echo "ERROR:stale plugin package $name (want $p-plugin-$VERSION-$plat.tgz)"
+                    return ;;
+            esac
+        done
     done
     # Platform slots under any of the three known prefixes.
     rest=""

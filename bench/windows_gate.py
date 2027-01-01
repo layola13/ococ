@@ -1016,7 +1016,16 @@ def main():
             tui_windows if os.name == 'nt' else tui_posix)(exe, proj, env)
         check('tui-render', rendered and not CRASH.search(screen),
               f'screen={len(screen)}B')
-        check('tui-hi-reply', replied)
+        if replied:
+            check('tui-hi-reply', True)
+        elif FREELIMIT.get('dialog'):
+            # Free-limit (429) dialog reached instead of a
+            # reply: quota exhaustion is not a code failure.
+            # SKIP, not PASS -- this is not true inference.
+            print('SKIP tui-hi-reply (free-limit dialog; '
+                  'not true inference)', flush=True)
+        else:
+            check('tui-hi-reply', False)
         tail = FREELIMIT.get('tail', '')
         bad = [m for m in ERROR_MARKERS if m in tail]
         check('freelimit-dialog-close',

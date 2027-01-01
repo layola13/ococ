@@ -20,8 +20,14 @@
 #     windows-x64, android termux-musl-arm64), matching the
 #     0.1.194 shape: 15 files present including the checksums
 #     manifest, i.e. 14 of 15 payloads, darwin-arm64 full absent.
-#     Add --with-plugins for a future major release that also
-#     ships the five linux-x64 plugin packages (20 payloads).
+#     Add --with-plugins for a major release that also ships
+#     plugin packages: through 0.1.258 the linux-x64 packages
+#     only; from 0.1.259 (user five-platform all-plugins) the
+#     seven packages for each of linux-x64 / linux-arm64 /
+#     darwin-arm64 / windows-x64 (15 + 28 + install.sh = 44
+#     payloads).  Android termux has no plugin leg yet and is
+#     not in the expected set -- a known gap, not silently
+#     counted as shipped.
 #   Both modes also require a checksums manifest
 #     (checksums-<version>.txt, as in 0.1.204; plain
 #     checksums.txt, the release/build.sh output name, is also
@@ -193,9 +199,16 @@ _patch="${VERSION##*.}"
 case "$_patch" in ''|*[!0-9]*) _patch=0 ;; esac
 [ "$_patch" -ge 209 ] && PLUGIN_NAMES="$PLUGIN_NAMES openairouter"
 [ "$_patch" -ge 213 ] && PLUGIN_NAMES="$PLUGIN_NAMES cxu-web"
+PLUGIN_PLATFORMS="linux-x64"
+if [ "$MODE" = "five-platform" ] && [ "$WITH_PLUGINS" -eq 1 ] \
+    && [ "$_patch" -ge 259 ]; then
+    PLUGIN_PLATFORMS="linux-x64 linux-arm64 darwin-arm64 windows-x64"
+fi
 plugin_slots() {
-    for p in $PLUGIN_NAMES; do
-        add_slot "plugin $p|$p-plugin-$VERSION-linux-x64.tgz"
+    for plat in $PLUGIN_PLATFORMS; do
+        for p in $PLUGIN_NAMES; do
+            add_slot "plugin $p $plat|$p-plugin-$VERSION-$plat.tgz"
+        done
     done
 }
 
@@ -212,6 +225,7 @@ else
     windows_slots
     android_slots
     [ "$WITH_PLUGINS" -eq 1 ] && plugin_slots
+    [ "$_patch" -ge 217 ] && add_slot "installer|install.sh"
 fi
 
 # ---- check slots ----
@@ -313,8 +327,9 @@ fi
 # Only expected plugin slots that were found are opened, so a
 # five-platform set without --with-plugins does not inspect a
 # stray plugin tgz (it is reported as extra below instead).
+for plat in $PLUGIN_PLATFORMS; do
 for p in $PLUGIN_NAMES; do
-    pkg="$p-plugin-$VERSION-linux-x64.tgz"
+    pkg="$p-plugin-$VERSION-$plat.tgz"
     printf '%s\n' "$FOUND_NAMES" | grep -qxF "$pkg" || continue
     if [ "$IS_DIR" -eq 0 ]; then
         echo "note    plugin version not verified for $pkg (list-file input has no tarball to open)"
@@ -352,7 +367,7 @@ for p in $PLUGIN_NAMES; do
     version_re="$(printf '%s' "$VERSION" | sed 's/\./\\./g')"
     for field in "\"name\"[[:space:]]*:[[:space:]]*\"$p\"" \
                  "\"version\"[[:space:]]*:[[:space:]]*\"$version_re\"" \
-                 "\"platform\"[[:space:]]*:[[:space:]]*\"linux-x64\""; do
+                 "\"platform\"[[:space:]]*:[[:space:]]*\"$plat\""; do
         if ! printf '%s' "$manifest" | grep -qE "$field"; then
             FAIL=1; pkg_ok=0
             echo "PLUGIN MANIFEST MISMATCH in $pkg: $p/manifest.json lacks $field (got: $manifest)"
@@ -360,6 +375,7 @@ for p in $PLUGIN_NAMES; do
     done
     [ "$pkg_ok" -eq 1 ] && \
         echo "ok      plugin version: $pkg (VERSION + manifest.json = $VERSION)"
+done
 done
 
 # ---- extra files (present but not an expected asset/manifest) ----

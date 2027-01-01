@@ -144,7 +144,7 @@ jobs:
           }
           Get-ChildItem stage
       # Plugin packages, full tier only (lite has no plugin
-      # host): the five shipped plugins built natively on this
+      # host): the seven shipped plugins built natively on this
       # mingw runner as windows-x64 packages (server.exe /
       # tui.exe entries, VERSION + manifest.json platform
       # windows-x64; package.sh <version> windows-x64). The
@@ -160,7 +160,7 @@ jobs:
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p plugin-packages
-          for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
+          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web; do
             (cd "plugins/$p" && opam exec -- bash package.sh "$VERSION" windows-x64)
             cp "plugins/$p/$p-plugin-$VERSION-windows-x64.tgz" plugin-packages/
           done
