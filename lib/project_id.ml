@@ -375,27 +375,91 @@ let root_commit_id root =
     if String.length line = 40 then Some line else None
   with _ -> None
 
+(* Scratch project (core/project.ts Project.resolve): a
+   directory directly under <global.data>/scratch whose basename
+   is a uuid4 resolves to scratch-<uuid> before any git or
+   directory-hash resolution, with canonical = the directory
+   itself, regardless of the no_project flag -- previously
+   created scratch sessions must still resolve when it is off.
+   Each scratch folder is an independent project key, and
+   visibleProject (project/sql.ts) keeps scratch-% rows out of
+   project.list. The cheap basename/dirname shape gate runs
+   first so ordinary resolves pay no extra realpath. *)
+let is_uuid4 text =
+  String.length text = 36
+  && List.for_all
+       (fun i ->
+         let c = text.[i] in
+         if List.mem i [ 8; 13; 18; 23 ] then c = '-'
+         else if i = 14 then c = '4'
+         else if i = 19 then List.mem c [ '8'; '9'; 'a'; 'b'; 'A'; 'B' ]
+         else
+           (c >= '0' && c <= '9')
+           || (c >= 'a' && c <= 'f')
+           || (c >= 'A' && c <= 'F'))
+       (List.init 36 Fun.id)
+
+(* fs.resolve (util/fs-util.ts): path.resolve against the cwd,
+   then realpath when it exists, else the lexical resolution. *)
+let fs_resolve path =
+  let absolute =
+    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path
+    else path
+  in
+  try Unix.realpath absolute
+  with _ ->
+    let parts =
+      List.fold_left
+        (fun acc part ->
+          match part with
+          | "" | "." -> acc
+          | ".." -> ( match acc with _ :: rest -> rest | [] -> [])
+          | part -> part :: acc)
+        [] (String.split_on_char '/' absolute)
+    in
+    "/" ^ String.concat "/" (List.rev parts)
+
+let scratch_id directory =
+  let basename = Filename.basename directory in
+  if
+    (not (is_uuid4 basename))
+    || Filename.basename (Filename.dirname directory) <> "scratch"
+  then None
+  else
+    let resolved = fs_resolve directory in
+    let scratch_root =
+      Filename.concat
+        (fs_resolve (Platform.Paths.current ()).Platform.Paths.data)
+        "scratch"
+    in
+    if Filename.dirname resolved = scratch_root then
+      Some ("scratch-" ^ Filename.basename resolved)
+    else None
+
 let resolve directory =
-  match git_dir_of directory with
-  | Some (root, git_dir) ->
-      let git_dir = common_git_dir git_dir in
-      (match Option.bind (origin_url git_dir) normalize_remote with
-       | Some normalized -> sha1_hex ("git-remote:" ^ normalized)
-       | None -> (
-           match cached_id git_dir with
-           | Some id -> id
+  match scratch_id directory with
+  | Some id -> id
+  | None -> (
+      match git_dir_of directory with
+      | Some (root, git_dir) ->
+          let git_dir = common_git_dir git_dir in
+          (match Option.bind (origin_url git_dir) normalize_remote with
+           | Some normalized -> sha1_hex ("git-remote:" ^ normalized)
            | None -> (
-               (* No origin remote: the root commit identifies the
-                  checkout (project.ts). *)
-               match root_commit_id root with
+               match cached_id git_dir with
                | Some id -> id
-               | None -> sha1_hex ("directory:" ^ root))))
-  | None ->
-      (* Non-git: id hashes the canonical directory (symlinks and
-         relative segments resolve, dual-serve par146). *)
-      sha1_hex
-        ("directory:"
-        ^ (try Unix.realpath directory with _ -> directory))
+               | None -> (
+                   (* No origin remote: the root commit identifies the
+                      checkout (project.ts). *)
+                   match root_commit_id root with
+                   | Some id -> id
+                   | None -> sha1_hex ("directory:" ^ root))))
+      | None ->
+          (* Non-git: id hashes the canonical directory (symlinks and
+             relative segments resolve, dual-serve par146). *)
+          sha1_hex
+            ("directory:"
+            ^ (try Unix.realpath directory with _ -> directory)))
 
 (* Pre-2.7 project IDs this checkout may have stored rows under
    (project.ts legacy adoption, #75880/#77079): the mixed-case
@@ -409,9 +473,11 @@ let resolve directory =
 let legacy_cache : (string, string list) Hashtbl.t = Hashtbl.create 16
 
 let legacy_ids directory =
-  match git_dir_of directory with
-  | None -> []
-  | Some (root, git_dir) -> (
+  if scratch_id directory <> None then []
+  else
+    match git_dir_of directory with
+    | None -> []
+    | Some (root, git_dir) -> (
       let git_dir = common_git_dir git_dir in
       match Option.bind (origin_url git_dir) parse_remote with
       | None -> []
@@ -460,9 +526,11 @@ let legacy_ids directory =
    checkout root when inside one, else the realpath of the
    directory itself (symlinks resolve into canonical). *)
 let root directory =
-  match git_dir_of directory with
-  | Some (root, _) -> root
-  | None -> (try Unix.realpath directory with _ -> directory)
+  if scratch_id directory <> None then fs_resolve directory
+  else
+    match git_dir_of directory with
+    | Some (root, _) -> root
+    | None -> (try Unix.realpath directory with _ -> directory)
 
 (* Canonical project directory (location.get project.canonical,
    project row worktree): the main checkout for a linked
@@ -470,8 +538,10 @@ let root directory =
    root / realpath like root (dual-serve par187: a worktree
    location reports directory=<wt> canonical=<main>). *)
 let canonical directory =
-  match git_dir_of directory with
-  | Some (root, git_dir) ->
-      let common = common_git_dir git_dir in
-      if common = git_dir then root else Filename.dirname common
-  | None -> (try Unix.realpath directory with _ -> directory)
+  if scratch_id directory <> None then fs_resolve directory
+  else
+    match git_dir_of directory with
+    | Some (root, git_dir) ->
+        let common = common_git_dir git_dir in
+        if common = git_dir then root else Filename.dirname common
+    | None -> (try Unix.realpath directory with _ -> directory)

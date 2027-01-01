@@ -3320,11 +3320,51 @@ let socket_connect state ~password request route params fd =
 
 let location_directory state request = requested_directory state request
 
+(* Scratch directories resolve to their scratch-<uuid> project
+   before the serve-directory shortcut (core/project.ts
+   Project.resolve checks the scratch shape first), so a scratch
+   session's projectID, location.get, permission scoping, and
+   activation all agree even when the scratch root sits under
+   the serve directory. *)
+let resolved_project_id state directory =
+  match Project_id.scratch_id directory with
+  | Some id -> id
+  | None ->
+      if directory = state.directory && state.project_id <> "" then
+        state.project_id
+      else Project_id.resolve directory
+
 let activation_project_id state directory =
-  if directory = normalize_directory state.directory
-     && state.project_id <> ""
-  then state.project_id
-  else Project_id.resolve directory
+  match Project_id.scratch_id directory with
+  | Some id -> id
+  | None ->
+      if directory = normalize_directory state.directory
+         && state.project_id <> ""
+      then state.project_id
+      else Project_id.resolve directory
+
+(* Project.resolve persists the resolved project row
+   (core/project.ts persist/upsertProject): session create and
+   session move resolve their location/destination through it,
+   so a moved-to directory lists as a project and a scratch
+   row exists but stays invisible (visibleProject). No event:
+   resolve publishes project.updated only on unarchive/canonical
+   replacement, neither of which a fresh upsert is. *)
+let persist_resolved_project state ~id ~directory =
+  if id <> "" && id <> "global" then
+    match state.db with
+    | Some db ->
+        ignore
+          (Sqlite_store.upsert_project db ~id
+             ~worktree:(Project_id.canonical directory)
+             ?vcs:
+               (if
+                  Project_id.scratch_id directory = None
+                  && Project_id.git_dir_of directory <> None
+                then Some "git"
+                else None)
+             ())
+    | None -> ()
 
 (* worktree.resolved (dual-serve par138): published once per git
    project, ever (durable v1, aggregate = projectID, seq 0),
@@ -13547,11 +13587,7 @@ let permission_saved_rows state project_id =
    the serve location's project. *)
 let permission_request_list state request =
   let directory = requested_directory state request in
-  let project_id =
-    if directory = state.directory && state.project_id <> "" then
-      state.project_id
-    else Project_id.resolve directory
-  in
+  let project_id = resolved_project_id state directory in
   let requests =
     List.map
       (fun (request : Permission.request) ->
@@ -15482,10 +15518,7 @@ let handler state (request : Http_server.request)
         | Some "" -> None
         | Some project_id -> Some project_id
         | None ->
-            Some
-              (if directory = state.directory && state.project_id <> ""
-               then state.project_id
-               else Project_id.resolve directory)
+            Some (resolved_project_id state directory)
       in
       Some (data (Json.Array (permission_saved_rows state project_id)))
   | "experimental.flag.get" ->
@@ -15633,11 +15666,7 @@ let handler state (request : Http_server.request)
                     Json.Object
                       [ ( "id",
                           Json.String
-                            (if
-                               directory = state.directory
-                               && state.project_id <> ""
-                             then state.project_id
-                             else Project_id.resolve directory) );
+                            (resolved_project_id state directory) );
                         ("directory", Json.String project_directory);
                         ( "canonical",
                           Json.String (Project_id.canonical directory) ) ] )
@@ -15837,17 +15866,17 @@ let handler state (request : Http_server.request)
             | None ->
                 let ms value = Json.Number (Printf.sprintf "%.0f" value) in
                 opened_locations state
+                (* visibleProject: scratch folders back sessions
+                   but are not user-managed projects. *)
+                |> List.filter (fun (directory, _, _) ->
+                       Project_id.scratch_id directory = None)
                 |> List.sort (fun (_, _, a) (_, _, b) -> compare b a)
                 |> List.map (fun (directory, created, active) ->
                        Json.Object
                          ([
                             ( "id",
                               Json.String
-                                (if
-                                   directory = state.directory
-                                   && state.project_id <> ""
-                                 then state.project_id
-                                 else Project_id.resolve directory) );
+                                (resolved_project_id state directory) );
                             ("canonical", Json.String directory);
                           ]
                          @ (if Sys.file_exists (directory ^ "/.git") then

@@ -1201,8 +1201,11 @@ let rec find_git_root directory =
    event carries it. *)
 let subpath_of_directory directory =
   let directory = normalize_path directory in
+  (* A scratch folder is its own project root even when the
+     data directory sits inside a git checkout. *)
   let project_directory =
-    Option.value (find_git_root directory) ~default:directory
+    if Project_id.scratch_id directory <> None then directory
+    else Option.value (find_git_root directory) ~default:directory
   in
   if directory = project_directory then ""
   else
@@ -1227,7 +1230,8 @@ let resolve_destination ~session_directory ~home input =
     Error (Destination_not_directory directory)
   else
     let project_directory =
-      Option.value (find_git_root directory) ~default:directory
+      if Project_id.scratch_id directory <> None then directory
+      else Option.value (find_git_root directory) ~default:directory
     in
     let subpath =
       if directory = project_directory then None

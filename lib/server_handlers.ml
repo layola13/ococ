@@ -1055,8 +1055,14 @@ let permissions_ruleset value =
    (project.ts resolve, dual-serve v2.5.1 par115: create/import
    outside the server project carry the other project's id). *)
 let project_id_for_directory ctx directory =
-  if ctx.project_id = "" then None
-  else
+  (* Scratch locations resolve to scratch-<uuid> before the
+     same-project shortcut (core/project.ts Project.resolve):
+     the scratch root may sit under the serve directory, and a
+     scratch session is its own project either way. *)
+  match Project_id.scratch_id directory with
+  | Some id -> Some id
+  | None when ctx.project_id = "" -> None
+  | None ->
     let directory = Session_deep.normalize_path directory in
     let server = Session_deep.normalize_path ctx.directory in
     let same_project =
@@ -1176,6 +1182,12 @@ let session_create ctx request =
       ?title ?location ?subpath ?metadata ?permissions ()
   with
   | Ok session ->
+      (* Session.create resolves the location's project through
+         Project.resolve, which persists the project row
+         (scratch rows stay invisible in project.list). *)
+      Server_gap.persist_resolved_project Server_gap.default_state
+        ~id:session.Session.projectID
+        ~directory:session.Session.location.directory;
       Option.iter (fun persist -> persist session) ctx.persist_session;
       Ok (data_response (info_json ctx session))
   | Error (Session_store.Not_found parent_id) ->
@@ -2666,6 +2678,13 @@ let session_move ctx request params =
           | Error (Session_deep.Destination_not_directory directory) ->
               Error (invalid_request ("Not a directory: " ^ directory))
           | Ok destination ->
+              (* resolveDestination resolves the destination
+                 project through Project.resolve, persisting its
+                 row before admission (session/move.ts), so the
+                 target lists as a project after the move. *)
+              Server_gap.persist_resolved_project
+                Server_gap.default_state ~id:destination.project_id
+                ~directory:destination.directory;
               (* Idle (or source-unavailable) sessions apply the move
                  directly; active executions take the inbox handoff.
                  Children in the same directory follow. *)
