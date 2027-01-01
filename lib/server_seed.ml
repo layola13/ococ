@@ -860,6 +860,15 @@ let flag_opt_in_only =
 
 let flag_local_only = [ "opencode_api" ]
 
+(* 2.7 cherry-pick (upstream #75744): subagent_join graduated and
+   its flag removed upstream -- joined subagent settlement and
+   persistent shells are always on, and leftover
+   experimental.subagent_join:false / OPENCODE_FLAGS=-subagent_join
+   opt-outs are ignored. The registry entry stays so the flag API
+   shape is unchanged from the 2.6.6 baseline; resolution pins it
+   on. *)
+let flag_graduated = [ "subagent_join" ]
+
 type flag_state = { enabled : bool; source : string }
 
 let resolve_flags ?(getenv = Sys.getenv_opt) ~channel entries =
@@ -922,7 +931,9 @@ let resolve_flags ?(getenv = Sys.getenv_opt) ~channel entries =
   List.map
     (fun key ->
       let state =
-        if List.mem key flag_local_only && not on_by_default then
+        if List.mem key flag_graduated then
+          { enabled = true; source = "default" }
+        else if List.mem key flag_local_only && not on_by_default then
           { enabled = false; source = "default" }
         else
           let opt_in_only = List.mem key flag_opt_in_only in

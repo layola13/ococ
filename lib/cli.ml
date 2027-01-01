@@ -7914,6 +7914,45 @@ let subagent_handler_of ctx ~session ~agent ~emit ~run_child ?ask ?saved
                       match run_child child with
                       | Error _ as error -> error
                       | Ok () ->
+                          (* subagent_join (graduated in 2.7,
+                             upstream #75744): a succeeded child
+                             holds its report while its
+                             non-persistent background work is
+                             unacknowledged, a nested subagent or
+                             codemode job still runs, its inbox has
+                             a pending prompt, or a wake drain (the
+                             background-result notice resuming the
+                             child) is active. Persistent shells
+                             never block. A failed/cancelled turn
+                             reports immediately, as upstream. *)
+                          let child_id = recovery.child_session_id in
+                          let cancelled () =
+                            with_subagent_jobs (fun () ->
+                                job.status = "cancelled")
+                          in
+                          let blocking () =
+                            Background_jobs.blocking_unacknowledged
+                              child_id
+                            <> []
+                            || with_subagent_jobs (fun () ->
+                                   Hashtbl.fold
+                                     (fun _ nested acc ->
+                                       acc
+                                       || (nested.parent_id = child_id
+                                          && nested.status = "running"))
+                                     subagent_jobs false)
+                            || List.exists
+                                 (fun (snapshot :
+                                        Codemode_exec.job_snapshot) ->
+                                   snapshot.status = "running")
+                                 (Codemode_exec.job_snapshots child_id)
+                            || Session_execution.is_active child_id
+                            || Session_deep.has_pending_input ctx.deep
+                                 child_id
+                          in
+                          while (not (cancelled ())) && blocking () do
+                            Thread.delay 0.1
+                          done;
                           (* A follow-up admitted after the final
                              step leaves a trailing user/synthetic
                              prompt: run another round instead of

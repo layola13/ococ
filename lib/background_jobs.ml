@@ -54,6 +54,11 @@ type job = {
   mutable body : string;
   mutable quiet_cancelled : bool;
   mutable claimed : bool;
+  (* The completion notice reached the owning session (watch
+     notify) or a wait claimed the result inline. Until then the
+     job is unacknowledged and holds a subagent's report
+     (session/background.ts blocking, subagent_join). *)
+  mutable acknowledged : bool;
   started_at : float;
   mutable completed_at : float option;
   cancel : unit -> unit;
@@ -134,6 +139,7 @@ let register ~session_id ~kind ?command ?path ?model ?id
           body = "";
           quiet_cancelled = false;
           claimed = false;
+          acknowledged = false;
           started_at = Unix.gettimeofday ();
           completed_at = None;
           cancel;
@@ -268,6 +274,24 @@ let cancel ?(quiet = true) session_id id =
             job.quiet_cancelled <- quiet);
         persist job;
         if job.backgrounded then notify_updated job;
+        (* Reap the killed child: refresh only polls Running jobs,
+           so a cancelled shell would otherwise stay a zombie child
+           of the host (its group is dead, but the pid lingers).
+           Poll until the waitpid inside settles or the grace
+           window (SIGTERM, then SIGKILL at 3s) passes. *)
+        ignore
+          (Thread.create
+             (fun () ->
+               let rec reap attempts =
+                 if attempts > 0 then
+                   match (try job.poll () with _ -> None) with
+                   | Some _ -> ()
+                   | None ->
+                       Thread.delay 0.1;
+                       reap (attempts - 1)
+               in
+               reap 100)
+             ());
         Cancelled_now
       end
 
@@ -278,8 +302,21 @@ let claimable session_id =
          j.status <> Running && not j.quiet_cancelled && not j.claimed)
 
 let claim job =
-  with_lock (fun () -> job.claimed <- true);
+  with_lock (fun () ->
+      job.claimed <- true;
+      job.acknowledged <- true);
   complete job
+
+(* session/background.ts blocking (subagent_join, graduated in
+   2.7): unfinished non-persistent background work owned by the
+   session holds its subagent report. A job blocks from
+   backgrounding until its completion notice is delivered or a
+   wait claims it inline; persistent shells never block, and a
+   quiet cancel acknowledges by suppression. *)
+let blocking_unacknowledged session_id =
+  list session_id
+  |> List.filter (fun job ->
+         (not job.persistent) && not job.acknowledged)
 
 (* The call read its result inline: no notice, no durable row
    (job.ts consume + completeBackground on deliver=false). *)
@@ -321,7 +358,8 @@ let watch job =
                with_lock (fun () -> job.watching <- false);
                Option.iter
                  (fun notify -> try notify job with _ -> ())
-                 !notify_hook
+                 !notify_hook;
+               with_lock (fun () -> job.acknowledged <- true)
              end
              else if job.status = Running then begin
                Thread.delay 0.2;
