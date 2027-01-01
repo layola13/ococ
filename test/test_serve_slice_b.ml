@@ -476089,4 +476089,812 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1709 native=google={\"thoughtSignature\":\"rs1709\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1709\"} | Tool_call c1709 f {} native=google={\"thoughtSignature\":\"cs1709\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1710 Ai_core four-hundredth
+     deep boundary remainder: rotation D1707
+     Ai_core three-hundred-ninety-ninth/D1708
+     Provider_openai three-hundred-ninety-ninth/D1709
+     Provider_gemini three-hundred-ninety-ninth, this
+     Ai_core four-hundredth, next
+     D1711 Provider_openai four-hundredth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1707-D1709 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred ninety-nine prior faces still has
+     a full remainder (167/256 values differ
+     from D1707 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1707 with
+     1710/3420 values (gen1710 flips 190/190
+     gen575 pairs reverse b->a, opposite D1707
+     base direction, same base as D1704;
+     pair142 forward exception
+     per D1707 state,
+     illegal-backslash spelling
+     normalized x1 value-preserving,
+     no new invalid escape,
+     escapes only quote/backslash/n/t/u/x,
+     tier missing measured forward-noexc
+     188, forward+single best 187 pair0,
+     reverse-noexc 1 pair142,
+     reverse+single best 0 pair142,
+     forward-adjusted-noexc 188,
+     forward-adjusted+single best 187
+     pair0, unique zero tier
+     rev+exc, no no-exception
+     zero tier, see gen1710.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1710 = Ai_core in
+   let module M1710 = Ai_core.Media in
+   let module C1710 = Ai_core.Cache_policy in
+   let js1710 = Json.to_string in
+   let parse1710 s1710 =
+     match Json.parse s1710 with Ok j1710 -> j1710 | Error _ -> failwith s1710
+   in
+   let b1710 = string_of_bool in
+   let mjs1710 =
+     let rec go1710 = function
+       | Message.Null -> "null"
+       | Message.Bool x1710 -> string_of_bool x1710
+       | Message.Int i1710 -> string_of_int i1710
+       | Message.Float f1710 -> string_of_float f1710
+       | Message.String s1710 -> "\"" ^ s1710 ^ "\""
+       | Message.Array xs1710 ->
+           "[" ^ String.concat "," (List.map go1710 xs1710) ^ "]"
+       | Message.Object fs1710 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1710, v1710) -> "\"" ^ k1710 ^ "\":" ^ go1710 v1710) fs1710)
+           ^ "}"
+     in
+     go1710
+   in
+   let fo1710 = function None -> "None" | Some f1710 -> string_of_float f1710 in
+   let hex1710 s1710 =
+     String.concat ""
+       (List.init (String.length s1710)
+          (fun i1710 -> Printf.sprintf "%02x" (Char.code s1710.[i1710])))
+   in
+   let collected1710 = ref [] in
+   let p1710 _label1710 v1710 = collected1710 := v1710 :: !collected1710 in
+  (
+  (* token *)
+  p1710 "sub zero neg" (fo1710 (A1710.subtract_tokens (Some (-1710.)) (Some 1710.)));
+  p1710 "sub inf neginf" (fo1710 (A1710.subtract_tokens (Some infinity) (Some infinity)));
+  p1710 "sub nan" (fo1710 (A1710.subtract_tokens (Some 1710.) (Some nan)));
+  p1710 "sub tiny" (fo1710 (A1710.subtract_tokens (Some 1710.5) (Some 3420.)));
+  p1710 "sum frac pair" (fo1710 (A1710.sum_tokens [Some 1.710; Some 0.431; Some (-1.)]));
+  p1710 "sum big" (fo1710 (A1710.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1710 "sum two none" (fo1710 (A1710.sum_tokens [None; Some 1710.; None]));
+  p1710 "sum cancel" (fo1710 (A1710.sum_tokens [Some (-1710.); Some 1710.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1710 "visible neg o" (string_of_float (A1710.visible_output_tokens (usage (Some 5130.) (Some 1710.))));
+  p1710 "visible r half" (string_of_float (A1710.visible_output_tokens (usage (Some 0.) (Some (-1710.)))));
+  p1710 "visible neg pos r" (string_of_float (A1710.visible_output_tokens (usage None (Some 1710.))));
+  p1710 "visible none r" (string_of_float (A1710.visible_output_tokens (usage (Some (-3420.)) (Some (-1710.)))));
+  (* tool result *)
+  p1710 "trv text type" (js1710 (A1710.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1710 "trv default type" (js1710 (A1710.tool_result_value (Json.Object [("a1710", Json.Bool true)])));
+  p1710 "trv empty type" (js1710 (A1710.tool_result_value ~result_type:"content" (Json.String "x1710")));
+  p1710 "trv caps error" (js1710 (A1710.tool_result_value ~result_type:"Error" (Json.Number "1710")));
+  List.iter (fun s -> p1710 ("is_trv2 "^s) (b1710 (A1710.is_tool_result_value (parse1710 s))))
+    [{|{"type":"error","value":1710}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1710"}|}; {|{"type":"content","value":[{"type":"file","id":"f1710"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1710}]}|};
+     {|{"type":1710,"value":"x"}|};
+     {|[]|}; {|"x1710"|}; {|{"value":1710}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1710 ("san2 "^l) (hex1710 (A1710.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1710\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1710 "sanjson str top" (js1710 (A1710.sanitize_json (Json.String "\xed\xa0\x80b1710")));
+  p1710 "sanjson key surrogate" (js1710 (A1710.sanitize_json (Json.Object [("\xed\xb0\x80k1710",Json.Number "3420")])));
+  p1710 "sanjson nested arr" (js1710 (A1710.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1710",Json.Array [Json.Object [("c1710",Json.String "1710\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1710 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1710.Allow.all land lnot A1710.Allow.atom) (A1710.Allow.atom land A1710.Allow.collection) (A1710.Allow.special lor A1710.Allow.bool) 1710 (A1710.Allow.neg_infinity lor A1710.Allow.infinity) (A1710.Allow.obj land A1710.Allow.arr) (A1710.Allow.str land A1710.Allow.bool) (A1710.Allow.num lor A1710.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1710 ("repair2 "^String.escaped s) (String.escaped (A1710.repair_json s)))
+    [{|{"j":[1710,],}|}; "{'k':3420}"; {|"\ud800\udc00"|}; {|"\u1710x"|}; "\"a\\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1710 (match allow with None -> A1710.parse_partial s | Some a -> A1710.parse_partial ~allow:a s)
+    with A1710.Partial_json m -> "Partial:"^m | A1710.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1710 ("pp2 "^String.escaped s) (pp s))
+    ["0b1710"; "[1710,3420}"; {|{"a":1710]|}; "\"x1710\"y"; "[1710;3420]"; "nul1710"; "tru1710"; "fals1710";
+     "[1710.]"; "-.1710"; "1710e-"; "1710."; "\"s1710"; "[1710,3420,]"; {|{a:1710}|};
+     "[1710e-999]"; "\n [ 1710 ] \n"];
+  p1710 "pp allow num str2" (pp ~allow:A1710.Allow.num "\"s1710\"");
+  p1710 "pp allow str num2" (pp ~allow:A1710.Allow.str "1710");
+  p1710 "pp allow arr obj2" (pp ~allow:A1710.Allow.arr "true");
+  p1710 "pp allow obj arr2" (pp ~allow:A1710.Allow.obj "[1710]");
+  p1710 "pp allow inf neg2" (pp ~allow:A1710.Allow.infinity "Infinity");
+  p1710 "pp allow neginf pos2" (pp ~allow:A1710.Allow.neg_infinity "-Infinity");
+  p1710 "pp allow zero arr2" (pp ~allow:0 "1710");
+  p1710 "pp allow atom arr2" (pp ~allow:A1710.Allow.atom "[1710]");
+  (* merge *)
+  p1710 "merge patch scalar over obj" (js1710 (A1710.merge_json (parse1710 {|{"a":{"b":1710,"c":3420}}|}) (parse1710 {|{"a":3420}|})));
+  p1710 "merge arr over arr" (js1710 (A1710.merge_json (parse1710 {|{"a":[1710,3420]}|}) (parse1710 {|{"a":[3420]}|})));
+  p1710 "merge empty obj patch" (js1710 (A1710.merge_json (parse1710 {|{"a":1710,"b":3420}|}) (parse1710 {|{"c":5130}|})));
+  p1710 "merge null base" (js1710 (A1710.merge_json (Json.Array [Json.Number "1710"]) (parse1710 {|{"a":1710}|})));
+  p1710 "merge deep keep sibling" (js1710 (A1710.merge_json (parse1710 {|{"a":{"b":{"d":1710},"c":3420}}|}) (parse1710 {|{"a":{"b":{"d":3420}}}|})));
+  p1710 "merge when in patch only" (js1710 (A1710.merge_json (parse1710 {|{"a":1710}|}) (parse1710 {|{"when":{"x":1710},"a":3420}|})));
+  p1710 "merge num base obj patch" (js1710 (A1710.merge_json (Json.Number "1710") (parse1710 {|{"a":1710}|})));
+  (* cost_matches *)
+  let cm w facts = match A1710.cost_matches (parse1710 w) facts with None -> "None" | Some v -> b1710 v in
+  p1710 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1710 "cm all both true" (cm {|{"all":[{"x":{"equals":1710}},{"y":{"equals":3420}}]}|} [("x",A1710.Fact_number 1710.);("y",A1710.Fact_number 3420.)]);
+  p1710 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1710}},{"y":{"equals":3420}}]}|} [("x",A1710.Fact_number 1710.)]);
+  p1710 "cm not missing" (cm {|{"not":{"x":{"equals":1710}}}|} []);
+  p1710 "cm not scalar" (cm {|{"not":1710}|} []);
+  p1710 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1710.Fact_number 1710.)]);
+  p1710 "cm equals num vs str" (cm {|{"x":{"equals":"s1710"}}|} [("x",A1710.Fact_number 1710.)]);
+  p1710 "cm in nums" (cm {|{"x":{"in":["a1710","b1710"]}}|} [("x",A1710.Fact_string "c1710")]);
+  p1710 "cm lt str bound" (cm {|{"x":{"lt":"3420"}}|} [("x",A1710.Fact_number 1710.)]);
+  p1710 "cm gte eq bound" (cm {|{"x":{"gte":3420}}|} [("x",A1710.Fact_number 3420.)]);
+  p1710 "cm lte over" (cm {|{"x":{"lte":1710}}|} [("x",A1710.Fact_number 3420.)]);
+  p1710 "cm unknown key cond" (cm {|{"x":{"between":1710}}|} [("x",A1710.Fact_number 3420.)]);
+  (* override/factor *)
+  p1710 "override overrides null" (js1710 (A1710.cost_override (parse1710 {|{"price":1710,"overrides":"x1710"}|}) []));
+  p1710 "override string item" (js1710 (A1710.cost_override (parse1710 {|{"price":1710,"overrides":[1710]}|}) []));
+  p1710 "override no when match" (js1710 (A1710.cost_override (parse1710 {|{"price":1710,"overrides":[{"price":3420},{"when":{},"price":5130}]}|}) []));
+  p1710 "override when missing fact" (js1710 (A1710.cost_override (parse1710 {|{"price":1710,"overrides":[{"when":{"x":{"equals":1710}},"price":3420},{"price":5130}]}|}) [("x",A1710.Fact_number 1710.)]));
+  let cf f path = string_of_float (A1710.cost_factor_at (parse1710 f) path) in
+  p1710 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1710 "cf deep num" (cf {|{"a":{"b":3420}}|} ["a";"b";"c"]);
+  p1710 "cf scalar mid path" (cf {|{"a":[1710]}|} ["a";"b"]);
+  p1710 "cf numeric string" (cf {|{"a":"1710.5x"}|} ["a"]);
+  p1710 "cf empty path obj" (cf {|{"a":1710}|} []);
+  p1710 "cf arr leaf" (cf {|{"a":[1710,3420]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1710.estimate_cost (parse1710 cost) u facts) in
+  let u = A1710.empty_cost_usage in
+  p1710 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3420.; cache_read_input_tokens=Some 1710.} []);
+  p1710 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1710.)} []);
+  p1710 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 3420.; reasoning_tokens=Some 1710.} []);
+  p1710 "est websearch zero" (est {|{"webSearch":{"price":1710}}|} {u with web_searches=Some 0.} []);
+  p1710 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1710}]}|}
+    {u with input_tokens=Some 1710.} [("x",A1710.Fact_number 2.)]);
+  p1710 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1710}}}|} {u with media=[("audio","input",[("minutes",3420.)])]} []);
+  p1710 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 3420000.; input_tokens=Some 3420.} []);
+  p1710 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1710.Fact_string s->s|A1710.Fact_number n->string_of_float n|A1710.Fact_bool x->b1710 x))
+    (A1710.cost_facts ~usage:usg ~body:(parse1710 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1710 "facts tier string" (facts {|{"service_tier":"priority1710","speed":"slow1710"}|} Turn.empty_usage None);
+  p1710 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1710h"));
+  p1710 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3420.; cacheReadInputTokens=Some 1710.} None);
+  p1710 "trim no slash" (String.escaped (A1710.trim_base_url "http://h1710/api"));
+  p1710 "trim empty" (String.escaped (A1710.trim_base_url ""));
+  p1710 "encode reserved" (A1710.encode_uri_component "a/b?c#d");
+  p1710 "encode tilde bang" (A1710.encode_uri_component "~1710._-");
+  p1710 "encode space pct" (A1710.encode_uri_component "x y%z1710");
+  List.iter (fun s -> p1710 ("valid2 "^s) (b1710 (A1710.valid_url s)))
+    ["https://h1710:443/x"; "ws://h/x1710"; "http://h/%zz"; "http://-h1710";
+     "https://h/p?1710"; "http://[::1]:1710"; "http://h:1710x"; "http://h..1710"];
+  p1710 "query append second" (A1710.apply_query "http://h/p?x=1710#frag" [("z",[""])]);
+  p1710 "query empty val" (A1710.apply_query "http://h/p" [("b",["v1710"])]);
+  p1710 "query dup keys list" (A1710.apply_query "http://h/p?a=0&a=1" [("a",["1710"]);("b",["3420"])]);
+  p1710 "query multi vals2" (A1710.apply_query "http://h/p" [("a",["1710";"3420"]);("b",[])]);
+  p1710 "render slash path" (match A1710.endpoint_render ~base_url:"http://h/api" ~path:"/v1710" () with Ok s->s|Error e->e);
+  p1710 "render query list" (match A1710.endpoint_render ~base_url:"http://h" ~path:"/v1710/" ~query:[("a",["1710";"3420"])] () with Ok s->s|Error e->e);
+  p1710 "render no base path" (match A1710.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1710.history_message = { role; content } in
+  let call id name ns pe = A1710.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1710.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1710.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1710.History_text t -> "text:"^t | A1710.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1710.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1710 r.result | A1710.History_file j -> "file:"^js1710 j) m.content)^"]") msgs) in
+  let txt v = parse1710 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1710 "norm call result same msg" (show (A1710.normalize_tool_history [msg "user" [A1710.History_text "first1710"]; msg "assistant" [call "c1710" "f1710" None false];
+    msg "tool" [res "c1710" "f1710" None false (txt "ok1710")]]));
+  p1710 "norm pe call only" (show (A1710.normalize_tool_history [msg "assistant" [call "1710" "h1710" None true]; msg "tool" [res "1710" "h1710" None true (txt "ok1710")]]));
+  p1710 "norm dup result" (show (A1710.normalize_tool_history [msg "assistant" [call "1710" "f" None false; call "3420" "g" None false];
+    msg "tool" [res "1710" "f" None false (txt "a1710"); res "3420" "g" None false (txt "dup1710")]]));
+  p1710 "norm system only" (show (A1710.normalize_tool_history [msg "developer" [A1710.History_text "dev1710"]]));
+  p1710 "norm file part" (show (A1710.normalize_tool_history [msg "user" [A1710.History_file (parse1710 {|{"uri":"u1710.pdf","mime":"application/pdf"}|})]]));
+  p1710 "norm ns mismatch" (show (A1710.normalize_tool_history [msg "assistant" [call "1710" "f" (Some "a1710") false];
+    msg "tool" [res "1710" "f" (Some "b1710") false (txt "x1710")]]));
+  p1710 "norm assistant mid" (show (A1710.normalize_tool_history [msg "user" [A1710.History_text "mid1710"]; msg "tool" [res "1710" "f" None false (txt "x1710")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1710.Fold_text t -> "T:"^t.text | A1710.Fold_reasoning r -> "R:"^r.text
+    | A1710.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1710.Fold_tool_result r -> "Res:"^r.id
+    | A1710.Fold_compaction c -> "Comp:"^c.provider) (A1710.fold_content st)) in
+  let fold evs = let st = A1710.fold_empty () in List.iter (fun e -> ignore (A1710.fold_reduce st e)) evs; st in
+  p1710 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1710";text="a1710";native=None};
+    Turn.Reasoning_delta{id="1710";text="r1710";native=None}; Turn.Text_delta{id="1710";text="b1710";native=None}]));
+  p1710 "fold complete stop" (match A1710.fold_complete (fold [Turn.Text_delta{id="1";text="yo1710";native=None};
+    Turn.Text_delta{id="2";text="more1710";native=None}]) with Some _ -> "some" | None -> "none");
+  p1710 "fold partial reasoning" (match A1710.partial_of_fold (fold [Turn.Text_delta{id="1710";text="part1710";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1710 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1710a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1710a";name="g1710";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1710.fold_tool_call) -> c.id) (A1710.fold_tool_calls st)));
+  p1710 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1710";native=None}]));
+  p1710 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1710";native=None}; Turn.Text_delta{id="1";text="b1710";native=None}]));
+  p1710 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1710";native=None}]));
+  (* secret/auth *)
+  let module Au1710 = A1710.Auth in
+  p1710 "secret placeholder2" (b1710 (A1710.Secret.is_placeholder (A1710.Secret.make "changeme1710")) ^ b1710 (A1710.Secret.is_placeholder (A1710.Secret.make "1710"))
+    ^ A1710.Secret.to_string (A1710.Secret.make "sk-real") ^ js1710 (A1710.Secret.to_json (A1710.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1710.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1710 "auth get header exact" (match Au1710.get_header [("X-A","1710");("x-a","3420")] "X-A" with Some v -> v | None -> "none");
+  p1710 "auth set replace dup" (hdrs (Au1710.set_header [("X-A","1710");("x-a","3420")] "X-C" "5130"));
+  p1710 "auth remove exact" (hdrs (Au1710.remove_header [("X-A","1710");("X-B","3420")] "X-A"));
+  p1710 "auth bearer value" (apply (Au1710.bearer " ") []);
+  p1710 "auth header empty name" (apply (Au1710.header "" "v1710") []);
+  p1710 "auth api_key env first" (apply (Au1710.from_authentication ~env:(fun n -> if n="K1" then Some "v1710" else None) (Au1710.api_key ["K1";"K2"]) None) []);
+  p1710 "auth api_key env none" (apply (Au1710.from_authentication ~env:(fun _ -> Some "env1710") (Au1710.api_key ["K1710"]) (Some None)) []);
+  p1710 "auth api_key explicit none" (apply (Au1710.from_authentication ~env:(fun _ -> Some "env1710") (Au1710.api_key ["K"]) (Some (Some ""))) []);
+  p1710 "auth custom error" (apply (Au1710.custom (fun _ -> Error (Au1710.missing ""))) [("a1710","b1710")]);
+  p1710 "auth and_then both ok" (apply (Au1710.and_then (Au1710.header "a" "1710") (Au1710.header "b" "3420")) []);
+  p1710 "auth or_else second" (apply (Au1710.or_else (Au1710.header "b" "1710") (Au1710.header "c" "3420")) []);
+  p1710 "auth to_ai_error named" (let (t,m) = Au1710.to_ai_error (Au1710.missing "") in t^":"^m);
+  p1710 "auth config env set" (apply (Au1710.credential_bearer (Au1710.config ~env:(fun _ -> None) "K1710")) []);
+  (* media *)
+  p1710 "kind forms4" (String.concat "," (List.map M1710.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1710 ("detect2 "^l) (match M1710.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1710","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1710 ("ext2 "^s) (match M1710.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1710 "filetype upper ext" (match M1710.file_media_type "junk1710" "photo1710.JPG" with Some t -> t | None -> "none");
+  p1710 "filetype dotfile" (match M1710.file_media_type "junk1710" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1710.media_type ^ "|" ^ (match a.M1710.source with M1710.Bytes r -> "bytes:"^hex1710 r.data | M1710.Base64 r -> "b64:"^r.data | M1710.Url r -> "url:"^r.url | M1710.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1710.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1710 ("dataurl4 "^s) (tryasset (fun () -> M1710.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1710"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1710"];
+  p1710 "parse data url b64" (match M1710.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1710 ("isb64d "^String.escaped s) (b1710 (M1710.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1710 ("decodeheadd "^String.escaped s) (hex1710 (M1710.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1710 "b64 encode3" (String.concat "," (List.map M1710.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1710"]));
+  p1710 "make string url" (tryasset (fun () -> M1710.make (M1710.String_input "https://h/x1710.png")));
+  p1710 "make bytes png" (tryasset (fun () -> M1710.make (M1710.Bytes_input "\x89PNG1710")));
+  p1710 "image data url" (tryasset (fun () -> M1710.image (M1710.String_input "https://h/x1710.gif")));
+  p1710 "inline bytes2" (match M1710.inline (M1710.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1710 "inline url" (match M1710.inline (M1710.url ~media_type:"image/png" "https://h/i1710.png") with Some _ -> "some" | None -> "none");
+  p1710 "is_image forms2" (String.concat "," (List.map (fun mt -> b1710 (M1710.is_image_asset (M1710.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1710 "source b64 json" (js1710 (M1710.source_to_json (M1710.Bytes {data="";media_type="image/png"})));
+  p1710 "source ref json" (js1710 (M1710.source_to_json (M1710.Url {url="https://h/y1710.png";media_type=None;expires_at=None})));
+  p1710 "source of json ref" (match M1710.source_of_json (parse1710 {|{"type":"ref","provider":"google","id":"f1710"}|}) with Some s -> js1710 (M1710.source_to_json s) | None -> "none");
+  p1710 "asset json plain" (js1710 (M1710.asset_to_json (M1710.url ~media_type:"image/png" "https://h/a1710.png")));
+  p1710 "local https ok" (match M1710.local_file_rejection (M1710.url "https://h/x1710.png") with Some m -> m | None -> "none");
+  p1710 "expires set" (fo1710 (M1710.expires_at (M1710.url "https://h/x")));
+  p1710 "from tool file https" (asset (M1710.from_tool_file ~uri:"https://h/t1710.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1710.No_explicit -> "none" | C1710.Explicit_all -> "all" | C1710.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1710 ("gateway4 "^s) (expl (C1710.gateway_cache s)))
+    ["anthropic/claude-1710"; "openai/gpt-1710"; "google/gemini-1710"; "mistral/x1710"; "groq/x1710"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1710.r_tools r.C1710.r_system
+    (match r.C1710.r_messages with None -> "none" | Some C1710.Latest_user_message -> "user" | Some C1710.Latest_assistant -> "asst" | Some (C1710.Tail n) -> "tail"^string_of_int n) in
+  p1710 "resolve object tail" (resolved (C1710.resolve (Some (C1710.Object {tools=Some true;system=Some true;messages=Some (Some (C1710.Tail 3));ttl=Some "5m"}))));
+  p1710 "resolve object none-msg" (resolved (C1710.resolve (Some (C1710.Object {tools=Some true;system=Some true;messages=Some (Some C1710.Latest_user_message);ttl=Some "1h"}))));
+  p1710 "resolve absent" (resolved (C1710.resolve (Some (C1710.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1710 "select no-explicit auto" (resolved (C1710.select_policy C1710.Explicit_all None));
+  p1710 "select targets auto2" (resolved (C1710.select_policy (C1710.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1710.part = { kind; cache } in
+  let hint ttl : C1710.hint = { ttl } in
+  let req tools system messages cache explicit : C1710.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1710:C1710.part) = p1710.kind^(match p1710.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1710.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1710.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1710.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1710.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1710.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1710.messages)^"]" in
+  let msgc role kinds : C1710.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1710 "cache auto tools sys" (showreq (C1710.apply (req [C1710.Namespace{name="ns1710";tools=[C1710.Tool{name="a1710";cache=None}]};C1710.Tool{name="b1710";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1710.Auto) C1710.Explicit_all)));
+  p1710 "cache manual tool hint2" (showreq (C1710.with_manual (req [C1710.Tool{name="t1710";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1710.Explicit_all)
+    {C1710.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1710 "cache manual mixed oob" (showreq (C1710.with_manual (req [] [] [] None C1710.Explicit_all)
+    {C1710.tool_hints=[(1710,hint None)];system_hints=[(-1,hint None)];message_hints=[((1710,0),hint None)]}));
+  p1710 "breakpoints cap0" (let bp = C1710.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1710.max_breakpoints);
+  p1710 "cache control hint5m" (let bp = C1710.new_breakpoints () in
+    match C1710.cache_control bp (Some (hint None)) with Some j -> mjs1710 j | None -> "none");
+  p1710 "cache control drain" (let bp = C1710.new_breakpoints ~cap:1 () in
+    let first = C1710.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1710.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1710 "places none policy" (b1710 (C1710.places_markers (req [] [] [] (Some C1710.Auto) C1710.Explicit_all)));
+  p1710 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1710 v) (C1710.openai_ttl_fields C1710.Explicit_all (Some (C1710.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1710 "manual of applied2" (let r = C1710.apply (req [C1710.Tool{name="t1710";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1710.Auto) C1710.Explicit_all) in
+    let m = C1710.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1710 "partial to json2" (js1710 (A1710.partial_to_json {A1710.text="hi1710"}));
+  p1710 "partial of json text" (match A1710.partial_of_json (parse1710 {|{"text":"","extra":1710}|}) with Some x -> x.text | None -> "none");
+  p1710 "partial of json scalar" (match A1710.partial_of_json (parse1710 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1710 "with partial set" (let e = {A1710.reason_tag="Y1710";message="m1710";partial=None} in
+    match (A1710.with_partial e (Some {A1710.text="new1710"})).partial with Some x -> x.text | None -> "none");
+  p1710 "with partial keep" (let e = {A1710.reason_tag="Y1710";message="m1710";partial=Some {A1710.text="old1710"}} in
+    match (A1710.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1710 = A1710.Extraction in
+  p1710 "ext consts2" (E1710.provider ^ "|" ^ E1710.route_name ^ "|" ^ string_of_int (List.length E1710.answer_types));
+  p1710 "ext endpoint plain" (E1710.endpoint_path "a/b/c1710" ^ "|" ^ E1710.endpoint_path "/");
+  p1710 "ext body plain" (js1710 (E1710.body ~model_id:"m1710" ~input:"input1710" ~fields:[("h1710", parse1710 {|{"type":"text"}|});("i1710", parse1710 {|{"type":"list"}|})] ()));
+  p1710 "ext validate bogus" (match E1710.validate_fields [("f1710", parse1710 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1710 "ext is answer3" (String.concat "," (List.map (fun t -> b1710 (E1710.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1710.decode_answer t (parse1710 s) with Ok j -> js1710 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1710 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1710"}|}); ("number",{|{"value":1710.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1710]}|});
+     ("estimate",{|{"value":1710}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1710.decode_response ~fields (parse1710 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1710 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1710 u.inputTokens^"/"^fo1710 u.outputTokens^"/"^fo1710 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1710 "ext resp two fields" (resp [("f",parse1710 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1710"}},"usage":{"inputTokens":1710,"outputTokens":3420,"totalTokens":5130}}}|});
+  p1710 "ext resp extra answer" (resp [("f",parse1710 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1710"}}}}|});
+  p1710 "ext resp empty env" (resp [("f",parse1710 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1710 = A1710.Compaction in
+  p1710 "comp part full" (match Cp1710.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1710");("id",Message.String "i1710");("encrypted",Message.String "enc1710")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1710 "comp part summary only2" (match Cp1710.part_of_json (Message.Object [("provider",Message.String "p1710")]) with
+    Some c -> c.provider | None -> "none");
+  p1710 "comp part null" (match Cp1710.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1710 "comp resp with usage" (match Cp1710.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 3420)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1710 (u <> None) | None -> "none");
+  p1710 "comp resp scalar" (match Cp1710.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1710 "comp can forms2" (String.concat "," (List.map (fun m -> b1710 (Cp1710.can_compact ?mechanism:m Cp1710.no_compact_api))
+    [Some "trigger"; Some "auto1710"; None]));
+  p1710 "comp unsupported trigger2" (match Cp1710.unsupported_compaction ~provider:"p1710" ~route:"r1710" ~mechanism:"trigger1710" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1710 "comp unsupported endpoint2" (match Cp1710.unsupported_compaction ~provider:"p1710" ~route:"r1710" ~mechanism:"auto1710" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1710 = A1710.Request_encoding in
+  p1710 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1710.of_string s with Some e -> Re1710.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1710"]));
+  p1710 "enc threshold2" (string_of_int (Re1710.fast_gzip_threshold mod 1710));
+  p1710 "enc headers gzip" (let (hs, body) = Re1710.headers ~encoding:Re1710.Gzip "hi1710" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1710 "enc compress small" (match Re1710.compress "x1710" (Some Re1710.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1710 "enc compress none enc" (match Re1710.compress "" (Some Re1710.None_encoding) with Some _ -> "some" | None -> "none");
+  p1710 "enc decompress plain" (match Re1710.decompress Re1710.Zstd "not-zstd1710" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1710 = A1710.Route_adapter in
+  let proto : (Json.t, string, int) R1710.protocol = { id="p3420";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1710.http ~name:"n1710" ~kind:"k1710" ~protocol:proto ~path:"/v1710/" in
+  let model = { R1710.id="m1710"; provider="prov1710"; api } in
+  let reqh = R1710.request ~model:{model with api=R1710.with_base_url api "http://h"} ~prompt:"yo1710" in
+  p1710 "route compile slash" (match R1710.compile reqh with Ok pr -> pr.url ^ " " ^ js1710 pr.body | Error e -> e.message);
+  p1710 "route terminal ok" (match R1710.require_terminal ~route:"r1710"
+      [Turn.Text_delta{id="1";text="only1710";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1710 "route terminal no finish" (match R1710.require_terminal ~route:"r1710"
+      [Turn.Text_delta{id="1";text="hi1710";native=None}; Turn.Text_delta{id="2";text="more1710";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1710 "route stream empty" (match R1710.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1710 "route generate finish2" (match R1710.generate ~send:(fun ~url:_ ~body:_ -> "x1710\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1710 = List.rev !collected1710 in
+   let slice1710 a1710 b1710 =
+     List.filteri (fun i1710 _ -> i1710 >= a1710 && i1710 < b1710) all1710
+   in
+   check "D1710 1 token sub sum"
+     (slice1710 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "1.141";
+        "0.";
+        "1710.";
+        "0.5" ])
+   ;
+   check "D1710 2 visible tool-result"
+     (slice1710 8 16 =
+      [
+        "3420.";
+        "1710.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1710\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1710\"}";
+        "{\"type\":\"Error\",\"value\":1710}" ])
+   ;
+   check "D1710 3 is-value sanitize"
+     (slice1710 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1710 4 sanitize json allow repair"
+     (slice1710 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1710 5 repair parse-partial"
+     (slice1710 32 40 =
+      [
+        "7931373130090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1710\"";
+        "{\"\239\191\189k1710\":3420}";
+        "{\"a\":[{\"b1710\":[{\"c1710\":\"1710\239\191\189\"}]}]}";
+        "12 0 496 1710 384 0 0 10";
+        "{\\\"j\\\":[1710,],}" ])
+   ;
+   check "D1710 6 parse-partial shapes"
+     (slice1710 40 48 =
+      [
+        "{'k':3420}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1710x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1710,3420]";
+        "{\"a\":1710}" ])
+   ;
+   check "D1710 7 parse-partial allow merge"
+     (slice1710 48 56 =
+      [
+        "\"x1710\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1710" ])
+   ;
+   check "D1710 8 merge cost-matches"
+     (slice1710 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1710\"";
+        "[1710,3420]";
+        "{}";
+        "[1710e-999]";
+        "[1710]";
+        "\"s1710\"";
+        "1710" ])
+   ;
+   check "D1710 9 cost-matches ops"
+     (slice1710 64 72 =
+      [
+        "true";
+        "[1710]";
+        "Infinity";
+        "-Infinity";
+        "1710";
+        "[1710]";
+        "{\"a\":3420}";
+        "{\"a\":[3420]}" ])
+   ;
+   check "D1710 10 override factor"
+     (slice1710 72 80 =
+      [
+        "{\"a\":1710,\"b\":3420,\"c\":5130}";
+        "{\"a\":1710}";
+        "{\"a\":{\"b\":{\"d\":3420},\"c\":3420}}";
+        "{\"a\":3420,\"when\":{\"x\":1710}}";
+        "{\"a\":1710}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1710 11 factor estimate"
+     (slice1710 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1710 12 estimate facts trim encode"
+     (slice1710 88 96 =
+      [
+        "false";
+        "{\"price\":1710,\"overrides\":\"x1710\"}";
+        "{\"price\":1710,\"overrides\":[1710]}";
+        "{\"price\":5130,\"overrides\":[{\"price\":3420},{\"when\":{},\"price\":5130}],\"when\":{}}";
+        "{\"price\":3420,\"overrides\":[{\"when\":{\"x\":{\"equals\":1710}},\"price\":3420},{\"price\":5130}],\"when\":{\"x\":{\"equals\":1710}}}";
+        "1.";
+        "3420.";
+        "1." ])
+   ;
+   check "D1710 13 encode valid-url"
+     (slice1710 96 104 =
+      [
+        "1.";
+        "1710.";
+        "1.";
+        "1710.";
+        "0.";
+        "3420.";
+        "0.";
+        "1710." ])
+   ;
+   check "D1710 14 valid-url query endpoint"
+     (slice1710 104 112 =
+      [
+        "0.";
+        "3420.";
+        "nan";
+        "serviceTier=priority1710,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1710h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3420.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1710/api";
+        "" ])
+   ;
+   check "D1710 15 endpoint normalize"
+     (slice1710 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1710._-";
+        "x%20y%25z1710";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1710 16 normalize fold"
+     (slice1710 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1710#frag&z=";
+        "http://h/p?b=v1710";
+        "http://h/p?a=1710&b=3420";
+        "http://h/p?a=1710&a=3420";
+        "http://h/api/v1710" ])
+   ;
+   check "D1710 17 fold secret auth"
+     (slice1710 128 136 =
+      [
+        "http://h/v1710/?a=1710&a=3420";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1710] | assistant:[call:c1710/f1710] | tool:[res:c1710/f1710={\"type\":\"text\",\"value\":\"ok1710\"}]";
+        "assistant:[call:1710/h1710] | tool:[res:1710/h1710={\"type\":\"text\",\"value\":\"ok1710\"}]";
+        "assistant:[call:1710/f,call:3420/g] | tool:[res:1710/f={\"type\":\"text\",\"value\":\"a1710\"},res:3420/g={\"type\":\"text\",\"value\":\"dup1710\"}]";
+        "developer:[text:dev1710]";
+        "user:[file:{\"uri\":\"u1710.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1710/f] | tool:[res:1710/f={\"type\":\"text\",\"value\":\"x1710\"}]" ])
+   ;
+   check "D1710 18 auth headers api-key"
+     (slice1710 136 144 =
+      [
+        "user:[text:mid1710] | tool:[res:1710/f={\"type\":\"text\",\"value\":\"x1710\"}]";
+        "T:a1710b1710,R:r1710";
+        "none";
+        "Some:part1710";
+        "t1710a,t1710a";
+        "T:ghost1710";
+        "T:fin1710b1710";
+        "R:r1710" ])
+   ;
+   check "D1710 19 auth custom media kind"
+     (slice1710 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1710";
+        "X-A=1710,x-a=3420,x-c=5130";
+        "X-B=3420";
+        "Ok authorization=Bearer  ";
+        "Ok =v1710";
+        "Ok authorization=Bearer v1710";
+        "Ok " ])
+   ;
+   check "D1710 20 media detect extension"
+     (slice1710 152 160 =
+      [
+        "Ok authorization=Bearer env1710";
+        "Err :Missing auth credential: ";
+        "Ok a=1710,b=3420";
+        "Ok b=1710";
+        "Authentication:Missing auth credential: ";
+        "Err K1710:K1710 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1710 21 media data-url base64"
+     (slice1710 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1710 22 base64 make inline"
+     (slice1710 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1710";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1710 23 inline source asset"
+     (slice1710 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1710 24 asset gateway resolve"
+     (slice1710 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTcxMA==";
+        "application/octet-stream|url:https://h/x1710.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1710.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1710 25 resolve select cache"
+     (slice1710 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1710.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1710\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1710.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1710.png";
+        "all" ])
+   ;
+   check "D1710 26 cache manual breakpoints"
+     (slice1710 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1710 27 breakpoints places partial"
+     (slice1710 208 216 =
+      [
+        "true false none";
+        "tools[ns1710(1),b1710*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1710*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1710 28 partial extraction"
+     (slice1710 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1710\"}";
+        "";
+        "none";
+        "new1710";
+        "old1710";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1710 29 extraction decode response"
+     (slice1710 224 232 =
+      [
+        "/a/b/c1710|//";
+        "{\"model\":\"m1710\",\"state\":\"input1710\",\"fields\":{\"h1710\":{\"type\":\"text\"},\"i1710\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1710\"}";
+        "{\"value\":1710.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1710]}" ])
+   ;
+   check "D1710 30 compaction encoding"
+     (slice1710 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1710\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1710/i1710";
+        "none";
+        "none" ])
+   ;
+   check "D1710 31 encoding route"
+     (slice1710 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1710";
+        "Unknown compaction mechanism: auto1710";
+        "gzip,zstd,none,none";
+        "692";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1710 32 route terminal stream"
+     (slice1710 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1710/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
