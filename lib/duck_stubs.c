@@ -559,11 +559,24 @@ CAMLprim value ocaml_duck_base_digest_fd(value fd_v,
   int fd = Int_val(fd_v);
   int64_t len = (int64_t)Long_val(len_v);
   int64_t first_seg = (int64_t)Long_val(first_seg_v);
+  /* phase 350 audit: overflow-safe segment count
+     and a hex cap (64MiB of hex = a 2TiB region);
+     past it the empty return takes the exact
+     OCaml fallback, so no length arithmetic here
+     can wrap and no unbounded malloc/alloc is
+     attempted on a corrupt length. */
   int64_t nsegs =
-      len > 0 ? (len + segment - 1) / segment : 0;
-  if (len <= 0 || first_seg < 0 || first_seg >= nsegs)
+      len > 0 ? len / segment + (len % segment != 0) : 0;
+  if (len <= 0 || first_seg < 0 || first_seg >= nsegs ||
+      nsegs - first_seg > (int64_t)2 * 1024 * 1024)
     CAMLreturn(caml_alloc_string(0));
   int64_t hex_len = 32 * (nsegs - first_seg);
+  /* phase 350 audit: allocate the result before
+     any malloc, so an allocation exception
+     (Out_of_memory) leaks no C buffer; [out] is
+     rooted and its base is taken after the
+     mallocs, which cannot move it. */
+  out = caml_alloc_string((mlsize_t)hex_len);
   /* 64KiB read buffer, not a whole segment: the
      slim reader's RSS budget (phase249, <4608KiB)
      cannot carry a touched 1MiB malloc */
@@ -620,7 +633,6 @@ CAMLprim value ocaml_duck_base_digest_fd(value fd_v,
     free(hex_buf);
     CAMLreturn(caml_alloc_string(0));
   }
-  out = caml_alloc_string((mlsize_t)hex_len);
   memcpy(Bytes_val(out), hex_buf, (size_t)hex_len);
   free(seg_buf);
   free(hex_buf);
@@ -2219,6 +2231,18 @@ CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
   long per_chunk = Long_val(per_chunk_v);
   long ref_bytes = Long_val(ref_bytes_v);
   long name_len = Long_val(name_len_v);
+  /* phase 350 audit: same shape guards as the
+     phase-346 form (this stub previously divided
+     by [per_chunk] and read records unchecked);
+     a shape mismatch is a verification failure,
+     the safe direction. */
+  if (per_chunk <= 0 || per_chunk > 65536 ||
+      ref_bytes < 20 || ref_bytes > 1024 ||
+      ref_count < 0 || name_len < 0 ||
+      (ref_count > 0 &&
+       (ref_count - 1) / per_chunk >=
+           (long)Wosize_val(chunks_v)))
+    CAMLreturn(Val_bool(0));
   /* matched rows pending verification, in groups
      of eight for the interleaved FNV (phase 345:
      widened from four, typical rows encode into
@@ -2239,9 +2263,14 @@ CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
   long prev_targeted = -1;
   for (long i = 0; ok && i < ref_count; i++) {
     value chunk = Field(chunks_v, i / per_chunk);
+    long rec_off = (i % per_chunk) * ref_bytes;
+    if (!Is_block(chunk) || Tag_val(chunk) != String_tag ||
+        rec_off + 20 > (long)caml_string_length(chunk)) {
+      ok = 0;
+      break;
+    }
     const unsigned char *rec =
-        (const unsigned char *)Bytes_val(chunk) +
-        (i % per_chunk) * ref_bytes;
+        (const unsigned char *)Bytes_val(chunk) + rec_off;
     long offset = duck_be63(rec, 8);
     if (p < n && Long_val(Field(Field(actions_v, p), 0)) < offset) {
       ok = 0;
@@ -2274,6 +2303,12 @@ CAMLprim value ocaml_duck_ov_verify_batch(value h_v,
               need += 9;
             else
               need += 5 + caml_string_length(Field(cell, 0));
+          }
+          /* phase 350 audit: cap before the length
+             compare / malloc sizing arithmetic */
+          if (need > ((long)1 << 30)) {
+            ok = 0;
+            break;
           }
           cells_len[g] = need;
           if (lens[g] != 9 + name_len + need) {
@@ -2390,8 +2425,15 @@ CAMLprim value ocaml_duck_ov_verify_batch2(value h_v,
   long per_chunk = Long_val(per_chunk_v);
   long ref_bytes = Long_val(ref_bytes_v);
   long name_len = Long_val(name_len_v);
-  if (per_chunk <= 0 || ref_bytes <= 0 || ref_count < 0 ||
-      name_len < 0)
+  /* phase 350 audit: record/chunk bounds checked
+     before any record read (see the phase-268
+     form); -1 takes the exact fallback. */
+  if (per_chunk <= 0 || per_chunk > 65536 ||
+      ref_bytes < 20 || ref_bytes > 1024 ||
+      ref_count < 0 || name_len < 0 ||
+      (ref_count > 0 &&
+       (ref_count - 1) / per_chunk >=
+           (long)Wosize_val(chunks_v)))
     CAMLreturn(Val_long(-1));
   value rows[16];
   long lens[16];
@@ -2403,9 +2445,12 @@ CAMLprim value ocaml_duck_ov_verify_batch2(value h_v,
   unsigned char bufs[16][1024];
   for (long i = 0; ok && i < ref_count; i++) {
     value chunk = Field(chunks_v, i / per_chunk);
+    long rec_off = (i % per_chunk) * ref_bytes;
+    if (!Is_block(chunk) || Tag_val(chunk) != String_tag ||
+        rec_off + 20 > (long)caml_string_length(chunk))
+      CAMLreturn(Val_long(-1));
     const unsigned char *rec =
-        (const unsigned char *)Bytes_val(chunk) +
-        (i % per_chunk) * ref_bytes;
+        (const unsigned char *)Bytes_val(chunk) + rec_off;
     long offset = duck_be63(rec, 8);
     if (p < n && Long_val(Field(Field(actions_v, p), 0)) < offset) {
       ok = 0;
@@ -2437,13 +2482,18 @@ CAMLprim value ocaml_duck_ov_verify_batch2(value h_v,
               need += 9;
             else
               need += 5 + (long)caml_string_length(Field(cell, 0));
+            /* phase 350 audit: stop summing past the
+               stack-buffer cap so [need] cannot wrap
+               on a pathological row; -1 falls back
+               to the phase-268 form exactly */
+            if (need > 1024) CAMLreturn(Val_long(-1));
           }
           cells_len[g] = need;
+          if (need > 1024) CAMLreturn(Val_long(-1));
           if (lens[g] != 9 + name_len + need) {
             ok = 0;
             break;
           }
-          if (need > 1024) CAMLreturn(Val_long(-1));
           long pos = 0;
           cl = rows[g];
           while (Is_block(cl)) {
@@ -2561,6 +2611,10 @@ CAMLprim value ocaml_duck_ov_checksum_batch(value entries_v,
       CAMLreturn(caml_alloc(0, 0));
   }
   out = caml_alloc(n, 0);
+  /* phase 350 audit: no uninitialized-field window
+     (no allocation runs before the stores below,
+     but keep the block GC-scannable throughout) */
+  for (long i = 0; i < n; i++) Field(out, i) = Val_long(0);
   const unsigned char *arena =
       (const unsigned char *)Bytes_val(arena_v);
   for (long start = 0; start < n; start += 16) {
@@ -2626,7 +2680,10 @@ CAMLprim value ocaml_duck_bytes_dontneed(value buf_v) {
   uintptr_t start = (uintptr_t)Bytes_val(buf_v);
   uintptr_t end = start + caml_string_length(buf_v);
   long page = sysconf(_SC_PAGESIZE);
-  if (page > 0) {
+  /* phase 350 audit: the mask arithmetic below is
+     only a round-up for a power-of-two page; a
+     non-power-of-two would round into live heap */
+  if (page > 0 && (page & (page - 1)) == 0) {
     uintptr_t lo = (start + (uintptr_t)page - 1) &
                    ~((uintptr_t)page - 1);
     uintptr_t hi = end & ~((uintptr_t)page - 1);
@@ -3402,7 +3459,10 @@ CAMLprim value ocaml_duck_build_batch(value texts,
   long n = Long_val(n_v);
   long base_did = Long_val(base_did_v);
   long mode = Long_val(mode_v);
-  if (n < 0 || n > 256 || base_did < 0 ||
+  if (!Is_block(texts) || !Is_block(cache_tok) ||
+      !Is_block(cache_cell) || !Is_block(scratch) ||
+      n < 0 || n > 256 || base_did < 0 ||
+      base_did > ((long)1 << 31) - 256 ||
       Wosize_val(texts) < (mlsize_t)n ||
       Wosize_val(cache_tok) != 1024 ||
       Wosize_val(cache_cell) != 1024 ||
@@ -3499,7 +3559,8 @@ CAMLprim value ocaml_duck_build_batch(value texts,
     for (long t = 0; t < n_touched; t++) {
       long slot = touched[t];
       value cell = Field(cache_cell, slot);
-      if (Wosize_val(cell) != 4)
+      if (!Is_block(cell) || Wosize_val(cell) != 4 ||
+          !Is_block(Field(cell, 1)))
         CAMLreturn(Val_long(-1));
       long p_len = Long_val(Field(cell, 2));
       long cap = (long)Wosize_val(Field(cell, 1));
@@ -3535,11 +3596,13 @@ CAMLprim value ocaml_duck_build_batch(value texts,
     long nd = Long_val(Field(scratch, hdr + 1));
     long tok_off = Long_val(Field(scratch, hdr + 2));
     long dist_off = Long_val(Field(scratch, hdr + 3));
-    if (nt < 0 || nd < 0 || nd > 1024 ||
-        tok_off < 0 ||
-        tok_off + nt > DUCK_BATCH_TOK_CAP ||
+    /* phase 350 audit: ordered bounds (no addition
+       that a corrupt scratch value can wrap) */
+    if (nt < 0 || nt > DUCK_BATCH_TOK_CAP ||
+        nd < 0 || nd > 1024 ||
+        tok_off < 0 || tok_off > DUCK_BATCH_TOK_CAP - nt ||
         dist_off < 0 ||
-        dist_off + nd > DUCK_BATCH_DIST_CAP)
+        dist_off > DUCK_BATCH_DIST_CAP - nd)
       CAMLreturn(Val_long(-2));
     for (long d = 0; d < nd; d++) {
       long rec = DUCK_BATCH_DIST_OFF + 4 * (dist_off + d);
@@ -3550,19 +3613,41 @@ CAMLprim value ocaml_duck_build_batch(value texts,
         CAMLreturn(Val_long(-2));
       if (slot >= 0) {
         value cell = Field(cache_cell, slot);
-        if (Wosize_val(cell) != 4 ||
+        if (!Is_block(cell) || Wosize_val(cell) != 4 ||
+            !Is_block(Field(cell, 1)) ||
             Long_val(Field(cell, 2)) < 0 ||
-            Long_val(Field(cell, 3)) < 0)
+            Long_val(Field(cell, 2)) >
+                (long)Wosize_val(Field(cell, 1)) ||
+            Long_val(Field(cell, 3)) < 0 ||
+            Long_val(Field(cell, 3)) > ((long)1 << 30))
           CAMLreturn(Val_long(-2));
         if (slot_need[slot] == 0)
           slot_touched[n_slot_touched++] = slot;
         slot_need[slot] += 2 + count;
       }
     }
-    for (long i = 0; i < nt; i++) {
-      long d = Long_val(Field(
-          scratch, DUCK_BATCH_TOK_OFF + tok_off + i));
-      if (d < 0 || d >= nd) CAMLreturn(Val_long(-2));
+    /* phase 350 audit: the position fill below
+       writes [count] slots per distinct; prove the
+       arena really holds that many occurrences of
+       each cache-hit distinct before writing, so a
+       corrupt scratch cannot drive [cur] past the
+       validated entry size */
+    {
+      long occ[1024];
+      for (long d = 0; d < nd; d++) occ[d] = 0;
+      for (long i = 0; i < nt; i++) {
+        long d = Long_val(Field(
+            scratch, DUCK_BATCH_TOK_OFF + tok_off + i));
+        if (d < 0 || d >= nd) CAMLreturn(Val_long(-2));
+        occ[d]++;
+      }
+      for (long d = 0; d < nd; d++) {
+        long rec = DUCK_BATCH_DIST_OFF + 4 * (dist_off + d);
+        long packed = Long_val(Field(scratch, rec + 1));
+        long slot = Long_val(Field(scratch, rec + 3));
+        if (slot >= 0 && occ[d] != (packed >> 15))
+          CAMLreturn(Val_long(-2));
+      }
     }
   }
   for (long t = 0; t < n_slot_touched; t++) {
@@ -3647,14 +3732,22 @@ CAMLprim value ocaml_duck_append_miss(value cell,
   long nt = Long_val(nt_v);
   long d = Long_val(d_v);
   long count = Long_val(count_v);
-  if (Wosize_val(cell) != 4 || did < 0 || tok_off < 0 ||
-      nt < 0 || d < 0 || count < 0 ||
-      DUCK_BATCH_TOK_OFF + tok_off + nt >
-          (long)Wosize_val(scratch) ||
+  /* phase 350 audit: ordered bounds throughout --
+     no addition a corrupt argument can wrap past
+     the capacity checks; [did]/[count] also stay
+     inside the packed-header fields */
+  if (!Is_block(cell) || Wosize_val(cell) != 4 ||
+      !Is_block(scratch) || !Is_block(Field(cell, 1)) ||
+      Long_val(Field(cell, 3)) > ((long)1 << 30) ||
+      did < 0 || did >= ((long)1 << 31) ||
+      tok_off < 0 || nt < 0 || nt > DUCK_BATCH_TOK_CAP ||
+      d < 0 || d >= 1024 || count < 0 || count > nt ||
+      tok_off > (long)Wosize_val(scratch) -
+                    DUCK_BATCH_TOK_OFF - nt ||
       Long_val(Field(cell, 2)) < 0 ||
       Long_val(Field(cell, 3)) < 0 ||
-      Long_val(Field(cell, 2)) + 2 + count >
-          (long)Wosize_val(Field(cell, 1)))
+      Long_val(Field(cell, 2)) >
+          (long)Wosize_val(Field(cell, 1)) - 2 - count)
     CAMLreturn(Val_long(-1));
   long seen = 0;
   for (long i = 0; i < nt; i++)
@@ -3747,6 +3840,7 @@ static int duck_cell_wire_len(value cell, int64_t *out) {
     return 0;
   }
   if (Tag_val(cell) == 0) { /* Int of int64 */
+    if (Wosize_val(cell) != 1) return -1;
     value v = Field(cell, 0);
     if (!Is_block(v) || Tag_val(v) != Custom_tag) return -1;
     int64_t x = Int64_val(v);
@@ -3757,6 +3851,7 @@ static int duck_cell_wire_len(value cell, int64_t *out) {
     return 0;
   }
   if (Tag_val(cell) == 1) { /* Text of string */
+    if (Wosize_val(cell) != 1) return -1;
     value s = Field(cell, 0);
     if (!Is_block(s) || Tag_val(s) != String_tag) return -1;
     *out = 4 + 1 + (int64_t)caml_string_length(s);
@@ -3819,7 +3914,7 @@ CAMLprim value ocaml_duck_encode_cells_batch(value rows_v,
       int64_t len = 0;
       if (duck_cell_wire_len(cell, &len) != 0)
         CAMLreturn(Val_long(-1));
-      if (pos + len > cap) CAMLreturn(Val_long(-1));
+      if (len > cap - pos) CAMLreturn(Val_long(-1));
       duck_put_u32(buf + pos, len - 4);
       pos += 4;
       if (!Is_block(cell)) {
@@ -3869,7 +3964,7 @@ CAMLprim value ocaml_duck_encode_fields(value fields_v,
     if (!Is_block(f) || Tag_val(f) != String_tag)
       CAMLreturn(Val_long(-1));
     int64_t len = (int64_t)caml_string_length(f);
-    if (pos + 4 + len > cap) CAMLreturn(Val_long(-1));
+    if (len > cap - pos - 4) CAMLreturn(Val_long(-1));
     duck_put_u32(buf + pos, len);
     pos += 4;
     memcpy(buf + pos, Bytes_val(f), (size_t)len);
@@ -3968,8 +4063,15 @@ CAMLprim value ocaml_duck_segment_decode_batch(
       Is_block(rows_out) && Tag_val(rows_out) == 0 &&
       off >= 0 &&
       avail >= 0 && n_cols >= 0 && max_rows > 0 &&
-      max_cell >= 0 && max_record >= 0 &&
-      off + avail <= (long)caml_string_length(buf)) {
+      max_cell >= 0 && max_cell <= ((long)1 << 30) &&
+      max_record >= 0 && max_record <= ((long)1 << 30) &&
+      off <= (long)caml_string_length(buf) &&
+      avail <= (long)caml_string_length(buf) - off) {
+    /* phase 350 audit: ordered bounds and sane
+       caps, so [off + avail] / [max_record + 1] /
+       [max_cell + 1] cannot wrap on corrupt args;
+       a mismatch returns (0, 0) and the caller
+       redoes the row in OCaml exactly */
     long desc_cap = (long)Wosize_val(desc) / 2;
     if (max_rows > desc_cap) max_rows = desc_cap;
     if (max_rows > (long)Wosize_val(rows_out))

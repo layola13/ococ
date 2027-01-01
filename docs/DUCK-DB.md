@@ -38243,3 +38243,100 @@ append save on 46.76ms；churn reload 中位
 （唯一 fail phase201 ECONNREFUSED 连接抖动，
 隔离复跑 30/30 绿，非本阶段引入；不冒充
 单次全过）。TMPDIR 钉 .tmp349 并清理。
+
+## 第三百五十阶段（2027-01-01，FFI+C 五 stub 专项审计转守成——lion 直连判断五刀后剩余热点量级太小/IPC 地板、继续 C 化边际低，停刀审计 phase345–349 新增 stub；保持 PIE、ack 前 fsync、预算门）
+
+审计范围：phase345 全区哈希
+ocaml_duck_base_digest_fd、phase346 journal
+重放 ocaml_duck_ov_verify_batch2 /
+ocaml_duck_ov_checksum_batch /
+ocaml_duck_bytes_dontneed（及 phase345 加宽的
+ocaml_duck_ov_verify_batch）、phase347 FTS
+ocaml_duck_build_batch /
+ocaml_duck_append_miss（共享
+duck_ascii_scan packed 比较）、phase348
+row_list ocaml_duck_measure_cells_batch /
+ocaml_duck_encode_cells_batch /
+ocaml_duck_encode_fields、phase349
+ocaml_duck_segment_decode_batch 与 lane64
+feed 四路展开。逐项查 GC root 注册、分配点
+前后指针有效性、Bytes/String 可变性假设、
+长度整数溢出、异常路径缓冲释放、env
+off/on 等价，并带 GC 压力回归（小 minor
+heap + 垃圾 churn + Gc.compact 下重跑各
+stub 等价语料），不只读代码。
+
+结论：现行调用路径上无可达真洞——分配型
+stub（segment_decode、checksum_batch 结果
+数组、base_digest 结果串）root 齐全、源位置
+只用偏移、分配后由扎根值重算基址、堆字段
+Store_field；无分配 stub（verify 两形、build
+batch 两 mode、append_miss、row_list 三件、
+lane64 feed）无 GC 移动窗口，栈上 value
+数组与 scratch 立即数写入不需写屏障；
+env off/on 等价语料在 GC 压力下逐字一致
+（digest 大 base/churn、verify 边界/宽行
+回退/校验不符、checksum batch 边界、FTS
+blob 与 search/bm25、segdecode
+collecting/streaming 形状语料、row_list
+daemon 两臂、lane64 feed 任意切分）。
+
+硬化修复（内部不变量被破坏时也不越界，
+正常路径语义逐字不变）：1) base_digest_fd
+段数计算改溢出安全形、hex 上限 64MiB
+（2TiB 区）超限走 OCaml 精确回退、结果串
+在 malloc 前分配使分配异常不漏 C 缓冲；
+2) ov_verify 两形补几何守卫（per_chunk/
+ref_bytes/ref_count/chunk 长，batch2 返回
+-1 回退、batch 返回 false 安全方向），
+batch2 need 超 1024 在累加中即停回退；
+3) checksum_batch 结果数组分配后先填 0，
+无未初始化字段窗口；4) bytes_dontneed
+页大小非 2 的幂时不做掩码取整（防取整进
+活堆）；5) build_batch mode1 改有序边界
+（防 corrupt scratch 整数回绕）并在写入前
+证明 token arena 中每 cache-hit distinct
+出现次数与 packed count 相等（防 cur 越过
+已验证 entry 尺寸），append_miss 同改有序
+边界与 did/count 打包域守卫，cell/scratch
+块形状先验；6) row_list cell 先验
+Wosize=1、容量检查改减法形；7)
+segment_decode 改有序边界与
+max_cell/max_record 合理上限，异常形仍
+返回 (0,0) 整行回退。新增回归钉住几何
+守卫、mode1 count 篡改 -2 零追加、
+append_miss 溢出参数 -1 零写入。
+
+挂着复测：热态树 Pss 中位 29103KiB（约
+28.4MiB，门 <40MiB，helper 双峰落点）；
+fts_create 委托 106.9ms 对 sqlite rebuild
+175.8ms（WAL+FULL，本轮低、历轮互有高低，
+不报稳定反超）；checkpoint 8x50
+p50/p95/max 20.3/60.4/349.1ms、
+checkpoints 14、reload 2.4ms；CJK 含叶
+duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database 序
+一致；大 base load off 0.33/on 4.25ms、
+append save on 49.25ms；churn reload 中位
+14.75ms；混合读 p50/p95/max
+0.060/0.210/2.871ms。预算门逐项不回退。
+真实 opencode.db 本体差分、Win/mac CI
+两真阻塞不变，等用户裁定，不声称全面超越
+sqlite。
+
+界：审计覆盖五刀新增 stub 与附带件；
+duck_ascii_scan 静态分类表惰性初始化靠
+OCaml runtime lock 串行（4.14 无 domain
+并行调用），Windows 形未验同前；其余挂着
+项与偏离同 phase349 节不变。
+
+验证：新增 test_duck_phase350 34/34。
+全量 test_duck 333 文件：前 224 文件顺序
+223 pass/1 fail（phase201 ECONNREFUSED
+已知抖动，隔离复跑 30/30 绿），运行时重启
+中断后余 109 文件四并行 104 pass/5 fail
+（291/292/295/298 为并行负载下 append
+save 计时门、隔离顺序复跑全绿；312
+conc-oom 已知抖动隔离 47/48，同
+phase347/348），不冒充单次顺序全过。
+TMPDIR 钉 .tmp350 并清理。
