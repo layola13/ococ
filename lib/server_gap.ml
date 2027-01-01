@@ -4403,8 +4403,16 @@ let vcs_branches state request =
       (fun s -> String.lowercase_ascii (String.trim s))
       (Http_server.query_param request "search")
   in
+  (* Original handlers/vcs.ts vcs.branch.list passes
+     Math.min(ctx.query.limit ?? 50, 100): omitted limit defaults
+     to 50, anything above 100 clamps to 100. *)
   let limit =
-    Option.bind (Http_server.query_param request "limit") int_of_string_opt
+    min
+      (Option.value
+         (Option.bind (Http_server.query_param request "limit")
+            int_of_string_opt)
+         ~default:50)
+      100
   in
   let branches =
     match vcs_kind directory with
@@ -4441,20 +4449,11 @@ let vcs_branches state request =
                          not (go 0)
                    then None
                    else Some name)
-    | Some "hg" ->
-        let _, stdout, _ =
-          run_capture [| "hg"; "-R"; directory; "branches"; "-T"; "{branch}\n" |]
-        in
-        String.split_on_char '\n' stdout
-        |> List.map String.trim
-        |> List.filter (fun line -> line <> "")
+    (* Original plugin/vcs/hg.ts branches returns [] unconditionally. *)
+    | Some "hg" -> []
     | _ -> []
   in
-  let branches =
-    match limit with
-    | None -> branches
-    | Some limit -> List.filteri (fun i _ -> i < limit) branches
-  in
+  let branches = List.filteri (fun i _ -> i < limit) branches in
   location_data_at directory
     (Json.Array (List.map (fun name -> Json.String name) branches))
 
