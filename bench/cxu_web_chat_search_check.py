@@ -138,7 +138,7 @@ def main():
                                 "title": "searchseed session"})
         sid = (created.get("data") or created).get("id")
         assert sid, created
-        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
         st, resp = api(f"/api/session/{sid}/prompt", method="POST",
                        basic=True,
                        body={"text": "searchseed cat photo",
