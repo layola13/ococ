@@ -1923,10 +1923,11 @@ let unknown_defect () =
    {integrationID, credentialID} with credentialID null when the
    active credential was removed and none remains. Create and
    connect publish updated then switched (the new credential
-   becomes active); a label patch publishes updated only;
-   activate publishes switched only when the active row changes;
-   remove publishes updated, plus switched to the fallback (or
-   null) when the removed row was active. *)
+   becomes active); a label patch publishes updated only when
+   the label actually changes; activate publishes switched
+   only when the selection changes; remove publishes updated,
+   plus switched to the newest remaining row (or null) when
+   the removed row was the selection (par777). *)
 let credential_event state type_ integration_id credential_id =
   record_event state type_
     (Json.Object
@@ -12810,12 +12811,25 @@ let browser_tunnel state request =
    row when one exists, otherwise the newest row overall
    (legacy NULL-active rows select their newest). *)
 let credential_entries rows =
+  (* Selection per integration: last stored-active row in walk
+     order, else last row overall. On database rows (all()
+     order) this is exactly handlers/credential.ts entries();
+     it also stays correct on the no-db insertion-order
+     collection, where an activated older row is not last. *)
   let selected =
     List.fold_left
       (fun acc item ->
         match (string_field item "integrationID", string_field item "id") with
         | Some integration_id, Some id ->
-            (integration_id, id)
+            let previous = List.assoc_opt integration_id acc in
+            let chosen =
+              match previous with
+              | Some (_, true)
+                when Json.find "active" item <> Some (Json.Bool true) ->
+                  Option.get previous
+              | _ -> (id, Json.find "active" item = Some (Json.Bool true))
+            in
+            (integration_id, chosen)
             :: List.filter (fun (key, _) -> key <> integration_id) acc
         | _ -> acc)
       [] rows
@@ -12824,12 +12838,57 @@ let credential_entries rows =
     (fun item ->
       let active =
         match (string_field item "integrationID", string_field item "id") with
-        | Some integration_id, Some id ->
-            List.assoc_opt integration_id selected = Some id
+        | Some integration_id, Some id -> (
+            match List.assoc_opt integration_id selected with
+            | Some (selected_id, _) -> selected_id = id
+            | None -> false)
         | _ -> false
       in
       merge (Json.Object [ ("active", Json.Bool active) ]) item)
     rows
+
+(* core currentActive (active DESC, time_created DESC, id DESC):
+   the selection is the newest stored-active row of the
+   integration, or the newest row overall when none is stored
+   active (legacy NULL-active rows). Rows arrive in all() order
+   from the database and in insertion order on the no-db path;
+   either way the last matching row is the newest. Activate and
+   remove gate on this selection, not the stored flag, so a
+   legacy selection counts as active and an older stored-active
+   row of a multi-active integration does not (par777). *)
+let credential_is_selected rows credential_id =
+  match
+    List.find_opt
+      (fun item -> string_field item "id" = Some credential_id)
+      rows
+  with
+  | None -> false
+  | Some target -> (
+      match string_field target "integrationID" with
+      | None -> false
+      | Some integration_id ->
+          let candidates =
+            List.filter
+              (fun item ->
+                string_field item "integrationID" = Some integration_id)
+              rows
+          in
+          let last_id items =
+            List.fold_left
+              (fun _ item -> string_field item "id")
+              None items
+          in
+          let stored_active =
+            List.filter
+              (fun item -> Json.find "active" item = Some (Json.Bool true))
+              candidates
+          in
+          let selected =
+            match stored_active with
+            | [] -> last_id candidates
+            | _ -> last_id stored_active
+          in
+          selected = Some credential_id)
 
 let credential_handler state request operation params =
   let credentials = collection state "credential" in
@@ -13001,58 +13060,56 @@ let credential_handler state request operation params =
       match parse_body request with
       | Error response -> Some response
       | Ok payload -> (
+          (* handlers/credential.ts passes only {label}; a stray
+             value field is not payload and must not rewrite the
+             secret. core update publishes credential.updated
+             only when the label actually changes (par777). *)
+          let label = string_field payload "label" in
           match state.db with
           | Some db -> (
-              let value_result =
-                match Json.find "value" payload with
-                | Some raw ->
-                    Credential.value_of_json_public raw
-                    |> Result.map Option.some
-                | None -> Ok None
+              let old_label =
+                match Sqlite_store.credential_get db credential_id with
+                | Ok (Some entry) -> Some entry.Credential.label
+                | _ -> None
               in
-              match value_result with
-              | Error message -> Some (invalid message)
-              | Ok value -> (
-                  match
-                    Sqlite_store.credential_update db credential_id
-                      ?label:(string_field payload "label") ?value ()
-                  with
-                  | Error db_error ->
-                      Some
-                        (error "UnknownError" []
-                           (Sqlite_store.error_to_string db_error))
-                  | Ok updated -> (
-                      match sync_credentials state with
-                      | Ok () ->
-                          (match
-                             ( updated,
-                               string_field payload "label",
-                               List.find_opt
-                                 (fun item ->
-                                   string_field item "id"
-                                   = Some credential_id)
-                                 !credentials )
-                           with
-                          | true, Some _, Some item -> (
+              match
+                Sqlite_store.credential_update db credential_id ?label ()
+              with
+              | Error db_error ->
+                  Some
+                    (error "UnknownError" []
+                       (Sqlite_store.error_to_string db_error))
+              | Ok updated -> (
+                  match sync_credentials state with
+                  | Ok () ->
+                      (match (updated, label, old_label) with
+                      | true, Some new_label, Some previous
+                        when new_label <> previous -> (
+                          match
+                            List.find_opt
+                              (fun item ->
+                                string_field item "id" = Some credential_id)
+                              !credentials
+                          with
+                          | Some item -> (
                               match string_field item "integrationID" with
                               | Some integration_id ->
                                   credential_event state
                                     "credential.updated" integration_id
                                     (Some credential_id)
                               | None -> ())
-                          | _ -> ());
-                          Some no_content
-                      | Error message ->
-                          Some (error "UnknownError" [] message))))
+                          | None -> ())
+                      | _ -> ());
+                      Some no_content
+                  | Error message ->
+                      Some (error "UnknownError" [] message)))
           | None ->
-              (match string_field payload "label" with
+              (match label with
               | Some label ->
-                  let integration_id =
-                    List.find_map
+                  let existing =
+                    List.find_opt
                       (fun item ->
-                        if string_field item "id" = Some credential_id then
-                          string_field item "integrationID"
-                        else None)
+                        string_field item "id" = Some credential_id)
                       !credentials
                   in
                   credentials :=
@@ -13064,11 +13121,15 @@ let credential_handler state request operation params =
                             item
                         else item)
                       !credentials;
-                  (match integration_id with
-                  | Some integration_id ->
-                      credential_event state "credential.updated"
-                        integration_id (Some credential_id)
-                  | None -> ())
+                  (match existing with
+                  | Some item
+                    when string_field item "label" <> Some label -> (
+                      match string_field item "integrationID" with
+                      | Some integration_id ->
+                          credential_event state "credential.updated"
+                            integration_id (Some credential_id)
+                      | None -> ())
+                  | _ -> ())
               | None -> ());
               Some no_content))
   | "credential.activate" -> (
@@ -13077,11 +13138,7 @@ let credential_handler state request operation params =
       in
       let was_active =
         ignore (sync_credentials state);
-        List.exists
-          (fun item ->
-            string_field item "id" = Some credential_id
-            && Json.find "active" item = Some (Json.Bool true))
-          !credentials
+        credential_is_selected !credentials credential_id
       in
       let target_integration =
         List.find_map
@@ -13110,21 +13167,22 @@ let credential_handler state request operation params =
               | Error message -> Some (error "UnknownError" [] message)))
       | None ->
           let integration_id = target_integration in
-          credentials :=
-            List.map
-              (fun item ->
-                if string_field item "integrationID" = integration_id then
-                  merge
-                    (Json.Object
-                       [
-                         ( "active",
-                           Json.Bool
-                             (string_field item "id" = Some credential_id)
-                         );
-                       ])
-                    item
-                else item)
-              !credentials;
+          if not was_active then
+            credentials :=
+              List.map
+                (fun item ->
+                  if string_field item "integrationID" = integration_id then
+                    merge
+                      (Json.Object
+                         [
+                           ( "active",
+                             Json.Bool
+                               (string_field item "id" = Some credential_id)
+                           );
+                         ])
+                      item
+                  else item)
+                !credentials;
           (match (was_active, integration_id) with
           | false, Some integration_id ->
               credential_event state "credential.switched" integration_id
@@ -13179,11 +13237,7 @@ let credential_handler state request operation params =
       | Ok entry ->
           let was_active =
             ignore (sync_credentials state);
-            List.exists
-              (fun item ->
-                string_field item "id" = Some credential_id
-                && Json.find "active" item = Some (Json.Bool true))
-              !credentials
+            credential_is_selected !credentials credential_id
           in
           let emit_remove_events () =
             match entry with
@@ -13245,25 +13299,40 @@ let credential_handler state request operation params =
                    (fun item -> string_field item "id" <> Some credential_id)
                    !credentials;
                (match removed with
-                | Some item
-                  when Json.find "active" item = Some (Json.Bool true) ->
+                | Some item when was_active ->
                     let integration_id =
                       string_field item "integrationID"
                     in
-                    let promoted = ref false in
+                    (* core replacement is the newest remaining row
+                       (time_created DESC, id DESC); the collection
+                       is in all() order, so its last row of the
+                       integration. *)
+                    let replacement =
+                      List.fold_left
+                        (fun acc candidate ->
+                          if
+                            string_field candidate "integrationID"
+                            = integration_id
+                          then string_field candidate "id"
+                          else acc)
+                        None !credentials
+                    in
                     credentials :=
                       List.map
                         (fun candidate ->
                           if
-                            (not !promoted)
-                            && string_field candidate "integrationID"
-                               = integration_id
-                          then begin
-                            promoted := true;
+                            string_field candidate "integrationID"
+                            = integration_id
+                          then
                             merge
-                              (Json.Object [ ("active", Json.Bool true) ])
+                              (Json.Object
+                                 [
+                                   ( "active",
+                                     Json.Bool
+                                       (string_field candidate "id"
+                                       = replacement) );
+                                 ])
                               candidate
-                          end
                           else candidate)
                         !credentials
                 | _ -> ());
