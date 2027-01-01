@@ -121,7 +121,8 @@ let registry =
     cmd ~context:Session ~conditional:true "session.terminal" "New terminal" "Session"
       "terminal";
     (* feature-plugins *)
-    cmd ~context:Feature ~arguments:true
+    (* btw.tsx slash { name: "btw", aliases: ["side"] } (2.7) *)
+    cmd ~context:Feature ~arguments:true ~aliases:[ "side" ]
       ~description:
         "One-shot answer from the session's context without adding to \
          the conversation"

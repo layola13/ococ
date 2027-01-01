@@ -191,7 +191,8 @@ let executor_of mock =
                    mock.integrations
            | Error _ -> ());
           mock.key_result);
-      connect_external = (fun ~integration_id:_ ~method_id:_ ~answer:_ -> Ok ());
+      connect_external =
+        (fun ~integration_id:_ ~method_id:_ ~answer:_ ~label:_ -> Ok ());
       oauth_connect =
         (fun ~integration_id:_ ~method_id ~answer ~label:_ ->
           mock.oauth_answers <- answer :: mock.oauth_answers;

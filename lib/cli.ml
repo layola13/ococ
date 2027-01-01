@@ -24772,13 +24772,13 @@ let auth_client ctx : Auth_login.client =
         auth_credential_create ctx ~integration_id
           (Credential.Key { key; metadata }));
     connect_external =
-      (fun ~integration_id ~method_id ~answer ->
+      (fun ~integration_id ~method_id ~answer ~label ->
         let metadata =
           match answer with
           | Some fields when fields <> [] -> Some fields
           | _ -> None
         in
-        auth_credential_create ctx ~integration_id
+        auth_credential_create ctx ?label ~integration_id
           (Credential.External { method_id; metadata }));
     oauth_connect =
       (fun ~integration_id ~method_id ~answer ~label ->

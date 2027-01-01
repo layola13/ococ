@@ -2420,6 +2420,7 @@ type hooks = {
     (Session.t * string option * Tui_input.history_entry option, string) result;
   on_revert :
     Tui_app.state ->
+    bool ->
     string ->
     (string option * Tui_input.history_entry option, string) result;
   on_copy_message : Tui_app.state -> string -> bool;
@@ -2563,7 +2564,7 @@ let default_hooks =
     on_cd_directory = (fun _ _ -> Error "Directory change unavailable");
     on_directory_recent_remove = (fun _ -> ());
     on_fork = (fun _ _ -> Error "Fork unavailable");
-    on_revert = (fun _ _ -> Error "Revert unavailable");
+    on_revert = (fun _ _ _ -> Error "Revert unavailable");
     on_copy_message =
       (fun state message_id ->
         match Tui_app.message_by_id state message_id with
@@ -2985,7 +2986,7 @@ let hooks_of_env (env : Tui_data.env) =
         | Error (`Fork Session_deep.Fork_empty) ->
             Error "Cannot fork an empty session");
     on_revert =
-      (fun state message_id ->
+      (fun state files message_id ->
         let session = (Tui_app.tui state).Tui.session in
         let session =
           match Session_store.reload env.store (Session.id session) with
@@ -3016,7 +3017,7 @@ let hooks_of_env (env : Tui_data.env) =
              ());
         match
           Session_deep.stage_revert deep env.store
-            ~session_id:(Session.id session) ~message_id ()
+            ~session_id:(Session.id session) ~message_id ~files ()
         with
         | Ok _ -> Ok (restored, entry)
         | Error Session_deep.Revert_busy -> Error "Session is busy"
@@ -7358,17 +7359,22 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                draw ~force:true ();
                true
              end
-             else if starts "session.revert:" then begin
+             else if
+              starts "session.revert:" || starts "session.revert-keep-files:"
+            then begin
+               let keep_files = starts "session.revert-keep-files:" in
+               let target =
+                 if keep_files then arg "session.revert-keep-files:"
+                 else arg "session.revert:"
+               in
                let missing =
-                 match
-                   Tui_app.message_by_id !state (arg "session.revert:")
-                 with
+                 match Tui_app.message_by_id !state target with
                  | Some message ->
                      List.length
                        (Prompt_attach.restored_media_missing message)
                  | None -> 0
                in
-               (match hooks.on_revert !state (arg "session.revert:") with
+               (match hooks.on_revert !state (not keep_files) target with
                 | Ok (restored, entry) ->
                     state :=
                       Tui_app.revert_settled !state ?restored_entry:entry

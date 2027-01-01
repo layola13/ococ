@@ -3149,7 +3149,7 @@ let slash_arg_options state name args =
   | "fps", [] -> on_off_status "fps:on"
   | "cd", [] -> [ "<path>" ]
   | "rename", [] -> [ "<title>" ]
-  | "btw", [] -> [ "<question>" ]
+  | ("btw" | "side"), [] -> [ "<question>" ]
   | "review", [] -> [ "commit"; "branch"; "pr" ]
   | "automation", [] -> [ "list"; "pause"; "resume"; "delete" ]
   | "cxu-web", [] -> [ "on"; "off"; "status"; "url" ]

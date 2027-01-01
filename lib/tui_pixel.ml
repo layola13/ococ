@@ -4422,6 +4422,74 @@ let connect_oauth_view_image ?base ?(new_designs = true) ~(theme : Tui_theme.t) 
     ~width ~height ~size:Tui_dialog.Medium ~centered:false ~title
     ~body ?footer ~legacy_footer ()
 
+(* ClaudeAgentSetup (dialog-integration.tsx, 2.7): guidance,
+   optional problem in error color, sign-in command in a
+   raised.high box, checking spinner line; footer copy command
+   c + connect/check again enter (legacy copy c). No status URL
+   is ever shown. *)
+let connect_claude_setup_image ?base ?(new_designs = true)
+    ~(theme : Tui_theme.t) ~width ~height ?problem
+    ?(checking = false) ?(again = false) () =
+  let bg = theme.Tui_theme.dialog_background_base in
+  let bw = box_width ~width Tui_dialog.Medium in
+  let inner = max 0 (bw - (2 * inset)) in
+  let raised = theme.Tui_theme.dialog_background_raised_high in
+  let command_box =
+    I.vcat
+      [
+        fill ~width:inner ~height:1 raised;
+        exact ~bg:raised ~width:inner ~height:1
+          (I.hcat
+             [
+               fill ~width:2 ~height:1 raised;
+               text ~fg:theme.text_base ~bg:raised
+                 ~width:(max 0 (inner - 4)) Connect.claude_login_command;
+               fill ~width:2 ~height:1 raised;
+             ]);
+        fill ~width:inner ~height:1 raised;
+      ]
+  in
+  let body =
+    gap_rows ~bg ~width:inner
+      ([ paragraph ~fg:theme.text_muted ~bg ~width:inner
+           Connect.claude_setup_text ]
+      @ (match problem with
+         | Some problem when not checking ->
+             [
+               paragraph ~fg:theme.text_feedback_error.base ~bg
+                 ~width:inner problem;
+             ]
+         | _ -> [])
+      @ [
+          I.vcat
+            [
+              row ~bg ~width:inner
+                (text ~fg:theme.text_muted ~bg ~width:inner
+                   Connect.claude_sign_in_command_label);
+              command_box;
+            ];
+        ]
+      @
+      if checking then
+        [
+          paragraph ~fg:theme.text_muted ~bg ~width:inner
+            Connect.claude_checking_text;
+        ]
+      else [])
+  in
+  let submit = if again then "check again" else "connect" in
+  let footer =
+    footer_band_image ~theme ~box_width:bw
+      ~primary:[ ("copy command", "c"); (submit, "enter") ] ()
+  in
+  let legacy_footer =
+    ([ (submit, "enter"); ("copy", "c") ], [])
+  in
+  dialog_image ?base ~new_designs ~fit:true ~(theme : Tui_theme.t)
+    ~width ~height ~size:Tui_dialog.Medium ~centered:false
+    ~title:Connect.claude_setup_title ~body ~footer
+    ~legacy_footer ()
+
 (* CommandView: large, esc close, raised.high bleed output box,
    muted waiting message. *)
 let connect_command_view_image ?base ?(new_designs = true) ~(theme : Tui_theme.t) ~width

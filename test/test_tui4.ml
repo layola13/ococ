@@ -332,11 +332,10 @@ let () =
     action
     = Tui_app.Setting_changed
         ("session.scrollbar", Tui_dialogs.SBool false));
-  (* page up unsticks by view/2 *)
+  (* page up unsticks by a full view (2.7) *)
   let state, _ = Tui_app.dispatch_command state "session.page.up" in
   assert (
-    state.transcript_offset
-    = Some (max_offset - max 1 (view / 2)));
+    state.transcript_offset = Some (max_offset - max 1 view));
   (* first goes to the top *)
   let state, _ = Tui_app.dispatch_command state "session.first" in
   assert (state.transcript_offset = Some 0);
@@ -351,11 +350,11 @@ let () =
   (* line down moves one line *)
   let state, _ = Tui_app.dispatch_command state "session.line.down" in
   assert (state.transcript_offset = Some 1);
-  (* half page down moves view/4 *)
+  (* half page down moves view/2 (2.7) *)
   let state, _ =
     Tui_app.dispatch_command state "session.half.page.down"
   in
-  assert (state.transcript_offset = Some (1 + max 1 (view / 4)));
+  assert (state.transcript_offset = Some (1 + max 1 (view / 2)));
   (* last re-sticks to the bottom *)
   let state, _ = Tui_app.dispatch_command state "session.last" in
   assert (state.transcript_offset = None);
@@ -385,6 +384,5 @@ let () =
     Tui_app.step_term_event state (`Key (`Page `Up, []))
   in
   assert (
-    state.transcript_offset
-    = Some (max_offset - max 1 (view / 2)));
+    state.transcript_offset = Some (max_offset - max 1 view));
   print_endline "test_tui4 ok"

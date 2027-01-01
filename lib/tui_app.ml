@@ -101,6 +101,13 @@ type connect_view =
       output : string;
       message : string;
     }
+  | Connect_claude_setup of {
+      integration_id : string;
+      method_id : string; (* executor action id *)
+      problem : string option;
+      checking : bool;
+      again : bool; (* credentials exist / a check failed *)
+    }
   | Connect_rename_account of {
       integration_id : string;
       credential_id : string;
@@ -1600,13 +1607,35 @@ let tab_status_of state (tab : Tui_sidebar.tab) =
   in
   let tab_root = root_of tab.session_id in
   let in_family id = root_of id = tab_root in
+  (* context/session-tabs.tsx (2.7): a pending input admitted
+     before the session's latest idle was left behind by a run
+     that settled without it (e.g. failed before promotion), so
+     it does not keep the tab busy *)
+  let idle_of id =
+    if id = current then session.time_idle
+    else
+      match List.assoc_opt id state.tab_attention with
+      | Some attention -> attention.idle
+      | None -> (
+          match
+            List.find_opt
+              (fun (entry : Tui_dialog.session_entry) -> entry.id = id)
+              state.sessions
+          with
+          | Some entry -> entry.idle_ms
+          | None -> None)
+  in
   let busy =
     (in_family current && is_running state)
     || List.exists in_family (drive_running_ids ())
     || Session_claim.foreign_active tab.session_id
     || List.exists
          (fun (entry : pending_prompt) ->
-           in_family entry.pending_session_id)
+           in_family entry.pending_session_id
+           &&
+           match idle_of entry.pending_session_id with
+           | None -> true
+           | Some idle -> entry.pending_admitted_at > idle)
          state.queued
   in
   let attention =
@@ -8556,7 +8585,15 @@ let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
           ]
     | Diff_base -> diff_base_dialog state ~status:`Loading []
     | Message_actions ->
-        (* dialog-message.tsx: Jump to / Revert / Copy / Fork *)
+        (* dialog-message.tsx: Jump to / Revert / Revert (keep
+           files) / Copy / Fork; a staged revert with snapshot
+           files pending reads "file revert pending" (2.7) *)
+        let pending_files =
+          match tui.Tui.session.Session.revert with
+          | Some { Session.snapshot = Some _; files = Some (_ :: _); _ } ->
+              true
+          | _ -> false
+        in
         Tui_dialog.create ~theme ~color_enabled ~kind:Tui_dialog.Commands
           ~title:"Message Actions" ~title_placeholder:(I18n.tr "Search actions")
           ~search_in_title:true ~flat:true
@@ -8565,6 +8602,12 @@ let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
               ~description:"view message in session" ();
             Tui_dialog.make_item ~value:"session.revert" ~title:"Revert"
               ~description:"undo messages and file changes" ();
+            Tui_dialog.make_item ~value:"session.revert.keep-files"
+              ~title:"Revert (keep files)"
+              ~description:
+                (if pending_files then "file revert pending"
+                 else "undo messages only")
+              ();
             Tui_dialog.make_item ~value:"message.copy" ~title:(I18n.tr "Copy")
               ~description:"message text to clipboard" ();
             Tui_dialog.make_item ~value:"message.reply"
@@ -8848,7 +8891,7 @@ let argument_slash state raw =
   | Some (name, _) ->
       name = "cd"
       || name = "rename"
-      || (name = "btw"
+      || ((name = "btw" || name = "side")
           && not (List.mem "opencode.btw" state.plugin_disabled))
       || List.exists
            (fun (o : Tui_input.completion_option) ->
@@ -10618,8 +10661,8 @@ let cycle_variant state =
    Sticky-bottom scrollbox: scrolling away from the bottom
    unsticks (Some offset from the top), returning to the bottom
    re-sticks (None). Command steps (config/keybind.ts):
-   session.page.up/down move viewport height/2,
-   session.half.page.up/down height/4, session.line.up/down 1,
+   session.page.up/down move a full viewport height,
+   session.half.page.up/down height/2, session.line.up/down 1,
    session.first top, session.last bottom (toBottom). *)
 let transcript_bottom_height ~width ~height state =
   (* autocomplete.tsx is position absolute above the prompt: it
@@ -14048,18 +14091,20 @@ and dispatch_command state command =
          the open group/compaction the sticky first line shows;
          disabled (no-op) while no header is stuck *)
       (close_dialog (collapse_stuck state), Continue)
+  (* routes/session/index.tsx (2.7): page moves scroll.height,
+     half page scroll.height / 2 *)
   | "session.page.up" ->
       let _, view, _, _ = transcript_metrics state in
-      (move_transcript state (-(max 1 (view / 2))), Continue)
+      (move_transcript state (-(max 1 view)), Continue)
   | "session.page.down" ->
       let _, view, _, _ = transcript_metrics state in
-      (move_transcript state (max 1 (view / 2)), Continue)
+      (move_transcript state (max 1 view), Continue)
   | "session.half.page.up" ->
       let _, view, _, _ = transcript_metrics state in
-      (move_transcript state (-(max 1 (view / 4))), Continue)
+      (move_transcript state (-(max 1 (view / 2))), Continue)
   | "session.half.page.down" ->
       let _, view, _, _ = transcript_metrics state in
-      (move_transcript state (max 1 (view / 4)), Continue)
+      (move_transcript state (max 1 (view / 2)), Continue)
   | "session.line.up" -> (move_transcript state (-1), Continue)
   | "session.line.down" -> (move_transcript state 1, Continue)
   | "session.first" -> (transcript_first state, Continue)
@@ -14355,6 +14400,22 @@ let set_connect_attempt state attempt =
                 }))
   | _ -> state
 
+(* ClaudeAgentSetup check settled with a problem: stay on the
+   setup step, error shown, submit reads "check again". *)
+let set_connect_claude_problem state problem =
+  match state.connect_view with
+  | Some (Connect_claude_setup view) ->
+      set_connect_view state
+        (Some
+           (Connect_claude_setup
+              {
+                view with
+                problem = Some problem;
+                checking = false;
+                again = true;
+              }))
+  | _ -> state
+
 let set_connect_command_output state ~output ~message =
   match state.connect_view with
   | Some (Connect_command view) ->
@@ -14520,6 +14581,27 @@ let rec open_connect_method state (choice : Connect.choice) =
     { state with connect_snapshot = Some (Connect.snapshot_of integration) }
   in
   let method_ = choice.method_ in
+  (* dialog-integration.tsx openMethod (2.7): Claude Agent's
+     external method opens the setup step (sign-in guidance +
+     claude auth login) instead of connecting at once *)
+  match method_ with
+  | Auth_login.External_method _
+    when integration.id = Connect.claude_agent_id ->
+      let problem = Connect.claude_problem integration in
+      ( set_connect_view state
+          (Some
+             (Connect_claude_setup
+                {
+                  integration_id = integration.id;
+                  method_id = connect_method_action_id state choice;
+                  problem;
+                  checking = false;
+                  again =
+                    Connect.credential_connections integration <> []
+                    || problem <> None;
+                })),
+        Continue )
+  | _ ->
   let form =
     match method_ with
     | Auth_login.Key_method { form; _ }
@@ -15105,6 +15187,26 @@ let select_dialog state kind value =
             (* caller stages the revert, then revert_settled
                appends the restored prompt *)
             (state, Command ("session.revert:" ^ target))
+      | "session.revert.keep-files" ->
+          (* dialog-message.tsx (2.7): replacing a pending file
+             revert would restore files, so warn instead of
+             staging; otherwise stage with files:false *)
+          let pending_files =
+            match (tui state).Tui.session.Session.revert with
+            | Some { Session.snapshot = Some _; files = Some (_ :: _); _ } ->
+                true
+            | _ -> false
+          in
+          if pending_files then
+            ( show_toast (close_dialog state)
+                (Tui_screens.toast_make
+                   ~variant:Tui_screens.Toast_warning
+                   "Replacing the pending revert would restore files. \
+                    Send a message or run /redo first."),
+              Continue )
+          else if session_execution_active state then
+            (session_busy_toast (close_dialog state), Continue)
+          else (state, Command ("session.revert-keep-files:" ^ target))
       | "message.copy" ->
           (state, Command ("message.copy:" ^ target))
       | "message.reply" -> (
@@ -19801,6 +19903,19 @@ let step_connect_view state view key =
       | Tui_dialog.Escape | Tui_dialog.Ctrl_c ->
           (close_connect state, Continue)
       | _ -> (state, Continue))
+  | Connect_claude_setup view -> (
+      match key with
+      | Tui_dialog.Escape | Tui_dialog.Ctrl_c ->
+          (close_connect state, Continue)
+      | Tui_dialog.Char "c" ->
+          (state, Connect_oauth_copy Connect.claude_login_command)
+      | Tui_dialog.Enter when not view.checking ->
+          ( set_connect_view state
+              (Some
+                 (Connect_claude_setup
+                    { view with checking = true; problem = None })),
+            Connect_method_selected (view.integration_id, view.method_id) )
+      | _ -> (state, Continue))
   | Connect_rename_account rename -> (
       let prompt =
         {
@@ -20053,6 +20168,9 @@ let step_connect_mouse state view kind ~x ~y =
                && x >= box_x + bw - Tui_dialog.dialog_inset - 3
                && x < box_x + bw - Tui_dialog.dialog_inset))
       then (close_connect state, Continue)
+      else (state, Continue)
+  | Connect_claude_setup _ ->
+      if backdrop_close then (close_connect state, Continue)
       else (state, Continue)
   | Connect_form form when form.cf_opening ->
       if backdrop_close then (close_connect state, Continue)
@@ -34428,6 +34546,10 @@ let connect_view_image state view =
   | Connect_command { title; output; message; _ } ->
       Tui_pixel.connect_command_view_image ~base ~new_designs ~theme
         ~width ~height ~title ~output ~message ()
+  | Connect_claude_setup view ->
+      Tui_pixel.connect_claude_setup_image ~base ~new_designs ~theme
+        ~width ~height ?problem:view.problem ~checking:view.checking
+        ~again:view.again ()
   | Connect_rename_account { text; cursor; _ } ->
       Tui_pixel.connect_rename_image ~base ~new_designs ~theme ~width
         ~height ~value:text ~cursor ()

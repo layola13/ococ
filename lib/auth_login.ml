@@ -1687,6 +1687,7 @@ type client = {
     integration_id:string ->
     method_id:string ->
     answer:answer option ->
+    label:string option ->
     (unit, string) result;
   oauth_connect :
     integration_id:string ->
@@ -1865,7 +1866,7 @@ let external_login client integration method_id answer =
     "Authentication failed"
     (fun () ->
       client.connect_external ~integration_id:integration.id ~method_id
-        ~answer)
+        ~answer ~label:None)
 
 let wait_for_oauth client integration_id attempt_id =
   let rec loop () =

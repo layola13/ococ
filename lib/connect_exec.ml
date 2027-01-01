@@ -194,12 +194,52 @@ let start_method t state ~integration_id ~method_id ~answer =
             ~message:Connect.waiting_command
       | Error message -> fail_close t state message)
   | Some (Auth_login.External_method _) -> (
+      (* ClaudeAgentSetup check (2.7): connecting again is what
+         makes the server check `claude` again. Preserve the
+         replaced credential's label, drop the replaced
+         credentials after saving the new one, and stay on the
+         setup step with the problem instead of a connected
+         toast while the active account still reports one. *)
+      let claude = integration_id = Connect.claude_agent_id in
+      let previous =
+        if claude then
+          match integration with
+          | Some item ->
+              Connect.credential_connections item
+              |> List.filter_map (function
+                   | Auth_models.Credential_connection { id; label; _ } ->
+                       Some (id, label)
+                   | Auth_models.Env_connection _ -> None)
+          | None -> []
+        else []
+      in
+      let label =
+        match previous with (_, label) :: _ -> Some label | [] -> None
+      in
       match
         t.env.client.Auth_login.connect_external ~integration_id ~method_id
-          ~answer
+          ~answer ~label
       with
-      | Ok () -> connected t state integration_id
-      | Error message -> fail_close t state message)
+      | Ok () ->
+          if not claude then connected t state integration_id
+          else begin
+            List.iter
+              (fun (id, _) ->
+                ignore (t.env.remove_credential id))
+              previous;
+            let state = refresh t state in
+            match
+              Option.bind (find_integration t integration_id)
+                Connect.claude_problem
+            with
+            | Some problem ->
+                Tui_app.set_connect_claude_problem state problem
+            | None -> connected t state integration_id
+          end
+      | Error message ->
+          if claude then
+            Tui_app.set_connect_claude_problem state message
+          else fail_close t state message)
   | Some (Auth_login.OAuth_method _) | None -> (
       (* Unknown method ids still go to the client: identity and
          plugin methods may not be in the snapshot list. *)

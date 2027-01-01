@@ -2079,10 +2079,16 @@ let stash_relative_time ~now_ms ~datetime timestamp_ms =
   else datetime timestamp_ms
 
 let stash_preview ?(max_length = 50) text =
+  (* dialog-stash.tsx stashPreview (2.7): title by the first
+     nonblank line, so leading blank lines still show text *)
   let first_line =
-    match String.index_opt text '\n' with
-    | Some index -> String.sub text 0 index
-    | None -> text
+    match
+      List.find_opt
+        (fun line -> Fuzzy.trim_rust line <> "")
+        (String.split_on_char '\n' text)
+    with
+    | Some line -> line
+    | None -> ""
   in
   (* dialogs/stash.rs preview: Rust trim (U+0085 NEL goes,
      U+FEFF stays) and select::truncate counting characters,

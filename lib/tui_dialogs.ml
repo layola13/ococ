@@ -1110,7 +1110,7 @@ let usage_dialog ?theme ?color_enabled ~description rows =
              ~footer_selected_only:row.usage_footer_selected_only ())
   in
   Tui_dialog.create ?theme ?color_enabled ~kind:Tui_dialog.Commands
-    ~title:usage_title ~title_placeholder:"Search models"
+    ~title:usage_title ~title_placeholder:"Search limits"
     ?description:(if description = "" then None else Some description)
     ~empty_view:usage_empty_text options
 

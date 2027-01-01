@@ -334,10 +334,32 @@ type account_action =
   | Activate of string (* credential id *)
   | Already_active
 
+(* dialog-integration.tsx ClaudeAgentSetup (2.7) *)
+let claude_agent_id = "claude-agent"
+let claude_login_command = "claude auth login"
+let claude_setup_title = "Connect Claude Agent"
+let claude_setup_text =
+  "Use your Claude plan or another Claude Code login. Install Claude \
+   Code and sign in first."
+let claude_sign_in_command_label = "Sign-in command"
+let claude_checking_text = "Checking Claude Code\xe2\x80\xa6"
+(* First credential connection's status problem, if any: the
+   server lists the active account first and its status carries
+   the latest check of `claude`. *)
+let claude_problem integration =
+  match credential_connections integration with
+  | Auth_models.Credential_connection { status = Some status; _ } :: _ ->
+      Some status.Auth_models.message
+  | _ -> None
+
 let account_select account =
   match account.status with
-  (* dialogs/integration choose(): a status url is opened as-is,
-     even an empty one (the open then fails with a toast) *)
+  (* dialog-integration.tsx manageConnections (2.7): a Claude
+     Agent status row goes to the setup step, never opens the
+     status url; other status urls open as-is, even empty ones
+     (the open then fails with a toast) *)
+  | Some _ when account.member_id = claude_agent_id ->
+      Reconnect account.member_id
   | Some { url = Some url; _ } -> Open_status_url url
   | Some _ -> Reconnect account.member_id
   | None ->

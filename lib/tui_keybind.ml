@@ -124,7 +124,7 @@ let definitions =
     { name = "stash.delete"; default = "ctrl+d"; description = "Delete stash entry" };
     { name = "model.dialog.provider"; default = "ctrl+a"; description = "Open provider list from model dialog" };
     { name = "model.dialog.favorite"; default = "ctrl+f"; description = "Toggle model favorite status" };
-    { name = "model.dialog.usage"; default = "ctrl+u"; description = "Open usage limits from model dialog" };
+    { name = "model.dialog.usage"; default = "none"; description = "Deprecated: usage moved to /usage" };
     { name = "model.list"; default = "<leader>m"; description = "List available models" };
     { name = "model.cycle_recent"; default = "f2"; description = "Next recently used model" };
     { name = "model.cycle_recent_reverse"; default = "shift+f2"; description = "Previous recently used model" };

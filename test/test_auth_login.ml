@@ -34,7 +34,7 @@ let base_client integrations =
     wellknown_add = (fun _ -> Ok ());
     connect_key = (fun ~integration_id:_ ~key:_ ~answer:_ -> Ok ());
     connect_external =
-      (fun ~integration_id:_ ~method_id:_ ~answer:_ -> Ok ());
+      (fun ~integration_id:_ ~method_id:_ ~answer:_ ~label:_ -> Ok ());
     oauth_connect =
       (fun ~integration_id:_ ~method_id:_ ~answer:_ ~label:_ ->
         Error "not implemented");
