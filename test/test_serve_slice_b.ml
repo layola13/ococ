@@ -391988,4 +391988,820 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1606\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m1606\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1606\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D1607 Provider_gemini three-hundred-sixty-fifth
+     deep boundary remainder: rotation D1604
+     Provider_gemini three-hundred-sixty-fourth/D1605
+     Ai_core three-hundred-sixty-fifth/D1606
+     Provider_openai three-hundred-sixty-fifth, this
+     Provider_gemini three-hundred-sixty-fifth, next
+     D1608 Ai_core three-hundred-sixty-sixth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1604-D1606 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_gemini
+     1117 lines with three hundred sixty-four prior
+     faces still has a full remainder (181/256
+     values differ from D1604 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     three-hundred-sixty-fifth is taken. Pins flipped
+     spellings/shapes (1607/3214 numerics, gen1607
+     flips 215/215 gen574 pairs forward a->b,
+     same base as D1601 direction, opposite D1604,
+     measured forward missing 0
+     reverse missing 212,
+     four-tier forward+single best 0 pair89
+     reverse+single best 211 pair0,
+     unique no-exception zero tier forward,
+     no-exception tier applied,
+     no exception:
+     gemini-2.050/gemini-2.500 present
+     x1 each in body1604, forward flip removes them
+     and reintroduces gemini-2.055/gemini-2.505;
+     16384/16383/65536/65537 present, forward flip
+     reintroduces 32768/32767/131072/131073;
+     trailing gemini-2.5.16040 in body1604,
+     ren+forward-flip lands gemini-2.5.16071;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1604.1604
+     and 3208.1604 forms placeholder-guarded in ren,
+     numeric-derived ren, see gen1607.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1604 spellings.
+     (1607/3214 numerics pinned as-is).
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is
+     for muse ruling:
+     see report.md. *)
+  (let module M1607 = struct
+   module G1607 = Provider_gemini let js1607 = Provider_openai.json_to_string let obj1607 f1607 = Message.Object f1607
+   let str1607 s1607 = Message.String s1607 let b1607 = string_of_bool
+   let asset1607 source1607 media_type1607 : Ai_core.Media.asset = { source = source1607; media_type = media_type1607 }
+   let url1607 url media_type1607 = asset1607 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1607 let ref1607 provider id media_type1607 =
+   asset1607 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1607 let b64_1607 data media_type1607 =
+   asset1607 (Ai_core.Media.Base64 { data; media_type = media_type1607 }) media_type1607
+   let bytes1607 data media_type1607 = asset1607 (Ai_core.Media.Bytes { data; media_type = media_type1607 })
+   media_type1607 let try1607 f1607 = try js1607 (f1607 ()) with Failure m1607 -> "Failure: " ^ m1607
+   let req1607 ?(model1607 = "gemini-3-pro") msgs1607 =
+   G1607.default_request ~provider:"google" ~model:model1607 msgs1607 let contents1607 ?model1607 msgs1607 =
+   js1607 (Message.Array (G1607.lower_contents (req1607 ?model1607 msgs1607))) let call1607 id1607 name1607 ?signature1607
+   ?(input1607 = obj1607 [ ("a", Message.Int 1) ]) () : G1607.tool_call =
+   { id = id1607; name = name1607; input = input1607; signature = signature1607 }
+   let asst1607 ?(text1607 = "") ?text_signature1607 ?reasoning1607 ?reasoning_signature1607 ?(tool_calls1607 = []) () =
+   G1607.Assistant { text = text1607; text_signature = text_signature1607;
+   reasoning = reasoning1607; reasoning_signature = reasoning_signature1607; tool_calls = tool_calls1607 }
+   let mcp1607 asset1607 = Ai_core.Content_part.Media { asset = asset1607; filename = None; native = None }
+   let tcp1607 t1607 = Ai_core.Content_part.Text t1607 let tool1607 name1607 : G1607.tool =
+   Provider_openai.make_tool ~name:name1607 ~description:("d-" ^ name1607)
+   ~input_schema:(obj1607 [ ("type", str1607 "object") ]) () let err1607 (e1607 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1607.problem e1607.message
+   (match e1607.status with None -> "-" | Some i1607 -> string_of_int i1607) (Option.value e1607.code ~default:"-")
+   (Option.value e1607.body ~default:"-") (Option.value e1607.cause ~default:"-") let native1607 = function
+   | None -> "None" | Some l1607 -> String.concat "," (List.map (fun (k1607, v1607) -> k1607 ^ "=" ^ js1607 v1607) l1607)
+   let usage1607 = function | None -> "None" | Some u1607 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1607.Turn.inputTokens with
+   | None -> "-" | Some f1607 -> string_of_float f1607) (match u1607.outputTokens with
+   | None -> "-" | Some f1607 -> string_of_float f1607) (match u1607.nonCachedInputTokens with
+   | None -> "-" | Some f1607 -> string_of_float f1607) (match u1607.cacheReadInputTokens with
+   | None -> "-" | Some f1607 -> string_of_float f1607) (match u1607.reasoningTokens with
+   | None -> "-" | Some f1607 -> string_of_float f1607) (match u1607.totalTokens with
+   | None -> "-" | Some f1607 -> string_of_float f1607) (match u1607.cost_usd with
+   | None -> "-" | Some f1607 -> string_of_float f1607) (Option.value u1607.cost_source ~default:"-")
+   let norm_id1607 id1607 = if String.length id1607 > 5 && String.sub id1607 0 5 = "tool_" then "tool_GEN" else id1607
+   let ev1607 = function | Turn.Text_start t1607 -> "Text_start " ^ t1607.id | Turn.Text_delta t1607 ->
+   "Text_delta " ^ t1607.id ^ " " ^ t1607.text ^ " native=" ^ native1607 t1607.native
+   | Turn.Text_end t1607 -> "Text_end " ^ t1607.id ^ " native=" ^ native1607 t1607.native
+   | Turn.Reasoning_start t1607 -> "Reasoning_start " ^ t1607.id | Turn.Reasoning_delta t1607 ->
+   "Reasoning_delta " ^ t1607.id ^ " " ^ t1607.text ^ " native=" ^ native1607 t1607.native | Turn.Reasoning_end t1607 ->
+   "Reasoning_end " ^ t1607.id ^ " native=" ^ native1607 t1607.native | Turn.Tool_call t1607 ->
+   "Tool_call " ^ norm_id1607 t1607.id ^ " " ^ t1607.name ^ " " ^ js1607 t1607.input
+   ^ " native=" ^ native1607 t1607.native | Turn.Finish t1607 ->
+   "Finish " ^ Turn.finish_reason_to_string t1607.finish.reason
+   ^ " raw=" ^ Option.value t1607.finish.raw ~default:"-" ^ " usage=" ^ usage1607 t1607.usage
+   ^ " native=" ^ native1607 t1607.native | Turn.Raw r1607 -> "Raw " ^ js1607 r1607 | _ -> "Other" let evs1607 = function
+   | Error e1607 -> "Error " ^ err1607 e1607 | Ok es1607 -> Printf.sprintf "Ok[%d] %s" (List.length es1607)
+   (String.concat " | " (List.map ev1607 es1607))
+   let step1_1607 payload1607 = evs1607 (G1607.step (G1607.create_parser ()) payload1607) let seq1607 payloads1607 =
+   let parser1607 = G1607.create_parser () in
+   let steps1607 = List.map (fun p1607 -> evs1607 (G1607.step parser1607 p1607)) payloads1607 in
+   String.concat " ;; " steps1607 ^ " ;; finish: " ^ evs1607 (Ok (G1607.finish_events parser1607))
+   let seqnr1607 items1607 = let parser1607 = G1607.create_parser () in let steps1607 = List.map (fun item1607 ->
+   match item1607 with | `S s1607 -> evs1607 (G1607.step parser1607 s1607)
+   | `N -> "next:" ^ evs1607 (Ok (G1607.next_request parser1607))) items1607 in String.concat " ;; " steps1607
+   ^ " ;; finish: " ^ evs1607 (Ok (G1607.finish_events parser1607)) let cand1607 parts1607 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1607 let gen1607 r1607 =
+   js1607 (Option.value (G1607.generation_config r1607) ~default:Message.Null)
+   let body1607 r1607 = js1607 (G1607.body r1607) let contains1607 needle1607 hay1607 =
+   let n1607 = String.length needle1607 and h1607 = String.length hay1607 in let rec go1607 i1607 = i1607 + n1607 <= h1607
+   && (String.sub hay1607 i1607 n1607 = needle1607 || go1607 (i1607 + 1)) in go1607 0 let collected1607 = ref []
+   let p1607 _label1607 value1607 = let buf1607 = Buffer.create (String.length value1607) in String.iter (function
+   | '\n' -> Buffer.add_string buf1607 "\\n" | '\t' -> Buffer.add_string buf1607 "\\t"
+   | '\r' -> Buffer.add_string buf1607 "\\r" | c1607 -> Buffer.add_char buf1607 c1607) value1607;
+   collected1607 := Buffer.contents buf1607 :: !collected1607
+   let () =
+   (* A path consts (8) *)
+   p1607 "path slash" (G1607.path "m1607;x"); p1607 "path paren" (G1607.path "m1607(y)");
+   p1607 "path star" (G1607.path "m1607&x"); p1607 "path dquote" (G1607.path "m1607%q");
+   p1607 "path models nested" (G1607.path "models//m1607");
+   p1607 "consts base sentinel min" (G1607.skip_thought_signature_validator ^ "|" ^ string_of_int (G1607.min_thinking_budget + 3214)
+   ^ "|" ^ G1607.default_base_url);
+   p1607 "native keys order" (String.concat ";" (List.rev G1607.native_keys));
+   p1607 "lower starts edges" (G1607.lower "GeMiNi1607" ^ " " ^ b1607 (G1607.starts_with "gemini-1607" "gemini")
+   ^ " " ^ b1607 (G1607.starts_with "" "") ^ " " ^ b1607 (G1607.starts_with "g1607" "g1607x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1607 ("routes " ^ m) (b1607 (G1607.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.1607"; "gemini-2.5-pro-1607x"; "gemini-2.5-flash_1607"; "gemini-2.5;1607";
+   "gemini-2.5,1607"; "gemini-2.5(1607)"; "gemini-2.5[1607]"; "gemini-2.5<1607>";
+   "gemini-2.5.16071"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash1607"; "gemini-live1607-2.5"; "Gemini-2.5-Pro1607"; "gemini-2.5\t1607" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1607 ("omits " ^ m) (b1607 (G1607.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-1607x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-1607-pro"; "gemma-6"; "gemini-3214"; "gemini-1607 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro1607"; "gemini-live-3-pro-1607" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1607 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1607.fit_thinking_budget b m)))
+   [ (3214, Some 1607); (1607, Some 3214); (1607, Some 576); (1607, Some 566);
+   (32768, None); (32767, None); (-1607, Some 1607); (5, Some 1607);
+   (1607, Some (-3214)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p1607 "escape quotes" (G1607.escape_system_update_text "\"1607\"&<>");
+   p1607 "escape double amp" (G1607.escape_system_update_text "&quot;1607&quot;");
+   p1607 "wrap space only" (String.escaped (G1607.wrap_system_update " \t "));
+   p1607 "wrap crlf" (String.escaped (G1607.wrap_system_update "\ra1607\nb1607"));
+   p1607 "text part sig empty" (js1607 (G1607.text_part ~signature:" " "v1607 "));
+   p1607 "text part empty sig" (js1607 (G1607.text_part ~signature:"s1607" ""));
+   p1607 "lower tool schema string" (js1607 (G1607.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str1607 "1607" ]) ())));
+   p1607 "lower tool schema null" (js1607 (G1607.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p1607 "lower tool schema float" (js1607 (G1607.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str1607 "1607") ())));
+   p1607 "tool config required" (js1607 (G1607.lower_tool_config (G1607.Function "f1607 ")));
+   p1607 "tool config none" (js1607 (G1607.lower_tool_config G1607.Auto));
+   p1607 "tool config function spaces" (js1607 (G1607.lower_tool_config (G1607.Function " f1607")));
+   p1607 "escape unicode lt" (G1607.escape_system_update_text "\240\159\152\128&1607");
+   p1607 "wrap nested tags" (G1607.wrap_system_update "<<1607>>");
+   p1607 "lower tool desc empty" (js1607 (G1607.lower_tool
+   (Provider_openai.make_tool ~name:"f1607" ~description:"" ~input_schema:(obj1607 [ ("type", str1607 "string1607") ]) ())));
+   p1607 "lower content part text" (js1607 (G1607.lower_content_part (tcp1607 " ")));
+   (* F media part (16) *)
+   p1607 "media video Gs mixed" (try1607 (fun () -> G1607.media_part (url1607 "gs://b1607/v1607.avi" "video/x-msvideo")));
+   p1607 "media image https url" (try1607 (fun () -> G1607.media_part (url1607 "https://h1607/i1607.gif?x=1607" "image/gif")));
+   p1607 "media pdf http url" (try1607 (fun () -> G1607.media_part (url1607 "http://h1607/a1607.wav" "audio/wav")));
+   p1607 "media data uri video" (try1607 (fun () -> G1607.media_part (url1607 "data:audio/mpeg;base64,AA1607" "audio/mpeg")));
+   p1607 "media ref google video" (try1607 (fun () -> G1607.media_part (ref1607 "google" "files/1607" "image/png")));
+   p1607 "media bytes wav" (try1607 (fun () -> G1607.media_part (bytes1607 "\137PNG1607" "image/png")));
+   p1607 "media b64 pdf" (try1607 (fun () -> G1607.media_part (b64_1607 "AA1607" "application/json")));
+   p1607 "media url audio mp3" (try1607 (fun () -> G1607.media_part (url1607 "gs://b1607/a1607.mp3" "audio/mpeg")));
+   p1607 "media type svg" (try1607 (fun () -> G1607.media_part (b64_1607 "AA1607" "image/bmp")));
+   p1607 "media type empty" (try1607 (fun () -> G1607.media_part (b64_1607 "====" "image/png")));
+   p1607 "media type slash only" (try1607 (fun () -> G1607.media_part (b64_1607 "AA1607" "/png")));
+   p1607 "media bytes empty video" (try1607 (fun () -> G1607.media_part (bytes1607 "" "audio/ogg")));
+   p1607 "media ref other provider" (try1607 (fun () -> G1607.media_part (ref1607 "anthropic" "file-1607" "application/pdf")));
+   p1607 "media gs pdf url" (try1607 (fun () -> G1607.media_part (url1607 "gs://b1607/d1607.csv" "text/csv")));
+   p1607 "media b64 webp" (try1607 (fun () -> G1607.media_part (b64_1607 "AA1607" "image/x-icon")));
+   p1607 "media video gs query" (try1607 (fun () -> G1607.media_part (url1607 "gs://b1607/v1607.mp4?x=1607#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p1607 "contents system only" (contents1607 [ G1607.System "s1607"; G1607.System "t1607"; G1607.System "u1607" ]);
+   p1607 "contents user assistant" (contents1607 [ G1607.User "u1607"; G1607.User "v1607" ]);
+   p1607 "contents reasoning sig" (contents1607 [ asst1607 ~reasoning1607:"r1607" () ]);
+   p1607 "contents text sig reasoning sig" (contents1607 [ asst1607 ~text1607:"t1607" ~reasoning1607:"r1607" () ]);
+   p1607 "contents user content media only" (contents1607
+   [ G1607.User_content [ mcp1607 (b64_1607 "AA1607" "image/png"); tcp1607 "x1607" ] ]);
+   p1607 "contents assistant content text only" ((try contents1607 [ G1607.Assistant_content [ mcp1607 (b64_1607 "AA1607" "image/png") ] ] with Failure m1607 -> "Failure: " ^ m1607));
+   p1607 "contents result then assistant" (contents1607
+   [ G1607.Tool_result { id = "c1607"; name = "f"; content = "r1607" }; asst1607 ~text1607:"a1607" () ]);
+   p1607 "contents system user system user" (contents1607
+   [ G1607.System "s1607"; asst1607 ~text1607:"a1607" (); G1607.System "t1607" ]);
+   p1607 "contents reasoning sig only empty" (contents1607 [ asst1607 ~text_signature1607:"ts1607" ~reasoning_signature1607:"rs1607" () ]);
+   p1607 "contents empty assistant" (contents1607 [ G1607.User "" ]);
+   p1607 "contents user spaces" (contents1607 [ G1607.System "" ]);
+   p1607 "contents system tab merge" (contents1607 [ G1607.User "\r1607\t" ]);
+   p1607 "contents two results diff" (contents1607
+   [ G1607.Tool_result { id = "c1"; name = "f"; content = "r1607" };
+   G1607.Tool_result { id = "c2"; name = "f"; content = "s1607" } ]);
+   p1607 "contents user content empty" (contents1607 [ G1607.User_content [] ]);
+   p1607 "contents assistant content empty" (contents1607 [ G1607.Assistant_content [] ]);
+   p1607 "contents live3 call keep" (contents1607 ~model1607:"gemini-4-pro"
+   [ asst1607 ~tool_calls1607:[ call1607 "id1607" "f" () ] () ]);
+   p1607 "contents gemini2 call omit" (contents1607 ~model1607:"gemini-2-flash"
+   [ asst1607 ~tool_calls1607:[ call1607 "id1607" "f" () ] () ]);
+   p1607 "contents user emoji" (contents1607 [ G1607.System "\240\159\152\1281607 & \"q\"" ]);
+   p1607 "contents system tags" (contents1607 [ G1607.User " 1607 " ]);
+   p1607 "contents assistant text spaces" (contents1607 [ asst1607 ~reasoning1607:"\n1607\t" () ]);
+   (* H calls results tool content (24) *)
+   p1607 "calls four unsigned" (contents1607 [ asst1607 ~tool_calls1607:
+   [ call1607 "c1" "a" ~signature1607:"s1" (); call1607 "c2" "b" ~signature1607:"s2" () ] () ]);
+   p1607 "calls signed first only" (contents1607 [ asst1607 ~tool_calls1607:
+   [ call1607 "c1" "a" (); call1607 "c2" "b" (); call1607 "c3" "c" ~signature1607:"s1607" () ] () ]);
+   p1607 "calls signed last only" (contents1607 [ asst1607 ~tool_calls1607:
+   [ call1607 "c1" "a" ~signature1607:" " (); call1607 "c2" "b" ~signature1607:"\t" () ] () ]);
+   p1607 "call input string" (contents1607 [ asst1607 ~tool_calls1607:[ call1607 "c1607" "f" ~input1607:(str1607 "1607") () ] () ]);
+   p1607 "call input int" (contents1607 [ asst1607 ~tool_calls1607:[ call1607 "c1607" "f" ~input1607:(Message.Int 1607) () ] () ]);
+   p1607 "call input bool" (contents1607 [ asst1607 ~tool_calls1607:[ call1607 "c1607" "f" ~input1607:(Message.Bool true) () ] () ]);
+   p1607 "call input nested array" (contents1607 [ asst1607 ~tool_calls1607:[ call1607 "c1607" "f"
+   ~input1607:(Message.Array [ Message.Int 1607; str1607 "x1607" ]) () ] () ]);
+   p1607 "result spaces content" (contents1607 [ G1607.Tool_result { id = "c1607"; name = "f"; content = " " } ]);
+   p1607 "result json like" (contents1607 [ G1607.Tool_result { id = "c1607"; name = "f"; content = "{\"x\":1607}" } ]);
+   p1607 "results same id diff name" (contents1607
+   [ G1607.Tool_result { id = "c1607"; name = "f"; content = "r1607" };
+   G1607.Tool_result { id = "c1607"; name = "g"; content = "r1607" } ]);
+   p1607 "tool content media only modern" (contents1607 [ G1607.Tool_result_content { id = "c1607"; name = "f";
+   content = [ mcp1607 (b64_1607 "AA1607" "image/png") ] } ]);
+   p1607 "tool content legacy text only" (contents1607 ~model1607:"gemini-2.5-pro"
+   [ G1607.Tool_result_content { id = "c1607"; name = "f"; content = [ tcp1607 "a1607"; mcp1607 (b64_1607 "AA1607" "image/png") ] } ]);
+   p1607 "pending flush by user" ((try contents1607 [ G1607.Tool_result_content { id = "c1607"; name = "f";
+   content = [ mcp1607 (url1607 "gs://b1607/v1607.mp4" "video/mp4") ] }; asst1607 ~text1607:"next1607" () ] with Failure m1607 -> "Failure: " ^ m1607));
+   p1607 "pending flush by result" (contents1607 [ G1607.Tool_result_content { id = "c1607"; name = "f";
+   content = [ mcp1607 (b64_1607 "AA1607" "image/png") ] };
+   G1607.User "u1607" ]);
+   p1607 "result omit gemini2" (contents1607 ~model1607:"gemini-2.5-flash"
+   [ G1607.Tool_result { id = "c1607"; name = "f"; content = "r1607" } ]);
+   p1607 "result keep gemini3" (contents1607 ~model1607:"gemini-4-pro"
+   [ G1607.Tool_result { id = "c1607"; name = "f"; content = "r1607" } ]);
+   p1607 "call name unicode" (contents1607 [ asst1607 ~tool_calls1607:[ call1607 "c1607" "f1607/g" () ] () ]);
+   p1607 "call id spaces" (contents1607 [ asst1607 ~tool_calls1607:[ call1607 " c1607 " "f1607" () ] () ]);
+   p1607 "result name empty" (contents1607 [ G1607.Tool_result { id = "c1607"; name = ""; content = "r1607" } ]);
+   p1607 "tool content three texts" (contents1607 [ G1607.Tool_result_content { id = "c1607"; name = "f";
+   content = [ mcp1607 (b64_1607 "AA1607" "image/png"); mcp1607 (b64_1607 "BB1607" "image/jpeg") ] } ]);
+   p1607 "tool content media text media" (contents1607 [ G1607.Tool_result_content { id = "c1607"; name = "f";
+   content = [ tcp1607 "pre1607"; mcp1607 (b64_1607 "AA1607" "image/png") ] } ]);
+   p1607 "tool content legacy bytes text" ((try contents1607 ~model1607:"gemini-2.5-flash"
+   [ G1607.Tool_result_content { id = "c1607"; name = "f"; content =
+   [ tcp1607 "head1607"; mcp1607 (url1607 "gs://b1607/a1607.mp3" "audio/mpeg") ] } ] with Failure m1607 -> "Failure: " ^ m1607));
+   p1607 "tool content modern ref inline" ((try contents1607 [ G1607.Tool_result_content { id = "c1607"; name = "f";
+   content = [ mcp1607 (ref1607 "google" "files/1607" "image/png"); tcp1607 "cap1607" ] } ] with Failure m1607 -> "Failure: " ^ m1607));
+   p1607 "calls text reasoning calls" (contents1607 [ asst1607 ~text1607:"t1607"
+   ~tool_calls1607:[ call1607 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1607 [ G1607.User "hi1607" ] in
+   p1607 "gen temp zero" (gen1607 { req0 with temperature = Some 1.607 });
+   p1607 "gen temp negative" (gen1607 { req0 with temperature = Some (-1.) });
+   p1607 "gen top p one" (gen1607 { req0 with top_p = Some 1. });
+   p1607 "gen top k zero" (gen1607 { req0 with top_k = Some 0 });
+   p1607 "gen seed negative" (gen1607 { req0 with seed = Some (-1607) });
+   p1607 "gen max zero" (gen1607 { req0 with max_tokens = Some 0 });
+   p1607 "gen penalties zero" (gen1607 { req0 with frequency_penalty = Some (-1.607); presence_penalty = Some 1.607 });
+   p1607 "gen stop empty list" (gen1607 { req0 with stop = Some [ ""; "" ] });
+   p1607 "gen stop one empty" (gen1607 { req0 with stop = Some [ "a1607"; "a1607"; "b1607" ] });
+   p1607 "gen budget zero" (gen1607 { req0 with options = { G1607.default_options with thinking_config =
+   Some { G1607.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p1607 "gen budget negative" (gen1607 { req0 with options = { G1607.default_options with thinking_config =
+   Some { G1607.thinking_budget = Some (-1607); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p1607 "gen include false" (gen1607 { req0 with options = { G1607.default_options with thinking_config =
+   Some { G1607.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p1607 "gen level high" (gen1607 { req0 with options = { G1607.default_options with thinking_config =
+   Some { G1607.thinking_budget = None; include_thoughts = None; thinking_level = Some "low1607" } } });
+   p1607 "gen level High caps" (gen1607 { req0 with options = { G1607.default_options with thinking_config =
+   Some { G1607.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p1607 "gen level empty" (gen1607 { req0 with options = { G1607.default_options with thinking_config =
+   Some { G1607.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p1607 "body cached spaces" (body1607 { req0 with options = { G1607.default_options with cached_content = Some "cachedContents/abc1607" } });
+   p1607 "body tier flex" (body1607 { req0 with options = { G1607.default_options with service_tier = Some "flex1607" } });
+   p1607 "body tier unknown" (body1607 { req0 with options = { G1607.default_options with service_tier = Some "priority" } });
+   p1607 "body labels empty key val" (body1607 { req0 with options = { G1607.default_options with
+   labels = [ ("", "v1607"); ("k1607", "") ] } });
+   p1607 "body safety array" (body1607 { req0 with options = { G1607.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p1607 "body safety null" (body1607 { req0 with options = { G1607.default_options with
+   safety_settings = Some Message.Null } });
+   p1607 "body safety int" (body1607 { req0 with options = { G1607.default_options with
+   safety_settings = Some (Message.Int 1607) } });
+   p1607 "body system one empty" (body1607 { req0 with system = [ ""; "" ] });
+   p1607 "body tools two" (body1607 { req0 with tools = [ tool1607 "f1607"; tool1607 "g1607" ] });
+   p1607 "body choice required no tools" (body1607 { req0 with tool_choice = Some G1607.Auto });
+   p1607 "body choice auto tools" (body1607 { req0 with tools = [ tool1607 "f1607" ]; tool_choice = Some (G1607.Function "f1607") });
+   p1607 "body model legacy" (body1607 (req1607 ~model1607:"gemini-2.0-flash" [ G1607.User "hi1607" ]));
+   p1607 "gen all fields" (gen1607 { req0 with max_tokens = Some 3214; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 1607; stop = Some [ "x1607" ] });
+   (* J error of event (16) *)
+   let eoe s = err1607 (G1607.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1607 "err code 400 plain" (eoe {|{"error":{"message":"ia1607","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p1607 "err code 401" (eoe {|{"error":{"message":"ua1607","code":401,"status":"UNAUTHENTICATED"}}|});
+   p1607 "err code 403 plain" (eoe {|{"error":{"message":"pd1607","code":403}}|});
+   p1607 "err code 429 plain" (eoe {|{"error":{"message":"rl1607","code":429}}|});
+   p1607 "err code 500 plain" (eoe {|{"error":{"message":"int1607","code":500}}|});
+   p1607 "err code 502" (eoe {|{"error":{"message":"bg1607","code":502}}|});
+   p1607 "err code 503 no status" (eoe {|{"error":{"message":"de1607","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p1607 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1607","code":499}}|});
+   p1607 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p1607 "err code string numeric" (eoe {|{"error":{"message":"m1607","code":"429"}}|});
+   p1607 "err code float" (eoe {|{"error":{"message":"m1607","code":400.5}}|});
+   p1607 "err null fields" (eoe {|{"error":[]}|});
+   p1607 "err empty object" (eoe {|{"error":1607}|});
+   p1607 "err details message" (eoe {|{"error":{"message":"m1607","code":400,"details":[{"x":1607}]}}|});
+   p1607 "err status lowercase" (eoe {|{"error":{"message":"m1607","code":400,"status":"invalid_argument"}}|});
+   p1607 "err top level string" (eoe {|"e1607"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1607.map_finish_reason r tc) in
+   p1607 "fin stop no tools" (fin (Some "STOP") false);
+   p1607 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p1607 "fin safety no tools" (fin (Some "SAFETY") true);
+   p1607 "fin recitation" (fin (Some "RECITATION") false);
+   p1607 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p1607 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p1607 "fin spii" (fin (Some "SPII") false);
+   p1607 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p1607 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p1607 "fin other" (fin (Some "OTHER") false);
+   p1607 "fin unspecified no tools" (fin None false);
+   p1607 "terminal stop" (match G1607.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p1607 "terminal max tokens" (match G1607.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p1607 "terminal other" (match G1607.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p1607 "terminal none" (match G1607.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p1607 "filtered recitation" (b1607 (G1607.content_filtered (Some "IMAGE_SAFETY")));
+   p1607 "filtered blocklist" (b1607 (G1607.content_filtered (Some "SPII")));
+   p1607 "filtered spii" (b1607 (G1607.content_filtered (Some "BLOCKLIST")));
+   p1607 "filtered none" (b1607 (G1607.content_filtered (Some "MAX_TOKENS")));
+   p1607 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1607.content_filter_reasons)
+   (List.length G1607.error_finish_reasons) (List.length G1607.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1607 (G1607.map_usage (Stream.Json.parse_opt s)) in
+   p1607 "usage prompt only" (mu {|{"promptTokenCount":3214,"candidatesTokenCount":1607}|});
+   p1607 "usage candidates only" (mu {|{"candidatesTokenCount":3214,"thoughtsTokenCount":1607}|});
+   p1607 "usage total only" (mu {|{"totalTokenCount":3214,"promptTokenCount":1607}|});
+   p1607 "usage thoughts only" (mu {|{"promptTokenCount":1607,"cachedContentTokenCount":3214,"thoughtsTokenCount":1607}|});
+   p1607 "usage cached only" (mu {|{"toolUsePromptTokenCount":1607,"thoughtsTokenCount":1607,"candidatesTokenCount":1607}|});
+   p1607 "usage tooluse only" (mu {|{"promptTokenCount":-1607,"candidatesTokenCount":1607}|});
+   p1607 "usage negative prompt" (mu {|{"totalTokenCount":1607.9,"promptTokenCount":3214.5}|});
+   p1607 "usage float counts" (mu {|{"promptTokenCount":1607,"cost":1607}|});
+   p1607 "usage cost string" (mu {|{"trafficType":"ON_DEMAND1607","promptTokenCount":1607}|});
+   p1607 "usage empty object" (mu {|null|});
+   p1607 "usage null json" (mu {|{"promptTokenCount":1607,"candidatesTokenCount":1607,"totalTokenCount":3214,"cachedContentTokenCount":1607,"thoughtsTokenCount":1607,"toolUsePromptTokenCount":1607,"cost":1.607}|});
+   p1607 "usage extra fields" (mu {|{"candidatesTokenCount":1607,"totalTokenCount":1607}|});
+   let cont ss = usage1607 (G1607.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1607 "continued empty" (cont [ {|{"candidatesTokenCount":1607,"cost":2.607}|} ]);
+   p1607 "continued single" (cont [ {|{"promptTokenCount":1607,"candidatesTokenCount":5}|}; {|{"promptTokenCount":3214,"candidatesTokenCount":6}|}; {|{"promptTokenCount":1607,"candidatesTokenCount":7}|} ]);
+   p1607 "continued three cost" (cont
+   [ {|{"promptTokenCount":1607,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p1607 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":1607,"totalTokenCount":3214}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":1607}|} ]);
+   p1607 "continued cached sum" (cont
+   [ {|{"promptTokenCount":1607,"cost":1.607}|}; {|{"promptTokenCount":3214,"cost":0.444}|} ]);
+   p1607 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":1607}|}; {|{"candidatesTokenCount":3214}|} ]);
+   p1607 "sum tokens empty" (match G1607.sum_tokens [ Some 3214.; Some (-1607.) ] with None -> "none" | Some f -> string_of_float f);
+   p1607 "sum tokens single neg" (match G1607.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1607 "step text finish same" (seq1607
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi1607","thought":true}]}}]}|} ]);
+   p1607 "step call finish same" (seq1607
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre1607"},{"functionCall":{"id":"c1607","name":"f","args":{"x":1607}}}]}}]}|} ]);
+   p1607 "step reasoning only frame" (step1_1607 (cand1607 {|{"thoughtSignature":"ts1607"}|}));
+   p1607 "step two calls same frame" (step1_1607 (cand1607
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":1607}}}|}));
+   p1607 "step thought sig only part" (step1_1607 (cand1607 {|{"text":"t1607","thought":true,"thoughtSignature":"sig1607"}|}));
+   p1607 "step text empty no thought" (seq1607 [ cand1607 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1607 "step call args string" (step1_1607 (cand1607 {|{"functionCall":{"id":"c1607","name":"f","args":"1607"}}|}));
+   p1607 "step call args int" (step1_1607 (cand1607 {|{"functionCall":{"id":"c1607","name":"f","args":[1607]}}|}));
+   p1607 "step call args null" (step1_1607 (cand1607 {|{"functionCall":{"id":"c1607","name":"f","args":null}}|}));
+   p1607 "step call args array" (step1_1607 (cand1607 {|{"functionCall":{"id":1607,"name":"f","args":{}}}|}));
+   p1607 "step call id numeric" (step1_1607 (cand1607 {|{"functionCall":{"id":"c1607","name":1607,"args":{}}}|}));
+   p1607 "step call name numeric" (step1_1607 (cand1607 {|{"functionCall":{"id":"c1607","name":"f"}}|}));
+   p1607 "step executable code part" (step1_1607 (cand1607 {|{"executableCode":{"language":"PYTHON","code":"x=1607"}}|}));
+   p1607 "step inline missing mime" (step1_1607 (cand1607 {|{"inlineData":{"data":"AA1607"}}|}));
+   p1607 "step inline missing data" (step1_1607 (cand1607 {|{"inlineData":{"mimeType":"image/png","data":1607}}|}));
+   p1607 "step file data part" (step1_1607 (cand1607 {|{"fileData":{"fileUri":"gs://b1607/v1607.mp4"}}|}));
+   p1607 "step candidate index" (step1_1607
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p1607 "step finish numeric" (seq1607 [ {|{"candidates":[{"finishReason":1607}]}|} ]);
+   p1607 "step usage only frame" (seq1607 [ {|{"usageMetadata":"u1607"}|} ]);
+   p1607 "step feedback other" (seq1607 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p1607 "step error code string" (step1_1607 {|{"error":{"message":"m1607","code":503,"status":"UNAVAILABLE"}}|});
+   p1607 "step candidates empty" (seq1607 [ {|{"candidates":[{}]}|} ]);
+   p1607 "step candidates null" (seq1607 [ {|{"candidates":[1607]}|} ]);
+   p1607 "step top array" (step1_1607 {|[]|});
+   p1607 "step top number" (step1_1607 {|1607|});
+   p1607 "step role MODEL caps" (step1_1607 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi1607"}]}}]}|});
+   p1607 "step text thought false" (step1_1607 (cand1607 {|{"text":"hi1607","thought":"true"}|}));
+   p1607 "step text thought string" (step1_1607 (cand1607 {|{"text":"hi1607"},{"functionCall":{"id":"c1607","name":"f","args":{}},"thoughtSignature":"cs1607"}|}));
+   (* N seq finish next sse (16) *)
+   p1607 "seq text then error" (seq1607 [ cand1607 {|{"text":"hi1607","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p1607 "seq call finish max" (seq1607 [ cand1607 {|{"functionCall":{"id":"c1607","name":"f","args":{}}}|};
+   {|{"error":{"message":"m1607","code":500}}|} ]);
+   p1607 "seq next before any" (seqnr1607 [ `N; `S {|{"text":"hi1607"}|}; `N ]);
+   p1607 "seq next after finish" (seqnr1607 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late1607"}|} ]);
+   p1607 "sse crlf" (evs1607 (G1607.parse_sse ("data: " ^ cand1607 {|{"text":"hi1607"}|} ^ "\r\n\r\n")));
+   p1607 "sse multiline data" (evs1607 (G1607.parse_sse ("event: message1607\ndata: " ^ cand1607 {|{"text":"hi1607"}|} ^ "\n\n")));
+   p1607 "sse done marker" (evs1607 (G1607.parse_sse "data: [DONE] \n\n"));
+   p1607 "sse empty body" (evs1607 (G1607.parse_sse ": only1607\n\n"));
+   p1607 "sse include raw error" (evs1607 (G1607.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1607\",\"code\":503}}\n\n"));
+   p1607 "seq two finishes" (seq1607 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1607 "seq feedback then finish" (seq1607 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1607 "seq usage twice finish" (seq1607
+   [ {|{"usageMetadata":{"promptTokenCount":1607,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":3214,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1607 "sse custom route valid" (evs1607 (G1607.parse_sse ~route:"vertex/generate1607"
+   ("data: " ^ cand1607 {|{"text":"hi1607"}|} ^ "\n\n")));
+   p1607 "sse custom metadata key" (evs1607 (G1607.parse_sse ~metadata_key:"vertex1607"
+   ("data: " ^ cand1607 {|{"text":"hi1607"}|} ^ "\n\n")));
+   p1607 "seq reasoning call sig" (seq1607 [ cand1607 {|{"text":"r1607","thought":true,"thoughtSignature":"rs1607"}|};
+   cand1607 {|{"functionCall":{"id":"c1607","name":"f","args":{}},"thoughtSignature":"cs1607"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1607 "finish events empty parser" (evs1607 (Ok (G1607.finish_events (G1607.create_parser ()))))
+   end in
+   let all1607 = List.rev !M1607.collected1607 in
+   let slice1607 a1607 b1607 =
+     List.filteri (fun i1607 _ -> i1607 >= a1607 && i1607 < b1607) all1607
+   in
+   check "D1607 1 path consts"
+     (slice1607 0 8 =
+      [
+        "/models/m1607;x:streamGenerateContent?alt=sse";
+        "/models/m1607(y):streamGenerateContent?alt=sse";
+        "/models/m1607&x:streamGenerateContent?alt=sse";
+        "/models/m1607%q:streamGenerateContent?alt=sse";
+        "/models/models//m1607:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|3726|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini1607 false true true" ])
+   ;
+   check "D1607 2 legacy suffix punct"
+     (slice1607 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1607 3 legacy version caps"
+     (slice1607 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1607 4 omits majors"
+     (slice1607 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1607 5 omits live gemma"
+     (slice1607 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1607 6 fit escape wrap"
+     (slice1607 40 48 =
+      [
+        "803";
+        "1607";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-1607";
+        "5" ])
+   ;
+   check "D1607 7 escape tool schema"
+     (slice1607 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"1607\"&amp;&lt;&gt;";
+        "&amp;quot;1607&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra1607\\nb1607\\n</system-update>" ])
+   ;
+   check "D1607 8 tool config media"
+     (slice1607 56 64 =
+      [
+        "{\"text\":\"v1607 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s1607\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"1607\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"1607\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1607 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f1607\"]}}" ])
+   ;
+   check "D1607 9 media ref bytes"
+     (slice1607 64 72 =
+      [
+        "\240\159\152\128&amp;1607";
+        "<system-update>\\n&lt;&lt;1607&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f1607\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string1607\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b1607/v1607.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1607 10 media types gs"
+     (slice1607 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1607\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzE2MDc=\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA1607\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA1607\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA1607\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D1607 11 contents system sig"
+     (slice1607 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA1607\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1607/v1607.mp4?x=1607#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1607\\n</system-update>\"},{\"text\":\"<system-update>\\nt1607\\n</system-update>\"},{\"text\":\"<system-update>\\nu1607\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1607\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v1607\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1607\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1607\",\"thought\":true},{\"text\":\"t1607\"}]}]" ])
+   ;
+   check "D1607 12 contents empty lists"
+     (slice1607 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1607\"}},{\"text\":\"x1607\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1607\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1607\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1607\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1607\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1607\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt1607\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r1607\\t\"}]}]" ])
+   ;
+   check "D1607 13 contents omit emoji"
+     (slice1607 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1607\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1607\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\1281607 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 1607 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n1607\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D1607 14 calls signed inputs"
+     (slice1607 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1607\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1607\",\"name\":\"f\",\"args\":\"1607\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1607\",\"name\":\"f\",\"args\":1607},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1607\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1607\",\"name\":\"f\",\"args\":[1607,\"x1607\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D1607 15 call inputs results"
+     (slice1607 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":1607}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1607\"}}},{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1607\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1607\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1607\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1607/v1607.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next1607\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1607\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1607\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1607\"}}}]}]" ])
+   ;
+   check "D1607 16 tool content pending"
+     (slice1607 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1607\",\"name\":\"f1607/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c1607 \",\"name\":\"f1607\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r1607\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1607\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1607\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre1607\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1607\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1607\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1607\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1607\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1607\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D1607 17 result omit keep"
+     (slice1607 128 136 =
+      [
+        "{\"temperature\":1.607}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-1607}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-1.607,\"presencePenalty\":1.607}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D1607 18 tool content order"
+     (slice1607 136 144 =
+      [
+        "{\"stopSequences\":[\"a1607\",\"a1607\",\"b1607\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-1607,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low1607\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc1607\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}]}" ])
+   ;
+   check "D1607 19 gen temp top seed"
+     (slice1607 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"serviceTier\":\"flex1607\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"labels\":{\"\":\"v1607\",\"k1607\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"safetySettings\":1607}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1607\",\"description\":\"d-f1607\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1607\",\"description\":\"d-g1607\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1607 20 gen budget level body"
+     (slice1607 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1607\",\"description\":\"d-f1607\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1607\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1607\"}]}]}";
+        "{\"maxOutputTokens\":3214,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":1607,\"stopSequences\":[\"x1607\"]}";
+        "problem=invalid-request message=ia1607 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia1607\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua1607 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua1607\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd1607 status=403 code=- body={\"error\":{\"message\":\"pd1607\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl1607 status=429 code=- body={\"error\":{\"message\":\"rl1607\",\"code\":429}} cause=-" ])
+   ;
+   check "D1607 21 body tier labels safety"
+     (slice1607 160 168 =
+      [
+        "problem=internal message=int1607 status=500 code=- body={\"error\":{\"message\":\"int1607\",\"code\":500}} cause=-";
+        "problem=internal message=bg1607 status=502 code=- body={\"error\":{\"message\":\"bg1607\",\"code\":502}} cause=-";
+        "problem=internal message=de1607 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de1607\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc1607 status=499 code=- body={\"error\":{\"message\":\"cc1607\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m1607 status=- code=429 body={\"error\":{\"message\":\"m1607\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m1607 status=400 code=- body={\"error\":{\"message\":\"m1607\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D1607 22 body system tools choice"
+     (slice1607 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":1607} cause=-";
+        "problem=invalid-request message=m1607 status=400 code=- body={\"error\":{\"message\":\"m1607\",\"code\":400,\"details\":[{\"x\":1607}]}} cause=-";
+        "problem=invalid-request message=m1607 status=400 code=invalid_argument body={\"error\":{\"message\":\"m1607\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e1607\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D1607 23 error codes status"
+     (slice1607 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D1607 24 error fields top"
+     (slice1607 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D1607 25 finish mapping terminal"
+     (slice1607 192 200 =
+      [
+        "in=3214. out=1607. noncached=3214. cached=- reasoning=- total=4821. cost=- src=-";
+        "in=- out=4821. noncached=- cached=- reasoning=1607. total=4821. cost=- src=-";
+        "in=1607. out=- noncached=1607. cached=- reasoning=- total=3214. cost=- src=-";
+        "in=1607. out=- noncached=0. cached=3214. reasoning=1607. total=1607. cost=- src=-";
+        "in=1607. out=3214. noncached=1607. cached=- reasoning=1607. total=4821. cost=- src=-";
+        "in=-1607. out=1607. noncached=-1607. cached=- reasoning=- total=0. cost=- src=-";
+        "in=3214.5 out=- noncached=3214.5 cached=- reasoning=- total=1607.9 cost=- src=-";
+        "in=1607. out=- noncached=1607. cached=- reasoning=- total=1607. cost=1607. src=provider" ])
+   ;
+   check "D1607 26 filtered usage single"
+     (slice1607 200 208 =
+      [
+        "in=1607. out=- noncached=1607. cached=- reasoning=- total=1607. cost=- src=-";
+        "None";
+        "in=3214. out=3214. noncached=1607. cached=1607. reasoning=1607. total=3214. cost=1.607 src=provider";
+        "in=- out=1607. noncached=- cached=- reasoning=- total=1607. cost=- src=-";
+        "in=- out=1607. noncached=- cached=- reasoning=- total=1607. cost=2.607 src=provider";
+        "in=1607. out=18. noncached=1607. cached=- reasoning=- total=1625. cost=- src=-";
+        "in=1607. out=3. noncached=1507. cached=100. reasoning=- total=1610. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1657. total=- cost=- src=-" ])
+   ;
+   check "D1607 27 usage combos continued"
+     (slice1607 208 216 =
+      [
+        "in=1607. out=- noncached=1607. cached=- reasoning=- total=1607. cost=2.051 src=provider";
+        "in=- out=4821. noncached=- cached=- reasoning=- total=4821. cost=- src=-";
+        "1607.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1607 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre1607 native=None | Text_end text-0 native=None | Tool_call c1607 f {\"x\":1607} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":1607} native=None" ])
+   ;
+   check "D1607 28 continued sum parser"
+     (slice1607 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1607 native=google={\"thoughtSignature\":\"sig1607\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c1607 f \"1607\" native=None";
+        "Ok[1] Tool_call c1607 f [1607] native=None";
+        "Ok[1] Tool_call c1607 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c1607 f {} native=None" ])
+   ;
+   check "D1607 29 parser calls args"
+     (slice1607 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA1607\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":1607}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D1607 30 parser parts candidates"
+     (slice1607 232 240 =
+      [
+        "Error problem=internal message=m1607 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m1607\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1607 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1607 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi1607 native=None | Text_end text-0 native=None | Tool_call c1607 f {} native=google={\"thoughtSignature\":\"cs1607\"}" ])
+   ;
+   check "D1607 31 seq next sse"
+     (slice1607 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1607 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c1607 f {} native=None ;; Error problem=internal message=m1607 status=500 code=- body={\"error\":{\"message\":\"m1607\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1607 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1607 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D1607 32 sse seq text finish"
+     (slice1607 248 256 =
+      [
+        "Error problem=internal message=m1607 status=503 code=- body={\"error\":{\"message\":\"m1607\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=3214. out=2. noncached=3214. cached=- reasoning=- total=3216. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1607 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1607 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1607 native=google={\"thoughtSignature\":\"rs1607\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1607\"} | Tool_call c1607 f {} native=google={\"thoughtSignature\":\"cs1607\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
