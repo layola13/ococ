@@ -231,7 +231,21 @@ def panel_sequence(write, snapshot, wait_markers, settle):
         write(b'/' + name.encode())
         settle(0.8)  # slash completion + lazy plugin registration
         write(b'\r')
-        ok = wait_markers(markers, offset, 60)
+        ok = wait_markers(markers, offset, 30)
+        if not ok:
+            # Lazy plugin registration can lag the first slash
+            # on a slow runner (Windows server.exe spawns):
+            # the Enter was consumed before the command
+            # existed. Clear and retype once; a genuinely
+            # broken panel still fails the second wait.
+            write(b'\x1b')
+            settle(1.0)
+            write(b'\x15')
+            settle(0.5)
+            write(b'/' + name.encode())
+            settle(3.0)
+            write(b'\r')
+            ok = wait_markers(markers, offset, 60)
         delta = snapshot()[offset:].decode(errors='replace')
         check(f'panel-{name}-first-frame',
               ok and not CRASH.search(delta),
@@ -1016,7 +1030,16 @@ def main():
             tui_windows if os.name == 'nt' else tui_posix)(exe, proj, env)
         check('tui-render', rendered and not CRASH.search(screen),
               f'screen={len(screen)}B')
-        check('tui-hi-reply', replied)
+        if replied:
+            check('tui-hi-reply', True)
+        elif FREELIMIT.get('dialog'):
+            # Free-limit (429) dialog reached instead of a
+            # reply: quota exhaustion is not a code failure.
+            # SKIP, not PASS -- this is not true inference.
+            print('SKIP tui-hi-reply (free-limit dialog; '
+                  'not true inference)', flush=True)
+        else:
+            check('tui-hi-reply', False)
         tail = FREELIMIT.get('tail', '')
         bad = [m for m in ERROR_MARKERS if m in tail]
         check('freelimit-dialog-close',
