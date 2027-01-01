@@ -231,7 +231,21 @@ def panel_sequence(write, snapshot, wait_markers, settle):
         write(b'/' + name.encode())
         settle(0.8)  # slash completion + lazy plugin registration
         write(b'\r')
-        ok = wait_markers(markers, offset, 60)
+        ok = wait_markers(markers, offset, 30)
+        if not ok:
+            # Lazy plugin registration can lag the first slash
+            # on a slow runner (Windows server.exe spawns):
+            # the Enter was consumed before the command
+            # existed. Clear and retype once; a genuinely
+            # broken panel still fails the second wait.
+            write(b'\x1b')
+            settle(1.0)
+            write(b'\x15')
+            settle(0.5)
+            write(b'/' + name.encode())
+            settle(3.0)
+            write(b'\r')
+            ok = wait_markers(markers, offset, 60)
         delta = snapshot()[offset:].decode(errors='replace')
         check(f'panel-{name}-first-frame',
               ok and not CRASH.search(delta),

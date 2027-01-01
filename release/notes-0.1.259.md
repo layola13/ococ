@@ -27,3 +27,4 @@ aligned 2.6.6; real-device unverified; lite tiers
 carry the lite branch tree at this version.
 
 CI fix batch: openairouter CRLF build, chat-search gate polling, mcp prompts relist race, runtest baseline re-registered (35 pre-existing verified at 258).
+Windows panel gate: retype slash once if lazy plugin registration lagged.
