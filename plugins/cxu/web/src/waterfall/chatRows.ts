@@ -483,7 +483,11 @@ function itemToRow(
   const text = primaryText(item, options.reasoning);
   const title = item.title || fallbackTitle(kind);
   const displayText = item.type === "userMessage" ? displayPromptText(item.text) : item.text;
-  const searchParts = [title, displayText, item.text, options.reasoning, item.status, item.agentName, item.agentRole].filter(
+  const searchParts = [
+    title, displayText, item.text, options.reasoning, item.status, item.agentName, item.agentRole,
+    ...(item.images ?? []).map((image) => image.name),
+    ...(item.files ?? []).flatMap((file) => [file.name, file.mediaType, file.path])
+  ].filter(
     (part): part is string => Boolean(part)
   );
   const completedPreviewUrl = kind === "assistantMessage" && !isTurnLiveStatus(turn.status) ? detectLocalPreviewUrl(item.text) : undefined;

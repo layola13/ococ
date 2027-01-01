@@ -91,6 +91,10 @@ export function ChatWaterfall({ rows: incomingRows, t, before, assistantUsageDis
   const [searchTerm, setSearchTerm] = useState("");
   const [searchScope, setSearchScope] = useState<ChatSearchScope>("all");
   const [selectedSearchIndex, setSelectedSearchIndex] = useState(0);
+  /* Media browse (empty term, image/video/file scope) lists
+     without yanking the waterfall; jump only after the
+     user picks a result or types a term. */
+  const searchJumpArmedRef = useRef(false);
   const [copiedRowKey, setCopiedRowKey] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const [messageMenu, setMessageMenu] = useState<MessageContextMenuState | null>(null);
@@ -554,7 +558,7 @@ export function ChatWaterfall({ rows: incomingRows, t, before, assistantUsageDis
 
   useEffect(() => {
     if (!interactive) return;
-    if (!searchOpen || searchResults.length === 0) {
+    if (!searchOpen || searchResults.length === 0 || !searchJumpArmedRef.current) {
       return;
     }
     const safeIndex = Math.min(selectedSearchIndex, searchResults.length - 1);
@@ -606,6 +610,7 @@ export function ChatWaterfall({ rows: incomingRows, t, before, assistantUsageDis
   }
 
   function selectSearchIndex(index: number) {
+    searchJumpArmedRef.current = true;
     if (searchResults.length === 0) {
       setSelectedSearchIndex(0);
       return;
@@ -779,10 +784,15 @@ export function ChatWaterfall({ rows: incomingRows, t, before, assistantUsageDis
               onOpen={() => {
                 setSearchOpen(true);
               }}
+              t={t}
               onClose={() => setSearchOpen(false)}
-              onTermChange={setSearchTerm}
-              onScopeChange={setSearchScope}
+              onTermChange={(value) => { searchJumpArmedRef.current = value.trim() !== ""; setSearchTerm(value); }}
+              onScopeChange={(value) => { searchJumpArmedRef.current = searchTerm.trim() !== ""; setSelectedSearchIndex(0); setSearchScope(value); }}
               onSelectIndex={selectSearchIndex}
+              onOpenMedia={(url) => {
+                if (/^https?:\/\//.test(url) && onOpenPreview) onOpenPreview(url, "side");
+                else window.open(url, "_blank", "noopener");
+              }}
             />
           </Box>
         </Box>

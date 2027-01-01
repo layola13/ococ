@@ -577,7 +577,81 @@ let collab_fields ~thread_id ~status ~input ~metadata ~output =
    id is the user message id (the turn id turn/start
    mints), so the pending composer row reconciles against
    it and history merge dedupes by id. *)
-let user_item ~id ~turn_id ~thread_id ~text ~started_at =
+(* Chat-history search panel (user 2027-01-01): user
+   attachments live on the message [files] array
+   ({data,mime,source,name?} after prompt normalization,
+   or {uri,filename?} raw); history projection used to
+   drop them, so neither the waterfall nor search could
+   see images/videos/files. Project them onto the item
+   as [images]/[files] in the front-end WorkbenchItem
+   shape. Data URIs are capped: an oversized blob keeps
+   its name/mime (honest row, no thumbnail) instead of
+   bloating every history payload. *)
+let attachment_media files =
+  let cap = 8_000_000 in
+  let images = ref [] in
+  let entries = ref [] in
+  List.iter
+    (fun file ->
+      let mime =
+        match str_field "mime" file with
+        | Some _ as value -> value
+        | None -> str_field "mediaType" file
+      in
+      let name =
+        match str_field "name" file with
+        | Some _ as value -> value
+        | None -> (
+            match str_field "filename" file with
+            | Some _ as value -> value
+            | None -> str_field "fileName" file)
+      in
+      let url =
+        match str_field "url" file with
+        | Some _ as value -> value
+        | None -> (
+            match str_field "uri" file with
+            | Some _ as value -> value
+            | None -> (
+                match (str_field "data" file, mime) with
+                | Some data, Some mime
+                  when String.length data <= cap ->
+                    Some
+                      (if starts_with "data:" data then data
+                       else "data:" ^ mime ^ ";base64," ^ data)
+                | _ -> None))
+      in
+      let path = str_field "path" file in
+      entries :=
+        obj
+          (opt_str "name"
+             (match name with
+              | Some _ as value -> value
+              | None -> Some "attachment")
+          @ opt_str "mediaType" mime
+          @ opt_str "url" url
+          @ opt_str "path" path)
+        :: !entries;
+      match (mime, url) with
+      | Some mime, Some url when starts_with "image/" mime ->
+          images :=
+            obj ([ ("url", s url) ] @ opt_str "name" name)
+            :: !images
+      | _ -> ())
+    files;
+  (List.rev !images, List.rev !entries)
+
+let media_fields files =
+  match files with
+  | [] -> []
+  | _ ->
+      let images, entries = attachment_media files in
+      (if images = [] then []
+       else [ ("images", Json.Array images) ])
+      @ [ ("files", Json.Array entries) ]
+
+let user_item ~files ~id ~turn_id ~thread_id ~text
+    ~started_at =
   obj
     ([ ("id", s id);
        ("type", s "userMessage");
@@ -592,6 +666,7 @@ let user_item ~id ~turn_id ~thread_id ~text ~started_at =
                [ ("type", s "text");
                  ("text", s text);
                  ("text_elements", Json.Array []) ] ] ) ]
+    @ media_fields files
     @ opt_field "startedAt" started_at)
 
 let tool_output_text content =
@@ -670,6 +745,22 @@ let item_of_content ~thread_id ~message_id ~index content =
                 [ ("output", s output);
                   ("aggregatedOutput", s output) ]
               else [])
+           @ media_fields
+               (match
+                  Option.bind state (Json.find "content")
+                with
+                | Some (Json.Array items) ->
+                    List.filter
+                      (fun item ->
+                        str_field "mime" item <> None
+                        || str_field "mediaType" item <> None
+                        ||
+                        match str_field "type" item with
+                        | Some ("file" | "image" | "video") ->
+                            true
+                        | _ -> false)
+                      items
+                | _ -> [])
            @ (match
                 Option.bind state (Json.find "error")
               with
@@ -732,8 +823,13 @@ let turns_of_messages ~thread_id messages =
       match str_field "type" message with
       | Some "user" ->
           flush ();
+          let files =
+            match Json.find "files" message with
+            | Some (Json.Array files) -> files
+            | _ -> []
+          in
           let item =
-            user_item ~id ~turn_id:id ~thread_id
+            user_item ~files ~id ~turn_id:id ~thread_id
               ~text:(str_field_default "text" "" message)
               ~started_at:created
           in
@@ -1314,7 +1410,7 @@ let ext_turns record =
       if role = "user" then (
         flush ();
         let item =
-          user_item ~id:item_id ~turn_id:item_id ~thread_id
+          user_item ~files:[] ~id:item_id ~turn_id:item_id ~thread_id
             ~text ~started_at:(Option.map num ts)
         in
         current := Some (item_id, ts, [ item ]))
@@ -3626,7 +3722,7 @@ let rpc dispatch state ~method_ ~params =
         let prompt_id = mint_turn_id () in
         Hashtbl.replace state.watched thread_id ();
         let user =
-          user_item ~id:prompt_id ~turn_id:prompt_id ~thread_id
+          user_item ~files:[] ~id:prompt_id ~turn_id:prompt_id ~thread_id
             ~text ~started_at:(Some (num (now_s ())))
         in
         let agent =
@@ -3736,7 +3832,7 @@ let rpc dispatch state ~method_ ~params =
                 (AAAA---BBBB instead of A-B-A-B, user
                 2026-12-31). *)
              let item =
-               user_item ~id:prompt_id ~turn_id ~thread_id ~text
+               user_item ~files ~id:prompt_id ~turn_id ~thread_id ~text
                  ~started_at:(Some (num (now_s ())))
              in
              state.pending_notifications <-

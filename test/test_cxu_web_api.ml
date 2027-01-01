@@ -53,7 +53,7 @@ let dispatch ~method_ ~path ~query:_ ~body =
       Some
         ( 200,
           json
-            {|{"data":[{"id":"msg_1","type":"user","text":"hello","time":{"created":1700000000000}},{"id":"msg_2","type":"assistant","parentID":"msg_1","model":{"providerID":"relay1/g1","id":"m1"},"tokens":{"input":100,"output":50,"reasoning":10,"cache":{"read":1000,"write":20}},"cost":0,"content":[{"type":"tool","id":"t0","name":"todowrite","state":{"status":"completed","input":{"todos":[{"content":"step one","status":"completed"},{"content":"step two","status":"in_progress"}]},"content":[{"type":"text","text":"ok"}]}},{"type":"tool","id":"t9","name":"subagent","state":{"status":"completed","input":{"agent":"general","description":"explore","prompt":"look around"},"metadata":{"sessionID":"ses_child"},"content":[{"type":"text","text":"child report"}]}},{"type":"text","text":"world"},{"type":"tool","id":"t1","name":"bash","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"out"}]}}],"time":{"created":1700000001000,"completed":1700000002000}},{"id":"msg_3","type":"user","text":"again","time":{"created":1700000003000}},{"id":"msg_4","type":"assistant","parentID":"msg_3","model":{"providerID":"other","id":"free1"},"tokens":{"input":200,"output":20,"reasoning":0,"cache":{"read":0,"write":0}},"cost":0,"content":[{"type":"text","text":"second"}],"time":{"created":1700000004000,"completed":1700000005000}}],"cursor":{"next":null}}|} )
+            {|{"data":[{"id":"msg_1","type":"user","text":"hello","files":[{"data":"iVBORw0KGgo=","mime":"image/png","name":"cat.png"},{"data":"AAAA","mime":"video/mp4","name":"clip.mp4"},{"mime":"application/pdf","name":"spec.pdf","uri":"file:///tmp/spec.pdf"}],"time":{"created":1700000000000}},{"id":"msg_2","type":"assistant","parentID":"msg_1","model":{"providerID":"relay1/g1","id":"m1"},"tokens":{"input":100,"output":50,"reasoning":10,"cache":{"read":1000,"write":20}},"cost":0,"content":[{"type":"tool","id":"t0","name":"todowrite","state":{"status":"completed","input":{"todos":[{"content":"step one","status":"completed"},{"content":"step two","status":"in_progress"}]},"content":[{"type":"text","text":"ok"}]}},{"type":"tool","id":"t9","name":"subagent","state":{"status":"completed","input":{"agent":"general","description":"explore","prompt":"look around"},"metadata":{"sessionID":"ses_child"},"content":[{"type":"text","text":"child report"}]}},{"type":"text","text":"world"},{"type":"tool","id":"t1","name":"bash","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"out"}]}}],"time":{"created":1700000001000,"completed":1700000002000}},{"id":"msg_3","type":"user","text":"again","time":{"created":1700000003000}},{"id":"msg_4","type":"assistant","parentID":"msg_3","model":{"providerID":"other","id":"free1"},"tokens":{"input":200,"output":20,"reasoning":0,"cache":{"read":0,"write":0}},"cost":0,"content":[{"type":"text","text":"second"}],"time":{"created":1700000004000,"completed":1700000005000}}],"cursor":{"next":null}}|} )
   | "POST", "/api/session/ses_1/prompt" ->
       Some (200, json {|{"data":{"id":"x","type":"user"}}|})
   | "POST", "/api/session/ses_1/model" -> Some (204, Json.Null)
@@ -303,6 +303,12 @@ let () =
   assert_true "history turn completedAt + threadId"
     (contains text {|"completedAt":1700000002|}
     && contains text {|"threadId":"ses_1"|});
+  (* chat-history search media (user 2027-01-01): user
+     attachments project as images/files, not dropped *)
+  assert_true "user attachments projected for search"
+    (contains text {|"images":[{"url":"data:image/png;base64,iVBORw0KGgo=","name":"cat.png"}]|}
+    && contains text {|"name":"clip.mp4","mediaType":"video/mp4"|}
+    && contains text {|"name":"spec.pdf","mediaType":"application/pdf","url":"file:///tmp/spec.pdf"|});
   assert_true "todowrite projects as plan card"
     (contains text {|"type":"plan"|}
     && contains text {|"step":"step one"|}
