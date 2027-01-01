@@ -7639,6 +7639,47 @@ let flag_enabled state name =
           |> List.exists (fun item -> Http_server.trim item = name)
       | None -> false)
 
+(* automation.ts prepare/resolveAction/list session resolution:
+   the creating Session is looked up first (Session.NotFoundError
+   mapped by handlers/automation.ts missingSession), a workspace
+   session may not create, directory/projectID come from the
+   owner, a prompt target Session must exist in the same project,
+   a subagent target needs the owner as parent, and shell/code
+   actions need a session. PromptActionInput.to defaults to the
+   creating Session (defaultTarget); the stored PromptAction.to
+   is required. Create's owner is the payload sessionID, update's
+   owner is the stored creating Session (a deleted owner reads as
+   no owner, existing() in the original). Existence is checked
+   through the fed session lookup, else the attached database;
+   with neither it is unverifiable and rides as before. *)
+type automation_session =
+  [ `Known of string * string * string option
+  | `Unknown
+  | `Unverifiable ]
+
+let automation_session state session_id : automation_session =
+  match state.automation_session_lookup with
+  | Some lookup -> (
+      match lookup session_id with
+      | Some info -> `Known info
+      | None -> `Unknown)
+  | None -> (
+      match state.db with
+      | Some db -> (
+          match Sqlite_store.get_session_metadata db session_id with
+          | Ok (Some session) ->
+              `Known
+                ( session.Session.projectID,
+                  session.Session.location.directory,
+                  session.Session.location.workspaceID )
+          | _ -> `Unknown)
+      | None -> `Unverifiable)
+
+let automation_session_not_found session_id =
+  error "SessionNotFoundError"
+    [ ("sessionID", Json.String session_id) ]
+    ("Session not found: " ^ session_id)
+
 (* --- artifacts --- *)
 
 let artifacts_disabled state =
@@ -8415,9 +8456,51 @@ let artifact_bundle_server_files (bundle : artifact_bundle) =
 let artifact_handler state request operation params =
   let directory = location_directory state request in
   let loc value = location_data_at directory value in
-  match artifacts_disabled state with
-  | Some response -> Some response
-  | None -> (
+  (* handlers/artifact.ts resolveLocation + core artifact.ts
+     checkSession: list/create/update naming a sessionID resolve
+     it (404 SessionNotFoundError) -- before the disabled gate
+     when no explicit directory was named (location[directory]
+     query or x-opencode-directory header), after it otherwise;
+     update checks the session before the artifact record,
+     create before the title. Resolution reuses the par765 fed
+     lookup hook with attached-db rows as fallback; a state with
+     neither cannot verify existence and rides as before. *)
+  let named_session =
+    match operation with
+    | "experimental.artifacts.list" ->
+        Http_server.query_param request "sessionID"
+    | "experimental.artifacts.create" | "experimental.artifacts.update" -> (
+        match parse_body request with
+        | Ok payload -> string_field payload "sessionID"
+        | Error _ -> None)
+    | _ -> None
+  in
+  let explicit_directory =
+    (match Http_server.query_param request "location[directory]" with
+     | Some directory -> directory <> ""
+     | None -> false)
+    ||
+    match Http_server.header request "x-opencode-directory" with
+    | Some directory -> directory <> ""
+    | None -> false
+  in
+  let unknown_session =
+    match named_session with
+    | Some session_id when automation_session state session_id = `Unknown ->
+        Some session_id
+    | _ -> None
+  in
+  match unknown_session with
+  | Some session_id when not explicit_directory ->
+      Some (automation_session_not_found session_id)
+  | _ -> (
+      match artifacts_disabled state with
+      | Some response -> Some response
+      | None -> (
+          match unknown_session with
+          | Some session_id ->
+              Some (automation_session_not_found session_id)
+          | None -> (
       let artifacts = collection state "artifact" in
       let artifact_id =
         Option.value (List.assoc_opt "artifactID" params) ~default:""
@@ -9187,7 +9270,7 @@ let artifact_handler state request operation params =
                                ("path", Json.String requested);
                              ]
                              ("Artifact file not found: " ^ requested))))
-      | _ -> None)
+      | _ -> None)))
 
 (* --- automations --- *)
 
@@ -10972,47 +11055,6 @@ let automation_strip_action action =
   | Some "shell" ->
       automation_strip_fields [ "type"; "command" ] action
   | _ -> action
-
-(* automation.ts prepare/resolveAction/list session resolution:
-   the creating Session is looked up first (Session.NotFoundError
-   mapped by handlers/automation.ts missingSession), a workspace
-   session may not create, directory/projectID come from the
-   owner, a prompt target Session must exist in the same project,
-   a subagent target needs the owner as parent, and shell/code
-   actions need a session. PromptActionInput.to defaults to the
-   creating Session (defaultTarget); the stored PromptAction.to
-   is required. Create's owner is the payload sessionID, update's
-   owner is the stored creating Session (a deleted owner reads as
-   no owner, existing() in the original). Existence is checked
-   through the fed session lookup, else the attached database;
-   with neither it is unverifiable and rides as before. *)
-type automation_session =
-  [ `Known of string * string * string option
-  | `Unknown
-  | `Unverifiable ]
-
-let automation_session state session_id : automation_session =
-  match state.automation_session_lookup with
-  | Some lookup -> (
-      match lookup session_id with
-      | Some info -> `Known info
-      | None -> `Unknown)
-  | None -> (
-      match state.db with
-      | Some db -> (
-          match Sqlite_store.get_session_metadata db session_id with
-          | Ok (Some session) ->
-              `Known
-                ( session.Session.projectID,
-                  session.Session.location.directory,
-                  session.Session.location.workspaceID )
-          | _ -> `Unknown)
-      | None -> `Unverifiable)
-
-let automation_session_not_found session_id =
-  error "SessionNotFoundError"
-    [ ("sessionID", Json.String session_id) ]
-    ("Session not found: " ^ session_id)
 
 let automation_invalid reason = invalid ~kind:"automation" reason
 
