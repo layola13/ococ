@@ -13511,19 +13511,14 @@ let permission_request_list state request =
 let permission_saved_update state request params =
   let id = Option.value (List.assoc_opt "id" params) ~default:"" in
   let saved = collection state "permission_saved" in
-  (* Rows written by always-replies live in the table; pull them
-     into the cache so update/remove see them. *)
-  if not (List.exists (fun item -> string_field item "id" = Some id) !saved)
-  then
-    saved :=
-      permission_saved_rows state (Some state.project_id)
-      @ List.filter
-          (fun item ->
-            not
-              (List.exists
-                 (fun row -> string_field row "id" = string_field item "id")
-                 (permission_saved_rows state (Some state.project_id))))
-          !saved;
+  (* saved.ts update reads the row by id alone, with no project
+     scoping (handlers/permission.ts passes no location), so
+     refresh the cache from the whole table before lookup: a row
+     from another project must update, the duplicate check must
+     see table rows that were never cached, and a stale cached
+     copy must not shadow the table. Cached-only rows (no table
+     row) survive the refresh via permission_saved_rows None. *)
+  saved := permission_saved_rows state None;
   match List.find_opt (fun item -> string_field item "id" = Some id) !saved with
   | None ->
       error "PermissionSavedNotFoundError"
@@ -13545,30 +13540,37 @@ let permission_saved_update state request params =
                 | None -> Json.Number (string_of_int now))
             | None -> Json.Number (string_of_int now)
           in
-          let updated =
-            merge
-              (Json.Object
-                 ((match string_field payload "action" with
-                  | Some action -> [ ("action", Json.String action) ]
-                  | None -> [])
-                 @ (match string_field payload "resource" with
-                    | Some resource -> [ ("resource", Json.String resource) ]
-                    | None -> [])
-                 @ [
-                     ( "time",
-                       Json.Object
-                         [
-                           ("created", created);
-                           ("updated", Json.Number (string_of_int now));
-                         ] );
-                   ]))
-              item
-          in
+          (* PermissionSaved.Info in schema field order; payload
+             excess and any cached excess never reach the wire. *)
           let action =
-            Option.value (string_field updated "action") ~default:""
+            match string_field payload "action" with
+            | Some action -> action
+            | None ->
+                Option.value (string_field item "action") ~default:""
           in
           let resource =
-            Option.value (string_field updated "resource") ~default:""
+            match string_field payload "resource" with
+            | Some resource -> resource
+            | None ->
+                Option.value (string_field item "resource") ~default:""
+          in
+          let updated =
+            Json.Object
+              [
+                ("id", Json.String id);
+                ( "projectID",
+                  Json.String
+                    (Option.value (string_field item "projectID")
+                       ~default:"") );
+                ("action", Json.String action);
+                ("resource", Json.String resource);
+                ( "time",
+                  Json.Object
+                    [
+                      ("created", created);
+                      ("updated", Json.Number (string_of_int now));
+                    ] );
+              ]
           in
           let duplicate =
             List.exists
