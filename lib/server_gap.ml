@@ -1831,6 +1831,31 @@ let sync_credentials state =
   | Some db -> load_credentials state db
   | None -> Ok ()
 
+(* core currentActive / connection.active selection: rows arrive
+   in all() order (active ASC, time_created ASC, id ASC) from
+   the database and in insertion order on the no-db path;
+   resolveConnections reverses them, so the selection is the
+   newest stored-active row of the integration, or the newest
+   row overall when none is stored active (legacy NULL-active
+   rows) -- either way the last matching row (par776-par778). *)
+let selected_credential_row rows integration_id =
+  let candidates =
+    List.filter
+      (fun item -> string_field item "integrationID" = Some integration_id)
+      rows
+  in
+  let last items =
+    List.fold_left (fun _ item -> Some item) None items
+  in
+  match
+    last
+      (List.filter
+         (fun item -> Json.find "active" item = Some (Json.Bool true))
+         candidates)
+  with
+  | Some _ as selected -> selected
+  | None -> last candidates
+
 (* core/src/integration.ts resolveConnections: connections are
    projected from the credential table at read time (own saved
    credentials newest first, then env), not frozen at seed time.
@@ -5940,15 +5965,16 @@ let oauth_env state : Oauth_exec.env =
               | None -> Hashtbl.replace storage key value);
           active_credential =
             (fun integration_id ->
-              !(collection state "credential")
-              |> List.filter (fun item ->
-                     string_field item "integrationID" = Some integration_id
-                     && Json.find "active" item = Some (Json.Bool true))
-              |> function
-              | item :: _ ->
+              (* connection.active selection, same as usage
+                 limits (par778). *)
+              match
+                selected_credential_row !(collection state "credential")
+                  integration_id
+              with
+              | Some item ->
                   Option.bind (Json.find "value" item) (fun value ->
                       Result.to_option (Credential.value_of_json value))
-              | [] -> None);
+              | None -> None);
           command_of =
             (fun ~integration_id ~method_id ->
               match find_integration state integration_id with
@@ -15691,20 +15717,15 @@ let handler state (request : Http_server.request)
          location is not signed in to Console, Unavailable as
          ServiceUnavailableError service "opencode" *)
       ignore (sync_credentials state);
+      (* usage-limits.ts get(): connection.active("opencode")
+         is the currentActive selection (par778), not the
+         oldest stored-active / legacy row. *)
       let credential =
-        !(collection state "credential")
-        |> List.filter (fun item ->
-               string_field item "integrationID" = Some "opencode")
-        |> List.sort (fun a b ->
-               let active item =
-                 Json.find "active" item = Some (Json.Bool true)
-               in
-               match (active a, active b) with
-               | true, false -> -1
-               | false, true -> 1
-               | _ -> 0)
-        |> function
-        | item :: _ -> (
+        match
+          selected_credential_row !(collection state "credential")
+            "opencode"
+        with
+        | Some item -> (
             match
               ( string_field item "id",
                 Option.bind (Json.find "value" item) (fun value ->
@@ -15712,7 +15733,7 @@ let handler state (request : Http_server.request)
             with
             | Some id, Some value -> Some (id, value)
             | _ -> None)
-        | [] -> None
+        | None -> None
       in
       let service =
         Usage_limits.make_service
