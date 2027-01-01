@@ -392804,4 +392804,811 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1607 native=google={\"thoughtSignature\":\"rs1607\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1607\"} | Tool_call c1607 f {} native=google={\"thoughtSignature\":\"cs1607\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1608 Ai_core three-hundred-sixty-sixth
+     deep boundary remainder: rotation D1605
+     Ai_core three-hundred-sixty-fifth/D1606
+     Provider_openai three-hundred-sixty-fifth/D1607
+     Provider_gemini three-hundred-sixty-fifth, this
+     Ai_core three-hundred-sixty-sixth, next
+     D1609 Provider_openai three-hundred-sixty-sixth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1605-D1607 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3216 lines with three
+     hundred sixty-five prior faces still has
+     a full remainder (180/256 values differ
+     from D1605 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1605 with
+     1608/3216 values (gen1608 flips 190/190
+     gen575 pairs reverse b->a, opposite D1605
+     base direction, same base as D1602;
+     pair142 forward exception
+     per D1605 state,
+     illegal-backslash spelling
+     normalized x1 value-preserving,
+     no new invalid escape,
+     escapes only quote/backslash/n/t/u/x,
+     tier missing measured forward-noexc
+     188, forward+single best 187 pair0,
+     reverse-noexc 1 pair142,
+     reverse+single best 0 pair142,
+     forward-adjusted-noexc 188,
+     forward-adjusted+single best 187
+     pair0, unique zero tier rev+exc,
+     see gen1608.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1608 = Ai_core in
+   let module M1608 = Ai_core.Media in
+   let module C1608 = Ai_core.Cache_policy in
+   let js1608 = Json.to_string in
+   let parse1608 s1608 =
+     match Json.parse s1608 with Ok j1608 -> j1608 | Error _ -> failwith s1608
+   in
+   let b1608 = string_of_bool in
+   let mjs1608 =
+     let rec go1608 = function
+       | Message.Null -> "null"
+       | Message.Bool x1608 -> string_of_bool x1608
+       | Message.Int i1608 -> string_of_int i1608
+       | Message.Float f1608 -> string_of_float f1608
+       | Message.String s1608 -> "\"" ^ s1608 ^ "\""
+       | Message.Array xs1608 ->
+           "[" ^ String.concat "," (List.map go1608 xs1608) ^ "]"
+       | Message.Object fs1608 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1608, v1608) -> "\"" ^ k1608 ^ "\":" ^ go1608 v1608) fs1608)
+           ^ "}"
+     in
+     go1608
+   in
+   let fo1608 = function None -> "None" | Some f1608 -> string_of_float f1608 in
+   let hex1608 s1608 =
+     String.concat ""
+       (List.init (String.length s1608)
+          (fun i1608 -> Printf.sprintf "%02x" (Char.code s1608.[i1608])))
+   in
+   let collected1608 = ref [] in
+   let p1608 _label1608 v1608 = collected1608 := v1608 :: !collected1608 in
+  (
+  (* token *)
+  p1608 "sub zero neg" (fo1608 (A1608.subtract_tokens (Some (-1608.)) (Some 1608.)));
+  p1608 "sub inf neginf" (fo1608 (A1608.subtract_tokens (Some infinity) (Some infinity)));
+  p1608 "sub nan" (fo1608 (A1608.subtract_tokens (Some 1608.) (Some nan)));
+  p1608 "sub tiny" (fo1608 (A1608.subtract_tokens (Some 1608.5) (Some 3216.)));
+  p1608 "sum frac pair" (fo1608 (A1608.sum_tokens [Some 1.608; Some 0.431; Some (-1.)]));
+  p1608 "sum big" (fo1608 (A1608.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1608 "sum two none" (fo1608 (A1608.sum_tokens [None; Some 1608.; None]));
+  p1608 "sum cancel" (fo1608 (A1608.sum_tokens [Some (-1608.); Some 1608.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1608 "visible neg o" (string_of_float (A1608.visible_output_tokens (usage (Some 4824.) (Some 1608.))));
+  p1608 "visible r half" (string_of_float (A1608.visible_output_tokens (usage (Some 0.) (Some (-1608.)))));
+  p1608 "visible neg pos r" (string_of_float (A1608.visible_output_tokens (usage None (Some 1608.))));
+  p1608 "visible none r" (string_of_float (A1608.visible_output_tokens (usage (Some (-3216.)) (Some (-1608.)))));
+  (* tool result *)
+  p1608 "trv text type" (js1608 (A1608.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1608 "trv default type" (js1608 (A1608.tool_result_value (Json.Object [("a1608", Json.Bool true)])));
+  p1608 "trv empty type" (js1608 (A1608.tool_result_value ~result_type:"content" (Json.String "x1608")));
+  p1608 "trv caps error" (js1608 (A1608.tool_result_value ~result_type:"Error" (Json.Number "1608")));
+  List.iter (fun s -> p1608 ("is_trv2 "^s) (b1608 (A1608.is_tool_result_value (parse1608 s))))
+    [{|{"type":"error","value":1608}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1608"}|}; {|{"type":"content","value":[{"type":"file","id":"f1608"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1608}]}|};
+     {|{"type":1608,"value":"x"}|};
+     {|[]|}; {|"x1608"|}; {|{"value":1608}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1608 ("san2 "^l) (hex1608 (A1608.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1608\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1608 "sanjson str top" (js1608 (A1608.sanitize_json (Json.String "\xed\xa0\x80b1608")));
+  p1608 "sanjson key surrogate" (js1608 (A1608.sanitize_json (Json.Object [("\xed\xb0\x80k1608",Json.Number "3216")])));
+  p1608 "sanjson nested arr" (js1608 (A1608.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1608",Json.Array [Json.Object [("c1608",Json.String "1608\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1608 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1608.Allow.all land lnot A1608.Allow.atom) (A1608.Allow.atom land A1608.Allow.collection) (A1608.Allow.special lor A1608.Allow.bool) 1608 (A1608.Allow.neg_infinity lor A1608.Allow.infinity) (A1608.Allow.obj land A1608.Allow.arr) (A1608.Allow.str land A1608.Allow.bool) (A1608.Allow.num lor A1608.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1608 ("repair2 "^String.escaped s) (String.escaped (A1608.repair_json s)))
+    [{|{"j":[1608,],}|}; "{'k':3216}"; {|"\ud800\udc00"|}; {|"\u1608x"|}; "\"a\\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1608 (match allow with None -> A1608.parse_partial s | Some a -> A1608.parse_partial ~allow:a s)
+    with A1608.Partial_json m -> "Partial:"^m | A1608.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1608 ("pp2 "^String.escaped s) (pp s))
+    ["0b1608"; "[1608,3216}"; {|{"a":1608]|}; "\"x1608\"y"; "[1608;3216]"; "nul1608"; "tru1608"; "fals1608";
+     "[1608.]"; "-.1608"; "1608e-"; "1608."; "\"s1608"; "[1608,3216,]"; {|{a:1608}|};
+     "[1608e-999]"; "\n [ 1608 ] \n"];
+  p1608 "pp allow num str2" (pp ~allow:A1608.Allow.num "\"s1608\"");
+  p1608 "pp allow str num2" (pp ~allow:A1608.Allow.str "1608");
+  p1608 "pp allow arr obj2" (pp ~allow:A1608.Allow.arr "true");
+  p1608 "pp allow obj arr2" (pp ~allow:A1608.Allow.obj "[1608]");
+  p1608 "pp allow inf neg2" (pp ~allow:A1608.Allow.infinity "Infinity");
+  p1608 "pp allow neginf pos2" (pp ~allow:A1608.Allow.neg_infinity "-Infinity");
+  p1608 "pp allow zero arr2" (pp ~allow:0 "1608");
+  p1608 "pp allow atom arr2" (pp ~allow:A1608.Allow.atom "[1608]");
+  (* merge *)
+  p1608 "merge patch scalar over obj" (js1608 (A1608.merge_json (parse1608 {|{"a":{"b":1608,"c":3216}}|}) (parse1608 {|{"a":3216}|})));
+  p1608 "merge arr over arr" (js1608 (A1608.merge_json (parse1608 {|{"a":[1608,3216]}|}) (parse1608 {|{"a":[3216]}|})));
+  p1608 "merge empty obj patch" (js1608 (A1608.merge_json (parse1608 {|{"a":1608,"b":3216}|}) (parse1608 {|{"c":4824}|})));
+  p1608 "merge null base" (js1608 (A1608.merge_json (Json.Array [Json.Number "1608"]) (parse1608 {|{"a":1608}|})));
+  p1608 "merge deep keep sibling" (js1608 (A1608.merge_json (parse1608 {|{"a":{"b":{"d":1608},"c":3216}}|}) (parse1608 {|{"a":{"b":{"d":3216}}}|})));
+  p1608 "merge when in patch only" (js1608 (A1608.merge_json (parse1608 {|{"a":1608}|}) (parse1608 {|{"when":{"x":1608},"a":3216}|})));
+  p1608 "merge num base obj patch" (js1608 (A1608.merge_json (Json.Number "1608") (parse1608 {|{"a":1608}|})));
+  (* cost_matches *)
+  let cm w facts = match A1608.cost_matches (parse1608 w) facts with None -> "None" | Some v -> b1608 v in
+  p1608 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1608 "cm all both true" (cm {|{"all":[{"x":{"equals":1608}},{"y":{"equals":3216}}]}|} [("x",A1608.Fact_number 1608.);("y",A1608.Fact_number 3216.)]);
+  p1608 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1608}},{"y":{"equals":3216}}]}|} [("x",A1608.Fact_number 1608.)]);
+  p1608 "cm not missing" (cm {|{"not":{"x":{"equals":1608}}}|} []);
+  p1608 "cm not scalar" (cm {|{"not":1608}|} []);
+  p1608 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1608.Fact_number 1608.)]);
+  p1608 "cm equals num vs str" (cm {|{"x":{"equals":"s1608"}}|} [("x",A1608.Fact_number 1608.)]);
+  p1608 "cm in nums" (cm {|{"x":{"in":["a1608","b1608"]}}|} [("x",A1608.Fact_string "c1608")]);
+  p1608 "cm lt str bound" (cm {|{"x":{"lt":"3216"}}|} [("x",A1608.Fact_number 1608.)]);
+  p1608 "cm gte eq bound" (cm {|{"x":{"gte":3216}}|} [("x",A1608.Fact_number 3216.)]);
+  p1608 "cm lte over" (cm {|{"x":{"lte":1608}}|} [("x",A1608.Fact_number 3216.)]);
+  p1608 "cm unknown key cond" (cm {|{"x":{"between":1608}}|} [("x",A1608.Fact_number 3216.)]);
+  (* override/factor *)
+  p1608 "override overrides null" (js1608 (A1608.cost_override (parse1608 {|{"price":1608,"overrides":"x1608"}|}) []));
+  p1608 "override string item" (js1608 (A1608.cost_override (parse1608 {|{"price":1608,"overrides":[1608]}|}) []));
+  p1608 "override no when match" (js1608 (A1608.cost_override (parse1608 {|{"price":1608,"overrides":[{"price":3216},{"when":{},"price":4824}]}|}) []));
+  p1608 "override when missing fact" (js1608 (A1608.cost_override (parse1608 {|{"price":1608,"overrides":[{"when":{"x":{"equals":1608}},"price":3216},{"price":4824}]}|}) [("x",A1608.Fact_number 1608.)]));
+  let cf f path = string_of_float (A1608.cost_factor_at (parse1608 f) path) in
+  p1608 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1608 "cf deep num" (cf {|{"a":{"b":3216}}|} ["a";"b";"c"]);
+  p1608 "cf scalar mid path" (cf {|{"a":[1608]}|} ["a";"b"]);
+  p1608 "cf numeric string" (cf {|{"a":"1608.5x"}|} ["a"]);
+  p1608 "cf empty path obj" (cf {|{"a":1608}|} []);
+  p1608 "cf arr leaf" (cf {|{"a":[1608,3216]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1608.estimate_cost (parse1608 cost) u facts) in
+  let u = A1608.empty_cost_usage in
+  p1608 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3216.; cache_read_input_tokens=Some 1608.} []);
+  p1608 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1608.)} []);
+  p1608 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 3216.; reasoning_tokens=Some 1608.} []);
+  p1608 "est websearch zero" (est {|{"webSearch":{"price":1608}}|} {u with web_searches=Some 0.} []);
+  p1608 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1608}]}|}
+    {u with input_tokens=Some 1608.} [("x",A1608.Fact_number 2.)]);
+  p1608 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1608}}}|} {u with media=[("audio","input",[("minutes",3216.)])]} []);
+  p1608 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 3216000.; input_tokens=Some 3216.} []);
+  p1608 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1608.Fact_string s->s|A1608.Fact_number n->string_of_float n|A1608.Fact_bool x->b1608 x))
+    (A1608.cost_facts ~usage:usg ~body:(parse1608 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1608 "facts tier string" (facts {|{"service_tier":"priority1608","speed":"slow1608"}|} Turn.empty_usage None);
+  p1608 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1608h"));
+  p1608 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3216.; cacheReadInputTokens=Some 1608.} None);
+  p1608 "trim no slash" (String.escaped (A1608.trim_base_url "http://h1608/api"));
+  p1608 "trim empty" (String.escaped (A1608.trim_base_url ""));
+  p1608 "encode reserved" (A1608.encode_uri_component "a/b?c#d");
+  p1608 "encode tilde bang" (A1608.encode_uri_component "~1608._-");
+  p1608 "encode space pct" (A1608.encode_uri_component "x y%z1608");
+  List.iter (fun s -> p1608 ("valid2 "^s) (b1608 (A1608.valid_url s)))
+    ["https://h1608:443/x"; "ws://h/x1608"; "http://h/%zz"; "http://-h1608";
+     "https://h/p?1608"; "http://[::1]:1608"; "http://h:1608x"; "http://h..1608"];
+  p1608 "query append second" (A1608.apply_query "http://h/p?x=1608#frag" [("z",[""])]);
+  p1608 "query empty val" (A1608.apply_query "http://h/p" [("b",["v1608"])]);
+  p1608 "query dup keys list" (A1608.apply_query "http://h/p?a=0&a=1" [("a",["1608"]);("b",["3216"])]);
+  p1608 "query multi vals2" (A1608.apply_query "http://h/p" [("a",["1608";"3216"]);("b",[])]);
+  p1608 "render slash path" (match A1608.endpoint_render ~base_url:"http://h/api" ~path:"/v1608" () with Ok s->s|Error e->e);
+  p1608 "render query list" (match A1608.endpoint_render ~base_url:"http://h" ~path:"/v1608/" ~query:[("a",["1608";"3216"])] () with Ok s->s|Error e->e);
+  p1608 "render no base path" (match A1608.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1608.history_message = { role; content } in
+  let call id name ns pe = A1608.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1608.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1608.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1608.History_text t -> "text:"^t | A1608.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1608.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1608 r.result | A1608.History_file j -> "file:"^js1608 j) m.content)^"]") msgs) in
+  let txt v = parse1608 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1608 "norm call result same msg" (show (A1608.normalize_tool_history [msg "user" [A1608.History_text "first1608"]; msg "assistant" [call "c1608" "f1608" None false];
+    msg "tool" [res "c1608" "f1608" None false (txt "ok1608")]]));
+  p1608 "norm pe call only" (show (A1608.normalize_tool_history [msg "assistant" [call "1608" "h1608" None true]; msg "tool" [res "1608" "h1608" None true (txt "ok1608")]]));
+  p1608 "norm dup result" (show (A1608.normalize_tool_history [msg "assistant" [call "1608" "f" None false; call "3216" "g" None false];
+    msg "tool" [res "1608" "f" None false (txt "a1608"); res "3216" "g" None false (txt "dup1608")]]));
+  p1608 "norm system only" (show (A1608.normalize_tool_history [msg "developer" [A1608.History_text "dev1608"]]));
+  p1608 "norm file part" (show (A1608.normalize_tool_history [msg "user" [A1608.History_file (parse1608 {|{"uri":"u1608.pdf","mime":"application/pdf"}|})]]));
+  p1608 "norm ns mismatch" (show (A1608.normalize_tool_history [msg "assistant" [call "1608" "f" (Some "a1608") false];
+    msg "tool" [res "1608" "f" (Some "b1608") false (txt "x1608")]]));
+  p1608 "norm assistant mid" (show (A1608.normalize_tool_history [msg "user" [A1608.History_text "mid1608"]; msg "tool" [res "1608" "f" None false (txt "x1608")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1608.Fold_text t -> "T:"^t.text | A1608.Fold_reasoning r -> "R:"^r.text
+    | A1608.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1608.Fold_tool_result r -> "Res:"^r.id
+    | A1608.Fold_compaction c -> "Comp:"^c.provider) (A1608.fold_content st)) in
+  let fold evs = let st = A1608.fold_empty () in List.iter (fun e -> ignore (A1608.fold_reduce st e)) evs; st in
+  p1608 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1608";text="a1608";native=None};
+    Turn.Reasoning_delta{id="1608";text="r1608";native=None}; Turn.Text_delta{id="1608";text="b1608";native=None}]));
+  p1608 "fold complete stop" (match A1608.fold_complete (fold [Turn.Text_delta{id="1";text="yo1608";native=None};
+    Turn.Text_delta{id="2";text="more1608";native=None}]) with Some _ -> "some" | None -> "none");
+  p1608 "fold partial reasoning" (match A1608.partial_of_fold (fold [Turn.Text_delta{id="1608";text="part1608";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1608 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1608a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1608a";name="g1608";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1608.fold_tool_call) -> c.id) (A1608.fold_tool_calls st)));
+  p1608 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1608";native=None}]));
+  p1608 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1608";native=None}; Turn.Text_delta{id="1";text="b1608";native=None}]));
+  p1608 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1608";native=None}]));
+  (* secret/auth *)
+  let module Au1608 = A1608.Auth in
+  p1608 "secret placeholder2" (b1608 (A1608.Secret.is_placeholder (A1608.Secret.make "changeme1608")) ^ b1608 (A1608.Secret.is_placeholder (A1608.Secret.make "1608"))
+    ^ A1608.Secret.to_string (A1608.Secret.make "sk-real") ^ js1608 (A1608.Secret.to_json (A1608.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1608.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1608 "auth get header exact" (match Au1608.get_header [("X-A","1608");("x-a","3216")] "X-A" with Some v -> v | None -> "none");
+  p1608 "auth set replace dup" (hdrs (Au1608.set_header [("X-A","1608");("x-a","3216")] "X-C" "4824"));
+  p1608 "auth remove exact" (hdrs (Au1608.remove_header [("X-A","1608");("X-B","3216")] "X-A"));
+  p1608 "auth bearer value" (apply (Au1608.bearer " ") []);
+  p1608 "auth header empty name" (apply (Au1608.header "" "v1608") []);
+  p1608 "auth api_key env first" (apply (Au1608.from_authentication ~env:(fun n -> if n="K1" then Some "v1608" else None) (Au1608.api_key ["K1";"K2"]) None) []);
+  p1608 "auth api_key env none" (apply (Au1608.from_authentication ~env:(fun _ -> Some "env1608") (Au1608.api_key ["K1608"]) (Some None)) []);
+  p1608 "auth api_key explicit none" (apply (Au1608.from_authentication ~env:(fun _ -> Some "env1608") (Au1608.api_key ["K"]) (Some (Some ""))) []);
+  p1608 "auth custom error" (apply (Au1608.custom (fun _ -> Error (Au1608.missing ""))) [("a1608","b1608")]);
+  p1608 "auth and_then both ok" (apply (Au1608.and_then (Au1608.header "a" "1608") (Au1608.header "b" "3216")) []);
+  p1608 "auth or_else second" (apply (Au1608.or_else (Au1608.header "b" "1608") (Au1608.header "c" "3216")) []);
+  p1608 "auth to_ai_error named" (let (t,m) = Au1608.to_ai_error (Au1608.missing "") in t^":"^m);
+  p1608 "auth config env set" (apply (Au1608.credential_bearer (Au1608.config ~env:(fun _ -> None) "K1608")) []);
+  (* media *)
+  p1608 "kind forms4" (String.concat "," (List.map M1608.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1608 ("detect2 "^l) (match M1608.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1608","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1608 ("ext2 "^s) (match M1608.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1608 "filetype upper ext" (match M1608.file_media_type "junk1608" "photo1608.JPG" with Some t -> t | None -> "none");
+  p1608 "filetype dotfile" (match M1608.file_media_type "junk1608" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1608.media_type ^ "|" ^ (match a.M1608.source with M1608.Bytes r -> "bytes:"^hex1608 r.data | M1608.Base64 r -> "b64:"^r.data | M1608.Url r -> "url:"^r.url | M1608.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1608.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1608 ("dataurl4 "^s) (tryasset (fun () -> M1608.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1608"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1608"];
+  p1608 "parse data url b64" (match M1608.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1608 ("isb64d "^String.escaped s) (b1608 (M1608.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1608 ("decodeheadd "^String.escaped s) (hex1608 (M1608.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1608 "b64 encode3" (String.concat "," (List.map M1608.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1608"]));
+  p1608 "make string url" (tryasset (fun () -> M1608.make (M1608.String_input "https://h/x1608.png")));
+  p1608 "make bytes png" (tryasset (fun () -> M1608.make (M1608.Bytes_input "\x89PNG1608")));
+  p1608 "image data url" (tryasset (fun () -> M1608.image (M1608.String_input "https://h/x1608.gif")));
+  p1608 "inline bytes2" (match M1608.inline (M1608.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1608 "inline url" (match M1608.inline (M1608.url ~media_type:"image/png" "https://h/i1608.png") with Some _ -> "some" | None -> "none");
+  p1608 "is_image forms2" (String.concat "," (List.map (fun mt -> b1608 (M1608.is_image_asset (M1608.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1608 "source b64 json" (js1608 (M1608.source_to_json (M1608.Bytes {data="";media_type="image/png"})));
+  p1608 "source ref json" (js1608 (M1608.source_to_json (M1608.Url {url="https://h/y1608.png";media_type=None;expires_at=None})));
+  p1608 "source of json ref" (match M1608.source_of_json (parse1608 {|{"type":"ref","provider":"google","id":"f1608"}|}) with Some s -> js1608 (M1608.source_to_json s) | None -> "none");
+  p1608 "asset json plain" (js1608 (M1608.asset_to_json (M1608.url ~media_type:"image/png" "https://h/a1608.png")));
+  p1608 "local https ok" (match M1608.local_file_rejection (M1608.url "https://h/x1608.png") with Some m -> m | None -> "none");
+  p1608 "expires set" (fo1608 (M1608.expires_at (M1608.url "https://h/x")));
+  p1608 "from tool file https" (asset (M1608.from_tool_file ~uri:"https://h/t1608.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1608.No_explicit -> "none" | C1608.Explicit_all -> "all" | C1608.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1608 ("gateway4 "^s) (expl (C1608.gateway_cache s)))
+    ["anthropic/claude-1608"; "openai/gpt-1608"; "google/gemini-1608"; "mistral/x1608"; "groq/x1608"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1608.r_tools r.C1608.r_system
+    (match r.C1608.r_messages with None -> "none" | Some C1608.Latest_user_message -> "user" | Some C1608.Latest_assistant -> "asst" | Some (C1608.Tail n) -> "tail"^string_of_int n) in
+  p1608 "resolve object tail" (resolved (C1608.resolve (Some (C1608.Object {tools=Some true;system=Some true;messages=Some (Some (C1608.Tail 3));ttl=Some "5m"}))));
+  p1608 "resolve object none-msg" (resolved (C1608.resolve (Some (C1608.Object {tools=Some true;system=Some true;messages=Some (Some C1608.Latest_user_message);ttl=Some "1h"}))));
+  p1608 "resolve absent" (resolved (C1608.resolve (Some (C1608.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1608 "select no-explicit auto" (resolved (C1608.select_policy C1608.Explicit_all None));
+  p1608 "select targets auto2" (resolved (C1608.select_policy (C1608.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1608.part = { kind; cache } in
+  let hint ttl : C1608.hint = { ttl } in
+  let req tools system messages cache explicit : C1608.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1608:C1608.part) = p1608.kind^(match p1608.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1608.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1608.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1608.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1608.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1608.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1608.messages)^"]" in
+  let msgc role kinds : C1608.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1608 "cache auto tools sys" (showreq (C1608.apply (req [C1608.Namespace{name="ns1608";tools=[C1608.Tool{name="a1608";cache=None}]};C1608.Tool{name="b1608";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1608.Auto) C1608.Explicit_all)));
+  p1608 "cache manual tool hint2" (showreq (C1608.with_manual (req [C1608.Tool{name="t1608";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1608.Explicit_all)
+    {C1608.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1608 "cache manual mixed oob" (showreq (C1608.with_manual (req [] [] [] None C1608.Explicit_all)
+    {C1608.tool_hints=[(1608,hint None)];system_hints=[(-1,hint None)];message_hints=[((1608,0),hint None)]}));
+  p1608 "breakpoints cap0" (let bp = C1608.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1608.max_breakpoints);
+  p1608 "cache control hint5m" (let bp = C1608.new_breakpoints () in
+    match C1608.cache_control bp (Some (hint None)) with Some j -> mjs1608 j | None -> "none");
+  p1608 "cache control drain" (let bp = C1608.new_breakpoints ~cap:1 () in
+    let first = C1608.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1608.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1608 "places none policy" (b1608 (C1608.places_markers (req [] [] [] (Some C1608.Auto) C1608.Explicit_all)));
+  p1608 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1608 v) (C1608.openai_ttl_fields C1608.Explicit_all (Some (C1608.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1608 "manual of applied2" (let r = C1608.apply (req [C1608.Tool{name="t1608";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1608.Auto) C1608.Explicit_all) in
+    let m = C1608.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1608 "partial to json2" (js1608 (A1608.partial_to_json {A1608.text="hi1608"}));
+  p1608 "partial of json text" (match A1608.partial_of_json (parse1608 {|{"text":"","extra":1608}|}) with Some x -> x.text | None -> "none");
+  p1608 "partial of json scalar" (match A1608.partial_of_json (parse1608 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1608 "with partial set" (let e = {A1608.reason_tag="Y1608";message="m1608";partial=None} in
+    match (A1608.with_partial e (Some {A1608.text="new1608"})).partial with Some x -> x.text | None -> "none");
+  p1608 "with partial keep" (let e = {A1608.reason_tag="Y1608";message="m1608";partial=Some {A1608.text="old1608"}} in
+    match (A1608.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1608 = A1608.Extraction in
+  p1608 "ext consts2" (E1608.provider ^ "|" ^ E1608.route_name ^ "|" ^ string_of_int (List.length E1608.answer_types));
+  p1608 "ext endpoint plain" (E1608.endpoint_path "a/b/c1608" ^ "|" ^ E1608.endpoint_path "/");
+  p1608 "ext body plain" (js1608 (E1608.body ~model_id:"m1608" ~input:"input1608" ~fields:[("h1608", parse1608 {|{"type":"text"}|});("i1608", parse1608 {|{"type":"list"}|})] ()));
+  p1608 "ext validate bogus" (match E1608.validate_fields [("f1608", parse1608 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1608 "ext is answer3" (String.concat "," (List.map (fun t -> b1608 (E1608.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1608.decode_answer t (parse1608 s) with Ok j -> js1608 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1608 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1608"}|}); ("number",{|{"value":1608.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1608]}|});
+     ("estimate",{|{"value":1608}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1608.decode_response ~fields (parse1608 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1608 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1608 u.inputTokens^"/"^fo1608 u.outputTokens^"/"^fo1608 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1608 "ext resp two fields" (resp [("f",parse1608 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1608"}},"usage":{"inputTokens":1608,"outputTokens":3216,"totalTokens":4824}}}|});
+  p1608 "ext resp extra answer" (resp [("f",parse1608 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1608"}}}}|});
+  p1608 "ext resp empty env" (resp [("f",parse1608 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1608 = A1608.Compaction in
+  p1608 "comp part full" (match Cp1608.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1608");("id",Message.String "i1608");("encrypted",Message.String "enc1608")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1608 "comp part summary only2" (match Cp1608.part_of_json (Message.Object [("provider",Message.String "p1608")]) with
+    Some c -> c.provider | None -> "none");
+  p1608 "comp part null" (match Cp1608.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1608 "comp resp with usage" (match Cp1608.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 3216)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1608 (u <> None) | None -> "none");
+  p1608 "comp resp scalar" (match Cp1608.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1608 "comp can forms2" (String.concat "," (List.map (fun m -> b1608 (Cp1608.can_compact ?mechanism:m Cp1608.no_compact_api))
+    [Some "trigger"; Some "auto1608"; None]));
+  p1608 "comp unsupported trigger2" (match Cp1608.unsupported_compaction ~provider:"p1608" ~route:"r1608" ~mechanism:"trigger1608" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1608 "comp unsupported endpoint2" (match Cp1608.unsupported_compaction ~provider:"p1608" ~route:"r1608" ~mechanism:"auto1608" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1608 = A1608.Request_encoding in
+  p1608 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1608.of_string s with Some e -> Re1608.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1608"]));
+  p1608 "enc threshold2" (string_of_int (Re1608.fast_gzip_threshold mod 1608));
+  p1608 "enc headers gzip" (let (hs, body) = Re1608.headers ~encoding:Re1608.Gzip "hi1608" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1608 "enc compress small" (match Re1608.compress "x1608" (Some Re1608.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1608 "enc compress none enc" (match Re1608.compress "" (Some Re1608.None_encoding) with Some _ -> "some" | None -> "none");
+  p1608 "enc decompress plain" (match Re1608.decompress Re1608.Zstd "not-zstd1608" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1608 = A1608.Route_adapter in
+  let proto : (Json.t, string, int) R1608.protocol = { id="p3216";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1608.http ~name:"n1608" ~kind:"k1608" ~protocol:proto ~path:"/v1608/" in
+  let model = { R1608.id="m1608"; provider="prov1608"; api } in
+  let reqh = R1608.request ~model:{model with api=R1608.with_base_url api "http://h"} ~prompt:"yo1608" in
+  p1608 "route compile slash" (match R1608.compile reqh with Ok pr -> pr.url ^ " " ^ js1608 pr.body | Error e -> e.message);
+  p1608 "route terminal ok" (match R1608.require_terminal ~route:"r1608"
+      [Turn.Text_delta{id="1";text="only1608";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1608 "route terminal no finish" (match R1608.require_terminal ~route:"r1608"
+      [Turn.Text_delta{id="1";text="hi1608";native=None}; Turn.Text_delta{id="2";text="more1608";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1608 "route stream empty" (match R1608.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1608 "route generate finish2" (match R1608.generate ~send:(fun ~url:_ ~body:_ -> "x1608\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1608 = List.rev !collected1608 in
+   let slice1608 a1608 b1608 =
+     List.filteri (fun i1608 _ -> i1608 >= a1608 && i1608 < b1608) all1608
+   in
+   check "D1608 1 token sub sum"
+     (slice1608 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "1.039";
+        "0.";
+        "1608.";
+        "0.5" ])
+   ;
+   check "D1608 2 visible tool-result"
+     (slice1608 8 16 =
+      [
+        "3216.";
+        "1608.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1608\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1608\"}";
+        "{\"type\":\"Error\",\"value\":1608}" ])
+   ;
+   check "D1608 3 is-value sanitize"
+     (slice1608 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1608 4 sanitize json allow repair"
+     (slice1608 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1608 5 repair parse-partial"
+     (slice1608 32 40 =
+      [
+        "7931363038090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1608\"";
+        "{\"\239\191\189k1608\":3216}";
+        "{\"a\":[{\"b1608\":[{\"c1608\":\"1608\239\191\189\"}]}]}";
+        "12 0 496 1608 384 0 0 10";
+        "{\\\"j\\\":[1608,],}" ])
+   ;
+   check "D1608 6 parse-partial shapes"
+     (slice1608 40 48 =
+      [
+        "{'k':3216}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1608x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1608,3216]";
+        "{\"a\":1608}" ])
+   ;
+   check "D1608 7 parse-partial allow merge"
+     (slice1608 48 56 =
+      [
+        "\"x1608\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1608" ])
+   ;
+   check "D1608 8 merge cost-matches"
+     (slice1608 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1608\"";
+        "[1608,3216]";
+        "{}";
+        "[1608e-999]";
+        "[1608]";
+        "\"s1608\"";
+        "1608" ])
+   ;
+   check "D1608 9 cost-matches ops"
+     (slice1608 64 72 =
+      [
+        "true";
+        "[1608]";
+        "Infinity";
+        "-Infinity";
+        "1608";
+        "[1608]";
+        "{\"a\":3216}";
+        "{\"a\":[3216]}" ])
+   ;
+   check "D1608 10 override factor"
+     (slice1608 72 80 =
+      [
+        "{\"a\":1608,\"b\":3216,\"c\":4824}";
+        "{\"a\":1608}";
+        "{\"a\":{\"b\":{\"d\":3216},\"c\":3216}}";
+        "{\"a\":3216,\"when\":{\"x\":1608}}";
+        "{\"a\":1608}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1608 11 factor estimate"
+     (slice1608 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1608 12 estimate facts trim encode"
+     (slice1608 88 96 =
+      [
+        "false";
+        "{\"price\":1608,\"overrides\":\"x1608\"}";
+        "{\"price\":1608,\"overrides\":[1608]}";
+        "{\"price\":4824,\"overrides\":[{\"price\":3216},{\"when\":{},\"price\":4824}],\"when\":{}}";
+        "{\"price\":3216,\"overrides\":[{\"when\":{\"x\":{\"equals\":1608}},\"price\":3216},{\"price\":4824}],\"when\":{\"x\":{\"equals\":1608}}}";
+        "1.";
+        "3216.";
+        "1." ])
+   ;
+   check "D1608 13 encode valid-url"
+     (slice1608 96 104 =
+      [
+        "1.";
+        "1608.";
+        "1.";
+        "1608.";
+        "0.";
+        "3216.";
+        "0.";
+        "1608." ])
+   ;
+   check "D1608 14 valid-url query endpoint"
+     (slice1608 104 112 =
+      [
+        "0.";
+        "3216.";
+        "nan";
+        "serviceTier=priority1608,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1608h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3216.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1608/api";
+        "" ])
+   ;
+   check "D1608 15 endpoint normalize"
+     (slice1608 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1608._-";
+        "x%20y%25z1608";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1608 16 normalize fold"
+     (slice1608 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1608#frag&z=";
+        "http://h/p?b=v1608";
+        "http://h/p?a=1608&b=3216";
+        "http://h/p?a=1608&a=3216";
+        "http://h/api/v1608" ])
+   ;
+   check "D1608 17 fold secret auth"
+     (slice1608 128 136 =
+      [
+        "http://h/v1608/?a=1608&a=3216";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1608] | assistant:[call:c1608/f1608] | tool:[res:c1608/f1608={\"type\":\"text\",\"value\":\"ok1608\"}]";
+        "assistant:[call:1608/h1608] | tool:[res:1608/h1608={\"type\":\"text\",\"value\":\"ok1608\"}]";
+        "assistant:[call:1608/f,call:3216/g] | tool:[res:1608/f={\"type\":\"text\",\"value\":\"a1608\"},res:3216/g={\"type\":\"text\",\"value\":\"dup1608\"}]";
+        "developer:[text:dev1608]";
+        "user:[file:{\"uri\":\"u1608.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1608/f] | tool:[res:1608/f={\"type\":\"text\",\"value\":\"x1608\"}]" ])
+   ;
+   check "D1608 18 auth headers api-key"
+     (slice1608 136 144 =
+      [
+        "user:[text:mid1608] | tool:[res:1608/f={\"type\":\"text\",\"value\":\"x1608\"}]";
+        "T:a1608b1608,R:r1608";
+        "none";
+        "Some:part1608";
+        "t1608a,t1608a";
+        "T:ghost1608";
+        "T:fin1608b1608";
+        "R:r1608" ])
+   ;
+   check "D1608 19 auth custom media kind"
+     (slice1608 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1608";
+        "X-A=1608,x-a=3216,x-c=4824";
+        "X-B=3216";
+        "Ok authorization=Bearer  ";
+        "Ok =v1608";
+        "Ok authorization=Bearer v1608";
+        "Ok " ])
+   ;
+   check "D1608 20 media detect extension"
+     (slice1608 152 160 =
+      [
+        "Ok authorization=Bearer env1608";
+        "Err :Missing auth credential: ";
+        "Ok a=1608,b=3216";
+        "Ok b=1608";
+        "Authentication:Missing auth credential: ";
+        "Err K1608:K1608 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1608 21 media data-url base64"
+     (slice1608 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1608 22 base64 make inline"
+     (slice1608 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1608";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1608 23 inline source asset"
+     (slice1608 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1608 24 asset gateway resolve"
+     (slice1608 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTYwOA==";
+        "application/octet-stream|url:https://h/x1608.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1608.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1608 25 resolve select cache"
+     (slice1608 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1608.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1608\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1608.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1608.png";
+        "all" ])
+   ;
+   check "D1608 26 cache manual breakpoints"
+     (slice1608 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1608 27 breakpoints places partial"
+     (slice1608 208 216 =
+      [
+        "true false none";
+        "tools[ns1608(1),b1608*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1608*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1608 28 partial extraction"
+     (slice1608 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1608\"}";
+        "";
+        "none";
+        "new1608";
+        "old1608";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1608 29 extraction decode response"
+     (slice1608 224 232 =
+      [
+        "/a/b/c1608|//";
+        "{\"model\":\"m1608\",\"state\":\"input1608\",\"fields\":{\"h1608\":{\"type\":\"text\"},\"i1608\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1608\"}";
+        "{\"value\":1608.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1608]}" ])
+   ;
+   check "D1608 30 compaction encoding"
+     (slice1608 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1608\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1608/i1608";
+        "none";
+        "none" ])
+   ;
+   check "D1608 31 encoding route"
+     (slice1608 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1608";
+        "Unknown compaction mechanism: auto1608";
+        "gzip,zstd,none,none";
+        "320";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1608 32 route terminal stream"
+     (slice1608 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1608/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
