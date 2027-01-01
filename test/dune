@@ -15,6 +15,7 @@
  (copy ../plugins/cxu/web_pty.ml web_pty.ml))
 (rule
  (copy ../plugins/cxu/web_search.ml web_search.ml))
+(rule
  (copy ../plugins/cxu/web_ssh.ml web_ssh.ml))
 (rule
  (copy ../plugins/cxu/web_panel.ml web_panel.ml))
