@@ -4180,7 +4180,7 @@ let poll_watched_files state =
 
 (* --- vcs (handlers/vcs.ts + core/plugin/vcs/git.ts) --- *)
 
-let run_capture argv =
+let run_capture_env extra_env argv =
   try
     let out_r, out_w = Unix.pipe ~cloexec:true () in
     let err_r, err_w = Unix.pipe ~cloexec:true () in
@@ -4193,7 +4193,22 @@ let run_capture argv =
     let pid =
       match
         Platform.Process.create_process_env argv.(0) argv
-          (Unix.environment ()) devnull out_w err_w
+          (Array.of_list
+             (List.filter
+                (fun entry ->
+                  not
+                    (List.exists
+                       (fun extra ->
+                         match String.index_opt extra '=' with
+                         | Some eq ->
+                             String.length entry > eq
+                             && String.sub entry 0 (eq + 1)
+                                = String.sub extra 0 (eq + 1)
+                         | None -> false)
+                       extra_env))
+                (Array.to_list (Unix.environment ()))
+             @ extra_env))
+          devnull out_w err_w
       with
       | pid -> pid
       | exception exn ->
@@ -4228,6 +4243,8 @@ let run_capture argv =
     let exit_code = match status with Unix.WEXITED code -> code | _ -> 1 in
     (exit_code, stdout, stderr)
   with Unix.Unix_error _ -> (1, "", "")
+
+let run_capture argv = run_capture_env [] argv
 
 let git_cfg =
   [
@@ -4368,6 +4385,257 @@ let vcs_untracked_stat ~top file =
         (count additions, count deletions)
     | _ -> (0, 0)
 
+(* vcs/patch.ts emptyPatch: jsdiff formatPatch of an empty
+   structuredPatch. *)
+let empty_patch file =
+  Printf.sprintf "Index: %s\n%s\n--- %s\t\n+++ %s\t\n" file
+    (String.make 67 '=') file file
+
+(* --- hg adapter (core/plugin/vcs/hg.ts) --- *)
+
+let hg_root directory =
+  let rec up dir =
+    if Sys.file_exists (dir ^ "/.hg") then dir
+    else
+      let parent = Filename.dirname dir in
+      if parent = dir then directory else up parent
+  in
+  up directory
+
+(* Original runs hg from the worktree root with HGPLAIN=1 and
+   stdin ignored; --cwd is hg's own spelling of that cwd. *)
+let hg_run root args =
+  run_capture_env [ "HGPLAIN=1" ]
+    (Array.of_list ("hg" :: "--cwd" :: root :: args))
+
+let hg_branch root =
+  let code, stdout, _ = hg_run root [ "branch" ] in
+  if code <> 0 then None
+  else
+    let name = String.trim stdout in
+    if name = "" then None else Some name
+
+let hg_kind code =
+  if code = "A" || code = "?" then "added"
+  else if code = "R" || code = "!" then "deleted"
+  else "modified"
+
+(* vcs/patch.ts countPatch. *)
+let count_patch patch =
+  List.fold_left
+    (fun (additions, deletions) line ->
+      if
+        String.length line > 0 && line.[0] = '+'
+        && not (String.length line >= 3 && String.sub line 0 3 = "+++")
+      then (additions + 1, deletions)
+      else if
+        String.length line > 0 && line.[0] = '-'
+        && not (String.length line >= 3 && String.sub line 0 3 = "---")
+      then (additions, deletions + 1)
+      else (additions, deletions))
+    (0, 0)
+    (String.split_on_char '\n' patch)
+
+(* vcs/patch.ts addPatch/deletePatch: jsdiff structuredPatch with
+   context 0, formatPatch header and one hunk. *)
+let synth_patch ~add file content =
+  if content = "" then empty_patch file
+  else
+    let lines = String.split_on_char '\n' content in
+    let lines =
+      if content.[String.length content - 1] = '\n' then
+        match List.rev lines with _ :: rest -> List.rev rest | [] -> []
+      else lines
+    in
+    let count = List.length lines in
+    let header =
+      if add then Printf.sprintf "@@ -0,0 +1,%d @@\n" count
+      else Printf.sprintf "@@ -1,%d +0,0 @@\n" count
+    in
+    let prefix = if add then "+" else "-" in
+    empty_patch file ^ header
+    ^ String.concat "" (List.map (fun line -> prefix ^ line ^ "\n") lines)
+
+(* vcs/patch.ts chunksByFile over hg diff --git output, dropping
+   a trailing partial chunk when the output was truncated at
+   MAX_TOTAL_PATCH_BYTES. *)
+let hg_chunks_by_file text truncated =
+  let starts = ref [] in
+  let n = String.length text in
+  let marker = "diff --git " in
+  let m = String.length marker in
+  for i = 0 to n - m do
+    if
+      String.sub text i m = marker && (i = 0 || text.[i - 1] = '\n')
+    then starts := i :: !starts
+  done;
+  let starts = List.rev !starts in
+  let chunks =
+    List.mapi
+      (fun index start ->
+        let stop =
+          match List.nth_opt starts (index + 1) with
+          | Some next -> next
+          | None -> n
+        in
+        String.sub text start (stop - start))
+      starts
+  in
+  let chunks =
+    if truncated then
+      match List.rev chunks with _ :: rest -> List.rev rest | [] -> []
+    else chunks
+  in
+  let parse_path_token value =
+    if String.length value > 0 && value.[0] = '"' then
+      let buffer = Buffer.create 32 in
+      let rec go i =
+        if i < String.length value then
+          match value.[i] with
+          | '"' -> ()
+          | '\\' when i + 1 < String.length value ->
+              Buffer.add_char buffer
+                (match value.[i + 1] with
+                 | 't' -> '\t'
+                 | 'n' -> '\n'
+                 | 'r' -> '\r'
+                 | c -> c);
+              go (i + 2)
+          | c ->
+              Buffer.add_char buffer c;
+              go (i + 1)
+      in
+      go 1;
+      Buffer.contents buffer
+    else
+      match String.index_opt value '\t' with
+      | Some tab -> String.sub value 0 tab
+      | None -> value
+  in
+  let file_from_path value =
+    match value with
+    | None -> None
+    | Some value ->
+        if value = "/dev/null" then None
+        else
+          let file = parse_path_token value in
+          if
+            String.length file > 2
+            && (String.sub file 0 2 = "a/" || String.sub file 0 2 = "b/")
+          then Some (String.sub file 2 (String.length file - 2))
+          else Some file
+  in
+  let line_value chunk prefix =
+    String.split_on_char '\n' chunk
+    |> List.find_map (fun line ->
+           if
+             String.length line > String.length prefix
+             && String.sub line 0 (String.length prefix) = prefix
+           then
+             Some
+               (String.sub line (String.length prefix)
+                  (String.length line - String.length prefix))
+           else None)
+  in
+  let table = Hashtbl.create 64 in
+  List.iter
+    (fun chunk ->
+      let file =
+        match file_from_path (line_value chunk "+++ ") with
+        | Some _ as found -> found
+        | None -> (
+            match file_from_path (line_value chunk "--- ") with
+            | Some _ as found -> found
+            | None -> (
+                match line_value chunk "diff --git " with
+                | None -> None
+                | Some header -> (
+                    (* fileFromGitHeader: the b/ side after " b/". *)
+                    let rec find i =
+                      if i + 3 > String.length header then None
+                      else if String.sub header i 3 = " b/" then
+                        file_from_path
+                          (Some
+                             (String.sub header (i + 1)
+                                (String.length header - i - 1)))
+                      else find (i + 1)
+                    in
+                    find 0)))
+      in
+      match file with
+      | None -> ()
+      | Some file ->
+          let previous =
+            Option.value (Hashtbl.find_opt table file) ~default:""
+          in
+          Hashtbl.replace table file (previous ^ chunk))
+    chunks;
+  table
+
+(* hg.ts diffAgainst: status names + one hg diff --git batch,
+   ?/! patches synthesized, rows sorted by file. Returns
+   (file, patch, additions, deletions, status) rows. *)
+let hg_diff_rows ~root ~scope ~rev ~context =
+  let status_code, status_text, _ =
+    hg_run root
+      ([ "status"; "-0" ]
+       @ (match rev with Some rev -> [ "--rev"; rev ] | None -> [])
+       @ [ scope ])
+  in
+  let items =
+    if status_code <> 0 then []
+    else
+      String.split_on_char '\x00' status_text
+      |> List.filter (fun entry -> entry <> "")
+      |> List.filter_map (fun entry ->
+             if String.length entry < 3 then None
+             else
+               let code = String.sub entry 0 1 in
+               let file = String.sub entry 2 (String.length entry - 2) in
+               if file = "" then None else Some (file, code))
+  in
+  let diff_code, diff_text, _ =
+    hg_run root
+      ([ "diff"; "--git"; "--unified"; string_of_int context ]
+       @ (match rev with Some rev -> [ "-r"; rev ] | None -> [])
+       @ [ scope ])
+  in
+  let max_total = 10_000_000 in
+  let diff_text, truncated =
+    if diff_code <> 0 then ("", false)
+    else if String.length diff_text > max_total then
+      (String.sub diff_text 0 max_total, true)
+    else (diff_text, false)
+  in
+  let chunks = hg_chunks_by_file diff_text truncated in
+  items
+  |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+  |> List.map (fun (file, code) ->
+         let patch =
+           match Hashtbl.find_opt chunks file with
+           | Some chunk -> chunk
+           | None ->
+               if code = "?" then
+                 match read_file_bytes (root ^ "/" ^ file) with
+                 | Some content when String.length content <= max_total ->
+                     synth_patch ~add:true file content
+                 | _ -> empty_patch file
+               else if code = "!" then
+                 let cat_code, content, _ =
+                   hg_run root
+                     [ "cat"; "-r"; Option.value rev ~default:"."; "--"; file ]
+                 in
+                 if cat_code = 0 && String.length content <= max_total then
+                   synth_patch ~add:false file content
+                 else empty_patch file
+               else empty_patch file
+         in
+         let additions, deletions = count_patch patch in
+         (file, patch, additions, deletions, hg_kind code))
+
+let hg_scope root directory =
+  relative_path (normalize_path root) (normalize_path directory)
+
 let vcs_info state request =
   let directory = location_directory state request in
   let provider = vcs_kind directory in
@@ -4380,13 +4648,13 @@ let vcs_info state request =
         @ (match git_default_branch directory with
           | Some (name, _) -> [ ("default", Json.String name) ]
           | None -> [])
-    | Some "hg" -> (
-        match
-          String.trim
-            (snd (let code, out, _ = run_capture [| "hg"; "-R"; directory; "branch" |] in (code, out)))
-        with
-        | "" -> []
-        | current -> [ ("current", Json.String current) ])
+    | Some "hg" ->
+        (* hg.ts info: current from hg branch, default always
+           "default", even when hg itself fails. *)
+        (match hg_branch (hg_root directory) with
+         | Some current -> [ ("current", Json.String current) ]
+         | None -> [])
+        @ [ ("default", Json.String "default") ]
     | _ -> []
   in
   location_data_at directory
@@ -4579,13 +4847,23 @@ let vcs_status state request =
                 ("status", Json.String status);
               ])
           items
+    | Some "hg" ->
+        (* hg.ts status: diffAgainst(undefined, {context:0})
+           mapped to FileStatus rows. *)
+        let root = hg_root directory in
+        hg_diff_rows ~root ~scope:(hg_scope root directory) ~rev:None
+          ~context:0
+        |> List.map (fun (file, _patch, additions, deletions, status) ->
+               Json.Object
+                 [
+                   ("file", Json.String file);
+                   ("additions", Json.Number (string_of_int additions));
+                   ("deletions", Json.Number (string_of_int deletions));
+                   ("status", Json.String status);
+                 ])
     | _ -> []
   in
   location_data_at directory (Json.Array rows)
-
-let empty_patch file =
-  Printf.sprintf "Index: %s\n%s\n--- %s\t\n+++ %s\t\n" file
-    (String.make 67 '=') file file
 
 let vcs_diff state request =
   let directory = location_directory state request in
@@ -4827,6 +5105,67 @@ let vcs_diff state request =
                   else
                     diff_against (String.trim stdout)
                       (if mode = "committed" then [ "HEAD" ] else [])))
+      | Some "hg" ->
+          (* hg.ts diff: working ignores an explicit base;
+             committed or branch+base is a DiffError (503 via
+             handlers/vcs.ts); branch on default or without an
+             ancestor is [], otherwise diff against
+             ancestor(., default). Untracked is ignored. *)
+          let root = hg_root directory in
+          let scope = hg_scope root directory in
+          let context =
+            Option.value
+              (Option.bind (Http_server.query_param request "context")
+                 int_of_string_opt)
+              ~default:1_000_000
+          in
+          let rows rev =
+            let total = ref 0 in
+            hg_diff_rows ~root ~scope ~rev ~context
+            |> List.map (fun (file, patch, additions, deletions, status) ->
+                   (* core/vcs.ts diff: cumulative patch budget,
+                      over-budget rows fall back to emptyPatch. *)
+                   let patch =
+                     if !total + String.length patch > 10_000_000 then
+                       empty_patch file
+                     else begin
+                       total := !total + String.length patch;
+                       patch
+                     end
+                   in
+                   Json.Object
+                     [
+                       ("file", Json.String file);
+                       ("patch", Json.String patch);
+                       ("additions", Json.Number (string_of_int additions));
+                       ("deletions", Json.Number (string_of_int deletions));
+                       ("status", Json.String status);
+                     ])
+          in
+          if mode = "working" then
+            location_data_at directory (Json.Array (rows None))
+          else if
+            mode = "committed"
+            || Http_server.query_param request "base" <> None
+          then
+            unavailable "vcs"
+              "The Mercurial provider does not support committed reviews \
+               or explicit bases"
+          else
+            (match hg_branch root with
+             | None | Some "default" ->
+                 location_data_at directory (Json.Array [])
+             | Some _ -> (
+                 let code, stdout, _ =
+                   hg_run root
+                     [ "log"; "-r"; "ancestor(., default)"; "-T"; "{node}" ]
+                 in
+                 let ancestor = String.trim stdout in
+                 if code <> 0 || ancestor = "" then
+                   location_data_at directory (Json.Array [])
+                 else
+                   location_data_at directory
+                     (Json.Array (rows (Some ancestor)))))
       | _ -> location_data_at directory (Json.Array []))
   | _ -> invalid ~field:"mode" "mode is required"
 
