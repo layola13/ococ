@@ -439336,4 +439336,811 @@ let () =
         "Ok[1] Tool_call c1664 f {} native=google={\"thoughtSignature\":\"cs1664\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1664 native=google={\"thoughtSignature\":\"rs1664\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1664\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1665 Ai_core three-hundred-eighty-fifth
+     deep boundary remainder: rotation D1662
+     Ai_core three-hundred-eighty-fourth/D1663
+     Provider_openai three-hundred-eighty-fourth/D1664
+     Provider_gemini three-hundred-eighty-fourth, this
+     Ai_core three-hundred-eighty-fifth, next
+     D1666 Provider_openai three-hundred-eighty-fifth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1662-D1664 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred eighty-four prior faces still has
+     a full remainder (167/256 values differ
+     from D1662 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1662 with
+     1665/3330 values (gen1665 flips 190/190
+     gen575 pairs forward a->b, opposite D1662
+     base direction, same base as D1659;
+     pair142 reverse exception
+     per D1662 state,
+     pattern matched in normalized
+     spelling value-preserving,
+     illegal-backslash spelling absent,
+     no new invalid escape,
+     escapes only quote/b/n/r/t/u/x,
+     tier missing measured forward-noexc
+     2, forward+single best 1 pair142,
+     reverse-noexc 186,
+     reverse+single best 185 pair0,
+     forward-adjusted-noexc 1,
+     forward-adjusted+single best 0
+     pair142, unique zero tier fwd-adj+exc,
+     see gen1665.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1665 = Ai_core in
+   let module M1665 = Ai_core.Media in
+   let module C1665 = Ai_core.Cache_policy in
+   let js1665 = Json.to_string in
+   let parse1665 s1665 =
+     match Json.parse s1665 with Ok j1665 -> j1665 | Error _ -> failwith s1665
+   in
+   let b1665 = string_of_bool in
+   let mjs1665 =
+     let rec go1665 = function
+       | Message.Null -> "null"
+       | Message.Bool x1665 -> string_of_bool x1665
+       | Message.Int i1665 -> string_of_int i1665
+       | Message.Float f1665 -> string_of_float f1665
+       | Message.String s1665 -> "\"" ^ s1665 ^ "\""
+       | Message.Array xs1665 ->
+           "[" ^ String.concat "," (List.map go1665 xs1665) ^ "]"
+       | Message.Object fs1665 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1665, v1665) -> "\"" ^ k1665 ^ "\":" ^ go1665 v1665) fs1665)
+           ^ "}"
+     in
+     go1665
+   in
+   let fo1665 = function None -> "None" | Some f1665 -> string_of_float f1665 in
+   let hex1665 s1665 =
+     String.concat ""
+       (List.init (String.length s1665)
+          (fun i1665 -> Printf.sprintf "%02x" (Char.code s1665.[i1665])))
+   in
+   let collected1665 = ref [] in
+   let p1665 _label1665 v1665 = collected1665 := v1665 :: !collected1665 in
+  (
+  (* token *)
+  p1665 "sub zero neg" (fo1665 (A1665.subtract_tokens (Some 0.) (Some (-1665.))));
+  p1665 "sub inf neginf" (fo1665 (A1665.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1665 "sub nan" (fo1665 (A1665.subtract_tokens (Some nan) (Some nan)));
+  p1665 "sub tiny" (fo1665 (A1665.subtract_tokens (Some 3330.) (Some 1665.5)));
+  p1665 "sum frac pair" (fo1665 (A1665.sum_tokens [Some 1665.5; Some (-1665.5); None]));
+  p1665 "sum big" (fo1665 (A1665.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1665 "sum two none" (fo1665 (A1665.sum_tokens [None; None]));
+  p1665 "sum cancel" (fo1665 (A1665.sum_tokens [Some 2.665; Some (-1.665); Some 3330.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1665 "visible neg o" (string_of_float (A1665.visible_output_tokens (usage (Some 3330.) (Some 3330.))));
+  p1665 "visible r half" (string_of_float (A1665.visible_output_tokens (usage (Some (-1665.)) (Some 0.))));
+  p1665 "visible neg pos r" (string_of_float (A1665.visible_output_tokens (usage None None)));
+  p1665 "visible none r" (string_of_float (A1665.visible_output_tokens (usage (Some 1665.) (Some (-3330.)))));
+  (* tool result *)
+  p1665 "trv text type" (js1665 (A1665.tool_result_value ~result_type:"error" (Json.String "e1665")));
+  p1665 "trv default type" (js1665 (A1665.tool_result_value (Json.Array [Json.Number "1665"])));
+  p1665 "trv empty type" (js1665 (A1665.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1665 "trv caps error" (js1665 (A1665.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1665 ("is_trv2 "^s) (b1665 (A1665.is_tool_result_value (parse1665 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1665"}|};
+     {|{"type":"content","value":1665}|}; {|{"type":"content","value":[{"type":"file","uri":"u1665"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1665|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1665 ("san2 "^l) (hex1665 (A1665.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1665");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1665 "sanjson str top" (js1665 (A1665.sanitize_json (Json.String "a1665\xed\xb0\x80")));
+  p1665 "sanjson key surrogate" (js1665 (A1665.sanitize_json (Json.Object [("k1665\xed\xa0\x80",Json.String "v1665")])));
+  p1665 "sanjson nested arr" (js1665 (A1665.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1665",Json.Array [Json.Object [("c1665",Json.String "\xed\xb0\x801665")]])]])])));
+  (* allow *)
+  p1665 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1665.Allow.atom lor A1665.Allow.collection) (A1665.Allow.all land A1665.Allow.special) (A1665.Allow.bool land A1665.Allow.str) (lnot 1665) (A1665.Allow.infinity land A1665.Allow.neg_infinity) (A1665.Allow.arr lor A1665.Allow.obj) (A1665.Allow.num land A1665.Allow.bool) (A1665.Allow.str lor A1665.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1665 ("repair2 "^String.escaped s) (String.escaped (A1665.repair_json s)))
+    [{|{"i":1665,}|}; "{'j':3330}"; {|"\udc00\ud800"|}; {|"\u1665"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1665 (match allow with None -> A1665.parse_partial s | Some a -> A1665.parse_partial ~allow:a s)
+    with A1665.Partial_json m -> "Partial:"^m | A1665.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1665 ("pp2 "^String.escaped s) (pp s))
+    ["0x1665"; "[1665,3330)"; {|{"a":1665)}|}; "\"x1665\"z"; "[1665:3330]"; "null1665"; "true1665"; "false1665";
+     "[.1665]"; "+1665"; "1665e+"; ".1665"; "\"t1665"; "[1665,3330;]"; {|{'a':1665}|};
+     "[1665e999]"; "\t[1665]\r"];
+  p1665 "pp allow num str2" (pp ~allow:A1665.Allow.num "true");
+  p1665 "pp allow str num2" (pp ~allow:A1665.Allow.str "null");
+  p1665 "pp allow arr obj2" (pp ~allow:A1665.Allow.arr "{\"a\":1665}");
+  p1665 "pp allow obj arr2" (pp ~allow:A1665.Allow.obj "\"s1665\"");
+  p1665 "pp allow inf neg2" (pp ~allow:A1665.Allow.infinity "-Infinity");
+  p1665 "pp allow neginf pos2" (pp ~allow:A1665.Allow.neg_infinity "Infinity");
+  p1665 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1665 "pp allow atom arr2" (pp ~allow:A1665.Allow.atom "{\"a\":1665}");
+  (* merge *)
+  p1665 "merge patch scalar over obj" (js1665 (A1665.merge_json (parse1665 {|{"a":1665}|}) (parse1665 {|{"a":{"b":3330}}|})));
+  p1665 "merge arr over arr" (js1665 (A1665.merge_json (parse1665 {|{"a":[1665]}|}) (parse1665 {|{"a":1665}|})));
+  p1665 "merge empty obj patch" (js1665 (A1665.merge_json (parse1665 {|{"a":1665}|}) (parse1665 {|{}|})));
+  p1665 "merge null base" (js1665 (A1665.merge_json Json.Null (parse1665 {|{"a":1665}|})));
+  p1665 "merge deep keep sibling" (js1665 (A1665.merge_json (parse1665 {|{"a":{"b":1665,"c":3330}}|}) (parse1665 {|{"a":{"c":4995}}|})));
+  p1665 "merge when in patch only" (js1665 (A1665.merge_json (parse1665 {|{"when":{"x":1665},"a":1665}|}) (parse1665 {|{"a":3330}|})));
+  p1665 "merge num base obj patch" (js1665 (A1665.merge_json (Json.String "s1665") (parse1665 {|{"a":1665}|})));
+  (* cost_matches *)
+  let cm w facts = match A1665.cost_matches (parse1665 w) facts with None -> "None" | Some v -> b1665 v in
+  p1665 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1665 "cm all both true" (cm {|{"all":[{"x":{"equals":1665}},{"y":{"equals":3330}}]}|} [("x",A1665.Fact_number 1665.);("y",A1665.Fact_number 1665.)]);
+  p1665 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1665}},{"y":{"equals":3330}}]}|} [("y",A1665.Fact_number 3330.)]);
+  p1665 "cm not missing" (cm {|{"not":{"x":{"equals":1665}}}|} [("x",A1665.Fact_number 1665.)]);
+  p1665 "cm not scalar" (cm {|{"not":"x1665"}|} []);
+  p1665 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1665.Fact_number 1665.)]);
+  p1665 "cm equals num vs str" (cm {|{"x":{"equals":1665}}|} [("x",A1665.Fact_string "1665")]);
+  p1665 "cm in nums" (cm {|{"x":{"in":[1665,3330]}}|} [("x",A1665.Fact_number 3330.)]);
+  p1665 "cm lt str bound" (cm {|{"x":{"lt":1665}}|} [("x",A1665.Fact_number 1665.)]);
+  p1665 "cm gte eq bound" (cm {|{"x":{"gte":3330}}|} [("x",A1665.Fact_number 1665.)]);
+  p1665 "cm lte over" (cm {|{"x":{"lte":3330}}|} [("x",A1665.Fact_number 3330.)]);
+  p1665 "cm unknown key cond" (cm {|{"x":{"neq":1665}}|} [("x",A1665.Fact_number 3330.)]);
+  (* override/factor *)
+  p1665 "override overrides null" (js1665 (A1665.cost_override (parse1665 {|{"price":1665,"overrides":null}|}) []));
+  p1665 "override string item" (js1665 (A1665.cost_override (parse1665 {|{"price":1665,"overrides":["x1665"]}|}) []));
+  p1665 "override no when match" (js1665 (A1665.cost_override (parse1665 {|{"price":1665,"overrides":[{"when":{"x":{"equals":1}},"price":3330},{"price":4995}]}|}) []));
+  p1665 "override when missing fact" (js1665 (A1665.cost_override (parse1665 {|{"price":1665,"overrides":[{"when":{"x":{"equals":1665}},"price":3330},{"price":4995}]}|}) []));
+  let cf f path = string_of_float (A1665.cost_factor_at (parse1665 f) path) in
+  p1665 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1665 "cf deep num" (cf {|{"a":{"b":3330}}|} ["a";"b"]);
+  p1665 "cf scalar mid path" (cf {|{"a":1665}|} ["a";"b"]);
+  p1665 "cf numeric string" (cf {|{"a":"x1665"}|} ["a"]);
+  p1665 "cf empty path obj" (cf {|1665|} []);
+  p1665 "cf arr leaf" (cf {|{"a":[1665,3330]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1665.estimate_cost (parse1665 cost) u facts) in
+  let u = A1665.empty_cost_usage in
+  p1665 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3330.; cache_read_input_tokens=Some 3330.} []);
+  p1665 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1665 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1665.; reasoning_tokens=Some 3330.} []);
+  p1665 "est websearch zero" (est {|{"webSearch":{"price":1665}}|} {u with web_searches=Some 2.} []);
+  p1665 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1665}]}|}
+    {u with input_tokens=Some 1665.} [("x",A1665.Fact_number 1.)]);
+  p1665 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1665}}}|} {u with media=[("audio","input",[("seconds",3330.)])]} []);
+  p1665 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1665000.; input_tokens=Some 3330.} []);
+  p1665 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1665.Fact_string s->s|A1665.Fact_number n->string_of_float n|A1665.Fact_bool x->b1665 x))
+    (A1665.cost_facts ~usage:usg ~body:(parse1665 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1665 "facts tier string" (facts {|{"service_tier":"flex1665","speed":"fast1665"}|} Turn.empty_usage None);
+  p1665 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1665 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3330.; cacheReadInputTokens=Some 3330.} None);
+  p1665 "trim no slash" (String.escaped (A1665.trim_base_url "http://h1665/api/"));
+  p1665 "trim empty" (String.escaped (A1665.trim_base_url "/"));
+  p1665 "encode reserved" (A1665.encode_uri_component "a+b=c&d");
+  p1665 "encode tilde bang" (A1665.encode_uri_component "!1665*()");
+  p1665 "encode space pct" (A1665.encode_uri_component "x@y:z1665");
+  List.iter (fun s -> p1665 ("valid2 "^s) (b1665 (A1665.valid_url s)))
+    ["http://h1665:80/x"; "wss://h/x1665"; "https://h/%2"; "http://h1665-";
+     "https://h/p#1665"; "http://[::1]"; "http://h:0"; "http://.h1665"];
+  p1665 "query append second" (A1665.apply_query "http://h/p#frag" [("z",["1665"])]);
+  p1665 "query empty val" (A1665.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1665 "query dup keys list" (A1665.apply_query "http://h/p?a=0" [("a",["1665";"3330"])]);
+  p1665 "query multi vals2" (A1665.apply_query "http://h/p" [("a",[]);("b",["1665"])]);
+  p1665 "render slash path" (match A1665.endpoint_render ~base_url:"http://h/api/" ~path:"v1665" () with Ok s->s|Error e->e);
+  p1665 "render query list" (match A1665.endpoint_render ~base_url:"http://h/" ~path:"/v1665" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1665 "render no base path" (match A1665.endpoint_render ~base_url:"" ~path:"/v1665" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1665.history_message = { role; content } in
+  let call id name ns pe = A1665.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1665.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1665.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1665.History_text t -> "text:"^t | A1665.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1665.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1665 r.result | A1665.History_file j -> "file:"^js1665 j) m.content)^"]") msgs) in
+  let txt v = parse1665 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1665 "norm call result same msg" (show (A1665.normalize_tool_history [msg "assistant" [A1665.History_text "first1665"]; msg "assistant" [call "c1665" "f1665" None false];
+    msg "tool" [res "c1665" "f1665" None false (txt "ok1665")]]));
+  p1665 "norm pe call only" (show (A1665.normalize_tool_history [msg "assistant" [call "1665" "h1665" (Some "ns1665") true]; msg "tool" [res "1665" "h1665" (Some "ns1665") true (txt "ok1665")]]));
+  p1665 "norm dup result" (show (A1665.normalize_tool_history [msg "assistant" [call "1665" "f" None false; call "3330" "g" None true];
+    msg "tool" [res "1665" "f" None false (txt "a1665"); res "3330" "g" None true (txt "dup1665")]]));
+  p1665 "norm system only" (show (A1665.normalize_tool_history [msg "system" [A1665.History_text "dev1665"]]));
+  p1665 "norm file part" (show (A1665.normalize_tool_history [msg "user" [A1665.History_file (parse1665 {|{"uri":"u1665.png","mime":"image/png"}|})]]));
+  p1665 "norm ns mismatch" (show (A1665.normalize_tool_history [msg "assistant" [call "1665" "f" (Some "a1665") false];
+    msg "tool" [res "1665" "f" None false (txt "x1665")]]));
+  p1665 "norm assistant mid" (show (A1665.normalize_tool_history [msg "assistant" [A1665.History_text "mid1665"]; msg "tool" [res "1665" "f" None false (txt "x1665")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1665.Fold_text t -> "T:"^t.text | A1665.Fold_reasoning r -> "R:"^r.text
+    | A1665.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1665.Fold_tool_result r -> "Res:"^r.id
+    | A1665.Fold_compaction c -> "Comp:"^c.provider) (A1665.fold_content st)) in
+  let fold evs = let st = A1665.fold_empty () in List.iter (fun e -> ignore (A1665.fold_reduce st e)) evs; st in
+  p1665 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1665";text="a1665";native=None};
+    Turn.Reasoning_delta{id="3330";text="r1665";native=None}; Turn.Text_delta{id="1665";text="b1665";native=None}]));
+  p1665 "fold complete stop" (match A1665.fold_complete (fold [Turn.Text_delta{id="1";text="yo1665";native=None};
+    Turn.Text_delta{id="1";text="more1665";native=None}]) with Some _ -> "some" | None -> "none");
+  p1665 "fold partial reasoning" (match A1665.partial_of_fold (fold [Turn.Reasoning_delta{id="1665";text="part1665";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1665 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1665a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1665b";name="g1665";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1665.fold_tool_call) -> c.id) (A1665.fold_tool_calls st)));
+  p1665 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1665 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1665";native=None}]));
+  p1665 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1665 = A1665.Auth in
+  p1665 "secret placeholder2" (b1665 (A1665.Secret.is_placeholder (A1665.Secret.make "placeholder1665")) ^ b1665 (A1665.Secret.is_placeholder (A1665.Secret.make ""))
+    ^ A1665.Secret.to_string (A1665.Secret.make "sk-1665") ^ js1665 (A1665.Secret.to_json (A1665.Secret.make "sk-1665")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1665.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1665 "auth get header exact" (match Au1665.get_header [("X-A","1665");("x-a","3330")] "x-a" with Some v -> v | None -> "none");
+  p1665 "auth set replace dup" (hdrs (Au1665.set_header [("X-A","1665");("x-a","3330")] "X-A" "4995"));
+  p1665 "auth remove exact" (hdrs (Au1665.remove_header [("X-A","1665");("X-B","3330")] "x-b"));
+  p1665 "auth bearer value" (apply (Au1665.bearer "tok1665") []);
+  p1665 "auth header empty name" (apply (Au1665.header "X-1665" "") []);
+  p1665 "auth api_key env first" (apply (Au1665.from_authentication ~env:(fun n -> if n="K2" then Some "v1665" else None) (Au1665.api_key ["K1";"K2"]) None) []);
+  p1665 "auth api_key env none" (apply (Au1665.from_authentication ~env:(fun _ -> Some "env1665") (Au1665.api_key ["K1665"]) None) []);
+  p1665 "auth api_key explicit none" (apply (Au1665.from_authentication ~env:(fun _ -> Some "env1665") (Au1665.api_key ["K"]) (Some (Some "tok1665"))) []);
+  p1665 "auth custom error" (apply (Au1665.custom (fun hs -> Ok hs)) [("a1665","b1665")]);
+  p1665 "auth and_then both ok" (apply (Au1665.and_then (Au1665.header "a" "1665") (Au1665.header "a" "3330")) []);
+  p1665 "auth or_else second" (apply (Au1665.or_else (Au1665.custom (fun _ -> Error (Au1665.missing "x1665"))) (Au1665.header "c" "3330")) []);
+  p1665 "auth to_ai_error named" (let (t,m) = Au1665.to_ai_error (Au1665.missing "K1665") in t^":"^m);
+  p1665 "auth config env set" (apply (Au1665.credential_bearer (Au1665.config ~env:(fun _ -> Some "env1665") "K1665")) []);
+  (* media *)
+  p1665 "kind forms4" (String.concat "," (List.map M1665.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1665 ("detect2 "^l) (match M1665.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1665","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1665 ("ext2 "^s) (match M1665.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1665 "filetype upper ext" (match M1665.file_media_type "junk1665" "photo1665.PNG" with Some t -> t | None -> "none");
+  p1665 "filetype dotfile" (match M1665.file_media_type "junk1665" "noext1665" with Some t -> t | None -> "none");
+  let asset a = a.M1665.media_type ^ "|" ^ (match a.M1665.source with M1665.Bytes r -> "bytes:"^hex1665 r.data | M1665.Base64 r -> "b64:"^r.data | M1665.Url r -> "url:"^r.url | M1665.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1665.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1665 ("dataurl4 "^s) (tryasset (fun () -> M1665.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1665 "parse data url b64" (match M1665.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1665 ("isb64d "^String.escaped s) (b1665 (M1665.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1665 ("decodeheadd "^String.escaped s) (hex1665 (M1665.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1665 "b64 encode3" (String.concat "," (List.map M1665.base64_encode [""; "a"; "ab"; "\x00\x01"; "3330"]));
+  p1665 "make string url" (tryasset (fun () -> M1665.make (M1665.String_input "https://h/x1665.jpg")));
+  p1665 "make bytes png" (tryasset (fun () -> M1665.make (M1665.Bytes_input "GIF89a1665")));
+  p1665 "image data url" (tryasset (fun () -> M1665.image (M1665.String_input "https://h/x1665.mp4")));
+  p1665 "inline bytes2" (match M1665.inline (M1665.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1665 "inline url" (match M1665.inline (M1665.url ~media_type:"video/mp4" "https://h/i1665.mp4") with Some _ -> "some" | None -> "none");
+  p1665 "is_image forms2" (String.concat "," (List.map (fun mt -> b1665 (M1665.is_image_asset (M1665.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1665 "source b64 json" (js1665 (M1665.source_to_json (M1665.Base64 {data="QQ==";media_type="image/gif"})));
+  p1665 "source ref json" (js1665 (M1665.source_to_json (M1665.Ref {provider="openai";id="f1665";media_type=Some "image/png"})));
+  p1665 "source of json ref" (match M1665.source_of_json (parse1665 {|{"type":"url","url":"https://h/z1665.png"}|}) with Some s -> js1665 (M1665.source_to_json s) | None -> "none");
+  p1665 "asset json plain" (js1665 (M1665.asset_to_json (M1665.bytes ~media_type:"image/gif" "GIF89a")));
+  p1665 "local https ok" (match M1665.local_file_rejection (M1665.url "file:///tmp/x1665.png") with Some m -> m | None -> "none");
+  p1665 "expires set" (fo1665 (M1665.expires_at (M1665.url ~expires_at:1665. "https://h/x")));
+  p1665 "from tool file https" (asset (M1665.from_tool_file ~uri:"https://h/t1665.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1665.No_explicit -> "none" | C1665.Explicit_all -> "all" | C1665.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1665 ("gateway4 "^s) (expl (C1665.gateway_cache s)))
+    ["anthropic/claude-1665"; "azure/gpt-1665"; "vertex/gemini-1665"; "cohere/x1665"; "xai/x1665"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1665.r_tools r.C1665.r_system
+    (match r.C1665.r_messages with None -> "none" | Some C1665.Latest_user_message -> "user" | Some C1665.Latest_assistant -> "asst" | Some (C1665.Tail n) -> "tail"^string_of_int n) in
+  p1665 "resolve object tail" (resolved (C1665.resolve (Some (C1665.Object {tools=Some true;system=Some true;messages=Some (Some (C1665.Tail 0));ttl=Some "1h"}))));
+  p1665 "resolve object none-msg" (resolved (C1665.resolve (Some (C1665.Object {tools=Some true;system=Some true;messages=Some (Some C1665.Latest_assistant);ttl=Some "24h"}))));
+  p1665 "resolve absent" (resolved (C1665.resolve None));
+  p1665 "select no-explicit auto" (resolved (C1665.select_policy C1665.No_explicit None));
+  p1665 "select targets auto2" (resolved (C1665.select_policy (C1665.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1665.part = { kind; cache } in
+  let hint ttl : C1665.hint = { ttl } in
+  let req tools system messages cache explicit : C1665.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1665:C1665.part) = p1665.kind^(match p1665.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1665.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1665.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1665.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1665.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1665.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1665.messages)^"]" in
+  let msgc role kinds : C1665.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1665 "cache auto tools sys" (showreq (C1665.apply (req [C1665.Tool{name="b1665";cache=None};C1665.Namespace{name="ns1665";tools=[C1665.Tool{name="a1665";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1665.Auto) C1665.Explicit_all)));
+  p1665 "cache manual tool hint2" (showreq (C1665.with_manual (req [C1665.Tool{name="t1665";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1665.Explicit_all)
+    {C1665.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1665 "cache manual mixed oob" (showreq (C1665.with_manual (req [] [] [] None C1665.Explicit_all)
+    {C1665.tool_hints=[(-1,hint None)];system_hints=[(1665,hint None)];message_hints=[((0,1665),hint None)]}));
+  p1665 "breakpoints cap0" (let bp = C1665.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1665.max_breakpoints);
+  p1665 "cache control hint5m" (let bp = C1665.new_breakpoints () in
+    match C1665.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1665 j | None -> "none");
+  p1665 "cache control drain" (let bp = C1665.new_breakpoints ~cap:2 () in
+    let first = C1665.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1665.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1665 "places none policy" (b1665 (C1665.places_markers (req [] [] [] None C1665.No_explicit)));
+  p1665 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1665 v) (C1665.openai_ttl_fields C1665.Explicit_all (Some (C1665.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1665 "manual of applied2" (let r = C1665.apply (req [C1665.Tool{name="t1665";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1665.Auto) C1665.Explicit_all) in
+    let m = C1665.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1665 "partial to json2" (js1665 (A1665.partial_to_json {A1665.text=""}));
+  p1665 "partial of json text" (match A1665.partial_of_json (parse1665 {|{"text":"hi1665"}|}) with Some x -> x.text | None -> "none");
+  p1665 "partial of json scalar" (match A1665.partial_of_json (parse1665 {|{"text":1665}|}) with Some x -> x.text | None -> "none");
+  p1665 "with partial set" (let e = {A1665.reason_tag="Y1665";message="m1665";partial=None} in
+    match (A1665.with_partial e (Some {A1665.text=""})).partial with Some x -> x.text | None -> "none");
+  p1665 "with partial keep" (let e = {A1665.reason_tag="Y1665";message="m1665";partial=Some {A1665.text=""}} in
+    match (A1665.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1665 = A1665.Extraction in
+  p1665 "ext consts2" (E1665.provider ^ "|" ^ E1665.route_name ^ "|" ^ string_of_int (List.length E1665.answer_types));
+  p1665 "ext endpoint plain" (E1665.endpoint_path "/a/b1665/" ^ "|" ^ E1665.endpoint_path "");
+  p1665 "ext body plain" (js1665 (E1665.body ~model_id:"m1665" ~input:"" ~fields:[] ()));
+  p1665 "ext validate bogus" (match E1665.validate_fields [("f1665", parse1665 {|{"type":"bogus1665"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1665 "ext is answer3" (String.concat "," (List.map (fun t -> b1665 (E1665.is_answer_type t)) ["boolean";"estimate";"bogus1665";""]));
+  let dec t s = match E1665.decode_answer t (parse1665 s) with Ok j -> js1665 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1665 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1665}|}); ("number",{|{"value":"1665"}|});
+     ("date",{|{"value":1665}|}); ("list",{|{"value":"x1665"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1665.decode_response ~fields (parse1665 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1665 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1665 u.inputTokens^"/"^fo1665 u.outputTokens^"/"^fo1665 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1665 "ext resp two fields" (resp [("f",parse1665 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1665"}}}}|});
+  p1665 "ext resp extra answer" (resp [("f",parse1665 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1665}}}}|});
+  p1665 "ext resp empty env" (resp [("f",parse1665 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1665 = A1665.Compaction in
+  p1665 "comp part full" (match Cp1665.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1665");("encrypted",Message.String "enc1665")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1665 "comp part summary only2" (match Cp1665.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1665")]) with
+    Some c -> c.provider | None -> "none");
+  p1665 "comp part null" (match Cp1665.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1665 "comp resp with usage" (match Cp1665.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1665 (u <> None) | None -> "none");
+  p1665 "comp resp scalar" (match Cp1665.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1665 "comp can forms2" (String.concat "," (List.map (fun m -> b1665 (Cp1665.can_compact ?mechanism:m Cp1665.no_compact_api))
+    [Some "endpoint"; Some "trigger1665"; Some ""]));
+  p1665 "comp unsupported trigger2" (match Cp1665.unsupported_compaction ~provider:"p1665" ~route:"r1665" ~mechanism:"endpoint1665" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1665 "comp unsupported endpoint2" (match Cp1665.unsupported_compaction ~provider:"p1665" ~route:"r1665" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1665 = A1665.Request_encoding in
+  p1665 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1665.of_string s with Some e -> Re1665.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1665 "enc threshold2" (string_of_int (Re1665.fast_gzip_threshold / 1665));
+  p1665 "enc headers gzip" (let (hs, body) = Re1665.headers ~encoding:Re1665.Zstd "hi1665" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1665 "enc compress small" (match Re1665.compress "x1665" (Some Re1665.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1665 "enc compress none enc" (match Re1665.compress "x1665" (Some Re1665.None_encoding) with Some _ -> "some" | None -> "none");
+  p1665 "enc decompress plain" (match Re1665.decompress Re1665.Gzip "not-gzip1665" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1665 = A1665.Route_adapter in
+  let proto : (Json.t, string, int) R1665.protocol = { id="p1665";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1665.http ~name:"n1665" ~kind:"k1665" ~protocol:proto ~path:"v1665" in
+  let model = { R1665.id="m1665"; provider="prov1665"; api } in
+  let reqh = R1665.request ~model:{model with api=R1665.with_base_url api "http://h/base1665/"} ~prompt:"hi1665" in
+  p1665 "route compile slash" (match R1665.compile reqh with Ok pr -> pr.url ^ " " ^ js1665 pr.body | Error e -> e.message);
+  p1665 "route terminal ok" (match R1665.require_terminal ~route:"r1665"
+      [Turn.Text_delta{id="1";text="hi1665";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1665 "route terminal no finish" (match R1665.require_terminal ~route:"r1665"
+      [Turn.Text_delta{id="1";text="hi1665";native=None}; Turn.Text_delta{id="2";text="more1665";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1665 "route stream empty" (match R1665.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1665 "route generate finish2" (match R1665.generate ~send:(fun ~url:_ ~body:_ -> "a1665\nb1665\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1665 = List.rev !collected1665 in
+   let slice1665 a1665 b1665 =
+     List.filteri (fun i1665 _ -> i1665 >= a1665 && i1665 < b1665) all1665
+   in
+   check "D1665 1 token sub sum"
+     (slice1665 0 8 =
+      [
+        "1665.";
+        "0.";
+        "nan";
+        "1664.5";
+        "0.";
+        "-inf";
+        "None";
+        "3331." ])
+   ;
+   check "D1665 2 visible tool-result"
+     (slice1665 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4995.";
+        "{\"type\":\"error\",\"value\":\"e1665\"}";
+        "{\"type\":\"json\",\"value\":[1665]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1665 3 is-value sanitize"
+     (slice1665 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1665 4 sanitize json allow repair"
+     (slice1665 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1665 5 repair parse-partial"
+     (slice1665 32 40 =
+      [
+        "780d0a7931363635";
+        "0b1b";
+        "e29da4";
+        "\"a1665\239\191\189\"";
+        "{\"k1665\239\191\189\":\"v1665\"}";
+        "{\"a\":[{\"b1665\":[{\"c1665\":\"\239\191\1891665\"}]}]}";
+        "511 496 0 -1666 0 12 0 13";
+        "{\\\"i\\\":1665,}" ])
+   ;
+   check "D1665 6 parse-partial shapes"
+     (slice1665 40 48 =
+      [
+        "{'j':3330}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1665\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1665]";
+        "{}" ])
+   ;
+   check "D1665 7 parse-partial allow merge"
+     (slice1665 48 56 =
+      [
+        "\"x1665\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1665" ])
+   ;
+   check "D1665 8 merge cost-matches"
+     (slice1665 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1665\"";
+        "[1665]";
+        "{}";
+        "[1665e999]";
+        "[1665]";
+        "true";
+        "null" ])
+   ;
+   check "D1665 9 cost-matches ops"
+     (slice1665 64 72 =
+      [
+        "{\"a\":1665}";
+        "\"s1665\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1665}";
+        "{\"a\":{\"b\":3330}}";
+        "{\"a\":1665}" ])
+   ;
+   check "D1665 10 override factor"
+     (slice1665 72 80 =
+      [
+        "{\"a\":1665}";
+        "{\"a\":1665}";
+        "{\"a\":{\"b\":1665,\"c\":4995}}";
+        "{\"when\":{\"x\":1665},\"a\":3330}";
+        "{\"a\":1665}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1665 11 factor estimate"
+     (slice1665 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1665 12 estimate facts trim encode"
+     (slice1665 88 96 =
+      [
+        "false";
+        "{\"price\":1665,\"overrides\":null}";
+        "{\"price\":1665,\"overrides\":[\"x1665\"]}";
+        "{\"price\":1665,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":3330},{\"price\":4995}]}";
+        "{\"price\":1665,\"overrides\":[{\"when\":{\"x\":{\"equals\":1665}},\"price\":3330},{\"price\":4995}]}";
+        "1.";
+        "3330.";
+        "1665." ])
+   ;
+   check "D1665 13 encode valid-url"
+     (slice1665 96 104 =
+      [
+        "1.";
+        "1665.";
+        "1.";
+        "0.";
+        "0.";
+        "3330.";
+        "3.33";
+        "3330." ])
+   ;
+   check "D1665 14 valid-url query endpoint"
+     (slice1665 104 112 =
+      [
+        "5544450.";
+        "1665.";
+        "inf";
+        "serviceTier=flex1665,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3330.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1665/api";
+        "" ])
+   ;
+   check "D1665 15 endpoint normalize"
+     (slice1665 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1665*()";
+        "x%40y%3Az1665";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1665 16 normalize fold"
+     (slice1665 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1665";
+        "http://h/p?b=";
+        "http://h/p?a=1665&a=3330";
+        "http://h/p?b=1665";
+        "http://h/apiv1665" ])
+   ;
+   check "D1665 17 fold secret auth"
+     (slice1665 128 136 =
+      [
+        "http://h/v1665?";
+        "InvalidRequest: Invalid request URL: /v1665";
+        "assistant:[text:first1665] | assistant:[call:c1665/f1665] | tool:[res:c1665/f1665={\"type\":\"text\",\"value\":\"ok1665\"}]";
+        "assistant:[call:1665/h1665] | tool:[res:1665/h1665={\"type\":\"text\",\"value\":\"ok1665\"}]";
+        "assistant:[call:1665/f,call:3330/g] | tool:[res:1665/f={\"type\":\"text\",\"value\":\"a1665\"},res:3330/g={\"type\":\"text\",\"value\":\"dup1665\"}]";
+        "system:[text:dev1665]";
+        "user:[file:{\"uri\":\"u1665.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1665/f] | tool:[res:1665/f={\"type\":\"text\",\"value\":\"x1665\"}]" ])
+   ;
+   check "D1665 18 auth headers api-key"
+     (slice1665 136 144 =
+      [
+        "assistant:[text:mid1665] | tool:[res:1665/f={\"type\":\"text\",\"value\":\"x1665\"}]";
+        "T:a1665b1665,R:r1665";
+        "none";
+        "None";
+        "t1665a,t1665b";
+        "";
+        "T:ab1665";
+        "R:r" ])
+   ;
+   check "D1665 19 auth custom media kind"
+     (slice1665 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1665";
+        "x-a=4995";
+        "X-A=1665";
+        "Ok authorization=Bearer tok1665";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1665";
+        "Ok authorization=Bearer env1665" ])
+   ;
+   check "D1665 20 media detect extension"
+     (slice1665 152 160 =
+      [
+        "Ok authorization=Bearer tok1665";
+        "Ok a1665=b1665";
+        "Ok a=3330";
+        "Ok c=3330";
+        "Authentication:Missing auth credential: K1665";
+        "Ok authorization=Bearer env1665";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1665 21 media data-url base64"
+     (slice1665 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1665 22 base64 make inline"
+     (slice1665 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1665 23 inline source asset"
+     (slice1665 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1665 24 asset gateway resolve"
+     (slice1665 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MzMzMA==";
+        "application/octet-stream|url:https://h/x1665.jpg";
+        "image/gif|bytes:47494638396131363635";
+        "application/octet-stream|url:https://h/x1665.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1665 25 resolve select cache"
+     (slice1665 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1665\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1665.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1665.";
+        "audio/mpeg|url:https://h/t1665.mp3";
+        "all" ])
+   ;
+   check "D1665 26 cache manual breakpoints"
+     (slice1665 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1665 27 breakpoints places partial"
+     (slice1665 208 216 =
+      [
+        "false true none";
+        "tools[b1665,ns1665(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1665] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1665 28 partial extraction"
+     (slice1665 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1665";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1665 29 extraction decode response"
+     (slice1665 224 232 =
+      [
+        "//a/b1665/|/";
+        "{\"model\":\"m1665\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1665 30 compaction encoding"
+     (slice1665 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1665\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1665/-";
+        "none";
+        "none" ])
+   ;
+   check "D1665 31 encoding route"
+     (slice1665 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1665";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1259";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1665 32 route terminal stream"
+     (slice1665 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1665/v1665 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
