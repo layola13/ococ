@@ -91,6 +91,41 @@ let random_uuid () =
       | 19 -> hex.[8 + Random.int 4]
       | _ -> hex.[Random.int 16])
 
+(* Local base64 decode (same lenient shape as
+   Http_server.base64_decode): routing through Machine_link
+   would cycle Pty -> Machine_link -> Http_server ->
+   Cxu_web_api -> Pty now that cxu-web terminals spawn
+   PTYs from the adapter. *)
+let base64_decode s =
+  let table =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  in
+  let value c =
+    match String.index_opt table c with Some i -> i | None -> -1
+  in
+  let clean =
+    String.to_seq s
+    |> Seq.filter (fun c -> c <> '=' && c <> '\n' && c <> '\r' && c <> ' ')
+    |> String.of_seq
+  in
+  let buf = Buffer.create (String.length clean * 3 / 4 + 3) in
+  let rec go i acc bits =
+    if i >= String.length clean then Some (Buffer.contents buf)
+    else
+      let v = value clean.[i] in
+      if v < 0 then None
+      else begin
+        let acc = (acc lsl 6) lor v and bits = bits + 6 in
+        if bits >= 8 then begin
+          let bits = bits - 8 in
+          Buffer.add_char buf (Char.chr ((acc lsr bits) land 0xff));
+          go (i + 1) (acc land ((1 lsl bits) - 1)) bits
+        end
+        else go (i + 1) acc bits
+      end
+  in
+  go 0 0 0
+
 (* --- shell selection (shell/select.ts) --- *)
 
 let shell_name file =
@@ -1149,7 +1184,7 @@ module Persistent = struct
                   match int_of_string_opt tpgid with
                   | Some group when group > 0 -> (
                       match read (Printf.sprintf "/proc/%d/comm" group) with
-                      | Some comm -> Some (Http_server.trim comm)
+                      | Some comm -> Some (String.trim comm)
                       | None -> terminal.foreground)
                   | _ -> terminal.foreground)
               | _ -> terminal.foreground)
@@ -3411,7 +3446,7 @@ module Persistent = struct
                                                ~default:0;
                                            checkpoint =
                                              Option.value
-                                               (Machine_link.base64_decode
+                                               (base64_decode
                                                   (Option.value
                                                      (jstr event
                                                         "checkpoint_base64")
@@ -3483,7 +3518,7 @@ module Persistent = struct
                          | _ -> false);
                       replay_data =
                         Option.value
-                          (Machine_link.base64_decode
+                          (base64_decode
                              (Option.value (jstr initial "replay_base64")
                                 ~default:""))
                           ~default:"";
@@ -3932,7 +3967,7 @@ module Persistent = struct
                         (Option.value attachment_id ~default:"")
                       ~cols ~rows
                       (Option.value
-                         (Machine_link.base64_decode
+                         (base64_decode
                             (Option.value (jstr request "data_base64")
                                ~default:""))
                          ~default:"")));

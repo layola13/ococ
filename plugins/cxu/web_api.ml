@@ -857,9 +857,17 @@ type conn_state = {
   mutable post_notifications : Json.t list;
   mutable heartbeat_seq : int;
   mutable last_heartbeat : float;
+  (* terminal subscriptions: this connection's identity and
+     its envelope sink, set by handle_ws_message so PTY
+     output can push terminal/data outside an RPC *)
+  conn_id : int;
+  mutable send_envelope : (Json.t -> unit) option;
 }
 
+let next_conn_id = ref 0
+
 let make_conn_state () =
+  incr next_conn_id;
   { watched = Hashtbl.create 8;
     turns = Hashtbl.create 8;
     item_text = Hashtbl.create 16;
@@ -868,7 +876,9 @@ let make_conn_state () =
     pending_notifications = [];
     post_notifications = [];
     heartbeat_seq = 0;
-    last_heartbeat = 0. }
+    last_heartbeat = 0.;
+    conn_id = !next_conn_id;
+    send_envelope = None }
 
 let notification method_ params =
   obj
@@ -1745,6 +1755,647 @@ let slash_dispatch dispatch ~thread_id name args =
                commands. (Not sent to the model.)"
               name)
 
+(* --- terminals (thread/tui + terminal rpc) ---
+   The copied front-end renders native TUIs and plain
+   shells in xterm.js over server PTYs (ThreadTuiView /
+   ThreadTerminalView / right-panel terminals). Protocol
+   copied from the front-end contract: thread/tui/start
+   dedupes per thread+backend and returns {id,...};
+   terminal create/list/write/resize/read/kill/forget;
+   output pushes as terminal/data {terminalId,chunkBase64}
+   and terminal/exit {terminalId,exitCode} notifications.
+   PTYs are resident across unmounts (the front-end
+   reattaches); when the last subscribed connection goes
+   away the PTY is reaped after a grace window so a page
+   close leaves no orphan while a brief WS reconnect
+   keeps its terminal. The WS itself is already
+   credential-gated by the caller (cxu-web enabled +
+   token + site check), so no unauthenticated client can
+   open a PTY through here. *)
+
+type term = {
+  id : string;
+  pty_id : string;
+  thread_id : string option;
+  backend : string option;
+  label : string option;
+  cwd : string;
+  mutable cols : int;
+  mutable rows : int;
+  created_ms : float;
+  mutable exited : int option;
+  tail : Buffer.t;
+  mutable mouse_modes : string list;
+  subscribers : (int, Json.t -> unit) Hashtbl.t;
+  mutable detached_since : float option;
+}
+
+let term_registry =
+  lazy (Pty.make_registry ~directory:(Sys.getcwd ()) ())
+
+let terms : (string, term) Hashtbl.t = Hashtbl.create 8
+let term_mutex = Mutex.create ()
+
+let term_grace_s () =
+  match Sys.getenv_opt "OCOC_CXUWEB_TERM_GRACE_S" with
+  | Some text -> (
+      match float_of_string_opt text with
+      | Some value when value >= 0. -> value
+      | _ -> 30.)
+  | None -> 30.
+
+let base64_encode data =
+  let alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  in
+  let len = String.length data in
+  let out = Buffer.create ((len + 2) / 3 * 4) in
+  let rec go i =
+    if i < len then begin
+      let a = Char.code data.[i] in
+      let b = if i + 1 < len then Char.code data.[i + 1] else 0 in
+      let c = if i + 2 < len then Char.code data.[i + 2] else 0 in
+      Buffer.add_char out alphabet.[a lsr 2];
+      Buffer.add_char out alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+      Buffer.add_char out
+        (if i + 1 < len then
+           alphabet.[((b land 15) lsl 2) lor (c lsr 6)]
+         else '=');
+      Buffer.add_char out
+        (if i + 2 < len then alphabet.[c land 63] else '=');
+      go (i + 3)
+    end
+  in
+  go 0;
+  Buffer.contents out
+
+(* Track CSI ? ... h/l mouse-reporting modes over the whole
+   stream (the front-end restores them on reattach; the
+   64KB tail alone may have cut the startup sequence). *)
+let scan_mouse_modes term chunk =
+  let len = String.length chunk in
+  let rec go i =
+    if i + 2 < len then
+      if chunk.[i] = '\027' && chunk.[i + 1] = '[' && chunk.[i + 2] = '?'
+      then begin
+        let j = ref (i + 3) in
+        while
+          !j < len
+          && ((chunk.[!j] >= '0' && chunk.[!j] <= '9')
+             || chunk.[!j] = ';')
+        do
+          incr j
+        done;
+        if !j < len && (chunk.[!j] = 'h' || chunk.[!j] = 'l') then begin
+          let ids =
+            String.sub chunk (i + 3) (!j - i - 3)
+            |> String.split_on_char ';'
+            |> List.filter (fun id ->
+                   List.mem id
+                     [ "1000"; "1002"; "1003"; "1005"; "1006"; "1015" ])
+          in
+          List.iter
+            (fun id ->
+              if chunk.[!j] = 'h' then begin
+                if not (List.mem id term.mouse_modes) then
+                  term.mouse_modes <- id :: term.mouse_modes
+              end
+              else
+                term.mouse_modes <-
+                  List.filter (fun mode -> mode <> id) term.mouse_modes)
+            ids;
+          go (!j + 1)
+        end
+        else go (i + 1)
+      end
+      else go (i + 1)
+  in
+  go 0
+
+let term_broadcast term envelope =
+  Hashtbl.iter
+    (fun _ send -> try send envelope with _ -> ())
+    term.subscribers
+
+let term_append term chunk =
+  Buffer.add_string term.tail chunk;
+  (* retain the last 256KB; terminal/read serves <=64KB *)
+  let cap = 256 * 1024 in
+  let len = Buffer.length term.tail in
+  if len > cap then begin
+    let kept = Buffer.sub term.tail (len - cap) cap in
+    Buffer.clear term.tail;
+    Buffer.add_string term.tail kept
+  end;
+  scan_mouse_modes term chunk
+
+let term_on_data term chunk =
+  term_append term chunk;
+  term_broadcast term
+    (notification "terminal/data"
+       (obj
+          [ ("terminalId", s term.id);
+            ("chunkBase64", s (base64_encode chunk)) ]))
+
+(* Set by the server wiring: drop the serve process's
+   cached copy of a session so the next read reloads it
+   from the backend. The TUI child is another process
+   writing the same store; without this, Switch to WEB
+   reloads the pre-TUI snapshot and TUI turns vanish
+   from the waterfall (bench-caught). *)
+let session_refresh_hook : (string -> unit) option ref = ref None
+
+let term_on_exit term code =
+  if term.exited = None then begin
+    term.exited <- Some code;
+    (match (term.thread_id, !session_refresh_hook) with
+     | Some thread_id, Some refresh ->
+         (try refresh thread_id with _ -> ())
+     | _ -> ());
+    term_broadcast term
+      (notification "terminal/exit"
+         (obj
+            [ ("terminalId", s term.id);
+              ("exitCode", Json.Number (string_of_int code)) ]))
+  end
+
+let term_subscribe state term =
+  match state.send_envelope with
+  | Some send ->
+      Hashtbl.replace term.subscribers state.conn_id send;
+      term.detached_since <- None
+  | None -> ()
+
+let term_kill term =
+  if term.exited = None then begin
+    ignore (Pty.remove (Lazy.force term_registry) term.pty_id);
+    term_on_exit term 0
+  end
+
+(* Poll PTY masters (fires data/exit broadcasts) and reap
+   terminals whose last connection left past the grace
+   window. Called from the WS tick and before terminal
+   RPCs; never blocks. *)
+let poll_terminals () =
+  Mutex.lock term_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock term_mutex)
+    (fun () ->
+      (try Pty.poll (Lazy.force term_registry) with _ -> ());
+      let now = now_s () in
+      let grace = term_grace_s () in
+      let reap =
+        Hashtbl.fold
+          (fun _ term acc ->
+            match term.detached_since with
+            | Some since
+              when Hashtbl.length term.subscribers = 0
+                   && now -. since >= grace ->
+                term :: acc
+            | _ -> acc)
+          terms []
+      in
+      List.iter
+        (fun term ->
+          term_kill term;
+          Hashtbl.remove terms term.id)
+        reap)
+
+(* WS disconnect: drop this connection's subscriptions;
+   terminals left with none start their grace window. *)
+let conn_closed state =
+  Mutex.lock term_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock term_mutex)
+    (fun () ->
+      Hashtbl.iter
+        (fun _ term ->
+          if Hashtbl.mem term.subscribers state.conn_id then begin
+            Hashtbl.remove term.subscribers state.conn_id;
+            if Hashtbl.length term.subscribers = 0 then
+              term.detached_since <- Some (now_s ())
+          end)
+        terms)
+
+let mint_term_id () =
+  Printf.sprintf "term_cxu%013.0f%04d" (now_s () *. 1000.)
+    (Random.int 10000)
+
+let spawn_term ~thread_id ~backend ~label ~command ~args ~cwd ~cols
+    ~rows ~env =
+  let registry = Lazy.force term_registry in
+  match
+    Pty.create registry
+      { Pty.command; args; cwd = Some cwd; title = label; env }
+  with
+  | Error message -> Error message
+  | Ok info ->
+      ignore
+        (Pty.update registry info.Pty.id ~title:None
+           ~size:(Some (cols, rows)));
+      let term =
+        { id = mint_term_id ();
+          pty_id = info.Pty.id;
+          thread_id;
+          backend;
+          label;
+          cwd;
+          cols;
+          rows;
+          created_ms = now_s () *. 1000.;
+          exited = None;
+          tail = Buffer.create 4096;
+          mouse_modes = [];
+          subscribers = Hashtbl.create 4;
+          detached_since = Some (now_s ()) }
+      in
+      Hashtbl.replace terms term.id term;
+      (match
+         Pty.attach registry info.Pty.id ~cursor:None
+           ~on_data:(fun chunk _cursor -> term_on_data term chunk)
+           ~on_end:(fun code ->
+             term_on_exit term (Option.value code ~default:0))
+       with
+       | Ok attachment ->
+           if attachment.Pty.replay <> "" then
+             term_append term attachment.Pty.replay;
+           attachment.Pty.activate ()
+       | Error `Exited ->
+           term.exited <-
+             Some (Option.value info.Pty.exit_code ~default:0)
+       | Error `Not_found -> term.exited <- Some 0);
+      Ok term
+
+let term_json term =
+  obj
+    ([ ("id", s term.id);
+       ("cwd", s term.cwd);
+       ("cols", Json.Number (string_of_int term.cols));
+       ("rows", Json.Number (string_of_int term.rows));
+       ("createdAt", num term.created_ms);
+       ( "status",
+         s (if term.exited = None then "running" else "exited") ) ]
+    @ opt_str "threadId" term.thread_id
+    @ opt_str "commandBackend" term.backend
+    @ opt_str "commandLabel" term.label
+    @
+    match term.exited with
+    | Some code ->
+        [ ("exitCode", Json.Number (string_of_int code)) ]
+    | None -> [])
+
+let find_term params =
+  match str_field "terminalId" params with
+  | Some id -> Hashtbl.find_opt terms id
+  | None -> None
+
+let int_field_default name default params =
+  match Json.find name params with
+  | Some value -> (
+      match Json.as_int value with
+      | Some n when n > 0 -> n
+      | _ -> default)
+  | None -> default
+
+(* Lossy UTF-8 for the tail string: invalid bytes become
+   U+FFFD (the live path is base64 and stays exact). *)
+let sanitize_utf8 text =
+  let len = String.length text in
+  let out = Buffer.create len in
+  let rec go i =
+    if i < len then begin
+      let c = Char.code text.[i] in
+      if c < 0x80 then begin
+        Buffer.add_char out text.[i];
+        go (i + 1)
+      end
+      else
+        let width =
+          if c >= 0xc2 && c <= 0xdf then 2
+          else if c >= 0xe0 && c <= 0xef then 3
+          else if c >= 0xf0 && c <= 0xf4 then 4
+          else 0
+        in
+        let valid =
+          width > 0 && i + width <= len
+          &&
+          let rec cont j =
+            j >= width
+            || (Char.code text.[i + j] land 0xc0 = 0x80 && cont (j + 1))
+          in
+          cont 1
+        in
+        if valid then begin
+          Buffer.add_substring out text i width;
+          go (i + width)
+        end
+        else begin
+          Buffer.add_string out "\239\191\189";
+          go (i + 1)
+        end
+    end
+  in
+  go 0;
+  Buffer.contents out
+
+(* External CLI binary names, mirroring cli_kinds below. *)
+let external_cli_binaries = function
+  | "codex" -> Some [ "codex" ]
+  | "claude" -> Some [ "claude" ]
+  | "codebuddy" -> Some [ "codebuddy" ]
+  | "agy" -> Some [ "agy" ]
+  | "auggie" -> Some [ "auggie" ]
+  | "cline" -> Some [ "cline" ]
+  | "command-code" -> Some [ "command-code"; "commandcode" ]
+  | "grok" -> Some [ "grok" ]
+  | "muse" -> Some [ "muse" ]
+  | "pi" -> Some [ "pi" ]
+  | "kilo" -> Some [ "kilo" ]
+  | "kiro" -> Some [ "kiro" ]
+  | "copilot" -> Some [ "copilot" ]
+  | _ -> None
+
+let find_binary names =
+  let dirs =
+    match Sys.getenv_opt "PATH" with
+    | Some path ->
+        String.split_on_char (if Sys.win32 then ';' else ':') path
+        |> List.filter (fun dir -> dir <> "")
+    | None -> []
+  in
+  List.find_map
+    (fun name ->
+      List.find_map
+        (fun dir ->
+          let candidate = Filename.concat dir name in
+          try
+            Unix.access candidate [ Unix.X_OK ];
+            if Sys.is_directory candidate then None else Some candidate
+          with _ -> None)
+        dirs)
+    names
+
+let terminal_rpc dispatch state ~method_ ~params =
+  poll_terminals ();
+  match method_ with
+  | "terminal/list" ->
+      let entries =
+        Hashtbl.fold (fun _ term acc -> term_json term :: acc) terms []
+      in
+      Ok (Json.Array entries)
+  | "terminal/create" -> (
+      let cwd =
+        match str_field "cwd" params with
+        | Some dir when dir <> "" -> dir
+        | _ -> Sys.getcwd ()
+      in
+      let cols = int_field_default "cols" 120 params in
+      let rows = int_field_default "rows" 36 params in
+      let command, args =
+        match Json.find "command" params with
+        | Some (Json.Array (Json.String head :: rest)) ->
+            ( Some head,
+              List.filter_map Json.as_string rest )
+        | _ -> (None, [])
+      in
+      match
+        spawn_term
+          ~thread_id:(str_field "threadId" params)
+          ~backend:None ~label:None ~command ~args ~cwd ~cols ~rows
+          ~env:[]
+      with
+      | Error message -> Error message
+      | Ok term ->
+          term_subscribe state term;
+          Ok (term_json term))
+  | "terminal/write" -> (
+      match find_term params with
+      | None -> Ok (obj [])
+      | Some term ->
+          term_subscribe state term;
+          (match str_field "data" params with
+           | Some data when term.exited = None ->
+               ignore
+                 (Pty.write (Lazy.force term_registry) term.pty_id
+                    data)
+           | _ -> ());
+          Ok (obj []))
+  | "terminal/resize" -> (
+      match find_term params with
+      | None -> Ok (obj [])
+      | Some term ->
+          let cols = int_field_default "cols" term.cols params in
+          let rows = int_field_default "rows" term.rows params in
+          term.cols <- cols;
+          term.rows <- rows;
+          if term.exited = None then
+            ignore
+              (Pty.update (Lazy.force term_registry) term.pty_id
+                 ~title:None ~size:(Some (cols, rows)));
+          Ok (obj []))
+  | "terminal/read" -> (
+      match find_term params with
+      | None -> Error "terminal not found"
+      | Some term ->
+          term_subscribe state term;
+          let limit = int_field_default "limitBytes" 65536 params in
+          let whole = Buffer.contents term.tail in
+          let tail =
+            if String.length whole <= limit then whole
+            else
+              String.sub whole (String.length whole - limit) limit
+          in
+          Ok
+            (obj
+               [ ("tail", s (sanitize_utf8 tail));
+                 ( "mouseMode",
+                   match term.mouse_modes with
+                   | [] -> Json.Null
+                   | modes ->
+                       s
+                         (String.concat ";"
+                            (List.sort compare modes)) ) ]))
+  | "terminal/kill" -> (
+      match find_term params with
+      | None -> Ok (obj [])
+      | Some term ->
+          term_kill term;
+          Ok (obj []))
+  | "terminal/forget" -> (
+      match find_term params with
+      | None -> Ok (obj [])
+      | Some term ->
+          term_kill term;
+          Hashtbl.remove terms term.id;
+          Ok (obj []))
+  | "thread/tui/start" -> (
+      let* thread_id = thread_id_of params in
+      let backend =
+        match str_field "cliBackend" params with
+        | Some backend when backend <> "" -> backend
+        | _ -> "opencode"
+      in
+      let cwd =
+        match str_field "cwd" params with
+        | Some dir when dir <> "" -> dir
+        | _ -> Sys.getcwd ()
+      in
+      let cols = int_field_default "cols" 120 params in
+      let rows = int_field_default "rows" 36 params in
+      (match str_field "restartTerminalId" params with
+       | Some id -> (
+           match Hashtbl.find_opt terms id with
+           | Some old ->
+               term_kill old;
+               Hashtbl.remove terms old.id
+           | None -> ())
+       | None -> ());
+      let existing =
+        Hashtbl.fold
+          (fun _ term acc ->
+            match acc with
+            | Some _ -> acc
+            | None ->
+                if
+                  term.thread_id = Some thread_id
+                  && term.backend = Some backend
+                  && term.exited = None
+                then Some term
+                else None)
+          terms None
+      in
+      match existing with
+      | Some term ->
+          term_subscribe state term;
+          Ok
+            (obj
+               [ ("id", s term.id);
+                 ("status", s "running");
+                 ("tuiMode", s "attached");
+                 ("cliBackend", s backend);
+                 ( "commandLabel",
+                   s (Option.value term.label ~default:"") );
+                 ("tuiFeatures", Json.Bool false) ])
+      | None ->
+          if ococ_owned_backend backend then
+            (* resume the same ococ session in this binary *)
+            let session_ok =
+              match
+                call dispatch ~method_:"GET"
+                  ~path:("/api/session/" ^ thread_id) ()
+              with
+              | Ok _ -> true
+              | Error _ -> false
+            in
+            if not session_ok then
+              if Json.find "resumeOnly" params = Some (Json.Bool true)
+              then Ok (obj [ ("resumeUnavailable", Json.Bool true) ])
+              else
+                Error
+                  ("session " ^ thread_id
+                 ^ " was not found on this server; open it from \
+                    history or start a new chat")
+            else
+              (* the session carries its model; the ococ TUI
+                 has no --model flag (bench caught
+                 "Unrecognized flag: --model"), and its
+                 auto-approve flag is --auto *)
+              let permission_args =
+                if str_field "permission" params = Some "dangerBypass"
+                then [ "--auto" ]
+                else []
+              in
+              (match
+                 spawn_term ~thread_id:(Some thread_id)
+                   ~backend:(Some backend)
+                   ~label:(Some "opencode")
+                   ~command:
+                    (Some
+                       (match Sys.getenv_opt "OCOC_BIN" with
+                        | Some bin when bin <> "" -> bin
+                        | _ -> Sys.executable_name))
+                   ~args:
+                     ([ "--session"; thread_id ] @ permission_args)
+                   ~cwd ~cols ~rows ~env:[]
+               with
+               | Error message -> Error message
+               | Ok term ->
+                   term_subscribe state term;
+                   Ok
+                     (obj
+                        ([ ("id", s term.id);
+                          ( "status",
+                            s
+                              (if term.exited = None then "running"
+                               else "exited") );
+                          ("tuiMode", s "resumed");
+                          ("cliBackend", s backend);
+                          ("commandLabel", s "opencode");
+                          ("tuiFeatures", Json.Bool false) ]
+                        @
+                        (match term.exited with
+                         | Some code ->
+                             [ ( "exitCode",
+                                 Json.Number (string_of_int code) ) ]
+                         | None -> []))))
+          else
+            (match external_cli_binaries backend with
+             | None ->
+                 Error
+                   ("unknown CLI backend " ^ backend
+                  ^ "; pick OpenCode or an installed CLI")
+             | Some names -> (
+                 match find_binary names with
+                 | None ->
+                     Error
+                       (backend
+                      ^ " CLI is not installed on this machine; \
+                         install it or switch back to WEB")
+                 | Some binary -> (
+                     match
+                       spawn_term ~thread_id:(Some thread_id)
+                         ~backend:(Some backend)
+                         ~label:(Some backend)
+                         ~command:(Some binary) ~args:[] ~cwd ~cols
+                         ~rows ~env:[]
+                     with
+                     | Error message -> Error message
+                     | Ok term ->
+                         term_subscribe state term;
+                         Ok
+                           (obj
+                              ([ ("id", s term.id);
+                                ( "status",
+                                  s
+                                    (if term.exited = None then
+                                       "running"
+                                     else "exited") );
+                                ("tuiMode", s "fresh");
+                                ("cliBackend", s backend);
+                                ("commandLabel", s backend);
+                                ("tuiFeatures", Json.Bool false) ]
+                              @
+                              (match term.exited with
+                               | Some code ->
+                                   [ ( "exitCode",
+                                       Json.Number
+                                         (string_of_int code) ) ]
+                               | None -> [])))))))
+  | "thread/tui/stop" -> (
+      match find_term params with
+      | None -> Ok (obj [])
+      | Some term ->
+          term_kill term;
+          Hashtbl.remove terms term.id;
+          (* give the CLI a beat to flush its transcript
+             before the front-end reloads web history *)
+          Thread.delay 0.3;
+          Ok (obj []))
+  | "thread/tui/features" ->
+      (* agy/kiro model-alias mapping is not backed; the
+         front-end treats a null mapping as "no mapping" *)
+      Ok (obj [ ("mapping", Json.Null) ])
+  | _ -> Error ("unsupported terminal rpc method: " ^ method_)
 
 let rpc dispatch state ~method_ ~params =
   (* dynamicTools / developerInstructions / vmPolicy /
@@ -2184,6 +2835,11 @@ let rpc dispatch state ~method_ ~params =
        with
        | Ok _ -> Ok (obj [])
        | Error message -> Error message)
+  | "terminal/list" | "terminal/create" | "terminal/write"
+  | "terminal/resize" | "terminal/read" | "terminal/kill"
+  | "terminal/forget" | "thread/tui/start" | "thread/tui/stop"
+  | "thread/tui/features" ->
+      terminal_rpc dispatch state ~method_ ~params
   (* tooling six: empty shapes, panels render empty rather
      than erroring (stub list in docs/CXU-WEB.md) *)
   | "mcpServerStatus/list" | "app/list" ->
@@ -4630,6 +5286,7 @@ let engine_status_envelope () =
    object back. RPC errors are rpc.error, never a dropped
    connection. *)
 let handle_ws_message dispatch state ~send text =
+  state.send_envelope <- Some send;
   match Json.parse text with
   | Error _ ->
       send

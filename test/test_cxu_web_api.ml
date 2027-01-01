@@ -1056,4 +1056,102 @@ let () =
     (contains body "Unknown command" && not (prompted ()));
   let _ = slash "/mnt/e/projects please look" in
   assert_true "pasted path stays a prompt" (prompted ());
+  (* terminals: real PTY over the rpc surface (user
+     2027-01-01 thread/tui/start unsupported) *)
+  let term_state = Cxu_web_api.make_conn_state () in
+  let term_sent = ref [] in
+  let term_send envelope =
+    term_sent := Json.to_string envelope :: !term_sent
+  in
+  Cxu_web_api.handle_ws_message dispatch term_state ~send:term_send
+    {|{"type":"heartbeat.ping","id":1,"sentAt":1}|};
+  let term_id =
+    match
+      Cxu_web_api.rpc dispatch term_state ~method_:"terminal/create"
+        ~params:
+          (parse
+             {|{"cwd":"/tmp","cols":100,"rows":30,"command":["/bin/sh","-c","printf 'hello-term\\n'; printf '\\033[?1003;1006h'; sleep 30"]}|})
+    with
+    | Ok result -> (
+        match Json.find "id" result with
+        | Some (Json.String id) -> id
+        | _ -> failwith "terminal/create id")
+    | Error message -> failwith ("terminal/create: " ^ message)
+  in
+  let rec wait_tail attempts =
+    Cxu_web_api.poll_terminals ();
+    match
+      Cxu_web_api.rpc dispatch term_state ~method_:"terminal/read"
+        ~params:
+          (Json.Object
+             [ ("terminalId", Json.String term_id);
+               ("limitBytes", Json.Number "65536") ])
+    with
+    | Ok result
+      when contains (Json.to_string result) "hello-term" ->
+        result
+    | _ ->
+        if attempts <= 0 then failwith "terminal tail never arrived";
+        Thread.delay 0.1;
+        wait_tail (attempts - 1)
+  in
+  let tail_result = wait_tail 50 in
+  assert_true "terminal mouse mode tracked"
+    (contains (Json.to_string tail_result) "1003;1006");
+  assert_true "terminal/data pushed base64"
+    (List.exists (fun t -> contains t "terminal/data") !term_sent);
+  (match
+     Cxu_web_api.rpc dispatch term_state ~method_:"terminal/list"
+       ~params:(parse "{}")
+   with
+   | Ok (Json.Array entries) ->
+       assert_true "terminal/list has running shell"
+         (List.exists
+            (fun e -> contains (Json.to_string e) term_id)
+            entries)
+   | _ -> failwith "terminal/list shape");
+  (match
+     Cxu_web_api.rpc dispatch term_state
+       ~method_:"thread/tui/start"
+       ~params:
+         (parse
+            {|{"threadId":"ses_missing","cliBackend":"opencode","cwd":"/tmp","resumeOnly":true,"cols":120,"rows":36}|})
+   with
+   | Ok result ->
+       assert_true "resumeOnly missing session"
+         (contains (Json.to_string result) "resumeUnavailable")
+   | Error message -> failwith ("resumeOnly: " ^ message));
+  (match
+     Cxu_web_api.rpc dispatch term_state
+       ~method_:"thread/tui/start"
+       ~params:
+         (parse
+            {|{"threadId":"ses_1","cliBackend":"nope-cli","cwd":"/tmp","cols":120,"rows":36}|})
+   with
+   | Error message ->
+       assert_true "unknown backend plain error"
+         (contains message "unknown CLI backend")
+   | Ok _ -> failwith "unknown backend must error");
+  ignore
+    (Cxu_web_api.rpc dispatch term_state ~method_:"terminal/resize"
+       ~params:
+         (Json.Object
+            [ ("terminalId", Json.String term_id);
+              ("cols", Json.Number "80"); ("rows", Json.Number "24") ]));
+  (* page close: last connection leaves, grace reaps *)
+  Unix.putenv "OCOC_CXUWEB_TERM_GRACE_S" "0";
+  Cxu_web_api.conn_closed term_state;
+  Cxu_web_api.poll_terminals ();
+  (match
+     Cxu_web_api.rpc dispatch term_state ~method_:"terminal/list"
+       ~params:(parse "{}")
+   with
+   | Ok (Json.Array entries) ->
+       assert_true "grace reaped orphan terminal"
+         (not
+            (List.exists
+               (fun e -> contains (Json.to_string e) term_id)
+               entries))
+   | _ -> failwith "terminal/list after reap");
+  Unix.putenv "OCOC_CXUWEB_TERM_GRACE_S" "30";
   print_endline "test_cxu_web_api ok"

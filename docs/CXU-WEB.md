@@ -2117,3 +2117,49 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   结果给 id 从 Conversations 打开）；goal/review 前端 cxu
   语义优先于 ococ 服务器命令；custom 命令补全不在菜单
   （后端按名可跑）。
+### 10.9 终端显示 thread/tui + terminal rpc（2027-01-01，用户令）
+
+- 用户截图：OpenCode tab 会话报 `unsupported cxu rpc method:
+  thread/tui/start`。前端原版终端全链（ThreadTuiView /
+  ThreadTerminalView / 右侧终端）：`thread/tui/start`（按
+  thread+backend 去重重附着，restartTerminalId 先杀旧）、
+  `thread/tui/stop`、`thread/tui/features`、
+  `terminal/create|list|write|resize|read|kill|forget`，
+  输出经 `terminal/data {terminalId,chunkBase64}` /
+  `terminal/exit {terminalId,exitCode}` 通知推 xterm.js。
+  后端适配层真实现（`lib/cxu_web_api.ml` 终端管理器，
+  复用核心 `Pty` forkpty/ConPTY 注册表），前端不动。
+- 命令口径：opencode/mini/freehand/opencode-v2 跑 ococ
+  本体 `--session <threadId>`（session 自带模型，ococ
+  TUI 无 `--model` flag；dangerBypass 加 `--auto`），
+  同一会话续聊；
+  resumeOnly 且 session 不存在回 `resumeUnavailable`；
+  外部 CLI 跑 PATH 已装二进制（fresh，未做各 CLI resume
+  语义），未装回大白话错误不假启动；plain terminal /
+  右侧终端无 command 跑默认 login shell，command argv
+  原样执行。`terminal/read` 回 tail（≤64KB，lossy UTF-8）
+  + 全流追踪的 mouseMode（`1003;1006` 形），重附着恢复
+  鼠标模式。
+- 生命周期：PTY 服务端常驻（unmount/切 tab 重附着，原版
+  语义）；Switch to WEB 走 `thread/tui/stop` 杀 PTY 后
+  前端重载历史；TUI 子进程是另一进程写同一 store，终端
+  退出时经 `session_refresh_hook` 丢弃 serve 进程的
+  session 缓存副本，否则重载读到 pre-TUI 快照、TUI 轮次
+  在瀑布流消失（bench 抓到）；WS 断开后最后订阅者离开起 grace
+  （默认 30s，`OCOC_CXUWEB_TERM_GRACE_S` 可调）回收，
+  关页面不留孤儿、短暂重连不断终端。鉴权沿用 WS 层
+  （cxu-web enabled + token + site 检查），未鉴权开不了
+  PTY；终端即远程 shell，远程访问仍走密码/token。
+- 依赖环处理：`Cxu_web_api -> Pty` 后，`Pty` 改用本地
+  base64_decode / String.trim，不再经 Machine_link /
+  Http_server 回环。
+- 验证：`test_cxu_web_api` 终端段（真 PTY create/data
+  base64 推送/tail/mouseMode/list/resumeUnavailable/
+  未知 backend/grace 回收）+ `bench/cxu_web_terminal_check.py`
+  真 Chromium（web 一轮→切 OpenCode TUI 显示会话→终端
+  输入发消息→resize 不花屏→Switch to WEB 瀑布流两轮
+  齐→关页面 PTY 子进程回收无孤儿）。
+- 残留：外部 CLI resume/model/effort 注入未做（fresh
+  启动）；agy/kiro `thread/tui/features` mapping 回 null；
+  IME 组合输入、图片协议（Kitty/Sixel）透传 xterm 原生
+  能力未验；Windows ConPTY 路径同代码未真机验。
