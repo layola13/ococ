@@ -22493,15 +22493,10 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
       in
       (* feature-plugins/home/footer: paddingTop/Bottom 1 around
          the version row at the bottom right *)
-      (* home footer version (user 2026-12-30): upstream
-         version plus our internal build, so the installed
-         ococ build is visible at a glance; --version keeps
-         the upstream-only caliber *)
-      let version =
-        (if state.screens.highlights_version = "" then "2.6.6"
-         else state.screens.highlights_version)
-        ^ " \194\183 0.1.252"
-      in
+      (* home footer version (user 2027-01-01): UI shows
+         ococ's own version only; --version/header/tag keep
+         the aligned upstream caliber untouched *)
+      let version = Build_version.ui_version in
       let home_footer =
         if terminal_height >= 14 && terminal_width >= 44 then
           let theme = (tui state).Tui.theme in

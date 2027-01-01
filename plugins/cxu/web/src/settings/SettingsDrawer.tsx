@@ -1879,9 +1879,6 @@ function OcocAboutPanel({ token }: { token: string }) {
           <Typography variant="body2">
             ococ version: {about?.internalVersion ?? "…"}
           </Typography>
-          <Typography variant="body2">
-            Aligned upstream opencode: {about?.upstreamVersion ?? "…"}
-          </Typography>
           <Typography variant="body2" color="text.secondary">
             {about?.description ?? ""}
           </Typography>

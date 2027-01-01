@@ -2393,7 +2393,7 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
                 | _ -> None));
     workspace_current_directory = Some env.directory;
     workspace_project_id = Project_id.resolve env.directory;
-    highlights_version = env.version;
+    highlights_version = Build_version.ui_version;
     pair_load = pair_load_of ~urls:env.server_urls ();
     update_state =
       update_state_async

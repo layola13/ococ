@@ -22542,7 +22542,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            session and model refresh at open in Tui_app. Without
            this feed the Debug dialog rendered (and copied)
            empty. *)
-        (Tui_dialogs.debug_entries ~version:env.version
+        (Tui_dialogs.debug_entries ~version:Build_version.ui_version
            ~channel:env.channel ~date:(Tui_data.flock_iso_now ())
            ~os:
              (Tui_screens.describe_os ~platform:Platform.node_platform

@@ -4409,7 +4409,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       in
       let version =
         let version = (!state).Tui_app.screens.Tui_screens.highlights_version in
-        if version = "" then "2.6.6" else version
+        if version = "" then Build_version.ui_version else version
       in
       let issue_url =
         Tui_screens.crash_issue_url ~message

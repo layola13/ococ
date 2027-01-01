@@ -143,7 +143,7 @@ export const SystemMetricsTopBarBadge: React.FC<{ token?: string; scope?: Metric
     };
   }, []);
 
-  // cxu release version (local server only; fetched once for the top bar).
+  // ococ own version for UI display (local server only; fetched once).
   useEffect(() => {
     if (remote) return;
     let active = true;
@@ -151,11 +151,14 @@ export const SystemMetricsTopBarBadge: React.FC<{ token?: string; scope?: Metric
     if (token) {
       headers["x-codex-ui-token"] = token;
     }
-    void fetch("/api/version", { headers })
+    void fetch("/api/about", { headers })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        const version = data && typeof (data as Record<string, unknown>).version === "string"
-          ? ((data as Record<string, unknown>).version as string)
+        const about = data && typeof (data as Record<string, unknown>).data === "object"
+          ? ((data as Record<string, unknown>).data as Record<string, unknown>)
+          : null;
+        const version = about && typeof about.internalVersion === "string"
+          ? (about.internalVersion as string)
           : null;
         if (active && version) setCxuVersion(version);
       })
@@ -472,8 +475,8 @@ export const SystemMetricsTopBarBadge: React.FC<{ token?: string; scope?: Metric
             variant="outlined"
             color="primary"
             data-testid="cxu-version-badge"
-            label={`cxu v${cxuVersion}`}
-            title={`cxu release ${cxuVersion}`}
+            label={`ococ v${cxuVersion}`}
+            title={`ococ release ${cxuVersion}`}
             sx={{ height: 22, fontSize: 11.5, fontWeight: 800, border: 0 }}
           />
         )}
@@ -549,7 +552,7 @@ export const SystemMetricsTopBarBadge: React.FC<{ token?: string; scope?: Metric
                       </Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11 }}>
                         {metrics.host.platform} ({metrics.host.arch})
-                        {!remote && cxuVersion ? ` · cxu v${cxuVersion}` : ""}
+                        {!remote && cxuVersion ? ` · ococ v${cxuVersion}` : ""}
                       </Typography>
                     </Box>
                   </Stack>

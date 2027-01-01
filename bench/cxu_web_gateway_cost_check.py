@@ -100,7 +100,7 @@ t = await text();
 console.log("ABOUT:", t.slice(0, 900));
 await shot("07-about");
 if (!t.includes("ococ version:")) fail += "about missing ococ version\n";
-if (!t.includes("Aligned upstream opencode:")) fail += "about missing upstream version\n";
+if (t.includes("Aligned upstream opencode:")) fail += "about still shows upstream version (UI own-version rule)\n";
 console.log("ERRORS:", errors.slice(0, 8).join(" | "));
 if (fail) { console.log("FLOW FAIL\n" + fail); process.exit(1); }
 console.log("FLOW OK (real chromium)");
