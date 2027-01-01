@@ -149,7 +149,7 @@ def main():
                                   "mime": "video/mp4", "name": "clip.mp4"},
                                  {"mime": "application/pdf",
                                   "name": "spec.pdf",
-                                  "uri": "file:///tmp/spec.pdf"}]})
+                                  "uri": "data:application/pdf;base64,JVBERi0xLjQK"}]})
         print("seed prompt", st, json.dumps(resp)[:200])
         assert st in (200, 201, 204), (st, resp)
         time.sleep(2)
