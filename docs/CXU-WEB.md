@@ -1847,8 +1847,19 @@ RPC 映射：`config/read`（投影，默认空 config）、`account/read`
 `thread/list|read|resume|turns/list`（session+message 投影，
 turn id=user message id；list 按请求 `cliBackend` 作用域：
 mini/freehand/opencode/opencode-v2 同 ococ store 并按该 tab
-标记，外部 CLI tab 无可读 store 回空；read 不带 cliBackend
-防打开时改标）、`GET /api/cli/installations`（PATH/配置目录/
+标记；外部 CLI tab 只读扫描该 CLI 自身 session store
+（2027-01-01：claude/codebuddy `~/.claude/projects`、codex
+`~/.codex/sessions|archived_sessions`、pi
+`~/.pi/agent/sessions`、copilot `~/.copilot/session-state`、
+agy/gemini `~/.gemini/tmp/**/chats`，标题/时间/目录/模型，
+id=`ext:<backend>:<raw>`，点击 read 出 A-B turns，WEB 内
+只读——turn/archive/delete/name/compact 明示报错，切 TUI
+走各 CLI resume（claude/codebuddy/copilot `--resume`、codex
+`resume`、pi `--session`）；grok/kiro/auggie/cline/
+command-code/muse/kilo 无可解析明文 store 诚实为空；
+未装/无 store 同样为空；扫描有界深度/文件数/字节+5s 缓存，
+绝不写 store，id 只与扫描记录匹配不拼路径）；ococ read
+不带 cliBackend 防打开时改标）、`GET /api/cli/installations`（PATH/配置目录/
 cxu-relay 启用检测，opencode 本体恒在；Conversations 图标行
 只显已装外部 CLI + 内嵌 mini/freehand/opencode）、
 `thread/start`→`POST /api/session`

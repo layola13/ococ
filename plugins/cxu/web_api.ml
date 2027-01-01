@@ -295,8 +295,8 @@ let decode_relay_entry provider_id =
 (* Backends whose sessions live in ococ's own store: mini
    and freehand are embedded web front-ends, opencode /
    opencode-v2 are this binary. Every other CLI tab is an
-   external program whose session store ococ does not read,
-   so a list scoped to one is honestly empty. *)
+   external program; its history list scans that CLI's own
+   on-disk session store read-only (ext_list_json below). *)
 let ococ_owned_backend = function
   | "mini" | "freehand" | "opencode" | "opencode-v2" -> true
   | _ -> false
@@ -833,6 +833,569 @@ let fetch_messages dispatch session_id =
       | None -> Error "no ococ route for message list"
   in
   go None [] 25
+
+(* --- external CLI session stores (user 2027-01-01: cxu-web
+   history tabs for external CLIs were honestly empty; scan
+   the CLIs' own on-disk session stores read-only so the
+   tab lists real history). Only formats we can parse
+   without guessing are backed: claude/codebuddy
+   (~/.claude/projects/<slug>/<id>.jsonl), codex
+   (~/.codex/sessions|archived_sessions/**/rollout-*.jsonl),
+   pi (~/.pi/agent/sessions/<slug>/*.jsonl), copilot
+   (~/.copilot/session-state/<id>/events.jsonl), agy/gemini
+   (~/.gemini/tmp/<hash>/chats/session-*.json). Other tabs
+   (grok/kiro/auggie/cline/command-code/muse/kilo) have no
+   documented plain-text store we can read, so they stay
+   honestly empty. Nothing here writes to a store; thread
+   ids are ext:<backend>:<raw id> and are only ever matched
+   against scanned records, never turned into a path. *)
+
+type ext_record = {
+  ext_backend : string;
+  ext_raw_id : string;
+  ext_path : string;
+  ext_title : string option;
+  ext_cwd : string option;
+  ext_model : string option;
+  ext_created : float;
+  ext_updated : float;
+  ext_messages : (string * string * float option) list;
+}
+
+let ext_home () =
+  match Sys.getenv_opt "HOME" with
+  | Some home when home <> "" -> Some home
+  | _ -> Sys.getenv_opt "USERPROFILE"
+
+let ext_join parts =
+  List.fold_left Filename.concat (List.hd parts) (List.tl parts)
+
+let ext_store_roots backend archived =
+  match ext_home () with
+  | None -> []
+  | Some home -> (
+      let env_dir name fallback =
+        match Sys.getenv_opt name with
+        | Some dir when dir <> "" -> dir
+        | _ -> ext_join (home :: fallback)
+      in
+      match backend with
+      | "claude" ->
+          [ Filename.concat
+              (env_dir "CLAUDE_CONFIG_DIR" [ ".claude" ])
+              "projects" ]
+      | "codebuddy" -> [ ext_join [ home; ".codebuddy"; "projects" ] ]
+      | "codex" ->
+          [ Filename.concat (env_dir "CODEX_HOME" [ ".codex" ])
+              (if archived then "archived_sessions" else "sessions") ]
+      | "pi" when not archived ->
+          [ ext_join [ home; ".pi"; "agent"; "sessions" ] ]
+      | "copilot" when not archived ->
+          [ ext_join [ home; ".copilot"; "session-state" ] ]
+      | "agy" when not archived ->
+          [ ext_join [ home; ".gemini"; "tmp" ] ]
+      | _ -> [])
+
+let ext_supported backend =
+  List.mem backend
+    [ "claude"; "codebuddy"; "codex"; "pi"; "copilot"; "agy" ]
+
+(* ISO-8601 UTC (2026-12-31T12:00:00.123Z) -> epoch seconds;
+   offsets other than Z are ignored (stores write UTC). *)
+let ext_parse_iso text =
+  let int_at start len =
+    if start + len <= String.length text then
+      int_of_string_opt (String.sub text start len)
+    else None
+  in
+  match
+    ( int_at 0 4, int_at 5 2, int_at 8 2, int_at 11 2,
+      int_at 14 2, int_at 17 2 )
+  with
+  | Some y, Some mo, Some d, Some h, Some mi, Some sec
+    when String.length text >= 19 && text.[4] = '-'
+         && text.[10] = 'T' ->
+      let days =
+        let y = if mo <= 2 then y - 1 else y in
+        let era = (if y >= 0 then y else y - 399) / 400 in
+        let yoe = y - (era * 400) in
+        let mp = (mo + 9) mod 12 in
+        let doy = ((153 * mp) + 2) / 5 + d - 1 in
+        let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
+        (era * 146097) + doe - 719468
+      in
+      Some
+        (float_of_int
+           ((days * 86400) + (h * 3600) + (mi * 60) + sec))
+  | _ -> None
+
+let ext_ts json =
+  match Json.find "timestamp" json with
+  | Some (Json.String text) -> ext_parse_iso text
+  | Some (Json.Number text) -> (
+      match float_of_string_opt text with
+      | Some value when value > 1e12 -> Some (value /. 1000.)
+      | Some value -> Some value
+      | None -> None)
+  | _ -> None
+
+let ext_text_of_content = function
+  | Some (Json.String text) -> text
+  | Some (Json.Array blocks) ->
+      blocks
+      |> List.filter_map (fun block ->
+             match str_field "type" block with
+             | Some ("text" | "input_text" | "output_text") ->
+                 str_field "text" block
+             | _ -> None)
+      |> String.concat "\n"
+  | _ -> ""
+
+let ext_clean_title text =
+  let text =
+    text |> String.split_on_char '\n'
+    |> List.map String.trim
+    |> List.filter (fun line -> line <> "")
+    |> String.concat " "
+  in
+  if String.length text <= 80 then text
+  else
+    let rec cut i =
+      if i <= 0 then 0
+      else if Char.code text.[i] land 0xC0 = 0x80 then cut (i - 1)
+      else i
+    in
+    String.sub text 0 (cut 80) ^ "…"
+
+let ext_injected_context text =
+  let trimmed = String.trim text in
+  starts_with "<environment_context>" trimmed
+  || starts_with "# AGENTS.md instructions" trimmed
+  || starts_with "<user_instructions>" trimmed
+
+(* Collect candidate store files under [root], bounded:
+   depth 4, at most 2000 files, newest first by mtime so
+   the list cap keeps recent history. *)
+let ext_collect_files backend root =
+  let suffix_ok name =
+    if backend = "agy" then Filename.check_suffix name ".json"
+    else Filename.check_suffix name ".jsonl"
+  in
+  let acc = ref [] in
+  let rec walk depth dir =
+    if depth <= 4 && List.length !acc < 4000 then
+      match Sys.readdir dir with
+      | exception Sys_error _ -> ()
+      | names ->
+          Array.iter
+            (fun name ->
+              let path = Filename.concat dir name in
+              match
+                (try Some (Unix.stat path) with _ -> None)
+              with
+              | Some st when st.Unix.st_kind = Unix.S_DIR ->
+                  walk (depth + 1) path
+              | Some st when suffix_ok name ->
+                  acc :=
+                    (path, st.Unix.st_mtime, st.Unix.st_size)
+                    :: !acc
+              | _ -> ())
+            names
+  in
+  walk 0 root;
+  !acc
+  |> List.sort (fun (_, a, _) (_, b, _) -> compare b a)
+  |> List.filteri (fun i _ -> i < 2000)
+
+let ext_read_lines path cap =
+  match open_in_bin path with
+  | exception Sys_error _ -> []
+  | ic ->
+      let lines = ref [] in
+      let bytes = ref 0 in
+      (try
+         while !bytes < cap do
+           let line = input_line ic in
+           bytes := !bytes + String.length line + 1;
+           lines := line :: !lines
+         done
+       with End_of_file -> ());
+      close_in_noerr ic;
+      List.rev !lines
+
+let ext_parse_file backend path mtime ~full =
+  let cap = if full then 16 * 1024 * 1024 else 512 * 1024 in
+  let entries =
+    if backend = "agy" then
+      (* gemini chat file: one JSON object with a messages
+         array (or, in some versions, JSONL lines) *)
+      let text =
+        String.concat "\n" (ext_read_lines path cap)
+      in
+      match Json.parse text with
+      | Ok json -> (
+          match Json.find "messages" json with
+          | Some (Json.Array messages) -> json :: messages
+          | _ -> [ json ])
+      | Error _ ->
+          ext_read_lines path cap
+          |> List.filter_map (fun line ->
+                 match Json.parse line with
+                 | Ok json -> Some json
+                 | Error _ -> None)
+    else
+      ext_read_lines path cap
+      |> List.filter_map (fun line ->
+             if String.trim line = "" then None
+             else
+               match Json.parse line with
+               | Ok json -> Some json
+               | Error _ -> None)
+  in
+  let raw_id = ref None in
+  let cwd = ref None in
+  let model = ref None in
+  let title = ref None in
+  let created = ref None in
+  let messages = ref [] in
+  let set_once slot value =
+    match (!slot, value) with
+    | None, Some _ -> slot := value
+    | _ -> ()
+  in
+  let push role text ts =
+    let text = String.trim text in
+    if text <> "" && not (ext_injected_context text) then
+      messages := (role, text, ts) :: !messages
+  in
+  List.iter
+    (fun entry ->
+      let ts = ext_ts entry in
+      set_once created ts;
+      set_once cwd (str_field "cwd" entry);
+      set_once raw_id (str_field "sessionId" entry);
+      match (backend, str_field "type" entry) with
+      | ("claude" | "codebuddy"), Some "summary" ->
+          set_once title (str_field "summary" entry)
+      | ("claude" | "codebuddy"), Some "ai-title" ->
+          set_once title (str_field "aiTitle" entry)
+      | ("claude" | "codebuddy"), Some ("user" | "assistant") ->
+          if Json.find "isMeta" entry <> Some (Json.Bool true)
+          then (
+            match Json.find "message" entry with
+            | Some message ->
+                set_once model (str_field "model" message);
+                let role =
+                  str_field_default "role" "user" message
+                in
+                if role = "user" || role = "assistant" then
+                  push role
+                    (ext_text_of_content
+                       (Json.find "content" message))
+                    ts
+            | None -> ())
+      | "codex", Some "session_meta" -> (
+          match Json.find "payload" entry with
+          | Some payload ->
+              set_once raw_id (str_field "id" payload);
+              set_once cwd (str_field "cwd" payload);
+              set_once created (ext_ts payload)
+          | None -> ())
+      | "codex", Some "turn_context" -> (
+          match Json.find "payload" entry with
+          | Some payload ->
+              set_once cwd (str_field "cwd" payload);
+              set_once model (str_field "model" payload)
+          | None -> ())
+      | "codex", Some "response_item" -> (
+          match Json.find "payload" entry with
+          | Some payload
+            when str_field "type" payload = Some "message" ->
+              let role = str_field_default "role" "" payload in
+              if role = "user" || role = "assistant" then
+                push role
+                  (ext_text_of_content
+                     (Json.find "content" payload))
+                  ts
+          | _ -> ())
+      | "pi", Some "session" ->
+          set_once raw_id (str_field "id" entry);
+          set_once cwd (str_field "cwd" entry)
+      | "pi", Some "model_change" ->
+          set_once model (str_field "modelId" entry)
+      | "pi", Some "message" -> (
+          match Json.find "message" entry with
+          | Some message ->
+              let role = str_field_default "role" "" message in
+              if role = "user" || role = "assistant" then
+                push role
+                  (ext_text_of_content
+                     (Json.find "content" message))
+                  (match ext_ts message with
+                   | Some _ as value -> value
+                   | None -> ts)
+          | None -> ())
+      | "copilot", Some "session.start" -> (
+          match Json.find "data" entry with
+          | Some data ->
+              set_once raw_id (str_field "sessionId" data);
+              (match Json.find "context" data with
+               | Some context ->
+                   set_once cwd (str_field "cwd" context)
+               | None -> ())
+          | None -> ())
+      | "copilot", Some ("user.message" | "assistant.message") -> (
+          match Json.find "data" entry with
+          | Some data ->
+              let role =
+                if str_field "type" entry = Some "user.message"
+                then "user"
+                else "assistant"
+              in
+              push role
+                (str_field_default "content" "" data)
+                ts
+          | None -> ())
+      | "agy", Some ("user" | "gemini" | "model") ->
+          let role =
+            if str_field "type" entry = Some "user" then "user"
+            else "assistant"
+          in
+          let text =
+            match Json.find "content" entry with
+            | Some (Json.String text) -> text
+            | Some (Json.Array parts) ->
+                parts
+                |> List.filter_map (fun part ->
+                       match part with
+                       | Json.String text -> Some text
+                       | _ -> str_field "text" part)
+                |> String.concat "\n"
+            | _ -> ""
+          in
+          push role text ts
+      | _ -> ())
+    entries;
+  let messages = List.rev !messages in
+  let raw_id =
+    match !raw_id with
+    | Some id when id <> "" -> id
+    | _ ->
+        let base = Filename.basename path in
+        let base =
+          try Filename.chop_extension base with _ -> base
+        in
+        if backend = "copilot" then
+          Filename.basename (Filename.dirname path)
+        else base
+  in
+  let title =
+    match !title with
+    | Some text when String.trim text <> "" ->
+        Some (ext_clean_title text)
+    | _ ->
+        messages
+        |> List.find_map (fun (role, text, _) ->
+               if role = "user" then Some (ext_clean_title text)
+               else None)
+  in
+  { ext_backend = backend;
+    ext_raw_id = raw_id;
+    ext_path = path;
+    ext_title = title;
+    ext_cwd = !cwd;
+    ext_model = !model;
+    ext_created = Option.value !created ~default:mtime;
+    ext_updated = mtime;
+    ext_messages = messages }
+
+(* List scans are cached briefly: the history tab refetches
+   on every open/search keystroke and a store can hold
+   hundreds of files. 5s keeps new sessions appearing
+   promptly without rescanning per keystroke. *)
+let ext_list_cache :
+    (string, float * ext_record list) Hashtbl.t =
+  Hashtbl.create 8
+
+let ext_scan backend archived =
+  let key = backend ^ if archived then ":archived" else "" in
+  let now = now_s () in
+  match Hashtbl.find_opt ext_list_cache key with
+  | Some (at, records) when now -. at < 5. -> records
+  | _ ->
+      let records =
+        ext_store_roots backend archived
+        |> List.concat_map (ext_collect_files backend)
+        |> List.map (fun (path, mtime, _size) ->
+               ext_parse_file backend path mtime ~full:false)
+        |> List.filter (fun record ->
+               record.ext_messages <> [])
+        |> List.sort (fun a b ->
+               compare b.ext_updated a.ext_updated)
+      in
+      Hashtbl.replace ext_list_cache key (now, records);
+      records
+
+let ext_thread_id record =
+  "ext:" ^ record.ext_backend ^ ":" ^ record.ext_raw_id
+
+let ext_parse_thread_id thread_id =
+  match String.split_on_char ':' thread_id with
+  | "ext" :: backend :: rest when rest <> [] ->
+      Some (backend, String.concat ":" rest)
+  | _ -> None
+
+let ext_find thread_id =
+  match ext_parse_thread_id thread_id with
+  | Some (backend, raw_id) when ext_supported backend ->
+      let matches record =
+        record.ext_raw_id = raw_id
+        || Filename.basename record.ext_path = raw_id
+      in
+      (match
+         List.find_opt matches (ext_scan backend false)
+       with
+       | Some _ as found -> found
+       | None -> List.find_opt matches (ext_scan backend true))
+      |> Option.map (fun record ->
+             (* re-parse the one file in full for the read *)
+             let mtime =
+               try (Unix.stat record.ext_path).Unix.st_mtime
+               with _ -> record.ext_updated
+             in
+             ext_parse_file backend record.ext_path mtime
+               ~full:true)
+  | _ -> None
+
+let ext_thread_json record =
+  obj
+    ([ ("id", s (ext_thread_id record));
+       ("status", s "idle");
+       ("historyMode", s "legacy");
+       ("cliBackend", s record.ext_backend);
+       ("source", s "external-store") ]
+    @ opt_str "name" record.ext_title
+    @ opt_str "title" record.ext_title
+    @ opt_str "preview" record.ext_title
+    @ opt_str "cwd" record.ext_cwd
+    @ [ ("createdAt", num record.ext_created);
+        ("updatedAt", num record.ext_updated);
+        ("recencyAt", num record.ext_updated) ]
+    @ opt_str "model" record.ext_model)
+
+let ext_turns record =
+  let thread_id = ext_thread_id record in
+  let turns = ref [] in
+  let current = ref None in
+  let counter = ref 0 in
+  let flush () =
+    match !current with
+    | Some (id, started, items) ->
+        turns :=
+          obj
+            ([ ("id", s id);
+               ("threadId", s thread_id);
+               ("status", s "completed");
+               ("items", Json.Array (List.rev items)) ]
+            @ opt_field "startedAt"
+                (Option.map num started)
+            @ opt_field "completedAt"
+                (Option.map num started))
+          :: !turns;
+        current := None
+    | None -> ()
+  in
+  List.iter
+    (fun (role, text, ts) ->
+      incr counter;
+      let item_id =
+        Printf.sprintf "%s:%d" thread_id !counter
+      in
+      if role = "user" then (
+        flush ();
+        let item =
+          user_item ~id:item_id ~turn_id:item_id ~thread_id
+            ~text ~started_at:(Option.map num ts)
+        in
+        current := Some (item_id, ts, [ item ]))
+      else
+        let item =
+          obj
+            [ ("id", s item_id);
+              ("type", s "agentMessage");
+              ("status", s "completed");
+              ("text", s text) ]
+        in
+        match !current with
+        | Some (id, started, items) ->
+            current := Some (id, started, item :: items)
+        | None -> current := Some (item_id, ts, [ item ]))
+    record.ext_messages;
+  flush ();
+  List.rev !turns
+
+let ext_list_json backend params =
+  let limit =
+    match Json.find "limit" params with
+    | Some value -> (
+        match Json.as_int value with
+        | Some n when n > 0 -> min n 200
+        | _ -> 50)
+    | None -> 50
+  in
+  let archived =
+    match Json.find "archived" params with
+    | Some (Json.Bool value) -> value
+    | _ -> false
+  in
+  let search =
+    match str_field "searchTerm" params with
+    | Some term when String.trim term <> "" ->
+        Some (String.lowercase_ascii (String.trim term))
+    | _ -> None
+  in
+  let contains_ci haystack needle =
+    let haystack = String.lowercase_ascii haystack in
+    let lh = String.length haystack
+    and ln = String.length needle in
+    let rec go i =
+      i + ln <= lh
+      && (String.sub haystack i ln = needle || go (i + 1))
+    in
+    ln = 0 || go 0
+  in
+  let records =
+    if ext_supported backend then ext_scan backend archived
+    else []
+  in
+  let records =
+    match search with
+    | None -> records
+    | Some needle ->
+        List.filter
+          (fun record ->
+            contains_ci
+              (Option.value record.ext_title ~default:"")
+              needle
+            || contains_ci
+                 (Option.value record.ext_cwd ~default:"")
+                 needle)
+          records
+  in
+  let page = List.filteri (fun i _ -> i < limit) records in
+  obj
+    [ ("data", Json.Array (List.map ext_thread_json page));
+      ("nextCursor", Json.Null) ]
+
+(* Resume argv for opening the external session in its own
+   CLI TUI (thread/tui/start). Unknown CLIs stay fresh. *)
+let ext_resume_args record =
+  match record.ext_backend with
+  | "claude" | "codebuddy" | "copilot" ->
+      [ "--resume"; record.ext_raw_id ]
+  | "codex" -> [ "resume"; record.ext_raw_id ]
+  | "pi" -> [ "--session"; record.ext_path ]
+  | _ -> []
 
 (* --- RPC --- *)
 
@@ -2649,11 +3212,33 @@ let terminal_rpc dispatch state ~method_ ~params =
                       ^ " CLI is not installed on this machine; \
                          install it or switch back to WEB")
                  | Some binary -> (
+                     (* an external-store history thread resumes
+                        in its own CLI (claude --resume, codex
+                        resume, pi --session); a plain thread id
+                        starts fresh as before *)
+                     let resume_record =
+                       match ext_parse_thread_id thread_id with
+                       | Some (ext_backend, _)
+                         when ext_backend = backend ->
+                           ext_find thread_id
+                       | _ -> None
+                     in
+                     let args, cwd, tui_mode =
+                       match resume_record with
+                       | Some record ->
+                           ( ext_resume_args record,
+                             Option.value record.ext_cwd
+                               ~default:cwd,
+                             if ext_resume_args record = []
+                             then "fresh"
+                             else "resumed" )
+                       | None -> ([], cwd, "fresh")
+                     in
                      match
                        spawn_term ~thread_id:(Some thread_id)
                          ~backend:(Some backend)
                          ~label:(Some backend)
-                         ~command:(Some binary) ~args:[] ~cwd ~cols
+                         ~command:(Some binary) ~args ~cwd ~cols
                          ~rows ~env:[]
                      with
                      | Error message -> Error message
@@ -2667,7 +3252,7 @@ let terminal_rpc dispatch state ~method_ ~params =
                                     (if term.exited = None then
                                        "running"
                                      else "exited") );
-                                ("tuiMode", s "fresh");
+                                ("tuiMode", s tui_mode);
                                 ("cliBackend", s backend);
                                 ("commandLabel", s backend);
                                 ("tuiFeatures", Json.Bool false) ]
@@ -2744,15 +3329,13 @@ let rpc dispatch state ~method_ ~params =
       (* Lazy per-CLI history: the front-end scopes the list
          to the selected tab. ococ-owned tabs list the ococ
          store labeled with that tab; an external CLI tab
-         has no ococ-readable store and lists empty instead
-         of mini-labeled threads the sidebar then filters
-         out (the OpenCode tab read empty after chatting). *)
+         lists that CLI's own on-disk session store scanned
+         read-only (ext_list_json), honestly empty when the
+         CLI is not installed or its store format is not one
+         we can parse. *)
       match str_field "cliBackend" params with
       | Some backend when not (ococ_owned_backend backend) ->
-          Ok
-            (obj
-               [ ("data", Json.Array []);
-                 ("nextCursor", Json.Null) ])
+          Ok (ext_list_json backend params)
       | scoped ->
           let backend_label =
             match scoped with
@@ -2875,8 +3458,33 @@ let rpc dispatch state ~method_ ~params =
                               | _ -> Some "mini")
                            session ) ])
             | Error message -> Error message))
-  | "thread/read" | "thread/resume" ->
+  | "thread/read" | "thread/resume" -> (
       let* thread_id = thread_id_of params in
+      match ext_parse_thread_id thread_id with
+      | Some _ -> (
+          match ext_find thread_id with
+          | None ->
+              Error
+                "external CLI session was not found in its                  on-disk store; it may have been deleted"
+          | Some record ->
+              let include_turns =
+                method_ = "thread/read"
+                &&
+                match Json.find "includeTurns" params with
+                | Some (Json.Bool false) -> false
+                | _ -> true
+              in
+              let thread =
+                match ext_thread_json record with
+                | Json.Object fields when include_turns ->
+                    obj
+                      (fields
+                      @ [ ( "turns",
+                            Json.Array (ext_turns record) ) ])
+                | other -> other
+              in
+              Ok (obj [ ("thread", thread) ]))
+      | None ->
       let* session =
         call dispatch ~method_:"GET"
           ~path:("/api/session/" ^ thread_id) ()
@@ -2904,11 +3512,23 @@ let rpc dispatch state ~method_ ~params =
                 @ [ ("turns", Json.Array (turns_of_messages ~thread_id messages)) ])
           | other -> other
         in
-        Ok (obj [ ("thread", thread) ])
+        Ok (obj [ ("thread", thread) ]))
   | "thread/turns/list" ->
       let* thread_id = thread_id_of params in
-      let* messages = fetch_messages dispatch thread_id in
-      let turns = turns_of_messages ~thread_id messages in
+      let* turns =
+        match ext_parse_thread_id thread_id with
+        | Some _ -> (
+            match ext_find thread_id with
+            | Some record -> Ok (ext_turns record)
+            | None ->
+                Error
+                  "external CLI session was not found in its                    on-disk store")
+        | None ->
+            let* messages =
+              fetch_messages dispatch thread_id
+            in
+            Ok (turns_of_messages ~thread_id messages)
+      in
       let limit =
         match Json.find "limit" params with
         | Some value -> (
@@ -2929,6 +3549,12 @@ let rpc dispatch state ~method_ ~params =
              ("nextCursor", Json.Null) ])
   | "turn/start" | "turn/steer" ->
       let* thread_id = thread_id_of params in
+      if ext_parse_thread_id thread_id <> None then
+        (* external store history is read-only in WEB; the
+           continuation path is the CLI's own TUI resume *)
+        Error
+          "This is an external CLI session from its on-disk            history (read-only here). Switch to TUI to resume            it in that CLI, or start a new chat."
+      else
       let text, files = input_text_and_files params in
       (* the composer cwd rides every turn: a directory
          changed in the picker (or persisted thread
@@ -3112,6 +3738,10 @@ let rpc dispatch state ~method_ ~params =
        | Error message -> Error message)
   | "thread/archive" ->
       let* thread_id = thread_id_of params in
+      if ext_parse_thread_id thread_id <> None then
+        Error
+          "external CLI history is read-only here; manage            it in that CLI"
+      else
       (match
          call dispatch ~method_:"PATCH"
            ~path:("/api/session/" ^ thread_id)
@@ -3121,6 +3751,10 @@ let rpc dispatch state ~method_ ~params =
        | Error message -> Error message)
   | "thread/delete" ->
       let* thread_id = thread_id_of params in
+      if ext_parse_thread_id thread_id <> None then
+        Error
+          "external CLI history is read-only here; manage            it in that CLI"
+      else
       (match
          call dispatch ~method_:"DELETE"
            ~path:("/api/session/" ^ thread_id) ()
@@ -3129,6 +3763,10 @@ let rpc dispatch state ~method_ ~params =
        | Error message -> Error message)
   | "thread/name/set" ->
       let* thread_id = thread_id_of params in
+      if ext_parse_thread_id thread_id <> None then
+        Error
+          "external CLI history is read-only here; manage            it in that CLI"
+      else
       let name =
         match str_field "name" params with
         | Some name -> name
@@ -3143,6 +3781,10 @@ let rpc dispatch state ~method_ ~params =
        | Error message -> Error message)
   | "thread/compact/start" ->
       let* thread_id = thread_id_of params in
+      if ext_parse_thread_id thread_id <> None then
+        Error
+          "external CLI history is read-only here; manage            it in that CLI"
+      else
       (match
          call dispatch ~method_:"POST"
            ~path:("/api/session/" ^ thread_id ^ "/compact")

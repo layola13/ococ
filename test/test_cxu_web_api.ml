@@ -335,13 +335,104 @@ let () =
     (contains text "ses_1"
     && contains text {|"cliBackend":"opencode"|}
     && not (contains text {|"cliBackend":"mini"|}));
-  (* external CLI tab: no ococ-readable store, honestly empty *)
+  (* external CLI tabs scan the CLI's own session store
+     read-only (user 2027-01-01): seed fake claude + codex
+     stores under an isolated HOME *)
+  let ext_home = Filename.concat dir "ext-home" in
+  Unix.mkdir ext_home 0o755;
+  Unix.putenv "HOME" ext_home;
+  Unix.putenv "CLAUDE_CONFIG_DIR" "";
+  Unix.putenv "CODEX_HOME" "";
+  let mkdir_p path =
+    let rec go dir =
+      if dir <> "" && dir <> "/" && not (Sys.file_exists dir)
+      then (
+        go (Filename.dirname dir);
+        Unix.mkdir dir 0o755)
+    in
+    go path
+  in
+  let write_file path text =
+    mkdir_p (Filename.dirname path);
+    let oc = open_out_bin path in
+    output_string oc text;
+    close_out oc
+  in
+  write_file
+    (Filename.concat ext_home
+       ".claude/projects/-tmp-proj/claude-sess-1.jsonl")
+    ({|{"type":"user","sessionId":"claude-sess-1","cwd":"/tmp/proj","timestamp":"2026-12-31T10:00:00.000Z","message":{"role":"user","content":"fix the parser please"}}
+|}
+    ^ {|{"type":"assistant","sessionId":"claude-sess-1","cwd":"/tmp/proj","timestamp":"2026-12-31T10:00:05.000Z","message":{"role":"assistant","model":"claude-test-1","content":[{"type":"text","text":"parser fixed"}]}}
+|});
+  write_file
+    (Filename.concat ext_home
+       ".codex/sessions/2026/12/31/rollout-2026-12-31-codex-sess-1.jsonl")
+    ({|{"timestamp":"2026-12-31T11:00:00.000Z","type":"session_meta","payload":{"id":"codex-sess-1","cwd":"/tmp/codexproj","timestamp":"2026-12-31T11:00:00.000Z"}}
+|}
+    ^ {|{"timestamp":"2026-12-31T11:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>noise</environment_context>"}]}}
+|}
+    ^ {|{"timestamp":"2026-12-31T11:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"ship the widget"}]}}
+|}
+    ^ {|{"timestamp":"2026-12-31T11:00:09.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"widget shipped"}]}}
+|});
   let result =
     rpc_ok "thread/list claude" state "thread/list"
       (parse {|{"limit":10,"cliBackend":"claude"}|})
   in
-  assert_true "thread list external empty"
+  let text = Json.to_string result in
+  assert_true "thread list claude store"
+    (contains text {|"id":"ext:claude:claude-sess-1"|}
+    && contains text "fix the parser please"
+    && contains text {|"cwd":"/tmp/proj"|}
+    && contains text {|"cliBackend":"claude"|}
+    && contains text {|"model":"claude-test-1"|});
+  let result =
+    rpc_ok "thread/list claude search" state "thread/list"
+      (parse
+         {|{"limit":10,"cliBackend":"claude","searchTerm":"nomatch-xyz"}|})
+  in
+  assert_true "thread list claude search filters"
     (contains (Json.to_string result) {|"data":[]|});
+  let result =
+    rpc_ok "thread/list codex" state "thread/list"
+      (parse {|{"limit":10,"cliBackend":"codex"}|})
+  in
+  let text = Json.to_string result in
+  assert_true "thread list codex store"
+    (contains text {|"id":"ext:codex:codex-sess-1"|}
+    && contains text "ship the widget"
+    && contains text {|"cwd":"/tmp/codexproj"|});
+  (* unsupported store format stays honestly empty *)
+  let result =
+    rpc_ok "thread/list grok" state "thread/list"
+      (parse {|{"limit":10,"cliBackend":"grok"}|})
+  in
+  assert_true "thread list unsupported empty"
+    (contains (Json.to_string result) {|"data":[]|});
+  (* opening an external thread reads its turns A-B *)
+  let result =
+    rpc_ok "thread/read external" state "thread/read"
+      (parse {|{"threadId":"ext:claude:claude-sess-1"}|})
+  in
+  let text = Json.to_string result in
+  assert_true "thread read external turns"
+    (contains text "fix the parser please"
+    && contains text "parser fixed"
+    && contains text {|"type":"userMessage"|}
+    && contains text {|"type":"agentMessage"|});
+  (* web turns on external history are read-only, explicit *)
+  (match
+     Web_api.rpc dispatch state ~method_:"turn/start"
+       ~params:
+         (parse
+            {|{"threadId":"ext:claude:claude-sess-1","input":[{"type":"text","text":"continue"}]}|})
+   with
+   | Error message ->
+       assert_true "external turn read-only"
+         (contains message "read-only")
+   | Ok _ -> failwith "external turn must error");
+  Unix.putenv "HOME" dir;
   (* read carries no cliBackend so opening a thread does not
      relabel it away from its history tab *)
   let result =
