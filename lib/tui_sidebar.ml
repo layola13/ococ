@@ -227,6 +227,25 @@ type compaction_entry = {
   comp_summary : string;
 }
 
+(* Per-subagent usage (user 2027-01-01): one descendant
+   session's own totals, aggregated by the caller from that
+   child session's persisted history with the same price
+   book as [usage_model]. The section total plus this
+   session's own Cost is the family cost; nested
+   descendants are their own rows, never double-counted
+   into their parent agent. *)
+type usage_agent = {
+  agent_id : string; (* child session id, click target *)
+  agent_label : string; (* "Agent: title", depth indented *)
+  agent_steps : int;
+  agent_costs : (Token_price.currency * float) list;
+  a_input : float;
+  a_output : float;
+  a_reasoning : float;
+  a_cache_read : float;
+  a_cache_write : float;
+}
+
 type usage_detail = {
   (* activity counts over the same session history, aggregated
      in the same pass as the token totals (user 2026-12-31):
@@ -246,6 +265,7 @@ type usage_detail = {
      costs are never added together (user 2026-12-31) *)
   u_costs : (Token_price.currency * float) list;
   u_models : usage_model list;
+  u_subagents : usage_agent list;
   u_compactions : compaction_entry list;
 }
 
@@ -309,6 +329,8 @@ type sidebar = {
   session_id : string option;
   (* accordion fold, default open, persisted like mcp/todo *)
   usage_open : bool;
+  (* Subagents detail fold inside Token usage, persisted *)
+  usage_subagents_open : bool;
   (* Compaction history section fold, persisted like usage *)
   compaction_open : bool;
   (* entry id whose copy glyph shows the check, cleared by
@@ -348,7 +370,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     ?(title = "Untitled session")
     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
     ?(cold_start = false) ?(cost = 0.) ?usage_detail ?session_id
-    ?(usage_open = true) ?(compaction_open = true)
+    ?(usage_open = true) ?(usage_subagents_open = true)
+    ?(compaction_open = true)
     ?compaction_copied ?(subagent_cost = 0.)
     ?limit_left
     ?(limit_danger = false) ?(mcp = []) ?(mcp_open = true)
@@ -373,6 +396,7 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     usage_detail;
     session_id;
     usage_open;
+    usage_subagents_open;
     compaction_open;
     compaction_copied;
     subagent_cost;
@@ -696,6 +720,25 @@ let usage_section ?color ~width s =
             ~cache_read:d.u_cache_read
             ~cache_write:d.u_cache_write
         @ [ row ("Cost " ^ Token_price.format_totals d.u_costs) ]
+        @ (if d.u_subagents = [] then []
+           else
+             (* own Cost + every subagent row = Family cost,
+                currencies never mixed (user 2027-01-01) *)
+             let add totals (currency, amount) =
+               let prev =
+                 Option.value (List.assoc_opt currency totals)
+                   ~default:0.
+               in
+               (currency, prev +. amount)
+               :: List.remove_assoc currency totals
+             in
+             let family =
+               List.fold_left
+                 (fun totals (a : usage_agent) ->
+                   List.fold_left add totals a.agent_costs)
+                 d.u_costs d.u_subagents
+             in
+             [ row ("Family cost " ^ Token_price.format_totals family) ])
         @ (if d.u_models = [] then []
            else
              sidebar_line ?color ~inner ~width s s.theme.text_base
@@ -725,6 +768,65 @@ let usage_section ?color ~width s =
                         ~cache_read:m.m_cache_read
                         ~cache_write:m.m_cache_write)
                   d.u_models)
+        @ (if d.u_subagents = [] then []
+           else
+             let add totals (currency, amount) =
+               let prev =
+                 Option.value (List.assoc_opt currency totals)
+                   ~default:0.
+               in
+               (currency, prev +. amount)
+               :: List.remove_assoc currency totals
+             in
+             let sub_total =
+               List.fold_left
+                 (fun totals (a : usage_agent) ->
+                   List.fold_left add totals a.agent_costs)
+                 [] d.u_subagents
+             in
+             let sub_header =
+               sidebar_header ?color ~inner ~width s
+                 [
+                   ( (if s.usage_subagents_open then "\u{25bc}"
+                      else "\u{25b6}")
+                     ^ " ",
+                     s.theme.text_base, false );
+                   (I18n.tr "Subagents", s.theme.text_base, true);
+                   ( Printf.sprintf " (%d \u{00b7} %s)"
+                       (List.length d.u_subagents)
+                       (Token_price.format_totals sub_total),
+                     muted, false );
+                 ]
+             in
+             if not s.usage_subagents_open then [ sub_header ]
+             else
+               sub_header
+               :: List.concat_map
+                    (fun (a : usage_agent) ->
+                      [
+                        sidebar_line ?color ~inner ~width s
+                          s.theme.text_base false a.agent_label;
+                        row
+                          (Printf.sprintf "  Steps %d \u{00b7} Cost %s"
+                             a.agent_steps
+                             (Token_price.format_totals
+                                a.agent_costs));
+                        row
+                          (Printf.sprintf "  In %s \u{00b7} Out %s"
+                             (usage_num a.a_input)
+                             (usage_num a.a_output));
+                        row
+                          (Printf.sprintf
+                             "  Reason %s \u{00b7} Cache %s"
+                             (usage_num a.a_reasoning)
+                             (usage_num
+                                (a.a_cache_read +. a.a_cache_write)));
+                      ]
+                      @ cache_rate_row "  Cache rate "
+                          ~input:a.a_input
+                          ~cache_read:a.a_cache_read
+                          ~cache_write:a.a_cache_write)
+                    d.u_subagents)
 
 (* Local wall-clock label for a compaction entry; the copy
    text carries the full date so a pasted summary stays
@@ -1143,6 +1245,12 @@ let toggle_usage s =
   if s.usage_detail = None then s
   else { s with usage_open = not s.usage_open }
 
+let toggle_usage_subagents s =
+  match s.usage_detail with
+  | Some { u_subagents = _ :: _; _ } ->
+      { s with usage_subagents_open = not s.usage_subagents_open }
+  | _ -> s
+
 let toggle_compaction s =
   match s.usage_detail with
   | Some { u_compactions = _ :: _; _ } ->
@@ -1168,6 +1276,7 @@ type sidebar_hit =
   | Hit_usage_fold
   | Hit_usage_title
   | Hit_usage_model of string
+  | Hit_usage_subagents_fold
   (* Compaction history: header folds, the copy glyph (x<4)
      copies title+time+summary, the rest of an entry jumps
      to its divider in the transcript *)
@@ -1306,6 +1415,7 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
                    start + 6
                    + rate_rows d.u_input d.u_cache_read d.u_cache_write
                    + 2
+                   + (if d.u_subagents = [] then 0 else 1)
                  in
                  let rec find row = function
                    | [] -> Hit_none
@@ -1318,8 +1428,53 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
                                m.m_cache_write)
                            rest
                  in
-                 if d.u_models = [] then Hit_none
-                 else find first_model d.u_models)
+                 let model_hit =
+                   if d.u_models = [] then Hit_none
+                   else find first_model d.u_models
+                 in
+                 if model_hit <> Hit_none then model_hit
+                 else if d.u_subagents = [] then Hit_none
+                 else
+                   (* Subagents header sits after the model
+                      blocks (or after Cost/Family when no
+                      models); each agent block is label,
+                      Steps, In/Out, Reason/Cache, optional
+                      Cache rate -- mirrors usage_section *)
+                   let models_rows =
+                     if d.u_models = [] then 0
+                     else
+                       1
+                       + List.fold_left
+                           (fun acc (m : usage_model) ->
+                             acc + 4
+                             + rate_rows m.m_input m.m_cache_read
+                                 m.m_cache_write)
+                           0 d.u_models
+                   in
+                   let sub_header_row =
+                     start + 6
+                     + rate_rows d.u_input d.u_cache_read
+                         d.u_cache_write
+                     + 1 (* Cost *) + 1 (* Family cost *)
+                     + models_rows
+                   in
+                   if target = sub_header_row then
+                     Hit_usage_subagents_fold
+                   else if not s.usage_subagents_open then Hit_none
+                   else
+                     let rec find_agent row = function
+                       | [] -> Hit_none
+                       | (a : usage_agent) :: rest ->
+                           if target = row then
+                             Hit_subagent_row a.agent_id
+                           else
+                             find_agent
+                               (row + 4
+                               + rate_rows a.a_input a.a_cache_read
+                                   a.a_cache_write)
+                               rest
+                     in
+                     find_agent (sub_header_row + 1) d.u_subagents)
       | _ -> Hit_none
 
 
@@ -1934,6 +2089,10 @@ let load_usage_open ?path () =
   load_sidebar_open ?path "opencode.sidebar.usage"
 let save_usage_open ?path open_ =
   save_sidebar_open ?path "opencode.sidebar.usage" open_
+let load_usage_subagents_open ?path () =
+  load_sidebar_open ?path "opencode.sidebar.usage-subagents"
+let save_usage_subagents_open ?path open_ =
+  save_sidebar_open ?path "opencode.sidebar.usage-subagents" open_
 let load_compaction_open ?path () =
   load_sidebar_open ?path "opencode.sidebar.compaction"
 let save_compaction_open ?path open_ =

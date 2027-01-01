@@ -120,6 +120,7 @@ let () =
             m_cache_write = 0.;
           };
         ];
+      u_subagents = [];
       u_compactions = [];
     }
   in
@@ -162,6 +163,161 @@ let () =
   Tui_sidebar.save_usage_open ~path:usage_path true;
   assert (Tui_sidebar.load_usage_open ~path:usage_path ());
   Sys.remove usage_path;
+  (* Subagents detail inside Token usage (user 2027-01-01):
+     per-agent rows under Models, own Cost + agent rows =
+     Family cost, foldable, agent row click opens the child *)
+  let agent id label steps cost input output cache_read :
+      Tui_sidebar.usage_agent =
+    {
+      agent_id = id;
+      agent_label = label;
+      agent_steps = steps;
+      agent_costs = [ (Token_price.USD, cost) ];
+      a_input = input;
+      a_output = output;
+      a_reasoning = 0.;
+      a_cache_read = cache_read;
+      a_cache_write = 0.;
+    }
+  in
+  let sub_detail =
+    {
+      detail with
+      Tui_sidebar.u_subagents =
+        [
+          agent "ses_child1" "General: scan host" 10 0.75 1000. 400.
+            9000.;
+          agent "ses_child2" "Explore: find files" 4 0.5 500. 200.
+            4500.;
+        ];
+    }
+  in
+  let sub_sidebar =
+    Tui_sidebar.create_sidebar ~usage_detail:sub_detail
+      ~color_enabled:false ()
+  in
+  let sub_lines =
+    Tui_sidebar.render_sidebar ~height:60 sub_sidebar
+  in
+  let sub_text = join sub_lines in
+  assert (contains sub_text "Cost $1.25");
+  assert (contains sub_text "Family cost $2.50");
+  assert (contains sub_text "\u{25bc} Subagents (2 \u{00b7} $1.25)");
+  assert (contains sub_text "General: scan host");
+  assert (contains sub_text "Steps 10 \u{00b7} Cost $0.75");
+  assert (contains sub_text "In 1,000 \u{00b7} Out 400");
+  assert (contains sub_text "Cache rate 90.0%");
+  assert (contains sub_text "Explore: find files");
+  let sub_row_of needle =
+    let rec go i = function
+      | [] -> assert false
+      | line :: rest -> if contains line needle then i else go (i + 1) rest
+    in
+    go 0 sub_lines
+  in
+  (* model row hit still lands with the Family row inserted *)
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:60 sub_sidebar ~x:4
+      ~y:(sub_row_of "anyrouter/gpt-6.1-sol")
+    = Tui_sidebar.Hit_usage_model "anyrouter/gpt-6.1-sol");
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:60 sub_sidebar ~x:2
+      ~y:(sub_row_of "Subagents (2")
+    = Tui_sidebar.Hit_usage_subagents_fold);
+  assert (
+    Tui_sidebar.sidebar_hit ~width:42 ~height:60 sub_sidebar ~x:4
+      ~y:(sub_row_of "General: scan host")
+    = Tui_sidebar.Hit_subagent_row "ses_child1");
+  let sub_folded = Tui_sidebar.toggle_usage_subagents sub_sidebar in
+  assert (not sub_folded.Tui_sidebar.usage_subagents_open);
+  let sub_folded_text =
+    join (Tui_sidebar.render_sidebar ~height:60 sub_folded)
+  in
+  assert (contains sub_folded_text "\u{25b6} Subagents (2");
+  assert (not (contains sub_folded_text "General: scan host"));
+  assert (contains sub_folded_text "Models");
+  (* no subagents: no section, no Family row *)
+  assert (not (contains usage_text "Family cost"));
+  assert (not (contains usage_text "Subagents ("));
+  (* --- Token usage Subagents detail (user 2027-01-01):
+     descendant histories aggregate per agent, nested rows
+     separate, own + rows = family, no double count --- *)
+  let step cost input output cache_read =
+    Message.assistant_text ~agent:"general"
+      ~model:
+        { Message.id = "m1"; providerID = "prov"; variant = None }
+      ~cost
+      ~tokens:
+        {
+          Message.input;
+          output;
+          reasoning = 0.;
+          cache_read;
+          cache_write = 0.;
+        }
+      "done"
+  in
+  let histories =
+    [
+      ("ses_child", [ step 0.75 1000. 400. 9000.; step 0.25 500. 100. 4500. ]);
+      ("ses_grand", [ step 0.5 250. 50. 2250. ]);
+    ]
+  in
+  let root = Session.create_new () in
+  let entry id ?parent_id ~cost () =
+    Tui_dialog.make_session_entry ~id ?parent_id ~cost ~title:id ()
+  in
+  let sessions =
+    [
+      entry root.Session.id ~cost:1.25 ();
+      Tui_dialog.make_session_entry ~id:"ses_child"
+        ~parent_id:root.Session.id ~cost:1.0 ~agent:"General"
+        ~title:"scan host" ~updated_ms:100L ();
+      Tui_dialog.make_session_entry ~id:"ses_grand"
+        ~parent_id:"ses_child" ~cost:0.5 ~agent:"Explore"
+        ~title:"find files" ~updated_ms:100L ();
+      entry "ses_other" ~cost:10.0 ();
+    ]
+  in
+  let own = Tui_wiring.usage_detail_of_history [ step 1.25 2000. 500. 0. ] in
+  let agg_detail =
+    Tui_wiring.attach_subagent_usage ~sessions
+      ~session_history:(fun id -> List.assoc_opt id histories)
+      root own
+  in
+  (match agg_detail with
+   | Some d ->
+       assert (d.Tui_sidebar.u_cost = 1.25);
+       assert (List.length d.u_subagents = 2);
+       let child = List.hd d.u_subagents in
+       assert (child.agent_id = "ses_child");
+       assert (child.agent_label = "General: scan host");
+       assert (child.agent_steps = 2);
+       assert (child.a_input = 1500. && child.a_output = 500.);
+       assert (child.a_cache_read = 13500.);
+       let grand = List.nth d.u_subagents 1 in
+       assert (grand.agent_id = "ses_grand");
+       assert (grand.agent_label = "  Explore: find files");
+       let rows_cost =
+         List.fold_left
+           (fun acc (a : Tui_sidebar.usage_agent) ->
+             acc
+             +. List.fold_left (fun x (_, v) -> x +. v) 0.
+                  a.agent_costs)
+           0. d.u_subagents
+       in
+       assert (rows_cost = 1.5);
+       assert (d.u_cost +. rows_cost = 2.75)
+   | None -> assert false);
+  (* no descendants: detail unchanged, no rows *)
+  let agg_detail =
+    Tui_wiring.attach_subagent_usage
+      ~sessions:[ entry root.Session.id ~cost:1.25 () ]
+      ~session_history:(fun _ -> None) root own
+  in
+  (match agg_detail with
+   | Some d -> assert (d.u_subagents = [])
+   | None -> assert false);
   (* activity counts + session id in Context (user
      2026-12-31): under cached, counts row then full id,
      wrapping (never truncating the id away) when narrow *)

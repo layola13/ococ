@@ -846,6 +846,7 @@ type action =
   | Sidebar_mcp_open_changed of bool
   | Sidebar_todo_open_changed of bool
   | Sidebar_usage_open_changed of bool
+  | Sidebar_usage_subagents_open_changed of bool
   | Sidebar_compaction_open_changed of bool
   | Sidebar_subagents_open_changed of bool
   (* Token usage title / model row click: open the token
@@ -17159,7 +17160,8 @@ let mid_turn_action_immediate = function
   | Setting_open_picker _ | Alert_confirm | Export_result_close
   | Error_back | Workspace_new | Onboarding_dismiss
   | Sidebar_mcp_open_changed _ | Sidebar_todo_open_changed _
-  | Sidebar_usage_open_changed _ | Sidebar_compaction_open_changed _
+  | Sidebar_usage_open_changed _ | Sidebar_usage_subagents_open_changed _
+  | Sidebar_compaction_open_changed _
   | Sidebar_subagents_open_changed _
   | Token_price_open _
   | Plugin_panel_close | Plugin_panel_close_setting _
@@ -30578,6 +30580,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                    let sidebar = Tui_sidebar.toggle_usage state.sidebar in
                    ( { state with sidebar },
                      Sidebar_usage_open_changed sidebar.usage_open )
+               | Tui_sidebar.Hit_usage_subagents_fold ->
+                   let sidebar =
+                     Tui_sidebar.toggle_usage_subagents state.sidebar
+                   in
+                   ( { state with sidebar },
+                     Sidebar_usage_subagents_open_changed
+                       sidebar.usage_subagents_open )
                | Tui_sidebar.Hit_compaction_fold ->
                    let sidebar =
                      Tui_sidebar.toggle_compaction state.sidebar

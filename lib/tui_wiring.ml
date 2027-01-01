@@ -68,6 +68,11 @@ type data = {
   agent_models : (string * Model_ref.t option) list;
   config_model : Model_ref.t option;
   sessions : Tui_dialog.session_entry list;
+  (* persisted history by session id, for the Token usage
+     Subagents detail (user 2027-01-01); None when unknown.
+     Callers cache per child, this loader itself is a store
+     cache hit or one session load. *)
+  session_history : string -> Message.t list option;
   session_all_projects : bool;
   session_pinned : string list;
   session_tabs_enabled : bool;
@@ -112,6 +117,7 @@ let empty_data =
     agent_models = [];
     config_model = None;
     sessions = [];
+    session_history = (fun _ -> None);
     session_all_projects = false;
     session_pinned = [];
     session_tabs_enabled = true;
@@ -1131,6 +1137,7 @@ let usage_detail_of_history ?prices history =
                    compare
                      (b.m_input +. b.m_output)
                      (a.m_input +. a.m_output));
+        u_subagents = [];
         u_compactions =
           (match !compactions with
            | a :: b :: c :: _ -> [ a; b; c ]
@@ -1232,6 +1239,162 @@ let family_costs ~(sessions : Tui_dialog.session_entry list)
           ([], 0.) sessions
       in
       (own_cost +. descendants, max 0. descendants)
+
+(* Token usage Subagents detail (user 2027-01-01): every
+   descendant session's own usage, from its persisted
+   history (assistant tokens/cost already land there per
+   step, so this is aggregation, not new accounting), same
+   price book as the Models rows. Nested descendants are
+   separate rows; a parent agent row never includes its
+   children, so own Cost + all rows = Family cost.
+   The sidebar tick calls this often, so each child is
+   cached on (updated_ms, cost, title, price book): an
+   unchanged child costs one hash lookup, a running child
+   recomputes at most every 2s, a settled child only when
+   its snapshot stamp moves. *)
+let subagent_usage_cache :
+    ( string,
+      int64 * float * string * int * float
+      * Tui_sidebar.usage_agent option )
+    Hashtbl.t =
+  Hashtbl.create 32
+
+let attach_subagent_usage ~(sessions : Tui_dialog.session_entry list)
+    ~session_history (session : Session.t) detail =
+  (* fast path: most sessions never dispatch, one scan and
+     no map building on the tick *)
+  if
+    not
+      (List.exists
+         (fun (entry : Tui_dialog.session_entry) ->
+           entry.parent_id = Some session.id)
+         sessions)
+  then detail
+  else
+  let children = Hashtbl.create 32 in
+  List.iter
+    (fun (entry : Tui_dialog.session_entry) ->
+      match entry.parent_id with
+      | Some parent when parent <> "" ->
+          let prev =
+            Option.value (Hashtbl.find_opt children parent)
+              ~default:[]
+          in
+          Hashtbl.replace children parent (entry :: prev)
+      | _ -> ())
+    sessions;
+  let rec collect depth seen acc id =
+    let kids =
+      Option.value (Hashtbl.find_opt children id) ~default:[]
+    in
+    List.fold_left
+      (fun (seen, acc) (entry : Tui_dialog.session_entry) ->
+        if List.mem entry.id seen then (seen, acc)
+        else
+          collect (depth + 1) (entry.id :: seen)
+            ((depth, entry) :: acc) entry.id)
+      (seen, acc) kids
+  in
+  let _, descendants = collect 1 [ session.id ] [] session.id in
+  if descendants = [] then detail
+  else
+    let prices = Token_price.load_cached () in
+    let prices_key = Hashtbl.hash prices in
+    let now = Unix.gettimeofday () in
+    let agent_of (depth, (entry : Tui_dialog.session_entry)) =
+      let label =
+        String.make (2 * (depth - 1)) ' '
+        ^ (match entry.agent with
+           | Some agent when agent <> "" -> agent ^ ": "
+           | _ -> "")
+        ^ entry.title
+      in
+      let cached =
+        match Hashtbl.find_opt subagent_usage_cache entry.id with
+        | Some (updated, cost, title, key, at, agent)
+          when updated = entry.updated_ms && cost = entry.cost
+               && title = label && key = prices_key
+               && (not (Session_execution.is_active entry.id)
+                   || now -. at < 2.) ->
+            Some agent
+        | _ -> None
+      in
+      match cached with
+      | Some agent -> agent
+      | None ->
+          let agent =
+            match session_history entry.id with
+            | None -> None
+            | Some history -> (
+                match usage_detail_of_history ~prices history with
+                | None -> None
+                | Some d ->
+                    let steps =
+                      List.fold_left
+                        (fun acc (m : Tui_sidebar.usage_model) ->
+                          acc + m.steps)
+                        0 d.u_models
+                    in
+                    if steps = 0 then None
+                    else
+                      Some
+                        {
+                          Tui_sidebar.agent_id = entry.id;
+                          agent_label = label;
+                          agent_steps = steps;
+                          agent_costs = d.u_costs;
+                          a_input = d.u_input;
+                          a_output = d.u_output;
+                          a_reasoning = d.u_reasoning;
+                          a_cache_read = d.u_cache_read;
+                          a_cache_write = d.u_cache_write;
+                        })
+          in
+          if Hashtbl.length subagent_usage_cache > 512 then
+            Hashtbl.clear subagent_usage_cache;
+          Hashtbl.replace subagent_usage_cache entry.id
+            ( entry.updated_ms, entry.cost, label, prices_key, now,
+              agent );
+          agent
+    in
+    let agents =
+      List.filter_map agent_of descendants
+      |> List.sort (fun a b ->
+             let cost (x : Tui_sidebar.usage_agent) =
+               List.fold_left
+                 (fun acc (_, amount) -> acc +. amount)
+                 0. x.agent_costs
+             in
+             let by_cost = compare (cost b) (cost a) in
+             if by_cost <> 0 then by_cost
+             else
+               compare
+                 (b.a_input +. b.a_output)
+                 (a.a_input +. a.a_output))
+    in
+    match (detail, agents) with
+    | _, [] -> detail
+    | Some d, _ -> Some { d with Tui_sidebar.u_subagents = agents }
+    | None, _ ->
+        (* root dispatched but has no own step yet: the
+           section still shows, own rows zero *)
+        Some
+          {
+            Tui_sidebar.u_thoughts = 0;
+            u_tools = 0;
+            u_edits = 0;
+            u_turns = 0;
+            u_input = 0.;
+            u_output = 0.;
+            u_reasoning = 0.;
+            u_cache_read = 0.;
+            u_cache_write = 0.;
+            u_cost = 0.;
+            u_costs = [];
+            u_models = [];
+            u_subagents = agents;
+            u_compactions = [];
+          }
 
 (* util/todo.ts sessionTodos + parseTodos: the input of the
    latest completed todowrite before the revert boundary (a
@@ -1374,7 +1537,8 @@ let sidebar_title = session_title_fallback
 let sidebar_of ?context_limit ?(context_limits = [])
     ?(cache_support = []) ?usage_view
     ?provider ?model ?previous ?(mcp_servers = [])
-    ?(onboarding = false) ?(sessions = []) ~directory ~theme
+    ?(onboarding = false) ?(sessions = [])
+    ?(session_history = fun _ -> None) ~directory ~theme
     ~color_enabled session =
   let tokens, own_cost, last_model, cached_percent, cold_start,
       usage_detail =
@@ -1384,6 +1548,10 @@ let sidebar_of ?context_limit ?(context_limits = [])
   let tokens = Option.map fst tokens in
   let cost, subagent_cost =
     family_costs ~sessions session ~own_cost
+  in
+  let usage_detail =
+    attach_subagent_usage ~sessions ~session_history session
+      usage_detail
   in
   let limit =
     match last_model with
@@ -1429,8 +1597,8 @@ let sidebar_of ?context_limit ?(context_limits = [])
     | _ -> (None, false)
   in
   let visible, open_, locked, animations, mcp_open, todo_open,
-      usage_open, compaction_open, host_open, host_rows, scroll,
-      subagents, subagents_open, subagent_frame =
+      usage_open, usage_subagents_open, compaction_open, host_open,
+      host_rows, scroll, subagents, subagents_open, subagent_frame =
     match previous with
     | Some (prev : Tui_sidebar.sidebar) ->
         (* host_open/locked/host_rows ride along like the other
@@ -1440,18 +1608,20 @@ let sidebar_of ?context_limit ?(context_limits = [])
            (user 2026-12-31) *)
         ( prev.visible, prev.open_, prev.locked, prev.animations,
           prev.mcp_open, prev.todo_open, prev.usage_open,
-          prev.compaction_open, prev.host_open, prev.host_rows,
-          prev.scroll, prev.subagents, prev.subagents_open,
-          prev.subagent_frame )
+          prev.usage_subagents_open, prev.compaction_open,
+          prev.host_open, prev.host_rows, prev.scroll, prev.subagents,
+          prev.subagents_open, prev.subagent_frame )
     | None ->
         ( true, false, false, true, Tui_sidebar.load_mcp_open (),
           Tui_sidebar.load_todo_open (),
           Tui_sidebar.load_usage_open (),
+          Tui_sidebar.load_usage_subagents_open (),
           Tui_sidebar.load_compaction_open (), true, [], 0, [],
           Tui_sidebar.load_subagents_open (), 0 )
   in
   Tui_sidebar.create_sidebar ~visible ~open_ ~locked ~animations
-    ~mcp_open ~todo_open ~usage_open ~compaction_open ~host_open
+    ~mcp_open ~todo_open ~usage_open ~usage_subagents_open
+    ~compaction_open ~host_open
     ~host_rows ~subagents ~subagents_open ~subagent_frame
     ?usage_detail ~session_id:session.id
     ~scroll
@@ -1610,6 +1780,9 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     agent_models = agent_models_of_registry agents;
     config_model;
     sessions;
+    session_history =
+      (fun id ->
+        Option.map Session.history (Session_store.get store id));
     session_all_projects =
       load_session_all_projects ~tabs_scope:(tabs_scope_of settings_stored);
     session_pinned;
@@ -1871,6 +2044,7 @@ let create_state ?width ?height ?agent ?model ?provider ?variant
   in
   let sidebar =
     sidebar_of ~sessions:data.sessions
+      ~session_history:data.session_history
       ?context_limit:tui.context_limit ~context_limits:data.context_limits
       ~cache_support:data.cache_support
       ~usage_view:data.usage_view ?provider ?model
@@ -1958,6 +2132,11 @@ let refresh_sidebar_usage state data =
   let tokens = Option.map fst tokens in
   let cost, subagent_cost =
     family_costs ~sessions:data.sessions tui.Tui.session ~own_cost
+  in
+  let usage_detail =
+    attach_subagent_usage ~sessions:data.sessions
+      ~session_history:data.session_history tui.Tui.session
+      usage_detail
   in
   let limit =
     match last_model with
@@ -2255,6 +2434,7 @@ let refresh_data state data =
       Tui_app.tabs = { s.Tui_app.tabs with Tui_sidebar.tabs };
       Tui_app.sidebar =
         sidebar_of ~sessions:data.sessions
+      ~session_history:data.session_history
           ?context_limit:tui.Tui.context_limit
           ~context_limits:data.context_limits
           ~cache_support:data.cache_support ~usage_view:data.usage_view
@@ -8521,6 +8701,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              true
          | Sidebar_usage_open_changed open_ ->
              Tui_sidebar.save_usage_open open_;
+             true
+         | Sidebar_usage_subagents_open_changed open_ ->
+             Tui_sidebar.save_usage_subagents_open open_;
              true
          | Sidebar_compaction_open_changed open_ ->
              Tui_sidebar.save_compaction_open open_;
