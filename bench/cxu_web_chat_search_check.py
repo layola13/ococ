@@ -27,8 +27,12 @@ await page.waitForTimeout(4000);
 const skip = page.getByText("Skip guide", { exact: true }).first();
 if (await skip.count()) { await skip.click(); await page.waitForTimeout(800); }
 const row = page.getByText("searchseed session").last();
-if (await row.count()) { await row.click(); await page.waitForTimeout(2500); }
-await page.locator("[data-testid='chat-search-open']").first().click();
+await row.waitFor({ timeout: 30000 });
+await row.click(); await page.waitForTimeout(2500);
+const openBtn = page.locator("[data-testid='chat-search-open']").first();
+try { await openBtn.waitFor({ timeout: 30000 }); }
+catch (e) { console.log("BODY:", (await page.evaluate(() => document.body.textContent || "")).slice(0, 2000)); throw e; }
+await openBtn.click();
 await page.waitForTimeout(600);
 await page.locator("[data-testid='chat-search-input']").fill("cat");
 await page.waitForTimeout(800);
@@ -139,14 +143,15 @@ def main():
                        basic=True,
                        body={"text": "searchseed cat photo",
                              "files": [
-                                 {"data": png, "mime": "image/png",
-                                  "name": "cat.png"},
-                                 {"data": "AAAA", "mime": "video/mp4",
-                                  "name": "clip.mp4"},
+                                 {"uri": "data:image/png;base64," + png,
+                                  "mime": "image/png", "name": "cat.png"},
+                                 {"uri": "data:video/mp4;base64,AAAA",
+                                  "mime": "video/mp4", "name": "clip.mp4"},
                                  {"mime": "application/pdf",
                                   "name": "spec.pdf",
                                   "uri": "file:///tmp/spec.pdf"}]})
         print("seed prompt", st, json.dumps(resp)[:200])
+        assert st in (200, 201, 204), (st, resp)
         time.sleep(2)
 
         js = os.path.join(tmp, "js"); os.makedirs(js)
