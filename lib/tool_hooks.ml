@@ -1057,12 +1057,27 @@ module Websearch = struct
   let claude_provider =
     { id = "claude-agent"; name = "Claude Agent"; env = "" }
 
-  (* providers() sorts by name (localeCompare). *)
-  let providers_sorted =
-    List.sort (fun a b -> String.compare a.name b.name) providers
-
+  (* providers() sorts by name (localeCompare, stable). *)
   let sort_providers list =
-    List.sort (fun a b -> String.compare a.name b.name) list
+    List.stable_sort
+      (fun a b -> Fuzzy.locale_compare a.name b.name)
+      list
+
+  let providers_sorted = sort_providers providers
+
+  (* The registered provider set (websearch.ts editor): the
+     static five, plus the hosted OpenCode provider while the
+     Console config selects it and a connection is active
+     (plugin/provider/opencode.ts), plus Claude Agent while
+     its integration is connected; providers denied by
+     websearch.use / integration policy are removed
+     (config/plugin/policy.ts). Registration order is kept;
+     providers() sorts by name at the list surface. *)
+  let providers_for ~hosted ~claude_connected ~denied =
+    providers
+    @ (if hosted then [ hosted_provider ] else [])
+    @ (if claude_connected then [ claude_provider ] else [])
+    |> List.filter (fun provider -> not (denied provider.id))
 
   let provider_key = "websearch:provider"
 

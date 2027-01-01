@@ -8338,22 +8338,13 @@ let websearch_service ctx =
     Credential.active_entry ctx.credentials Claude_agent.provider_id <> None
   in
   let providers =
-    let all =
-      Tool_hooks.Websearch.providers
-      @ (if hosted then [ Tool_hooks.Websearch.hosted_provider ] else [])
-      @ (if claude_connected then [ Tool_hooks.Websearch.claude_provider ]
-         else [])
-    in
     (* config/plugin/policy.ts: websearch.use / integration.use deny
        removes the provider (every builtin shares its integration). *)
     let statements = Managed_policy.statements_of_entries ctx.config_entries in
-    List.filter
-      (fun (provider : Tool_hooks.Websearch.provider) ->
-        not (Managed_policy.denied statements "websearch.use" provider.id)
-        && not
-             (Managed_policy.integration_denied statements ctx.credentials
-                provider.id))
-      all
+    Tool_hooks.Websearch.providers_for ~hosted ~claude_connected
+      ~denied:(fun id ->
+        Managed_policy.denied statements "websearch.use" id
+        || Managed_policy.integration_denied statements ctx.credentials id)
   in
   Tool_hooks.Websearch.make_service ~configured ~kv_get ~kv_set ~kv_remove
     ~providers
@@ -29674,6 +29665,11 @@ let configure_server_hooks ctx ~directory ~mcp_registry =
                        Server_gap.Websearch_disabled
                    | Tool_web.Websearch.Request { provider_id; _ } ->
                        Server_gap.Websearch_request_failed provider_id)));
+  (* websearch.providers serves the registered set (par781):
+     static five plus hosted / Claude Agent when offered,
+     minus policy-denied -- the same providers the query
+     executor resolves, so the list and the query gate agree
+     on which ids exist. *)
   Server_gap.seed Server_gap.default_state "websearch"
     (List.map
        (fun (provider : Tool_hooks.Websearch.provider) ->
@@ -29682,7 +29678,8 @@ let configure_server_hooks ctx ~directory ~mcp_registry =
              ("id", Json.String provider.id);
              ("name", Json.String provider.name);
            ])
-       Tool_hooks.Websearch.providers_sorted);
+       (Tool_hooks.Websearch.sort_providers
+          (websearch_service_of ctx).providers));
   (* plugin-browser (opencode.browser, connection.ts): grant/revoke
      write the ACCESS allow rules into session.permissions
      (machine.ts reconcileBrowserPermissions), recording the grant

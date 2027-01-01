@@ -2413,6 +2413,19 @@ let crud state request route params ~wrap =
                 | Some id -> not (denied "integration.connect" id)
                 | None -> true)
                  !items))
+        | "websearch.providers" ->
+            (* core WebSearch.providers maps the registered
+               providers to {id, name} sorted by
+               name.localeCompare, stable for equal names
+               (par781). Sort at the list surface so dynamic
+               rows (hosted / Claude Agent) land in name
+               order, not at the end of the seed. *)
+            List.stable_sort
+              (fun a b ->
+                Fuzzy.locale_compare
+                  (Option.value (string_field a "name") ~default:"")
+                  (Option.value (string_field b "name") ~default:""))
+              !items
         | "mcp.list" -> (
             match state.mcp_provider with
             | Some provider ->
