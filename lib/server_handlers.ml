@@ -2685,6 +2685,12 @@ let session_move ctx request params =
                       Session.directory = destination.directory;
                       workspaceID = destination.workspace_id;
                     };
+                  (* the stored session cwd (cd) overrides
+                     location for tool execution; a move that
+                     leaves it behind keeps bash/read/write in
+                     the old directory *)
+                  Session.set_cwd sess
+                    (Some (destination.directory, "local"));
                   sess.Session.subpath <- destination.subpath
                 end
                 else

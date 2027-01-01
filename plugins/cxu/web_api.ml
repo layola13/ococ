@@ -126,6 +126,110 @@ let version_of dispatch =
   | Ok info -> str_field_default "version" "2.6.6" info
   | Error _ -> "2.6.6"
 
+(* --- working directory (user 2027-01-01: cxu-web composer
+   directory chip must really switch the work directory).
+   The copied front-end already carries cwd on thread/start,
+   turn/start and PATCH/PUT /api/thread-runtime (workspace
+   picker confirm), but the adapter dropped it on turn/start
+   and thread-runtime, so tools kept running in the session's
+   original location.directory while the chip showed the new
+   folder. Session location is the truth tools execute in
+   (bash/read/write resolve against it, TUI shows it), so a
+   cwd change is a session.move, validated the same way
+   session.move validates: the directory must exist. *)
+
+let cwd_expand_home path =
+  if path = "~" then
+    Option.value (Sys.getenv_opt "HOME") ~default:path
+  else if
+    String.length path >= 2 && String.sub path 0 2 = "~/"
+  then
+    match Sys.getenv_opt "HOME" with
+    | Some home ->
+        Filename.concat home
+          (String.sub path 2 (String.length path - 2))
+    | None -> path
+  else path
+
+(* lexical absolute normalization: expand ~, absolutize
+   against the serve cwd, collapse "." / ".." / duplicate
+   separators and any trailing slash (root stays "/") *)
+let normalize_cwd raw =
+  let trimmed = String.trim raw in
+  if trimmed = "" then ""
+  else
+    let expanded = cwd_expand_home trimmed in
+    let absolute =
+      if Filename.is_relative expanded then
+        Filename.concat (Sys.getcwd ()) expanded
+      else expanded
+    in
+    let parts =
+      String.split_on_char '/' absolute
+      |> List.fold_left
+           (fun acc part ->
+             match part with
+             | "" | "." -> acc
+             | ".." -> (
+                 match acc with _ :: rest -> rest | [] -> [])
+             | part -> part :: acc)
+           []
+      |> List.rev
+    in
+    "/" ^ String.concat "/" parts
+
+let validate_cwd raw =
+  let directory = normalize_cwd raw in
+  if directory = "" then Error "Missing workspace path"
+  else if not (Sys.file_exists directory) then
+    Error ("Directory does not exist: " ^ directory)
+  else if
+    try not (Sys.is_directory directory) with Sys_error _ -> true
+  then Error ("Not a directory: " ^ directory)
+  else Ok directory
+
+let session_directory dispatch thread_id =
+  match
+    call dispatch ~method_:"GET"
+      ~path:("/api/session/" ^ thread_id) ()
+  with
+  | Ok session -> (
+      match Json.find "location" session with
+      | Some location -> str_field "directory" location
+      | None -> None)
+  | Error _ -> None
+
+(* Move the session to [raw_cwd] when it differs from the
+   session's current directory. Idle sessions apply now,
+   active ones take the move inbox handoff (session.move
+   semantics), so the next step's tools run in the new
+   directory. Same-directory is a no-op: a move would
+   cancel pending moves and fire session.moved (closing
+   browser attachments) for nothing. *)
+let ensure_session_cwd dispatch thread_id raw_cwd =
+  match validate_cwd raw_cwd with
+  | Error message -> Error message
+  | Ok directory -> (
+      match session_directory dispatch thread_id with
+      | Some current when normalize_cwd current = directory ->
+          Ok ()
+      | _ -> (
+          match
+            call dispatch ~method_:"POST"
+              ~path:("/api/session/" ^ thread_id ^ "/move")
+              ~body:(obj [ ("directory", s directory) ]) ()
+          with
+          | Ok _ -> Ok ()
+          | Error message -> Error message))
+
+(* SSH workspaces carry their cwd on the remote host; the
+   local session must not be moved to a path that only
+   exists over there. *)
+let params_is_ssh params =
+  match Json.find "workspace" params with
+  | Some workspace -> str_field "type" workspace = Some "ssh"
+  | None -> false
+
 (* --- thread projection --- *)
 
 let ms_to_s json =
@@ -931,33 +1035,51 @@ let rpc dispatch state ~method_ ~params =
                 (str_field_default "message" "" json))
        | None -> Error "no ococ route for session list"))
   | "thread/start" ->
-      let cwd = str_field "cwd" params in
-      let body =
-        obj
-          ((match cwd with
-            | Some dir
-              when dir <> "" && dir.[0] = '/' ->
-                [ ( "location",
-                    obj [ ("directory", s dir) ] ) ]
-            | _ -> [])
-          @ opt_field "model" (resolve_model dispatch params))
+      (* A chosen workspace binds the new session: validate
+         it up front (a relative or ~ path resolves instead
+         of being silently dropped, a missing directory is
+         an explicit error, never a session quietly created
+         in the serve cwd). SSH threads start through the
+         remote route, not here. *)
+      let cwd_result =
+        match str_field "cwd" params with
+        | Some dir when String.trim dir <> "" ->
+            if params_is_ssh params then Ok None
+            else
+              (match validate_cwd dir with
+               | Ok directory -> Ok (Some directory)
+               | Error message -> Error message)
+        | _ -> Ok None
       in
-      (match
-         call dispatch ~method_:"POST" ~path:"/api/session" ~body ()
-       with
-       | Ok session ->
-           Ok
-             (obj
-                [ ( "thread",
-                    thread_of_session
-                      ~backend_label:
-                        (match str_field "cliBackend" params with
-                         | Some backend
-                           when ococ_owned_backend backend ->
-                             Some backend
-                         | _ -> Some "mini")
-                      session ) ])
-       | Error message -> Error message)
+      (match cwd_result with
+       | Error message -> Error message
+       | Ok cwd ->
+           let body =
+             obj
+               ((match cwd with
+                 | Some dir ->
+                     [ ( "location",
+                         obj [ ("directory", s dir) ] ) ]
+                 | None -> [])
+               @ opt_field "model" (resolve_model dispatch params))
+           in
+           (match
+              call dispatch ~method_:"POST" ~path:"/api/session"
+                ~body ()
+            with
+            | Ok session ->
+                Ok
+                  (obj
+                     [ ( "thread",
+                         thread_of_session
+                           ~backend_label:
+                             (match str_field "cliBackend" params with
+                              | Some backend
+                                when ococ_owned_backend backend ->
+                                  Some backend
+                              | _ -> Some "mini")
+                           session ) ])
+            | Error message -> Error message))
   | "thread/read" | "thread/resume" ->
       let* thread_id = thread_id_of params in
       let* session =
@@ -1013,8 +1135,26 @@ let rpc dispatch state ~method_ ~params =
   | "turn/start" | "turn/steer" ->
       let* thread_id = thread_id_of params in
       let text, files = input_text_and_files params in
+      (* the composer cwd rides every turn: a directory
+         changed in the picker (or persisted thread
+         runtime) must move the session before the prompt
+         is admitted, or tools keep executing in the old
+         directory while the chip shows the new one. An
+         invalid directory fails the turn explicitly. *)
+      let cwd_result =
+        match str_field "cwd" params with
+        | Some dir
+          when String.trim dir <> "" && not (params_is_ssh params) ->
+            ensure_session_cwd dispatch thread_id dir
+        | _ -> Ok ()
+      in
       if text = "" && files = [] then
         Error "turn input is empty"
+      else if Result.is_error cwd_result then
+        Error
+          (match cwd_result with
+           | Error message -> message
+           | Ok () -> "Failed to switch workspace directory")
       else begin
         (* model selection may ride the turn; switch first
            so this turn runs on the chosen channel *)
@@ -2113,9 +2253,9 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       Some
         (200, data (Json.Array (relay @ catalog_providers dispatch)))
   | "GET", "/api/composer/entries" ->
-      Some (200, data (Cxu_web.composer_entries_json ()))
+      Some (200, data (Web_backend.composer_entries_json ()))
   | "POST", "/api/composer/entries" ->
-      let status, json = Cxu_web.composer_entry_set body in
+      let status, json = Web_backend.composer_entry_set body in
       Some (status, if status = 200 then data json else json)
   | "GET", "/api/preferences" ->
       Some (200, data (Web_backend.preferences_json ()))
@@ -2182,8 +2322,43 @@ let handle_http dispatch ~method_ ~path ~query ~body =
               call dispatch ~method_:"GET"
                 ~path:("/api/session/" ^ thread_id) ()
             with
-            | Ok session -> (
-                match Json.find "model" session with
+            | Ok session ->
+                (* session directory truth wins over the
+                   web-persisted cwd the same way model does:
+                   a /cd or move in the TUI must show on the
+                   composer chip after reopen. An SSH thread's
+                   persisted remote cwd (no local
+                   code-workspace file) is left alone. *)
+                let directory_fields =
+                  match Json.find "location" session with
+                  | Some location -> (
+                      match str_field "directory" location with
+                      | Some directory ->
+                          let persisted_cwd =
+                            match List.assoc_opt "cwd" persisted with
+                            | Some (Json.String value) -> value
+                            | _ -> ""
+                          in
+                          let workspace_file =
+                            match
+                              List.assoc_opt "workspaceFilePath"
+                                persisted
+                            with
+                            | Some (Json.String value) -> value
+                            | _ -> ""
+                          in
+                          if
+                            persisted_cwd = ""
+                            || String.trim workspace_file <> ""
+                            || normalize_cwd persisted_cwd
+                               = normalize_cwd directory
+                          then [ ("cwd", s directory) ]
+                          else []
+                      | None -> [])
+                  | None -> []
+                in
+                directory_fields
+                @ (match Json.find "model" session with
                 | Some model -> (
                     match
                       ( str_field "id" model,
@@ -2218,16 +2393,95 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                      @ session_fields
                      @ [ ("threadId", s thread_id) ])) )
       | None -> Some (200, data Json.Null))
-  | "PUT", "/api/thread-runtime" ->
-      let status, json =
-        Web_backend.thread_runtime_put ~merge:false body
+  | ("PUT" | "PATCH"), "/api/thread-runtime" -> (
+      (* Workspace picker confirm persists cwd here: move
+         the session now so the directory chip, the TUI
+         session location and the next turn's tool cwd all
+         agree, instead of only the web-persisted selection
+         changing. A cwd that exists locally always moves;
+         a missing one with a local code-workspace file is
+         an explicit 400 (no fake success, nothing
+         persisted); a missing one without it is an SSH
+         remote path and passes through untouched. *)
+      let json = ws_body body in
+      (* PATCH is the workspace-metadata write (picker
+         confirm): it moves the session. PUT is the full
+         runtime-selection persist (model/permission/...):
+         its cwd is a possibly-stale snapshot of the
+         selection, and moving on it would undo a picker
+         switch the moment the next selection persist
+         lands. PUT therefore never moves; a stale cwd is
+         rewritten to the session directory truth before
+         persisting so it cannot resurrect the old folder
+         on the next turn either. *)
+      let move_result =
+        if method_ = "PUT" then Ok ()
+        else
+          match
+            (str_field "threadId" json, str_field "cwd" json)
+          with
+          | Some thread_id, Some dir
+            when thread_id <> "" && String.trim dir <> "" -> (
+              match validate_cwd dir with
+              | Ok _ -> ensure_session_cwd dispatch thread_id dir
+              | Error message ->
+                  let workspace_file =
+                    str_field_default "workspaceFilePath" "" json
+                  in
+                  if String.trim workspace_file <> "" then
+                    Error message
+                  else Ok ())
+          | _ -> Ok ()
       in
-      Some (status, if status = 200 then data json else json)
-  | "PATCH", "/api/thread-runtime" ->
-      let status, json =
-        Web_backend.thread_runtime_put ~merge:true body
-      in
-      Some (status, if status = 200 then data json else json)
+      match move_result with
+      | Error message ->
+          Some (400, obj [ ("error", s message) ])
+      | Ok () ->
+          let body =
+            if method_ <> "PUT" then body
+            else
+              match
+                ( str_field "threadId" json,
+                  str_field "cwd" json )
+              with
+              | Some thread_id, Some dir
+                when thread_id <> ""
+                     && String.trim dir <> "" -> (
+                  match session_directory dispatch thread_id with
+                  | Some current
+                    when normalize_cwd current
+                         <> normalize_cwd dir
+                         && String.trim
+                              (str_field_default
+                                 "workspaceFilePath" "" json)
+                            <> "" ->
+                      let fields =
+                        match json with
+                        | Json.Object fields -> fields
+                        | _ -> []
+                      in
+                      Json.to_string
+                        (obj
+                           (List.map
+                              (fun (name, value) ->
+                                match name with
+                                | "cwd" -> (name, s current)
+                                | "workspaceFilePath" ->
+                                    ( name,
+                                      s
+                                        (Filename.concat current
+                                           "cxu.code-workspace")
+                                    )
+                                | _ -> (name, value))
+                              fields))
+                  | _ -> body)
+              | _ -> body
+          in
+          let status, json =
+            Web_backend.thread_runtime_put
+              ~merge:(method_ = "PATCH") body
+          in
+          Some (status, if status = 200 then data json else json))
   | "GET", "/api/auth/config" ->
       Some
         ( 200,

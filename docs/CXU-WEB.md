@@ -2045,3 +2045,31 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   stats/diff/review/rename）、Skills、权限 preset、
   瀑布流模式、VM/增强/JEV、model/relay/group/variant、
   cwd chip 均为原版位子既有实现，本节未动。
+### 10.8 工作目录切换（2027-01-01，用户令）
+
+- composer 目录 chip 可点击打开 workspace picker（最近目录/
+  Browse/路径输入，原前端流程）；picker 确认持久化 cwd 时
+  后端同步 `session.move`，已有会话换目录即时生效（active
+  时走 move inbox handoff，下个 step 工具在新目录执行），
+  session `location.directory` 与 TUI 同一份真值，刷新保持
+  （GET thread-runtime 以 session directory 为准覆盖 web
+  持久化 cwd，SSH 远程 cwd 不动）。
+- 新建会话 `thread/start` 的 cwd 校验后绑
+  `location.directory`（`~`/相对路径解析，不再静默丢弃）；
+  `turn/start`/`turn/steer` 携带的 cwd 与 session 目录不
+  一致时先 move 再受理 prompt。目录不存在/不是目录明确
+  报错（picker 400、turn 失败），不假成功、不静默回旧目录。
+- 两个真机坑已修：`session.move` 同步 stored session cwd
+  （`$opencode_experimental_cwd`，工具执行目录以它为准，
+  只改 location 工具仍在旧目录）；thread-runtime 的 PUT
+  是全量 selection 持久化、cwd 是可能过期的快照，PUT 不
+  move 且过期 cwd 改写为 session 真值（否则 picker 切完
+  下一次 selection 持久化就把目录切回去），只有 PATCH
+  （picker 确认的 workspace metadata 写）move。picker 确
+  认后前端同步更新 selection 与 history catalog，chip
+  立即显示新目录。
+- 验证：`test_cxu_web_api` 目录用例（绑定/move/同目录不
+  move/无效不受理/SSH 透传）+
+  `bench/cxu_web_workdir_check.py` 真 Chromium（chip→
+  picker 切目录→bash marker 落新目录→无效目录报错→切回
+  原目录 marker 落回）。

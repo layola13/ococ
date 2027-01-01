@@ -329,6 +329,7 @@ export function ComposerDockView({
             }
             additionalRoots={activeWorkspaceAdditionalRoots}
             onAddAdditionalRoot={() => openWorkspacePicker("additional")}
+            onWorkspaceClick={() => openWorkspacePicker("primary")}
             onRemoveAdditionalRoot={(root: string) => {
               const next = additionalRoots.filter((entry) => entry !== root);
               setAdditionalRoots(next);

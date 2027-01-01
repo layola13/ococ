@@ -887,6 +887,22 @@ let drain runner ~session_id ?(reach_queue = true) () =
               finish (Failed error)
           | Ok agent ->
               let model = model_of session in
+              (* Tools and the environment block run in the
+                 session's location directory, not the serve
+                 process cwd: session.move (and a cxu-web
+                 workspace switch, which moves the session)
+                 must change where bash/read/write land.
+                 runner.cwd is only the fallback for a session
+                 with no recorded directory. *)
+              let session_cwd =
+                match Session.cwd session with
+                | Some (absolute, "local") when absolute <> "" ->
+                    absolute
+                | _ -> (
+                    match session.Session.location.directory with
+                    | "" -> runner.cwd
+                    | directory -> directory)
+              in
               let paths = Platform.Paths.current () in
               let system =
                 Agent.system_parts
@@ -894,10 +910,10 @@ let drain runner ~session_id ?(reach_queue = true) () =
                   agent
                   ~initial_instructions:
                     (System_prompt.builtin_instructions
-                       ~directory:runner.cwd
+                       ~directory:session_cwd
                        ~project_directory:
-                         (System_prompt.project_directory runner.cwd)
-                       ~git:(System_prompt.is_git_directory runner.cwd)
+                         (System_prompt.project_directory session_cwd)
+                       ~git:(System_prompt.is_git_directory session_cwd)
                        ~tmp:paths.tmp)
               in
               let saved = ref [] in
@@ -957,8 +973,8 @@ let drain runner ~session_id ?(reach_queue = true) () =
                            the calls land in. *)
                         let message_id = Message.create_id () in
                         let context =
-                          Tool_loop.make_context ~cwd:runner.cwd
-                            ~permission_scope:(Project_id.resolve runner.cwd)
+                          Tool_loop.make_context ~cwd:session_cwd
+                            ~permission_scope:(Project_id.resolve session_cwd)
                             ~session_id ~message_id
                             ~policy:
                               (Permission.from_rules [ agent.permissions ])

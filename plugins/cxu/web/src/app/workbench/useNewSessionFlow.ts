@@ -439,8 +439,26 @@ export function useNewSessionFlow(input: ComposerCoreInput & {
       cwd: nextCwd,
       additionalRoots: normalizedRoots,
       workspaceFilePath: filePath ?? ""
+    }).then(() => {
+      // The picker switch moved the session server-side;
+      // reflect it in the local selection and history
+      // catalog now, or the directory chip keeps showing
+      // the old folder and the next selection persist
+      // carries the stale cwd.
+      updateRuntimeSelection({
+        cwd: nextCwd,
+        additionalRoots: normalizedRoots,
+        workspaceFilePath: filePath ?? ""
+      });
+      const catalog = allHistoryThreadsRef.current.map((thread) =>
+        thread.id === threadId
+          ? { ...thread, cwd: nextCwd, additionalRoots: normalizedRoots, workspaceFilePath: filePath ?? "" }
+          : thread
+      );
+      allHistoryThreadsRef.current = catalog;
+      applyHistoryThreads(catalog);
     }).catch((error: unknown) => dispatch({ type: "error", message: errorMessage("Workspace save", error) }));
-  }, [state.token, workspaceFilePath, workspaceMode]);
+  }, [applyHistoryThreads, state.token, updateRuntimeSelection, workspaceFilePath, workspaceMode]);
 
   const requestPermissionChange = useCallback(
     (nextPermission: PermissionPresetId) => {

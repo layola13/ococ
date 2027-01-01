@@ -61,6 +61,7 @@ let dispatch ~method_ ~path ~query:_ ~body =
   | "PATCH", "/api/session/ses_1" -> Some (204, Json.Null)
   | "DELETE", "/api/session/ses_1" -> Some (204, Json.Null)
   | "POST", "/api/session/ses_1/compact" -> Some (204, Json.Null)
+  | "POST", "/api/session/ses_1/move" -> Some (204, Json.Null)
   | "GET", "/api/config" -> Some (200, json {|{"data":[]}|})
   | _ -> None
 
@@ -821,4 +822,93 @@ let () =
       ~body:{|{"id":"priten","enabled":true}|} ()
   in
   assert_true "priten is not a fake toggle" (status = 400);
+  assert_true "thread usage route"
+    (status = 200 && contains body {|"data":[]|});
+
+  (* working directory switch (user 2027-01-01): picker cwd
+     must move the session, invalid dirs fail explicitly *)
+  let move_calls () =
+    List.filter
+      (fun (m, path, _) -> m = "POST" && path = "/api/session/ses_1/move")
+      !calls
+  in
+  let prompt_calls () =
+    List.filter
+      (fun (m, path, _) -> m = "POST" && path = "/api/session/ses_1/prompt")
+      !calls
+    |> List.length
+  in
+  calls := [];
+  let _ =
+    rpc_ok "thread/start cwd" state "thread/start"
+      (parse {|{"cwd":"/tmp"}|})
+  in
+  assert_true "thread/start binds cwd as location"
+    (List.exists
+       (fun (m, path, body) ->
+         m = "POST" && path = "/api/session"
+         && contains body {|"directory":"/tmp"|})
+       !calls);
+  (match
+     Cxu_web_api.rpc dispatch state ~method_:"thread/start"
+       ~params:(parse {|{"cwd":"/nonexistent-cxu-dir-xyz"}|})
+   with
+   | Error message ->
+       assert_true "thread/start invalid cwd explicit"
+         (contains message "Directory does not exist")
+   | Ok _ -> failwith "thread/start invalid cwd accepted");
+  calls := [];
+  let _ =
+    rpc_ok "turn/start same cwd" state "turn/start"
+      (parse
+         {|{"threadId":"ses_1","cwd":"/tmp/","input":[{"type":"text","text":"hi"}]}|})
+  in
+  assert_true "turn/start same cwd no move" (move_calls () = []);
+  calls := [];
+  let _ =
+    rpc_ok "turn/start new cwd" state "turn/start"
+      (parse
+         {|{"threadId":"ses_1","cwd":"/","input":[{"type":"text","text":"hi"}]}|})
+  in
+  assert_true "turn/start new cwd moves session"
+    (match move_calls () with
+     | [ (_, _, body) ] -> contains body {|"directory":"/"|}
+     | _ -> false);
+  let prompts_before = prompt_calls () in
+  (match
+     Cxu_web_api.rpc dispatch state ~method_:"turn/start"
+       ~params:
+         (parse
+            {|{"threadId":"ses_1","cwd":"/nonexistent-cxu-dir-xyz","input":[{"type":"text","text":"hi"}]}|})
+   with
+   | Error message ->
+       assert_true "turn/start invalid cwd explicit"
+         (contains message "Directory does not exist")
+   | Ok _ -> failwith "turn/start invalid cwd accepted");
+  assert_true "turn/start invalid cwd no prompt admitted"
+    (prompt_calls () = prompts_before);
+  calls := [];
+  let status, _ =
+    http "PATCH" "/api/thread-runtime"
+      ~body:
+        {|{"threadId":"ses_1","cwd":"/","additionalRoots":[],"workspaceFilePath":"/cxu.code-workspace"}|}
+      ()
+  in
+  assert_true "thread-runtime picker cwd moves session"
+    (status = 200 && List.length (move_calls ()) = 1);
+  let status, body =
+    http "PATCH" "/api/thread-runtime"
+      ~body:
+        {|{"threadId":"ses_1","cwd":"/nonexistent-cxu-dir-xyz","additionalRoots":[],"workspaceFilePath":"/cxu.code-workspace"}|}
+      ()
+  in
+  assert_true "thread-runtime invalid local cwd 400"
+    (status = 400 && contains body "Directory does not exist");
+  let status, _ =
+    http "PATCH" "/api/thread-runtime"
+      ~body:
+        {|{"threadId":"ses_1","cwd":"/remote/only/path","additionalRoots":[],"workspaceFilePath":""}|}
+      ()
+  in
+  assert_true "thread-runtime ssh remote cwd passes" (status = 200);
   print_endline "test_cxu_web_api ok"

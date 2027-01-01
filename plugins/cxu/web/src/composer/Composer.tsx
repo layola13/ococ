@@ -96,6 +96,7 @@ type Props = {
   cwd: string;
   additionalRoots?: string[];
   onAddAdditionalRoot?: () => void;
+  onWorkspaceClick?: () => void;
   onRemoveAdditionalRoot?: (root: string) => void;
   permission: PermissionPresetId;
   disabled: boolean;
@@ -229,6 +230,7 @@ export function Composer({
   cwd,
   additionalRoots = [],
   onAddAdditionalRoot,
+  onWorkspaceClick,
   onRemoveAdditionalRoot,
   permission,
   disabled,
@@ -1014,6 +1016,7 @@ export function Composer({
               size="small"
               icon={<FolderOpenIcon />}
               label={cwd}
+              onClick={onWorkspaceClick}
               data-testid="composer-workspace-status-chip"
               sx={{
                 height: 28,
