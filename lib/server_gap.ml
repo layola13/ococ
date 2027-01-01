@@ -2388,8 +2388,18 @@ let crud state request route params ~wrap =
                 | None -> true)
               (skill_rows state request)
         | "integration.list" ->
+            (* core Integration.list maps over sortedEntries():
+               ref.name.localeCompare, stable for equal names
+               (par780). Sort at the list surface so rows
+               appended after seeding (wellknown.add) land in
+               name order, not at the end. *)
             List.map (integration_with_connections state)
-              (List.filter
+              (List.stable_sort
+                 (fun a b ->
+                   Fuzzy.locale_compare
+                     (Option.value (string_field a "name") ~default:"")
+                     (Option.value (string_field b "name") ~default:""))
+                 (List.filter
               (fun item ->
                 let is_mcp =
                   match Json.find "metadata" item with
@@ -2402,7 +2412,7 @@ let crud state request route params ~wrap =
                 match item_id item with
                 | Some id -> not (denied "integration.connect" id)
                 | None -> true)
-              !items)
+                 !items))
         | "mcp.list" -> (
             match state.mcp_provider with
             | Some provider ->
