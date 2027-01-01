@@ -1507,4 +1507,304 @@ let () =
   in
   assert_true "assistant dispatch in orchestration"
     (contains status_body "ext-codex");
+  (* --- Command Center section 3: schedule_task /
+     cancel_schedule / chain_threads / open_preview /
+     cancel_watch (original settingAssistant contract) --- *)
+  let prompts_sent = ref [] in
+  let session_counter = ref 0 in
+  let messages_by_session = Hashtbl.create 8 in
+  let assistant_msg id text =
+    parse
+      (Printf.sprintf
+         {|{"id":%S,"type":"assistant","content":[{"type":"text","text":%S}],"time":{"created":1700000001000,"completed":1700000002000}}|}
+         id text)
+  in
+  let user_msg id text =
+    parse
+      (Printf.sprintf {|{"id":%S,"type":"user","text":%S}|} id text)
+  in
+  Hashtbl.replace messages_by_session "ses_a"
+    [ user_msg "msg_u1" "first"; assistant_msg "msg_a1" "upstream v1" ];
+  Hashtbl.replace messages_by_session "ses_b" [];
+  Hashtbl.replace messages_by_session "ses_c"
+    [ user_msg "msg_uc" "task"; assistant_msg "msg_c1" "stopped here" ];
+  let dispatch2 ~method_ ~path ~query:_ ~body =
+    let json text =
+      match Json.parse text with
+      | Ok json -> json
+      | Error _ -> Json.Null
+    in
+    match (method_, path) with
+    | "POST", "/api/session" ->
+        incr session_counter;
+        Some
+          ( 200,
+            json
+              (Printf.sprintf
+                 {|{"data":{"id":"ses_new%d","title":null,"location":{"directory":"/tmp"}}}|}
+                 !session_counter) )
+    | "GET", "/api/model" -> Some (200, json {|{"data":[]}|})
+    | _ -> (
+        let prefix = "/api/session/" in
+        if
+          String.length path > String.length prefix
+          && String.sub path 0 (String.length prefix) = prefix
+        then
+          let rest =
+            String.sub path (String.length prefix)
+              (String.length path - String.length prefix)
+          in
+          match String.split_on_char '/' rest with
+          | [ session_id; "prompt" ] when method_ = "POST" ->
+              prompts_sent := (session_id, body) :: !prompts_sent;
+              Some (200, json {|{"data":{}}|})
+          | [ session_id; "message" ] when method_ = "GET" ->
+              let messages =
+                Option.value
+                  (Hashtbl.find_opt messages_by_session session_id)
+                  ~default:
+                    [ assistant_msg "msg_new" "scheduled done" ]
+              in
+              Some
+                ( 200,
+                  Json.Object
+                    [ ("data", Json.Array messages);
+                      ( "cursor",
+                        Json.Object [ ("next", Json.Null) ] ) ] )
+          | [ session_id ] when method_ = "GET" ->
+              if Hashtbl.mem messages_by_session session_id then
+                Some
+                  ( 200,
+                    json
+                      (Printf.sprintf
+                         {|{"data":{"id":%S,"model":{"providerID":"relay1","id":"m1"},"location":{"directory":"/tmp"}}}|}
+                         session_id) )
+              else Some (404, json {|{"error":"not found"}|})
+          | _ -> Some (404, json {|{"error":"not found"}|})
+        else Some (404, json {|{"error":"not found"}|}))
+  in
+  let act text =
+    Json.to_string
+      (Web_api.execute_assistant_action dispatch2 (parse text))
+  in
+  let wait_until label predicate =
+    let deadline = Unix.gettimeofday () +. 16. in
+    let rec loop () =
+      if predicate () then ()
+      else if Unix.gettimeofday () > deadline then
+        failwith ("timeout waiting: " ^ label)
+      else begin
+        Thread.delay 0.2;
+        loop ()
+      end
+    in
+    loop ()
+  in
+  assert_true "iso Z parse"
+    (Web_api.parse_iso_ms "2027-01-01T12:00:00Z"
+     = Some 1798804800000.);
+  assert_true "iso offset parse"
+    (Web_api.parse_iso_ms "2027-01-01T20:00:00+08:00"
+     = Some 1798804800000.);
+  assert_true "iso garbage rejected"
+    (Web_api.parse_iso_ms "tomorrow" = None);
+  (match Web_api.cron_next "* * * * *" (Unix.gettimeofday ()) with
+   | Ok epoch ->
+       assert_true "cron every minute soon"
+         (epoch > Unix.gettimeofday ()
+          && epoch <= Unix.gettimeofday () +. 120.)
+   | Error message -> failwith ("cron every minute: " ^ message));
+  (match Web_api.cron_next "0 9 * * MON" (Unix.gettimeofday ()) with
+   | Ok epoch ->
+       let tm = Unix.localtime epoch in
+       assert_true "cron weekday name + hour"
+         (tm.Unix.tm_wday = 1 && tm.Unix.tm_hour = 9
+          && tm.Unix.tm_min = 0)
+   | Error message -> failwith ("cron MON: " ^ message));
+  assert_true "cron impossible rejected"
+    (match Web_api.cron_next "0 0 31 2 *" (Unix.gettimeofday ()) with
+     | Error _ -> true
+     | Ok _ -> false);
+  Web_api.conn_closed state;
+  (* open_preview: no live client is an explicit error,
+     never a fake ok; with a client the original
+     thread/settingAssistant/openPreview envelope goes out *)
+  let result = act {|{"action":"open_preview","path":"/tmp/report.md"}|} in
+  assert_true "open_preview no client errors"
+    (contains result {|"status":"error"|}
+    && contains result "no live web client");
+  let preview_state = Web_api.make_conn_state () in
+  let envelopes = ref [] in
+  Web_api.handle_ws_message dispatch2 preview_state
+    ~send:(fun envelope ->
+      envelopes := Json.to_string envelope :: !envelopes)
+    {|{"type":"ping"}|};
+  let result = act {|{"action":"open_preview","path":"/tmp/report.md"}|} in
+  assert_true "open_preview ok with client"
+    (contains result {|"status":"ok"|}
+    && contains result "/tmp/report.md");
+  assert_true "open_preview envelope pushed"
+    (List.exists
+       (fun envelope ->
+         contains envelope "thread/settingAssistant/openPreview"
+         && contains envelope "/tmp/report.md")
+       !envelopes);
+  let result = act {|{"action":"open_preview","path":"/tmp/x.txt"}|} in
+  assert_true "open_preview rejects txt"
+    (contains result "unsupported preview format");
+  Web_api.conn_closed preview_state;
+  let result = act {|{"action":"open_preview","path":"/tmp/report.pdf"}|} in
+  assert_true "open_preview after disconnect errors"
+    (contains result "no live web client");
+  (* schedule_task validation (original spellings + limits) *)
+  let result =
+    act {|{"action":"schedule_task","name":"x","prompt":"p","everySec":30}|}
+  in
+  assert_true "schedule everySec floor"
+    (contains result "everySec must be at least 60");
+  let result =
+    act {|{"action":"schedule_task","name":"x","prompt":"p","cron":"99 * * * *"}|}
+  in
+  assert_true "schedule cron validated"
+    (contains result {|"status":"error"|});
+  let result =
+    act
+      {|{"action":"schedule_task","name":"x","prompt":"p","cron":"0 9 * * *","timezone":"Asia/Shanghai"}|}
+  in
+  assert_true "schedule timezone explicit"
+    (contains result "not supported yet");
+  let result =
+    act
+      {|{"action":"schedule_task","name":"x","prompt":"p","everySec":3600,"route":{"cliBackend":"codex","providerId":"r","model":"m"}}|}
+  in
+  assert_true "schedule external route rejected"
+    (contains result "no execution path");
+  (* schedule_task one-shot fires for real: fresh session,
+     prompt delivered, run history + lastStatus persisted *)
+  let result =
+    act
+      {|{"action":"schedule_task","name":"remind","prompt":"do the thing","delaySeconds":1}|}
+  in
+  assert_true "schedule created"
+    (contains result "scheduleTask=schedule-"
+    && contains result "nextRunAt=");
+  let store_path = Filename.concat dir "command-schedules.json" in
+  assert_true "schedule persisted"
+    (Sys.file_exists store_path
+    && contains
+         (let ic = open_in_bin store_path in
+          let text = really_input_string ic (in_channel_length ic) in
+          close_in ic;
+          text)
+         "do the thing");
+  wait_until "schedule fired prompt"
+    (fun () ->
+      List.exists
+        (fun (_session, body) -> contains body "do the thing")
+        !prompts_sent);
+  wait_until "schedule run recorded"
+    (fun () ->
+      let ic = open_in_bin store_path in
+      let text = really_input_string ic (in_channel_length ic) in
+      close_in ic;
+      contains text {|"runCount":1|}
+      && contains text {|"lastStatus":"success"|});
+  (* cron schedule + cancel_schedule both detail forms *)
+  let result =
+    act
+      {|{"action":"schedule_task","name":"daily","prompt":"daily job","cron":"0 9 * * *"}|}
+  in
+  assert_true "cron schedule created" (contains result "scheduleTask=");
+  let cron_id =
+    let marker = "scheduleTask=" in
+    let start =
+      let rec find index =
+        if String.sub result index (String.length marker) = marker
+        then index + String.length marker
+        else find (index + 1)
+      in
+      find 0
+    in
+    let stop =
+      let rec find index =
+        if result.[index] = ' ' || result.[index] = '"' then index
+        else find (index + 1)
+      in
+      find start
+    in
+    String.sub result start (stop - start)
+  in
+  let result =
+    act
+      (Printf.sprintf {|{"action":"cancel_schedule","taskId":%S}|}
+         cron_id)
+  in
+  assert_true "cancel_schedule ok"
+    (contains result ("schedule cancelled: " ^ cron_id));
+  let result =
+    act
+      (Printf.sprintf {|{"action":"cancel_schedule","taskId":%S}|}
+         cron_id)
+  in
+  assert_true "cancel_schedule not found detail"
+    (contains result ("schedule not found: " ^ cron_id)
+    && contains result {|"status":"ok"|});
+  (* chain_threads: baseline first, new completed turn on
+     the source delivers templated output to the target *)
+  let result =
+    act
+      {|{"action":"chain_threads","fromThreadId":"ses_a","toThreadId":"ses_b","promptTemplate":"continue: {output}","intervalSec":10}|}
+  in
+  assert_true "chain created"
+    (contains result "chain ses_a -> ses_b");
+  Thread.delay 0.5;
+  assert_true "chain does not fire on stale output"
+    (not
+       (List.exists
+          (fun (session, _body) -> session = "ses_b")
+          !prompts_sent));
+  Hashtbl.replace messages_by_session "ses_a"
+    [ user_msg "msg_u1" "first"; assistant_msg "msg_a1" "upstream v1";
+      user_msg "msg_u2" "second";
+      assistant_msg "msg_a2" "upstream v2 result" ];
+  wait_until "chain delivered"
+    (fun () ->
+      List.exists
+        (fun (session, body) ->
+          session = "ses_b"
+          && contains body "continue: upstream v2 result")
+        !prompts_sent);
+  (* cancel_watch: live watch cancelled, then no-active form *)
+  let result =
+    act
+      {|{"action":"watch_thread","threadId":"ses_c","intervalSec":30,"maxChecks":5}|}
+  in
+  assert_true "watch created" (contains result "thread=ses_c every=30s");
+  let result = act {|{"action":"cancel_watch","threadId":"ses_c"}|} in
+  assert_true "cancel_watch ok"
+    (contains result "watch cancelled for ses_c");
+  let result = act {|{"action":"cancel_watch","threadId":"ses_c"}|} in
+  assert_true "cancel_watch no active"
+    (contains result "no active watch for ses_c"
+    && contains result {|"status":"ok"|});
+  (* watch nudge + stall stop, driven tick by tick *)
+  let watch =
+    Web_api.start_nudge_watch dispatch2 ~thread_id:"ses_c"
+      ~interval_sec:(Some 30) ~prompt:None ~max_checks:(Some 20)
+  in
+  Web_api.watch_tick dispatch2 watch;
+  assert_true "watch nudges idle thread"
+    (List.exists
+       (fun (session, body) ->
+         session = "ses_c" && contains body "继续完成未完成的任务")
+       !prompts_sent);
+  Web_api.watch_tick dispatch2 watch;
+  Web_api.watch_tick dispatch2 watch;
+  let result = act {|{"action":"cancel_watch","threadId":"ses_c"}|} in
+  assert_true "watch stalled and stopped itself"
+    (contains result "no active watch for ses_c");
+  (* list_tasks surfaces schedules + watches *)
+  let result = act {|{"action":"list_tasks"}|} in
+  assert_true "list_tasks schedules section"
+    (contains result "schedules:" && contains result "remind");
   print_endline "test_cxu_web_api ok"

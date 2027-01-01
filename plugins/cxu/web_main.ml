@@ -478,6 +478,9 @@ let () =
     | _ -> 0
   in
   write_registry port;
+  (* persistent Command Center schedules re-arm at boot
+     (original TaskScheduler.start) *)
+  Web_api.start_schedules Web_host.dispatch;
   ignore (Thread.create watchdog ());
   let stop = ref false in
   ignore

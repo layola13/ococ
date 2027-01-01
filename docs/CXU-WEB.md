@@ -2243,6 +2243,33 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   fork 路径同 git 面未真机验；外部 thread 不进
   history 列表（无 ococ store 记录，靠 board/inbox/
   群时间线回流）。
+- 节3（2027-01-01）补齐最后 5 个 action，对版原版
+  settingAssistant/commandWatch/taskScheduler 契约：
+  schedule_task（everySec≥60/cron 5 字段/atMs/at +
+  everySeconds/delaySeconds/maxRuns/timeoutMs 别名，
+  ≤20 个，持久化 config dir `command-schedules.json`，
+  boot re-arm：逾期 >60s 的间隔/cron 从现在重排不补跑、
+  逾期一次性仍触发；到时新开隔离 session 真派发，
+  run 历史 + lastStatus 落盘）/cancel_schedule
+  （cancelled/not found 两形 detail）/chain_threads
+  （receipt 巡检 15s/240 次，基线后新回合完成才把
+  {output} 模板投递下游，失败终态不串联）/
+  open_preview（仅 .md/.markdown/.pdf，推
+  `thread/settingAssistant/openPreview {path}`；无活
+  客户端明示报错不假成功，原版是静默 fire-and-forget）/
+  cancel_watch（nudge+receipt 双模式一并停，cancelled/
+  no active 两形）；watch_thread 同步升级原版语义
+  （30–3600s、maxChecks 1–200、催促后两停滞自停）。
+  receipt 下行通知
+  （`thread/settingAssistant/receipt {threadId,kind,detail}`
+  + board 留痕）随之接通。明示偏差：cron 仅服务器本地
+  时区（非 local 的 timezone 字段明示报错）；route 指
+  外部 CLI 或不完整在创建时明示报错（原版静默回退）。
+- 明示未做（不假执行）：外部 CLI 后端真执行（codex/claude
+  等派工 action 明示报错，mini/opencode 系走 ococ store）；
+  groupUpdated 下行通知未发（前端靠轮询 status/group）；
+  SSH 工作区全套未做；Explorer 全仓搜索未做；终端图片
+  粘贴上传端点未做。
 - 验证：`test_cxu_web_api`（git status→stage→commit→
   history、explorer 读/写落盘、board 写读、group 成员/
   消息、toggle 回读、assistant 路由/空消息 400、mock

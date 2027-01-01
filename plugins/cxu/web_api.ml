@@ -894,6 +894,41 @@ let notification method_ params =
     [ ("type", s "codex.notification");
       ("message", obj [ ("method", s method_); ("params", params) ]) ]
 
+(* Live WS connections, for server-initiated notifications
+   that are not tied to one RPC (setting-assistant receipt /
+   openPreview, original notifySettingAssistantReceipt /
+   notifySettingAssistantPreview broadcast to the owner's
+   clients; ococ web is single-owner). Registered on the
+   first envelope, dropped on conn_closed. *)
+let ws_conns : (int, Json.t -> unit) Hashtbl.t = Hashtbl.create 8
+let ws_conns_mutex = Mutex.create ()
+
+let ws_register state send =
+  Mutex.lock ws_conns_mutex;
+  Hashtbl.replace ws_conns state.conn_id send;
+  Mutex.unlock ws_conns_mutex
+
+let ws_unregister state =
+  Mutex.lock ws_conns_mutex;
+  Hashtbl.remove ws_conns state.conn_id;
+  Mutex.unlock ws_conns_mutex
+
+(* Returns how many live clients the envelope went to. *)
+let broadcast_notification method_ params =
+  let envelope = notification method_ params in
+  Mutex.lock ws_conns_mutex;
+  let sends =
+    Hashtbl.fold (fun _ send acc -> send :: acc) ws_conns []
+  in
+  Mutex.unlock ws_conns_mutex;
+  List.fold_left
+    (fun count send ->
+      try
+        send envelope;
+        count + 1
+      with _ -> count)
+    0 sends
+
 let input_text_and_files params =
   let texts = ref [] in
   let files = ref [] in
@@ -2018,6 +2053,7 @@ let poll_terminals () =
 (* WS disconnect: drop this connection's subscriptions;
    terminals left with none start their grace window. *)
 let conn_closed state =
+  ws_unregister state;
   Mutex.lock term_mutex;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock term_mutex)
@@ -4090,6 +4126,37 @@ let parse_assistant_reply text =
   in
   try_parse candidates
 
+(* Text of the current turn: a turn's assistant output can
+   span several assistant messages (steps), and the last
+   one may carry no text part, so aggregate every assistant
+   message after the last user message. *)
+let turn_text messages =
+  let indexed =
+    List.mapi (fun index message -> (index, message)) messages
+  in
+  let last_user_index =
+    List.fold_left
+      (fun acc (index, message) ->
+        if str_field "type" message = Some "user" then index
+        else acc)
+      (-1) indexed
+  in
+  indexed
+  |> List.filter (fun (index, message) ->
+         index > last_user_index
+         && str_field "type" message = Some "assistant")
+  |> List.concat_map (fun (_, message) ->
+         match Json.find "content" message with
+         | Some (Json.Array contents) ->
+             List.filter_map
+               (fun content ->
+                 if str_field "type" content = Some "text" then
+                   str_field "text" content
+                 else None)
+               contents
+         | _ -> [])
+  |> String.concat "\n"
+
 let session_last_text dispatch thread_id =
   match fetch_messages dispatch thread_id with
   | Error _ -> ("unknown", "")
@@ -4108,18 +4175,8 @@ let session_last_text dispatch thread_id =
              | Some time -> Json.find "completed" time <> None
              | None -> Json.find "finish" last <> None
            in
-           let text =
-             match Json.find "content" last with
-             | Some (Json.Array contents) ->
-                 contents
-                 |> List.filter_map (fun content ->
-                        if str_field "type" content = Some "text"
-                        then str_field "text" content
-                        else None)
-                 |> String.concat "\n"
-             | _ -> ""
-           in
-           ((if completed then "completed" else "running"), text))
+           ((if completed then "completed" else "running"),
+            turn_text messages))
 
 let wait_thread dispatch thread_id timeout_sec =
   let deadline =
@@ -4287,6 +4344,1592 @@ let send_to_thread dispatch ~thread_id ~prompt =
 let memory_path () =
   Filename.concat (Web_backend.config_dir ()) "global-memory.md"
 
+(* --- Command Center watches + schedules (cxu-web section 3,
+   user 2027-01-01: schedule_task / cancel_schedule /
+   chain_threads / open_preview / cancel_watch for real).
+
+   Original contract (cxu apps/server/src/settingAssistant.ts
+   + commandWatch.ts + taskScheduler.ts):
+   - watch_thread: in-memory nudge watch, interval 30..3600
+     (default 300), maxChecks 1..200 (default 20); running =
+     silent progress, idle = nudge to continue, two stalls
+     after a nudge = stop and report stalled.
+   - cancel_watch {threadId}: stops every watch mode on the
+     thread; detail "watch cancelled for <id>" /
+     "no active watch for <id>" (both status ok).
+   - chain_threads {fromThreadId,toThreadId,promptTemplate?}:
+     one-shot receipt watch (15s poll, 240 checks); when the
+     source finishes a new turn, its last output is delivered
+     to the target with {output} substituted (default
+     template), a failed source is never chained. Detail
+     "<watchId> chain <from> -> <to>".
+   - schedule_task {name,prompt,everySec|cron|atMs|at,
+     threadId?,route?}: persistent timed task (survives
+     restart), everySec >= 60, at most 20 tasks; detail
+     "scheduleTask=<id> nextRunAt=<ISO>". Fired turns run in
+     a fresh isolated thread; results land in run history
+     and a receipt. everySeconds/delaySeconds/maxRuns/
+     timeoutMs (control-plane spellings) are accepted too.
+   - cancel_schedule {taskId|id}: deletes the task; detail
+     "schedule cancelled: <id>" / "schedule not found: <id>".
+   - open_preview {path}: .md/.markdown/.pdf only, pushes
+     thread/settingAssistant/openPreview {path} to live web
+     clients; detail is the path. With no live client the
+     preview cannot open, so that is an explicit error
+     instead of the original's silent fire-and-forget.
+   Receipts (watch progress/nudge/stall, chain delivery,
+   schedule completion) go out as
+   thread/settingAssistant/receipt {threadId,kind,detail}
+   plus a board entry, the original's two surfaces.
+   Deviations, explicit: cron is server-local time only (a
+   non-local timezone field is an error, no tz database in
+   the plugin); a route naming an external CLI backend is
+   rejected at create time (no execution path in the web
+   surface, same rule as create_thread); an incomplete
+   route is an error instead of a silent fallback. *)
+
+let float_field name json =
+  match Json.find name json with
+  | Some value -> Json.as_float value
+  | None -> None
+
+let replace_all text needle replacement =
+  let ln = String.length needle in
+  if ln = 0 then text
+  else begin
+    let buffer = Buffer.create (String.length text) in
+    let rec go index =
+      if index + ln <= String.length text
+         && String.sub text index ln = needle then begin
+        Buffer.add_string buffer replacement;
+        go (index + ln)
+      end
+      else if index < String.length text then begin
+        Buffer.add_char buffer text.[index];
+        go (index + 1)
+      end
+    in
+    go 0;
+    Buffer.contents buffer
+  end
+
+let excerpt_of text limit =
+  if String.length text > limit then String.sub text 0 limit
+  else text
+
+let receipt ~thread_id ~kind ~detail =
+  ignore
+    (broadcast_notification "thread/settingAssistant/receipt"
+       (obj
+          [ ("threadId", s thread_id); ("kind", s kind);
+            ("detail", s detail) ]));
+  ignore
+    (Web_panel.append_board ~thread_id:(Some thread_id)
+       ~author_backend:"setting-assistant" ~kind
+       ~title:("receipt: " ^ kind) ~body:detail)
+
+(* Thread status for watches: running / last assistant turn
+   id / last output excerpt / failed terminal state. A user
+   message with no assistant reply yet counts as running. *)
+let thread_status dispatch thread_id =
+  match fetch_messages dispatch thread_id with
+  | Error message -> Error message
+  | Ok messages ->
+      let assistants =
+        List.filter
+          (fun message ->
+            str_field "type" message = Some "assistant")
+          messages
+      in
+      let last_user_index =
+        List.fold_left
+          (fun acc (index, message) ->
+            if str_field "type" message = Some "user" then index
+            else acc)
+          (-1)
+          (List.mapi (fun index message -> (index, message)) messages)
+      in
+      let last_assistant_index =
+        List.fold_left
+          (fun acc (index, message) ->
+            if str_field "type" message = Some "assistant" then
+              index
+            else acc)
+          (-1)
+          (List.mapi (fun index message -> (index, message)) messages)
+      in
+      (match List.rev assistants with
+       | [] ->
+           Ok
+             ( last_user_index >= 0,
+               None,
+               "",
+               false )
+       | last :: _ ->
+           let completed =
+             match Json.find "time" last with
+             | Some time -> Json.find "completed" time <> None
+             | None -> Json.find "finish" last <> None
+           in
+           let failed =
+             (match Json.find "error" last with
+              | Some Json.Null | None -> false
+              | Some _ -> true)
+             ||
+             match str_field "finish" last with
+             | Some ("error" | "failed" | "interrupted"
+                    | "cancelled" | "canceled") ->
+                 true
+             | _ -> false
+           in
+           let text = turn_text messages in
+           Ok
+             ( (not completed) || last_user_index > last_assistant_index,
+               str_field "id" last,
+               excerpt_of text 1500,
+               failed ))
+
+let send_prompt dispatch thread_id prompt =
+  call dispatch ~method_:"POST"
+    ~path:("/api/session/" ^ thread_id ^ "/prompt")
+    ~body:
+      (obj [ ("text", s prompt); ("delivery", s "steer") ])
+    ()
+
+(* --- watch registry (nudge + receipt, one per mode) --- *)
+
+type watch = {
+  watch_id : string;
+  thread_id : string;
+  mode : [ `Nudge | `Receipt ];
+  interval_sec : int;
+  prompt : string;
+  max_checks : int;
+  mutable checks : int;
+  mutable cancelled : bool;
+  mutable last_nudged_turn : string option;
+  mutable nudged : bool;
+  mutable stall_count : int;
+  mutable seen_running : bool;
+  mutable baseline : string option option;
+  chain_target : string option;
+  chain_template : string option;
+}
+
+let watches : (string, watch) Hashtbl.t = Hashtbl.create 8
+let watches_mutex = Mutex.create ()
+let watch_counter = ref 0
+
+let watch_key thread_id mode =
+  thread_id
+  ^ "\000"
+  ^ (match mode with `Nudge -> "nudge" | `Receipt -> "receipt")
+
+let default_nudge_prompt =
+  "继续完成未完成的任务：你刚才停在了当前进度，请接着上一步继续执行，不要重复已完成的部分；如果全部任务已经完成，请明确回复完成并做简短总结。"
+
+let watch_stop watch =
+  Mutex.lock watches_mutex;
+  watch.cancelled <- true;
+  let key = watch_key watch.thread_id watch.mode in
+  (match Hashtbl.find_opt watches key with
+   | Some current when current == watch ->
+       Hashtbl.remove watches key
+   | _ -> ());
+  Mutex.unlock watches_mutex
+
+let watch_tick dispatch watch =
+  watch.checks <- watch.checks + 1;
+  match thread_status dispatch watch.thread_id with
+  | Error message ->
+      (* transient read errors must not kill the watch on
+         the first miss; three in a row reports and stops
+         (original readErrorCount rule, folded into
+         stall_count which is unused on this path) *)
+      watch.stall_count <- watch.stall_count + 1;
+      if watch.stall_count >= 3 then begin
+        receipt ~thread_id:watch.thread_id ~kind:"error"
+          ~detail:
+            (Printf.sprintf
+               "巡检读取状态失败（连续 %d 次）：%s"
+               watch.stall_count message);
+        watch_stop watch
+      end
+  | Ok (running, last_turn, excerpt, failed) -> (
+      if watch.cancelled then ()
+      else
+        match watch.mode with
+        | `Receipt ->
+            if watch.checks >= watch.max_checks then begin
+              receipt ~thread_id:watch.thread_id ~kind:"stopped"
+                ~detail:
+                  (Printf.sprintf
+                     "回执巡检达到上限 %d 次仍未完成，自动停止。最后输出：%s"
+                     watch.max_checks excerpt);
+              watch_stop watch
+            end
+            else if running then watch.seen_running <- true
+            else if watch.baseline = None then ()
+            else begin
+              let baseline =
+                Option.value watch.baseline ~default:None
+              in
+              let new_turn =
+                match last_turn with
+                | Some id -> Some id <> baseline
+                | None -> false
+              in
+              let completed =
+                (watch.seen_running
+                 && (new_turn || last_turn = baseline))
+                || (new_turn && String.trim excerpt <> "")
+              in
+              if completed then begin
+                if failed then
+                  receipt ~thread_id:watch.thread_id
+                    ~kind:"error"
+                    ~detail:
+                      (Printf.sprintf
+                         "对话失败（巡检回执）。最后输出：%s"
+                         excerpt)
+                else begin
+                  receipt ~thread_id:watch.thread_id
+                    ~kind:"completed"
+                    ~detail:
+                      (Printf.sprintf
+                         "对话已完成（巡检回执）。最后输出：%s"
+                         excerpt);
+                  match watch.chain_target with
+                  | None -> ()
+                  | Some target ->
+                      let template =
+                        match watch.chain_template with
+                        | Some template
+                          when String.trim template <> "" ->
+                            template
+                        | _ ->
+                            "上游任务已完成，其最后输出如下，请基于此继续你的任务：\n{output}"
+                      in
+                      let prompt =
+                        excerpt_of
+                          (replace_all template "{output}"
+                             excerpt)
+                          4000
+                      in
+                      (match send_prompt dispatch target prompt with
+                       | Ok _ ->
+                           receipt ~thread_id:target
+                             ~kind:"chained"
+                             ~detail:
+                               (Printf.sprintf
+                                  "已将对话 %s 的输出串联投递至本对话。来源输出：%s"
+                                  watch.thread_id excerpt)
+                       | Error message ->
+                           receipt ~thread_id:target
+                             ~kind:"error"
+                             ~detail:
+                               ("串联投递失败：" ^ message))
+                end;
+                watch_stop watch
+              end
+            end
+        | `Nudge ->
+            if running then begin
+              watch.stall_count <- 0;
+              watch.nudged <- false;
+              if watch.checks = 1 || watch.checks mod 5 = 0
+              then
+                receipt ~thread_id:watch.thread_id
+                  ~kind:"running"
+                  ~detail:
+                    (Printf.sprintf
+                       "巡检第 %d 次：仍在运行。%s" watch.checks
+                       excerpt)
+            end
+            else if watch.nudged
+                    && last_turn = watch.last_nudged_turn
+            then begin
+              watch.stall_count <- watch.stall_count + 1;
+              if watch.stall_count >= 2 then begin
+                receipt ~thread_id:watch.thread_id
+                  ~kind:"stalled"
+                  ~detail:
+                    (Printf.sprintf
+                       "巡检第 %d 次：已催促仍无新回合，判定停滞并停止巡检。最后输出：%s"
+                       watch.checks excerpt);
+                watch_stop watch
+              end
+            end
+            else begin
+              match
+                send_prompt dispatch watch.thread_id watch.prompt
+              with
+              | Error message ->
+                  receipt ~thread_id:watch.thread_id
+                    ~kind:"error"
+                    ~detail:("巡检催促发送失败：" ^ message);
+                  watch_stop watch
+              | Ok _ ->
+                  watch.last_nudged_turn <- last_turn;
+                  watch.nudged <- true;
+                  watch.stall_count <- 0;
+                  receipt ~thread_id:watch.thread_id
+                    ~kind:"nudged"
+                    ~detail:
+                      (Printf.sprintf
+                         "巡检第 %d 次：检测到已停，已发送催促继续执行。停点输出：%s"
+                         watch.checks excerpt)
+            end;
+            if (not watch.cancelled)
+               && watch.checks >= watch.max_checks
+            then begin
+              receipt ~thread_id:watch.thread_id ~kind:"stopped"
+                ~detail:
+                  (Printf.sprintf
+                     "巡检达到上限 %d 次，自动停止。"
+                     watch.max_checks);
+              watch_stop watch
+            end)
+
+let watch_register dispatch watch =
+  Mutex.lock watches_mutex;
+  let key = watch_key watch.thread_id watch.mode in
+  (match Hashtbl.find_opt watches key with
+   | Some existing -> existing.cancelled <- true
+   | None -> ());
+  Hashtbl.replace watches key watch;
+  Mutex.unlock watches_mutex;
+  if watch.mode = `Receipt then
+    ignore
+      (Thread.create
+         (fun () ->
+           watch.baseline <-
+             Some
+               (match thread_status dispatch watch.thread_id with
+                | Ok (_, last_turn, _, _) -> last_turn
+                | Error _ -> None))
+         ());
+  ignore
+    (Thread.create
+       (fun () ->
+         while not watch.cancelled do
+           let deadline =
+             now_s () +. float_of_int watch.interval_sec
+           in
+           while (not watch.cancelled) && now_s () < deadline do
+             Thread.delay 0.25
+           done;
+           if not watch.cancelled then
+             try watch_tick dispatch watch with _ -> ()
+         done)
+       ());
+  watch
+
+let watch_mint_id () =
+  Mutex.lock watches_mutex;
+  incr watch_counter;
+  let id = Printf.sprintf "watch-%d" !watch_counter in
+  Mutex.unlock watches_mutex;
+  id
+
+let start_nudge_watch dispatch ~thread_id ~interval_sec ~prompt
+    ~max_checks =
+  let interval_sec =
+    Option.value interval_sec ~default:300 |> max 30 |> min 3600
+  in
+  let max_checks =
+    Option.value max_checks ~default:20 |> max 1 |> min 200
+  in
+  let prompt =
+    match prompt with
+    | Some prompt when String.trim prompt <> "" ->
+        excerpt_of (String.trim prompt) 2000
+    | _ -> default_nudge_prompt
+  in
+  watch_register dispatch
+    { watch_id = watch_mint_id ();
+      thread_id;
+      mode = `Nudge;
+      interval_sec;
+      prompt;
+      max_checks;
+      checks = 0;
+      cancelled = false;
+      last_nudged_turn = None;
+      nudged = false;
+      stall_count = 0;
+      seen_running = false;
+      baseline = None;
+      chain_target = None;
+      chain_template = None }
+
+let start_chain_watch dispatch ~from_thread_id ~to_thread_id
+    ~prompt_template ~interval_sec =
+  let interval_sec =
+    Option.value interval_sec ~default:15 |> max 10 |> min 3600
+  in
+  watch_register dispatch
+    { watch_id = watch_mint_id ();
+      thread_id = from_thread_id;
+      mode = `Receipt;
+      interval_sec;
+      prompt = default_nudge_prompt;
+      max_checks = 240;
+      checks = 0;
+      cancelled = false;
+      last_nudged_turn = None;
+      nudged = false;
+      stall_count = 0;
+      seen_running = false;
+      baseline = None;
+      chain_target = Some to_thread_id;
+      chain_template = prompt_template }
+
+let cancel_watches thread_id =
+  Mutex.lock watches_mutex;
+  let found =
+    List.filter_map
+      (fun mode ->
+        Hashtbl.find_opt watches (watch_key thread_id mode))
+      [ `Nudge; `Receipt ]
+  in
+  List.iter
+    (fun watch ->
+      watch.cancelled <- true;
+      Hashtbl.remove watches
+        (watch_key watch.thread_id watch.mode))
+    found;
+  Mutex.unlock watches_mutex;
+  List.iter
+    (fun watch ->
+      receipt ~thread_id ~kind:"stopped"
+        ~detail:
+          (Printf.sprintf "巡检 %s 已取消（共检查 %d 次）"
+             watch.watch_id watch.checks))
+    found;
+  found <> []
+
+let watches_summary () =
+  Mutex.lock watches_mutex;
+  let lines =
+    Hashtbl.fold
+      (fun _ watch acc ->
+        Printf.sprintf "%s thread=%s mode=%s every=%ds checks=%d/%d"
+          watch.watch_id watch.thread_id
+          (match watch.mode with
+           | `Nudge -> "nudge"
+           | `Receipt -> "receipt")
+          watch.interval_sec watch.checks watch.max_checks
+        :: acc)
+      watches []
+  in
+  Mutex.unlock watches_mutex;
+  lines
+
+(* --- cron (5-field, server-local, original semantics) --- *)
+
+let cron_month_names =
+  [ "JAN"; "FEB"; "MAR"; "APR"; "MAY"; "JUN"; "JUL"; "AUG";
+    "SEP"; "OCT"; "NOV"; "DEC" ]
+
+let cron_weekday_names =
+  [ "SUN"; "MON"; "TUE"; "WED"; "THU"; "FRI"; "SAT" ]
+
+let cron_normalize_field index field =
+  let upper = String.uppercase_ascii field in
+  let names =
+    if index = 3 then
+      List.mapi
+        (fun i name -> (name, string_of_int (i + 1)))
+        cron_month_names
+    else if index = 4 then
+      List.mapi
+        (fun i name -> (name, string_of_int i))
+        cron_weekday_names
+    else []
+  in
+  List.fold_left
+    (fun acc (name, value) -> replace_all acc name value)
+    upper names
+
+let cron_field_values ~index ~min_v ~max_v field =
+  let field = cron_normalize_field index field in
+  if field = "?" && (index = 2 || index = 4) then
+    Ok (List.init (max_v - min_v + 1) (fun i -> min_v + i))
+  else
+    let segments = String.split_on_char ',' field in
+    let values = ref [] in
+    let error = ref None in
+    List.iter
+      (fun segment ->
+        if !error = None then
+          if segment = "" then
+            error :=
+              Some
+                (Printf.sprintf "Invalid cron field %d: %s"
+                   (index + 1) field)
+          else
+            let base, step =
+              match String.split_on_char '/' segment with
+              | [ base ] -> (base, 1)
+              | [ base; step_text ] -> (
+                  match int_of_string_opt step_text with
+                  | Some step when step >= 1 -> (base, step)
+                  | _ ->
+                      error :=
+                        Some
+                          (Printf.sprintf
+                             "Invalid cron step in field %d: %s"
+                             (index + 1) field);
+                      (base, 1))
+              | _ ->
+                  error :=
+                    Some
+                      (Printf.sprintf "Invalid cron field %d: %s"
+                         (index + 1) field);
+                  (segment, 1)
+            in
+            if !error = None then begin
+              let range =
+                if base = "*" || base = "?" then
+                  Some (min_v, max_v)
+                else if String.contains base '-' then
+                  match String.split_on_char '-' base with
+                  | [ lo; hi ] -> (
+                      match
+                        (int_of_string_opt lo, int_of_string_opt hi)
+                      with
+                      | Some lo, Some hi
+                        when lo >= min_v && hi <= max_v
+                             && lo <= hi ->
+                          Some (lo, hi)
+                      | _ ->
+                          error :=
+                            Some
+                              (Printf.sprintf
+                                 "Cron field %d out of range: %s"
+                                 (index + 1) base);
+                          None)
+                  | _ ->
+                      error :=
+                        Some
+                          (Printf.sprintf
+                             "Invalid cron range in field %d: %s"
+                             (index + 1) field);
+                      None
+                else
+                  match int_of_string_opt base with
+                  | Some value when value >= min_v && value <= max_v ->
+                      Some
+                        ( value,
+                          if String.contains segment '/' then
+                            max_v
+                          else value )
+                  | _ ->
+                      error :=
+                        Some
+                          (Printf.sprintf
+                             "Cron field %d out of range: %s"
+                             (index + 1) base);
+                      None
+              in
+              match range with
+              | Some (lo, hi) ->
+                  let value = ref lo in
+                  while !value <= hi do
+                    if not (List.mem !value !values) then
+                      values := !value :: !values;
+                    value := !value + step
+                  done
+              | None -> ()
+            end)
+      segments;
+    match !error with
+    | Some message -> Error message
+    | None -> Ok (List.sort compare !values)
+
+let cron_unrestricted field =
+  let field = String.trim field in
+  field = "*" || field = "?" || field = "*/1"
+
+(* Next fire epoch seconds strictly after [from_s]. *)
+let cron_next expression from_s =
+  let fields =
+    String.split_on_char ' ' (String.trim expression)
+    |> List.filter (fun field -> field <> "")
+  in
+  match fields with
+  | [ minute_f; hour_f; dom_f; month_f; dow_f ] -> (
+      let ranges =
+        [ (0, minute_f, 0, 59); (1, hour_f, 0, 23);
+          (2, dom_f, 1, 31); (3, month_f, 1, 12);
+          (4, dow_f, 0, 7) ]
+      in
+      let parsed =
+        List.map
+          (fun (index, field, min_v, max_v) ->
+            cron_field_values ~index ~min_v ~max_v field)
+          ranges
+      in
+      match parsed with
+      | [ Ok minutes; Ok hours; Ok doms; Ok months; Ok dows ] ->
+          let dows =
+            List.map (fun day -> if day = 7 then 0 else day) dows
+          in
+          let dom_restricted = not (cron_unrestricted dom_f) in
+          let dow_restricted = not (cron_unrestricted dow_f) in
+          let start = Unix.localtime (from_s +. 60.) in
+          let rec search day_offset =
+            if day_offset > 366 * 5 + 2 then
+              Error "No matching cron time found in 5 years"
+            else begin
+              (* noon anchor: DST-safe day stepping *)
+              let anchor =
+                Unix.mktime
+                  { start with
+                    Unix.tm_hour = 12;
+                    tm_min = 0;
+                    tm_sec = 0;
+                    tm_mday = start.Unix.tm_mday + day_offset }
+                |> fst
+              in
+              let day = Unix.localtime anchor in
+              let month = day.Unix.tm_mon + 1 in
+              let day_match =
+                if not (List.mem month months) then false
+                else
+                  let dom_match =
+                    List.mem day.Unix.tm_mday doms
+                  in
+                  let dow_match = List.mem day.Unix.tm_wday dows in
+                  if dom_restricted && dow_restricted then
+                    dom_match || dow_match
+                  else dom_match && dow_match
+              in
+              if not day_match then search (day_offset + 1)
+              else
+                let candidate =
+                  List.fold_left
+                    (fun found hour ->
+                      match found with
+                      | Some _ -> found
+                      | None ->
+                          List.fold_left
+                            (fun found minute ->
+                              match found with
+                              | Some _ -> found
+                              | None ->
+                                  let epoch =
+                                    Unix.mktime
+                                      { day with
+                                        Unix.tm_hour = hour;
+                                        tm_min = minute;
+                                        tm_sec = 0 }
+                                    |> fst
+                                  in
+                                  if epoch > from_s then
+                                    Some epoch
+                                  else None)
+                            None minutes)
+                    None hours
+                in
+                match candidate with
+                | Some epoch -> Ok epoch
+                | None -> search (day_offset + 1)
+            end
+          in
+          search 0
+      | _ ->
+          let message =
+            List.fold_left
+              (fun acc result ->
+                match (acc, result) with
+                | Some _, _ -> acc
+                | None, Error message -> Some message
+                | None, Ok _ -> None)
+              None parsed
+          in
+          Error (Option.value message ~default:"invalid cron"))
+  | _ ->
+      Error
+        "cron must be a 5-field expression: minute hour day \
+         month weekday"
+
+(* ISO-8601 subset for schedule at: YYYY-MM-DD[T ]HH:MM[:SS]
+   with optional fractional seconds and Z / +-HH:MM offset;
+   no offset means server-local (Date.parse parity for the
+   forms the model emits). *)
+let parse_iso_ms text =
+  let text = String.trim text in
+  let digits start length =
+    if start + length <= String.length text then
+      int_of_string_opt (String.sub text start length)
+    else None
+  in
+  try
+    if String.length text < 16 then None
+    else
+      match
+        ( digits 0 4,
+          digits 5 2,
+          digits 8 2,
+          digits 11 2,
+          digits 14 2 )
+      with
+      | Some year, Some month, Some day, Some hour, Some minute
+        when text.[4] = '-' && text.[7] = '-'
+             && (text.[10] = 'T' || text.[10] = ' ') ->
+          let second, rest =
+            if String.length text > 18 && text.[16] = ':' then
+              ( Option.value (digits 17 2) ~default:0,
+                String.sub text 19 (String.length text - 19) )
+            else
+              ( 0,
+                String.sub text 16 (String.length text - 16) )
+          in
+          let rest =
+            if String.length rest > 0 && rest.[0] = '.' then
+              let rec skip index =
+                if index < String.length rest
+                   && rest.[index] >= '0' && rest.[index] <= '9'
+                then skip (index + 1)
+                else index
+              in
+              let index = skip 1 in
+              String.sub rest index (String.length rest - index)
+            else rest
+          in
+          let base_tm =
+            { Unix.tm_sec = second;
+              tm_min = minute;
+              tm_hour = hour;
+              tm_mday = day;
+              tm_mon = month - 1;
+              tm_year = year - 1900;
+              tm_wday = 0;
+              tm_yday = 0;
+              tm_isdst = false }
+          in
+          (* days-from-civil (Hinnant): exact UTC epoch
+             without mktime offset guessing *)
+          let utc_epoch_s =
+            let y = if month <= 2 then year - 1 else year in
+            let era = (if y >= 0 then y else y - 399) / 400 in
+            let yoe = y - (era * 400) in
+            let mp = (month + 9) mod 12 in
+            let doy = ((153 * mp) + 2) / 5 + day - 1 in
+            let doe =
+              (yoe * 365) + (yoe / 4) - (yoe / 100) + doy
+            in
+            let days = (era * 146097) + doe - 719468 in
+            float_of_int
+              ((days * 86400) + (hour * 3600) + (minute * 60)
+             + second)
+          in
+          if rest = "" then
+            Some (fst (Unix.mktime base_tm) *. 1000.)
+          else if rest = "Z" || rest = "z" then
+            Some (utc_epoch_s *. 1000.)
+          else if
+            String.length rest >= 3
+            && (rest.[0] = '+' || rest.[0] = '-')
+          then
+            let sign = if rest.[0] = '-' then -1. else 1. in
+            let body =
+              replace_all
+                (String.sub rest 1 (String.length rest - 1))
+                ":" ""
+            in
+            match int_of_string_opt body with
+            | Some value ->
+                let offset_s =
+                  sign
+                  *. float_of_int
+                       ((value / 100 * 3600) + (value mod 100 * 60))
+                in
+                Some ((utc_epoch_s -. offset_s) *. 1000.)
+            | None -> None
+          else None
+      | _ -> None
+  with _ -> None
+
+let iso_of_ms ms =
+  let tm = Unix.gmtime (ms /. 1000.) in
+  Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02d.000Z"
+    (tm.Unix.tm_year + 1900) (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+    tm.Unix.tm_hour tm.Unix.tm_min tm.Unix.tm_sec
+
+(* --- persistent schedule store + engine --- *)
+
+let schedule_store_name = "command-schedules.json"
+let schedule_mutex = Mutex.create ()
+let schedule_generations : (string, int) Hashtbl.t =
+  Hashtbl.create 8
+
+let schedule_store_path () =
+  Filename.concat (Web_backend.config_dir ()) schedule_store_name
+
+let schedule_load () =
+  let path = schedule_store_path () in
+  if Sys.file_exists path then
+    match Json.parse (Web_panel.read_file_bytes path) with
+    | Ok (Json.Object _ as json) -> json
+    | _ -> obj []
+  else obj []
+
+let schedule_save store =
+  let path = schedule_store_path () in
+  let tmp = path ^ ".tmp" in
+  Web_panel.write_file_bytes tmp (Json.to_string store);
+  Sys.rename tmp path
+
+let schedule_tasks store =
+  match Json.find "tasks" store with
+  | Some (Json.Array tasks) -> tasks
+  | _ -> []
+
+let schedule_set_tasks store tasks =
+  match store with
+  | Json.Object fields ->
+      obj
+        (("tasks", Json.Array tasks)
+        :: List.filter (fun (key, _) -> key <> "tasks") fields)
+  | _ -> obj [ ("tasks", Json.Array tasks) ]
+
+let schedule_set_field name value task =
+  match task with
+  | Json.Object fields ->
+      obj
+        ((name, value)
+        :: List.filter (fun (key, _) -> key <> name) fields)
+  | _ -> obj [ (name, value) ]
+
+let schedule_next_ms schedule from_ms =
+  match str_field "kind" schedule with
+  | Some "every" ->
+      let seconds =
+        Option.value (float_field "seconds" schedule) ~default:3600.
+      in
+      Ok (from_ms +. (seconds *. 1000.))
+  | Some "at" ->
+      Ok (Option.value (float_field "atMs" schedule) ~default:from_ms)
+  | Some "cron" -> (
+      match str_field "expression" schedule with
+      | Some expression -> (
+          match cron_next expression (from_ms /. 1000.) with
+          | Ok epoch -> Ok (epoch *. 1000.)
+          | Error message -> Error message)
+      | None -> Error "cron expression is required")
+  | _ -> Error "unknown schedule kind"
+
+let schedule_fire dispatch task =
+  let task_id = str_field_default "id" "" task in
+  let name = str_field_default "name" "Scheduled task" task in
+  let prompt = str_field_default "prompt" "" task in
+  let route =
+    Option.value (Json.find "route" task) ~default:(obj [])
+  in
+  let action =
+    obj
+      ([ ("prompt", s prompt);
+         ( "cliBackend",
+           s (str_field_default "cliBackend" "mini" route) ) ]
+      @ opt_str "providerId" (str_field "providerId" route)
+      @ opt_str "modelProvider" (str_field "providerId" route)
+      @ opt_str "groupId" (str_field "groupId" route)
+      @ opt_str "model" (str_field "model" route)
+      @ opt_str "cwd" (str_field "cwd" route))
+  in
+  let timeout_sec =
+    match float_field "timeoutMs" task with
+    | Some ms -> int_of_float (ms /. 1000.) |> max 10 |> min 3600
+    | None -> 1800
+  in
+  let finish status detail =
+    Mutex.lock schedule_mutex;
+    let store = schedule_load () in
+    let tasks =
+      List.map
+        (fun entry ->
+          if str_field "id" entry = Some task_id then
+            entry
+            |> schedule_set_field "lastStatus" (s status)
+            |> schedule_set_field "lastError"
+                 (if status = "failed" then s detail
+                  else Json.Null)
+          else entry)
+        (schedule_tasks store)
+    in
+    let runs =
+      match Json.find "runs" store with
+      | Some (Json.Array runs) -> runs
+      | _ -> []
+    in
+    let runs =
+      List.map
+        (fun run ->
+          if str_field "taskId" run = Some task_id
+             && str_field "status" run = Some "running"
+          then
+            run
+            |> schedule_set_field "status" (s status)
+            |> schedule_set_field "finishedAt"
+                 (num (now_s () *. 1000.))
+            |> schedule_set_field "result"
+                 (s (excerpt_of detail 2000))
+          else run)
+        runs
+    in
+    let store = schedule_set_tasks store tasks in
+    let store =
+      match store with
+      | Json.Object fields ->
+          obj
+            (("runs", Json.Array runs)
+            :: List.filter (fun (key, _) -> key <> "runs") fields)
+      | _ -> store
+    in
+    (try schedule_save store with _ -> ());
+    Mutex.unlock schedule_mutex;
+    receipt ~thread_id:task_id
+      ~kind:
+        (if status = "success" then "completed" else "error")
+      ~detail:
+        (Printf.sprintf "定时任务「%s」%s。%s" name
+           (if status = "success" then "已执行" else "执行失败")
+           (excerpt_of detail 1000))
+  in
+  match dispatch_thread dispatch ~kind:"schedule" action with
+  | Error message -> finish "failed" message
+  | Ok (thread_id, _dispatch_id) ->
+      let done_, text =
+        wait_thread dispatch thread_id timeout_sec
+      in
+      if done_ then
+        finish "success"
+          (Printf.sprintf "thread=%s %s" thread_id text)
+      else
+        finish "failed"
+          (Printf.sprintf "thread=%s timeout after %ds %s"
+             thread_id timeout_sec text)
+
+(* Claim one due slot under the store mutex (advance
+   nextRunAt / runCount / enabled first, original CAS
+   semantics folded into the single owning process), then
+   fire outside the lock. Returns the task to fire. *)
+let schedule_claim task_id =
+  Mutex.lock schedule_mutex;
+  let store = schedule_load () in
+  let now_ms = now_s () *. 1000. in
+  let claimed = ref None in
+  let tasks =
+    List.map
+      (fun task ->
+        if str_field "id" task <> Some task_id then task
+        else
+          let enabled =
+            match Json.find "enabled" task with
+            | Some (Json.Bool value) -> value
+            | _ -> true
+          in
+          let next_run =
+            Option.value (float_field "nextRunAt" task)
+              ~default:0.
+          in
+          if (not enabled) || next_run > now_ms then task
+          else begin
+            let schedule =
+              Option.value (Json.find "schedule" task)
+                ~default:(obj [])
+            in
+            let run_count =
+              Option.value (int_field "runCount" task) ~default:0
+            in
+            let max_runs = int_field "maxRuns" task in
+            let exhausted =
+              str_field "kind" schedule = Some "at"
+              || (match max_runs with
+                  | Some limit -> run_count + 1 >= limit
+                  | None -> false)
+            in
+            let next_ms =
+              if exhausted then next_run
+              else
+                match str_field "kind" schedule with
+                | Some "every" ->
+                    let seconds =
+                      Option.value
+                        (float_field "seconds" schedule)
+                        ~default:3600.
+                    in
+                    max next_run now_ms +. (seconds *. 1000.)
+                | _ -> (
+                    match schedule_next_ms schedule now_ms with
+                    | Ok next -> next
+                    | Error _ -> now_ms +. 3600_000.)
+            in
+            claimed := Some task;
+            task
+            |> schedule_set_field "lastRunAt" (num now_ms)
+            |> schedule_set_field "runCount"
+                 (num (float_of_int (run_count + 1)))
+            |> schedule_set_field "nextRunAt" (num next_ms)
+            |> schedule_set_field "enabled"
+                 (Json.Bool (not exhausted))
+          end)
+      (schedule_tasks store)
+  in
+  (match !claimed with
+   | Some task ->
+       let runs =
+         match Json.find "runs" store with
+         | Some (Json.Array runs) -> runs
+         | _ -> []
+       in
+       let run =
+         obj
+           [ ("id", s (Web_panel.mint_id "run"));
+             ("taskId", s task_id);
+             ("startedAt", num now_ms);
+             ("finishedAt", Json.Null);
+             ("status", s "running"); ("result", Json.Null) ]
+       in
+       let runs =
+         run :: List.filteri (fun index _ -> index < 199) runs
+       in
+       let store = schedule_set_tasks store tasks in
+       let store =
+         match store with
+         | Json.Object fields ->
+             obj
+               (("runs", Json.Array runs)
+               :: List.filter (fun (key, _) -> key <> "runs")
+                    fields)
+         | _ -> store
+       in
+       ignore task;
+       (try schedule_save store with _ -> ())
+   | None -> ());
+  Mutex.unlock schedule_mutex;
+  !claimed
+
+let schedule_arm dispatch task_id =
+  Mutex.lock schedule_mutex;
+  let generation =
+    Option.value
+      (Hashtbl.find_opt schedule_generations task_id)
+      ~default:0
+    + 1
+  in
+  Hashtbl.replace schedule_generations task_id generation;
+  let store = schedule_load () in
+  let task =
+    List.find_opt
+      (fun task -> str_field "id" task = Some task_id)
+      (schedule_tasks store)
+  in
+  Mutex.unlock schedule_mutex;
+  match task with
+  | None -> ()
+  | Some task ->
+      let enabled =
+        match Json.find "enabled" task with
+        | Some (Json.Bool value) -> value
+        | _ -> true
+      in
+      if enabled then
+        ignore
+          (Thread.create
+             (fun () ->
+               let rec loop () =
+                 let current_generation =
+                   Mutex.lock schedule_mutex;
+                   let value =
+                     Hashtbl.find_opt schedule_generations
+                       task_id
+                   in
+                   Mutex.unlock schedule_mutex;
+                   value
+                 in
+                 if current_generation <> Some generation then ()
+                 else begin
+                   Mutex.lock schedule_mutex;
+                   let store = schedule_load () in
+                   let task =
+                     List.find_opt
+                       (fun task ->
+                         str_field "id" task = Some task_id)
+                       (schedule_tasks store)
+                   in
+                   Mutex.unlock schedule_mutex;
+                   match task with
+                   | None -> ()
+                   | Some task ->
+                       let enabled =
+                         match Json.find "enabled" task with
+                         | Some (Json.Bool value) -> value
+                         | _ -> true
+                       in
+                       let next_run =
+                         Option.value
+                           (float_field "nextRunAt" task)
+                           ~default:0.
+                       in
+                       if not enabled then ()
+                       else if next_run <= now_s () *. 1000. then
+                         match schedule_claim task_id with
+                         | Some claimed ->
+                             (try
+                                schedule_fire dispatch claimed
+                              with _ -> ());
+                             loop ()
+                         | None ->
+                             Thread.delay 1.;
+                             loop ()
+                       else begin
+                         Thread.delay
+                           (min 5.
+                              (max 0.25
+                                 ((next_run /. 1000.)
+                                  -. now_s ())));
+                         loop ()
+                       end
+                 end
+               in
+               loop ())
+             ())
+
+let schedule_started = ref false
+
+(* Re-arm persisted tasks at boot: overdue by more than the
+   original 60s grace reschedules interval/cron tasks from
+   now instead of catch-up firing; an overdue one-shot
+   still fires (original start() semantics). *)
+let start_schedules dispatch =
+  Mutex.lock schedule_mutex;
+  let already = !schedule_started in
+  schedule_started := true;
+  Mutex.unlock schedule_mutex;
+  if not already then begin
+    Mutex.lock schedule_mutex;
+    let store = schedule_load () in
+    let now_ms = now_s () *. 1000. in
+    let tasks =
+      List.map
+        (fun task ->
+          let enabled =
+            match Json.find "enabled" task with
+            | Some (Json.Bool value) -> value
+            | _ -> true
+          in
+          let next_run =
+            Option.value (float_field "nextRunAt" task)
+              ~default:0.
+          in
+          let schedule =
+            Option.value (Json.find "schedule" task)
+              ~default:(obj [])
+          in
+          if enabled && next_run < now_ms -. 60_000.
+             && str_field "kind" schedule <> Some "at"
+          then
+            match schedule_next_ms schedule now_ms with
+            | Ok next ->
+                schedule_set_field "nextRunAt" (num next) task
+            | Error _ -> task
+          else task)
+        (schedule_tasks store)
+    in
+    (try schedule_save (schedule_set_tasks store tasks)
+     with _ -> ());
+    let ids =
+      List.filter_map (str_field "id") tasks
+    in
+    Mutex.unlock schedule_mutex;
+    (* The web back-end can boot before the host serve
+       accepts dispatch; an overdue one-shot armed into
+       that window would fire, fail with no route, and be
+       consumed. Wait for the host (bounded) before arming
+       persisted tasks; tasks created through the assistant
+       arm directly, the host is demonstrably up then. *)
+    ignore
+      (Thread.create
+         (fun () ->
+           let deadline = now_s () +. 120. in
+           let rec wait_host () =
+             match
+               dispatch ~method_:"GET" ~path:"/api/info"
+                 ~query:[] ~body:""
+             with
+             | Some (status, _) when status >= 200 && status < 300 ->
+                 ()
+             | _ ->
+                 if now_s () < deadline then begin
+                   Thread.delay 1.;
+                   wait_host ()
+                 end
+           in
+           wait_host ();
+           List.iter (schedule_arm dispatch) ids)
+         ())
+  end
+
+let schedule_create dispatch action =
+  start_schedules dispatch;
+  let name =
+    let name = String.trim (str_field_default "name" "" action) in
+    if name = "" then "Scheduled task" else name
+  in
+  let prompt = String.trim (str_field_default "prompt" "" action) in
+  if prompt = "" then Error "prompt is required"
+  else if String.length name > 200 then
+    Error "name must be at most 200 characters"
+  else if String.length prompt > 20_000 then
+    Error "prompt must be at most 20000 characters"
+  else
+    let timezone = str_field "timezone" action in
+    if
+      match timezone with
+      | Some zone ->
+          String.trim zone <> ""
+          && String.lowercase_ascii (String.trim zone) <> "local"
+      | None -> false
+    then
+      Error
+        (Printf.sprintf
+           "timezone %s is not supported yet; cron runs in \
+            server local time"
+           (Option.value timezone ~default:""))
+    else
+      let schedule_result =
+        match float_field "everySec" action with
+        | Some seconds ->
+            if seconds < 60. then
+              Error "everySec must be at least 60"
+            else if seconds > 2592000. then
+              Error "everySec must be at most 2592000 (30 days)"
+            else
+              Ok
+                (obj
+                   [ ("kind", s "every");
+                     ("seconds", num (float_of_int (int_of_float seconds))) ])
+        | None -> (
+            match str_field "cron" action with
+            | Some expression when String.trim expression <> "" ->
+                Ok
+                  (obj
+                     [ ("kind", s "cron");
+                       ("expression", s (String.trim expression)) ])
+            | _ -> (
+                match float_field "atMs" action with
+                | Some at_ms ->
+                    Ok
+                      (obj
+                         [ ("kind", s "at"); ("atMs", num at_ms) ])
+                | None -> (
+                    match str_field "at" action with
+                    | Some at -> (
+                        match parse_iso_ms at with
+                        | Some at_ms ->
+                            Ok
+                              (obj
+                                 [ ("kind", s "at");
+                                   ("atMs", num at_ms) ])
+                        | None ->
+                            Error
+                              "at must be an epoch-ms number or \
+                               ISO date string")
+                    | None -> (
+                        match float_field "everySeconds" action with
+                        | Some seconds ->
+                            if seconds < 30. || seconds > 2592000.
+                            then
+                              Error
+                                "everySeconds must be between 30 \
+                                 and 2592000 (30 days)"
+                            else
+                              Ok
+                                (obj
+                                   [ ("kind", s "every");
+                                     ( "seconds",
+                                       num
+                                         (float_of_int
+                                            (int_of_float seconds)) )
+                                   ])
+                        | None -> (
+                            match
+                              float_field "delaySeconds" action
+                            with
+                            | Some delay ->
+                                if delay < 1. || delay > 2592000.
+                                then
+                                  Error
+                                    "delaySeconds must be between \
+                                     1 and 2592000 (30 days)"
+                                else
+                                  Ok
+                                    (obj
+                                       [ ("kind", s "at");
+                                         ( "atMs",
+                                           num
+                                             ((now_s ()
+                                               +. float_of_int
+                                                    (int_of_float
+                                                       delay))
+                                              *. 1000.) ) ])
+                            | None ->
+                                Error
+                                  "Provide either everySec, cron, \
+                                   atMs/at, everySeconds, or \
+                                   delaySeconds")))))
+      in
+      match schedule_result with
+      | Error message -> Error message
+      | Ok schedule -> (
+          let now_ms = now_s () *. 1000. in
+          match schedule_next_ms schedule now_ms with
+          | Error message -> Error message
+          | Ok next_ms -> (
+              let thread_id = str_field "threadId" action in
+              let thread_check =
+                match thread_id with
+                | Some id when id <> "" -> (
+                    match
+                      call dispatch ~method_:"GET"
+                        ~path:("/api/session/" ^ id) ()
+                    with
+                    | Ok session -> Ok (Some session)
+                    | Error _ ->
+                        Error ("thread not found: " ^ id))
+                | _ -> Ok None
+              in
+              match thread_check with
+              | Error message -> Error message
+              | Ok session -> (
+                  let route_input =
+                    Option.value (Json.find "route" action)
+                      ~default:Json.Null
+                  in
+                  let route_result =
+                    match route_input with
+                    | Json.Object _ ->
+                        let backend =
+                          str_field "cliBackend" route_input
+                        in
+                        let provider =
+                          str_field "providerId" route_input
+                        in
+                        let model = str_field "model" route_input in
+                        (match (backend, provider, model) with
+                         | Some backend, Some provider, Some model
+                           when backend <> "" && provider <> ""
+                                && model <> "" ->
+                             if
+                               not
+                                 (List.mem backend
+                                    assistant_backends)
+                             then
+                               Error
+                                 (Printf.sprintf
+                                    "CLI backend %s has no \
+                                     execution path in the ococ \
+                                     web surface yet; use \
+                                     mini/opencode"
+                                    backend)
+                             else
+                               Ok
+                                 (Some
+                                    (obj
+                                       ([ ("cliBackend", s backend);
+                                          ("providerId", s provider);
+                                          ("model", s model) ]
+                                       @ opt_str "groupId"
+                                           (str_field "groupId"
+                                              route_input)
+                                       @ opt_str "cwd"
+                                           (str_field "cwd"
+                                              route_input))))
+                         | _ ->
+                             Error
+                               "route is incomplete: cliBackend, \
+                                providerId and model are required")
+                    | _ -> (
+                        match session with
+                        | Some session -> (
+                            match Json.find "model" session with
+                            | Some model -> (
+                                match
+                                  ( str_field "providerID" model,
+                                    str_field "id" model )
+                                with
+                                | Some provider, Some model_id ->
+                                    Ok
+                                      (Some
+                                         (obj
+                                            [ ("cliBackend", s "mini");
+                                              ("providerId", s provider);
+                                              ("model", s model_id) ]))
+                                | _ -> Ok None)
+                            | None -> Ok None)
+                        | None -> Ok None)
+                  in
+                  match route_result with
+                  | Error message -> Error message
+                  | Ok route ->
+                      let max_runs = int_field "maxRuns" action in
+                      let timeout_ms =
+                        float_field "timeoutMs" action
+                      in
+                      if
+                        match max_runs with
+                        | Some limit -> limit < 1 || limit > 10_000
+                        | None -> false
+                      then
+                        Error
+                          "maxRuns must be an integer between 1 \
+                           and 10000"
+                      else if
+                        match timeout_ms with
+                        | Some ms -> ms < 1000. || ms > 3600000.
+                        | None -> false
+                      then
+                        Error
+                          "timeoutMs must be between 1000 and \
+                           3600000"
+                      else begin
+                        Mutex.lock schedule_mutex;
+                        let store = schedule_load () in
+                        let tasks = schedule_tasks store in
+                        if List.length tasks >= 20 then begin
+                          Mutex.unlock schedule_mutex;
+                          Error
+                            "scheduled task limit reached (20 per \
+                             owner)"
+                        end
+                        else begin
+                          let task_id =
+                            Web_panel.mint_id "schedule"
+                          in
+                          let task =
+                            obj
+                              ([ ("id", s task_id);
+                                 ("name", s name);
+                                 ("prompt", s prompt);
+                                 ("schedule", schedule);
+                                 ( "threadId",
+                                   match thread_id with
+                                   | Some id when id <> "" -> s id
+                                   | _ -> Json.Null );
+                                 ( "route",
+                                   match route with
+                                   | Some route -> route
+                                   | None -> Json.Null );
+                                 ("enabled", Json.Bool true);
+                                 ("nextRunAt", num next_ms);
+                                 ("lastRunAt", Json.Null);
+                                 ("runCount", num 0.);
+                                 ("createdAt", num now_ms);
+                                 ("updatedAt", num now_ms);
+                                 ("lastStatus", Json.Null);
+                                 ("lastError", Json.Null) ]
+                              @ (match max_runs with
+                                 | Some limit ->
+                                     [ ( "maxRuns",
+                                         num
+                                           (float_of_int limit) ) ]
+                                 | None -> [])
+                              @ (match timeout_ms with
+                                 | Some ms ->
+                                     [ ("timeoutMs", num ms) ]
+                                 | None -> []))
+                          in
+                          let save_result =
+                            try
+                              schedule_save
+                                (schedule_set_tasks store
+                                   (tasks @ [ task ]));
+                              Ok ()
+                            with error ->
+                              Error (Printexc.to_string error)
+                          in
+                          Mutex.unlock schedule_mutex;
+                          match save_result with
+                          | Error message -> Error message
+                          | Ok () ->
+                              schedule_arm dispatch task_id;
+                              Ok
+                                (Printf.sprintf
+                                   "scheduleTask=%s nextRunAt=%s"
+                                   task_id (iso_of_ms next_ms))
+                        end
+                      end)))
+
+let schedule_cancel task_id =
+  Mutex.lock schedule_mutex;
+  let store = schedule_load () in
+  let tasks = schedule_tasks store in
+  let kept =
+    List.filter
+      (fun task -> str_field "id" task <> Some task_id)
+      tasks
+  in
+  let removed = List.length kept <> List.length tasks in
+  if removed then begin
+    Hashtbl.replace schedule_generations task_id
+      (Option.value
+         (Hashtbl.find_opt schedule_generations task_id)
+         ~default:0
+      + 1);
+    (try schedule_save (schedule_set_tasks store kept)
+     with _ -> ())
+  end;
+  Mutex.unlock schedule_mutex;
+  removed
+
+let schedules_summary () =
+  Mutex.lock schedule_mutex;
+  let store = schedule_load () in
+  let lines =
+    List.map
+      (fun task ->
+        Printf.sprintf "%s [%s] %s nextRunAt=%s runs=%d"
+          (str_field_default "id" "?" task)
+          (match Json.find "enabled" task with
+           | Some (Json.Bool false) -> "disabled"
+           | _ -> "enabled")
+          (str_field_default "name" "" task)
+          (iso_of_ms
+             (Option.value (float_field "nextRunAt" task)
+                ~default:0.))
+          (Option.value (int_field "runCount" task) ~default:0))
+      (schedule_tasks store)
+  in
+  Mutex.unlock schedule_mutex;
+  lines
+
+(* Wait for a turn newer than [baseline] to complete:
+   send_thread into an idle thread otherwise returns the
+   previous turn's completion before the new turn even
+   registers (live-bench caught). *)
+let wait_new_turn dispatch thread_id baseline timeout_sec =
+  let deadline =
+    Unix.gettimeofday () +. float_of_int timeout_sec
+  in
+  let rec loop () =
+    match thread_status dispatch thread_id with
+    | Ok (false, Some turn_id, text, _)
+      when Some turn_id <> baseline ->
+        (true, text)
+    | _ ->
+        if Unix.gettimeofday () > deadline then
+          (false, snd (session_last_text dispatch thread_id))
+        else begin
+          Thread.delay 1.;
+          loop ()
+        end
+  in
+  loop ()
+
 let execute_assistant_action dispatch action =
   let name = str_field_default "action" "" action in
   let ok detail =
@@ -4453,8 +6096,15 @@ let execute_assistant_action dispatch action =
         | _ -> fail "thread list failed")
     | "list_tasks" ->
         ok
-          (Json.to_string
-             (Web_panel.orchestration_status ()))
+          (Json.to_string (Web_panel.orchestration_status ())
+          ^ "\nschedules:\n"
+          ^ (match schedules_summary () with
+             | [] -> "(none)"
+             | lines -> String.concat "\n" lines)
+          ^ "\nwatches:\n"
+          ^ (match watches_summary () with
+             | [] -> "(none)"
+             | lines -> String.concat "\n" lines))
     | "check_inbox" ->
         ok
           (Web_panel.inbox_text
@@ -4615,59 +6265,87 @@ let execute_assistant_action dispatch action =
     | "watch_thread" ->
         let thread_id = str_field_default "threadId" "" action in
         if thread_id = "" then fail "threadId is required"
-        else begin
-          let interval =
-            Option.value (int_field "intervalSec" action)
-              ~default:300
-            |> max 30 |> min 3600
+        else
+          let watch =
+            start_nudge_watch dispatch ~thread_id
+              ~interval_sec:(int_field "intervalSec" action)
+              ~prompt:(str_field "prompt" action)
+              ~max_checks:(int_field "maxChecks" action)
           in
-          let max_checks =
-            Option.value (int_field "maxChecks" action)
-              ~default:20
-          in
-          ignore
-            (Thread.create
-               (fun () ->
-                 let nudged = ref 0 in
-                 for _check = 1 to max_checks do
-                   Thread.delay (float_of_int interval);
-                   let status, _text =
-                     thread_status dispatch thread_id
-                   in
-                   if status = "completed" && !nudged < 2 then begin
-                     incr nudged;
-                     ignore
-                       (send_to_thread dispatch ~thread_id
-                          ~prompt:
-                            (str_field_default "prompt"
-                               "继续把任务做完，完成后汇报结果。"
-                               action))
-                   end
-                 done;
-                 ignore
-                   (Web_panel.append_board
-                      ~thread_id:(Some thread_id)
-                      ~author_backend:"setting-assistant"
-                      ~kind:"watch"
-                      ~title:"watch finished"
-                      ~body:
-                        (Printf.sprintf
-                           "thread=%s checks=%d nudges=%d"
-                           thread_id max_checks !nudged)))
-               ());
           ok
-            (Printf.sprintf "watching thread=%s every=%ds"
-               thread_id interval)
-        end
+            (Printf.sprintf "%s thread=%s every=%ds maxChecks=%d"
+               watch.watch_id watch.thread_id watch.interval_sec
+               watch.max_checks)
     | "cancel_watch" ->
-        fail
-          "cancel_watch is not supported yet; watches stop \
-           after maxChecks"
-    | "schedule_task" | "cancel_schedule" | "chain_threads"
+        let thread_id = str_field_default "threadId" "" action in
+        if thread_id = "" then fail "threadId is required"
+        else if cancel_watches thread_id then
+          ok ("watch cancelled for " ^ thread_id)
+        else ok ("no active watch for " ^ thread_id)
+    | "schedule_task" -> (
+        match schedule_create dispatch action with
+        | Ok detail -> ok detail
+        | Error message -> fail message)
+    | "cancel_schedule" ->
+        let task_id =
+          match str_field "taskId" action with
+          | Some id when id <> "" -> id
+          | _ -> str_field_default "id" "" action
+        in
+        if task_id = "" then fail "taskId is required"
+        else if schedule_cancel task_id then
+          ok ("schedule cancelled: " ^ task_id)
+        else ok ("schedule not found: " ^ task_id)
+    | "chain_threads" ->
+        let from_thread_id =
+          str_field_default "fromThreadId" "" action
+        in
+        let to_thread_id =
+          str_field_default "toThreadId" "" action
+        in
+        if from_thread_id = "" || to_thread_id = "" then
+          fail "fromThreadId and toThreadId are required"
+        else
+          let watch =
+            start_chain_watch dispatch
+              ~from_thread_id ~to_thread_id
+              ~prompt_template:(str_field "promptTemplate" action)
+              ~interval_sec:(int_field "intervalSec" action)
+          in
+          ok
+            (Printf.sprintf "%s chain %s -> %s" watch.watch_id
+               from_thread_id to_thread_id)
     | "open_preview" ->
-        fail
-          (name
-         ^ " is not implemented in the ococ back-end yet")
+        let path = str_field_default "path" "" action in
+        if path = "" then fail "path is required"
+        else
+          let lower = String.lowercase_ascii path in
+          let has_suffix suffix =
+            String.length lower >= String.length suffix
+            && String.sub lower
+                 (String.length lower - String.length suffix)
+                 (String.length suffix)
+               = suffix
+          in
+          if
+            not
+              (has_suffix ".md" || has_suffix ".markdown"
+             || has_suffix ".pdf")
+          then
+            fail
+              (Printf.sprintf
+                 "unsupported preview format: %s (only                   .md/.markdown/.pdf)"
+                 path)
+          else
+            let delivered =
+              broadcast_notification
+                "thread/settingAssistant/openPreview"
+                (obj [ ("path", s path) ])
+            in
+            if delivered = 0 then
+              fail
+                "no live web client connected; preview was not                  opened"
+            else ok path
     | _ -> fail ("unknown action: " ^ name)
   with error -> fail (Printexc.to_string error)
 
@@ -4833,7 +6511,7 @@ let setting_assistant_chat dispatch body =
                   [ "你是 Codex Ultra 的设置助手（指挥中心）。只能通过结构化 actions 调用系统 API，没有其它工具，不要编造已执行的结果。";
                     "回复格式固定为 JSON（不要输出 JSON 之外的文字）：{\"reply\":\"对用户的简短回复（中文）\",\"actions\":[{\"action\":\"...\"}]}";
                     "不需要动作时 actions 为空数组。";
-                    "支持的 actions：create_thread{cliBackend,providerId,groupId,model,reasoningEffort,cwd,prompt} 新建对话派发（一次最多3条，并行多条）；race_threads{prompt,candidates[{cliBackend,providerId,groupId,model,cwd}],timeoutSec} 赛马；split_threads{parts[{prompt,cliBackend,providerId,groupId,model,cwd}],timeoutSec} 分工；send_thread{threadId,prompt,timeoutSec}；read_thread{threadId}；list_threads{limit}；list_tasks；check_inbox{peek,limit}；ack_inbox{deliveryId}；board_write{title,body,kind}；create_gate{question,options}；resolve_gate{gateId,resolution}；toggle_cli{backend,enabled}；add_relay{providerId,providerName,baseUrl,apiKey,models,groupName}；set_setting_assistant{providerId,model}；set_preference{key,value}；set_theme{themeMode|mood}；remember{content}；watch_thread{threadId,intervalSec,prompt,maxChecks}。";
+                    "支持的 actions：create_thread{cliBackend,providerId,groupId,model,reasoningEffort,cwd,prompt} 新建对话派发（一次最多3条，并行多条）；race_threads{prompt,candidates[{cliBackend,providerId,groupId,model,cwd}],timeoutSec} 赛马；split_threads{parts[{prompt,cliBackend,providerId,groupId,model,cwd}],timeoutSec} 分工；send_thread{threadId,prompt,timeoutSec}；read_thread{threadId}；list_threads{limit}；list_tasks；check_inbox{peek,limit}；ack_inbox{deliveryId}；board_write{title,body,kind}；create_gate{question,options}；resolve_gate{gateId,resolution}；toggle_cli{backend,enabled}；add_relay{providerId,providerName,baseUrl,apiKey,models,groupName}；set_setting_assistant{providerId,model}；set_preference{key,value}；set_theme{themeMode|mood}；remember{content}；watch_thread{threadId,intervalSec,prompt,maxChecks} 定时巡检（停了催促继续，intervalSec 30-3600 缺省300，maxChecks缺省20）；cancel_watch{threadId} 取消巡检；schedule_task{name,prompt,everySec} 或 {cron:\"0 9 * * *\"} 或 {atMs:<毫秒时间戳>}，可选 threadId 与 route{cliBackend,providerId,groupId,model}，持久化定时任务重启不丢，everySec 至少60；cancel_schedule{taskId} 取消定时任务；chain_threads{fromThreadId,toThreadId,promptTemplate} A完成后把输出自动投递给B（模板 {output} 占位）；open_preview{path} 在右侧预览页签打开 .md/.markdown/.pdf 文档。口语映射：盯着它→watch_thread、A完了给B→chain_threads、打开报告→open_preview。";
                     "cliBackend 可以是 mini/freehand/opencode/opencode-v2（ococ 后端），也可以是状态快照 installedExternalClis 里已装的外部 CLI（codex/claude/agy 等，真跑 headless 派工，结果回流 board/inbox；cxu-relay 开着的 CLI 走 relay 路由，model 用 relay 分组模型名）。未装的外部 CLI 派工会明示报错，不要派。providerId/groupId/model 必须从状态快照真实项选。用户没给 cwd 时用 state.currentCwd 并在 reply 说明。派发后不要声称已完成。";
                     "选型：简单/量小优先便宜或免费模型，复杂代码优先强模型；reply 里一句话说明选型理由。";
                     "当前状态（不含密钥）："
@@ -6660,6 +8338,7 @@ let engine_status_envelope () =
    connection. *)
 let handle_ws_message dispatch state ~send text =
   state.send_envelope <- Some send;
+  ws_register state send;
   match Json.parse text with
   | Error _ ->
       send
