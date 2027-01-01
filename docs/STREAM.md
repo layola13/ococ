@@ -107,3 +107,30 @@ contextTokens 尺寸调整在 usage/cost 小节接。
   事件、cost 计算、step 多轮 loop 的工具回喂。
 - `test/test_stream.ml` 未接入 `test/dune`（本节不改该
   文件），合并时需把 `test_stream` 加进 tests 名单。
+
+## 2.7 摘樱桃第 8 节（对齐仍 2.6.6）
+
+原版 2.7 changelog（Core）：decoded session history cached
+across steps；SSE streams support events up to 64 MiB while
+draining trailing bodies in the background for connection reuse
+（#76317/#76687/#76914）。
+
+- SSE（`lib/stream.ml`）：单事件 joined `data:` payload 上限
+  `max_event_bytes = 64 MiB`（含等号），不截断；单行上限
+  64 MiB + 6（`data: ` 前缀）。超限抛 `Framing_error`，不静默
+  截断。单行事件 dispatch 不再 concat 拷贝。
+- History decode 缓存（`lib/sqlite_store.ml`）：两层有界缓存。
+  per-message decode cache 以确切行（id/type/data/part data）
+  为 key（≤32 MiB key bytes、≤8192 条、单条 ≤4 MiB，FIFO），
+  新/改消息 key 不同、永不读旧；whole-history cache 以一句
+  聚合 fingerprint（count/max seq/sum length/max time_updated，
+  message+part）校验（≤16 条、≤64 MiB 近似，FIFO），本 store
+  的 append/update/delete/save/remove 显式失效。parts 改为
+  整历史一次查询（原 per-message N+1 子进程往返）。
+- 残留：trailing body 后台 drain 复用连接未做（terminal 后仍
+  abort/kill 传输）；`mcp_remote` 的 SSE reader 仍无界且
+  buffer 拼接为 O(n^2)，大事件不截断但慢；外部进程同长度
+  原地改且聚合不变时 whole-history fingerprint 察觉不到
+  （本 store 改动已显式失效，per-message key 仍确切）。
+- 验证：`test/test_cherry27_8.ml`（64 MiB 整/多行/超 1 字节、
+  长会话重复加载、append/改/同长度改失效、缓存有界）。

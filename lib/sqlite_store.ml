@@ -142,7 +142,79 @@ type t = {
      (merge_unknown) instead of dropping nested unknown fields.
      Entries are consumed by that save. *)
   fork_sources : (string, string * string) Hashtbl.t;
+  (* Decoded-history cache (opencode 2.7: decoded session history
+     is cached across steps). Key is the exact stored row
+     (id, type, data, part data in ordinal order), so a new or
+     edited message can never be served stale: its key differs.
+     Messages are immutable, so sharing the decoded record is
+     safe. Bounded FIFO: at most [decoded_cache_max_bytes] of
+     key bytes and [decoded_cache_max_entries] entries; a single
+     row larger than [decoded_cache_max_entry_bytes] is decoded
+     fresh every time instead of pinning it. *)
+  decoded_cache :
+    (string * string * string * string list, Message.t) Hashtbl.t;
+  decoded_cache_order :
+    (string * string * string * string list) Queue.t;
+  mutable decoded_cache_bytes : int;
+  mutable decoded_cache_hits : int;
+  mutable decoded_cache_misses : int;
+  decoded_cache_mutex : Mutex.t;
+  (* Whole-history cache on top of the per-message decode cache:
+     (session, order, limit, type) -> (fingerprint, approx bytes,
+     decoded history). The fingerprint is one aggregate query
+     over the session's message+part rows (counts, max seq,
+     summed data lengths, max time_updated), so an append/delete
+     by any process changes it; this store's own mutations also
+     invalidate explicitly (a same-length in-place edit can keep
+     every aggregate). Bounded FIFO like the decode cache. *)
+  history_cache :
+    ( string * string * int option * string option,
+      string list * int * Message.t list )
+    Hashtbl.t;
+  history_cache_order :
+    (string * string * int option * string option) Queue.t;
+  mutable history_cache_bytes : int;
+  mutable history_cache_hits : int;
+  mutable history_cache_misses : int;
 }
+
+let decoded_cache_max_bytes = 32 * 1024 * 1024
+let decoded_cache_max_entries = 8192
+let decoded_cache_max_entry_bytes = 4 * 1024 * 1024
+let history_cache_max_bytes = 64 * 1024 * 1024
+let history_cache_max_entries = 16
+
+let history_cache_stats store =
+  ( store.history_cache_hits,
+    store.history_cache_misses,
+    Hashtbl.length store.history_cache,
+    store.history_cache_bytes )
+
+(* Drop every cached history variant of [session_id] (own-store
+   mutation). Decoded messages stay: their keys are exact rows. *)
+let invalidate_history_cache store session_id =
+  Mutex.lock store.decoded_cache_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock store.decoded_cache_mutex)
+    (fun () ->
+      let doomed =
+        Hashtbl.fold
+          (fun ((sid, _, _, _) as key) (_, bytes, _) acc ->
+            if sid = session_id then (key, bytes) :: acc else acc)
+          store.history_cache []
+      in
+      List.iter
+        (fun (key, bytes) ->
+          Hashtbl.remove store.history_cache key;
+          store.history_cache_bytes <- store.history_cache_bytes - bytes)
+        doomed)
+
+(* (hits, misses, entries, key bytes) for tests/diagnostics. *)
+let decoded_cache_stats store =
+  ( store.decoded_cache_hits,
+    store.decoded_cache_misses,
+    Hashtbl.length store.decoded_cache,
+    store.decoded_cache_bytes )
 
 let note_fork_copy store ~new_id ~source_session_id ~source_message_id =
   Hashtbl.replace store.fork_sources new_id
@@ -863,6 +935,17 @@ let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
       mutex = Mutex.create ();
       saved_messages = Hashtbl.create 16;
       fork_sources = Hashtbl.create 16;
+      decoded_cache = Hashtbl.create 256;
+      decoded_cache_order = Queue.create ();
+      decoded_cache_bytes = 0;
+      decoded_cache_hits = 0;
+      decoded_cache_misses = 0;
+      decoded_cache_mutex = Mutex.create ();
+      history_cache = Hashtbl.create 16;
+      history_cache_order = Queue.create ();
+      history_cache_bytes = 0;
+      history_cache_hits = 0;
+      history_cache_misses = 0;
     }
   in
   match connect store with Ok () -> Ok store | Error e -> Error e
@@ -2402,29 +2485,21 @@ let append_message store session_id message =
      | Some cache ->
          Hashtbl.replace cache (Message.id message) (message, seq)
      | None -> ());
+    invalidate_history_cache store session_id;
     Ok seq
 
-let decode_message_row store = function
-  | [ Some id; Some _session_id; Some type_; _seq; Some data ] ->
-      let* parts_rows =
-        query store [ "data" ]
-          ("FROM session_part WHERE message_id = " ^ sql_text id
-         ^ " ORDER BY ordinal ASC")
-      in
+let decode_message_data ~id ~type_ ~data ~part_datas =
       let* parts =
         List.fold_right
-          (fun row acc ->
+          (fun part_data acc ->
             let* rest = acc in
-            match row with
-            | [ Some part_data ] -> (
-                match Message_json.json_of_string part_data with
-                | Error message -> Error (Decode_error message)
-                | Ok json -> (
-                    match Message_json.assistant_content_of_json json with
-                    | Ok part -> Ok (part :: rest)
-                    | Error message -> Error (Decode_error message)))
-            | _ -> Error (Decode_error "bad session_part row"))
-          parts_rows (Ok [])
+            match Message_json.json_of_string part_data with
+            | Error message -> Error (Decode_error message)
+            | Ok json -> (
+                match Message_json.assistant_content_of_json json with
+                | Ok part -> Ok (part :: rest)
+                | Error message -> Error (Decode_error message)))
+          part_datas (Ok [])
       in
       (match Message_json.json_of_string data with
        | Error message -> Error (Decode_error message)
@@ -2456,6 +2531,79 @@ let decode_message_row store = function
             | Ok message -> Ok message
             | Error message -> Error (Decode_error message))
        | Ok _ -> Error (Decode_error "session_message.data is not an object"))
+
+let decoded_cache_key_bytes (id, type_, data, part_datas) =
+  String.length id + String.length type_ + String.length data
+  + List.fold_left (fun acc part -> acc + String.length part) 0 part_datas
+
+(* Decode through the bounded cache. Only successful decodes are
+   cached; errors re-decode (and re-report) every time. *)
+let decode_message_cached store ~id ~type_ ~data ~part_datas =
+  let key = (id, type_, data, part_datas) in
+  let cached =
+    Mutex.lock store.decoded_cache_mutex;
+    Fun.protect
+      ~finally:(fun () -> Mutex.unlock store.decoded_cache_mutex)
+      (fun () ->
+        match Hashtbl.find_opt store.decoded_cache key with
+        | Some _ as hit ->
+            store.decoded_cache_hits <- store.decoded_cache_hits + 1;
+            hit
+        | None ->
+            store.decoded_cache_misses <- store.decoded_cache_misses + 1;
+            None)
+  in
+  match cached with
+  | Some message -> Ok message
+  | None -> (
+      match decode_message_data ~id ~type_ ~data ~part_datas with
+      | Error _ as error -> error
+      | Ok message ->
+          let bytes = decoded_cache_key_bytes key in
+          if bytes <= decoded_cache_max_entry_bytes then begin
+            Mutex.lock store.decoded_cache_mutex;
+            Fun.protect
+              ~finally:(fun () -> Mutex.unlock store.decoded_cache_mutex)
+              (fun () ->
+                if not (Hashtbl.mem store.decoded_cache key) then begin
+            Hashtbl.replace store.decoded_cache key message;
+            Queue.push key store.decoded_cache_order;
+            store.decoded_cache_bytes <- store.decoded_cache_bytes + bytes;
+            while
+              (store.decoded_cache_bytes > decoded_cache_max_bytes
+              || Hashtbl.length store.decoded_cache
+                 > decoded_cache_max_entries)
+              && not (Queue.is_empty store.decoded_cache_order)
+            do
+              let oldest = Queue.pop store.decoded_cache_order in
+              if Hashtbl.mem store.decoded_cache oldest then begin
+                Hashtbl.remove store.decoded_cache oldest;
+                store.decoded_cache_bytes <-
+                  store.decoded_cache_bytes
+                  - decoded_cache_key_bytes oldest
+              end
+                done
+                end)
+          end;
+          Ok message)
+
+let decode_message_row store = function
+  | [ Some id; Some _session_id; Some type_; _seq; Some data ] ->
+      let* parts_rows =
+        query store [ "data" ]
+          ("FROM session_part WHERE message_id = " ^ sql_text id
+         ^ " ORDER BY ordinal ASC")
+      in
+      let* part_datas =
+        List.fold_right
+          (fun row acc ->
+            let* rest = acc in
+            match row with
+            | [ Some part_data ] -> Ok (part_data :: rest)
+            | _ -> Error (Decode_error "bad session_part row"))
+          parts_rows (Ok [])
+      in
+      decode_message_cached store ~id ~type_ ~data ~part_datas
   | _ -> Error (Decode_error "bad session_message row")
 
 (* session/asset.ts catchUp/indexSession: reindex the whole
@@ -2703,7 +2851,7 @@ let catch_up_session_assets store session_id =
               before;
         }
 
-let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
+let load_messages_uncached store session_id ~order ?limit ?type_ () =
   let* present = exists store "session_v2" session_id in
   if not present then Error (Not_found session_id)
   else
@@ -2721,12 +2869,146 @@ let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
         ("FROM session_message WHERE session_id = " ^ sql_text session_id
         ^ type_filter ^ " ORDER BY seq " ^ direction ^ limit_sql)
     in
+    (* All part rows for exactly the selected messages in one
+       query (the old per-message query made a long history load
+       O(messages) subprocess round-trips, repeated every step).
+       Decodes then hit [decoded_cache] across steps/loads. *)
+    let* part_rows =
+      if rows = [] then Ok []
+      else
+        query store [ "message_id"; "data" ]
+          ("FROM session_part WHERE message_id IN (SELECT id FROM \
+            session_message WHERE session_id = "
+           ^ sql_text session_id ^ type_filter ^ " ORDER BY seq "
+           ^ direction ^ limit_sql
+           ^ ") ORDER BY message_id ASC, ordinal ASC")
+    in
+    let parts_by_id = Hashtbl.create 64 in
+    let* () =
+      List.fold_left
+        (fun acc row ->
+          let* () = acc in
+          match row with
+          | [ Some message_id; Some part_data ] ->
+              let existing =
+                Option.value (Hashtbl.find_opt parts_by_id message_id)
+                  ~default:[]
+              in
+              Hashtbl.replace parts_by_id message_id (part_data :: existing);
+              Ok ()
+          | _ -> Error (Decode_error "bad session_part row"))
+        (Ok ()) part_rows
+    in
     List.fold_right
       (fun row acc ->
         let* rest = acc in
-        let* message = decode_message_row store row in
+        let* message =
+          match row with
+          | [ Some id; Some _session_id; Some type_; _seq; Some data ] ->
+              let part_datas =
+                List.rev
+                  (Option.value (Hashtbl.find_opt parts_by_id id)
+                     ~default:[])
+              in
+              decode_message_cached store ~id ~type_ ~data ~part_datas
+          | _ -> Error (Decode_error "bad session_message row")
+        in
         Ok (message :: rest))
       rows (Ok [])
+
+(* Decoded history cached across steps/loads (2.7). One aggregate
+   fingerprint query validates the cached list; on a hit no row
+   data crosses the pipe and nothing is re-decoded. *)
+let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
+  let direction = match order with Session_store.Asc -> "ASC" | Desc -> "DESC" in
+  let sid = sql_text session_id in
+  let fingerprint_columns =
+    [
+      "(SELECT count(*) FROM session_v2 WHERE id = " ^ sid ^ ")";
+      "(SELECT count(*) FROM session_message WHERE session_id = " ^ sid
+      ^ ")";
+      "(SELECT COALESCE(max(seq), -1) FROM session_message WHERE \
+        session_id = " ^ sid ^ ")";
+      "(SELECT COALESCE(sum(length(data)), 0) FROM session_message \
+        WHERE session_id = " ^ sid ^ ")";
+      "(SELECT COALESCE(max(time_updated), 0) FROM session_message \
+        WHERE session_id = " ^ sid ^ ")";
+      "(SELECT count(*) FROM session_part WHERE session_id = " ^ sid ^ ")";
+      "(SELECT COALESCE(sum(length(data)), 0) FROM session_part WHERE \
+        session_id = " ^ sid ^ ")";
+      "(SELECT COALESCE(max(time_updated), 0) FROM session_part WHERE \
+        session_id = " ^ sid ^ ")";
+    ]
+  in
+  let* fingerprint_row = query_one store fingerprint_columns "" in
+  match fingerprint_row with
+  | Some (Some "0" :: _) -> Error (Not_found session_id)
+  | Some fingerprint ->
+      let fingerprint =
+        List.map (Option.value ~default:"") fingerprint
+      in
+      let approx_bytes =
+        (match List.nth_opt fingerprint 3 with
+         | Some n -> Option.value (int_of_string_opt n) ~default:0
+         | None -> 0)
+        +
+        (match List.nth_opt fingerprint 6 with
+         | Some n -> Option.value (int_of_string_opt n) ~default:0
+         | None -> 0)
+      in
+      let key = (session_id, direction, limit, type_) in
+      let cached =
+        Mutex.lock store.decoded_cache_mutex;
+        Fun.protect
+          ~finally:(fun () -> Mutex.unlock store.decoded_cache_mutex)
+          (fun () ->
+            match Hashtbl.find_opt store.history_cache key with
+            | Some (stored_fingerprint, _, history)
+              when stored_fingerprint = fingerprint ->
+                store.history_cache_hits <- store.history_cache_hits + 1;
+                Some history
+            | _ ->
+                store.history_cache_misses <-
+                  store.history_cache_misses + 1;
+                None)
+      in
+      (match cached with
+       | Some history -> Ok history
+       | None ->
+           let* history =
+             load_messages_uncached store session_id ~order ?limit ?type_ ()
+           in
+           if approx_bytes <= history_cache_max_bytes then begin
+             Mutex.lock store.decoded_cache_mutex;
+             Fun.protect
+               ~finally:(fun () -> Mutex.unlock store.decoded_cache_mutex)
+               (fun () ->
+                 (match Hashtbl.find_opt store.history_cache key with
+                  | Some (_, old_bytes, _) ->
+                      store.history_cache_bytes <-
+                        store.history_cache_bytes - old_bytes
+                  | None -> Queue.push key store.history_cache_order);
+                 Hashtbl.replace store.history_cache key
+                   (fingerprint, approx_bytes, history);
+                 store.history_cache_bytes <-
+                   store.history_cache_bytes + approx_bytes;
+                 while
+                   (store.history_cache_bytes > history_cache_max_bytes
+                   || Hashtbl.length store.history_cache
+                      > history_cache_max_entries)
+                   && not (Queue.is_empty store.history_cache_order)
+                 do
+                   let oldest = Queue.pop store.history_cache_order in
+                   match Hashtbl.find_opt store.history_cache oldest with
+                   | Some (_, bytes, _) ->
+                       Hashtbl.remove store.history_cache oldest;
+                       store.history_cache_bytes <-
+                         store.history_cache_bytes - bytes
+                   | None -> ()
+                 done)
+           end;
+           Ok history)
+  | None -> Error (Decode_error "bad history fingerprint row")
 
 let get_message store message_id =
   let* row =
@@ -2791,6 +3073,7 @@ let update_message store session_id message =
     in
     let* _ = exec store script in
     release_blob_files store old_hashes;
+    invalidate_history_cache store session_id;
     Ok true
 
 let delete_message store message_id =
@@ -2810,6 +3093,13 @@ let delete_message store message_id =
         ^ ";\nCOMMIT;")
     in
     release_blob_files store hashes;
+    (* session unknown here; drop all cached histories *)
+    Mutex.lock store.decoded_cache_mutex;
+    Fun.protect
+      ~finally:(fun () -> Mutex.unlock store.decoded_cache_mutex)
+      (fun () ->
+        Hashtbl.clear store.history_cache;
+        store.history_cache_bytes <- 0);
     Ok true
 
 (* Row plus full history replacement, in one transaction. *)
@@ -2935,6 +3225,7 @@ let save_session store ?location (session : Session.t) =
         Hashtbl.replace cache (Message.id message) (message, seq))
       indexed;
     release_blob_files store old_hashes;
+    invalidate_history_cache store session_id;
     Ok session
 
 let get_session store session_id =
@@ -3113,6 +3404,8 @@ let remove_session store session_id =
          "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);");
     List.iter
       (fun id -> Hashtbl.remove store.saved_messages id)
+      (session_id :: descendant_ids);
+    List.iter (invalidate_history_cache store)
       (session_id :: descendant_ids);
     List.iter !repl_release_hook (session_id :: descendant_ids);
     release_blob_files store hashes;

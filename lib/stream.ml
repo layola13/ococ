@@ -29,10 +29,12 @@
    the original (framing there is protocol-blind); the predicates
    themselves are copied 1:1.
 
-   Deviation for RSS (the original has no cap): a single line, and
-   the accumulated [data:] bytes of one event, are capped at
-   [max_line_bytes]; exceeding either raises [Framing_error]
-   instead of buffering without bound. *)
+   Cap (opencode 2.7: SSE streams support events up to 64 MiB):
+   the joined [data:] payload of one event may be up to
+   [max_event_bytes] (64 MiB, inclusive) and is never truncated;
+   a single line may exceed that only by its field prefix
+   ([max_line_bytes]). Past either bound [Framing_error] is
+   raised instead of buffering without bound (RSS ceiling). *)
 (* Minimal JSON decoder producing Message.json, for decoding one SSE
    data payload into a stream event. Numbers keep int when integral. *)
 module Json = struct
@@ -375,10 +377,14 @@ let never_terminal _payload = false
 
 exception Framing_error of string
 
-(* Deviation (RSS): see the header note. 64MiB is far above any
-   legitimate single SSE line (a response.completed snapshot with
-   large tool output included) and far below the 1G RSS ceiling. *)
-let max_line_bytes = 64 * 1024 * 1024
+(* 2.7 event-size support bound: one event's joined [data:]
+   payload up to 64 MiB inclusive. A line carrying that payload
+   is [data: ] (6 bytes) longer, hence [max_line_bytes]; the cap
+   also bounds comment/event-name lines, so one event's resident
+   framing state stays O(64 MiB), far below the 1G RSS ceiling. *)
+let max_event_bytes = 64 * 1024 * 1024
+
+let max_line_bytes = max_event_bytes + 6
 
 type parser = {
   include_done : bool;
@@ -432,7 +438,11 @@ let dispatch parser out =
   (* WHATWG dispatch: an empty data buffer dispatches nothing
      (but still resets the event type buffer, above). *)
   if lines <> [] then begin
-    let data = String.concat "\n" (List.rev lines) in
+    let data =
+      match lines with
+      | [ single ] -> single
+      | _ -> String.concat "\n" (List.rev lines)
+    in
     let name_ok =
       match parser.events with
       | None -> true
@@ -454,11 +464,18 @@ let dispatch parser out =
   end
 
 let add_data parser value =
-  parser.data_bytes <- parser.data_bytes + String.length value + 1;
-  if parser.data_bytes > max_line_bytes then
+  (* [data_bytes] is the joined payload length so far: the
+     joining newline counts between lines, not after the last,
+     so a payload of exactly [max_event_bytes] is accepted. *)
+  let joined =
+    if parser.data_lines = [] then String.length value
+    else parser.data_bytes + 1 + String.length value
+  in
+  if joined > max_event_bytes then
     raise
       (Framing_error
-         (Printf.sprintf "SSE event exceeds %d bytes" max_line_bytes));
+         (Printf.sprintf "SSE event exceeds %d bytes" max_event_bytes));
+  parser.data_bytes <- joined;
   parser.data_lines <- value :: parser.data_lines
 
 let handle_line parser out line =
