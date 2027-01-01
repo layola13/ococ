@@ -15026,15 +15026,6 @@ let pv_validate operation (request : Http_server.request) params =
            (Printf.sprintf "Expected %s\n  at [%S]" expected name))
     else None
   in
-  let q_bool name =
-    match q_dup name with
-    | Some _ ->
-        Some
-          (pv_kind_error "Query"
-             (Printf.sprintf
-                "Expected \"true\" | \"false\"\n  at [%S]" name))
-    | None -> q_enum name "\"true\" | \"false\"" [ "true"; "false" ]
-  in
   let q_int name ~min ~min_message =
     match q name with
     | None -> None
@@ -15520,8 +15511,7 @@ let pv_validate operation (request : Http_server.request) params =
   | "experimental.job.cancel" ->
       (* quiet is a BooleanFromString scalar, so a repeated or
          bracket key decodes as an array/object and fails the
-         literal union before the handler, same wording as the
-         repeated-key case q_bool reports. *)
+         literal union before the handler. *)
       pv_first
         [
           q_scalar "quiet" "\"true\" | \"false\"";
@@ -15616,7 +15606,17 @@ let pv_validate operation (request : Http_server.request) params =
           [ pv_opt_string p "version";
             pv_opt_enum ~expected:"Machine.UpdateMode" [ "drain"; "force" ]
               p "mode" ])
-  | "project.list" -> q_bool "archived"
+  | "project.list" ->
+      (* project.list query (protocol/groups/project.ts): archived
+         optional BooleanFromString ("true"|"false"), the only
+         field. Scalar on the wire, so a repeated or bracket key
+         decodes as an array/object and fails at archived with the
+         literal union, before the handler. *)
+      pv_first
+        [
+          q_scalar "archived" "\"true\" | \"false\"";
+          q_enum "archived" "\"true\" | \"false\"" [ "true"; "false" ];
+        ]
   | "experimental.blob.list" ->
       (* Blob.ListQuery (protocol/groups/blob.ts) in schema field
          order: sessionID, mime, limit, cursor. Every field is a
