@@ -10405,6 +10405,170 @@ let sweep_shell_recovery ctx =
                    `Delivered));
     }
 
+(* Restart sweep for image/codemode/subagent rows (restart.ts
+   recoverToolJob / recoverCodeModeJob / recoverSubagent):
+   terminal rows replay their notice resume:false and delete
+   on admit, a running image/codemode row reports cancelled,
+   an invalid subagent row deletes silently, and a running
+   subagent row rehydrates as a held registry job (its row
+   stays; child execution resume is not swept here). A
+   running codemode interruption wakes an idle owner when
+   full_codemode is on (failJob), other notices do not. *)
+let sweep_generic_recovery ctx =
+  let db = Option.map Store_wiring.db ctx.wired in
+  Job_recovery.attach db;
+  let admit_notice ~session_id ~notice_id ~text ~description ~metadata
+      ~wake =
+    match Session_deep.find_inbox ctx.deep notice_id with
+    | Some item ->
+        if item.Session_deep.session_id = session_id then `Delivered
+        else `Conflict
+    | None ->
+        let already_promoted =
+          match Session_store.get ctx.store session_id with
+          | Some session ->
+              Session.history session
+              |> List.exists (fun message ->
+                     Message.id message = notice_id)
+          | None -> false
+        in
+        if already_promoted then `Delivered
+        else begin
+          ignore
+            (Session_deep.admit ctx.deep ~session_id ~id:notice_id
+               ~kind:"synthetic"
+               ~payload:
+                 (Json.Object
+                    [
+                      ("text", Json.String text);
+                      ("description", Json.String description);
+                      ("metadata", metadata);
+                    ])
+               ~delivery:"steer" ~admitted_after:0);
+          if wake then wake_for_notice ctx session_id;
+          `Delivered
+        end
+  in
+  Job_recovery.sweep_generic ~db
+    {
+      Job_recovery.deliver_generic =
+        (fun record ~state ~body ->
+          let open Job_recovery in
+          match Session_store.get ctx.store record.g_session_id with
+          | None -> `Session_gone
+          | Some _ -> (
+              match record.g_kind with
+              | "image" ->
+                  if
+                    deliver_media_notice ctx
+                      ~session_id:record.g_session_id ~kind:"image"
+                      ~id:record.g_id ~state
+                      ~notification_id:record.g_notification_id
+                      ~resume:false ?path:record.g_path body
+                  then `Delivered
+                  else `Conflict
+              | "codemode" ->
+                  admit_notice ~session_id:record.g_session_id
+                    ~notice_id:record.g_notification_id
+                    ~text:
+                      (Printf.sprintf
+                         "<background-result kind=\"codemode\" id=\"%s\" \
+                          state=\"%s\">\n%s\n</background-result>"
+                         record.g_id state body)
+                    ~description:"Script"
+                    ~metadata:
+                      (Json.Object
+                         [
+                           ("source", Json.String "codemode");
+                           ("jobID", Json.String record.g_id);
+                           ("state", Json.String state);
+                         ])
+                    ~wake:
+                      (record.g_status = Running
+                      && flag_of ctx "full_codemode")
+              | _ ->
+                  (* subagent report to the parent *)
+                  let child_id =
+                    Option.value record.g_child_session_id
+                      ~default:record.g_id
+                  in
+                  let description =
+                    Option.value record.g_description ~default:""
+                  in
+                  admit_notice ~session_id:record.g_session_id
+                    ~notice_id:record.g_notification_id
+                    ~text:
+                      (Printf.sprintf
+                         "<background-result kind=\"subagent\" \
+                          sessionID=\"%s\" state=\"%s\" \
+                          description=\"%s\">\n%s\n</background-result>"
+                         child_id state description body)
+                    ~description
+                    ~metadata:
+                      (Json.Object
+                         [
+                           ("source", Json.String "subagent");
+                           ("childID", Json.String child_id);
+                           ( "agent",
+                             Json.String
+                               (Option.value record.g_agent ~default:"") );
+                           ("state", Json.String state);
+                         ])
+                    ~wake:false));
+      subagent_valid =
+        (fun record ->
+          let open Job_recovery in
+          match record.g_child_session_id with
+          | None -> false
+          | Some child_id -> (
+              match
+                ( Session_store.get ctx.store child_id,
+                  Session_store.get ctx.store record.g_session_id )
+              with
+              | Some child, Some _ ->
+                  child.Session.parentID = Some record.g_session_id
+              | _ -> false));
+      live_running =
+        (fun record ->
+          let open Job_recovery in
+          match record.g_kind with
+          | "codemode" ->
+              Codemode_exec.job_status record.g_id = Some "running"
+          | "image" -> (
+              match
+                Background_jobs.find record.g_session_id record.g_id
+              with
+              | Some job ->
+                  job.Background_jobs.status = Background_jobs.Running
+              | None -> false)
+          | _ ->
+              with_subagent_jobs (fun () ->
+                  match
+                    Hashtbl.find_opt subagent_jobs record.g_id
+                  with
+                  | Some job -> job.status = "running"
+                  | None -> false));
+      rehydrate_subagent =
+        (fun record ->
+          let open Job_recovery in
+          with_subagent_jobs (fun () ->
+              if not (Hashtbl.mem subagent_jobs record.g_id) then
+                Hashtbl.replace subagent_jobs record.g_id
+                  {
+                    parent_id = record.g_session_id;
+                    agent = Option.value record.g_agent ~default:"";
+                    description =
+                      Option.value record.g_description ~default:"";
+                    started_ms = Int64.to_int record.g_time_created;
+                    notification_id = record.g_notification_id;
+                    status = "running";
+                    completed_ms = None;
+                    body = None;
+                    claimed = false;
+                    row_done = false;
+                  }));
+    }
+
 (* The step message currently settling tools, for codemode-inner
    media calls whose dispatch context carries no message id (the
    inner registry context is built before the step). Set around
@@ -28463,7 +28627,8 @@ let configure_generate_ops ?(sweep = true) ctx =
      (restart.ts recoverVideoJob), once per process. *)
   if sweep then begin
     sweep_video_recovery ctx;
-    sweep_shell_recovery ctx
+    sweep_shell_recovery ctx;
+    sweep_generic_recovery ctx
   end
 
 let () = video_recovery_hook := Some (configure_generate_ops)

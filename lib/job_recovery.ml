@@ -978,6 +978,235 @@ let delete_row notification_id =
   | None -> ()
   | Some db -> ignore (delete_row_db db notification_id)
 
+(* ---------- restart sweep, generic kinds (restart.ts
+   recoverToolJob / recoverCodeModeJob / recoverSubagent) ----------
+
+   Image rows report through restartMessage: running degrades
+   to cancelled, terminal rows replay stored output/error with
+   defaults. Codemode rows report through CodeModeJob.notice
+   (codemode/job.ts): running is cancelled "Interrupted by
+   server restart.", terminal replays output ?? error ??
+   state. This boot has no codemode snapshot resume, so a
+   running row takes the original failJob path (notice +
+   delete on admit) instead of resuming; a job already
+   running in this process is left alone, as in
+   recoverCodeModeJob. Subagent rows: an invalid child/parent
+   pair deletes silently, a terminal row replays its report
+   (subagent-completion.ts deliver defaults), and a running
+   row is handed back for rehydration as a held job -- never
+   reported cancelled (the original resumes or holds it).
+   Notices admit resume:false under the notification id; the
+   row is deleted only once admitted, a session-gone owner
+   acknowledges, and a conflict retains the row for the next
+   sweep. Undecodable recovery drops from the sweep, row
+   retained (pendingBackground). *)
+
+type generic_record = {
+  g_notification_id : string;
+  g_id : string;
+  g_session_id : string; (* owner; the parent for subagent *)
+  g_child_session_id : string option;
+  g_kind : string; (* "image" | "codemode" | "subagent" *)
+  g_title : string option;
+  g_status : status;
+  g_output : string option;
+  g_error : string option;
+  g_path : string option; (* image *)
+  g_model : string option; (* image *)
+  g_agent : string option; (* subagent *)
+  g_description : string option; (* subagent *)
+  g_time_created : int64;
+}
+
+let generic_record_of_row row =
+  match row with
+  | [
+      Some notification_id;
+      Some id;
+      Some session_id;
+      child_session_id;
+      Some kind;
+      title;
+      Some status;
+      output;
+      error;
+      Some recovery_raw;
+      Some time_created;
+      Some _time_updated;
+    ] -> (
+      match
+        ( status_of_string status,
+          Json.parse recovery_raw,
+          Int64.of_string_opt time_created )
+      with
+      | Some g_status, Ok recovery, Some g_time_created ->
+          let base =
+            {
+              g_notification_id = notification_id;
+              g_id = id;
+              g_session_id = session_id;
+              g_child_session_id = child_session_id;
+              g_kind = kind;
+              g_title = title;
+              g_status;
+              g_output = output;
+              g_error = error;
+              g_path = None;
+              g_model = None;
+              g_agent = None;
+              g_description = None;
+              g_time_created;
+            }
+          in
+          (match
+             ( kind,
+               string_field recovery "kind",
+               string_field recovery "sessionID",
+               string_field recovery "path",
+               string_field recovery "model",
+               string_field recovery "jobID",
+               string_field recovery "parentSessionID",
+               string_field recovery "childSessionID",
+               string_field recovery "agent",
+               string_field recovery "description" )
+           with
+          | "image", Some "image", Some _, Some path, Some model, _, _, _,
+            _, _ ->
+              Some { base with g_path = Some path; g_model = Some model }
+          | "codemode", Some "codemode", Some _, _, _, Some _, _, _, _, _
+            ->
+              Some base
+          | "subagent", Some "subagent", _, _, _, _, Some _,
+            Some child, Some agent, Some description ->
+              Some
+                {
+                  base with
+                  g_child_session_id = Some child;
+                  g_agent = Some agent;
+                  g_description = Some description;
+                }
+          | _ -> None)
+      | _ -> None)
+  | _ -> None
+
+let pending_generic (db : Sqlite_store.t option) =
+  match db with
+  | None -> []
+  | Some db -> (
+      match
+        Sqlite_store.query db
+          [
+            "notification_id";
+            "id";
+            "session_id";
+            "child_session_id";
+            "kind";
+            "title";
+            "status";
+            "output";
+            "error";
+            "recovery";
+            "time_created";
+            "time_updated";
+          ]
+          "FROM job ORDER BY time_created ASC, notification_id ASC"
+      with
+      | Ok rows -> List.filter_map generic_record_of_row rows
+      | Error _ -> [])
+
+let generic_state_of_record (record : generic_record) =
+  match record.g_status with
+  | Running -> "cancelled"
+  | status -> status_to_string status
+
+let generic_body_of_record (record : generic_record) =
+  match record.g_kind with
+  | "codemode" -> (
+      match record.g_status with
+      | Running -> "Interrupted by server restart."
+      | _ ->
+          Option.value
+            (match record.g_output with
+             | Some _ as output -> output
+             | None -> record.g_error)
+            ~default:(generic_state_of_record record))
+  | "subagent" -> (
+      match record.g_status with
+      | Completed ->
+          Option.value record.g_output
+            ~default:"Subagent completed without a text response."
+      | Error_status ->
+          Option.value record.g_error ~default:"Subagent failed"
+      | Cancelled ->
+          Option.value
+            (match record.g_output with
+             | Some _ as output -> output
+             | None -> record.g_error)
+            ~default:"Subagent cancelled"
+      | Running -> "")
+  | _ ->
+      (* image (restartMessage) *)
+      let path = Option.value record.g_path ~default:"" in
+      (match record.g_status with
+       | Running ->
+           Printf.sprintf
+             "Image request for %s was cancelled because the server \
+              restarted."
+             path
+       | Completed ->
+           Option.value record.g_output
+             ~default:
+               (Printf.sprintf "Image request finished. Saved image: %s (%s)."
+                  path
+                  (Option.value record.g_model ~default:""))
+       | Error_status ->
+           Option.value record.g_error
+             ~default:(Printf.sprintf "Image request failed for %s." path)
+       | Cancelled ->
+           Printf.sprintf "Image request for %s was cancelled." path)
+
+type generic_sweep_ops = {
+  deliver_generic :
+    generic_record -> state:string -> body:string -> delivery;
+  (* Child exists, belongs to the parent, parent exists
+     (recoverSubagent's first check). *)
+  subagent_valid : generic_record -> bool;
+  (* Already running in this process: leave the row to its
+     watcher (recoverCodeModeJob's first check). *)
+  live_running : generic_record -> bool;
+  (* Running subagent: rehydrate as a held job under its
+     existing notification id; the row stays. *)
+  rehydrate_subagent : generic_record -> unit;
+}
+
+let sweep_generic ~(db : Sqlite_store.t option) ops =
+  List.iter
+    (fun record ->
+      let deliver_and_ack () =
+        match
+          ops.deliver_generic record
+            ~state:(generic_state_of_record record)
+            ~body:(generic_body_of_record record)
+        with
+        | `Delivered | `Session_gone ->
+            ignore (delete_row_db db record.g_notification_id)
+        | `Conflict | `Failed -> ()
+      in
+      if record.g_kind = "subagent" then
+        if not (ops.subagent_valid record) then
+          ignore (delete_row_db db record.g_notification_id)
+        else
+          (match record.g_status with
+           | Running ->
+               if not (ops.live_running record) then
+                 ops.rehydrate_subagent record
+           | Completed | Error_status | Cancelled -> deliver_and_ack ())
+      else if
+        record.g_status = Running && ops.live_running record
+      then ()
+      else deliver_and_ack ())
+    (pending_generic db)
+
 (* Reconnect (shell.ts reconnect): the notification id of the
    shell's existing durable row, if a previous server left one. *)
 let shell_notification_id shell_id =
