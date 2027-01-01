@@ -5012,16 +5012,88 @@ let session_stats ctx request =
 let instruction_entries : (string, (string * Json.t) list) Hashtbl.t =
   Hashtbl.create 16
 
+(* experimental.session.instructions.entry.* (handlers/session.ts
+   over core/session/instruction-entry.ts): the instruction_entry
+   table is authoritative when a database is attached -- list
+   reads removed=false rows ordered by key, put upserts bumping
+   time_updated only on revive/value-change, remove tombstones
+   only an existing live row. The Hashtbl is the no-database
+   fallback (and a write mirror). ococ-internal instruction
+   sources share the table under slash-namespaced keys
+   (core/codemode) the Key pattern can never name; those rows
+   stay out of the API list. A JSON null value stores as SQL
+   NULL (drizzle text json mode) and lists back as null. *)
+let instruction_json_equal a b =
+  let rec go a b =
+    match (a, b) with
+    | Json.Null, Json.Null -> true
+    | Json.Bool x, Json.Bool y -> x = y
+    | Json.Number x, Json.Number y ->
+        (match (float_of_string_opt x, float_of_string_opt y) with
+         | Some x, Some y -> x = y
+         | _ -> x = y)
+    | Json.String x, Json.String y -> x = y
+    | Json.Array xs, Json.Array ys ->
+        List.length xs = List.length ys && List.for_all2 go xs ys
+    | Json.Object xs, Json.Object ys ->
+        List.length xs = List.length ys
+        && List.for_all2 (fun (kx, vx) (ky, vy) -> kx = ky && go vx vy) xs ys
+    | _ -> false
+  in
+  go a b
+
+let instruction_db () = Server_gap.db_of Server_gap.default_state
+
 let session_instructions_list ctx params =
   with_session ctx params (fun session_id _session ->
-      let entries =
-        Option.value (Hashtbl.find_opt instruction_entries session_id)
-          ~default:[]
-        |> List.sort (fun (a, _) (b, _) -> String.compare a b)
-        |> List.map (fun (key, value) ->
-               Json.Object [ ("key", Json.String key); ("value", value) ])
-      in
-      Ok (data_response (Json.Array entries)))
+      match instruction_db () with
+      | None ->
+          let entries =
+            Option.value (Hashtbl.find_opt instruction_entries session_id)
+              ~default:[]
+            |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+            |> List.map (fun (key, value) ->
+                   Json.Object [ ("key", Json.String key); ("value", value) ])
+          in
+          Ok (data_response (Json.Array entries))
+      | Some db -> (
+          match
+            Sqlite_store.query db [ "key"; "value" ]
+              (Printf.sprintf
+                 "FROM instruction_entry WHERE session_id = %s AND \
+                  removed = 0 ORDER BY key ASC"
+                 (Sqlite_store.sql_text session_id))
+          with
+          | Error _ -> Error (defect_error ())
+          | Ok rows ->
+              let rec decode acc = function
+                | [] -> Ok (List.rev acc)
+                | [ Some key; value ] :: rest ->
+                    if String.contains key '/' then decode acc rest
+                    else (
+                      match value with
+                      | None ->
+                          decode
+                            (Json.Object
+                               [ ("key", Json.String key);
+                                 ("value", Json.Null) ]
+                            :: acc)
+                            rest
+                      | Some text -> (
+                          match Json.parse text with
+                          | Ok parsed ->
+                              decode
+                                (Json.Object
+                                   [ ("key", Json.String key);
+                                     ("value", parsed) ]
+                                :: acc)
+                                rest
+                          | Error _ -> Error (defect_error ())))
+                | _ :: rest -> decode acc rest
+              in
+              (match decode [] rows with
+               | Ok entries -> Ok (data_response (Json.Array entries))
+               | Error response -> Error response)))
 
 let session_instructions_put ctx request params =
   with_session ctx params (fun session_id _session ->
@@ -5048,25 +5120,106 @@ let session_instructions_put ctx request params =
                              bytes 262144) );
                     ]))
           else begin
-            let entries =
-              Option.value (Hashtbl.find_opt instruction_entries session_id)
-                ~default:[]
+            let persist =
+              match instruction_db () with
+              | None -> Ok ()
+              | Some db -> (
+                  let now = Int64.to_string (Sqlite_store.now_ms ()) in
+                  let value_sql =
+                    match value with
+                    | Json.Null -> "NULL"
+                    | _ -> Sqlite_store.sql_text (Json.to_string value)
+                  in
+                  match
+                    Sqlite_store.query_one db [ "value"; "removed" ]
+                      (Printf.sprintf
+                         "FROM instruction_entry WHERE session_id = %s \
+                          AND key = %s"
+                         (Sqlite_store.sql_text session_id)
+                         (Sqlite_store.sql_text key))
+                  with
+                  | Error _ -> Error ()
+                  | Ok None ->
+                      Result.map_error
+                        (fun _ -> ())
+                        (Sqlite_store.exec db
+                           (Printf.sprintf
+                              "INSERT INTO instruction_entry \
+                               (session_id, key, value, removed, \
+                               time_created, time_updated) VALUES (%s, \
+                               %s, %s, 0, %s, %s);"
+                              (Sqlite_store.sql_text session_id)
+                              (Sqlite_store.sql_text key) value_sql now now))
+                      |> Result.map ignore
+                  | Ok (Some [ stored; removed ]) ->
+                      let changed =
+                        removed = Some "1"
+                        ||
+                        match (stored, value) with
+                        | None, Json.Null -> false
+                        | None, _ -> true
+                        | Some _, Json.Null -> true
+                        | Some text, _ -> (
+                            match Json.parse text with
+                            | Ok parsed ->
+                                not (instruction_json_equal parsed value)
+                            | Error _ -> true)
+                      in
+                      if not changed then Ok ()
+                      else
+                        Sqlite_store.exec db
+                          (Printf.sprintf
+                             "UPDATE instruction_entry SET value = %s, \
+                              removed = 0, time_updated = %s WHERE \
+                              session_id = %s AND key = %s;"
+                             value_sql now
+                             (Sqlite_store.sql_text session_id)
+                             (Sqlite_store.sql_text key))
+                        |> Result.map ignore
+                        |> Result.map_error (fun _ -> ())
+                  | Ok (Some _) -> Error ())
             in
-            Hashtbl.replace instruction_entries session_id
-              ((key, value) :: List.remove_assoc key entries);
-            Ok no_content
+            match persist with
+            | Error () -> Error (defect_error ())
+            | Ok () ->
+                let entries =
+                  Option.value
+                    (Hashtbl.find_opt instruction_entries session_id)
+                    ~default:[]
+                in
+                Hashtbl.replace instruction_entries session_id
+                  ((key, value) :: List.remove_assoc key entries);
+                Ok no_content
           end)
 
 let session_instructions_remove ctx params =
   with_session ctx params (fun session_id _session ->
       let key = Option.value (param params "key") ~default:"" in
-      let entries =
-        Option.value (Hashtbl.find_opt instruction_entries session_id)
-          ~default:[]
+      let persist =
+        match instruction_db () with
+        | None -> Ok ()
+        | Some db ->
+            Sqlite_store.exec db
+              (Printf.sprintf
+                 "UPDATE instruction_entry SET value = NULL, removed \
+                  = 1, time_updated = %s WHERE session_id = %s AND \
+                  key = %s AND removed = 0;"
+                 (Int64.to_string (Sqlite_store.now_ms ()))
+                 (Sqlite_store.sql_text session_id)
+                 (Sqlite_store.sql_text key))
+            |> Result.map ignore
+            |> Result.map_error (fun _ -> ())
       in
-      Hashtbl.replace instruction_entries session_id
-        (List.remove_assoc key entries);
-      Ok no_content)
+      match persist with
+      | Error () -> Error (defect_error ())
+      | Ok () ->
+          let entries =
+            Option.value (Hashtbl.find_opt instruction_entries session_id)
+              ~default:[]
+          in
+          Hashtbl.replace instruction_entries session_id
+            (List.remove_assoc key entries);
+          Ok no_content)
 
 let generate_hook :
     (session_id:string ->
