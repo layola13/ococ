@@ -450,6 +450,15 @@ let load_persisted_hook : (state -> Sqlite_store.t -> unit) ref =
 
 let attach_db state db =
   state.db <- Some db;
+  (* Legacy project ID adoption (upstream 2.7) before persisted
+     collections load, so they never carry the old ID. *)
+  (if Project_id.legacy_ids state.directory <> [] then
+     ignore
+       (Sqlite_store.upsert_project db
+          ~id:
+            (if state.project_id <> "" then state.project_id
+             else Project_id.resolve state.directory)
+          ~worktree:(Project_id.canonical state.directory) ()));
   !load_persisted_hook state db;
   Server_media.attach_db Server_media.default_state db;
   match state.registry with
@@ -3348,6 +3357,25 @@ let take_resolved_event state directory =
         in
         if already then None
         else
+          (* Upstream 2.7: a stored legacy project row (mixed-case
+             remote / userless-SCP root commit) is the previous
+             ID clients adopt sessions from; otherwise the
+             directory-hash ID. *)
+          let previous =
+            match state.db with
+            | None -> None
+            | Some db ->
+                List.find_opt
+                  (fun legacy ->
+                    match
+                      Sqlite_store.query db [ "id" ]
+                        (Printf.sprintf "FROM project WHERE id = %s"
+                           (Sqlite_store.sql_text legacy))
+                    with
+                    | Ok (_ :: _) -> true
+                    | _ -> false)
+                  (Project_id.legacy_ids directory)
+          in
           Some
             (Json.Object
                [
@@ -3355,7 +3383,9 @@ let take_resolved_event state directory =
                  ("directory", Json.String root);
                  ( "previous",
                    Json.String
-                     (Project_id.sha1_hex ("directory:" ^ root)) );
+                     (Option.value previous
+                        ~default:
+                          (Project_id.sha1_hex ("directory:" ^ root))) );
                ])
       end
 

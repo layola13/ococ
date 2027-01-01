@@ -83,77 +83,196 @@ let read_file path =
 
 let trim = String.trim
 
-(* project.ts url()/parts(): host lowercased, pathname without
-   leading/trailing slashes or a trailing .git. *)
-let normalize_remote value =
+(* project.ts parseRemote/remoteParts (upstream 2.7, #75880):
+   host lowercased; on case-insensitive hosts the pathname is
+   lowercased too and a trailing .git is stripped
+   case-insensitively, so mixed-case https/ssh/scp spellings of
+   one repository share one project ID. Self-hosted path case
+   stays significant. [legacy] is the pre-2.7 normalized form
+   (path case and .GIT suffix preserved) when it differs, for
+   adopting stored rows keyed by the old ID. *)
+let case_insensitive_hosts =
+  [
+    "github.com";
+    "gitlab.com";
+    "bitbucket.org";
+    "dev.azure.com";
+    "ssh.dev.azure.com";
+    "vs-ssh.visualstudio.com";
+  ]
+
+type parsed_remote = {
+  normalized : string;
+  legacy : string option;
+  userless_scp : bool;
+}
+
+let remote_parts host name userless_scp =
+  let strip_leading_slashes s =
+    let rec go i =
+      if i < String.length s && s.[i] = '/' then go (i + 1) else i
+    in
+    let i = go 0 in
+    String.sub s i (String.length s - i)
+  in
+  let strip_trailing_slashes s =
+    let rec go i = if i > 0 && s.[i - 1] = '/' then go (i - 1) else i in
+    String.sub s 0 (go (String.length s))
+  in
+  (* name.replace(/^\/+/,"").replace(/\.git\/?$/[i],"")
+     .replace(/\/+$/,"") in the original's order. *)
+  let clean case_insensitive_dotgit =
+    let s = strip_leading_slashes name in
+    let s =
+      let len = String.length s in
+      let core =
+        if len > 0 && s.[len - 1] = '/' then String.sub s 0 (len - 1) else s
+      in
+      let clen = String.length core in
+      if clen >= 4 then
+        let suffix = String.sub core (clen - 4) 4 in
+        let suffix =
+          if case_insensitive_dotgit then String.lowercase_ascii suffix
+          else suffix
+        in
+        if suffix = ".git" then String.sub core 0 (clen - 4) else s
+      else s
+    in
+    strip_trailing_slashes s
+  in
+  let lower_host = String.lowercase_ascii host in
+  let case_insensitive = List.mem lower_host case_insensitive_hosts in
+  let pathname = clean case_insensitive in
+  if host = "" || pathname = "" then None
+  else
+    let normalized =
+      lower_host ^ "/"
+      ^ (if case_insensitive then String.lowercase_ascii pathname
+         else pathname)
+    in
+    let legacy = lower_host ^ "/" ^ clean false in
+    Some
+      {
+        normalized;
+        legacy = (if legacy <> normalized then Some legacy else None);
+        userless_scp;
+      }
+
+let parse_remote value =
   let value = trim value in
   if value = "" then None
   else
-    let parts host name =
-      let name =
-        let rec strip_leading s =
-          if String.length s > 0 && s.[0] = '/' then
-            strip_leading (String.sub s 1 (String.length s - 1))
-          else s
-        in
-        let rec strip_trailing s =
-          if String.length s > 0 && s.[String.length s - 1] = '/' then
-            strip_trailing (String.sub s 0 (String.length s - 1))
-          else s
-        in
-        let name = strip_trailing (strip_leading name) in
-        let name =
-          if
-            String.length name >= 4
-            && String.sub name (String.length name - 4) 4 = ".git"
-          then strip_trailing (String.sub name 0 (String.length name - 4))
-          else name
-        in
-        name
+    let contains_scheme_slashes =
+      let rec go i =
+        i + 2 < String.length value
+        && ((value.[i] = ':' && value.[i + 1] = '/' && value.[i + 2] = '/')
+            || go (i + 1))
       in
-      if host = "" || name = "" then None
-      else Some (String.lowercase_ascii host ^ "/" ^ name)
+      go 0
     in
-    match String.index_opt value ':' with
-    | None -> None
-    | Some colon -> (
-        let scheme = String.sub value 0 colon in
-        let rest =
-          String.sub value (colon + 1) (String.length value - colon - 1)
-        in
-        if String.length rest >= 2 && String.sub rest 0 2 = "//" then
-          if scheme = "file" then None
+    if contains_scheme_slashes then
+      (* URL.parse branch: only a valid scheme parses, file: is
+         not a remote, hostname drops userinfo and port. *)
+      match String.index_opt value ':' with
+      | None -> None
+      | Some colon ->
+          let scheme = String.sub value 0 colon in
+          let scheme_ok =
+            String.length scheme > 0
+            && (match scheme.[0] with 'a' .. 'z' | 'A' .. 'Z' -> true | _ -> false)
+            && String.for_all
+                 (function
+                   | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '+' | '-' | '.' ->
+                       true
+                   | _ -> false)
+                 scheme
+            && String.length value > colon + 2
+            && String.sub value (colon + 1) 2 = "//"
+          in
+          if not scheme_ok then None
+          else if String.lowercase_ascii scheme = "file" then None
           else
-            let authority_path =
-              String.sub rest 2 (String.length rest - 2)
+            let rest =
+              String.sub value (colon + 3) (String.length value - colon - 3)
             in
-            (match String.index_opt authority_path '/' with
-             | None -> None
-             | Some slash ->
-                 let authority = String.sub authority_path 0 slash in
-                 let host =
-                   match String.rindex_opt authority '@' with
-                   | Some at ->
-                       String.sub authority (at + 1)
-                         (String.length authority - at - 1)
-                   | None -> authority
-                 in
-                 let host =
-                   match String.index_opt host ':' with
-                   | Some port -> String.sub host 0 port
-                   | None -> host
-                 in
-                 parts host
-                   (String.sub authority_path slash
-                      (String.length authority_path - slash)))
-        else
-          (* scp-like [user@]host:path *)
-          match String.rindex_opt scheme '@' with
-          | Some at ->
-              parts
-                (String.sub scheme (at + 1) (String.length scheme - at - 1))
-                rest
-          | None -> parts scheme rest)
+            let authority_end =
+              let rec go i =
+                if i >= String.length rest then i
+                else
+                  match rest.[i] with
+                  | '/' | '?' | '#' -> i
+                  | _ -> go (i + 1)
+              in
+              go 0
+            in
+            let authority = String.sub rest 0 authority_end in
+            let path =
+              if authority_end < String.length rest && rest.[authority_end] = '/'
+              then
+                let raw =
+                  String.sub rest authority_end
+                    (String.length rest - authority_end)
+                in
+                let rec go i =
+                  if i >= String.length raw then i
+                  else
+                    match raw.[i] with '?' | '#' -> i | _ -> go (i + 1)
+                in
+                String.sub raw 0 (go 0)
+              else ""
+            in
+            let hostport =
+              match String.rindex_opt authority '@' with
+              | Some at ->
+                  String.sub authority (at + 1)
+                    (String.length authority - at - 1)
+              | None -> authority
+            in
+            let host =
+              if String.length hostport > 0 && hostport.[0] = '[' then
+                match String.index_opt hostport ']' with
+                | Some close -> String.sub hostport 1 (close - 1)
+                | None -> hostport
+              else
+                match String.index_opt hostport ':' with
+                | Some port -> String.sub hostport 0 port
+                | None -> hostport
+            in
+            remote_parts host path false
+    else if
+      (String.length value >= 5
+       && String.lowercase_ascii (String.sub value 0 5) = "file:")
+      || (String.length value >= 3
+          && (match value.[0] with 'a' .. 'z' | 'A' .. 'Z' -> true | _ -> false)
+          && value.[1] = ':'
+          && (value.[2] = '/' || value.[2] = '\\'))
+    then None
+    else
+      (* scp-like [user@]host:path, user optional (#75880: the
+         userless form used to misparse as a URL scheme and fall
+         back to the root commit). *)
+      match String.index_opt value ':' with
+      | None -> None
+      | Some colon ->
+          let head = String.sub value 0 colon in
+          let path =
+            String.sub value (colon + 1) (String.length value - colon - 1)
+          in
+          if
+            head = "" || path = ""
+            || String.contains head '/' || String.contains head '\\'
+          then None
+          else
+            match String.index_opt head '@' with
+            | Some at when at > 0 && at < String.length head - 1 ->
+                remote_parts
+                  (String.sub head (at + 1) (String.length head - at - 1))
+                  path false
+            | Some _ -> None
+            | None -> remote_parts head path true
+
+let normalize_remote value =
+  Option.map (fun parsed -> parsed.normalized) (parse_remote value)
 
 let origin_url git_dir =
   match read_file (Filename.concat git_dir "config") with
@@ -242,6 +361,20 @@ let origin_normalized directory =
   | Some (_root, git_dir) ->
       Option.bind (origin_url (common_git_dir git_dir)) normalize_remote
 
+let root_commit_id root =
+  try
+    let ic =
+      Unix.open_process_in
+        (Printf.sprintf
+           "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C %s rev-list --max-parents=0 HEAD </dev/null \
+            2>%s"
+           (Filename.quote root) Platform.Process.devnull_path)
+    in
+    let line = try trim (input_line ic) with End_of_file -> "" in
+    ignore (Unix.close_process_in ic);
+    if String.length line = 40 then Some line else None
+  with _ -> None
+
 let resolve directory =
   match git_dir_of directory with
   | Some (root, git_dir) ->
@@ -254,23 +387,7 @@ let resolve directory =
            | None -> (
                (* No origin remote: the root commit identifies the
                   checkout (project.ts). *)
-               let root_commit =
-                 try
-                   let ic =
-                     Unix.open_process_in
-                       (Printf.sprintf
-                          "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C %s rev-list --max-parents=0 HEAD </dev/null \
-                           2>%s"
-                          (Filename.quote root) Platform.Process.devnull_path)
-                   in
-                   let line =
-                     try trim (input_line ic) with End_of_file -> ""
-                   in
-                   ignore (Unix.close_process_in ic);
-                   if String.length line = 40 then Some line else None
-                 with _ -> None
-               in
-               match root_commit with
+               match root_commit_id root with
                | Some id -> id
                | None -> sha1_hex ("directory:" ^ root))))
   | None ->
@@ -279,6 +396,65 @@ let resolve directory =
       sha1_hex
         ("directory:"
         ^ (try Unix.realpath directory with _ -> directory))
+
+(* Pre-2.7 project IDs this checkout may have stored rows under
+   (project.ts legacy adoption, #75880/#77079): the mixed-case
+   remote hash when normalization changed the spelling, plus --
+   for a userless SCP origin -- the root commit, which is what
+   the original fell back to when it misparsed that form. The
+   mixed-case hash is kept for userless SCP too: ococ resolved
+   that form to the remote hash before 2.7, so its stored rows
+   sit there, not under the root commit. Empty when the
+   normalized ID is the only ID this checkout ever had. *)
+let legacy_cache : (string, string list) Hashtbl.t = Hashtbl.create 16
+
+let legacy_ids directory =
+  match git_dir_of directory with
+  | None -> []
+  | Some (root, git_dir) -> (
+      let git_dir = common_git_dir git_dir in
+      match Option.bind (origin_url git_dir) parse_remote with
+      | None -> []
+      | Some parsed ->
+          let current = sha1_hex ("git-remote:" ^ parsed.normalized) in
+          let mixed =
+            Option.map
+              (fun legacy -> sha1_hex ("git-remote:" ^ legacy))
+              parsed.legacy
+          in
+          if mixed = None && not parsed.userless_scp then []
+          else
+            (* The root-commit lookup spawns git; project persist
+               calls this on every activation, so cache by the
+               git config fingerprint. *)
+            let fingerprint =
+              let config = Filename.concat git_dir "config" in
+              match Unix.stat config with
+              | stat ->
+                  Printf.sprintf "%s\000%f\000%d" git_dir stat.Unix.st_mtime
+                    stat.Unix.st_size
+              | exception _ -> git_dir
+            in
+            match Hashtbl.find_opt legacy_cache fingerprint with
+            | Some ids -> ids
+            | None ->
+                let candidates =
+                  (match mixed with Some id -> [ id ] | None -> [])
+                  @
+                  if parsed.userless_scp then
+                    match root_commit_id root with
+                    | Some id -> [ id ]
+                    | None -> []
+                  else []
+                in
+                let ids =
+                  List.filter
+                    (fun id -> id <> current && id <> "global")
+                    candidates
+                  |> List.sort_uniq compare
+                in
+                Hashtbl.replace legacy_cache fingerprint ids;
+                ids)
 
 (* Project root for a location directory (location.get): the git
    checkout root when inside one, else the realpath of the

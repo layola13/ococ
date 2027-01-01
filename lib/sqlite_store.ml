@@ -1166,10 +1166,171 @@ type project = {
   name : string option;
 }
 
+(* Legacy project ID adoption (upstream 2.7 #75880/#77079,
+   project.ts persist): when the normalized ID for a checkout is
+   persisted, rows stored under a pre-normalization ID (mixed-case
+   remote hash, or the root commit a userless SCP origin used to
+   fall back to) move to the normalized ID so sessions,
+   automations, saved permissions and artifacts are not hidden
+   behind the old ID. A fresh normalized row adopts the legacy
+   row's metadata/times; the legacy row is archived, not
+   deleted. Idempotent: permission duplicates left on the legacy
+   ID are dropped so a revoked rule cannot resurrect. *)
+let adopt_legacy_projects store ~id ~worktree ~fresh =
+  let legacy_ids =
+    List.filter (fun legacy -> legacy <> id) (Project_id.legacy_ids worktree)
+  in
+  if legacy_ids = [] || Project_id.resolve worktree <> id then Ok ()
+  else
+    let move_snapshot legacy =
+      let data = (Platform.Paths.current ()).Platform.Paths.data in
+      let real = try Unix.realpath worktree with _ -> worktree in
+      let keys =
+        List.sort_uniq compare
+          [
+            Digest.to_hex (Digest.string real);
+            Digest.to_hex (Digest.string worktree);
+            Project_id.sha1_hex real;
+            Project_id.sha1_hex worktree;
+          ]
+      in
+      List.iter
+        (fun key ->
+          let source =
+            Filename.concat
+              (Filename.concat (Filename.concat data "snapshot") legacy)
+              key
+          in
+          let target =
+            Filename.concat
+              (Filename.concat (Filename.concat data "snapshot") id)
+              key
+          in
+          if Sys.file_exists source && not (Sys.file_exists target) then
+            try
+              mkdir_p (Filename.dirname target);
+              Unix.rename source target
+            with _ -> ())
+        keys;
+      (* Project config overlay <config>/project/<id> is keyed by
+         project ID too; move it whole when the normalized
+         overlay does not exist yet. *)
+      let config = (Platform.Paths.current ()).Platform.Paths.config in
+      let source = Filename.concat (Filename.concat config "project") legacy in
+      let target = Filename.concat (Filename.concat config "project") id in
+      if Sys.file_exists source && not (Sys.file_exists target) then
+        try
+          mkdir_p (Filename.dirname target);
+          Unix.rename source target
+        with _ -> ()
+    in
+    let adopt_one legacy =
+      let* legacy_row =
+        query_one store
+          [
+            "name";
+            "icon_url";
+            "icon_url_override";
+            "icon_color";
+            "commands";
+            "sandboxes";
+            "time_created";
+            "time_updated";
+            "time_active";
+          ]
+          ("FROM project WHERE id = " ^ sql_text legacy)
+      in
+      let* () =
+        match (fresh, legacy_row) with
+        | true, Some row ->
+            let cell index =
+              match List.nth_opt row index with
+              | Some value -> value
+              | None -> None
+            in
+            let* _ =
+              exec store
+                (Printf.sprintf
+                   "UPDATE project SET name = %s, icon_url = %s, \
+                    icon_url_override = %s, icon_color = %s, commands = \
+                    %s, sandboxes = %s, time_created = %s, time_updated \
+                    = %s, time_active = %s WHERE id = %s;"
+                   (sql_text_opt (cell 0)) (sql_text_opt (cell 1))
+                   (sql_text_opt (cell 2)) (sql_text_opt (cell 3))
+                   (sql_text_opt (cell 4))
+                   (sql_text (Option.value (cell 5) ~default:"[]"))
+                   (Option.value (cell 6) ~default:"0")
+                   (Option.value (cell 7) ~default:"0")
+                   (Option.value (cell 8) ~default:"0")
+                   (sql_text id))
+            in
+            Ok ()
+        | _ -> Ok ()
+      in
+      let now = now_ms () in
+      let script =
+        String.concat "\n"
+          [
+            Printf.sprintf
+              "UPDATE session_v2 SET project_id = %s WHERE project_id = %s;"
+              (sql_text id) (sql_text legacy);
+            Printf.sprintf
+              "UPDATE automation SET project_id = %s WHERE project_id = %s;"
+              (sql_text id) (sql_text legacy);
+            Printf.sprintf
+              "UPDATE artifact SET project_id = %s, time_updated = \
+               time_updated WHERE project_id = %s;"
+              (sql_text id) (sql_text legacy);
+            Printf.sprintf
+              "UPDATE OR IGNORE permission SET project_id = %s WHERE \
+               project_id = %s;"
+              (sql_text id) (sql_text legacy);
+            Printf.sprintf "DELETE FROM permission WHERE project_id = %s;"
+              (sql_text legacy);
+            Printf.sprintf
+              "UPDATE OR IGNORE env_secret SET project_id = %s, scope_key \
+               = %s WHERE project_id = %s;"
+              (sql_text id)
+              (sql_text ("project:" ^ id))
+              (sql_text legacy);
+            Printf.sprintf
+              "UPDATE OR IGNORE worktree SET project_id = %s WHERE \
+               project_id = %s;"
+              (sql_text id) (sql_text legacy);
+            Printf.sprintf "DELETE FROM worktree WHERE project_id = %s;"
+              (sql_text legacy);
+            Printf.sprintf
+              "UPDATE OR IGNORE project_directory SET project_id = %s \
+               WHERE project_id = %s;"
+              (sql_text id) (sql_text legacy);
+            Printf.sprintf
+              "DELETE FROM project_directory WHERE project_id = %s;"
+              (sql_text legacy);
+            Printf.sprintf
+              "UPDATE project SET time_archived = %s, time_updated = \
+               time_updated WHERE id = %s AND time_archived IS NULL;"
+              (sql_int64 now) (sql_text legacy);
+          ]
+      in
+      let* _ = exec store script in
+      move_snapshot legacy;
+      Ok ()
+    in
+    List.fold_left
+      (fun acc legacy ->
+        let* () = acc in
+        adopt_one legacy)
+      (Ok ()) legacy_ids
+
 (* project/sql.ts upsertProject: insert with sandboxes [], on conflict
    update vcs only. *)
 let upsert_project store ~id ~worktree ?vcs ?name () =
   let now = now_ms () in
+  let* fresh =
+    match query_one store [ "id" ] ("FROM project WHERE id = " ^ sql_text id) with
+    | Ok row -> Ok (row = None)
+    | Error _ -> Ok false
+  in
   let script =
     "INSERT INTO project (id, worktree, vcs, name, time_created, \
      time_updated, time_active, sandboxes) VALUES ("
@@ -1187,7 +1348,7 @@ let upsert_project store ~id ~worktree ?vcs ?name () =
     ^ ") ON CONFLICT(id) DO UPDATE SET vcs = excluded.vcs;"
   in
   let* _ = exec store script in
-  Ok ()
+  adopt_legacy_projects store ~id ~worktree ~fresh
 
 let get_project store id =
   let* row =

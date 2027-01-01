@@ -883,3 +883,20 @@ Batch 12 gaps:
   Navigation message/slack count as away-from-bottom and
   unstick sticky scroll; manual move, toBottom, resize,
   submit and session switch clear them.
+
+## Cherry-picked from upstream 2.7 (alignment stays 2.6.6)
+
+- Normalized Git project IDs (#75880, #77079): mixed-case
+  remotes on case-insensitive hosts (github.com, gitlab.com,
+  bitbucket.org, dev.azure.com, ssh.dev.azure.com,
+  vs-ssh.visualstudio.com) and userless SCP remotes resolve to
+  one project ID; self-hosted path case stays significant.
+  Persisting the normalized ID adopts stored rows from the
+  legacy ID (mixed-case hash, plus the root commit for
+  userless SCP): sessions, automations, artifacts, saved
+  permissions (duplicates dropped, no resurrection),
+  env secrets, worktree/project-directory rows and the
+  snapshot store move; a fresh normalized row adopts the
+  legacy row's metadata/times and the legacy row is archived.
+  Adoption runs at store open / db attach, before session
+  collections load.

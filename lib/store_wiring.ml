@@ -459,6 +459,17 @@ let open_store ?sqlite3 ?location ?data_dir path =
         closed = false;
       }
     in
+    (* Upstream 2.7 legacy project ID adoption must land before
+       any session/collection load reads the old ID into memory
+       (a later save would write it back and re-split the
+       project). Only when this checkout actually has a legacy
+       ID: normal opens create no project row here. *)
+    (if Project_id.legacy_ids location.Sqlite_store.directory <> [] then
+       ignore
+         (Sqlite_store.upsert_project db
+            ~id:location.Sqlite_store.project_id
+            ~worktree:(Project_id.canonical location.Sqlite_store.directory)
+            ()));
     install_backend store;
     match sync store with
     | Ok () -> Ok store
