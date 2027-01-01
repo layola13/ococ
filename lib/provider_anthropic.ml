@@ -472,8 +472,36 @@ let lower_message ?(provider = "anthropic") = function
    carry cache_control in the lowering, text/tool-call/tool-result
    do (anthropic-messages.ts lowerMessages). *)
 let lower_message_cached ?provider marker_of = function
-  | (System_update _ | Tools_update _) as message ->
-      lower_message ?provider message
+  | (System_update _ | Tools_update _) as message -> (
+      (* The text block carries cache_control: null in the plain
+         lowering; a spent breakpoint replaces it. *)
+      match (lower_message ?provider message, marker_of 0) with
+      | Message.Object fields, Some marker ->
+          let content =
+            match List.assoc_opt "content" fields with
+            | Some (Message.Array blocks) ->
+                Message.Array
+                  (List.map
+                     (function
+                       | Message.Object block
+                         when List.assoc_opt "cache_control" block
+                              = Some Message.Null ->
+                           Message.Object
+                             (List.map
+                                (fun (key, value) ->
+                                  if key = "cache_control" then (key, marker)
+                                  else (key, value))
+                                block)
+                       | other -> other)
+                     blocks)
+            | other -> Option.value other ~default:(Message.Array [])
+          in
+          Message.Object
+            (List.map
+               (fun (key, value) ->
+                 if key = "content" then (key, content) else (key, value))
+               fields)
+      | lowered, _ -> lowered)
   | User text ->
       let block = text_block text in
       let block =
@@ -497,7 +525,30 @@ let lower_message_cached ?provider marker_of = function
                    with_marker (marker_of index) (lower_content_block part))
                  parts) );
         ]
-  | Assistant_content _ as message -> lower_message ?provider message
+  | Assistant_content parts ->
+      if
+        List.exists
+          (function Ai_core.Content_part.Media _ -> true | _ -> false)
+          parts
+      then
+        failwith
+          "Anthropic Messages assistant messages only support text, \
+           reasoning, and tool-call content for now"
+      else
+        obj
+          [
+            ("role", str "assistant");
+            ( "content",
+              Message.Array
+                (List.filter_map
+                   (fun (index, part) ->
+                     match part with
+                     | Ai_core.Content_part.Text text
+                       when String.trim text <> "" ->
+                         Some (with_marker (marker_of index) (text_block text))
+                     | _ -> None)
+                   (List.mapi (fun index part -> (index, part)) parts)) );
+          ]
   | Assistant_hosted _ as message -> lower_message ?provider message
   | Assistant_compaction _ as message -> lower_message ?provider message
   | Effort_update _ as message -> lower_message ?provider message
@@ -697,11 +748,38 @@ let cache_placement request : Cache.manual =
           }
           request.cache_manual))
 
+(* Whether a message part actually emits a block that can carry
+   cache_control. Reasoning/compaction/effort markers, hosted
+   server-tool blocks and blank text emit none (anthropic-messages.ts
+   lowerMessages skips them before cacheControl), so they must not
+   spend the breakpoint budget. *)
+let part_emits_marker message part_index kind =
+  match message with
+  | Assistant_hosted _ | Assistant_compaction _ | Effort_update _ -> false
+  | System_update text -> part_index = 0 && String.trim text <> ""
+  | Tools_update { text; _ } ->
+      part_index = 0
+      && (match text with Some text -> String.trim text <> "" | None -> false)
+  | User text -> String.trim text <> ""
+  | User_content parts | Assistant_content parts -> (
+      match List.nth_opt parts part_index with
+      | Some (Ai_core.Content_part.Text text) -> String.trim text <> ""
+      | Some (Ai_core.Content_part.Media _) -> true
+      | None -> false)
+  | Assistant { text; _ } -> kind <> "text" || String.trim text <> ""
+  | Tool_result _ | Tool_result_content _ -> true
+
 (* Spend the 4-breakpoint budget in invalidation order
-   tools -> system -> messages (fromRequest). *)
+   tools -> system -> messages (fromRequest). A top-level
+   cache_control (automatic caching) is itself one breakpoint, so
+   it leaves only 3 for inline markers. *)
 let cache_markers request =
   let placed = cache_placement request in
-  let breakpoints = Cache.new_breakpoints () in
+  let cap =
+    if request.cache_control = None then Cache.max_breakpoints
+    else Cache.max_breakpoints - 1
+  in
+  let breakpoints = Cache.new_breakpoints ~cap () in
   let tool_markers =
     List.mapi
       (fun index _ ->
@@ -724,7 +802,8 @@ let cache_markers request =
         in
         List.mapi
           (fun part_index kind ->
-            if kind = "reasoning" then None
+            if kind = "reasoning" || not (part_emits_marker message part_index kind)
+            then None
             else
               Cache.cache_control breakpoints
                 (List.assoc_opt (message_index, part_index) placed.message_hints))
@@ -991,8 +1070,11 @@ let body request =
               | _ -> false)
       | _ -> false
     in
-    let append_wrapped text =
-      let block = text_block (Provider_openai.wrap_system_update text) in
+    let append_wrapped ?marker text =
+      let block =
+        with_marker marker
+          (text_block (Provider_openai.wrap_system_update text))
+      in
       match List.rev !out with
       | Message.Object fields :: rest
         when List.assoc_opt "role" fields = Some (str "user") ->
@@ -1021,28 +1103,45 @@ let body request =
                   ];
               ]
     in
+    let marker_of_index index part =
+      match List.nth_opt message_markers index with
+      | Some markers -> Option.join (List.nth_opt markers part)
+      | None -> None
+    in
     let release_held () =
       let pending = List.rev !held in
       held := [];
       List.iter
-        (fun message ->
+        (fun (index, message) ->
           match message with
           | System_update text ->
               if supports_native && accepts_native () then
-                out := !out @ [ lower_message ~provider:request.provider message ]
-              else append_wrapped text
+                out :=
+                  !out
+                  @ [
+                      lower_message_cached ~provider:request.provider
+                        (marker_of_index index) message;
+                    ]
+              else append_wrapped ?marker:(marker_of_index index 0) text
           | Tools_update { text; _ } ->
               if supports_native && accepts_native () then
-                out := !out @ [ lower_message ~provider:request.provider message ]
+                out :=
+                  !out
+                  @ [
+                      lower_message_cached ~provider:request.provider
+                        (marker_of_index index) message;
+                    ]
               else
-                Option.iter append_wrapped text
+                Option.iter
+                  (append_wrapped ?marker:(marker_of_index index 0))
+                  text
           | _ -> ())
         pending
     in
     List.iteri
       (fun index message ->
         match message with
-        | System_update _ | Tools_update _ -> held := message :: !held
+        | System_update _ | Tools_update _ -> held := (index, message) :: !held
         | Assistant _ | Assistant_content _ | Assistant_hosted _
         | Assistant_compaction _ ->
             release_held ();

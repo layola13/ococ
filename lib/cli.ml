@@ -5038,6 +5038,22 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
             catalog providers)
         catalog Provider_plugins.Attribution.rules
     in
+    (* openai-context-caps: ChatGPT-plan sign-in caps OpenAI input
+       windows (272k, 500k from gpt-6.1); refresh_connected
+       re-finalizes on connection change. *)
+    let signed_in =
+      match Credential.active_entry credentials "openai" with
+      | Some
+          {
+            Credential.value =
+              Credential.OAuth { method_id; _ };
+            _;
+          } ->
+          List.mem method_id
+            [ "chatgpt-browser"; "chatgpt-headless"; "chatgpt-token-sharing" ]
+      | _ -> false
+    in
+    let catalog = Models_catalog.openai_context_caps ~signed_in catalog in
     Free_models.prepare ~getenv:Sys.getenv_opt ~connected:!connected catalog
   in
   let load_server_plugins agents catalog =

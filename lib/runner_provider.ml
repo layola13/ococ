@@ -3765,6 +3765,20 @@ let resolve_auth config snapshot model route settings =
                 Error
                   (model_unavailable provider.id model.id)))
 
+(* User-configured auth/content-type headers override the rendered
+   auth and protocol content-type (2.7). Free opencode models are
+   exempt: their request shape is judged by the gateway, so a
+   catalog/config header must never change it. *)
+let override_headers_for (model : Models_catalog.model_info) ~auth headers =
+  let free_opencode =
+    model.provider_id = "opencode" && model.cost <> []
+    && List.for_all
+         (fun (cost : Models_catalog.cost) -> cost.input = 0.)
+         model.cost
+  in
+  if free_opencode then []
+  else Provider_transport.override_headers_of ~auth headers
+
 (* Gateway key-header hooks (plugin/provider/{kong,bifrost,
    portkey}.ts http.request): the openai-compatible package sends
    the key as Authorization: Bearer, and each gateway reads its
@@ -6292,7 +6306,10 @@ let prepare_inner config (request : Session_runner.request) =
       let transport_request =
         Provider_transport.make_request ~url:resolved.url
           ~body:(Provider_openai.json_to_string body)
-          ~headers ~auth ~timeouts:resolved.timeouts
+          ~headers ~auth
+          ~override_headers:
+            (override_headers_for resolved.model ~auth resolved.headers)
+          ~timeouts:resolved.timeouts
           ?encoding:
             (encoding_of config resolved.settings
                ~provider_id:resolved.model.provider_id

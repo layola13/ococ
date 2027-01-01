@@ -626,11 +626,23 @@ let minimax_messages model support _supports =
   in
   if m2 then []
   else
-    let configurable =
-      support = Toggle || (match support with Effort None -> true | _ -> false)
-    in
-    if not configurable then []
-    else toggle (thinking "disabled" []) (thinking "adaptive" [])
+    match support with
+    | Toggle | Effort None ->
+        toggle (thinking "disabled" []) (thinking "adaptive" [])
+    | Effort (Some values) ->
+        (* Declared effort values become real variants: none turns
+           thinking off, the rest keep adaptive thinking and carry
+           the effort (output_config.effort on the wire). *)
+        efforts values (fun effort ->
+            if effort = "none" then thinking "disabled" []
+            else
+              settings_overlay
+                [
+                  ("effort", str effort);
+                  ( "thinking",
+                    Json.Object [ ("type", str "adaptive") ] );
+                ])
+    | Budget_tokens _ -> []
 
 let moonshot_messages model support _supports =
   let id = String.lowercase_ascii (model_id model) in

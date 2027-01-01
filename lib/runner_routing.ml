@@ -3439,6 +3439,8 @@ let prepare_extended config (request : Session_runner.request) resolved =
   in
   let transport_request =
     Provider_transport.make_request ~url:resolved.url ~body ~headers ~auth
+      ~override_headers:
+        (RP.override_headers_for resolved.model ~auth user_headers)
       ~timeouts:resolved.timeouts ?encoding ~curl_path:config.RP.curl_path ()
   in
   (resolved, transport_request)

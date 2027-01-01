@@ -75,12 +75,19 @@ type request = {
      download hop must surface the 3xx so the caller can strip
      headers cross-origin (media-io.ts); fetch otherwise follows. *)
   follow_redirects : bool;
+  (* User-configured headers that win over the auth header and
+     content-type (2.7 provider fix). Empty by default, so the
+     default request shape -- free models included -- is byte
+     identical unless the user explicitly configured one of
+     these names. Framing headers (content-length/expect) are
+     never overridden. *)
+  override_headers : (string * string) list;
 }
 
 let make_request ~url ~body ?(headers = []) ?(auth = No_auth)
     ?(timeouts = default_timeouts) ?(curl_path = "curl")
     ?(method_ = "POST") ?(content_type = "application/json") ?encoding
-    ?(follow_redirects = true) () =
+    ?(follow_redirects = true) ?(override_headers = []) () =
   (* Request preparation sanitizes lone surrogates everywhere but
      the model (sanitize.test.ts); the JSON body is where message
      text, tool input/output and native land. Clean bodies pass
@@ -102,6 +109,7 @@ let make_request ~url ~body ?(headers = []) ?(auth = No_auth)
     content_type;
     encoding;
     follow_redirects;
+    override_headers;
   }
 
 type error = {
@@ -191,6 +199,26 @@ let auth_headers (request : request) =
   | Header (name, key) -> apply name key key
   | Api_key { header; prefix; key } -> apply header (prefix ^ key) key
 
+(* The header name [auth] writes, if any. *)
+let auth_header_name = function
+  | No_auth -> None
+  | Bearer _key -> Some "authorization"
+  | Header (name, _) -> Some (String.lowercase_ascii name)
+  | Api_key { header; _ } -> Some (String.lowercase_ascii header)
+
+(* Pick the user-configured headers that override auth/content-type
+   out of a merged header list: authorization, x-api-key, the auth
+   header itself, and content-type. Everything else keeps its
+   normal precedence in [headers]. *)
+let override_headers_of ~auth headers =
+  let names =
+    [ "authorization"; "x-api-key"; "content-type" ]
+    @ (match auth_header_name auth with Some name -> [ name ] | None -> [])
+  in
+  List.filter
+    (fun (name, _) -> List.mem (String.lowercase_ascii name) names)
+    headers
+
 (* --- retry-after (executor.ts retryAfterMs) --- *)
 
 (* executor.ts clampRetryAfterMs: ceil, bounded to
@@ -278,6 +306,101 @@ let retry_after_ms ?(now = Unix.gettimeofday ()) headers =
               match parse_http_date value with
               | Some date -> Some (clamp_retry_after ((date -. now) *. 1000.))
               | None -> None)))
+
+(* Gemini 429s carry no retry-after header: the wait lives in the
+   body, as google.rpc.RetryInfo retryDelay ("12.34s", a protobuf
+   Duration) or in the message ("Please retry in 5h18m24s").
+   google-ai-plan.ts retryIn parses both spellings; the executor
+   path needs the same so the retry schedule waits instead of
+   hammering a per-minute quota. *)
+let retry_in_seconds text =
+  let lower = String.lowercase_ascii (String.trim text) in
+  let start =
+    let marker = "retry in " in
+    let n = String.length lower and m = String.length marker in
+    let rec find i =
+      if i + m > n then None
+      else if String.sub lower i m = marker then Some (i + m)
+      else find (i + 1)
+    in
+    match find 0 with Some i -> i | None -> 0
+  in
+  let total = ref 0. and i = ref start and ok = ref false in
+  while !i < String.length lower do
+    let j = ref !i in
+    while
+      !j < String.length lower
+      && ((lower.[!j] >= '0' && lower.[!j] <= '9') || lower.[!j] = '.')
+    do
+      incr j
+    done;
+    if !j > !i && !j < String.length lower then begin
+      let unit =
+        match lower.[!j] with
+        | 'h' -> Some 3600.
+        | 'm' -> Some 60.
+        | 's' -> Some 1.
+        | _ -> None
+      in
+      match (unit, float_of_string_opt (String.sub lower !i (!j - !i))) with
+      | Some unit, Some value ->
+          total := !total +. (value *. unit);
+          ok := true;
+          i := !j + 1
+      | _ -> i := String.length lower
+    end
+    else i := String.length lower
+  done;
+  if !ok then Some !total else None
+
+let retry_after_body_parts body =
+  match Stream.Json.parse_opt (String.trim body) with
+  | None -> None
+  | Some json -> (
+      let error =
+        match Provider_openai.field "error" json with
+        | Some _ as e -> e
+        | None -> Some json
+      in
+      match error with
+      | None -> None
+      | Some error ->
+          let details =
+            match Provider_openai.field "details" error with
+            | Some (Message.Array items) -> items
+            | _ -> []
+          in
+          let from_info =
+            List.find_map
+              (fun detail ->
+                match Provider_openai.string_field "@type" detail with
+                | Some type_
+                  when Provider_openai.contains_ci type_
+                         "google.rpc.RetryInfo" ->
+                    Option.bind
+                      (Provider_openai.string_field "retryDelay" detail)
+                      retry_in_seconds
+                | _ -> None)
+              details
+          in
+          let from_message =
+            Option.bind
+              (Provider_openai.string_field "message" error)
+              retry_in_seconds
+          in
+          let to_ms =
+            Option.map (fun seconds -> clamp_retry_after (seconds *. 1000.))
+          in
+          Some (to_ms from_info, to_ms from_message))
+
+let retry_info_ms body =
+  match retry_after_body_parts body with Some (info, _) -> info | None -> None
+
+let retry_after_body_ms body =
+  match retry_after_body_parts body with
+  | Some (Some _ as info, _) -> info
+  | Some (None, message) -> message
+  | None -> None
 
 (* --- retry policy (errors.ts isRetryable + model-retry.ts) --- *)
 
@@ -497,20 +620,31 @@ let error_of_response ?(method_ = "POST") ~url ~status ~headers body =
      whose classify gets no retry-after input. classify retains
      it only on QuotaExceeded / RateLimit / Provider-internal. *)
   let retry_after =
-    if status >= 400 then retry_after_ms headers else None
+    if status >= 400 then
+      match retry_after_ms headers with
+      | Some _ as value -> value
+      | None -> retry_after_body_ms body
+    else None
   in
   let classified =
     Provider_openai.classify ~message ~status ?code ~raw_body:body ~url
       ~headers ?retry_after_ms:retry_after ()
   in
+  (* A Gemini 429 whose wording reads as quota but which carries a
+     RetryInfo wait inside the retry cap is a per-minute throttle:
+     retry it after the wait. A reset beyond the cap stays quota. *)
+  let problem =
+    match (classified.problem, status, retry_info_ms body) with
+    | "quota", 429, Some ms when ms <= retry_after_max_ms -> "rate-limit"
+    | problem, _, _ -> problem
+  in
   (* reportedCode: the body's first code in any layout (root code,
      details reason, AWS header), not only error.code/type. *)
-  make_error ~message ~problem:classified.problem ~status
+  make_error ~message ~problem ~status
     ?code:(match classified.code with Some _ as c -> c | None -> code)
     ?retry_after_ms:classified.retry_after_ms
     ~retryable:
-      (retryable_of ~problem:classified.problem ~status:(Some status)
-         ~headers ~message ~code)
+      (retryable_of ~problem ~status:(Some status) ~headers ~message ~code)
     ~headers ~body
     ~http:
       {
@@ -1232,6 +1366,20 @@ let request_headers (request : request) =
           headers (trace_headers ())
       in
       let headers = set_header headers ("content-type", request.content_type) in
+      (* User-configured auth/content-type headers win over the
+         rendered auth and the protocol content-type. Framing
+         headers stay ours: a stale content-length would corrupt
+         the request. *)
+      let headers =
+        List.fold_left
+          (fun acc (name, value) ->
+            if
+              List.mem (String.lowercase_ascii name)
+                [ "content-length"; "expect" ]
+            then acc
+            else set_header acc (name, value))
+          headers request.override_headers
+      in
       let headers =
         set_header headers
           ("content-length", string_of_int (String.length request.body))

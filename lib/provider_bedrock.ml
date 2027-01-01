@@ -1099,6 +1099,20 @@ let cache_placement request : Cache.manual =
           }
           request.cache_manual))
 
+(* Whether a message part emits a block a cachePoint can follow.
+   Blank text emits nothing (bedrock-converse.ts textWithCache), so
+   it must not spend the breakpoint budget. *)
+let part_emits_marker message part_index kind =
+  match message with
+  | System text | User text -> String.trim text <> ""
+  | User_content parts | Assistant_content parts -> (
+      match List.nth_opt parts part_index with
+      | Some (Ai_core.Content_part.Text text) -> String.trim text <> ""
+      | Some (Ai_core.Content_part.Media _) -> true
+      | None -> false)
+  | Assistant { text; _ } -> kind <> "text" || String.trim text <> ""
+  | Tool_result _ | Tool_result_content _ -> true
+
 (* Budget order tools -> system -> messages; reasoning parts never
    emit a cachePoint. *)
 let cache_markers request =
@@ -1126,7 +1140,10 @@ let cache_markers request =
       (fun message_index message ->
         (abstract_message message).Cache.content
         |> List.mapi (fun part_index (part : Cache.part) ->
-               if part.kind = "reasoning" then None
+               if
+                 part.kind = "reasoning"
+                 || not (part_emits_marker message part_index part.kind)
+               then None
                else
                  cache_point_block request breakpoints
                    (List.assoc_opt (message_index, part_index) placed.message_hints)))
@@ -1135,7 +1152,9 @@ let cache_markers request =
   (tool_markers, system_markers, message_markers)
 
 let with_cache_point marker blocks =
-  match marker with Some block -> blocks @ [ block ] | None -> blocks
+  match (marker, blocks) with
+  | Some block, _ :: _ -> blocks @ [ block ]
+  | _ -> blocks
 
 let lower_message_cached state marker_of = function
   | System text ->
@@ -1181,7 +1200,35 @@ let lower_message_cached state marker_of = function
         Some
           (obj
              [ ("role", str "user"); ("content", Message.Array blocks) ])
-  | Assistant_content _ as message -> lower_message_with state message
+  | Assistant_content parts ->
+      if
+        List.exists
+          (function Ai_core.Content_part.Media _ -> true | _ -> false)
+          parts
+      then
+        failwith
+          "Bedrock Converse assistant messages only support text, \
+           reasoning, and tool-call content for now"
+      else
+        let blocks =
+          List.concat
+            (List.mapi
+               (fun index part ->
+                 match part with
+                 | Ai_core.Content_part.Text text
+                   when String.trim text <> "" ->
+                     with_cache_point (marker_of index) [ text_block text ]
+                 | _ -> [])
+               parts)
+        in
+        if blocks = [] then None
+        else
+          Some
+            (obj
+               [
+                 ("role", str "assistant");
+                 ("content", Message.Array blocks);
+               ])
   | Assistant { text; reasoning; signature; redacted; tool_calls } ->
       let blocks = ref [] in
       let part = ref 0 in

@@ -62,9 +62,17 @@ let http_failure ~message ?url ?status ?(headers = []) ?body ?cause () =
     | Some url, Some status -> Some { PE.url; status; headers }
     | _ -> None
   in
+  let retry_after_ms =
+    match parse_retry_after headers with
+    | Some _ as value -> value
+    | None -> (
+        match body with
+        | Some body -> Provider_transport.retry_after_body_ms body
+        | None -> None)
+  in
   let reason =
     PE.classify_provider_failure ~message ?status ?raw_body:body ?http
-      ?retry_after_ms:(parse_retry_after headers) ()
+      ?retry_after_ms ()
   in
   make_error ?cause ~rate_limit:(Option.value (rate_limit_diagnostics headers) ~default:[])
     { reason with PE.body = (match body with Some _ -> body | None -> reason.PE.body) }

@@ -2045,6 +2045,163 @@ let claude_context_caps catalog =
       })
     catalog
 
+(* plugin/provider/openai-context-caps.ts: the backend accepts
+   each model's full input window, but larger requests use more of
+   the ChatGPT plan. Default windows for ChatGPT plans are 272k,
+   and 500k from gpt-6.1 on; later models keep 500k, Astra stays
+   272k in every version. Codex also recommends 500k for newer
+   Sol/Terra on direct API keys, past the 272k price increase.
+   Metered GPT models sold through any provider cap at the first
+   price-increase tier of their listing. *)
+let openai_context_caps ~signed_in catalog =
+  let legacy_input = 272_000 and current_input = 500_000 in
+  let contains haystack needle =
+    let n = String.length needle and h = String.length haystack in
+    let rec go i = i + n <= h && (String.sub haystack i n = needle || go (i + 1)) in
+    n = 0 || go 0
+  in
+  let cap id =
+    (* ^gpt-(\d+)(?:\.(\d+))? *)
+    let parse_gpt_version id =
+      if not (String.starts_with ~prefix:"gpt-" id) then None
+      else
+        let rest = String.sub id 4 (String.length id - 4) in
+        let digits text =
+          let rec take i =
+            if i < String.length text && text.[i] >= '0' && text.[i] <= '9'
+            then take (i + 1)
+            else i
+          in
+          let n = take 0 in
+          if n = 0 then None
+          else
+            Some
+              ( int_of_string (String.sub text 0 n),
+                String.sub text n (String.length text - n) )
+        in
+        match digits rest with
+        | None -> None
+        | Some (major, tail) ->
+            let minor =
+              if String.length tail > 1 && tail.[0] = '.' then
+                match
+                  digits (String.sub tail 1 (String.length tail - 1))
+                with
+                | Some (minor, _) -> minor
+                | None -> 0
+              else 0
+            in
+            Some (major, minor)
+    in
+    match parse_gpt_version id with
+    | None -> current_input
+    | Some _ when contains id "-astra" -> legacy_input
+    | Some (major, minor) ->
+        if major > 6 || (major = 6 && minor >= 1) then current_input
+        else legacy_input
+  in
+  let sol_or_terra id =
+    (* ^gpt-\\d+(?:\\.\\d+)?-(sol|terra)\\b *)
+    let word_boundary index =
+      index >= String.length id
+      || not
+           ((id.[index] >= 'a' && id.[index] <= 'z')
+           || (id.[index] >= 'A' && id.[index] <= 'Z')
+           || (id.[index] >= '0' && id.[index] <= '9')
+           || id.[index] = '_')
+    in
+    if not (String.starts_with ~prefix:"gpt-" id) then false
+    else
+      let n = String.length id in
+      let rec digits i =
+        if i < n && id.[i] >= '0' && id.[i] <= '9' then digits (i + 1) else i
+      in
+      let after_major = digits 4 in
+      if after_major = 4 then false
+      else
+        let after_version =
+          if after_major < n && id.[after_major] = '.' then
+            let after_minor = digits (after_major + 1) in
+            if after_minor = after_major + 1 then after_major else after_minor
+          else after_major
+        in
+        List.exists
+          (fun suffix ->
+            after_version + String.length suffix <= n
+            && String.sub id after_version (String.length suffix) = suffix
+            && word_boundary (after_version + String.length suffix))
+          [ "-sol"; "-terra" ]
+  in
+  let standard_input (model : model_info) =
+    let gpt_id id =
+      contains id "gpt-"
+      && (String.starts_with ~prefix:"gpt-" id
+         || contains id "/gpt-" || contains id ".gpt-")
+    in
+    let family_gpt =
+      match model.family with
+      | Some family -> family = "gpt" || String.starts_with ~prefix:"gpt-" family
+      | None -> false
+    in
+    if not (family_gpt || gpt_id model.id || gpt_id model.model_id) then None
+    else
+      match List.find_opt (fun (cost : cost) -> cost.tier_size = None) model.cost with
+      | None -> None
+      | Some base ->
+          let input =
+            List.fold_left
+              (fun acc (cost : cost) ->
+                match cost.tier_size with
+                | Some size when size > 0 ->
+                    if
+                      cost.input <= base.input
+                      && cost.output <= base.output
+                      && cost.cache_read <= base.cache_read
+                      && cost.cache_write <= base.cache_write
+                    then acc
+                    else min acc size
+                | _ -> acc)
+              max_int model.cost
+          in
+          if input = max_int then None else Some input
+  in
+  List.map
+    (fun snapshot ->
+      let openai = snapshot.provider.id = "openai" in
+      {
+        snapshot with
+        models =
+          List.map
+            (fun (model : model_info) ->
+              let id = model.model_id in
+              let codex = openai && (signed_in || sol_or_terra id) in
+              let input =
+                if codex then Some (cap id) else standard_input model
+              in
+              let input_window =
+                match model.limit_input with
+                | Some input when model.limit_context > 0 ->
+                    min input model.limit_context
+                | Some input -> input
+                | None -> model.limit_context
+              in
+              match input with
+              | Some input when input_window > input ->
+                  let context =
+                    if model.limit_context > 0 then
+                      min model.limit_context (input + model.limit_output)
+                    else input + model.limit_output
+                  in
+                  {
+                    model with
+                    limit_input = Some input;
+                    limit_context = context;
+                  }
+              | _ -> model)
+            snapshot.models;
+      })
+    catalog
+
 let prepare catalog =
   catalog
   |> List.filter (fun snapshot ->
