@@ -10272,6 +10272,14 @@ let automation_watch_agent item =
   | None -> None
 
 let automation_with_cursor item cursor =
+  (* A None cursor never erases the stored one: poll-batch events
+     carry no cursor until the batch checkpoint, and a null
+     position means no replay support, not a reset. *)
+  let cursor =
+    match cursor with
+    | Some _ -> cursor
+    | None -> automation_watch_cursor item
+  in
   let position =
     Json.Object
       ((match automation_watch_agent item with

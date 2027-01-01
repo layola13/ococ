@@ -3108,11 +3108,13 @@ let events_check ~timeout_ms client ~name ~arguments =
         | Error _ -> None)
   in
   match known with
-  | Some known when List.mem "push" known.Mcp.event_type.delivery ->
+  | Some known
+    when Mcp.delivery_mode known.Mcp.event_type.delivery <> None ->
       if
         known.Mcp.arguments_match
           (Option.value ~default:(Json.Object []) arguments)
-      then Ok ()
+      then
+        Ok (Option.get (Mcp.delivery_mode known.Mcp.event_type.delivery))
       else
         Error
           (Mcp.Event_rejected
@@ -3128,31 +3130,15 @@ let events_check ~timeout_ms client ~name ~arguments =
            {
              code = -32023;
              message =
-               Printf.sprintf "No push event type %s on MCP server %s" name
+               Printf.sprintf
+                 "No push or poll event type %s on MCP server %s" name
                  client.name;
            })
 
-let events_stream ~timeout_ms client ~name ?arguments ?cursor ?max_age_ms
-    ~on_message () =
-  match events_check ~timeout_ms client ~name ~arguments with
-  | Error _ as error -> error
-  | Ok () ->
+let events_stream_push ~timeout_ms client ~name ?arguments ?cursor
+    ?max_age_ms ~on_message () =
       let params =
-        Json.Object
-          ([ ("name", Json.String name) ]
-          @ (match arguments with
-             | Some arguments -> [ ("arguments", arguments) ]
-             | None -> [])
-          @ (match cursor with
-             | Some (Some cursor) -> [ ("cursor", Json.String cursor) ]
-             | Some None -> [ ("cursor", Json.Null) ]
-             | None -> [])
-          @
-          match (cursor, max_age_ms) with
-          | Some (Some _), None -> [ ("maxAgeMs", Json.Number "3600000") ]
-          | _, Some max_age ->
-              [ ("maxAgeMs", Json.Number (string_of_int max_age)) ]
-          | _ -> [])
+        Mcp.events_params ~name ?arguments ?cursor ?max_age_ms ~poll:false ()
       in
       let headers =
         match Hashtbl.find_opt client.event_types name with
@@ -3196,19 +3182,36 @@ let events_stream ~timeout_ms client ~name ?arguments ?cursor ?max_age_ms
             Mutex.unlock stream.Mcp.queue_mutex;
             List.rev !drained
           in
+          let stopped = ref false in
           List.iter
             (fun message ->
-              match message with
-              | Mcp.Event_event { name = event_name; data; _ } ->
-                  let known = Hashtbl.find_opt client.event_types name in
-                  if
-                    event_name = name
-                    && Option.fold ~none:false
-                         ~some:(fun known -> known.Mcp.data_match data)
-                         known
-                  then on_message message
-              | _ -> on_message message)
+              if not !stopped then
+                match message with
+                | Mcp.Event_event { name = event_name; data; _ } ->
+                    let known = Hashtbl.find_opt client.event_types name in
+                    if
+                      event_name = name
+                      && Option.fold ~none:false
+                           ~some:(fun known -> known.Mcp.data_match data)
+                           known
+                    then stopped := not (on_message message)
+                | _ -> stopped := not (on_message message))
             messages;
+          if !stopped then begin
+            (* Watch closed: cancel the stream request; the worker
+               thread settles on its own and its notifications no
+               longer route anywhere. *)
+            ignore
+              (notify client ~timeout_ms:5_000 "notifications/cancelled"
+                 (Json.Object
+                    [
+                      ("requestId", Json.Number (string_of_int id));
+                      ("reason", Json.String "cancelled");
+                    ]));
+            ignore worker;
+            finish (Ok ())
+          end
+          else
           match stream.Mcp.terminated with
           | Some error ->
               ignore (Thread.join worker);
@@ -3259,6 +3262,93 @@ let events_stream ~timeout_ms client ~name ?arguments ?cursor ?max_age_ms
         loop ()
       in
       attempt false
+
+(* events/stream entry: push when offered (reconnecting from the
+   last cursor after a disconnect), polling fallback when the
+   type is poll-only (2.7 #75813). *)
+let events_stream ~timeout_ms client ~name ?arguments ?cursor ?max_age_ms
+    ~on_message () =
+  match events_check ~timeout_ms client ~name ~arguments with
+  | Error _ as error -> error
+  | Ok Mcp.Push ->
+      let last_cursor = ref cursor in
+      let stopped = ref false in
+      let tracking message =
+        (match message with
+         | Mcp.Event_active { cursor; _ } | Mcp.Event_heartbeat { cursor } ->
+             last_cursor := Some cursor
+         | Mcp.Event_event { cursor; _ } -> last_cursor := Some cursor
+         | Mcp.Event_error_message _ -> ());
+        let keep = on_message message in
+        if not keep then stopped := true;
+        keep
+      in
+      let rec reconnect failures =
+        match
+          events_stream_push ~timeout_ms client ~name ?arguments
+            ?cursor:!last_cursor ?max_age_ms ~on_message:tracking ()
+        with
+        | Error (Mcp.Event_failed _) as failure
+          when (not !stopped) && not client.closed ->
+            let backoff_ms = min 30_000 (1000 lsl min failures 5) in
+            Unix.sleepf (float_of_int backoff_ms /. 1000.0);
+            if client.closed then failure else reconnect (failures + 1)
+        | result -> result
+      in
+      reconnect 0
+  | Ok Mcp.Poll ->
+      let headers =
+        match Hashtbl.find_opt client.event_types name with
+        | Some known -> (
+            match Mcp.header_params known.Mcp.event_type.input_schema with
+            | Ok params ->
+                Mcp.param_headers params
+                  (Option.value ~default:(Json.Object []) arguments)
+            | Error _ -> [])
+        | None -> []
+      in
+      let relisted = ref false in
+      let rec poll (cursor : string option) =
+        let params =
+          Mcp.events_params ~name ?arguments ~cursor:cursor
+            ?max_age_ms ~poll:true ()
+        in
+        match
+          request ~headers client ~timeout_ms:(min timeout_ms 30_000)
+            "events/poll" params
+        with
+        | Ok result -> (
+            relisted := false;
+            match Hashtbl.find_opt client.event_types name with
+            | Some known -> Ok (Mcp.decode_poll_batch ~name known result)
+            | None ->
+                Error
+                  (Mcp.Poll_rejected
+                     {
+                       code = -32023;
+                       message =
+                         Printf.sprintf
+                           "No push or poll event type %s on MCP server %s"
+                           name client.name;
+                     }))
+        | Error (Rpc_code { code; _ })
+          when code = Mcp.header_mismatch_code && not !relisted ->
+            relisted := true;
+            (match events_list ~timeout_ms client with
+             | Ok _ -> poll cursor
+             | Error error ->
+                 Error (Mcp.Poll_transient (error_to_string error)))
+        | Error (Rpc_code { code; message })
+          when List.mem code Mcp.poll_rejected_codes ->
+            Error (Mcp.Poll_rejected { code; message })
+        | Error error ->
+            if is_transient error then
+              Error (Mcp.Poll_transient (error_to_string error))
+            else Error (Mcp.Poll_fatal (error_to_string error))
+      in
+      Mcp.events_poll_loop ~poll ~closed:(fun () -> client.closed)
+        ~initial_cursor:(match cursor with Some cursor -> cursor | None -> None)
+        ~on_message
 
 let skills_list ~timeout_ms client =
   if not (skills_offered client) then

@@ -173,10 +173,25 @@ let parse_token_response body =
             }
       | _ -> Error "token response is missing access_token or refresh_token")
 
-let is_invalid_grant body =
+let oauth_error_code body =
   match Json.parse body with
-  | Ok json -> Json.find "error" json = Some (Json.String "invalid_grant")
-  | Error _ -> false
+  | Ok json -> (
+      match Json.find "error" json with
+      | Some (Json.String code) when code <> "" -> Some code
+      | _ -> None)
+  | Error _ -> None
+
+let is_invalid_grant body = oauth_error_code body = Some "invalid_grant"
+
+(* 2.7 #76199: a rejected client registration surfaces as
+   invalid_client (or unauthorized_client) on refresh; the code
+   itself must reach the caller so the dead credential is signed
+   out and the next login re-registers, instead of a generic
+   "Request failed" that keeps retrying the rejected client. *)
+let refresh_rejected_code = function
+  | Some ("invalid_grant" | "invalid_client" | "unauthorized_client" as code) ->
+      Some code
+  | _ -> None
 
 let form_encode pairs =
   let encode text =
@@ -269,11 +284,11 @@ let refresh_via_endpoint ~url ~client_id ?resource ?headers ?rejected_message
             match parse_token_response body with
             | Ok tokens -> Ok (apply_token_response ~now_ms current tokens)
             | Error message -> Error message
-          else if is_invalid_grant body then
-            Error
-              (Option.value rejected_message
-                 ~default:(Printf.sprintf "Request failed: %d" status))
-          else Error (Printf.sprintf "Request failed: %d" status))
+          else
+            match refresh_rejected_code (oauth_error_code body) with
+            | Some code ->
+                Error (Option.value rejected_message ~default:code)
+            | None -> Error (Printf.sprintf "Request failed: %d" status))
 
 (* --- External credential token fetch with expiry cache (azure.ts:
    reuse while more than five minutes remain) --- *)

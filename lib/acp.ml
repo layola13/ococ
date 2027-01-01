@@ -361,33 +361,45 @@ type prompt_content = {
   slash : (string * string) option; (* name, args *)
 }
 
-(* prompt.ts detectSlashCommand: trim, split on any whitespace;
-   "/ name" has an empty name and is not a command. *)
+(* prompt.ts detectSlashCommand (2.7 #69012): trim, then
+   slash, name, separator, args -- only the
+   separator after the command name is dropped; argument
+   whitespace is preserved verbatim. "/ name" has an empty name
+   and is not a command. ASCII whitespace stands in for JS \s. *)
 let detect_slash text =
   let trimmed = String.trim text in
-  if trimmed = "" || trimmed.[0] <> '/' then None
+  let length = String.length trimmed in
+  if length = 0 || trimmed.[0] <> '/' then None
   else
-    let rest = String.sub trimmed 1 (String.length trimmed - 1) in
-    let parts =
-      let buf = Buffer.create 16 in
-      let acc = ref [] in
-      String.iter
-        (fun c ->
-          if c = ' ' || c = '\t' || c = '\n' || c = '\r' then begin
-            acc := Buffer.contents buf :: !acc;
-            Buffer.clear buf
-          end
-          else Buffer.add_char buf c)
-        rest;
-      List.rev (Buffer.contents buf :: !acc)
-      |> List.filter (fun part -> part <> "")
+    let is_space c =
+      c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\012'
+      || c = '\011'
     in
-    if rest <> "" && (rest.[0] = ' ' || rest.[0] = '\t' || rest.[0] = '\n')
-    then None
+    let name_end = ref 1 in
+    while !name_end < length && not (is_space trimmed.[!name_end]) do
+      incr name_end
+    done;
+    if !name_end = 1 then None
     else
-      match parts with
-      | [] -> None
-      | name :: args -> Some (name, String.concat " " args)
+      let name = String.sub trimmed 1 (!name_end - 1) in
+      (* separator: [^\S\n]*\n preferred, else a \s+ run *)
+      let scan = ref !name_end in
+      while
+        !scan < length && is_space trimmed.[!scan] && trimmed.[!scan] <> '\n'
+      do
+        incr scan
+      done;
+      let args_start =
+        if !scan < length && trimmed.[!scan] = '\n' then !scan + 1
+        else begin
+          let run = ref !name_end in
+          while !run < length && is_space trimmed.[!run] do
+            incr run
+          done;
+          !run
+        end
+      in
+      Some (name, String.sub trimmed args_start (length - args_start))
 
 (* content.ts promptContentToParts + prompt.ts prepare: audience
    assistant = synthetic (hidden from visible text), audience user
@@ -396,12 +408,22 @@ let detect_slash text =
    file; resource_link file:/zed: becomes a file, anything else a
    markdown link reference in the text; an unreadable file://
    reference degrades to the link reference. *)
+let audience_of block =
+  match field "annotations" block with
+  | Some annotations -> array_field "audience" annotations
+  | None -> None
+
+(* 2.7: blocks annotated for the user only never reach the model,
+   whatever their type (text already behaved this way). *)
+let user_only block = audience_of block = Some [ Json.String "user" ]
+
 let prepare_prompt blocks =
   let nonempty = function Some value when value <> "" -> Some value | _ -> None in
   let image_without_data =
     List.exists
       (fun block ->
-        string_field "type" block = Some "image"
+        (not (user_only block))
+        && string_field "type" block = Some "image"
         && nonempty (string_field "data" block) = None
         && nonempty (string_field "uri" block) = None)
       blocks
@@ -513,16 +535,12 @@ let prepare_prompt blocks =
             match string_field "text" block with
             | None -> ()
             | Some text ->
-                let audience =
-                  match field "annotations" block with
-                  | Some annotations -> array_field "audience" annotations
-                  | None -> None
-                in
-                (match audience with
+                (match audience_of block with
                  | Some [ Json.String "assistant" ] ->
                      synthetic := text :: !synthetic
                  | Some [ Json.String "user" ] -> ()
                  | _ -> add_text text))
+        | Some "image" when user_only block -> ()
         | Some "image" -> (
             let mime =
               Option.value (string_field "mimeType" block)
@@ -544,10 +562,12 @@ let prepare_prompt blocks =
                          (Option.value (filename_from_uri (Some uri))
                             ~default:"image"))
                 | None -> ()))
+        | Some "resource_link" when user_only block -> ()
         | Some "resource_link" -> (
             match string_field "uri" block with
             | Some uri -> resource_link uri (string_field "name" block)
             | None -> ())
+        | Some "resource" when user_only block -> ()
         | Some "resource" -> (
             match field "resource" block with
             | None -> ()
@@ -673,6 +693,96 @@ let agent_thought_chunk ~message_id ~ordinal text =
       ("content", text_content text);
     ]
 
+(* 2.7 #76172/#76121 live translation fold: each assistant text
+   or reasoning part gets its own messageId (ordinal per kind,
+   mirroring replay), and an end event emits whatever final text
+   was never streamed -- the missing suffix when the final text
+   extends the streamed text, the whole text when nothing
+   streamed, and nothing when the final text rewrites what was
+   already sent. *)
+type part_translator = {
+  assistant_id : string;
+  parts : (string, int * Buffer.t) Hashtbl.t;
+  mutable text_parts : int;
+  mutable reasoning_parts : int;
+}
+
+let create_part_translator ~assistant_id =
+  {
+    assistant_id;
+    parts = Hashtbl.create 8;
+    text_parts = 0;
+    reasoning_parts = 0;
+  }
+
+let part_state translator kind id =
+  let key = kind ^ ":" ^ id in
+  match Hashtbl.find_opt translator.parts key with
+  | Some state -> state
+  | None ->
+      let ordinal =
+        if kind = "text" then begin
+          let ordinal = translator.text_parts in
+          translator.text_parts <- ordinal + 1;
+          ordinal
+        end
+        else begin
+          let ordinal = translator.reasoning_parts in
+          translator.reasoning_parts <- ordinal + 1;
+          ordinal
+        end
+      in
+      let state = (ordinal, Buffer.create 64) in
+      Hashtbl.replace translator.parts key state;
+      state
+
+let part_chunk translator kind ordinal text =
+  if kind = "text" then
+    agent_message_chunk
+      ~message_id:
+        (Printf.sprintf "%s:text:%d" translator.assistant_id ordinal)
+      text
+  else
+    agent_thought_chunk ~message_id:translator.assistant_id ~ordinal text
+
+let translate_part_event translator event =
+  let delta kind id text =
+    let ordinal, streamed = part_state translator kind id in
+    Buffer.add_string streamed text;
+    [ part_chunk translator kind ordinal text ]
+  in
+  let finish kind id final =
+    let ordinal, streamed = part_state translator kind id in
+    Hashtbl.remove translator.parts (kind ^ ":" ^ id);
+    match final with
+    | None -> []
+    | Some final ->
+        let sent = Buffer.contents streamed in
+        let sent_length = String.length sent in
+        if
+          String.length final > sent_length
+          && String.sub final 0 sent_length = sent
+        then
+          [
+            part_chunk translator kind ordinal
+              (String.sub final sent_length
+                 (String.length final - sent_length));
+          ]
+        else []
+  in
+  match event with
+  | Turn.Text_start { id; _ } ->
+      ignore (part_state translator "text" id);
+      []
+  | Turn.Reasoning_start { id; _ } ->
+      ignore (part_state translator "reasoning" id);
+      []
+  | Turn.Text_delta { id; text; _ } -> delta "text" id text
+  | Turn.Reasoning_delta { id; text; _ } -> delta "reasoning" id text
+  | Turn.Text_end { id; text; _ } -> finish "text" id text
+  | Turn.Reasoning_end { id; text; _ } -> finish "reasoning" id text
+  | _ -> []
+
 let tool_call ~tool_call_id ~title ?kind ?status ?raw_input () =
   obj
     ([
@@ -777,6 +887,9 @@ type attached = {
   session : Session.t;
   cwd : string;
   additional_directories : string list;
+  (* ACP mcpServers admitted with this attach (2.7 #71965: they
+     are registered on attach and removed on close/delete). *)
+  mcp_servers : Json.t list;
   mutable prompted : bool;
   mutable cancelled : bool;
 }
@@ -815,14 +928,24 @@ type catalog = {
   models : catalog_model list;
   modes : catalog_mode list;
   default_model : (string * string) option;
+  (* 2.7 #71015: the default agent's pinned model variant, reported
+     as the effort currentValue for a fresh session. *)
+  default_variant : string option;
   default_mode : string option;
   commands : (string * string) list;
   skills : (string * string) list;
 }
 
 let empty_catalog =
-  { models = []; modes = []; default_model = None; default_mode = None;
-    commands = []; skills = [] }
+  {
+    models = [];
+    modes = [];
+    default_model = None;
+    default_variant = None;
+    default_mode = None;
+    commands = [];
+    skills = [];
+  }
 
 type server = {
   version : string;
@@ -876,6 +999,10 @@ type server = {
   (* session/cancel + close interrupt the running turn
      (turn.ts cancel/close -> session.interrupt). *)
   mutable cancel_handler : (string -> unit) option;
+  (* Host MCP registry seam: add/remove the ACP session's
+     mcpServers (session id, raw ACP server objects). *)
+  mutable mcp_add : (string -> Json.t list -> unit) option;
+  mutable mcp_remove : (string -> Json.t list -> unit) option;
   (* turn.ts FiberMap: one active prompt per session; a second
      concurrent prompt fails instead of queueing behind dispatch. *)
   active_prompts : (string, unit) Hashtbl.t;
@@ -913,6 +1040,8 @@ let create_server ?(version = default_version) ?(config_options = fun _ -> [])
     persist;
     db;
     cancel_handler = None;
+    mcp_add = None;
+    mcp_remove = None;
     active_prompts = Hashtbl.create 8;
     state_mutex = Mutex.create ();
     dispatches = Hashtbl.create 8;
@@ -2278,11 +2407,20 @@ let replay_updates ?(compaction = false) ~cwd (message : Message.t) :
       in
       ignore reasoning_total;
       let ordinal = ref (-1) in
+      let text_ordinal = ref (-1) in
       List.concat_map
         (fun part ->
           match part with
           | Message.Text { text; _ } ->
-              [ agent_message_chunk ~message_id:base.id text ]
+              (* 2.7 #76172: each assistant text part carries its
+                 own messageId, like reasoning parts already did. *)
+              incr text_ordinal;
+              [
+                agent_message_chunk
+                  ~message_id:
+                    (Printf.sprintf "%s:text:%d" base.id !text_ordinal)
+                  text;
+              ]
           | Message.Reasoning { text; _ } ->
               incr ordinal;
               [
@@ -2432,19 +2570,40 @@ let request_permission server ?child ~cwd request =
       | Ok response -> Ok (permission_reply_of_response response)
       | Error _ as error -> error)
 
-let attach server session cwd additional_directories =
+let attach server session cwd additional_directories ?(mcp_servers = [])
+    () =
+  (* Re-attaching a session replaces its MCP servers: the old
+     attach's servers come down before the new ones go up. *)
+  (match
+     with_state server (fun () ->
+         Hashtbl.find_opt server.attached session.Session.id)
+   with
+   | Some previous when previous.mcp_servers <> [] -> (
+       match server.mcp_remove with
+       | Some remove -> remove session.Session.id previous.mcp_servers
+       | None -> ())
+   | _ -> ());
   let attached =
     {
       session;
       cwd;
       additional_directories;
+      mcp_servers;
       prompted = false;
       cancelled = false;
     }
   in
   with_state server (fun () ->
       Hashtbl.replace server.attached session.Session.id attached);
+  (match (server.mcp_add, mcp_servers) with
+   | Some add, _ :: _ -> add session.Session.id mcp_servers
+   | _ -> ());
   attached
+
+let detach_mcp server attached =
+  match (server.mcp_remove, attached.mcp_servers) with
+  | Some remove, _ :: _ -> remove attached.session.Session.id attached.mcp_servers
+  | _ -> ()
 
 let require_attached server session_id =
   match
@@ -2453,6 +2612,31 @@ let require_attached server session_id =
   | Some attached -> Ok attached
   | None -> Error (session_not_found session_id)
 
+
+(* 2.7 #68550: legacy ACP session modes ride alongside the mode
+   config option in new/load/resume/fork responses. *)
+let legacy_modes catalog attached =
+  obj
+    [
+      ( "currentModeId",
+        str
+          (match attached.session.Session.agent with
+           | Some agent -> agent
+           | None -> Option.value catalog.default_mode ~default:"build") );
+      ( "availableModes",
+        arr
+          (List.map
+             (fun (mode : catalog_mode) ->
+               obj
+                 ([
+                    ("id", str mode.mode_id); ("name", str mode.mode_name);
+                  ]
+                 |> opt_field "description"
+                      (match mode.mode_description with
+                       | Some "" | None -> None
+                       | Some text -> Some (str text))))
+             catalog.modes) );
+    ]
 
 (* config-option.ts configOptions: model select (sorted by
    provider then name), effort select when the current model has
@@ -2482,8 +2666,13 @@ let config_options_of server attached catalog =
     in
     let current_variant =
       match session.Session.model with
-      | Some model -> model.Message.variant
-      | None -> None
+      | Some model -> (
+          match model.Message.variant with
+          | Some _ as variant -> variant
+          | None ->
+              if current = catalog.default_model then catalog.default_variant
+              else None)
+      | None -> catalog.default_variant
     in
     let select_variant =
       match current_variant with
@@ -2664,7 +2853,7 @@ let new_session server params =
   | Ok additional -> (
       match supported_mcp_servers params with
       | Error e -> Error e
-      | Ok _ -> (
+      | Ok mcp_servers -> (
           match get_catalog server cwd with
           | Error e -> Error e
           | Ok catalog ->
@@ -2676,13 +2865,16 @@ let new_session server params =
                 | Ok session -> session
                 | Error _ -> Session.create_new ~location ()
               in
-              let attached = attach server session cwd additional in
+              let attached =
+                attach server session cwd additional ~mcp_servers ()
+              in
               server.persist attached.session;
               queue_attach_updates server attached catalog;
               Ok
                 (obj
                    [
                      ("sessionId", str attached.session.Session.id);
+                     ("modes", legacy_modes catalog attached);
                      ( "configOptions",
                        arr (config_options_of server attached catalog) );
                    ])))
@@ -2701,7 +2893,7 @@ let get_existing server params ~attach_catalog =
   | Ok additional -> (
       match supported_mcp_servers params with
       | Error e -> Error e
-      | Ok _ ->
+      | Ok mcp_servers ->
           (* ACPClient.decodeSessionID: a non-"ses" id is an
              invalid request on the sessionID field. *)
           if
@@ -2726,22 +2918,25 @@ let get_existing server params ~attach_catalog =
                   Error
                     (session_directory_mismatch ~session_id ~cwd
                        ~directory:session.Session.location.directory)
-                else if not attach_catalog then Ok (session, additional, None)
+                else if not attach_catalog then
+                  Ok (session, additional, None, mcp_servers)
                 else
                   match
                     get_catalog server session.Session.location.directory
                   with
                   | Error e -> Error e
-                  | Ok catalog -> Ok (session, additional, Some catalog))
+                  | Ok catalog ->
+                      Ok (session, additional, Some catalog, mcp_servers))
 
 (* session/load replays history as session/update notifications
    before the response (replay.ts history); resume does not. *)
 let load_session server ~emit params =
   match get_existing server params ~attach_catalog:true with
   | Error e -> Error e
-  | Ok (session, additional, Some catalog) ->
+  | Ok (session, additional, Some catalog, mcp_servers) ->
       let attached =
         attach server session session.Session.location.directory additional
+          ~mcp_servers ()
       in
       List.iter
         (List.iter emit)
@@ -2750,21 +2945,28 @@ let load_session server ~emit params =
       queue_attach_updates server attached catalog;
       Ok
         (obj
-           [ ("configOptions", arr (config_options_of server attached catalog)) ])
-  | Ok (_, _, None) -> Error (from_unknown ())
+           [
+             ("modes", legacy_modes catalog attached);
+             ("configOptions", arr (config_options_of server attached catalog));
+           ])
+  | Ok (_, _, None, _) -> Error (from_unknown ())
 
 let resume_session server params =
   match get_existing server params ~attach_catalog:true with
   | Error e -> Error e
-  | Ok (session, additional, Some catalog) ->
+  | Ok (session, additional, Some catalog, mcp_servers) ->
       let attached =
         attach server session session.Session.location.directory additional
+          ~mcp_servers ()
       in
       queue_attach_updates server attached catalog;
       Ok
         (obj
-           [ ("configOptions", arr (config_options_of server attached catalog)) ])
-  | Ok (_, _, None) -> Error (from_unknown ())
+           [
+             ("modes", legacy_modes catalog attached);
+             ("configOptions", arr (config_options_of server attached catalog));
+           ])
+  | Ok (_, _, None, _) -> Error (from_unknown ())
 
 (* session/fork: a new root session carrying a copy of the source
    history (fresh message ids, fork boundary recorded), inheriting
@@ -2773,7 +2975,7 @@ let resume_session server params =
 let fork_session server params =
   match get_existing server params ~attach_catalog:false with
   | Error e -> Error e
-  | Ok (parent, additional, _) -> (
+  | Ok (parent, additional, _, mcp_servers) -> (
       match
         Session_store.create server.store ?agent:parent.Session.agent
           ?model:parent.Session.model
@@ -2843,13 +3045,14 @@ let fork_session server params =
           | Ok catalog ->
               let attached =
                 attach server forked forked.Session.location.directory
-                  additional
+                  additional ~mcp_servers ()
               in
               queue_attach_updates server attached catalog;
               Ok
                 (obj
                    [
                      ("sessionId", str forked.Session.id);
+                     ("modes", legacy_modes catalog attached);
                      ( "configOptions",
                        arr (config_options_of server attached catalog) );
                    ]))
@@ -2941,7 +3144,14 @@ let list_sessions server params =
 let delete_session server params =
   let session_id = Option.value (string_field "sessionId" params) ~default:"" in
   ignore (Session_store.remove server.store session_id);
-  with_state server (fun () -> Hashtbl.remove server.attached session_id);
+  (match
+     with_state server (fun () ->
+         let attached = Hashtbl.find_opt server.attached session_id in
+         Hashtbl.remove server.attached session_id;
+         attached)
+   with
+   | Some attached -> detach_mcp server attached
+   | None -> ());
   Ok (obj [])
 
 let close_session server params =
@@ -2957,7 +3167,9 @@ let close_session server params =
       (* service.ts discardUnprompted: closing a never-prompted empty
          session removes it instead of keeping it. *)
       if (not attached.prompted) && Session.count attached.session = 0 then
-        ignore (Session_store.remove server.store session_id)
+        ignore (Session_store.remove server.store session_id);
+      (* 2.7 #71965: a closed session's MCP servers come down. *)
+      detach_mcp server attached
   | None -> ());
   with_state server (fun () -> Hashtbl.remove server.attached session_id);
   Ok (obj [])

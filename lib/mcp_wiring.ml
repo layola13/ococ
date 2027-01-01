@@ -1283,6 +1283,11 @@ and connect_pooled registry server key =
   | `Joined slot -> (
       match Some slot with
   | Some slot ->
+      (* 2.7 #76647: a holder rejoining the pool after a
+         disconnect/reconnect refreshes the pooled catalog from
+         the live connection instead of serving the slot's stale
+         copy; a first join takes the slot copy as before. *)
+      let reconnect = server.ever_connected in
       server.connection <- Some slot.s_connection;
       server.shared <- true;
       server.pool_key <- Some key;
@@ -1293,6 +1298,27 @@ and connect_pooled registry server key =
       server.prompts_stale <- slot.s_prompts_stale;
       server.skills <- slot.s_skills;
       server.status <- Mcp.Connected;
+      if reconnect then begin
+        refresh_tools registry server;
+        load_prompts registry server slot.s_connection;
+        load_skills registry server slot.s_connection;
+        with_pool_lock (fun () ->
+            match Hashtbl.find_opt pool_slots key with
+            | Some current when current == slot ->
+                slot.s_prompts <- server.prompts;
+                slot.s_prompts_stale <- server.prompts_stale;
+                slot.s_skills <- server.skills;
+                List.iter
+                  (fun (_, holder) ->
+                    if holder != server then begin
+                      holder.prompts <-
+                        List.map (rename_prompt holder.name) server.prompts;
+                      holder.prompts_stale <- server.prompts_stale;
+                      holder.skills <- server.skills
+                    end)
+                  slot.s_holders
+            | _ -> ())
+      end;
       capture_listing registry server;
       List.iter
         (fun kind -> record_changed registry kind server.name)
@@ -1569,9 +1595,11 @@ and load_prompts registry server connection =
         Result.map_error Mcp_remote.error_to_string
           (Mcp_remote.prompts_list ~timeout_ms:timeout client)
   in
-  server.prompts <-
-    List.map (rename_prompt server.name) (Result.value ~default:[] result);
-  server.prompts_stale <- false;
+  (match result with
+   | Ok prompts ->
+       server.prompts <- List.map (rename_prompt server.name) prompts;
+       server.prompts_stale <- false
+   | Error _ -> ());
   record_changed registry "mcp.prompts.changed" server.name
 
 and load_skills registry server connection =
@@ -1583,7 +1611,9 @@ and load_skills registry server connection =
         Result.map_error Mcp_remote.error_to_string
           (Mcp_remote.skills_list ~timeout_ms:timeout client)
   in
-  server.skills <- Result.value ~default:[] result;
+  (match result with
+   | Ok skills -> server.skills <- skills
+   | Error _ -> ());
   record_changed registry "mcp.skills.changed" server.name
 
 and connect_private registry server ?force_protocol () =

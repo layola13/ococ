@@ -26170,6 +26170,9 @@ let acp_command args =
              route through emit_child_live (child.ts project). *)
           let make_translator ~cwd ~sink =
             let assistant_id = Message.create_id () in
+            let part_translator =
+              Acp.create_part_translator ~assistant_id
+            in
             let events = ref [] in
             let emit = sink in
                 let tools = Hashtbl.create 8 in
@@ -26188,14 +26191,12 @@ let acp_command args =
                 let emit_event event =
                   events := event :: !events;
                   match event with
-                  | Turn.Text_delta { text; _ } ->
-                      emit
-                        (Acp.agent_message_chunk ~message_id:assistant_id
-                           text)
-                  | Turn.Reasoning_delta { text; _ } ->
-                      emit
-                        (Acp.agent_thought_chunk ~message_id:assistant_id
-                           ~ordinal:0 text)
+                  | Turn.Text_start _ | Turn.Text_delta _
+                  | Turn.Text_end _ | Turn.Reasoning_start _
+                  | Turn.Reasoning_delta _ | Turn.Reasoning_end _ ->
+                      (* 2.7: per-part messageIds, end-event text *)
+                      List.iter emit
+                        (Acp.translate_part_event part_translator event)
                   | Turn.Tool_input_start { id; name; _ } ->
                       ignore (tool_of id (Some name));
                       emit
@@ -26778,36 +26779,63 @@ let acp_command args =
                       (skill.id, Option.value skill.description ~default:""))
                 (skills_of ~directory:cwd ctx)
             in
-            {
-              Acp.models;
-              modes;
+            let default_model =
               (* catalog.ts read: the preferred default (the
                  location config's model, else model.default) when
                  it is in the enabled list, else the first model. *)
-              default_model =
-                (let preferred =
-                   match config.Config.model with
-                   | Some (ref : Model_ref.t) ->
-                       Some (ref.provider_id, ref.model_id)
-                   | None ->
-                       Option.map
-                         (fun (ref : Message.model_ref) ->
-                           (ref.providerID, ref.id))
-                         (default_model_ref ctx)
-                 in
-                 match preferred with
-                 | Some (provider_id, model_id)
-                   when List.exists
-                          (fun (model : Acp.catalog_model) ->
-                            model.provider_id = provider_id
-                            && model.model_id = model_id)
-                          models ->
-                     preferred
-                 | _ -> (
-                     match models with
-                     | model :: _ ->
-                         Some (model.provider_id, model.model_id)
-                     | [] -> None));
+              let preferred =
+                match config.Config.model with
+                | Some (ref : Model_ref.t) ->
+                    Some (ref.provider_id, ref.model_id)
+                | None ->
+                    Option.map
+                      (fun (ref : Message.model_ref) ->
+                        (ref.providerID, ref.id))
+                      (default_model_ref ctx)
+              in
+              match preferred with
+              | Some (provider_id, model_id)
+                when List.exists
+                       (fun (model : Acp.catalog_model) ->
+                         model.provider_id = provider_id
+                         && model.model_id = model_id)
+                       models ->
+                  preferred
+              | _ -> (
+                  match models with
+                  | model :: _ -> Some (model.provider_id, model.model_id)
+                  | [] -> None)
+            in
+            (* 2.7 #71015: report the default agent's pinned
+               variant when its pinned model is the default model;
+               a config model variant counts the same way. *)
+            let default_variant =
+              let pinned =
+                match Agent.selected_default agents with
+                | Some agent -> (
+                    match agent.Agent.model with
+                    | Some (ref : Model_ref.t)
+                      when Some (ref.provider_id, ref.model_id)
+                           = default_model ->
+                        ref.variant
+                    | _ -> None)
+                | None -> None
+              in
+              match pinned with
+              | Some _ -> pinned
+              | None -> (
+                  match config.Config.model with
+                  | Some (ref : Model_ref.t)
+                    when Some (ref.provider_id, ref.model_id)
+                         = default_model ->
+                      ref.variant
+                  | _ -> None)
+            in
+            {
+              Acp.models;
+              modes;
+              default_model;
+              default_variant;
               default_mode =
                 Option.map
                   (fun (agent : Agent.info) -> agent.id)
@@ -26826,6 +26854,133 @@ let acp_command args =
             Some
               (fun session_id ->
                 ignore (Session_execution.interrupt session_id));
+          (* 2.7 #71965: ACP mcpServers register into the shared
+             MCP registry on attach and come down on close/delete.
+             Same-name servers are refcounted across sessions; the
+             last close removes (and disconnects) the server. *)
+          let acp_mcp_refcounts = Hashtbl.create 8 in
+          let acp_mcp_registry () =
+            match !namespace_mcp_registry with
+            | Some registry -> registry
+            | None ->
+                let registry =
+                  Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+                    ~directory:(Sys.getcwd ()) ~version
+                    ~managed:
+                      (Managed_policy.statements_of_entries
+                         ctx.config_entries)
+                    ~apps:(flag_enabled ctx "mcp_apps")
+                    ~form_state:ctx.deep
+                    ?kv_db:(Option.map Store_wiring.db ctx.wired)
+                    ?workspace_id:None ~credentials:ctx.credentials
+                    ?identity_service:(identity_service_of ctx)
+                    ~identities:
+                      (Identity_wire.configured
+                         (Cli_wire.entries_configs ctx.config_entries))
+                    ctx.config
+                in
+                ignore (Mcp_wiring.connect_all registry);
+                namespace_mcp_registry := Some registry;
+                registry
+          in
+          let acp_mcp_config server_json =
+            let field name = Json.find name server_json in
+            let string_field name =
+              Option.bind (field name) Json.as_string
+            in
+            let pairs name =
+              match field name with
+              | Some (Json.Array items) ->
+                  List.filter_map
+                    (fun item ->
+                      match
+                        ( Option.bind (Json.find "name" item) Json.as_string,
+                          Option.bind (Json.find "value" item) Json.as_string
+                        )
+                      with
+                      | Some key, Some value -> Some (key, Json.String value)
+                      | _ -> None)
+                    items
+              | _ -> []
+            in
+            match (string_field "name", string_field "type") with
+            | Some name, Some "http" -> (
+                match string_field "url" with
+                | Some url ->
+                    Some
+                      ( name,
+                        Json.Object
+                          [
+                            ("type", Json.String "remote");
+                            ("url", Json.String url);
+                            ("headers", Json.Object (pairs "headers"));
+                          ] )
+                | None -> None)
+            | Some name, None -> (
+                match string_field "command" with
+                | Some command ->
+                    let args =
+                      match field "args" with
+                      | Some (Json.Array items) ->
+                          List.filter_map Json.as_string items
+                      | _ -> []
+                    in
+                    Some
+                      ( name,
+                        Json.Object
+                          [
+                            ("type", Json.String "local");
+                            ( "command",
+                              Json.Array
+                                (List.map
+                                   (fun part -> Json.String part)
+                                   (command :: args)) );
+                            ("environment", Json.Object (pairs "env"));
+                          ] )
+                | None -> None)
+            | _ -> None
+          in
+          server.Acp.mcp_add <-
+            Some
+              (fun _session_id servers ->
+                let registry = acp_mcp_registry () in
+                List.iter
+                  (fun server_json ->
+                    match acp_mcp_config server_json with
+                    | Some (name, config) ->
+                        Hashtbl.replace acp_mcp_refcounts name
+                          (1
+                          + Option.value
+                              (Hashtbl.find_opt acp_mcp_refcounts name)
+                              ~default:0);
+                        Mcp_wiring.add_server registry name config
+                    | None -> ())
+                  servers);
+          server.Acp.mcp_remove <-
+            Some
+              (fun _session_id servers ->
+                match !namespace_mcp_registry with
+                | None -> ()
+                | Some registry ->
+                    List.iter
+                      (fun server_json ->
+                        match acp_mcp_config server_json with
+                        | Some (name, _) -> (
+                            let remaining =
+                              Option.value
+                                (Hashtbl.find_opt acp_mcp_refcounts name)
+                                ~default:1
+                              - 1
+                            in
+                            if remaining <= 0 then begin
+                              Hashtbl.remove acp_mcp_refcounts name;
+                              ignore (Mcp_wiring.remove_server registry name)
+                            end
+                            else
+                              Hashtbl.replace acp_mcp_refcounts name
+                                remaining)
+                        | None -> ())
+                      servers);
           server.Acp.steer_handler <-
             Some
               (fun session_id prepared ->
@@ -29187,12 +29342,10 @@ let configure_automation_hooks ctx ~mcp_registry =
             Mcp_wiring.events_stream mcp_registry ~server ~name:event_name
               ?arguments ~cursor:cursor
               ~on_message:(fun message ->
-                ignore
-                  (match message with
+                match message with
                 | Mcp.Event_active { cursor; truncated } ->
                     ignore truncated;
-                    on_update
-                      (Server_gap.Watch_position { cursor })
+                    on_update (Server_gap.Watch_position { cursor })
                 | Mcp.Event_heartbeat { cursor } ->
                     on_update (Server_gap.Watch_position { cursor })
                 | Mcp.Event_event { event_id; timestamp; data; cursor; _ } ->
@@ -29209,7 +29362,7 @@ let configure_automation_hooks ctx ~mcp_registry =
                            cursor;
                            truncated = false;
                          })
-                   | Mcp.Event_error_message _ -> false))
+                | Mcp.Event_error_message _ -> true)
               ()
           with
           | Ok () -> Ok ()
@@ -30342,8 +30495,24 @@ let mcp_authorize ctx (plan : Mcp_wiring.auth_plan) =
                               match Mcp_remote.decode_client_information json with
                               | Some client -> Ok client
                               | None ->
-                                  Error
-                                    "OAuth client registration did not return a client_id")
+                                  (* 2.7 #76199: surface a rejected
+                                     registration (invalid_client
+                                     etc.) instead of a generic
+                                     missing-client_id error. *)
+                                  let oauth_error =
+                                    Mcp_remote.parse_oauth_error
+                                      response.body
+                                  in
+                                  if oauth_error.code <> "server_error"
+                                  then
+                                    Error
+                                      (Printf.sprintf
+                                         "OAuth client registration rejected (%s): %s"
+                                         oauth_error.code
+                                         oauth_error.message)
+                                  else
+                                    Error
+                                      "OAuth client registration did not return a client_id")
                           | Error _ ->
                               Error "OAuth client registration failed"))));
           open_url =
@@ -30440,7 +30609,19 @@ let mcp_authorize ctx (plan : Mcp_wiring.auth_plan) =
               | Error _ as error -> error
               | Ok response -> (
                   match Json.parse response.body with
-                  | Ok json -> Mcp_remote.decode_tokens json
+                  | Ok json -> (
+                      match Mcp_remote.decode_tokens json with
+                      | Ok _ as ok -> ok
+                      | Error _ as failure ->
+                          let oauth_error =
+                            Mcp_remote.parse_oauth_error response.body
+                          in
+                          if oauth_error.code <> "server_error" then
+                            Error
+                              (Printf.sprintf
+                                 "OAuth token exchange rejected (%s): %s"
+                                 oauth_error.code oauth_error.message)
+                          else failure)
                   | Error _ -> Error "OAuth token response was not JSON"));
         }
       in

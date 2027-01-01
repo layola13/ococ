@@ -302,7 +302,7 @@ let () =
   (match
      Mcp_wiring.events_stream registry ~server:"ext" ~name:"tick"
        ~arguments:(parse {|{"channel":"news"}|})
-       ~on_message:(fun m -> messages := m :: !messages)
+       ~on_message:(fun m -> messages := m :: !messages; true)
        ()
    with
    | Ok () -> ()
@@ -320,7 +320,7 @@ let () =
   (* rejected check: unknown type *)
   (match
      Mcp_wiring.events_stream registry ~server:"ext" ~name:"nope"
-       ~on_message:(fun _ -> ()) ()
+       ~on_message:(fun _ -> true) ()
    with
    | Error (Mcp.Event_rejected { code = -32023; _ }) -> ()
    | _ -> failwith "expected -32023 rejection");

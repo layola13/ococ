@@ -1970,6 +1970,162 @@ let decode_event_notification method_name params =
           | _ -> None))
   | _ -> None
 
+(* ---------- MCP Events polling fallback (2.7 #75813) ---------- *)
+
+type event_delivery_mode = Push | Poll
+
+(* Delivery preference: push streams when offered, polling when
+   only poll is offered; webhook-only stays unsupported. *)
+let delivery_mode delivery =
+  if List.mem "push" delivery then Some Push
+  else if List.mem "poll" delivery then Some Poll
+  else None
+
+type poll_batch = {
+  messages : event_message list;
+  cursor : string option;
+  truncated : bool;
+  has_more : bool;
+  next_poll_ms : int option;
+}
+
+type poll_failure =
+  | Poll_rejected of { code : int; message : string }
+  | Poll_transient of string
+  | Poll_fatal of string
+
+let poll_rejected_codes = [ -32601; -32602; -32023; -32024; -32026 ]
+
+(* events/poll result: occurrences decode like push notifications
+   (malformed or schema-mismatching ones drop), but carry no
+   cursor of their own -- the batch cursor checkpoints only after
+   the whole batch is delivered, so a mid-batch crash replays. *)
+let decode_poll_batch ~name known result =
+  match result with
+  | Json.Object fields ->
+      let occurrences =
+        match List.assoc_opt "events" fields with
+        | Some (Json.Array items) -> items
+        | _ -> []
+      in
+      let messages =
+        List.filter_map
+          (fun occurrence ->
+            match occurrence with
+            | Json.Object entry -> (
+                match
+                  ( string_field entry "eventId",
+                    string_field entry "name",
+                    string_field entry "timestamp",
+                    List.assoc_opt "data" entry )
+                with
+                | Some event_id, Some event_name, Some timestamp,
+                  Some (Json.Object _ as data)
+                  when event_name = name && iso8601 timestamp
+                       && known.data_match data ->
+                    Some
+                      (Event_event
+                         {
+                           event_id;
+                           name = event_name;
+                           timestamp;
+                           data;
+                           cursor = None;
+                         })
+                | _ -> None)
+            | _ -> None)
+          occurrences
+      in
+      {
+        messages;
+        cursor =
+          (match cursor_of fields with
+           | Some cursor -> cursor
+           | None -> None);
+        truncated =
+          bool_field fields "truncated" |> Option.value ~default:false;
+        has_more =
+          bool_field fields "hasMore" |> Option.value ~default:false;
+        next_poll_ms =
+          Option.bind (List.assoc_opt "nextPollMs" fields) Json.as_int;
+      }
+  | _ ->
+      {
+        messages = [];
+        cursor = None;
+        truncated = false;
+        has_more = false;
+        next_poll_ms = None;
+      }
+
+let events_params ~name ?arguments ?(cursor : string option option) ?max_age_ms ~poll () =
+  Json.Object
+    ([ ("name", Json.String name) ]
+    @ (match arguments with
+       | Some arguments -> [ ("arguments", arguments) ]
+       | None -> [])
+    @ (match cursor with
+       | Some (Some cursor) -> [ ("cursor", Json.String cursor) ]
+       | Some None -> [ ("cursor", Json.Null) ]
+       | None -> if poll then [ ("cursor", Json.Null) ] else [])
+    @
+    match (cursor, max_age_ms) with
+    | Some (Some _), None -> [ ("maxAgeMs", Json.Number "3600000") ]
+    | _, Some max_age -> [ ("maxAgeMs", Json.Number (string_of_int max_age)) ]
+    | _ -> [])
+
+(* The poll loop: hasMore drains immediately; otherwise wait
+   nextPollMs (30s default), with a three-second floor when the
+   batch made no progress. A transient failure (disconnect, 5xx)
+   retries from the same cursor with backoff -- the cursor only
+   ever moves at a batch checkpoint. [on_message] returning
+   false stops the loop cleanly (watch closed). *)
+let events_poll_loop ~poll ~closed ~initial_cursor ~on_message =
+  let rec loop cursor failures =
+    if closed () then Error (Event_failed "Connection closed")
+    else
+      match poll cursor with
+      | Error (Poll_rejected { code; message }) ->
+          Error (Event_rejected { code; message })
+      | Error (Poll_fatal message) -> Error (Event_failed message)
+      | Error (Poll_transient message) ->
+          if closed () then Error (Event_failed message)
+          else begin
+            let backoff_ms = min 30_000 (1000 lsl min failures 5) in
+            Unix.sleepf (float_of_int backoff_ms /. 1000.0);
+            loop cursor (failures + 1)
+          end
+      | Ok batch ->
+          let rec deliver = function
+            | [] -> true
+            | message :: rest -> on_message message && deliver rest
+          in
+          if not (deliver batch.messages) then Ok ()
+          else if
+            not
+              (on_message
+                 (Event_active
+                    { cursor = batch.cursor; truncated = batch.truncated }))
+          then Ok ()
+          else
+            let progress =
+              batch.messages <> [] || batch.cursor <> cursor
+            in
+            let wait_ms =
+              if batch.has_more && progress then 0
+              else
+                let requested =
+                  Option.value batch.next_poll_ms ~default:30_000
+                in
+                if progress then max 0 requested
+                else max 3000 requested
+            in
+            if wait_ms > 0 then
+              Unix.sleepf (float_of_int wait_ms /. 1000.0);
+            loop batch.cursor 0
+  in
+  loop initial_cursor 0
+
 (* ---------- MCP Apps view (tool/mcp.ts appView) ---------- *)
 
 type app_view = { resource_uri : string option; visibility : string list }
@@ -3168,13 +3324,24 @@ let server_title client =
 
 let instructions client = client.instructions
 
-let contains_exited message =
-  let needle = "MCP server process exited" in
+let contains_sub message needle =
   let n = String.length message and m = String.length needle in
   let rec loop i =
     i + m <= n && (String.sub message i m = needle || loop (i + 1))
   in
   loop 0
+
+let contains_exited message =
+  contains_sub message "MCP server process exited"
+
+(* 2.7 #70483: the discover probe can move a legacy stdio server
+   into modern-serving state, after which the same process
+   refuses the initialize handshake. That refusal is not a dead
+   server -- respawn and initialize directly, without probing. *)
+let initialize_refused message =
+  let lowered = String.lowercase_ascii message in
+  contains_sub lowered "initialize handshake is not accepted"
+  || contains_sub lowered "serving the 2026-07-28 protocol"
 
 (* Connect with the configured protocol (default auto). The
    structured error carries the pool refusal classification. *)
@@ -3262,7 +3429,18 @@ let connect_local_ex ?version ?elicitation ?on_tools_changed
                   | Error message -> Error { message; refusal = None }
                   | Ok client -> legacy client startup
                 end
-                else legacy client startup))
+                else
+                  match legacy client startup with
+                  | Ok _ as ok -> ok
+                  | Error failure
+                    when initialize_refused failure.message -> (
+                      (* Probe poisoned this process for initialize;
+                         a fresh process that never sees the probe
+                         accepts the legacy handshake. *)
+                      match spawn_prepared () with
+                      | Error message -> Error { message; refusal = None }
+                      | Ok client -> legacy client startup)
+                  | Error _ as failure -> failure))
 
 
 let connect_local ?version ?elicitation ?on_tools_changed ?on_prompts_changed
@@ -4120,9 +4298,10 @@ let events_check ~timeout_ms client ~name ~arguments =
         | Error _ -> None)
   in
   match known with
-  | Some known when List.mem "push" known.event_type.delivery ->
+  | Some known
+    when delivery_mode known.event_type.delivery <> None ->
       if known.arguments_match (Option.value ~default:(Json.Object []) arguments)
-      then Ok ()
+      then Ok (Option.get (delivery_mode known.event_type.delivery))
       else
         Error
           (Event_rejected
@@ -4138,31 +4317,15 @@ let events_check ~timeout_ms client ~name ~arguments =
            {
              code = -32023;
              message =
-               Printf.sprintf "No push event type %s on MCP server %s" name
+               Printf.sprintf
+                 "No push or poll event type %s on MCP server %s" name
                  client.name;
            })
 
-let events_stream ~timeout_ms client ~name ?arguments ?cursor ?max_age_ms
-    ~on_message () =
-  match events_check ~timeout_ms client ~name ~arguments with
-  | Error _ as error -> error
-  | Ok () ->
+let events_stream_push ~timeout_ms client ~name ?arguments ?cursor
+    ?max_age_ms ~on_message () =
       let params =
-        Json.Object
-          ([ ("name", Json.String name) ]
-          @ (match arguments with
-             | Some arguments -> [ ("arguments", arguments) ]
-             | None -> [])
-          @ (match cursor with
-             | Some (Some cursor) -> [ ("cursor", Json.String cursor) ]
-             | Some None -> [ ("cursor", Json.Null) ]
-             | None -> [])
-          @
-          match (cursor, max_age_ms) with
-          | Some (Some _), None -> [ ("maxAgeMs", Json.Number "3600000") ]
-          | _, Some max_age ->
-              [ ("maxAgeMs", Json.Number (string_of_int max_age)) ]
-          | _ -> [])
+        events_params ~name ?arguments ?cursor ?max_age_ms ~poll:false ()
       in
       let rec attempt retried =
         let id = client.next_id in
@@ -4220,19 +4383,28 @@ let events_stream ~timeout_ms client ~name ?arguments ?cursor ?max_age_ms
                 Mutex.unlock stream.queue_mutex;
                 List.rev !drained
               in
+              let stopped = ref false in
               List.iter
                 (fun message ->
-                  match message with
-                  | Event_event { name = event_name; data; _ } ->
-                      let known = Hashtbl.find_opt client.event_types name in
-                      if
-                        event_name = name
-                        && Option.fold ~none:false
-                             ~some:(fun known -> known.data_match data)
-                             known
-                      then on_message message
-                  | _ -> on_message message)
+                  if not !stopped then
+                    match message with
+                    | Event_event { name = event_name; data; _ } ->
+                        let known =
+                          Hashtbl.find_opt client.event_types name
+                        in
+                        if
+                          event_name = name
+                          && Option.fold ~none:false
+                               ~some:(fun known -> known.data_match data)
+                               known
+                        then stopped := not (on_message message)
+                    | _ -> stopped := not (on_message message))
                 messages;
+              if !stopped then begin
+                cancel ();
+                finish (Ok ())
+              end
+              else
               match stream.terminated with
               | Some error ->
                   cancel ();
@@ -4285,6 +4457,81 @@ let events_stream ~timeout_ms client ~name ?arguments ?cursor ?max_age_ms
             loop ()
       in
       attempt false
+
+(* events/stream entry: push when offered (reconnecting from the
+   last cursor after a disconnect), polling fallback when the
+   type is poll-only (2.7 #75813). *)
+let events_stream ~timeout_ms client ~name ?arguments ?cursor ?max_age_ms
+    ~on_message () =
+  match events_check ~timeout_ms client ~name ~arguments with
+  | Error _ as error -> error
+  | Ok Push ->
+      let last_cursor = ref cursor in
+      let stopped = ref false in
+      let tracking message =
+        (match message with
+         | Event_active { cursor; _ } | Event_heartbeat { cursor } ->
+             last_cursor := Some cursor
+         | Event_event { cursor; _ } -> last_cursor := Some cursor
+         | Event_error_message _ -> ());
+        let keep = on_message message in
+        if not keep then stopped := true;
+        keep
+      in
+      let rec reconnect failures =
+        match
+          events_stream_push ~timeout_ms client ~name ?arguments
+            ?cursor:!last_cursor ?max_age_ms ~on_message:tracking ()
+        with
+        | Error (Event_failed _) as failure
+          when (not !stopped) && not client.closed ->
+            let backoff_ms = min 30_000 (1000 lsl min failures 5) in
+            Unix.sleepf (float_of_int backoff_ms /. 1000.0);
+            if client.closed then failure else reconnect (failures + 1)
+        | result -> result
+      in
+      reconnect 0
+  | Ok Poll ->
+      let relisted = ref false in
+      let rec poll (cursor : string option) =
+        let params =
+          events_params ~name ?arguments ~cursor:cursor ?max_age_ms
+            ~poll:true ()
+        in
+        match
+          request_ex client ~timeout_ms:(min timeout_ms 30_000)
+            "events/poll" params
+        with
+        | Ok result -> (
+            relisted := false;
+            match Hashtbl.find_opt client.event_types name with
+            | Some known -> Ok (decode_poll_batch ~name known result)
+            | None ->
+                Error
+                  (Poll_rejected
+                     {
+                       code = -32023;
+                       message =
+                         Printf.sprintf
+                           "No push or poll event type %s on MCP server %s"
+                           name client.name;
+                     }))
+        | Error error -> (
+            match error.code with
+            | Some code when code = header_mismatch_code && not !relisted ->
+                relisted := true;
+                (match events_list ~timeout_ms client with
+                 | Ok _ -> poll cursor
+                 | Error message -> Error (Poll_transient message))
+            | Some code when List.mem code poll_rejected_codes ->
+                Error (Poll_rejected { code; message = error.message })
+            | _ ->
+                if client.closed then Error (Poll_fatal error.message)
+                else Error (Poll_transient error.message))
+      in
+      events_poll_loop ~poll ~closed:(fun () -> client.closed)
+        ~initial_cursor:(match cursor with Some cursor -> cursor | None -> None)
+        ~on_message
 
 let skills_list ~timeout_ms client =
   if not (skills_offered client) then
