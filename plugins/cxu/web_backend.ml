@@ -844,6 +844,179 @@ let patch_preferences body =
         Json.Object
           [ ("error", Json.String "preferences body must be a JSON object") ] )
 
+(* Composer entries (user 2027-01-01): ococ features that
+   already exist in the TUI get a composer position in
+   cxu-web. Toggles read/write the same stores the TUI
+   uses (global memory -> experimental.home_memory in
+   opencode.json, the /memory persistence; savm-safe ->
+   savm-safe.json enabled, categories preserved).
+   Per-session non-persistent features (priten auto
+   follow-up, cxu-save) cannot be truthfully toggled
+   from here, so they are command entries that insert
+   the slash template instead of faking a switch. *)
+let read_json_object_file path =
+  match read_file path with
+  | Some text -> (
+      match Json.parse text with
+      | Ok (Json.Object _ as json) -> json
+      | _ -> Json.Object [])
+  | None -> Json.Object []
+
+let write_json_object_file path json =
+  try
+    let dir = Filename.dirname path in
+    (try Unix.mkdir dir 0o755 with _ -> ());
+    let tmp = path ^ ".tmp" in
+    let oc = open_out_bin tmp in
+    output_string oc (Json.to_string_pretty json);
+    output_string oc "\n";
+    close_out oc;
+    (try Unix.chmod tmp 0o600 with _ -> ());
+    Unix.rename tmp path;
+    true
+  with _ -> false
+
+let json_set_field name value = function
+  | Json.Object fields ->
+      Json.Object
+        (List.filter (fun (key, _) -> key <> name) fields
+        @ [ (name, value) ])
+  | other -> other
+
+let global_config_path () =
+  Filename.concat (config_dir ()) "opencode.json"
+
+let memory_enabled () =
+  match
+    Json.find "experimental"
+      (read_json_object_file (global_config_path ()))
+  with
+  | Some experimental -> (
+      match Json.find "home_memory" experimental with
+      | Some (Json.Bool value) -> value
+      | _ -> false)
+  | None -> false
+
+let savm_safe_path () =
+  match Sys.getenv_opt "SAVM_SAFE_CONFIG" with
+  | Some path when path <> "" -> path
+  | _ -> Filename.concat (config_dir ()) "savm-safe.json"
+
+let savm_safe_enabled () =
+  match Json.find "enabled" (read_json_object_file (savm_safe_path ())) with
+  | Some (Json.Bool value) -> value
+  | _ -> false
+
+let composer_entry ~id ~label ~detail ~kind ~command ~enabled =
+  Json.Object
+    [ ("id", Json.String id);
+      ("label", Json.String label);
+      ("detail", Json.String detail);
+      ("kind", Json.String kind);
+      ("command", Json.String command);
+      ( "enabled",
+        match enabled with
+        | Some value -> Json.Bool value
+        | None -> Json.Null ) ]
+
+let composer_entries_json () =
+  Json.Object
+    [ ( "entries",
+        Json.Array
+          [ composer_entry ~id:"memory" ~label:"全局记忆"
+              ~detail:"/memory · home-memory，跨会话保存的记忆"
+              ~kind:"toggle" ~command:"/memory"
+              ~enabled:(Some (memory_enabled ()));
+            composer_entry ~id:"savm-safe" ~label:"savm-safe"
+              ~detail:"/savm-safe · 危险操作拦截盾"
+              ~kind:"toggle" ~command:"/savm-safe"
+              ~enabled:(Some (savm_safe_enabled ()));
+            composer_entry ~id:"priten" ~label:"priten 自动追问"
+              ~detail:"/priten-rule · 每 N 轮自动追问（本会话，不持久化）"
+              ~kind:"command" ~command:"/priten-rule "
+              ~enabled:None;
+            composer_entry ~id:"cxu-save" ~label:"cxu 省钱压缩"
+              ~detail:"/cxu-save · 压缩用便宜模型（本会话，默认关）"
+              ~kind:"command" ~command:"/cxu-save "
+              ~enabled:None;
+            composer_entry ~id:"swarm" ~label:"swarm"
+              ~detail:"/swarm · 多模型并行子任务"
+              ~kind:"command" ~command:"/swarm "
+              ~enabled:None;
+            composer_entry ~id:"icon-mean" ~label:"图标含义"
+              ~detail:"/icon-mean · 信息条图标说明"
+              ~kind:"info" ~command:"/icon-mean" ~enabled:None ] );
+      ( "icons",
+        Json.Array
+          (List.map
+             (fun (icon, name, meaning, command) ->
+               Json.Object
+                 [ ("icon", Json.String icon);
+                   ("name", Json.String name);
+                   ("meaning", Json.String meaning);
+                   ("command", Json.String command) ])
+             [ ("🧠", "memory",
+                "Global memory is on; answers can use saved memory",
+                "/memory on|off|status");
+               ("🛠", "savmtool", "savmtool AST tools available",
+                "/savmtool");
+               ("P", "priten",
+                "priten auto follow-up is on for this session",
+                "/priten-rule");
+               ("🐝", "swarm", "swarm coordinator session",
+                "/swarm");
+               ("ctrl+p", "commands", "Open the command palette",
+                "ctrl+p");
+               ("shift+tab", "agents", "Cycle the active agent",
+                "shift+tab") ]) ) ]
+
+let composer_entry_set body =
+  let error message =
+    ( 400,
+      Json.Object [ ("error", Json.String message) ] )
+  in
+  match Json.parse body with
+  | Ok json -> (
+      let id =
+        match Json.find "id" json with
+        | Some (Json.String value) -> value
+        | _ -> ""
+      in
+      let enabled =
+        match Json.find "enabled" json with
+        | Some (Json.Bool value) -> Some value
+        | _ -> None
+      in
+      match (id, enabled) with
+      | "memory", Some value ->
+          let config = read_json_object_file (global_config_path ()) in
+          let experimental =
+            match Json.find "experimental" config with
+            | Some (Json.Object _ as obj) -> obj
+            | _ -> Json.Object []
+          in
+          let updated =
+            json_set_field "experimental"
+              (json_set_field "home_memory" (Json.Bool value)
+                 experimental)
+              config
+          in
+          if write_json_object_file (global_config_path ()) updated
+          then (200, composer_entries_json ())
+          else error "failed to write global config"
+      | "savm-safe", Some value ->
+          let config = read_json_object_file (savm_safe_path ()) in
+          let updated =
+            json_set_field "enabled" (Json.Bool value) config
+          in
+          if write_json_object_file (savm_safe_path ()) updated
+          then (200, composer_entries_json ())
+          else error "failed to write savm-safe config"
+      | _ ->
+          error
+            "composer entry is not a toggle or enabled is missing")
+  | Error _ -> error "composer entry body must be JSON"
+
 let thread_runtime_store () =
   read_adapter_store "cxu-web-thread-runtime.json"
 

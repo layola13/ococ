@@ -61,6 +61,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import PsychologyIcon from "@mui/icons-material/Psychology";
+import TuneIcon from "@mui/icons-material/Tune";
 import { alpha } from "@mui/material/styles";
 import { contextUsageMetrics } from "../contextUsage";
 import { countActiveEnhanceTools, createDefaultSaVmPolicyConfig, permissionPresets, type PermissionPresetId, type SaVmFsAccess, type SaVmPolicyConfig } from "@codex-ui/shared";
@@ -296,6 +297,46 @@ export function Composer({
   const [commandMenuAnchorEl, setCommandMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [skillMenuAnchorEl, setSkillMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [waterfallMenuAnchorEl, setWaterfallMenuAnchorEl] = useState<HTMLElement | null>(null);
+  // ococ composer entries (user 2027-01-01): existing TUI
+  // features (global memory, savm-safe, priten, cxu-save,
+  // swarm, icon-mean) at a composer position. Toggle state
+  // is host truth from /api/composer/entries, never local.
+  type ComposerEntry = { id: string; label: string; detail: string; kind: string; command: string; enabled: boolean | null };
+  type ComposerIconMeaning = { icon: string; name: string; meaning: string; command: string };
+  const [entriesAnchorEl, setEntriesAnchorEl] = useState<HTMLElement | null>(null);
+  const [composerEntries, setComposerEntries] = useState<ComposerEntry[]>([]);
+  const [composerIcons, setComposerIcons] = useState<ComposerIconMeaning[]>([]);
+  const [entriesError, setEntriesError] = useState("");
+  const [iconMeanOpen, setIconMeanOpen] = useState(false);
+  const loadComposerEntries = async (): Promise<void> => {
+    try {
+      const response = await fetch("/api/composer/entries");
+      const payload = await response.json().catch(() => null);
+      const data = payload?.data ?? payload;
+      if (!response.ok || !Array.isArray(data?.entries)) throw new Error(payload?.error ?? `HTTP ${response.status}`);
+      setComposerEntries(data.entries);
+      setComposerIcons(Array.isArray(data.icons) ? data.icons : []);
+      setEntriesError("");
+    } catch (error) {
+      setEntriesError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const toggleComposerEntry = async (entry: ComposerEntry): Promise<void> => {
+    try {
+      const response = await fetch("/api/composer/entries", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: entry.id, enabled: !entry.enabled })
+      });
+      const payload = await response.json().catch(() => null);
+      const data = payload?.data ?? payload;
+      if (!response.ok || !Array.isArray(data?.entries)) throw new Error(payload?.error ?? `HTTP ${response.status}`);
+      setComposerEntries(data.entries);
+      setEntriesError("");
+    } catch (error) {
+      setEntriesError(error instanceof Error ? error.message : String(error));
+    }
+  };
   const [mobileToolsAnchorEl, setMobileToolsAnchorEl] = useState<HTMLElement | null>(null);
   const mobileToolsButtonRef = useRef<HTMLButtonElement | null>(null);
   const [vmDialogOpen, setVmDialogOpen] = useState(false);
@@ -1366,6 +1407,97 @@ export function Composer({
               </IconButton>
             </Tooltip>
             )}
+            {!mobileLayout && (
+            <Tooltip title="ococ 功能 · 全局记忆 / savm-safe / priten / 省钱压缩">
+              <span>
+                <IconButton
+                  size="small"
+                  data-testid="composer-entries-button"
+                  aria-label="ococ 功能"
+                  aria-haspopup="menu"
+                  aria-expanded={entriesAnchorEl ? "true" : undefined}
+                  disabled={disabled}
+                  onClick={(event) => {
+                    setEntriesAnchorEl(event.currentTarget);
+                    void loadComposerEntries();
+                  }}
+                  sx={{
+                    width: 36,
+                    height: 36,
+                    flex: "0 0 36px",
+                    border: "1px solid",
+                    borderColor: composerEntries.some((entry) => entry.enabled) ? "primary.main" : "divider",
+                    color: composerEntries.some((entry) => entry.enabled) ? "primary.main" : "text.secondary",
+                    bgcolor: (theme) => alpha(theme.palette.background.paper, 0.94),
+                    boxShadow: "0 6px 16px rgba(15, 23, 42, 0.08)"
+                  }}
+                >
+                  <TuneIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            )}
+            <Menu
+              anchorEl={entriesAnchorEl}
+              open={Boolean(entriesAnchorEl)}
+              onClose={() => setEntriesAnchorEl(null)}
+              anchorOrigin={{ vertical: "top", horizontal: "left" }}
+              transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+              slotProps={{ paper: { sx: { width: 380, maxWidth: "calc(100vw - 48px)", borderRadius: 3, p: 1, boxShadow: "0 20px 50px rgba(15, 23, 42, 0.18)" } } }}
+            >
+              <Typography variant="body2" color="text.secondary" sx={{ px: 1.25, py: 0.75 }}>
+                ococ 功能（与 TUI 同源）
+              </Typography>
+              {entriesError && <Alert severity="error" sx={{ mx: 1, mb: 1 }}>{entriesError}</Alert>}
+              {composerEntries.length === 0 && !entriesError && (
+                <Typography variant="body2" color="text.secondary" sx={{ px: 1.25, py: 1 }}>加载中…</Typography>
+              )}
+              {composerEntries.map((entry) => (
+                <MenuItem
+                  key={entry.id}
+                  data-testid={`composer-entry-${entry.id}`}
+                  sx={{ borderRadius: 2, minHeight: 48 }}
+                  onClick={() => {
+                    if (entry.kind === "toggle") void toggleComposerEntry(entry);
+                    else if (entry.kind === "info") { setEntriesAnchorEl(null); setIconMeanOpen(true); }
+                    else { setEntriesAnchorEl(null); setSlashTemplate(entry.command); }
+                  }}
+                >
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{entry.label}</Typography>
+                    <Typography variant="caption" color="text.secondary">{entry.detail}</Typography>
+                  </Box>
+                  {entry.kind === "toggle" && (
+                    <Switch
+                      size="small"
+                      checked={Boolean(entry.enabled)}
+                      inputProps={{ "aria-label": entry.label }}
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={() => void toggleComposerEntry(entry)}
+                    />
+                  )}
+                </MenuItem>
+              ))}
+            </Menu>
+            <Dialog open={iconMeanOpen} onClose={() => setIconMeanOpen(false)} fullWidth maxWidth="sm" data-testid="composer-icon-mean-dialog">
+              <DialogTitle sx={{ fontWeight: 850 }}>图标含义 /icon-mean</DialogTitle>
+              <DialogContent dividers>
+                <Stack spacing={1.25}>
+                  {composerIcons.map((icon) => (
+                    <Stack key={icon.name} direction="row" spacing={1.5} alignItems="flex-start">
+                      <Typography sx={{ minWidth: 64, fontWeight: 800 }}>{icon.icon}</Typography>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>{icon.name} · {icon.command}</Typography>
+                        <Typography variant="caption" color="text.secondary">{icon.meaning}</Typography>
+                      </Box>
+                    </Stack>
+                  ))}
+                </Stack>
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={() => setIconMeanOpen(false)}>关闭</Button>
+              </DialogActions>
+            </Dialog>
             <Popover
               open={mobileLayout && Boolean(mobileToolsAnchorEl)}
               anchorEl={mobileToolsAnchorEl}

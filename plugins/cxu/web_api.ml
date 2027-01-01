@@ -1219,6 +1219,7 @@ let is_cxu_http_path ~method_ ~path =
   | "POST", "/api/engine/start" -> true
   | "GET", "/api/providers" -> true
   | ("GET" | "PATCH"), "/api/preferences" -> true
+  | ("GET" | "POST"), "/api/composer/entries" -> true
   | "GET", "/api/workspace/roots" -> true
   | "GET", "/api/system/metrics" -> true
   | "GET", "/api/version" -> true
@@ -2111,6 +2112,11 @@ let handle_http dispatch ~method_ ~path ~query ~body =
       in
       Some
         (200, data (Json.Array (relay @ catalog_providers dispatch)))
+  | "GET", "/api/composer/entries" ->
+      Some (200, data (Cxu_web.composer_entries_json ()))
+  | "POST", "/api/composer/entries" ->
+      let status, json = Cxu_web.composer_entry_set body in
+      Some (status, if status = 200 then data json else json)
   | "GET", "/api/preferences" ->
       Some (200, data (Web_backend.preferences_json ()))
   | "PATCH", "/api/preferences" ->

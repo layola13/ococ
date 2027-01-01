@@ -2028,3 +2028,20 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   `bench/cxu_web_share_check.py` 真 Chromium（错密码
   显「分享内容或密码无效」、正确导入可见、同 id
   副本、导出串 node 解密 key 完好、relay 目录可选）。
+### 10.x composer 已有功能入口（2027-01-01 用户令）
+
+- composer 工具条新增 ococ 功能入口（deviation：原版
+  composer 无此按钮，按原版工具条风格最小添加）：
+  全局记忆 /memory 与 savm-safe 为真开关，读写与 TUI
+  同源 store（opencode.json experimental.home_memory、
+  savm-safe.json enabled 保留 categories），接口
+  `GET|POST /api/composer/entries`，失败显式报错不假 on。
+- priten 自动追问、cxu-save 省钱压缩为本会话不持久化
+  功能，web 不假装开关，点击插入 slash 模板；swarm
+  同为命令入口；icon-mean 弹图标含义表（核心注册表
+  口径）。
+- 已有入口盘点：附件/图片/链接/thread 提及/apps、
+  commands 菜单（compact/swarm/goal/plan/fast/status/
+  stats/diff/review/rename）、Skills、权限 preset、
+  瀑布流模式、VM/增强/JEV、model/relay/group/variant、
+  cwd chip 均为原版位子既有实现，本节未动。

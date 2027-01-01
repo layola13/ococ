@@ -787,4 +787,38 @@ let () =
     && contains body {|"estimatedCostUsd":0.00324|}
     && contains body {|"unpricedCount":1|}
     && contains body {|"turns":2|});
+  (* composer entries: memory/savm-safe toggles share the
+     TUI stores; priten/cxu-save are command entries *)
+  let status, body = http "GET" "/api/composer/entries" () in
+  assert_true "composer entries list"
+    (status = 200 && contains body {|"id":"memory"|}
+    && contains body {|"id":"savm-safe"|}
+    && contains body {|"id":"priten"|}
+    && contains body {|"id":"cxu-save"|}
+    && contains body {|"id":"icon-mean"|});
+  let status, body =
+    http "POST" "/api/composer/entries"
+      ~body:{|{"id":"memory","enabled":true}|} ()
+  in
+  assert_true "composer memory on"
+    (status = 200 && contains body {|"id":"memory"|}
+    && contains body {|"enabled":true|});
+  let config_text =
+    let ic = open_in_bin (Filename.concat dir "opencode.json") in
+    let text = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    text
+  in
+  assert_true "memory persisted to global config"
+    (contains config_text "home_memory");
+  let status, _ =
+    http "POST" "/api/composer/entries"
+      ~body:{|{"id":"savm-safe","enabled":true}|} ()
+  in
+  assert_true "composer savm-safe on" (status = 200);
+  let status, _ =
+    http "POST" "/api/composer/entries"
+      ~body:{|{"id":"priten","enabled":true}|} ()
+  in
+  assert_true "priten is not a fake toggle" (status = 400);
   print_endline "test_cxu_web_api ok"
