@@ -11196,6 +11196,27 @@ let parse_segment payload n_cols expected_rows =
    rollback); see [parse_segment_streamed_gen]. *)
 let fold_fast_decode_enabled = ref true
 
+(* Phase 349: FFI+C fifth knife.  Cold fold segment
+   decode batching in C (lib/duck_stubs.c
+   ocaml_duck_segment_decode_batch): a batch of
+   complete compact rows inside the current stream
+   window is decoded straight into cell lists.  The
+   stub stops before any row that does not decode
+   cleanly and exactly inside the window, and that
+   row is redone through the exact per-row OCaml
+   path below, so corrupt shapes raise the
+   historical messages after the good prefix rows
+   are delivered, exactly as before.
+   [OPENCODE_DUCK_SEGDECODE_C=off] rolls back. *)
+external segment_decode_batch_c :
+  Bytes.t -> int -> int -> int -> int -> int array ->
+  cell list array -> int -> int -> int * int
+  = "ocaml_duck_segment_decode_batch_bc"
+    "ocaml_duck_segment_decode_batch"
+
+let segment_decode_c_enabled () =
+  not (env_is_off "OPENCODE_DUCK_SEGDECODE_C")
+
 let parse_segment_streamed_gen ?(buf = Bytes.create 0) fd
     offset payload_len n_cols expected_rows on_row =
   let head =
@@ -11217,10 +11238,15 @@ let parse_segment_streamed_gen ?(buf = Bytes.create 0) fd
     if n < 0 || !cur + n > payload_len then
       raise (Corrupt "truncated")
   in
+  (* Phase 349: refill fills the caller's whole
+     buffer (the fold passes a bounded 256KiB window
+     on the batch-decode path; other callers keep
+     the 16KiB chunk), so verify and decode reads
+     and the C batch window share the larger span. *)
   let refill () =
     let remaining = payload_len - !cur in
     if remaining <= 0 then raise (Corrupt "truncated");
-    let want = min dir_stream_chunk remaining in
+    let want = min (Bytes.length buf) remaining in
     ignore (Unix.lseek fd (payload_start + !cur) Unix.SEEK_SET);
     let rec go got =
       if got < want then begin
@@ -11475,34 +11501,85 @@ let parse_segment_streamed_gen ?(buf = Bytes.create 0) fd
       if !fast_pos <> !fast_limit then raise_notrace Exit;
       row
   in
-  for _ = 1 to n do
-    let len =
-      if compact then begin
-        let v = uvarint () in
-        if v > max_record_bytes then
-          raise (Corrupt "segment row length out of range");
-        v
+  (* Phase 349: batch-decode complete compact rows
+     from the current window in C when enabled; the
+     stub stops before any row it cannot decode
+     cleanly and exactly, and that row takes the
+     per-row path below unchanged.  [desc] is the
+     bounded per-segment descriptor scratch (512
+     rows x start/len), allocated only on this path
+     and released with the segment decode. *)
+  let segdecode_c =
+    compact && !fold_fast_decode_enabled
+    && segment_decode_c_enabled ()
+  in
+  let desc = if segdecode_c then Array.make (2 * 512) 0 else [||] in
+  let rows_out =
+    if segdecode_c then Array.make 512 [] else [||]
+  in
+  let rows_done = ref 0 in
+  while !rows_done < n do
+    let batched =
+      if segdecode_c then begin
+        if !buf_pos >= !buf_len && !cur < payload_len then
+          refill ();
+        let avail =
+          min (!buf_len - !buf_pos) (payload_len - !cur)
+        in
+        if avail > 0 then begin
+          let cnt, consumed =
+            segment_decode_batch_c buf !buf_pos avail n_cols
+              (min 512 (n - !rows_done))
+              desc rows_out max_cell_bytes max_record_bytes
+          in
+          if cnt > 0 then begin
+            let base = !cur in
+            buf_pos := !buf_pos + consumed;
+            cur := !cur + consumed;
+            rows_done := !rows_done + cnt;
+            for i = 0 to cnt - 1 do
+              on_row rows_out.(i) (base + desc.(2 * i))
+                desc.((2 * i) + 1)
+            done;
+            Array.fill rows_out 0 cnt [];
+            cnt
+          end
+          else 0
+        end
+        else 0
       end
-      else u32 ()
+      else 0
     in
-    let start = !cur in
-    need len;
-    let row =
-      if
-        compact && !fold_fast_decode_enabled
-        && len <= !buf_len - !buf_pos
-      then
-        match decode_row_fast len with
-        | row ->
-            buf_pos := !buf_pos + len;
-            cur := !cur + len;
-            row
-        | exception Exit -> decode_row ()
-      else decode_row ()
-    in
-    if !cur <> start + len then
-      raise (Corrupt "segment row length mismatch");
-    on_row row start len
+    if batched = 0 then begin
+      let len =
+        if compact then begin
+          let v = uvarint () in
+          if v > max_record_bytes then
+            raise (Corrupt "segment row length out of range");
+          v
+        end
+        else u32 ()
+      in
+      let start = !cur in
+      need len;
+      let row =
+        if
+          compact && !fold_fast_decode_enabled
+          && len <= !buf_len - !buf_pos
+        then
+          match decode_row_fast len with
+          | row ->
+              buf_pos := !buf_pos + len;
+              cur := !cur + len;
+              row
+          | exception Exit -> decode_row ()
+        else decode_row ()
+      in
+      if !cur <> start + len then
+        raise (Corrupt "segment row length mismatch");
+      incr rows_done;
+      on_row row start len
+    end
   done;
   if !cur <> payload_len then
     raise (Corrupt "trailing bytes in segment")
@@ -16513,8 +16590,15 @@ let fold_table_rows_gen ~streaming t init f =
           let acc = ref init in
           let count = ref 0 in
           (* Phase 221: one chunk buffer for every
-             segment's verify + decode. *)
-          let scan_buf = Bytes.create dir_stream_chunk in
+             segment's verify + decode.  Phase 349:
+             bounded 256KiB on the batch-decode path
+             (released with the fold), 16KiB chunk
+             otherwise / on rollback. *)
+          let scan_buf =
+            Bytes.create
+              (if segment_decode_c_enabled () then 262144
+               else dir_stream_chunk)
+          in
           Array.iteri
             (fun i seg ->
               let deliver row start =

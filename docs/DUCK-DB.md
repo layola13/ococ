@@ -38161,3 +38161,85 @@ append save on 39.33ms；churn reload 中位
 单次全过；唯一 fail phase312 conc-oom 已知
 抖动，隔离复跑 47/48、与 phase347 同，
 非本阶段引入）。TMPDIR 钉 .tmp348 并清理。
+
+## 第三百四十九阶段（2027-01-01，FFI+C 第五刀：cold fold 段解码批处理 C 化——窗口内完整 compact 行整批解码、异常行整行回退 OCaml 精确路径、fold 窗口有界 256KiB；独立二进制/daemon 口径不变，保持 PIE）
+
+先剖析后攻（合成 20000 行，新鲜 load 后 fold
+一次，中位）：collecting cold fold 约 7.7ms =
+帧 verify 约 1.8ms（16KiB 读约 0.8 + lane64
+feed 约 1.0）+ 解码重读约 0.8ms + cell
+解码/分配约 2.5ms + collecting rows/spans
+保留与 deliver 约 2.6ms；streaming 约 5.1ms
+（无 collecting 切片）；聚合消费者约 0ms；
+load/目录约 1.0ms 在 fold 外。fast-decode
+关时约 +0.4ms。据此只搬段解码真热点：
+1) 新 stub ocaml_duck_segment_decode_batch
+把当前流窗口内完整的 compact（'S'）行整批
+解码成 cell list（512 行上限、rows/desc
+预分配数组回填、零 per-row cons），在任何
+不能干净且恰好在窗口内解码的行前停批
+（跨窗口、varint 溢出、行长超界、坏 cell
+tag、cell 超界、cell 跨行界、行内尾字节），
+该行由原逐行 OCaml 路径重做，corrupt 形状
+在好前缀行交付后以历史消息报错、顺序
+不变；半成品行整行丢弃。plain（'T'）旧形
+仍逐行路径。OPENCODE_DUCK_SEGDECODE_C=off
+回滚。GC 审计：stub 有分配，buf/desc/
+rows_out 与全部中间值 CAMLparam/CAMLlocal
+扎根，源位置只用字节偏移、每次分配后由
+扎根的 buf 重算基址（GC 可移动），堆字段
+全 Store_field，desc 只写立即数，批有界于
+窗口与 512 行、无 scratch 保留。2) lane64
+feed 四路展开：原逐字形每字除法 + h[lane]
+变址把四条独立乘法链串行化经内存，4.6MB
+feed 约 1.0ms 对 resident lane64 约 0.3ms；
+展开后 lane 分配逐字不变。3) fold 缓冲
+在批解码路径放大为有界 256KiB（fold 结束
+释放，rollback 时 16KiB），verify 与 decode
+两遍读及 C 批窗口共用大跨度，refill 按
+调用方缓冲长填充。ack 前 fsync 未改；
+保持 PIE。真实 opencode.db 本体差分、
+Win/mac CI 两真阻塞不变，等用户裁定，
+不声称全面超越 sqlite。
+
+等价与读数（合成 20000 行）：segdecode C
+on/off collecting 与 streaming 形状语料逐字
+一致（1509 行：null、int 各宽度极值、文本
+长 0/15/16/239/240/241/1000/300000 跨窗口
+回退、二进制、CJK/重音，跨多批多窗口），
+20k 聚合 on/off/stream 逐字一致；lane64
+feed 任意切分 = 整串（13 尺寸 x 7 切分）；
+corrupt 形状 on/off 逐字一致（有效 checksum
+下坏 compact tag：streaming 好前缀 5 行后
+同消息报错、collecting 同消息；checksum
+不符：零前缀同消息）。cold fold 交错 A/B
+中位 streaming C on 3.56ms 对 off 4.66ms
+（约 -24%），collecting on 5.25ms 对 off
+7.31ms（约 -28%；off 臂已含 lane64 feed
+展开，相对 phase348 基线 streaming 约
+5.1/collecting 约 7.7ms 亦降）。挂着复测：
+热态树 Pss 中位 29486KiB（约 28.8MiB，门
+<40MiB，helper 双峰落点）；fts_create 委托
+131.0ms 对 sqlite rebuild 108.8ms（WAL+FULL，
+本轮高、历轮互有高低，不报稳定反超）；
+checkpoint 8x50 p50/p95/max
+20.0/234.8/357.0ms、checkpoints 13、reload
+2.0ms；CJK 含叶 duck 21,7,19,22,17,20 为
+sqlite 22,17,7,20 超集（有意设计），database
+序一致；大 base load off 0.34/on 3.95ms、
+append save on 46.76ms；churn reload 中位
+15.31ms；混合读 p50/p95/max
+0.057/0.188/3.988ms。预算门逐项不回退。
+
+界：批解码只覆盖 compact 段形，跨窗口大行
+与 plain 形仍逐行路径；collecting 保留切片
+约 2.6ms 未动（语义：段内 corrupt 时整段
+不交付）；verify 与 decode 两遍读未合并
+（checksum 先于首行交付的语义不变）；fold
+期间 256KiB 缓冲计入峰值。
+
+验证：新增 test_duck_phase349 30/30。顺序
+全量 test_duck 332 文件 331 pass/1 fail
+（唯一 fail phase201 ECONNREFUSED 连接抖动，
+隔离复跑 30/30 绿，非本阶段引入；不冒充
+单次全过）。TMPDIR 钉 .tmp349 并清理。

@@ -651,16 +651,56 @@ CAMLprim value ocaml_duck_lane64_feed(value buf, value off,
   long n = Long_val(len);
   uint64_t *st = (uint64_t *)Bytes_val(state);
   const uint64_t prime = 0x100000001b3ULL;
-  uint64_t h[4] = {st[0], st[1], st[2], st[3]};
+  uint64_t h0 = st[0], h1 = st[1], h2 = st[2], h3 = st[3];
   uint64_t pos = st[4];
   uint64_t full_end = st[5];
-  for (long i = 0; i < n; i += 8) {
+  /* Phase 349: four-lane unroll.  The per-word form
+     divided by 8 and indexed h[lane] on every word,
+     serializing the four independent multiply chains
+     through memory; on the 20k shape frame verify
+     paid about 1.0ms of feed for 4.6MB where the
+     resident lane64 form pays about 0.3ms.  Lane
+     assignment is unchanged: align to a 32-byte
+     boundary with single steps, run whole 32-byte
+     blocks strided, tail words (at or past full_end)
+     into lane 0. */
+  long i = 0;
+  long words = n & ~7L;
+  while (i < words && pos < full_end && (pos & 31) != 0) {
     uint64_t w = duck_load_le64(p + i);
-    int lane = pos < full_end ? (int)((pos / 8) & 3) : 0;
-    h[lane] = (h[lane] ^ w) * prime;
+    switch ((pos >> 3) & 3) {
+      case 0: h0 = (h0 ^ w) * prime; break;
+      case 1: h1 = (h1 ^ w) * prime; break;
+      case 2: h2 = (h2 ^ w) * prime; break;
+      default: h3 = (h3 ^ w) * prime; break;
+    }
     pos += 8;
+    i += 8;
   }
-  st[0] = h[0]; st[1] = h[1]; st[2] = h[2]; st[3] = h[3];
+  while (i + 32 <= words && pos + 32 <= full_end) {
+    h0 = (h0 ^ duck_load_le64(p + i)) * prime;
+    h1 = (h1 ^ duck_load_le64(p + i + 8)) * prime;
+    h2 = (h2 ^ duck_load_le64(p + i + 16)) * prime;
+    h3 = (h3 ^ duck_load_le64(p + i + 24)) * prime;
+    pos += 32;
+    i += 32;
+  }
+  while (i < words) {
+    uint64_t w = duck_load_le64(p + i);
+    if (pos < full_end) {
+      switch ((pos >> 3) & 3) {
+        case 0: h0 = (h0 ^ w) * prime; break;
+        case 1: h1 = (h1 ^ w) * prime; break;
+        case 2: h2 = (h2 ^ w) * prime; break;
+        default: h3 = (h3 ^ w) * prime; break;
+      }
+    } else {
+      h0 = (h0 ^ w) * prime;
+    }
+    pos += 8;
+    i += 8;
+  }
+  st[0] = h0; st[1] = h1; st[2] = h2; st[3] = h3;
   st[4] = pos;
   CAMLreturn(Val_unit);
 }
@@ -3837,4 +3877,223 @@ CAMLprim value ocaml_duck_encode_fields(value fields_v,
   }
   if (fields != Val_int(0)) CAMLreturn(Val_long(-1));
   CAMLreturn(Val_long((long)(pos - start)));
+}
+
+/* Phase 349: FFI+C fifth knife -- cold fold segment
+   decode batching.  Profile on synthetic 20000 rows
+   (fresh load, fold once, median): collecting fold
+   ~7.7ms = frame verify ~1.8ms (16KiB reads ~0.8 +
+   lane64 feed ~1.0) + decode re-read ~0.8ms + cell
+   decode/alloc ~2.5ms + collecting rows/spans and
+   deliver ~2.6ms; streaming fold ~5.1ms (no
+   collecting slice); aggregate consumer ~0ms;
+   load/directory ~1.0ms outside the fold.  This stub
+   decodes a batch of complete compact ('S') rows
+   from the caller's current stream window directly
+   into OCaml cell lists, replacing the per-row
+   uvarint byte-closure plus fast-decode closure
+   traffic.  It stops the batch before any row that
+   does not decode cleanly and exactly inside the
+   window (row crossing the window, varint overflow,
+   row length over bound, bad cell tag, cell over
+   bound, cell crossing the row bound, trailing
+   bytes inside the row): the caller then redoes
+   that one row through the exact OCaml path, so
+   corrupt shapes raise the historical messages in
+   the historical order (good prefix rows are
+   delivered first, exactly as the streaming form
+   delivered them before the corrupt row).  A row
+   whose cells were partly built when an anomaly is
+   found is discarded whole; nothing is delivered
+   twice and no partial row escapes.
+   GC audit (phase274/345-348 class): this stub DOES
+   allocate (strings, int64 boxes, cell/cons blocks,
+   result tuple), so every value held across an
+   allocation is CAMLparam/CAMLlocal-rooted (buf,
+   desc, rows_out, cells, cell, tmp, cons, result);
+   all source positions are byte offsets, never
+   pointers into [buf], and the source base is
+   recomputed from the rooted [buf] after each
+   allocation because a GC may move it; heap fields
+   are written with Store_field (caml_modify) so
+   young-to-major and promoted-cons mutation in the
+   in-place list reversals keep the remembered set
+   exact; [desc] receives only immediates and
+   [rows_out] row pointers via Store_field.  The
+   batch is bounded by the caller's window (fold
+   256KiB, other callers 16KiB)
+   and row cap, so allocation per call is bounded
+   by the window shape; no scratch is retained.
+   Returns (row count, bytes consumed from [off]);
+   rows_out[i] receives row i (a caller-preallocated
+   array, so no per-row cons is allocated) and
+   desc[2i]/desc[2i+1] receive row i's payload start
+   relative to [off] and its length.
+   Any shape mismatch returns (0, 0) and the
+   caller falls back.  OPENCODE_DUCK_SEGDECODE_C=off
+   rolls back to the per-row OCaml path. */
+static value duck_reverse_list(value list) {
+  value prev = Val_int(0);
+  while (Is_block(list)) {
+    value next = Field(list, 1);
+    Store_field(list, 1, prev);
+    prev = list;
+    list = next;
+  }
+  return prev;
+}
+
+CAMLprim value ocaml_duck_segment_decode_batch(
+    value buf, value off_v, value avail_v, value n_cols_v,
+    value max_rows_v, value desc, value rows_out,
+    value max_cell_v, value max_record_v) {
+  CAMLparam5(buf, off_v, avail_v, n_cols_v, max_rows_v);
+  CAMLxparam4(desc, rows_out, max_cell_v, max_record_v);
+  CAMLlocal4(cells, cell, tmp, cons);
+  CAMLlocal1(result);
+  cells = Val_int(0);
+  cell = Val_int(0);
+  tmp = Val_int(0);
+  cons = Val_int(0);
+  long off = Long_val(off_v);
+  long avail = Long_val(avail_v);
+  long n_cols = Long_val(n_cols_v);
+  long max_rows = Long_val(max_rows_v);
+  long max_cell = Long_val(max_cell_v);
+  long max_record = Long_val(max_record_v);
+  long count = 0;
+  long pos = off;
+  if (Is_block(buf) && Tag_val(buf) == String_tag &&
+      Is_block(desc) && Tag_val(desc) == 0 &&
+      Is_block(rows_out) && Tag_val(rows_out) == 0 &&
+      off >= 0 &&
+      avail >= 0 && n_cols >= 0 && max_rows > 0 &&
+      max_cell >= 0 && max_record >= 0 &&
+      off + avail <= (long)caml_string_length(buf)) {
+    long desc_cap = (long)Wosize_val(desc) / 2;
+    if (max_rows > desc_cap) max_rows = desc_cap;
+    if (max_rows > (long)Wosize_val(rows_out))
+      max_rows = (long)Wosize_val(rows_out);
+    long end = off + avail;
+    long cap = max_record + 1;
+    while (count < max_rows) {
+      /* row length uvarint, mirroring the OCaml
+         [uvarint] saturation and overflow shape;
+         any anomaly stops the batch before this row */
+      long p = pos;
+      long acc = 0;
+      long shift = 0;
+      int bad = 0;
+      for (;;) {
+        if (p >= end) { bad = 1; break; }
+        unsigned char b =
+            ((unsigned char *)Bytes_val(buf))[p++];
+        if (shift > 63 || (shift == 63 && b > 1)) {
+          bad = 1;
+          break;
+        }
+        if (acc >= cap || shift >= 31)
+          acc = cap;
+        else {
+          acc |= (long)(b & 0x7f) << shift;
+          if (acc > cap) acc = cap;
+        }
+        if ((b & 0x80) == 0) break;
+        shift += 7;
+      }
+      if (bad) break;
+      long len = acc;
+      if (len > max_record) break;
+      long row_start = p;
+      long row_end = p + len;
+      if (row_end > end) break;
+      cells = Val_int(0);
+      long q = row_start;
+      int ok = 1;
+      for (long c = 0; c < n_cols; c++) {
+        if (q >= row_end) { ok = 0; break; }
+        unsigned char tag =
+            ((unsigned char *)Bytes_val(buf))[q++];
+        if (tag == 0) {
+          cell = Val_int(0); /* Null */
+        } else if (tag >= 1 && tag <= 8) {
+          if (q + tag > row_end) { ok = 0; break; }
+          const unsigned char *src =
+              (unsigned char *)Bytes_val(buf) + q;
+          uint64_t u = 0;
+          for (int k = 0; k < tag; k++)
+            u = (u << 8) | src[k];
+          int64_t v;
+          if (tag < 8 && src[0] >= 128)
+            v = (int64_t)u - (int64_t)(1ULL << (8 * tag));
+          else
+            v = (int64_t)u;
+          q += tag;
+          tmp = caml_copy_int64(v);
+          cell = caml_alloc_small(1, 0); /* Int */
+          Store_field(cell, 0, tmp);
+        } else if (tag == 9 || tag >= 16) {
+          long n;
+          if (tag >= 16) {
+            n = tag - 16;
+          } else {
+            long tacc = 0;
+            long tshift = 0;
+            long tcap = max_cell + 1;
+            n = -1;
+            for (;;) {
+              if (q >= row_end) break;
+              unsigned char b =
+                  ((unsigned char *)Bytes_val(buf))[q++];
+              if (tshift > 63 || (tshift == 63 && b > 1))
+                break;
+              if (tacc >= tcap || tshift >= 31)
+                tacc = tcap;
+              else {
+                tacc |= (long)(b & 0x7f) << tshift;
+                if (tacc > tcap) tacc = tcap;
+              }
+              if ((b & 0x80) == 0) { n = tacc; break; }
+              tshift += 7;
+            }
+            if (n < 0 || n > max_cell) { ok = 0; break; }
+          }
+          if (q + n > row_end) { ok = 0; break; }
+          tmp = caml_alloc_string(n);
+          memcpy(Bytes_val(tmp),
+                 (unsigned char *)Bytes_val(buf) + q,
+                 (size_t)n);
+          q += n;
+          cell = caml_alloc_small(1, 1); /* Text */
+          Store_field(cell, 0, tmp);
+        } else {
+          ok = 0;
+          break;
+        }
+        cons = caml_alloc_small(2, 0);
+        Store_field(cons, 0, cell);
+        Store_field(cons, 1, cells);
+        cells = cons;
+      }
+      if (!ok || q != row_end) break;
+      cell = duck_reverse_list(cells);
+      Store_field(rows_out, count, cell);
+      Field(desc, 2 * count) = Val_long(row_start - off);
+      Field(desc, 2 * count + 1) = Val_long(len);
+      count++;
+      pos = row_end;
+    }
+  }
+  result = caml_alloc_small(2, 0);
+  Store_field(result, 0, Val_long(count));
+  Store_field(result, 1, Val_long(pos - off));
+  CAMLreturn(result);
+}
+
+CAMLprim value ocaml_duck_segment_decode_batch_bc(
+    value *argv, int argn) {
+  (void)argn;
+  return ocaml_duck_segment_decode_batch(
+      argv[0], argv[1], argv[2], argv[3], argv[4], argv[5],
+      argv[6], argv[7], argv[8]);
 }
