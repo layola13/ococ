@@ -29,7 +29,7 @@ pub fn session_instructions_put(ctx: &Context, request: &crate::http_server::Req
       Some(value) => {
         let bytes = crate::json::to_string(&value).len() as i64;
         if bytes > 262144 {
-          Err(crate::http_server::json_response(Some(413), Json::Object(vec![
+          Err(crate::http_server::json_response(Some(413), &Json::Object(vec![
             ("_tag".to_string(), Json::String("InstructionEntryValueTooLargeError".to_string())),
             ("actualBytes".to_string(), Json::Number(bytes.to_string())),
             ("maxBytes".to_string(), Json::Number("262144".to_string())),
@@ -321,9 +321,9 @@ pub fn register_gap_hooks(ctx: &Context) {
      the whole Context (Context is not Clone). */
   let store = ctx.store.clone();
   crate::server_gap::set_push_session_lookup(
-    &crate::server_gap::default_state.lock(),
-    move |session_id: &str| {
-      match crate::session_store::get(&store, session_id) {
+    &mut *crate::server_gap::default_state.lock(),
+    std::sync::Arc::new(move |session_id: String| {
+      match crate::session_store::get(&store, &session_id) {
         None => None,
         Some(mut session) => {
           let history = crate::session::history(&mut session);
@@ -341,15 +341,16 @@ pub fn register_gap_hooks(ctx: &Context) {
           })
         }
       }
-    });
+    }));
   let store = ctx.store.clone();
   let deep = ctx.deep.clone();
   let publish = ctx.on_inbox_enqueued;
   crate::server_gap::set_automation_prompt(
-    &crate::server_gap::default_state.lock(),
-    move |automation: &Json, run_number: i64, prompt: &str, target: &Json|
+    &mut *crate::server_gap::default_state.lock(),
+    std::sync::Arc::new(move |automation: Json, run_number: i64,
+                              prompt: String, target: Json|
       -> Result<(String, Option<String>, Option<String>), String> {
-      let automation_id = match crate::json::find("id", automation) {
+      let automation_id = match crate::json::find("id", &automation) {
         Some(Json::String(id)) => id,
         _ => String::new(),
       };
@@ -358,7 +359,7 @@ pub fn register_gap_hooks(ctx: &Context) {
         let metadata = Json::Object(vec![("source".to_string(), Json::Object(vec![
           ("type".to_string(), Json::String("automation".to_string())),
           ("id".to_string(), Json::String(automation_id.clone())),
-          ("name".to_string(), Json::String(match crate::json::find("name", automation) {
+          ("name".to_string(), Json::String(match crate::json::find("name", &automation) {
             Some(Json::String(name)) => name,
             _ => String::new(),
           })),
@@ -399,7 +400,7 @@ pub fn register_gap_hooks(ctx: &Context) {
               }
             }
             (_, Some(Json::String(agent))) => {
-              let owner_id = match crate::json::find("sessionID", automation) {
+              let owner_id = match crate::json::find("sessionID", &automation) {
                 Some(Json::String(id)) => Some(id),
                 _ => None,
               };
@@ -429,7 +430,7 @@ pub fn register_gap_hooks(ctx: &Context) {
         }
         _ => Err("automation prompt target is required".to_string()),
       }
-    });
+    }));
 }
 
 /* --- payload schema validation (Effect HttpApi decode wording) ---

@@ -669,6 +669,7 @@ pub mod shell {
 
     // Service state: configured shell via transform editors, reload
     // replays them; resolve reads the current value afresh.
+    #[derive(Drop)]
     pub struct Shell {
         pub shell: Option<String>,
         pub transforms: Vec<Box<dyn Fn(&mut Option<String>) + Send + Sync + Drop>>,

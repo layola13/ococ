@@ -23,7 +23,15 @@ macro_rules! tui_wiring_run_p09 {
         $data:ident, $plugin_dialog_answer:ident, $state:ident, $token_price_panel:ident,
         {$($rest:tt)*}
     ) => {
- { let mut $token_price_panel = |preselected: Option<String>| {
+ { // Borrow layer: panel coexists with execute_action/idle callers;
+   // state through an RtPtr to the same slot, data cloned first.
+   let rt_p09_state_ptr = crate::server_gap::RtPtr::from_mut(&mut $state);
+   let rt_p09_data = $data.clone();
+   let rt_p09_dialog_answer = $plugin_dialog_answer.clone();
+ { let mut $token_price_panel = { let rt_p09_state_ptr = rt_p09_state_ptr.clone();
+   let rt_p09_data = rt_p09_data.clone();
+   let rt_p09_dialog_answer = rt_p09_dialog_answer.clone();
+   move |preselected: Option<String>| {
                                         /* Token price settings panel (user 2026-12-31): clicking the
                                            Token usage title or a model row lands here. Rows are a select
                                            dialog; numeric rows open a prompt; Esc discards the draft,
@@ -36,7 +44,7 @@ macro_rules! tui_wiring_run_p09 {
                                         let _ = crate::token_price::maybe_auto_refresh(None, None, None,
                                             unix_gettimeofday(),
                                             std::sync::Arc::new(|_| crate::token_price::fetch_openrouter(None)));
-                                        let models: Vec<String> = match &$state.sidebar.usage_detail {
+                                        let models: Vec<String> = match &rt_p09_state_ptr.get_mut().sidebar.usage_detail {
                                             None => Vec::new(),
                                             Some(detail) => detail.u_models.iter()
                                                 .map(|m| m.model_name.clone()).collect(),
@@ -200,7 +208,7 @@ macro_rules! tui_wiring_run_p09 {
                                                 let preview = {
                                                     let prices = crate::token_price::set(
                                                         store.clone(), &model, price.clone());
-                                                    let session = crate::tui_app::tui($state.clone()).session;
+                                                    let session = crate::tui_app::tui(rt_p09_state_ptr.get_mut().clone()).session;
                                                     let history: Vec<crate::message::Message> =
                                                         session.messages_rev.iter().rev().cloned().collect();
                                                     match usage_detail_of_history(Some(prices), history) {
@@ -218,7 +226,7 @@ macro_rules! tui_wiring_run_p09 {
                                                 let description = format!(
                                                     "Prices per million tokens. Session cost for {} at these prices: {}.{} Input is non-cached input; reasoning bills at the output rate; the tier judges each step's context (input + cache). OpenRouter top 100 = popularity approximation over all models (vendor prominence, recency, intelligence index; big vendors guaranteed), not an official ranking. Esc discards edits.",
                                                     model, preview, source_note);
-                                                let index = match $plugin_dialog_answer(
+                                                let index = match (rt_p09_dialog_answer)(
                                                         crate::tui_plugin_js::DialogRequest {
                                                             description: Some(description),
                                                             options: rows,
@@ -243,7 +251,7 @@ macro_rules! tui_wiring_run_p09 {
                                                 }
                                                 macro_rules! prompt {
                                                     ($title:expr, $description:expr, $value:expr) => {
-                                                        match $plugin_dialog_answer(
+                                                        match (rt_p09_dialog_answer)(
                                                                 crate::tui_plugin_js::DialogRequest {
                                                                     description: Some($description),
                                                                     placeholder: Some("0".to_string()),
@@ -319,7 +327,7 @@ macro_rules! tui_wiring_run_p09 {
                                                                 } else { None })
                                                         }).collect();
                                                         if let crate::json::Json::Number(text) =
-                                                                $plugin_dialog_answer(
+                                                                (rt_p09_dialog_answer)(
                                                                     crate::tui_plugin_js::DialogRequest {
                                                                         description: None,
                                                                         options,
@@ -404,7 +412,7 @@ macro_rules! tui_wiring_run_p09 {
                                                                 crate::token_price::fetch_openrouter(None));
                                                         }, ());
                                                         let result_poll = result.clone();
-                                                        let _ = $plugin_dialog_answer(
+                                                        let _ = (rt_p09_dialog_answer)(
                                                             crate::tui_plugin_js::DialogRequest {
                                                                 description: Some(
                                                                     "Fetching https://openrouter.ai/api/v1/models ... Esc cancels.".to_string()),
@@ -424,8 +432,8 @@ macro_rules! tui_wiring_run_p09 {
                                                             });
                                                         match result.lock().clone() {
                                                             None => {
-                                                                $state = crate::tui_app::show_toast(None,
-                                                                    $state.clone(),
+                                                                *rt_p09_state_ptr.get_mut() = crate::tui_app::show_toast(None,
+                                                                    rt_p09_state_ptr.get_mut().clone(),
                                                                     crate::tui_screens::toast_make(None, 5000,
                                                                         None, None, None, false,
                                                                         crate::tui_screens::ToastVariant::Toast_info,
@@ -439,8 +447,8 @@ macro_rules! tui_wiring_run_p09 {
                                                                             *fetched_at)),
                                                                     None => String::new(),
                                                                 };
-                                                                $state = crate::tui_app::show_toast(None,
-                                                                    $state.clone(),
+                                                                *rt_p09_state_ptr.get_mut() = crate::tui_app::show_toast(None,
+                                                                    rt_p09_state_ptr.get_mut().clone(),
                                                                     crate::tui_screens::toast_make(None, 5000,
                                                                         None, None, None, false,
                                                                         crate::tui_screens::ToastVariant::Toast_error,
@@ -466,10 +474,10 @@ macro_rules! tui_wiring_run_p09 {
                                                                         drafts.remove(&name);
                                                                     }
                                                                 }
-                                                                $state = refresh_sidebar_usage(
-                                                                    $state.clone(), &$data);
-                                                                $state = crate::tui_app::show_toast(None,
-                                                                    $state.clone(),
+                                                                *rt_p09_state_ptr.get_mut() = refresh_sidebar_usage(
+                                                                    rt_p09_state_ptr.get_mut().clone(), &rt_p09_data);
+                                                                *rt_p09_state_ptr.get_mut() = crate::tui_app::show_toast(None,
+                                                                    rt_p09_state_ptr.get_mut().clone(),
                                                                     crate::tui_screens::toast_make(None, 5000,
                                                                         None, None, None, false,
                                                                         crate::tui_screens::ToastVariant::Toast_success,
@@ -483,8 +491,8 @@ macro_rules! tui_wiring_run_p09 {
                                                            draft; Save then makes it hand-set */
                                                         match &or_entries {
                                                             None => {
-                                                                $state = crate::tui_app::show_toast(None,
-                                                                    $state.clone(),
+                                                                *rt_p09_state_ptr.get_mut() = crate::tui_app::show_toast(None,
+                                                                    rt_p09_state_ptr.get_mut().clone(),
                                                                     crate::tui_screens::toast_make(None, 5000,
                                                                         None, None, None, false,
                                                                         crate::tui_screens::ToastVariant::Toast_info,
@@ -505,7 +513,7 @@ macro_rules! tui_wiring_run_p09 {
                                                                         })))
                                                                 }).collect();
                                                                 if let crate::json::Json::Number(text) =
-                                                                        $plugin_dialog_answer(
+                                                                        (rt_p09_dialog_answer)(
                                                                             crate::tui_plugin_js::DialogRequest {
                                                                                 description: Some(
                                                                                     "Type to search. Copies USD prices (incl. tier) into the draft; edit freely, then Save.".to_string()),
@@ -543,13 +551,13 @@ macro_rules! tui_wiring_run_p09 {
                                                         }
                                                         crate::token_price::save(None, store.clone());
                                                         crate::token_price::invalidate_cache();
-                                                        $state = refresh_sidebar_usage($state.clone(), &$data);
+                                                        *rt_p09_state_ptr.get_mut() = refresh_sidebar_usage(rt_p09_state_ptr.get_mut().clone(), &rt_p09_data);
                                                         let draft = drafts.get(&model).cloned()
                                                             .unwrap_or_else(|| price.clone());
                                                         let preview = {
                                                             let prices = crate::token_price::set(
                                                                 store.clone(), &model, draft.clone());
-                                                            let session = crate::tui_app::tui($state.clone()).session;
+                                                            let session = crate::tui_app::tui(rt_p09_state_ptr.get_mut().clone()).session;
                                                             let history: Vec<crate::message::Message> =
                                                                 session.messages_rev.iter().rev().cloned().collect();
                                                             match usage_detail_of_history(Some(prices), history) {
@@ -564,8 +572,8 @@ macro_rules! tui_wiring_run_p09 {
                                                                 },
                                                             }
                                                         };
-                                                        $state = crate::tui_app::show_toast(None,
-                                                            $state.clone(),
+                                                        *rt_p09_state_ptr.get_mut() = crate::tui_app::show_toast(None,
+                                                            rt_p09_state_ptr.get_mut().clone(),
                                                             crate::tui_screens::toast_make(None, 5000,
                                                                 None, None, None, false,
                                                                 crate::tui_screens::ToastVariant::Toast_success,
@@ -577,9 +585,9 @@ macro_rules! tui_wiring_run_p09 {
                                                             store.clone(), &model);
                                                         crate::token_price::save(None, store.clone());
                                                         crate::token_price::invalidate_cache();
-                                                        $state = refresh_sidebar_usage($state.clone(), &$data);
-                                                        $state = crate::tui_app::show_toast(None,
-                                                            $state.clone(),
+                                                        *rt_p09_state_ptr.get_mut() = refresh_sidebar_usage(rt_p09_state_ptr.get_mut().clone(), &rt_p09_data);
+                                                        *rt_p09_state_ptr.get_mut() = crate::tui_app::show_toast(None,
+                                                            rt_p09_state_ptr.get_mut().clone(),
                                                             crate::tui_screens::toast_make(None, 5000,
                                                                 None, None, None, false,
                                                                 crate::tui_screens::ToastVariant::Toast_success,
@@ -590,8 +598,8 @@ macro_rules! tui_wiring_run_p09 {
                                                 }
                                             }
                                         }
-                                        };
+                                        } };
         $($rest)*
-}
+} }
     };
 }

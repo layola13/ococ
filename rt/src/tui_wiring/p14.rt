@@ -103,8 +103,8 @@ macro_rules! tui_wiring_run_p14 {
                         $draw(true, ());
                     }
                 }
-                if !$idle_action_queue.is_empty() {
-                    let queued = std::mem::take(&mut $idle_action_queue);
+                if !$idle_action_queue.get().is_empty() {
+                    let queued = std::mem::take($idle_action_queue.get_mut());
                     for action in queued {
                         let _ = $execute_action_ref.call(true, action);
                     }
@@ -320,7 +320,7 @@ macro_rules! tui_wiring_run_p14 {
                         }
                     }
                     if $state.terminal_active {
-                        crate::pty::poll(&mut $pty_registry);
+                        crate::pty::poll($pty_registry.get_mut());
                         let output = std::mem::take(&mut *$pty_output.lock());
                         if !output.is_empty() {
                             $state = crate::tui_app::feed_terminal(
@@ -331,7 +331,7 @@ macro_rules! tui_wiring_run_p14 {
                             if !responses.is_empty() {
                                 if let Some(id) = $pty_current.lock().clone() {
                                     let _ = crate::pty::write(
-                                        &mut $pty_registry, &id, &responses);
+                                        $pty_registry.get_mut(), &id, &responses);
                                 }
                                 $draw(false, ());
                             }
@@ -392,7 +392,7 @@ macro_rules! tui_wiring_run_p14 {
                     }
                     $apply_automations();
                     if let Some(new_data) = ($hooks.on_startup_data)(()) {
-                        $startup_landings += 1;
+                        *$startup_landings.get_mut() += 1;
                         $apply_data(new_data);
                     }
                     let (_presented, setup_toasts) =
@@ -600,7 +600,7 @@ macro_rules! tui_wiring_run_p14 {
                             && $state.terminal_active {
                             if let Some(id) = $pty_current.lock().clone() {
                                 let _ = crate::pty::update(
-                                    &mut $pty_registry, &id, None,
+                                    $pty_registry.get_mut(), &id, None,
                                     Some(crate::tui_app::terminal_pane_size(
                                         $state.clone())));
                             }

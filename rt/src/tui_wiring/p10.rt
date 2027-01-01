@@ -343,22 +343,33 @@ macro_rules! tui_wiring_run_p10 {
         })
     };
  { crate::form_present::set_presenter(Some(form_presenter));
- { let mut last_session_id =
-        crate::session::id(&crate::tui_app::tui(($state).clone()).session);
- { let mut $notify_session_changed = || {
-        let session = crate::tui_app::tui(($state).clone()).session;
-        if crate::session::id(&session) != last_session_id {
-            last_session_id = crate::session::id(&session);
-            $state = crate::tui_app::set_goal(($state).clone(), None);
+ { let last_session_id = std::sync::Arc::new(std::sync::Mutex::new(
+        crate::session::id(&crate::tui_app::tui(($state).clone()).session)));
+ { // Borrow layer: state/refresh through RtPtrs, hooks cloned;
+   // move-capture clones (escaping closure, plain locals drop).
+   let rt_p10_state_ptr = crate::server_gap::RtPtr::from_mut(&mut $state);
+   let rt_p10_refresh_ptr = crate::server_gap::RtPtr::from_mut(&mut $refresh);
+   let rt_notify_hooks = $hooks.clone();
+ { let mut $notify_session_changed = { let rt_p10_state_ptr = rt_p10_state_ptr.clone();
+   let rt_p10_refresh_ptr = rt_p10_refresh_ptr.clone();
+   let rt_notify_hooks = rt_notify_hooks.clone();
+   let last_session_id = last_session_id.clone();
+   move || {
+        let session = crate::tui_app::tui(rt_p10_state_ptr.get_mut().clone()).session;
+        if crate::session::id(&session) != *last_session_id.lock() {
+            *last_session_id.lock() = crate::session::id(&session);
+            *rt_p10_state_ptr.get_mut() = crate::tui_app::set_goal(
+                rt_p10_state_ptr.get_mut().clone(), None);
             /* goal.tsx createEffect on sessionID: clear, then load; the
                refresh below is the load, so the previous session's goal
                never shows on the new one */
-            ($hooks.on_session_changed)(session);
-            $refresh();
+            (rt_notify_hooks.on_session_changed)(session);
+            (*rt_p10_refresh_ptr.get_mut())();
         }
-    };
+     } };
  { let mut $needs_draw = true;
         $($rest)*
+}
 }
 }
 }
@@ -401,9 +412,14 @@ macro_rules! tui_wiring_run_p10 {
                                             *epilogue_result().lock() = Some((session, updated_version));
                                         }
                                         *$run_result.lock() = match ($crash_restart).clone() {
-                                            Some(session) => $run($agent, $model, $provider, $variant,
-                                                Some($directory), $color_enabled, Some($auto),
-                                                Some($data), Some($hooks), None, $transport, session),
+                                            // Borrow layer: clone, don't move locals
+                                            // still borrowed by live closures.
+                                            Some(session) => $run($agent.clone(), $model.clone(),
+                                                $provider.clone(), $variant.clone(),
+                                                Some($directory.clone()), $color_enabled.clone(),
+                                                Some($auto), Some($data.clone()),
+                                                Some($hooks.clone()), None,
+                                                $transport.clone(), session),
                                             // ErrorComponent reset: re-enter
                                             // the TUI on the same session
                                             // instead of exiting

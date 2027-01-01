@@ -687,7 +687,7 @@ pub fn google_run_continuation(
 }
 
 // --- xAI Responses ---
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct XaiRequest {
     pub base: crate::provider_responses::Request,
     pub top_k: Option<i64>,
@@ -813,7 +813,7 @@ pub fn xai_hosted_tool(item: &Json) -> Option<(&'static str, Json)> {
     }
 }
 
-#[derive(Clone, Debug, Drop)]
+#[derive(Clone, Drop)]
 pub struct XaiParser {
     pub inner: crate::provider_responses::Parser,
     pub include_raw: bool,

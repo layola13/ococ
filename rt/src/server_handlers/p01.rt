@@ -150,24 +150,24 @@ pub fn publish_enqueued(ctx: &Context, location: Option<bool>, item: &crate::ses
   }
 }
 pub fn data_response(status: Option<i64>, value: crate::json::Json) -> crate::http_server::Response {
-  crate::http_server::json_response(status, crate::json::Json::Object(vec![("data".to_string(), value)]))
+  crate::http_server::json_response(status, &crate::json::Json::Object(vec![("data".to_string(), value)]))
 }
 pub fn location_response(ctx: &Context, value: crate::json::Json) -> crate::http_server::Response {
-  crate::http_server::json_response(None, crate::json::Json::Object(vec![
+  crate::http_server::json_response(None, &crate::json::Json::Object(vec![
       ("location".to_string(), crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(ctx.directory.clone()))])),
       ("data".to_string(), value),
   ]))
 }
 pub fn location_response_for(ctx: &Context, request: &crate::http_server::Request, value: crate::json::Json) -> crate::http_server::Response {
   let directory = match crate::http_server::query_param(request, "location[directory]") {
-      Some(directory) if !directory.is_empty() => crate::server_gap::normalize_directory(&directory),
+      Some(directory) if !directory.is_empty() => crate::server_gap::normalize_directory(directory.clone()),
       _ => match crate::http_server::header(request, "x-opencode-directory") {
           Some(directory) if !directory.is_empty() =>
-              crate::server_gap::normalize_directory(&crate::http_server::percent_decode(&directory)),
+              crate::server_gap::normalize_directory(crate::http_server::percent_decode(&directory)),
           _ => ctx.directory.clone(),
       },
   };
-  crate::http_server::json_response(None, crate::json::Json::Object(vec![
+  crate::http_server::json_response(None, &crate::json::Json::Object(vec![
       ("location".to_string(), crate::json::Json::Object(vec![("directory".to_string(), crate::json::Json::String(directory))])),
       ("data".to_string(), value),
   ]))
@@ -196,7 +196,7 @@ pub fn error(tag: &str, fields: Vec<(String, crate::json::Json)>, message: Strin
   }
   let mut object = vec![("_tag".to_string(), crate::json::Json::String(tag.to_string()))];
   object.extend(ordered);
-  crate::http_server::json_response(Some(status), crate::json::Json::Object(object))
+  crate::http_server::json_response(Some(status), &crate::json::Json::Object(object))
 }
 pub fn session_not_found(session_id: &str) -> Resp {
   error("SessionNotFoundError", vec![("sessionID".to_string(), Json::String(session_id.to_string()))], format!("Session not found: {}", session_id))
@@ -234,7 +234,7 @@ pub fn invalid_request(field: Option<&str>, message: String) -> Resp {
 /* Payload decode failures (Effect HttpApi): message first, then
    kind:"Payload" — verified against v2.5.1 api command. */
 pub fn payload_error(message: String) -> Resp {
-  crate::http_server::json_response(Some(400), Json::Object(vec![
+  crate::http_server::json_response(Some(400), &Json::Object(vec![
     ("_tag".to_string(), Json::String("InvalidRequestError".to_string())),
     ("message".to_string(), Json::String(message)),
     ("kind".to_string(), Json::String("Payload".to_string())),
@@ -246,7 +246,7 @@ pub fn invalid_cursor(message: String) -> Resp {
 /* Query/Params decode failures: same envelope, kind names the
    input part (Effect HttpApi). */
 pub fn kind_error(kind: &str, message: String) -> Resp {
-  crate::http_server::json_response(Some(400), Json::Object(vec![
+  crate::http_server::json_response(Some(400), &Json::Object(vec![
     ("_tag".to_string(), Json::String("InvalidRequestError".to_string())),
     ("message".to_string(), Json::String(message)),
     ("kind".to_string(), Json::String(kind.to_string())),
@@ -787,7 +787,7 @@ pub fn session_list(ctx: &Context, request: &crate::http_server::Request) -> Res
       ("next".to_string(), Json::String(make_cursor("next", &page[page.len() - 1]))),
     ]
   };
-  Ok(crate::http_server::json_response(None, Json::Object(vec![
+  Ok(crate::http_server::json_response(None, &Json::Object(vec![
     ("data".to_string(), Json::Array(page.iter().map(|s| info_json(ctx, s)).collect())),
     ("cursor".to_string(), Json::Object(cursor_fields)),
   ])))

@@ -319,6 +319,7 @@ pub struct Prev {
 // OCaml: let mutex = Mutex.create (); cache/previous refs, every
 // access under the mutex. One Mutex<State> is the same shape
 // without a separate lock to forget.
+#[derive(Drop)]
 struct State {
     cache: Option<(f64, HostMetrics)>,
     previous: Option<Prev>,

@@ -15,7 +15,7 @@ pub fn on_output_item_done(
         Some("message") => {
             let active = parser.message_id.as_ref() == Some(&id);
             let phase = match message_phase(item) {
-                Some(_) as phase => phase,
+                phase @ Some(_) => phase,
                 None => {
                     if active {
                         parser.message_phase.clone()
@@ -135,7 +135,7 @@ pub fn on_output_item_done(
                 _ => Vec::new(),
             };
             let text = match join_parts(&summary) {
-                Some(_) as text => text,
+                text @ Some(_) => text,
                 None => join_parts(
                     &content.into_iter().map(Some).collect::<Vec<Option<String>>>(),
                 ),
@@ -543,7 +543,7 @@ pub fn provider_failure<T: Drop>(
     fallback: &str,
 ) -> Result<T, Error> {
     let raw = match field("error", json) {
-        Some(_) as raw => raw,
+        raw @ Some(_) => raw,
         None => field("response", json).as_ref().and_then(|r| field("error", r)),
     };
     let (nested_message, nested_code) = match &raw {
@@ -555,11 +555,11 @@ pub fn provider_failure<T: Drop>(
         None => (None, None),
     };
     let message = match as_text(field("message", json).as_ref()) {
-        Some(_) as message => message,
+        message @ Some(_) => message,
         None => nested_message,
     };
     let code = match as_text(field("code", json).as_ref()) {
-        Some(_) as code => code,
+        code @ Some(_) => code,
         None => nested_code,
     };
     let summary = match (&message, &code) {
@@ -583,7 +583,7 @@ pub fn provider_failure<T: Drop>(
         }
     };
     let status = match int_field("status", json) {
-        Some(_) as status => status,
+        status @ Some(_) => status,
         None => int_field("status_code", json),
     };
     if string_field("type", json).as_deref() == Some("error")

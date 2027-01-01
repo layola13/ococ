@@ -193,10 +193,11 @@ pub fn vt_mouse_bytes(
         TermMouseKind::Press(PressKind::Middle) => encode(1, false),
         TermMouseKind::Press(PressKind::Right) => encode(2, false),
         TermMouseKind::Press(PressKind::Scroll(direction)) => {
-            if direction < 0 {
-                encode(64, false)
-            } else {
-                encode(65, false)
+            // OCaml: `Scroll `Up -> 64, `Scroll `Down -> 65, else ""
+            match direction {
+                crate::tui_app::notty::Direction::Up => encode(64, false),
+                crate::tui_app::notty::Direction::Down => encode(65, false),
+                _ => String::new(),
             }
         }
         TermMouseKind::Release => encode(0, true),

@@ -387,8 +387,10 @@ pub type SettingsStored = std::sync::Arc<dyn Fn(crate::tui_dialogs::Setting) -> 
 
 // RT-TODO: State Clone cascade blockers owned by other shards:
 // crate::tui_live::State has Drop, no Clone (fields live,
-// live_by_session; behind it crate::turn::State likewise), and
-// crate::tui_dialogs::Panel has Drop, no Clone (field panel).
+// live_by_session; shard 7 -- every field is Clone, see
+// clone_live in p06; crate::turn::State Clone landed round 8),
+// and crate::tui_dialogs::Panel has Drop, no Clone (field
+// panel; shard 6).
 // The Clone derive below only completes once those land in
 // their owning modules; Arc-wrapping live/panel is not
 // semantics-preserving (both mutated in place throughout

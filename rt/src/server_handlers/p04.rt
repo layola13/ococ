@@ -31,17 +31,17 @@ pub fn session_form_list(ctx: &Context, params: &[(String, String)]) -> RespResu
 pub fn form_list(ctx: &Context, request: &crate::http_server::Request) -> RespResult {
   let directory = match crate::http_server::query_param(request, "location[directory]") {
     Some(directory) if !directory.is_empty() =>
-      crate::server_gap::normalize_directory(&directory),
+      crate::server_gap::normalize_directory(directory.clone()),
     _ => match crate::http_server::header(request, "x-opencode-directory") {
       Some(directory) if !directory.is_empty() =>
-        crate::server_gap::normalize_directory(&crate::http_server::percent_decode(&directory)),
+        crate::server_gap::normalize_directory(crate::http_server::percent_decode(&directory)),
       _ => ctx.directory.clone(),
     },
   };
   let in_location = |entry: &crate::session_deep::FormEntry| {
     match crate::session_store::get(&ctx.store, &entry.session_id) {
       Some(session) =>
-        crate::server_gap::normalize_directory(&session.location.directory) == directory,
+        crate::server_gap::normalize_directory(session.location.directory.clone()) == directory,
       None => directory == ctx.directory,
     }
   };
@@ -262,7 +262,7 @@ pub fn session_permission_create(ctx: &Context, request: &crate::http_server::Re
        managed policy, in that order. */
     let saved: Vec<(String, String)> = {
       let collection = crate::server_gap::collection(
-        &crate::server_gap::default_state.lock(), "permission_saved");
+        &mut *crate::server_gap::default_state.lock(), "permission_saved".to_string());
       let from_collection: Vec<(String, String)> = collection.lock().iter()
         .filter_map(|item| match (
           crate::json::find("projectID", item),
@@ -508,7 +508,7 @@ pub fn session_skill(ctx: &Context, request: &crate::http_server::Request, param
            addresses are SkillNotFound here; registry is the
            session location's, fresh per request. */
         let found = if crate::server_gap::policy_effect(
-          &crate::server_gap::default_state.lock(), "skill.use", &skill_id,
+          &mut *crate::server_gap::default_state.lock(), "skill.use", &skill_id,
         ).as_deref() == Some("deny") {
           None
         } else {
@@ -527,8 +527,8 @@ pub fn session_skill(ctx: &Context, request: &crate::http_server::Request, param
             match ctx.on_skill_activated {
               Some(publish) => publish(session_id, &skill_id, &name, &text),
               None => crate::server_gap::record_event(
-                &crate::server_gap::default_state.lock(),
-                "session.skill.activated",
+                &mut *crate::server_gap::default_state.lock(),
+                "session.skill.activated".to_string(),
                 Json::Object(vec![
                   ("sessionID".to_string(), Json::String(session_id.to_string())),
                   ("id".to_string(), Json::String(skill_id)),
@@ -599,7 +599,9 @@ pub fn session_synthetic(ctx: &Context, request: &crate::http_server::Request, p
    synthetic text/metadata recorded when a user shell command ends,
    and the failed-to-start synthetic. */
 pub fn shell_user_notification(info: &crate::shell_registry::Info, _output_text: &str) -> (String, Json) {
-  let (text, truncated) = crate::tool_bash::truncate_file(Some(&info.file), &info.file);
+  let (text, truncated) = crate::tool_bash::truncate_file(
+    crate::tool_bash::max_lines(), crate::tool_bash::max_bytes(),
+    &info.file, &info.file);
   let notification = crate::shell_result::user_notification(crate::shell_result::Result {
     info: crate::shell_result::Info {
       id: info.id.clone(),
@@ -633,7 +635,7 @@ pub fn session_shell(ctx: &Context, request: &crate::http_server::Request, param
        notification (resume false). A start failure admits
        the error synthetic and answers ServiceUnavailable. */
     let directory = location_of(ctx, session).directory;
-    let registry = crate::server_gap::shell_registry(&crate::server_gap::default_state.lock());
+    let registry = crate::server_gap::shell_registry(&mut *crate::server_gap::default_state.lock());
     let admit_synthetic = |text: String, description: Option<String>, metadata: Json, admitted_after: i64| {
       let id = crate::message::create_id();
       let mut fields = vec![
@@ -654,8 +656,8 @@ pub fn session_shell(ctx: &Context, request: &crate::http_server::Request, param
          bus order stays started -> ended -> enqueued; the
          event item is {type, delivery, payload}. */
       crate::server_gap::record_event(
-        &crate::server_gap::default_state.lock(),
-        "session.inbox.enqueued",
+        &mut *crate::server_gap::default_state.lock(),
+        "session.inbox.enqueued".to_string(),
         Json::Object(vec![
           ("inboxID".to_string(), Json::String(id)),
           ("sessionID".to_string(), Json::String(session_id.to_string())),
@@ -736,8 +738,8 @@ pub fn session_shell(ctx: &Context, request: &crate::http_server::Request, param
                would let shell.exited overtake started and the
                mutable info status settle before serialization. */
             crate::server_gap::record_event_id(
-              &crate::server_gap::default_state.lock(),
-              &started_event_id, "session.shell.started",
+              &mut *crate::server_gap::default_state.lock(),
+              started_event_id.clone(), "session.shell.started".to_string(),
               Json::Object(vec![
                 ("sessionID".to_string(), Json::String(session_id.to_string())),
                 ("shell".to_string(), crate::shell_registry::info_json(&info)),
@@ -773,8 +775,8 @@ pub fn session_shell(ctx: &Context, request: &crate::http_server::Request, param
     ]));
     with_mutation_lock(|| {
       crate::server_gap::record_event(
-        &crate::server_gap::default_state.lock(),
-        "session.shell.ended",
+        &mut *crate::server_gap::default_state.lock(),
+        "session.shell.ended".to_string(),
         Json::Object(vec![
           ("sessionID".to_string(), Json::String(session_id.to_string())),
           ("shell".to_string(), crate::shell_registry::info_json(&terminal)),

@@ -193,14 +193,12 @@ pub fn vt_restore_cursor(vt: &mut Vt) {
 
 pub fn vt_enter_alt(vt: &mut Vt, clear: bool) {
     if vt.alt_grid.is_none() {
-        let main = std::mem::replace(
-            &mut vt.grid,
-            if clear {
-                (0..vt.rows).map(|_| vt_blank_row(vt)).collect()
-            } else {
-                vt.grid.clone()
-            },
-        );
+        let blank = if clear {
+            (0..vt.rows).map(|_| vt_blank_row(vt)).collect()
+        } else {
+            vt.grid.clone()
+        };
+        let main = std::mem::replace(&mut vt.grid, blank);
         vt.alt_grid = Some(main);
         vt.view_offset = 0;
         vt.wrap_pending = false;

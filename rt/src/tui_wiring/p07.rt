@@ -132,17 +132,19 @@ macro_rules! tui_wiring_run_p07 {
         $sync_window_title:ident, $term:ident, $transport:ident,
         $paste_prev_cr:ident, $collect_burst:ident, $last_discover_refresh:ident, $apply_palette_lookup:ident, $apply_diff_load:ident, $apply_session_link_sync:ident, $refresh_models:ident, {$($rest:tt)*}
     ) => {
-                                        { let mut $plugin_command_release = || {
-                                            mutex_lock(&$plugin_command_mutex);
-                                            $plugin_command_busy = false;
-                                            mutex_unlock(&$plugin_command_mutex);
-                                        };
-                                        { let mut $plugin_command_running = || {
-                                            mutex_lock(&$plugin_command_mutex);
-                                            let running = $plugin_command_busy;
-                                            mutex_unlock(&$plugin_command_mutex);
+                                        { let rt_plugin_command_busy_ptr = crate::server_gap::RtPtr::from_mut(&mut $plugin_command_busy);
+                                        let rt_plugin_command_mutex_ptr = crate::server_gap::RtPtr::from_mut(&mut $plugin_command_mutex);
+                                        { let mut $plugin_command_release = { let rt_rel_busy_ptr = rt_plugin_command_busy_ptr.clone(); let rt_rel_mutex_ptr = rt_plugin_command_mutex_ptr.clone(); move || {
+                                            mutex_lock(rt_rel_mutex_ptr.get_mut());
+                                            *rt_rel_busy_ptr.get_mut() = false;
+                                            mutex_unlock(rt_rel_mutex_ptr.get_mut());
+                                        } };
+                                        { let mut $plugin_command_running = { let rt_running_busy_ptr = rt_plugin_command_busy_ptr.clone(); let rt_running_mutex_ptr = rt_plugin_command_mutex_ptr.clone(); move || {
+                                            mutex_lock(rt_running_mutex_ptr.get_mut());
+                                            let running = *rt_running_busy_ptr.get_mut();
+                                            mutex_unlock(rt_running_mutex_ptr.get_mut());
                                             running
-                                        };
+                                        } };
                                         { let mut $paste_prev_cr: std::sync::Arc<std::sync::Mutex<bool>> =
                                         std::sync::Arc::new(std::sync::Mutex::new(
                                         /* bracketed paste CRLF split across reads/batches: a CR already
@@ -201,8 +203,25 @@ macro_rules! tui_wiring_run_p07 {
                                             }
                                             })
                                         };
-                                        { let mut $drive = |prompt: String| {
-                                        { let mut tui_event_actions =
+                                        // Borrow layer: drive/ticker must not mut-borrow
+                                        // locals coexisting closures capture (draw_locked,
+                                        // reader/term, state); ticker needs 'static.
+                                        // RtPtrs point at the same $state/$draw
+                                        // slots (state/draw locks serialize
+                                        // access as before; get_mut sees current value);
+                                        // the rest are clones. $state stays a value ident.
+                                        let rt_drive_state_ptr = crate::server_gap::RtPtr::from_mut(&mut $state);
+                                        let rt_drive_draw_ptr = crate::server_gap::RtPtr::from_mut(&mut $draw);
+                                        let rt_drive_data = $data.clone();
+                                        let rt_drive_hooks = $hooks.clone();
+                                        let rt_drive_transport = $transport.clone();
+                                        let rt_drive_reader = $reader.clone();
+                                        let rt_drive_term = $term.clone();
+                                        let rt_drive_collect_burst = $collect_burst.clone();
+                                        let rt_drive_paste_prev_cr = $paste_prev_cr.clone();
+                                        let rt_drive_execute_action_ref = $execute_action_ref.clone();
+                                        { let mut $drive = { let rt_drive_state_ptr = rt_drive_state_ptr.clone(); let rt_drive_draw_ptr = rt_drive_draw_ptr.clone(); let $data = $data.clone(); let $hooks = $hooks.clone(); let $transport = $transport.clone(); let $reader = $reader.clone(); let $term = $term.clone(); let $collect_burst = $collect_burst.clone(); let $paste_prev_cr = $paste_prev_cr.clone(); let $execute_action_ref = $execute_action_ref.clone(); move |prompt: String| {
+                                        let mut tui_event_actions =
                                         /* mid-turn terminal events step the drive state itself: typing,
                                            queueing, dialogs and tab clicks survive stream renders;
                                            surface-moving actions are deferred by Tui_app.drive and
@@ -220,7 +239,7 @@ macro_rules! tui_wiring_run_p07 {
                                         let drive_state_cell: std::sync::Arc<
                                             std::sync::Mutex<crate::tui_app::State>> =
                                             std::sync::Arc::new(std::sync::Mutex::new(
-                                                $state.clone()));
+                                                rt_drive_state_ptr.get_mut().clone()));
                                         { let poll_event: std::sync::Arc<dyn Fn(crate::tui_app::State)
                                                 -> (crate::tui_app::State, crate::tui_app::Action)
                                                 + Send + Sync + Drop> = {
@@ -272,19 +291,27 @@ macro_rules! tui_wiring_run_p07 {
                                                        lands next poll. A non-Continue action (submit, interrupt,
                                                        paste end, ...) stops the batch and is the one returned, so no
                                                        action is swallowed; events behind it stay queued in order. */
-                                                    let mut current = drive_state;
+                                                    // Borrow layer: flush/step/drain coexist
+                                                    // over current+paste_chunk: shared cells.
+                                                    let current_cell = std::sync::Arc::new(
+                                                        std::sync::Mutex::new(drive_state));
                                                     let mut result = crate::tui_app::Action::Continue;
-                                                    let mut paste_chunk = String::with_capacity(4096);
-                                                    let mut flush_paste_chunk = || {
-                                                        if !paste_chunk.is_empty() {
-                                                            let text = paste_chunk.clone();
-                                                            paste_chunk.clear();
-                                                            current = crate::tui_app::append_paste_chunk(
-                                                                current.clone(), text);
+                                                    let paste_cell = std::sync::Arc::new(
+                                                        std::sync::Mutex::new(String::with_capacity(4096)));
+                                                    let flush_paste_chunk = {
+                                                        let current_cell = current_cell.clone();
+                                                        let paste_cell = paste_cell.clone();
+                                                        move || {
+                                                            let text = { let mut chunk = paste_cell.lock();
+                                                                let text = chunk.clone(); chunk.clear(); text };
+                                                            if !text.is_empty() {
+                                                                let current = current_cell.lock().clone();
+                                                                *current_cell.lock() = crate::tui_app::append_paste_chunk(current, text);
+                                                            }
                                                         }
                                                     };
                                                     let mut step = |event: crate::tui_notty::TermEvent| {
-                                        { let pasting_now = current.live.app.pasting;
+                                        { let pasting_now = current_cell.lock().live.app.pasting;
                                         { let mut paste_text = if (!pasting_now) {
                                         { { *paste_prev_cr.lock() = false;
                                         None
@@ -304,18 +331,19 @@ macro_rules! tui_wiring_run_p07 {
                                         }  else { Some("\n".to_string())
                                         }
                                         }  else { { { *paste_prev_cr.lock() = false;
-                                        crate::tui_notty::text_of_event(event)
+                                        crate::tui_notty::text_of_event(event.clone())
                                         }
                                         }
                                         }
                                         }
                                         }; match paste_text {
-                                        Some(text) => { { paste_chunk.push_str(&text);
+                                        Some(text) => { { paste_cell.lock().push_str(&text);
                                         crate::tui_app::Action::Continue
                                         }
                                         }, None => { { flush_paste_chunk();
-                                        { let (next, action) = crate::tui_app::step_term_event(
-                                            unix_gettimeofday(), false, current.clone(), app_term_event(event)); { current = next;
+                                        { let current = current_cell.lock().clone();
+                                        let (next, action) = crate::tui_app::step_term_event(
+                                            unix_gettimeofday(), false, current, app_term_event(event)); { *current_cell.lock() = next;
                                         action
                                         }
                                         }
@@ -330,14 +358,13 @@ macro_rules! tui_wiring_run_p07 {
                                                 mut plain_left: i64,
                                                 step: &mut dyn FnMut(crate::tui_notty::TermEvent)
                                                     -> crate::tui_app::Action,
-                                                current: &crate::tui_app::State,
                                                 result: &mut crate::tui_app::Action,
                                                 pre_events: &mut Vec<crate::tui_notty::TermEvent>| {
                                             let mut event = first_event;
                                             loop {
                                                 let action = step(event.clone());
                                                 *result = action.clone();
-                                                let pasting = current.live.app.pasting;
+                                                let pasting = current_cell.lock().live.app.pasting;
                                                 let plain_key = matches!(event,
                                                     crate::tui_notty::TermEvent::Key(_, _));
                                                 if action != crate::tui_app::Action::Continue
@@ -380,18 +407,20 @@ macro_rules! tui_wiring_run_p07 {
                                                 }
                                             }
                                         };
-                                        if current.live.app.pasting {
+                                        if current_cell.lock().live.app.pasting {
                                             /* unbracketed-paste burst mid-turn: same coalescing as the idle
                                                loop, lands whole through the paste path, no per-line steer
                                                submits, no frame per char */
-                                            drain(first, 8192, &mut step, &current, &mut result,
+                                            drain(first, 8192, &mut step, &mut result,
                                                 &mut pre_events);
                                         } else {
                                             match (collect_burst)(first) {
                                                 BurstCollect::Burst(text, other) => {
                                                     let _ = step(crate::tui_notty::TermEvent::Paste(
                                                         crate::tui_notty::PasteKind::Start));
-                                                    current = crate::tui_app::append_paste_chunk(current, text);
+                                                    { let current = current_cell.lock().clone();
+                                                    *current_cell.lock() =
+                                                        crate::tui_app::append_paste_chunk(current, text); }
                                                     result = step(crate::tui_notty::TermEvent::Paste(
                                                         crate::tui_notty::PasteKind::End));
                                                     if let Some(other) = other {
@@ -409,13 +438,14 @@ macro_rules! tui_wiring_run_p07 {
                                                         if let Some(other) = other {
                                                             pre_events.push(other);
                                                         }
-                                                        drain(head, 8192, &mut step, &current, &mut result,
+                                                        drain(head, 8192, &mut step, &mut result,
                                                             &mut pre_events);
                                                     }
                                                 }
                                             }
                                         }
                                                     flush_paste_chunk();
+                                                    let current = current_cell.lock().clone();
                                                     *state_cell.lock() = current.clone();
                                                     (current, result)
                                                 }
@@ -507,7 +537,12 @@ macro_rules! tui_wiring_run_p07 {
                                         })
                                             })
                                         }; { let mut animating = std::sync::Arc::new(std::sync::Mutex::new(true));
-                                        { let mut ticker = thread_create(((| (): () | {
+                                        { let rt_ticker_animating = animating.clone();
+                                        let rt_ticker_state_ptr = rt_drive_state_ptr.clone();
+                                        let rt_ticker_draw_ptr = rt_drive_draw_ptr.clone();
+                                        let rt_ticker_data = $data.clone();
+                                        let rt_ticker_hooks = $hooks.clone();
+                                        let mut ticker = thread_create(((move | (): () | {
                                             { let mut last_slot_poll_at =
                                             /* Renderer cadence is 125fps while streaming (8ms ticker +
                                                8ms draw throttle; user 2026-12-29 asked to unlock the
@@ -529,7 +564,7 @@ macro_rules! tui_wiring_run_p07 {
                                                the first frame. */
                                             ref_new(false); {
                                             let mut ticker_started_at = unix_gettimeofday(); {
-                                            while *animating.lock() {
+                                            while *rt_ticker_animating.lock() {
                                             { let mut now =
                                             /* Sleep to the next 40ms animation boundary (capped at the
                                                8ms stream-paint cadence): a flat 16ms poll quantized the
@@ -539,25 +574,25 @@ macro_rules! tui_wiring_run_p07 {
                                                instead of slow-motioning. */
                                             unix_gettimeofday(); {
                                             let mut to_boundary = ((0.04 - mod_float(now, 0.04)) + 0.001); {
-                                            thread_delay((min_generic(0.008, to_boundary))); if *animating.lock() {
+                                            thread_delay((min_generic(0.008, to_boundary))); if *rt_ticker_animating.lock() {
                                             { { with_state_lock_once((
                                             /* tick+draw atomically under the draw mutex: an unlocked tick
                                                could overwrite a fresher stream state with tick(stale),
                                                freezing the spinner and dropping tokens until the next
                                                event */
                                             (|| { {
-                                            mutex_lock(&$draw_mutex); fun_protect(((|| {
-                                            mutex_unlock(&$draw_mutex)
+                                            fun_protect(((|| {
+                                            ()
                                             })), ((|| {
-                                            { $state = crate::tui_app::apply_goal_changed(($state).clone() /* deref */); $state = crate::tui_app::apply_btw_results(($state).clone() /* deref */); {
+                                            { *rt_ticker_state_ptr.get_mut() = crate::tui_app::apply_goal_changed(rt_ticker_state_ptr.get_mut().clone() /* deref */); *rt_ticker_state_ptr.get_mut() = crate::tui_app::apply_btw_results(rt_ticker_state_ptr.get_mut().clone() /* deref */); {
                                             let mut now =
                                             /* usage refresh walks the whole history; at 60fps under the
                                                draw lock it starved the spinner on long transcripts. The
                                                numbers only need 4Hz. */
                                             unix_gettimeofday(); if ((now -(last_usage_at).clone() /* deref */) >= 0.25) {
-                                            { { { last_usage_at = now; $state = refresh_sidebar_usage($state.clone(), &$data)
+                                            { { { last_usage_at = now; *rt_ticker_state_ptr.get_mut() = refresh_sidebar_usage(rt_ticker_state_ptr.get_mut().clone(), &rt_ticker_data)
                                             }
-                                            }; $state = crate::tui_app::tick(Some(unix_gettimeofday()), $state.clone()); $draw_locked(true,
+                                            }; *rt_ticker_state_ptr.get_mut() = crate::tui_app::tick(Some(unix_gettimeofday()), rt_ticker_state_ptr.get_mut().clone()); (*rt_ticker_draw_ptr.get_mut())(true,
                                             ())
                                             };
                                             }
@@ -594,15 +629,16 @@ macro_rules! tui_wiring_run_p07 {
                                                plugin with a panel dispatch in flight serves cached texts
                                                via try-lock, never blocking. */
                                             unix_gettimeofday(); {
-                                            let mut spinner_showing = $state.screens.plugin_slot_texts.iter().any(|(_, path, text)| {
+                                            let mut spinner_showing = rt_ticker_state_ptr.get_mut().screens.plugin_slot_texts.iter().any(|(_, path, text)| {
                                             path == "prompt.footer.indicator" && text.contains("swarm ")
                                         }); if ((now -(last_slot_poll_at).clone() /* deref */) >= (if spinner_showing {
                                             0.125
                                             }  else { 1.0
                                             })) { { { last_slot_poll_at = now; {
-                                            { let mut input = crate::tui_app::plugin_slot_input(($state).clone() /* deref */); {
-                                            let (texts, events) = ($hooks.on_plugin_slots)(input); if ((texts != (($state).clone() /* deref */).screens.plugin_slot_texts) || (!events.is_empty())) {
-                                            with_state_lock_once(((|| {
+                                            { let mut input = crate::tui_app::plugin_slot_input(rt_ticker_state_ptr.get_mut().clone() /* deref */); {
+                                            let input_session_id = input.session_id.clone(); let (texts, events) = (rt_ticker_hooks.on_plugin_slots)(input); if ((texts != (rt_ticker_state_ptr.get_mut().clone() /* deref */).screens.plugin_slot_texts) || (!events.is_empty())) {
+                                            { let rt_slot_state_ptr = rt_ticker_state_ptr.clone();
+                                            with_state_lock_once(((move || {
                                             { let mut texts =
                                             /* the poll can take a plugin round-trip per host; a session
                                                switch landing meanwhile (tab click, panel open-session)
@@ -610,13 +646,13 @@ macro_rules! tui_wiring_run_p07 {
                                                texts (swarm workers of the old coordinator). Panel events
                                                are not session-scoped and still apply; the next poll
                                                re-renders texts. */
-                                            if ((crate::tui_app::tui(($state).clone() /* deref */)).session.id == input.session_id) {
+                                            if ((crate::tui_app::tui(rt_slot_state_ptr.get_mut().clone() /* deref */)).session.id == input_session_id) {
                                             texts
-                                            }  else { (($state).clone() /* deref */).screens.plugin_slot_texts
-                                            }; $state = crate::tui_app::apply_plugin_slots(($state).clone() /* deref */,
+                                            }  else { (rt_slot_state_ptr.get_mut().clone() /* deref */).screens.plugin_slot_texts
+                                            }; *rt_slot_state_ptr.get_mut() = crate::tui_app::apply_plugin_slots(rt_slot_state_ptr.get_mut().clone() /* deref */,
                                             texts, events)
                                             }
-                                            })));
+                                            }))); }
                                             }
                                             }
                                             }
@@ -647,7 +683,7 @@ macro_rules! tui_wiring_run_p07 {
                                             })), ((|| {
                                             { let mut prompt = prompt;
                                             loop {
-                                            *drive_state_cell.lock() = $state.clone();
+                                            *drive_state_cell.lock() = rt_drive_state_ptr.get_mut().clone();
                                             let on_render: std::sync::Arc<dyn Fn(crate::tui_app::State)
                                                     + Send + Sync + Drop> =
                                                 std::sync::Arc::new(|state: crate::tui_app::State| {
@@ -672,22 +708,22 @@ macro_rules! tui_wiring_run_p07 {
                                                     (on_pending_action)(action, state) }),
                                             Some({ let settled = $hooks.on_turn_settled.clone();
                                                 move |session: crate::session::Session| (settled)(session) }),
-                                            $transport.clone(), $state.clone(), prompt);
-                                            $state = next;
-                                            *drive_state_cell.lock() = $state.clone();
+                                            $transport.clone(), rt_drive_state_ptr.get_mut().clone(), prompt);
+                                            *rt_drive_state_ptr.get_mut() = next;
+                                            *drive_state_cell.lock() = rt_drive_state_ptr.get_mut().clone();
                                             let current_id = crate::session::id(
-                                                &crate::tui_app::tui($state.clone()).session);
+                                                &crate::tui_app::tui(rt_drive_state_ptr.get_mut().clone()).session);
                                             if crate::tui_app::drive_running(current_id) {
                                                 break;
                                             }
                                             match crate::tui_app::dequeue(
-                                                    result.is_err(), $state.clone()) {
+                                                    result.is_err(), rt_drive_state_ptr.get_mut().clone()) {
                                                 (next, crate::tui_app::Action::Submit(text)) => {
-                                                    $state = next;
+                                                    *rt_drive_state_ptr.get_mut() = next;
                                                     prompt = text;
                                                 }
                                                 (next, _) => {
-                                                    $state = next;
+                                                    *rt_drive_state_ptr.get_mut() = next;
                                                     break;
                                                 }
                                             }
@@ -698,8 +734,8 @@ macro_rules! tui_wiring_run_p07 {
                                         }
                                         }
                                         }
-                                        };
-                                        };}; { let mut $connect_polling =
+                                        }
+                                        }}; { let mut $connect_polling =
                                         /* Connect attempt polling: while the executor reports an attempt
                                            in flight, wake every 500ms (OAuthAuto / CommandPending poll
                                            interval) even without terminal input. */
@@ -717,38 +753,41 @@ macro_rules! tui_wiring_run_p07 {
                                         { let mut $automations_mutex = /* automations fetch/action calls in flight, landed on idle ticks like mcp_toggles */ mutex_create();
                                         { let mut $automations_fetches = Vec::new();
                                         { let mut $automations_actions = Vec::new();
-                                        { let mut $start_automations_fetch = |directory: String| {
+                                        { let rt_automations_fetches_ptr = crate::server_gap::RtPtr::from_mut(&mut $automations_fetches);
+                                        let rt_automations_mutex_ptr = crate::server_gap::RtPtr::from_mut(&mut $automations_mutex);
+                                        { let mut $start_automations_fetch = { let rt_fetch_fetches_ptr = rt_automations_fetches_ptr.clone(); let rt_fetch_mutex_ptr = rt_automations_mutex_ptr.clone(); let rt_fetch_hooks = rt_drive_hooks.clone(); move |directory: String| {
                                             let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
-                                            mutex_lock(&$automations_mutex);
-                                            $automations_fetches.push(slot.clone());
-                                            mutex_unlock(&$automations_mutex);
-                                            (($hooks.on_automations_fetch)(directory))(
+                                            mutex_lock(rt_fetch_mutex_ptr.get_mut());
+                                            rt_fetch_fetches_ptr.get_mut().push(slot.clone());
+                                            mutex_unlock(rt_fetch_mutex_ptr.get_mut());
+                                            ((rt_fetch_hooks.on_automations_fetch)(directory))(
                                                 std::sync::Arc::new(move |result| {
                                                     *slot.lock() = Some(result);
                                                 }))
-                                        };
-                                        { let mut $run_async_command = |managed: bool, info: &str, success: &str,
-                                            action: std::sync::Arc<dyn Fn(()) -> Result<(), String> + Send + Sync + Drop>| {
-                                            $state = crate::tui_app::show_toast(None, $state.clone(),
+                                        } };
+                                        { let rt_async_commands_ptr = crate::server_gap::RtPtr::from_mut(&mut $async_commands);
+                                        { let mut $run_async_command = { let rt_run_state_ptr = rt_drive_state_ptr.clone(); let rt_run_draw_ptr = rt_drive_draw_ptr.clone(); let rt_run_async_commands_ptr = rt_async_commands_ptr.clone(); let rt_run_async_mutex_ptr = crate::server_gap::RtPtr::from_mut(&mut $async_command_mutex); let rt_run_restart_since = $service_restart_since_ms.clone(); move |managed: bool, info: &str, success: &str,
+                                            action: std::sync::Arc<dyn Fn(()) -> Result<(), String> + Send + Sync + Drop + 'static>| {
+                                            *rt_run_state_ptr.get_mut() = crate::tui_app::show_toast(None, rt_run_state_ptr.get_mut().clone(),
                                                 crate::tui_screens::toast_make(None, 30000, None, None, None, false,
                                                     crate::tui_screens::ToastVariant::Toast_info, info.to_string()));
-                                            $draw(true, ());
+                                            (*rt_run_draw_ptr.get_mut())(true, ());
                                             let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
-                                            mutex_lock(&$async_command_mutex);
-                                            $async_commands.push((success.to_string(), slot.clone()));
-                                            mutex_unlock(&$async_command_mutex);
+                                            mutex_lock(rt_run_async_mutex_ptr.get_mut());
+                                            rt_run_async_commands_ptr.get_mut().push((success.to_string(), slot.clone()));
+                                            mutex_unlock(rt_run_async_mutex_ptr.get_mut());
                                             if managed {
-                                                *$service_restart_since_ms.lock() =
+                                                *rt_run_restart_since.lock() =
                                                     Some(unix_gettimeofday() * 1000.0);
                                             }
-                                            let restart_since = $service_restart_since_ms.clone();
+                                            let restart_since = rt_run_restart_since.clone();
                                             let _ = thread_create(move |_: ()| {
                                                 *slot.lock() = Some(action(()));
                                                 if managed {
                                                     *restart_since.lock() = None;
                                                 }
                                             }, ());
-                                        };
+                                        } };
                                         { let mut $plugin_theme_previous =
                                         /* Data refresh runs off the render path: building the full
                                            snapshot (git diff/branches, catalog projections, plugin hooks)
@@ -770,32 +809,32 @@ macro_rules! tui_wiring_run_p07 {
                                            pending slot; built_at ordering below drops whichever snapshot
                                            is staler. */
                                         std::sync::Arc::new(std::sync::Mutex::new(false)); { let mut models_refresh_queued = std::sync::Arc::new(std::sync::Mutex::new(false));
-                                        { let mut applied_built_at = 0.0;
-                                        { let mut $apply_data = |data: Data| {
-                                            if data.built_at >= applied_built_at {
-                                                applied_built_at = data.built_at;
+                                        { let applied_built_at = std::sync::Arc::new(std::sync::Mutex::new(0.0));
+                                        { let mut $apply_data = { let rt_apply_data_state_ptr = rt_drive_state_ptr.clone(); let rt_applied_built_at = applied_built_at.clone(); move |data: Data| {
+                                            if data.built_at >= *rt_applied_built_at.lock() {
+                                                *rt_applied_built_at.lock() = data.built_at;
                                                 with_state_lock_once(|| {
-                                                    $state = refresh_data($state.clone(), data.clone())
+                                                    *rt_apply_data_state_ptr.get_mut() = refresh_data(rt_apply_data_state_ptr.get_mut().clone(), data.clone())
                                                 })
                                             }
-                                        };
+                                        } };
                                         { let mut $palette_lookup_slot: std::sync::Arc<std::sync::Mutex<Option<(String,
                                             Option<crate::tui_dialog::SessionEntry>)>>> =
                                             std::sync::Arc::new(std::sync::Mutex::new(None));
                                         { let mut $last_discover_refresh = 0.0;
-                                        { let mut $apply_palette_lookup = || {
-                                        match $palette_lookup_slot.lock().clone() {
+                                        { let mut $apply_palette_lookup = { let rt_palette_state_ptr = rt_drive_state_ptr.clone(); let rt_palette_slot = $palette_lookup_slot.clone(); move || {
+                                        match rt_palette_slot.lock().clone() {
                                         Some((id, entry)) => {
-                                        { *$palette_lookup_slot.lock() = None;
+                                        { *rt_palette_slot.lock() = None;
                                         with_state_lock_once(((|| {
-                                            $state = crate::tui_app::apply_palette_lookup(($state).clone() /* deref */,
+                                            *rt_palette_state_ptr.get_mut() = crate::tui_app::apply_palette_lookup(rt_palette_state_ptr.get_mut().clone() /* deref */,
                                             id, entry)
                                             })))
                                         }
                                         }, None => { ()
                                         }
                                         }
-                                        }; { let mut $diff_load_generation =
+                                        } }; { let mut $diff_load_generation =
                                         /* diff source/base load slot: the git scan runs off-thread behind
                                            "Loading diff…" (Esc closes the panel meanwhile); a generation
                                            counter drops stale loads when the user switches source again
@@ -803,27 +842,27 @@ macro_rules! tui_wiring_run_p07 {
                                         ref_new(0); { let mut $diff_load_slot: std::sync::Arc<std::sync::Mutex<Option<(i64,
                                             Vec<crate::tui_feature::DiffFile>, Option<String>)>>> =
                                             std::sync::Arc::new(std::sync::Mutex::new(None));
-                                        { let mut $apply_diff_load = || {
-                                        match $diff_load_slot.lock().clone() {
+                                        { let mut $apply_diff_load = { let rt_diff_state_ptr = rt_drive_state_ptr.clone(); let rt_diff_slot = $diff_load_slot.clone(); let rt_diff_generation_ptr = crate::server_gap::RtPtr::from_mut(&mut $diff_load_generation); move || {
+                                        match rt_diff_slot.lock().clone() {
                                         Some((generation, files, detail)) => {
-                                        { *$diff_load_slot.lock() = None;
-                                        if (generation == ($diff_load_generation).clone() /* deref */) {
+                                        { *rt_diff_slot.lock() = None;
+                                        if (generation == (*rt_diff_generation_ptr.get_mut()).clone() /* deref */) {
                                         with_state_lock_once(((|| {
-                                            { let mut panel_open = match &$state.panel {
+                                            { let mut panel_open = match &rt_diff_state_ptr.get_mut().panel {
                                             Some((crate::tui_app::PanelKind::Diff, _)) => {
                                             true
                                             }, _ => { false
                                             }
-                                            }; { let mut next = $state.clone();
+                                            }; { let mut next = rt_diff_state_ptr.get_mut().clone();
                                             next.screens.diff_files = files;
                                             next.screens.diff_source_detail = detail;
                                             next.screens.diff_loading = false;
-                                            $state = next;
+                                            *rt_diff_state_ptr.get_mut() = next;
                                             if
                                             /* viewer.rs loaded() reset only while the viewer is still
                                                open; a load landing after Esc just feeds the next open */
                                             panel_open { { {
-                                            $state = crate::tui_app::diff_reset_loaded(($state).clone() /* deref */); $state = crate::tui_app::open_panel(($state).clone() /* deref */,
+                                            *rt_diff_state_ptr.get_mut() = crate::tui_app::diff_reset_loaded(rt_diff_state_ptr.get_mut().clone() /* deref */); *rt_diff_state_ptr.get_mut() = crate::tui_app::open_panel(rt_diff_state_ptr.get_mut().clone() /* deref */,
                                             crate::tui_app::PanelKind::Diff)
                                             }
                                             };
@@ -836,23 +875,23 @@ macro_rules! tui_wiring_run_p07 {
                                         }, None => { ()
                                         }
                                         }
-                                        }; { let mut session_link_slot =
+                                        } }; { let mut session_link_slot =
                                         /* session-link.ts data.session.sync: render queues unknown
                                            mentioned ids; drain them into one lookup thread (sync dedupes
                                            in-flight/finished in the label resolver), a miss marks the id
                                            missing so it stays a plain ID. */
-                                        std::sync::Arc::new(std::sync::Mutex::new(None)); { let mut $apply_session_link_sync = || {
-                                        { (match session_link_slot.lock().clone() {
+                                        std::sync::Arc::new(std::sync::Mutex::new(None)); { let mut $apply_session_link_sync = { let rt_link_state_ptr = rt_drive_state_ptr.clone(); let rt_link_hooks = rt_drive_hooks.clone(); let rt_link_slot = session_link_slot.clone(); move || {
+                                        { (match rt_link_slot.lock().clone() {
                                             Some(results) => {
-                                            { *session_link_slot.lock() = None; with_state_lock_once(((|| {
-                                            $state = crate::tui_app::apply_session_link_sync(($state).clone() /* deref */,
+                                            { *rt_link_slot.lock() = None; with_state_lock_once(((|| {
+                                            *rt_link_state_ptr.get_mut() = crate::tui_app::apply_session_link_sync(rt_link_state_ptr.get_mut().clone() /* deref */,
                                             results)
                                             })))
                                             }
                                             }, None => { ()
                                             }
                                             }); { let mut queue = {
-                                            let mut q = $state.session_link_queue.lock();
+                                            let mut q = rt_link_state_ptr.get_mut().session_link_queue.lock();
                                             let taken = q.clone();
                                             q.clear();
                                             taken
@@ -860,18 +899,18 @@ macro_rules! tui_wiring_run_p07 {
                                         if !queue.is_empty() {
                                             let ids: Vec<String> = queue.into_iter()
                                                 .filter(|id| !list_mem(id.clone(),
-                                                    $state.session_link_inflight.clone()))
+                                                    rt_link_state_ptr.get_mut().session_link_inflight.clone()))
                                                 .collect();
                                             if !ids.is_empty() {
                                                 with_state_lock_once(|| {
-                                                    let mut next = $state.clone();
+                                                    let mut next = rt_link_state_ptr.get_mut().clone();
                                                     next.session_link_inflight =
                                                         list_append(ids.clone(),
                                                             next.session_link_inflight.clone());
-                                                    $state = next;
+                                                    *rt_link_state_ptr.get_mut() = next;
                                                 });
-                                                let slot = session_link_slot.clone();
-                                                let hooks = $hooks.clone();
+                                                let slot = rt_link_slot.clone();
+                                                let hooks = rt_link_hooks.clone();
                                                 let _ = thread_create(move |_: ()| {
                                                     let results = ids.into_iter()
                                                         .map(|id| {
@@ -884,7 +923,7 @@ macro_rules! tui_wiring_run_p07 {
                                         }
                                         }
                                         };
-                                        };
+                                        } };
                                         { let mut $diff_refresh_running =
                                         /* Targeted lanes (models/diff/stats): opening those panels must
                                            not queue behind a full build (startup git diff over many
@@ -897,20 +936,26 @@ macro_rules! tui_wiring_run_p07 {
                                         { let mut $stats_refresh_running = std::sync::Arc::new(std::sync::Mutex::new(false));
                                         { let mut $stats_refresh_queued = std::sync::Arc::new(std::sync::Mutex::new(false));
                                         { let refresh_lane_slot: RecursiveSlot<std::sync::Arc<dyn Fn(String, String, std::sync::Arc<std::sync::Mutex<bool>>, std::sync::Arc<std::sync::Mutex<bool>>) -> () + Send + Sync + Drop>> = recursive_slot();
-                                            let $refresh_lane: RecursiveFn<std::sync::Arc<dyn Fn(String, String, std::sync::Arc<std::sync::Mutex<bool>>, std::sync::Arc<std::sync::Mutex<bool>>) -> () + Send + Sync + Drop>> = { let refresh_lane_slot = refresh_lane_slot.clone(); std::sync::Arc::new(move |kind: String, label: String,
+                                            let $refresh_lane: RecursiveFn<std::sync::Arc<dyn Fn(String, String, std::sync::Arc<std::sync::Mutex<bool>>, std::sync::Arc<std::sync::Mutex<bool>>) -> () + Send + Sync + Drop>> = { let refresh_lane_slot = refresh_lane_slot.clone();
+                                            // Borrow layer: clone before move, else
+                                            // $hooks/$refresh_* leave the loop frame.
+                                            let rt_lane_hooks = $hooks.clone();
+                                            let rt_lane_refresh_mutex = $refresh_mutex.clone();
+                                            let rt_lane_refresh_pending = $refresh_pending.clone();
+                                            std::sync::Arc::new(move |kind: String, label: String,
                                             running: std::sync::Arc<std::sync::Mutex<bool>>,
                                             queued: std::sync::Arc<std::sync::Mutex<bool>>| {
-                                            mutex_lock(&*$refresh_mutex);
+                                            mutex_lock(&*rt_lane_refresh_mutex);
                                             if *running.lock() {
                                                 *queued.lock() = true;
-                                                mutex_unlock(&*$refresh_mutex);
+                                                mutex_unlock(&*rt_lane_refresh_mutex);
                                                 return;
                                             }
                                             *running.lock() = true;
-                                            mutex_unlock(&*$refresh_mutex);
-                                            let hooks = $hooks.clone();
-                                            let refresh_mutex = $refresh_mutex.clone();
-                                            let refresh_pending = $refresh_pending.clone();
+                                            mutex_unlock(&*rt_lane_refresh_mutex);
+                                            let hooks = rt_lane_hooks.clone();
+                                            let refresh_mutex = rt_lane_refresh_mutex.clone();
+                                            let refresh_pending = rt_lane_refresh_pending.clone();
                                             let lane_slot = refresh_lane_slot.clone();
                                             let _ = thread_create(move |_: ()| {
                                                 let started = unix_gettimeofday();
@@ -938,15 +983,15 @@ macro_rules! tui_wiring_run_p07 {
                                                 }
                                             }, ());
                                             }) }; *refresh_lane_slot.lock() = Some($refresh_lane.clone());
-                                        { let mut $refresh_models = || {
-                                        (*$refresh_lane)("Models".to_string(), "refresh.models".to_string(),
-                                            $models_refresh_running.clone(), models_refresh_queued.clone())
-                                        }; { let mut $refresh_diff = || {
-                                        (*$refresh_lane)("Diff".to_string(), "refresh.diff".to_string(),
-                                            $diff_refresh_running.clone(), diff_refresh_queued.clone())
-                                        };
+                                        { let mut $refresh_models = { let rt_models_lane = $refresh_lane.clone(); let rt_models_running = $models_refresh_running.clone(); let rt_models_queued = models_refresh_queued.clone(); move || {
+                                        (*rt_models_lane)("Models".to_string(), "refresh.models".to_string(),
+                                            rt_models_running.clone(), rt_models_queued.clone())
+                                        } }; { let mut $refresh_diff = { let rt_diff_lane = $refresh_lane.clone(); let rt_diff_running = $diff_refresh_running.clone(); let rt_diff_queued = diff_refresh_queued.clone(); move || {
+                                        (*rt_diff_lane)("Diff".to_string(), "refresh.diff".to_string(),
+                                            rt_diff_running.clone(), rt_diff_queued.clone())
+                                        } };
         $($rest)*
-} } } } } } } } } } } } } } } } } } } } } } } }
+} } } } } } } } } } } } } } } } } } } } } } } } } } }
 }; } } } } } } } } } } } } } } } } }
     };
 }

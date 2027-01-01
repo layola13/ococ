@@ -56,7 +56,7 @@ pub fn gitlab_client_id(env: &Env, metadata: &Option<Metadata>) -> String {
         Some(client_id) if !trim(&client_id).is_empty() => trim(&client_id),
         _ => match (env.getenv)("GITLAB_OAUTH_CLIENT_ID") {
             Some(client_id) if !trim(&client_id).is_empty() => trim(&client_id),
-            _ => crate::provider_plugins::gitlab::legacy_client_id(),
+            _ => crate::provider_plugins::gitlab::legacy_client_id.to_string(),
         },
     }
 }
@@ -85,7 +85,7 @@ pub fn gitlab_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialVa
     let client_id = gitlab_client_id(env, &metadata);
     let key = format!("{}\0{}", instance_url, refresh);
     {
-        let mut cache = GITLAB_REFRESH_CACHE.lock().unwrap();
+        let mut cache = GITLAB_REFRESH_CACHE.lock();
         let cache = cache.get_or_insert_with(HashMap::new);
         let now = (env.now_ms)();
         cache.retain(|_, (_, until)| now < *until);
@@ -103,11 +103,11 @@ pub fn gitlab_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialVa
         &[
             pair("grant_type", "refresh_token"),
             pair("refresh_token", &refresh),
-            pair("redirect_uri", &crate::provider_plugins::gitlab::redirect_uri()),
+            pair("redirect_uri", crate::provider_plugins::gitlab::redirect_uri),
         ],
     )?;
     {
-        let mut cache = GITLAB_REFRESH_CACHE.lock().unwrap();
+        let mut cache = GITLAB_REFRESH_CACHE.lock();
         let cache = cache.get_or_insert_with(HashMap::new);
         cache.insert(key, (credential.clone(), (env.now_ms)() + 60_000));
     }
@@ -151,13 +151,13 @@ pub fn chatgpt_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialV
     ];
     let response = post_form(
         env,
-        &crate::provider_plugins::chatgpt::token_url(),
+        crate::provider_plugins::chatgpt::token_url,
         headers,
         &[
             pair("grant_type", "refresh_token"),
             pair("client_id", &client_id),
             pair("refresh_token", &refresh),
-            pair("resource", &crate::provider_plugins::chatgpt::resource()),
+            pair("resource", crate::provider_plugins::chatgpt::resource),
         ],
     )?;
     if response.status < 200 || response.status >= 300 {
@@ -166,7 +166,7 @@ pub fn chatgpt_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialV
             // Remember the rejected client so a later sign-in
             // reconnects it (chatgpt.ts expiredClients).
             let expired: Vec<String> = match (env.storage_get)(
-                &crate::provider_plugins::chatgpt::expired_storage_key(),
+                crate::provider_plugins::chatgpt::expired_storage_key,
             ) {
                 Some(Json::Array(items)) => items
                     .iter()
@@ -181,7 +181,7 @@ pub fn chatgpt_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialV
                 let mut expired = expired;
                 expired.push(client_id.clone());
                 (env.storage_set)(
-                    crate::provider_plugins::chatgpt::expired_storage_key(),
+                    crate::provider_plugins::chatgpt::expired_storage_key.to_string(),
                     Json::Array(expired.into_iter().map(Json::String).collect()),
                 );
             }
@@ -259,7 +259,7 @@ pub fn chatgpt_revoke(env: &Env, value: &CredentialValue) -> Result<(), String> 
     match oauth_parts(value) {
         Some((_, refresh, _, _, _)) => revoke_post(
             env,
-            &crate::provider_plugins::chatgpt::revoke_url(),
+            crate::provider_plugins::chatgpt::revoke_url,
             vec![
                 pair("Content-Type", "application/x-www-form-urlencoded"),
                 pair("User-Agent", &env.user_agent),
@@ -427,7 +427,7 @@ pub fn console_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialV
         None => return Err("credential is not an OAuth credential".to_string()),
     };
     let server = crate::connect::console_server(metadata.clone().unwrap_or_default());
-    let (url, body) = crate::connect::console_refresh_request(&server, &refresh);
+    let (url, body) = crate::connect::console_refresh_request(server.clone(), refresh.clone());
     let response = post_json(env, &url, json_headers(env), &body)?;
     if response.status == 400 {
         let (error, _) = oauth_error_fields(&response.body);
@@ -469,7 +469,7 @@ pub fn console_revoke(env: &Env, value: &CredentialValue) -> Result<(), String> 
         Some((_, refresh, _, _, metadata)) => {
             let server =
                 crate::connect::console_server(metadata.unwrap_or_default());
-            let (url, fields) = crate::connect::console_revoke_request(&server, &refresh);
+            let (url, fields) = crate::connect::console_revoke_request(server.clone(), refresh.clone());
             revoke_post(
                 env,
                 &url,
@@ -521,7 +521,7 @@ pub fn poe_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialValue
             if expires > (env.now_ms)() {
                 Ok(value.clone())
             } else {
-                Err(crate::provider_plugins::poe::refresh_error())
+                Err(crate::provider_plugins::poe::refresh_error.to_string())
             }
         }
         None => Err("credential is not an OAuth credential".to_string()),
@@ -641,7 +641,7 @@ pub fn revoke_impl(
 // the token is expiring, through the credential refresh lock.
 pub fn resolve_credential(
     env: &Rc<Env>,
-    store: &Store,
+    store: &mut Store,
     lock_dir: Option<&str>,
     id: &str,
 ) -> Result<Option<CredentialValue>, crate::oauth_refresh::Error> {

@@ -71,7 +71,7 @@ pub fn is_executable_file(path: &str) -> bool {
     // is the closest std equivalent.
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Drop)]
 pub enum EntryKind {
     OcamlExecutable,
     JsEntry,

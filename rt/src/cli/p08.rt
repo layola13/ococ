@@ -277,8 +277,15 @@ pub fn reference_service_of( directory: Option<String>, ctx: std::sync::Arc<Cont
                 let kv_set = |key: &str, value: crate::json::Json| { if let Some(db) = db.clone() { crate::kv::set(db, key, value); } };
                 match crate::repository_cache::ensure( &repos, &kv_get, &kv_set, input.branch.as_deref(), Some(match input.refresh.as_str() {
                         "forced" => crate::repository_cache::Refresh::Forced, "never" => crate::repository_cache::Refresh::Never,
-                        _ => crate::repository_cache::Refresh::Daily, }), None, &input.reference, ) { Ok(_) => {}
-                    Err(error) => crate::logging::warn(format!( "failed to materialize reference: {}", crate::repository_cache::error_message(&error) )), } })); } });
+                        _ => crate::repository_cache::Refresh::Daily, }), None, &input.reference, ) {
+                    // CacheResult/Error carry no Drop derive in
+                    // repository_cache; consume both arms by
+                    // destructuring instead of losing the value.
+                    Ok(crate::repository_cache::CacheResult { status: _, local_path }) => rt_ignore(local_path),
+                    Err(error) => { crate::logging::warn(format!( "failed to materialize reference: {}", crate::repository_cache::error_message(&error) ));
+                        match error { crate::repository_cache::Error::InvalidBranch(message) => rt_ignore(message),
+                            crate::repository_cache::Error::CloneFailed(message) => rt_ignore(message),
+                            crate::repository_cache::Error::FetchFailed(message) => rt_ignore(message), } } } })); } });
     let schedule: std::sync::Arc< dyn Fn( i64, std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>, ) -> std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop> + Send
             + Sync
             + Drop, > = std::sync::Arc::new( |delay_ms: i64, callback: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>| { let cancelled =
@@ -426,7 +433,7 @@ pub fn skills_of( directory: Option<String>, ctx: std::sync::Arc<Context>, ) -> 
                 let domain = crate::plugin_transform::create_registry(wiring.registry.seed.clone(), None);
                 for (_plugin_id, snapshot) in wiring.registry.snapshots.lock().iter() {
                     rt_ignore(crate::plugin_transform::apply_snapshot(&domain,
-                        std::rc::Rc::new(|state: String, cause: String| {
+                        std::sync::Arc::new(|state: String, cause: String| {
                             crate::logging::warn(format!("plugin transform replay failed ({}): {}", state, cause));
                         }), snapshot));
                 }

@@ -625,7 +625,7 @@ pub fn turn_tokens_per_second(messages: &Vec<crate::message::Message>, message: 
 }
 
 pub fn turn_metrics_identity_cap() -> i64 {
-    crate::gc_policy::by_tier(4, 4, 2, 2, ())
+    crate::gc_policy::by_tier(4, 4, 2, 2, 2, 2)
 }
 
 // Identity slots: split view renders two histories alternately every
@@ -803,7 +803,7 @@ pub fn turn_metrics_map(messages: &Vec<crate::message::Message>) -> std::collect
 
 pub fn styled(color: bool, fg: crate::tui_theme::Color, text: &str) -> String {
     // OCaml: let styled color theme = Tui_theme.style color theme
-    crate::tui_theme::style(color, Some(fg), None, false, false, false, false, false, text)
+    crate::tui_theme::style(Some(color), Some(fg), None, Some(false), Some(false), Some(false), Some(false), Some(false), text)
 }
 
 pub fn thinking_recolor(color: bool, theme: &crate::tui_theme::Tui_theme, line: &str) -> String {

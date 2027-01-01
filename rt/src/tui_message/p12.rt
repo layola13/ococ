@@ -67,8 +67,8 @@ pub fn te_format_path(env: &ToolEnv, path: &Option<String>) -> String {
     /* context/path-format.tsx: home is paths.home
        (Global.Path.home: OPENCODE_TEST_HOME, else
        os.homedir()), not $HOME/USERPROFILE alone */
-    let home = crate::platform::current().home;
-    crate::tui_util::format_path(&home, &base, &te_opt(path))
+    let home = crate::platform::paths::current().home;
+    crate::tui_util::format_path(Some(home), None, &base, Some(te_opt(path)))
 }
 
 /* BlockTool error row: ANSI-stripped, only when non-empty,
@@ -385,18 +385,18 @@ pub fn tool_shell_lines(env: &ToolEnv) -> Vec<String> {
                 (
                     " Background ".to_string(),
                     crate::tui_theme::style(
-                        env.te_color,
+                        Some(env.te_color),
                         Some(env.te_theme.text_muted.clone()),
                         Some(crate::tui_theme::decrease(
-                            env.te_theme,
-                            env.te_theme.background_raised_base.clone(),
+                            &env.te_theme,
+                            &env.te_theme.background_raised_base.clone(),
                             1,
                         )),
-                        false,
-                        false,
-                        false,
-                        false,
-                        false,
+                        Some(false),
+                        Some(false),
+                        Some(false),
+                        Some(false),
+                        Some(false),
                         " Background ",
                     ),
                 ),
@@ -596,7 +596,7 @@ pub fn tool_write_lines(env: &ToolEnv) -> Vec<String> {
            gutter on continuation rows); an unknown filetype
            keeps the plain text.base fg */
         let lang = normalize_syntax_lang(
-            crate::tui_util::filetype(te_str(env, "path").as_deref()).as_deref(),
+            crate::tui_util::filetype(None, te_str(env, "path")).as_deref(),
         );
         let source_lines =
             string_split_on_char(b'\n', &normalize_line_endings(&code));

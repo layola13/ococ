@@ -456,7 +456,8 @@ fn cli_p19_build_compaction_executor(ctx: std::sync::Arc<Context>) -> crate::com
     });
     let tools_ctx = ctx.clone();
     ops.tools_of = Box::new(move |_session_id| {
-        runner_config(None, None, None, None, None, None, None, tools_ctx.clone())
+        let config = runner_config(None, None, None, None, None, None, None, tools_ctx.clone());
+        config
             .tools
             .iter()
             .map(|tool| format!("{}{}{}", tool.name, tool.description, crate::provider_openai::json_to_string(&tool.input_schema)))

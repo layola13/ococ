@@ -391,13 +391,13 @@ pub fn extract_indexed_text(type_: &str, data: &str) -> String {
     };
     match type_ {
         "user" => match crate::json::find("text", &json) {
-            Some(Json::String(text)) => cap(text),
+            Some(Json::String(text)) => cap(&text),
             _ => String::new(),
         },
         "compaction" => match (crate::json::find("status", &json),
                 crate::json::find("summary", &json)) {
             (Some(Json::String(status)), Some(Json::String(summary)))
-                    if status == "completed" => cap(summary),
+                    if status == "completed" => cap(&summary),
             _ => String::new(),
         },
         "assistant" => match crate::json::find("content", &json) {
@@ -407,8 +407,8 @@ pub fn extract_indexed_text(type_: &str, data: &str) -> String {
                             crate::json::find("text", part)) {
                         (Some(Json::String(kind)), Some(Json::String(text)))
                                 if kind == "text"
-                                    && trim_query(text) != "" =>
-                            Some(cap(text)),
+                                    && trim_query(&text) != "" =>
+                            Some(cap(&text)),
                         _ => None,
                     }
                 }).collect();

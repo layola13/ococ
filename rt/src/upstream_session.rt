@@ -18,6 +18,7 @@ use std::sync::Mutex;
 // session id. This registry is the single core mechanism:
 // the SDK set/clear/rotate reverse RPC and host-side
 // features share it.
+#[derive(Drop)]
 pub struct UpstreamSession {
     pub overrides: Mutex<HashMap<String, String>>,
 }

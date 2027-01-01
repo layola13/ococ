@@ -718,9 +718,9 @@ pub fn tool_toggle_spans(ctx: &RenderCtx, level: i64, entry: &TranscriptEntry, l
                         .map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
                 };
                 // paths.home, as in the paint above
-                let home = crate::platform::current().home;
-                let workdir = match crate::tui_util::format_path(&home, &base,
-                    &json_string(&input, "workdir").unwrap_or_default()).as_str() {
+                let home = crate::platform::paths::current().home;
+                let workdir = match crate::tui_util::format_path(Some(home), None, &base,
+                    Some(json_string(&input, "workdir").unwrap_or_default())).as_str() {
                     dir if dir != "" && dir != "." => "cd ".to_string() + dir + " && ",
                     _ => String::new(),
                 };
@@ -729,7 +729,7 @@ pub fn tool_toggle_spans(ctx: &RenderCtx, level: i64, entry: &TranscriptEntry, l
                 // long output alone makes the row expandable
                 let shown = match &command {
                     Some(command) if command != "" =>
-                        (if running { "" } else { "$ " }).to_string() + &workdir + command,
+                        (if running { "" } else { "$ " }).to_string() + &workdir + command.as_str(),
                     _ => String::new(),
                 };
                 // the output the row collapses (tools/shell.rs
@@ -777,7 +777,7 @@ pub fn tool_toggle_spans(ctx: &RenderCtx, level: i64, entry: &TranscriptEntry, l
                 };
                 let max_chars = 10 * max(20, ctx.rc_width - 8 - if running { 2 } else { 0 });
                 let (_, _, overflow) =
-                    crate::tui_util::collapse_shell_output(&shown, &out, 10, max_chars);
+                    crate::tui_util::collapse_shell_output(shown.as_str(), out.as_str(), 10, max_chars);
                 overflow
             };
             // ShellDisplay expandable: Boolean(shellID) -- an

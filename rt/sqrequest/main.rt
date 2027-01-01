@@ -1,0 +1,18 @@
+// sqrequest standalone crate root (ococrt round 8, shard 5 wiring).
+// The sqrequest program is its own binary beside ococ, so it gets
+// its own crate: every module under rt/sqrequest/ plus the entry
+// point in sqrequest::main (ported from sqrequest/sqrequest.ml).
+// Build with rt/build-sqrequest-dev.sh (dev/debug, --unproved,
+// prebuilt std .rti, five-step image link for the C shim symbol
+// ocsh_random_bytes that sq_platform calls).
+pub mod bear_chacha;
+pub mod bear_mlkem;
+pub mod bear_tls_server;
+pub mod sq_dns;
+pub mod sq_platform;
+pub mod sq_tls;
+pub mod sqrequest;
+
+fn main() {
+    sqrequest::main()
+}

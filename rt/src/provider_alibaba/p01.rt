@@ -85,7 +85,7 @@ pub fn invalid_request(message: String) -> Error {
 
 // --- placement (providers/alibaba.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Placement {
     pub chat_base_url: String,
     pub messages_base_url: String,
@@ -193,7 +193,7 @@ pub fn messages_headers(
 
 // --- hosted tools (providers/alibaba.ts) ---
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum HostedTool {
     Web_search,
     Web_extractor,
@@ -350,7 +350,7 @@ pub fn body_fields(json: &Json) -> Vec<(String, Json)> {
 
 // --- Chat (alibaba-chat.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum ChatMessage {
     Chat_system(String),
     Chat_system_update(String),
@@ -378,7 +378,7 @@ pub enum ChatMessage {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<ChatMessage>,

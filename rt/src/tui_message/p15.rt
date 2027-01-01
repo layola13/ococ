@@ -21,7 +21,7 @@ pub fn revert_message_lines(color: bool, theme: &crate::tui_theme::Tui_theme, re
     // background.raised
     let raised = theme.background_raised_base.clone();
     let bg = if hovered {
-        crate::tui_theme::decrease(theme.clone(), raised.clone(), 1)
+        crate::tui_theme::decrease(&theme.clone(), &raised.clone(), 1)
     } else {
         raised.clone()
     };
@@ -29,8 +29,8 @@ pub fn revert_message_lines(color: bool, theme: &crate::tui_theme::Tui_theme, re
     let inner = max(1, width - 1 - 4);
     let line = |visible: &str, rendered: &str| -> String {
         styled(color, raised.clone(), "┃")
-            + &crate::tui_theme::style(color, None, Some(bg.clone()),
-                false, false, false, false, false,
+            + &crate::tui_theme::style(Some(color), None, Some(bg.clone()),
+                Some(false), Some(false), Some(false), Some(false), Some(false),
                 &("  ".to_string() + rendered
                     + &string_make(max(0, inner - crate::tui::text_width(visible)), b' ') + "  "))
     };
@@ -406,8 +406,8 @@ pub fn turn_usage_lines(color: bool, theme: &crate::tui_theme::Tui_theme, expand
     let busts = rows.iter().filter(|row| row.drop.is_some()).count() as i64;
     let header = "   ".to_string()
         + &styled(color, header_fg.clone(), if expanded { "- " } else { "+ " })
-        + &crate::tui_theme::style(color, Some(header_fg.clone()), None,
-            true, false, false, false, false, "Tokens")
+        + &crate::tui_theme::style(Some(color), Some(header_fg.clone()), None,
+            Some(true), Some(false), Some(false), Some(false), Some(false), "Tokens")
         + &styled(color, header_fg.clone(), &format!(
             ": {} {} \u{b7} latest: {} new \u{b7} {} cached{} \u{b7} {} total",
             count,
@@ -443,8 +443,8 @@ pub fn turn_usage_lines(color: bool, theme: &crate::tui_theme::Tui_theme, expand
         string_make(max(0, width - crate::tui::text_width(text)), b' ') + text
     };
     let table_header = "     ".to_string()
-        + &crate::tui_theme::style(color, Some(muted.clone()), None,
-            false, false, true, false, false,
+        + &crate::tui_theme::style(Some(color), Some(muted.clone()), None,
+            Some(false), Some(false), Some(true), Some(false), Some(false),
             &(pad_end(step_w + 2, "Step")
                 + &pad_start(new_w, "New") + "  " + &pad_start(cached_w, "Cached")
                 + "  " + &pad_start(hit_w, "Hit") + "  "
@@ -458,8 +458,8 @@ pub fn turn_usage_lines(color: bool, theme: &crate::tui_theme::Tui_theme, expand
         };
         out.push("     ".to_string()
             + &styled(color, row_fg.clone(), &pad_end(step_w + 2, &row.finish))
-            + &crate::tui_theme::style(color, Some(row_fg.clone()), None,
-                true, false, false, false, false,
+            + &crate::tui_theme::style(Some(color), Some(row_fg.clone()), None,
+                Some(true), Some(false), Some(false), Some(false), Some(false),
                 &pad_start(new_w, &locale_int(row.new_tokens)))
             + &styled(color, row_fg.clone(), &("  ".to_string()
                 + &pad_start(cached_w, &locale_int(row.cached))
@@ -479,13 +479,13 @@ pub fn turn_usage_lines(color: bool, theme: &crate::tui_theme::Tui_theme, expand
                     // TurnTokenToolCalls: the summary text
                     // is muted + DIM, name muted + BOLD
                     for (index, line) in wrapped.into_iter().enumerate() {
-                        let summary_line = crate::tui_theme::style(color,
+                        let summary_line = crate::tui_theme::style(Some(color),
                             Some(muted.clone()), None,
-                            false, true, false, false, false, &line);
+                            Some(false), Some(true), Some(false), Some(false), Some(false), &line);
                         if index == 0 {
                             out.push("       ".to_string()
-                                + &crate::tui_theme::style(color, Some(muted.clone()), None,
-                                    true, false, false, false, false,
+                                + &crate::tui_theme::style(Some(color), Some(muted.clone()), None,
+                                    Some(true), Some(false), Some(false), Some(false), Some(false),
                                     &pad_end(name_width, name))
                                 + &summary_line);
                         } else {

@@ -291,7 +291,7 @@ pub fn flag_ui_json(states: &[(String, FlagState)]) -> Json {
 
 // --- seeding ---
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Drop)]
 pub struct Input {
     pub config: config::Config,
     pub entries: Vec<config_load::Entry>,

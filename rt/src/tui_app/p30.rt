@@ -651,7 +651,7 @@ pub fn split_other_key_of(color: Option<bool>, other_w: i64, other_h: i64, state
         sok_history: crate::session::history(&mut session),
         sok_session: session.clone(),
         sok_live: state.live_by_session.iter()
-        .find(|(__k, _)| *__k == pane.other_id.clone()).map(|(_, __v)| __v.clone()),
+        .find(|(__k, _)| *__k == pane.other_id.clone()).map(|(_, __v)| super::clone_live(__v)),
         sok_theme: tui.theme.clone(),
         sok_models: state.models.clone(),
         sok_sessions: state.sessions.clone(),
@@ -823,7 +823,7 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                     match geometry {
                         None => fallback(),
                         Some((main_w, main_h, (_, _, other_w, other_h))) => {
-                            let pane_state = |base: super::State, w: i64, h: i64| ({ let __rt_f0 = None; let __rt_f1 = None; let __rt_f2 = None; let __rt_f3 = None; let __rt_f4 = ({ let __rt_f0 = false; let __rt_f1 = false; let __rt_f2 = false; let mut __rt_upd: crate::tui_sidebar::Sidebar = base.sidebar.clone(); __rt_upd.visible = __rt_f0; __rt_upd.open_ = __rt_f1; __rt_upd.locked = __rt_f2; __rt_upd }); let __rt_f5 = Some("hide".to_string()); let __rt_f6 = ({ let __rt_f0 = ({ let __rt_f0 = w; let __rt_f1 = h; let mut __rt_upd: crate::tui_notty::App = base.live.app.clone(); __rt_upd.width = __rt_f0; __rt_upd.height = __rt_f1; __rt_upd }); let mut __rt_upd: crate::tui_live::State = base.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = base.clone(); __rt_upd.split = __rt_f0; __rt_upd.dialog = __rt_f1; __rt_upd.panel = __rt_f2; __rt_upd.connect_view = __rt_f3; __rt_upd.sidebar = __rt_f4; __rt_upd.layout_sidebar = __rt_f5; __rt_upd.live = __rt_f6; __rt_upd });
+                            let pane_state = |base: super::State, w: i64, h: i64| ({ let __rt_f0 = None; let __rt_f1 = None; let __rt_f2 = None; let __rt_f3 = None; let __rt_f4 = ({ let __rt_f0 = false; let __rt_f1 = false; let __rt_f2 = false; let mut __rt_upd: crate::tui_sidebar::Sidebar = base.sidebar.clone(); __rt_upd.visible = __rt_f0; __rt_upd.open_ = __rt_f1; __rt_upd.locked = __rt_f2; __rt_upd }); let __rt_f5 = Some("hide".to_string()); let __rt_f6 = ({ let __rt_f0 = ({ let __rt_f0 = w; let __rt_f1 = h; let mut __rt_upd: crate::tui_notty::App = base.live.app.clone(); __rt_upd.width = __rt_f0; __rt_upd.height = __rt_f1; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&base.live); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = base.clone(); __rt_upd.split = __rt_f0; __rt_upd.dialog = __rt_f1; __rt_upd.panel = __rt_f2; __rt_upd.connect_view = __rt_f3; __rt_upd.sidebar = __rt_f4; __rt_upd.layout_sidebar = __rt_f5; __rt_upd.live = __rt_f6; __rt_upd });
                             let fps_was = (*super::debug_fps_enabled().lock()).clone();
                             *super::debug_fps_enabled().lock() = false;
                             let main_lines =
@@ -839,9 +839,9 @@ pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::
                                             let other =
                                                 pane_state(super::switch_session(state.clone(), session.clone()), other_w, other_h - 1);
                                             let other = ({ let __rt_f0 = None; let __rt_f1 = if other.permission_owner == Some(pane.other_id.clone()) {
-                                                    other.live.clone()
+                                                    super::clone_live(&other.live)
                                                 } else {
-                                                    ({ let __rt_f0 = None; let mut __rt_upd: crate::tui_live::State = other.live.clone(); __rt_upd.permission = __rt_f0; __rt_upd })
+                                                    ({ let __rt_f0 = None; let mut __rt_upd: crate::tui_live::State = super::clone_live(&other.live); __rt_upd.permission = __rt_f0; __rt_upd })
                                                 }; let mut __rt_upd: super::State = other.clone(); __rt_upd.toast = __rt_f0; __rt_upd.live = __rt_f1; __rt_upd });
                                             let other = if pane.scroll > 0 {
                                                 super::move_transcript(other.clone(), -pane.scroll)

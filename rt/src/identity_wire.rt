@@ -289,9 +289,33 @@ pub fn mcp_credentials_integration(name : &str, server : &crate::mcp::ServerConf
         crate::mcp::ServerConfig::Local(_) => None,
     }
 }
-#[derive(Clone, Debug, Drop)] pub struct McpRegistration {pub integration_id : String,
+#[derive(Clone, Drop)] pub struct McpRegistration {pub integration_id : String,
 pub method_ : crate::auth_login::Method,
 pub identity : Option<String>}
+/* auth_login::Method has no Debug derive; hand-roll it so
+   McpRegistration keeps the Debug shape a derive would print. */
+impl std::fmt::Debug for McpRegistration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::auth_login::Method;
+        let method = match &self.method_ {
+            Method::Key_method { label, form } => format!(
+                "Key_method {{ label: {:?}, form: {:?} }}", label, form),
+            Method::OAuth_method { id, label, form } => format!(
+                "OAuth_method {{ id: {:?}, label: {:?}, form: {:?} }}",
+                id, label, form),
+            Method::Command_method { id, label, command } => format!(
+                "Command_method {{ id: {:?}, label: {:?}, command: {:?} }}",
+                id, label, command),
+            Method::External_method { id, label, form } => format!(
+                "External_method {{ id: {:?}, label: {:?}, form: {:?} }}",
+                id, label, form),
+            Method::Env_method { names } => format!(
+                "Env_method {{ names: {:?} }}", names),
+        };
+        write!(f, "McpRegistration {{ integration_id: {:?}, method_: {}, identity: {:?} }}",
+            self.integration_id, method, self.identity)
+    }
+}
 /* register(): identity server registers only for oidc (shared
    sign-in); command/unknown identity registers nothing; plain
    remote registers its own OAuth unless oauth disabled. */

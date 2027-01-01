@@ -10,7 +10,7 @@
    APC (_G ... _\) with base64 RGBA chunked at 4096 bytes, Sixel
    DCS (P q ... P\) with a 256-color palette in 6-pixel bands. */
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Protocol {
     Kitty,
     Sixel,

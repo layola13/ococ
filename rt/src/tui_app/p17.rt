@@ -63,7 +63,7 @@ pub fn dispatch_command_a(state: super::State, command: String) -> (super::State
                 let app = state.live.app.clone();
                 let tui = ({ let __rt_f0 = current; let __rt_f1 = location.directory.clone(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.session = __rt_f0; __rt_upd.directory = __rt_f1; __rt_upd });
                 (
-                    ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = project_id; let __rt_f1 = Some(location.directory.clone()); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.workspace_project_id = __rt_f0; __rt_upd.workspace_current_directory = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd.screens = __rt_f1; __rt_upd }),
+                    ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&state.live); __rt_upd.app = __rt_f0; __rt_upd }); let __rt_f1 = ({ let __rt_f0 = project_id; let __rt_f1 = Some(location.directory.clone()); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.workspace_project_id = __rt_f0; __rt_upd.workspace_current_directory = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd.screens = __rt_f1; __rt_upd }),
                     super::Action::Continue,
                 )
             } else {
@@ -520,7 +520,7 @@ match session.messages_rev.clone().as_slice() {
                                 if !super::is_goal_command_text(text.clone()) {
                                     super::admit_user(Some(entry.pending_id.clone()), Some(files), Some(entry.pending_admitted_at), state.clone(), text.clone());
                                 }
-                                let live = crate::tui_live::begin_turn(None, state.live.clone(), &text);
+                                let live = crate::tui_live::begin_turn(None, super::clone_live(&state.live), &text);
                                 (({ let __rt_f0 = live; let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd }), super::Action::Submit(text))
                             }
                         }

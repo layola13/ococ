@@ -274,6 +274,7 @@ pub type HostedResult = Result<
     HostFailure,
 >;
 
+#[derive(Drop)]
 pub struct Context {
     pub cwd: String,
     // Location directory + project worktree: structured search

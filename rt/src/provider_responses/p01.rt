@@ -46,7 +46,7 @@ pub fn default_options() -> Options {
     }
 }
 
-#[derive(Clone, Debug, Drop, PartialEq)]
+#[derive(Clone, Drop)]
 pub struct Request {
     pub provider: String,
     pub model: String,

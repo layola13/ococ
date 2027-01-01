@@ -9,15 +9,15 @@ macro_rules! tui_wiring_run_p13 {
         $directory:ident, $draw:ident, $drive:ident, $execute_action_ref:ident,
         $execute_goal_command:ident, $hooks:ident, $idle:ident, $message:ident, $model:ident,
         $refresh:ident, $resume_term:ident, $start_automations_fetch:ident, $state:ident,
-        $suspend_term:ident, $token_price_panel:ident
+        $suspend_term:ident, $token_price_panel:ident, $state_ptr:ident
     ) => {
         match $action {
             crate::tui_app::Action::Workspace_refresh => {
                 ($hooks.on_workspace_refresh)(());
                 if let Some(data) = ($hooks.on_refresh_data)("Full".to_string()) {
-                    $state = refresh_data(($state).clone(), data);
+                    *$state_ptr.get_mut() = refresh_data($state_ptr.get_mut().clone(), data);
                 }
-                $state = crate::tui_app::open_dialog(None, None, ($state).clone(),
+                *$state_ptr.get_mut() = crate::tui_app::open_dialog(None, None, $state_ptr.get_mut().clone(),
                     crate::tui_app::DialogKind::Workspaces);
                 true
             }
@@ -25,17 +25,17 @@ macro_rules! tui_wiring_run_p13 {
                 /* prompt/move.tsx selectWorkspace: paint the creating
                    progress before the synchronous creation; finishSubmit
                    clears the staged destination and progress either way */
-                if ($state).move_progress.is_some() {
+                if $state_ptr.get_mut().move_progress.is_some() {
                     $draw(true, ());
-                    match ((($hooks.on_workspace_move)(($state).clone()))(
+                    match ((($hooks.on_workspace_move)($state_ptr.get_mut().clone()))(
                             "Select".to_string()))(selection.clone()) {
                         Ok(session) => {
-                            let mut next = ($state).clone();
+                            let mut next = $state_ptr.get_mut().clone();
                             next.workspace_recovery = false;
                             next.move_destination = None;
                             next.move_progress = None;
                             next.move_progress_since = None;
-                            $state = crate::tui_app::switch_session(next, session);
+                            *$state_ptr.get_mut() = crate::tui_app::switch_session(next, session);
                         }
                         Err(message) => {
                             let title = match &selection {
@@ -44,11 +44,11 @@ macro_rules! tui_wiring_run_p13 {
                                 crate::worktree::Selection::Directory { .. } =>
                                     "Failed to move session",
                             };
-                            let mut next = ($state).clone();
+                            let mut next = $state_ptr.get_mut().clone();
                             next.move_destination = None;
                             next.move_progress = None;
                             next.move_progress_since = None;
-                            $state = crate::tui_app::show_toast(None, next,
+                            *$state_ptr.get_mut() = crate::tui_app::show_toast(None, next,
                                 crate::tui_screens::toast_make(
                                     Some(title.to_string()), 5000, None, None, None,
                                     false,
@@ -66,50 +66,50 @@ macro_rules! tui_wiring_run_p13 {
                    then "Creating session..." while the entry replays in
                    the fresh session; failure restores the entry
                    unrecorded */
-                match ((($hooks.on_workspace_move)(($state).clone()))(
+                match ((($hooks.on_workspace_move)($state_ptr.get_mut().clone()))(
                         "Select".to_string()))(staged.staged_selection.clone()) {
                     Ok(session) => {
-                        let mut next = ($state).clone();
+                        let mut next = $state_ptr.get_mut().clone();
                         next.workspace_recovery = false;
-                        $state = crate::tui_app::switch_session(next, session);
-                        let mut next = ($state).clone();
+                        *$state_ptr.get_mut() = crate::tui_app::switch_session(next, session);
+                        let mut next = $state_ptr.get_mut().clone();
                         next.move_progress = Some(
                             crate::worktree::move_progress_creating_session
                                 .to_string());
-                        $state = next;
+                        *$state_ptr.get_mut() = next;
                         $draw(true, ());
                         // move.tsx startSubmit: shell/ordinary entries
                         // paint "Submitting prompt" before the replay; a
                         // server command keeps "Creating session"
                         let started = crate::tui_app::staged_submit_start(
-                            ($state).clone(), staged.clone());
-                        if started.move_progress != ($state).move_progress {
-                            $state = started;
+                            $state_ptr.get_mut().clone(), staged.clone());
+                        if started.move_progress != $state_ptr.get_mut().move_progress {
+                            *$state_ptr.get_mut() = started;
                             $draw(true, ());
                         }
                         let (next, action) = crate::tui_app::complete_staged_submit(
-                            ($state).clone(), staged);
-                        $state = next;
+                            $state_ptr.get_mut().clone(), staged);
+                        *$state_ptr.get_mut() = next;
                         let _ = $execute_action_ref.call(false, action);
                     }
                     Err(message) => {
-                        $state = crate::tui_app::fail_staged_submit(
-                            ($state).clone(), staged, message);
+                        *$state_ptr.get_mut() = crate::tui_app::fail_staged_submit(
+                            $state_ptr.get_mut().clone(), staged, message);
                     }
                 }
                 true
             }
             crate::tui_app::Action::Workspace_move(directory) => {
-                match ((($hooks.on_workspace_move)(($state).clone()))(
+                match ((($hooks.on_workspace_move)($state_ptr.get_mut().clone()))(
                         "Move".to_string()))(crate::worktree::Selection::Directory {
                             directory, subdirectory: false }) {
                     Ok(session) => {
-                        let mut next = ($state).clone();
+                        let mut next = $state_ptr.get_mut().clone();
                         next.workspace_recovery = false;
-                        $state = crate::tui_app::switch_session(next, session);
+                        *$state_ptr.get_mut() = crate::tui_app::switch_session(next, session);
                     }
                     Err(message) => {
-                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                             crate::tui_screens::toast_make(
                                 Some("Failed to move session".to_string()), 5000,
                                 None, None, None, false,
@@ -122,22 +122,22 @@ macro_rules! tui_wiring_run_p13 {
             crate::tui_app::Action::Cd_directory(directory) => {
                 // prompt/index.tsx pendingDirectory: paint the pending
                 // label before the (synchronous) change
-                if ($state).pending_directory.is_some() {
+                if $state_ptr.get_mut().pending_directory.is_some() {
                     $draw(true, ());
                 }
-                match (($hooks.on_cd_directory)(($state).clone()))(directory) {
+                match (($hooks.on_cd_directory)($state_ptr.get_mut().clone()))(directory) {
                     Ok(session) => {
-                        $state = crate::tui_app::switch_session(
-                            crate::tui_app::clear_pending_directory(($state).clone()),
+                        *$state_ptr.get_mut() = crate::tui_app::switch_session(
+                            crate::tui_app::clear_pending_directory($state_ptr.get_mut().clone()),
                             session);
                         if let Some(data) =
                             ($hooks.on_refresh_data)("Full".to_string()) {
-                            $state = refresh_data(($state).clone(), data);
+                            *$state_ptr.get_mut() = refresh_data($state_ptr.get_mut().clone(), data);
                         }
                     }
                     Err(message) => {
-                        $state = crate::tui_app::show_toast(None,
-                            crate::tui_app::clear_pending_directory(($state).clone()),
+                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None,
+                            crate::tui_app::clear_pending_directory($state_ptr.get_mut().clone()),
                             crate::tui_screens::toast_make(
                                 Some("Failed to change directory".to_string()), 5000,
                                 None, None, None, false,
@@ -158,7 +158,7 @@ macro_rules! tui_wiring_run_p13 {
                     crate::tui_app::AutomationAction::Automation_delete =>
                         "Delete".to_string(),
                     crate::tui_app::AutomationAction::Automation_toggle => {
-                        match &($state).automations {
+                        match &$state_ptr.get_mut().automations {
                             Some(view) => match crate::tui_automations::row_by_id(
                                     &view.av_list, &id) {
                                 Some(row) if row.status
@@ -183,8 +183,8 @@ macro_rules! tui_wiring_run_p13 {
                 true
             }
             crate::tui_app::Action::Working_directory_copy(directory) => {
-                $state = crate::tui_app::set_working_directory_copy_result(
-                    ($state).clone(),
+                *$state_ptr.get_mut() = crate::tui_app::set_working_directory_copy_result(
+                    $state_ptr.get_mut().clone(),
                     crate::tui_effects::copy_to_clipboard(
                         None, None, None, None, &directory));
                 true
@@ -193,7 +193,7 @@ macro_rules! tui_wiring_run_p13 {
                 // working_directory.rs: close first, spawn failure
                 // toasts the error
                 if !crate::tui_effects::open_url(&directory) {
-                    $state = crate::tui_app::show_toast(None, ($state).clone(),
+                    *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                         crate::tui_screens::toast_make(None, 5000, None, None, None,
                             false, crate::tui_screens::ToastVariant::Toast_error,
                             format!("Failed to open {}", directory)));
@@ -249,11 +249,11 @@ macro_rules! tui_wiring_run_p13 {
                 ($hooks.on_plugin_panel_close)(());
                 match (($hooks.on_setting_changed)(id))(value) {
                     (Some(message), Some(revert)) => {
-                        $state = crate::tui_app::setting_save_failed(
-                            ($state).clone(), revert, message);
+                        *$state_ptr.get_mut() = crate::tui_app::setting_save_failed(
+                            $state_ptr.get_mut().clone(), revert, message);
                     }
                     (Some(message), None) => {
-                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                             crate::tui_screens::toast_make(None, 5000, None, None,
                                 None, false,
                                 crate::tui_screens::ToastVariant::Toast_error,
@@ -264,15 +264,15 @@ macro_rules! tui_wiring_run_p13 {
                 true
             }
             crate::tui_app::Action::Toast_open_session(session_id) => {
-                match (($hooks.on_activate_session)(($state).clone()))(
+                match (($hooks.on_activate_session)($state_ptr.get_mut().clone()))(
                         session_id.clone()) {
                     Some(session) => {
-                        $state = crate::tui_app::switch_session(
-                            ($state).clone(), session);
+                        *$state_ptr.get_mut() = crate::tui_app::switch_session(
+                            $state_ptr.get_mut().clone(), session);
                     }
                     None => {
-                        $state = crate::tui_app::activation_failed(
-                            ($state).clone(), session_id);
+                        *$state_ptr.get_mut() = crate::tui_app::activation_failed(
+                            $state_ptr.get_mut().clone(), session_id);
                     }
                 }
                 true
@@ -295,7 +295,7 @@ macro_rules! tui_wiring_run_p13 {
                    toasts, unlike the subscribe link, whose failure is
                    ignored */
                 if !crate::tui_effects::open_url(&url) {
-                    $state = crate::tui_app::show_toast(None, ($state).clone(),
+                    *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                         crate::tui_screens::toast_make(None, 5000, None, None, None,
                             false, crate::tui_screens::ToastVariant::Toast_error,
                             crate::connect::could_not_open_browser.to_string()));
@@ -308,16 +308,16 @@ macro_rules! tui_wiring_run_p13 {
                 $draw(true, ());
                 // dialogs/go_upsell.rs connect(): the device sign-in
                 // starts beside the subscribe link
-                $state = (($hooks.on_connect_action)(($state).clone()))(
+                *$state_ptr.get_mut() = (($hooks.on_connect_action)($state_ptr.get_mut().clone()))(
                     crate::tui_app::Action::Go_upsell_action(
                         "subscribe".to_string()));
-                let (next, active) = ($hooks.on_connect_poll)(($state).clone());
-                $state = next;
+                let (next, active) = ($hooks.on_connect_poll)($state_ptr.get_mut().clone());
+                *$state_ptr.get_mut() = next;
                 $connect_polling = active;
                 true
             }
             crate::tui_app::Action::Go_connect_cancel => {
-                $state = (($hooks.on_connect_action)(($state).clone()))(
+                *$state_ptr.get_mut() = (($hooks.on_connect_action)($state_ptr.get_mut().clone()))(
                     crate::tui_app::Action::Go_connect_cancel);
                 true
             }
@@ -326,7 +326,7 @@ macro_rules! tui_wiring_run_p13 {
                    (info) on success, its own failure wording on error */
                 let ok = crate::tui_effects::copy_to_clipboard(
                     None, None, None, None, &text);
-                $state = crate::tui_app::show_toast(None, ($state).clone(),
+                *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                     crate::tui_screens::toast_make(None, 5000, None, None, None,
                         false,
                         if ok { crate::tui_screens::ToastVariant::Toast_info }
@@ -347,7 +347,7 @@ macro_rules! tui_wiring_run_p13 {
                    "Copied to clipboard" */
                 if !crate::tui_effects::copy_to_clipboard(
                         None, None, None, None, &text) {
-                    $state = crate::tui_app::show_toast(None, ($state).clone(),
+                    *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                         crate::tui_screens::toast_make(None, 5000, None, None, None,
                             false, crate::tui_screens::ToastVariant::Toast_error,
                             "Clipboard write failed".to_string()));
@@ -359,8 +359,8 @@ macro_rules! tui_wiring_run_p13 {
                    sticks once the clipboard write resolves */
                 if !crate::tui_effects::copy_to_clipboard(
                         None, None, None, None, &text) {
-                    $state = crate::tui_app::show_toast(None,
-                        crate::tui_app::set_export_copied(($state).clone(), false),
+                    *$state_ptr.get_mut() = crate::tui_app::show_toast(None,
+                        crate::tui_app::set_export_copied($state_ptr.get_mut().clone(), false),
                         crate::tui_screens::toast_make(None, 5000, None, None, None,
                             false, crate::tui_screens::ToastVariant::Toast_error,
                             "Failed to copy to clipboard".to_string()));
@@ -372,7 +372,7 @@ macro_rules! tui_wiring_run_p13 {
                 // the clipboard write resolves
                 let ok = crate::tui_effects::copy_to_clipboard(
                     None, None, None, None, &text);
-                $state = crate::tui_app::show_toast(None, ($state).clone(),
+                *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                     crate::tui_screens::toast_make(None, 5000, None, None, None,
                         false,
                         if ok { crate::tui_screens::ToastVariant::Toast_success }
@@ -386,8 +386,8 @@ macro_rules! tui_wiring_run_p13 {
                 match crate::prompt_attach::read_clipboard_result() {
                     crate::prompt_attach::ClipboardRead::ClipboardContent(content) => {
                         let (next, _) = crate::tui_app::apply_clipboard(
-                            ($state).clone(), content);
-                        $state = next;
+                            $state_ptr.get_mut().clone(), content);
+                        *$state_ptr.get_mut() = next;
                     }
                     result => {
                         /* clipboard.ts read() throws timed-out /
@@ -395,7 +395,7 @@ macro_rules! tui_wiring_run_p13 {
                            surfaces it as an error toast */
                         if let Some(message) =
                             crate::prompt_attach::clipboard_read_error(&result) {
-                            $state = crate::tui_app::show_toast(None, ($state).clone(),
+                            *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                                 crate::tui_screens::toast_make(None, 5000, None,
                                     None, None, false,
                                     crate::tui_screens::ToastVariant::Toast_error,
@@ -434,7 +434,7 @@ macro_rules! tui_wiring_run_p13 {
                    export payload (sanitize option); copy writes the
                    clipboard, export writes session-<uuid>.<md|json>
                    under temp/project and shows DialogExportResult */
-                let session = crate::tui_app::tui(($state).clone()).session;
+                let session = crate::tui_app::tui($state_ptr.get_mut().clone()).session;
                 let content = match options.export_format {
                     crate::tui_screens::ExportFormat::Export_markdown => {
                         let mut session_clone = session.clone();
@@ -457,13 +457,13 @@ macro_rules! tui_wiring_run_p13 {
                        toast */
                     if crate::tui_effects::copy_to_clipboard(
                             None, None, None, None, &content) {
-                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                             crate::tui_screens::toast_make(None, 5000, None, None,
                                 None, false,
                                 crate::tui_screens::ToastVariant::Toast_success,
                                 crate::i18n::tr("Copied to clipboard")));
                     } else {
-                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                             crate::tui_screens::toast_make(None, 5000, None, None,
                                 None, false,
                                 crate::tui_screens::ToastVariant::Toast_error,
@@ -486,11 +486,11 @@ macro_rules! tui_wiring_run_p13 {
                     let _ = std::fs::create_dir_all(&dir);
                     match std::fs::write(&path, &content) {
                         Ok(()) => {
-                            $state = crate::tui_app::open_export_result(
-                                ($state).clone(), path);
+                            *$state_ptr.get_mut() = crate::tui_app::open_export_result(
+                                $state_ptr.get_mut().clone(), path);
                         }
                         Err(_) => {
-                            $state = crate::tui_app::show_toast(None, ($state).clone(),
+                            *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                                 crate::tui_screens::toast_make(None, 5000, None,
                                     None, None, false,
                                     crate::tui_screens::ToastVariant::Toast_error,
@@ -507,9 +507,9 @@ macro_rules! tui_wiring_run_p13 {
                    the typed /goal path, whose transport executes the
                    command and drives the kickoff synthetic. */
                 let (next, action) = crate::tui_app::submit_prompt(
-                    Vec::new(), Vec::new(), ($state).clone(),
+                    Vec::new(), Vec::new(), $state_ptr.get_mut().clone(),
                     "/goal resume".to_string());
-                $state = next;
+                *$state_ptr.get_mut() = next;
                 match action {
                     crate::tui_app::Action::Submit(prompt) => {
                         $draw(true, ());
@@ -534,12 +534,12 @@ macro_rules! tui_wiring_run_p13 {
             | crate::tui_app::Action::Workspace_changes_choice(_)
             | crate::tui_app::Action::Workspace_changes_cancel => true,
             crate::tui_app::Action::Error_investigate(prompt) => {
-                let mut next = ($state).clone();
+                let mut next = $state_ptr.get_mut().clone();
                 let mut input = crate::tui_input::fresh(&next.input);
                 input.cursor = prompt.len() as i64;
                 input.text = prompt;
                 next.input = input;
-                $state = next;
+                *$state_ptr.get_mut() = next;
                 true
             }
             crate::tui_app::Action::Open_editor(text) => {
@@ -562,15 +562,15 @@ macro_rules! tui_wiring_run_p13 {
                         // restoreExtmarksFromPrompt after the editor
                         // result realigns the chips
                         let mut input = crate::tui_input::apply_editor_result(
-                            &($state).input, content);
+                            &$state_ptr.get_mut().input, content);
                         input.files = crate::tui_app::restore_prompt_files(
                             input.files.clone());
-                        let mut next = ($state).clone();
+                        let mut next = $state_ptr.get_mut().clone();
                         next.input = input;
-                        $state = next;
+                        *$state_ptr.get_mut() = next;
                     }
                     Err(message) => {
-                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                             crate::tui_screens::toast_make(
                                 Some("Failed to open editor".to_string()), 5000,
                                 None, None, None, false,

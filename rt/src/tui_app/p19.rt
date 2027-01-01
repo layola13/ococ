@@ -313,7 +313,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                             Some(e) => e.provider_name.clone(),
                             None => if app.tui.provider == provider.clone() { app.tui.provider_label.clone() } else { "".to_string() },
                         }; let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.provider = __rt_f0; __rt_upd.model = __rt_f1; __rt_upd.variant = __rt_f2; __rt_upd.model_label = __rt_f3; __rt_upd.provider_label = __rt_f4; __rt_upd });
-                    let state = ({ let __rt_f0 = variants.clone(); let __rt_f1 = variant.clone(); let __rt_f2 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.variants = __rt_f0; __rt_upd.variant_current = __rt_f1; __rt_upd.live = __rt_f2; __rt_upd });
+                    let state = ({ let __rt_f0 = variants.clone(); let __rt_f1 = variant.clone(); let __rt_f2 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&state.live); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.variants = __rt_f0; __rt_upd.variant_current = __rt_f1; __rt_upd.live = __rt_f2; __rt_upd });
                     let state = if variant.clone() == None && variants != vec![] {
                         super::open_dialog(None, None, state, super::DialogKind::Variants)
                     } else {
@@ -334,7 +334,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
             let tui = ({ let __rt_f0 = value.clone(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.agent = __rt_f0; __rt_upd });
             (
                 super::sync_agent_color(
-                    ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd }),
+                    ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&state.live); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd }),
                 ),
                 super::Action::Agent_selected(value),
             )
@@ -511,7 +511,7 @@ pub fn select_dialog(state: super::State, kind: super::DialogKind, value: String
                             let state = ({ let __rt_f0 = ({ let __rt_f0 = config; let __rt_f1 = std::sync::Arc::new(move |flag| if flag == id_c { next_c } else { (flag_enabled)(flag) }); let mut __rt_upd: crate::tui_screens::Data = state.screens.clone(); __rt_upd.experiments_config = __rt_f0; __rt_upd.experiments_flag_enabled = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.screens = __rt_f0; __rt_upd });
                             let state = {
                             let app = state.live.app.clone();
-                            ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = super::new_designs(state.clone()); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.new_designs = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
+                            ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = super::new_designs(state.clone()); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.new_designs = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&state.live); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
                         };
                             (
                                 super::reopen_dialog(state, super::DialogKind::Experiments),
@@ -696,7 +696,7 @@ pub fn submit_prompt_inner(files: Vec<crate::tui_input::FileChip>, mentions: Vec
                     };
                     let live = crate::tui_live::begin_turn(
                         None,
-                        ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }),
+                        ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&state.live); __rt_upd.app = __rt_f0; __rt_upd }),
                         &text,
                     );
                     (

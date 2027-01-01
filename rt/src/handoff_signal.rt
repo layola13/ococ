@@ -14,6 +14,7 @@ pub const ttl_ms: i64 = 120_000;
 // to start it.
 pub const refused: &str = "The server is restarting, so this Code Mode script was not started. Run it again after the restart.";
 
+#[derive(Drop)]
 pub struct HandoffSignal {
     pub ttl: i64,
     pub now: fn() -> i64,

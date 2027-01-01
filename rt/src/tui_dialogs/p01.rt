@@ -28,7 +28,7 @@ pub struct McpServer {
 
 // Rich panel line segment (dialog-status.tsx: colored bullet,
 // bold name, muted detail). fg None = theme text.base.
-#[derive(Clone, Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct PanelSegment {
     pub seg_text: String,
     pub seg_fg: Option<Color>,

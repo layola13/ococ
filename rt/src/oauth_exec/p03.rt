@@ -12,19 +12,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub type CheckError =
-    Rc<dyn Fn(&[(String, String)], &str) -> Option<String>>;
+    Rc<dyn Fn(&[(String, String)], &str) -> Option<String> + Drop>;
 pub type IsCancelled =
-    Rc<dyn Fn(&[(String, String)], &str) -> bool>;
+    Rc<dyn Fn(&[(String, String)], &str) -> bool + Drop>;
 pub type Exchange = Rc<
-    dyn Fn( &str, &[(String, String)], ) -> Result<(Option<String>, CredentialValue), String>, >;
-pub type Handle = Rc<dyn Fn(CallbackRequest)>;
+    dyn Fn( &str, &[(String, String)], ) -> Result<(Option<String>, CredentialValue), String> + Drop>;
+pub type Handle = Rc<dyn Fn(CallbackRequest) + Drop>;
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct CodeFlow {
     pub verifier: String, pub challenge: String, pub state: String, pub redirect: String, pub server: Rc<Loopback>, pub received: Rc<
         RefCell<
             Option<
-                Result<(String, Vec<(String, String)>), String>, >, >, >, pub held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String)>>>>, pub provider: String,
+                Result<(String, Vec<(String, String)>), String>, >, >, >, pub held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String) + Drop>>>>, pub provider: String,
 }
 
 pub fn default_callback_error( params: &[(String, String)], state: &str, ) -> Option<String> { if param(params, "state") != Some(state.to_string()) { Some("Invalid OAuth state".to_string())
@@ -39,7 +39,7 @@ pub fn default_callback_error( params: &[(String, String)], state: &str, ) -> Op
     }
 }
 
-pub fn start_code_flow( provider: &str, host: &str, port: i64, path: &str, in_use: Option<Box<dyn Fn(i64) -> String>>, ignore_state_mismatch: bool, check_error: CheckError,
+pub fn start_code_flow( provider: &str, host: &str, port: i64, path: &str, in_use: Option<Box<dyn Fn(i64) -> String + Drop>>, ignore_state_mismatch: bool, check_error: CheckError,
     is_cancelled: IsCancelled, ) -> Result<(CodeFlow, Handle), String> { let verifier = crate::mcp_remote::new_code_verifier();
     let challenge = crate::mcp_remote::code_challenge(&verifier);
     let state = crate::mcp_remote::new_state();
@@ -188,10 +188,10 @@ pub fn gitlab_exchange( env: &Env, instance_url: &str, client_id: &str, describe
 }
 
 pub fn gitlab_describe_client(client_id: &str) -> String { let source = if client_id
-        == crate::provider_plugins::gitlab::bundled_client_id()
+        == crate::provider_plugins::gitlab::bundled_client_id
     { "bundled default"
     } else if client_id
-        == crate::provider_plugins::gitlab::legacy_client_id()
+        == crate::provider_plugins::gitlab::legacy_client_id
     { "opencode-gitlab-auth application"
     } else { "from GITLAB_OAUTH_CLIENT_ID"
     };
@@ -200,9 +200,9 @@ pub fn gitlab_describe_client(client_id: &str) -> String { let source = if clien
 
 pub fn gitlab_grant_failure( detail: &str, client_id: &str, ) -> String { let mut hints = vec![
         "the authorization code was already used, or came from an older login attempt. Codes are single-use and bound to one PKCE verifier, so a stale browser tab or a reloaded callback page fails here. Start a completely fresh login.".to_string(),
-        format!( "redirect_uri sent: {} \u{2014} the application must register this exactly", crate::provider_plugins::gitlab::redirect_uri() ), gitlab_describe_client(client_id), ];
+        format!( "redirect_uri sent: {} \u{2014} the application must register this exactly", crate::provider_plugins::gitlab::redirect_uri ), gitlab_describe_client(client_id), ];
     if client_id
-        != crate::provider_plugins::gitlab::bundled_client_id()
+        != crate::provider_plugins::gitlab::bundled_client_id
     {
         hints.push("confirm that application registers the redirect URI above, grants the `api` scope, and is NOT marked \"Confidential\" (PKCE requires a public client). Unset GITLAB_OAUTH_CLIENT_ID to fall back to the bundled application.".to_string());
     }
@@ -214,7 +214,7 @@ pub fn gitlab_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::Answe
         }
         _ => None,
     };
-    let client_id = override_id.clone().unwrap_or_else(|| { crate::provider_plugins::gitlab::bundled_client_id()
+    let client_id = override_id.clone().unwrap_or_else(|| { crate::provider_plugins::gitlab::bundled_client_id.to_string()
     });
     let raw = match answer_string(answer, "instanceUrl") {
         Some(value) if !trim(&value).is_empty() => trim(&value), _ => (env.getenv)("GITLAB_INSTANCE_URL") .unwrap_or_else(|| "https://gitlab.com".to_string()),
@@ -227,22 +227,22 @@ pub fn gitlab_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::Answe
     let host = host_of(&raw).unwrap_or_default();
     if override_id.is_none()
         && host
-            != crate::provider_plugins::gitlab::gitlab_com_host()
+            != crate::provider_plugins::gitlab::gitlab_com_host
     { return Err(format!(
             "The bundled GitLab OAuth application only exists on {}. To sign in to {}, register an OAuth application there with redirect URI {} and the `{}` scope (not marked \"Confidential\"), then set GITLAB_OAUTH_CLIENT_ID to its application ID.",
-            crate::provider_plugins::gitlab::gitlab_com_host(), host, crate::provider_plugins::gitlab::redirect_uri(), crate::provider_plugins::gitlab::oauth_scope() ));
+            crate::provider_plugins::gitlab::gitlab_com_host, host, crate::provider_plugins::gitlab::redirect_uri, crate::provider_plugins::gitlab::oauth_scope ));
     }
     let (flow, handle) = start_code_flow( "GitLab", "127.0.0.1", 8080, "/callback", Some(Box::new(|port| {
             format!( "GitLab login needs local port {}, but it is already in use. Stop the process using that port and try again.", port )
         })), false, Rc::new(default_callback_error), Rc::new(default_cancelled), )?;
     let url = format!( "{}/oauth/authorize?{}", instance_url, form_encode(&[
-            ("client_id".to_string(), client_id.clone()), ( "redirect_uri".to_string(), crate::provider_plugins::gitlab::redirect_uri(), ), ("response_type".to_string(), "code".to_string()), ("state".to_string(), flow.state.clone()), (
-                "scope".to_string(), crate::provider_plugins::gitlab::oauth_scope(), ), ("code_challenge".to_string(), flow.challenge.clone()), ( "code_challenge_method".to_string(), "S256".to_string(), ), ]) );
+            ("client_id".to_string(), client_id.clone()), ( "redirect_uri".to_string(), crate::provider_plugins::gitlab::redirect_uri.to_string(), ), ("response_type".to_string(), "code".to_string()), ("state".to_string(), flow.state.clone()), (
+                "scope".to_string(), crate::provider_plugins::gitlab::oauth_scope.to_string(), ), ("code_challenge".to_string(), flow.challenge.clone()), ( "code_challenge_method".to_string(), "S256".to_string(), ), ]) );
     let exchange: Exchange = { let env = env.clone();
         let flow = flow.clone();
         Rc::new(move |code, _params| {
             gitlab_exchange( &env, &instance_url, &client_id, &gitlab_grant_failure, &[
-                    ( "grant_type".to_string(), "authorization_code".to_string(), ), ("code".to_string(), code.to_string()), ( "redirect_uri".to_string(), crate::provider_plugins::gitlab::redirect_uri(),
+                    ( "grant_type".to_string(), "authorization_code".to_string(), ), ("code".to_string(), code.to_string()), ( "redirect_uri".to_string(), crate::provider_plugins::gitlab::redirect_uri.to_string(),
                     ), ( "code_verifier".to_string(), flow.verifier.clone(), ), ], )
         })
     };
@@ -261,12 +261,12 @@ pub fn poe_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
             crate::provider_plugins::poe::cancelled(state, &|key| { param(params, key)
             })
         }), )?;
-    let url = crate::provider_plugins::poe::authorize_url( flow.redirect.clone(), flow.challenge.clone(), flow.state.clone(), );
+    let url = crate::provider_plugins::poe::authorize_url( &flow.redirect, &flow.challenge, &flow.state, );
     let exchange: Exchange = { let env = env.clone();
         let flow = flow.clone();
         Rc::new(move |code, _params| {
-            let response = match post_form( &env, &crate::provider_plugins::poe::token_url(), vec![( "Content-Type".to_string(), "application/x-www-form-urlencoded".to_string(), )], &[
-                    ( "grant_type".to_string(), "authorization_code".to_string(), ), ( "client_id".to_string(), crate::provider_plugins::poe::client_id(), ),
+            let response = match post_form( &env, crate::provider_plugins::poe::token_url, vec![( "Content-Type".to_string(), "application/x-www-form-urlencoded".to_string(), )], &[
+                    ( "grant_type".to_string(), "authorization_code".to_string(), ), ( "client_id".to_string(), crate::provider_plugins::poe::client_id.to_string(), ),
                     ("code".to_string(), code.to_string()), ( "redirect_uri".to_string(), flow.redirect.clone(), ), ( "code_verifier".to_string(), flow.verifier.clone(), ), ], ) {
                 Err(_) => { return Err( "Poe token exchange request failed" .to_string(), );
                 }
@@ -286,7 +286,7 @@ pub fn poe_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
                             && !access .as_bytes() .iter() .any(|c| { *c == b' '
                                         || *c == b'\t'
                                         || *c == b'\n'
-                                }) => { let expires_in = match crate::json::find( "api_key_expires_in", &json, ) { Some(Json::Null) | None => None, Some(value) => { crate::json::as_int(value)
+                                }) => { let expires_in = match crate::json::find( "api_key_expires_in", &json, ) { Some(Json::Null) | None => None, Some(value) => { crate::json::as_int(&value)
                             }
                         };
                         match crate::provider_plugins::poe::expires( (env.now_ms)(), expires_in, ) {
@@ -322,10 +322,10 @@ pub fn snowflake_normalize_account(value: &str) -> String { let value = trim(val
 pub fn snowflake_token( env: &Env, account: &str, fields: &[(String, String)], ) -> Result<(Option<String>, CredentialValue), String> { if account.is_empty() { return Err("Snowflake account is required".to_string());
     }
     let client_id =
-        crate::provider_plugins::snowflake::client_id();
+        crate::provider_plugins::snowflake::client_id.to_string();
     let mut fields = fields.to_vec();
     fields.push(("client_id".to_string(), client_id.clone()));
-    let response = post_form( env, &format!( "{}/oauth/token-request", crate::provider_plugins::snowflake::issuer( account.to_string() ) ), vec![
+    let response = post_form( env, &format!( "{}/oauth/token-request", crate::provider_plugins::snowflake::issuer( account ) ), vec![
             ("Accept".to_string(), "application/json".to_string()), ("User-Agent".to_string(), env.user_agent.clone()), ( "Authorization".to_string(), format!( "Basic {}", base64_encode( format!("{}:{}", client_id, client_id) .as_bytes()
                     ) ), ), ( "Content-Type".to_string(), "application/x-www-form-urlencoded".to_string(), ), ], &fields, )?;
     if response.status < 200 || response.status >= 300 {
@@ -364,7 +364,7 @@ pub fn snowflake_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::An
     let redirect = format!("http://127.0.0.1:{}/", server.port);
     let received: Rc<RefCell<Option<Result<String, String>>>> =
         Rc::new(RefCell::new(None));
-    let held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String)>>>> =
+    let held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String) + Drop>>>> =
         Rc::new(RefCell::new(None));
     let handle = { let received = received.clone();
         let held = held.clone();
@@ -423,8 +423,8 @@ pub fn snowflake_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::An
     } else {
         format!( "refresh_token session:role-encoded:{}", url_encode(&role) )
     };
-    let url = format!( "{}/oauth/authorize?{}", crate::provider_plugins::snowflake::issuer(account.clone()), form_encode(&[
-            ( "client_id".to_string(), crate::provider_plugins::snowflake::client_id(), ), ("response_type".to_string(), "code".to_string()), ("redirect_uri".to_string(), redirect.clone()),
+    let url = format!( "{}/oauth/authorize?{}", crate::provider_plugins::snowflake::issuer(&account), form_encode(&[
+            ( "client_id".to_string(), crate::provider_plugins::snowflake::client_id.to_string(), ), ("response_type".to_string(), "code".to_string()), ("redirect_uri".to_string(), redirect.clone()),
             ("state".to_string(), state.clone()), ("scope".to_string(), scope), ("code_challenge".to_string(), challenge), ( "code_challenge_method".to_string(), "S256".to_string(), ), ]) );
     let poll = { let env = env.clone();
         let server = server.clone();
@@ -499,11 +499,11 @@ pub fn chatgpt_metadata( value: Option<&CredentialValue>, ) -> Option<(String, O
 }
 
 pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
-    let host_id = match (env.storage_get)( &crate::provider_plugins::chatgpt::host_id_storage_key(), ) { Some(Json::String(host_id)) => host_id, _ => { let bytes = crate::mcp_remote::random_bytes(16);
+    let host_id = match (env.storage_get)( crate::provider_plugins::chatgpt::host_id_storage_key, ) { Some(Json::String(host_id)) => host_id, _ => { let bytes = crate::mcp_remote::random_bytes(16);
             let hex: String = bytes .iter() .map(|b| format!("{:02x}", b)) .collect();
             let uuid = format!( "{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32] );
             let host_id = format!("urn:uuid:{}", uuid);
-            (env.storage_set)( crate::provider_plugins::chatgpt::host_id_storage_key(), Json::String(host_id.clone()), );
+            (env.storage_set)( crate::provider_plugins::chatgpt::host_id_storage_key.to_string(), Json::String(host_id.clone()), );
             host_id
         }
     };
@@ -512,7 +512,7 @@ pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
     let state = crate::mcp_remote::new_state();
     let nonce = crate::mcp_remote::new_state();
     let metadata = chatgpt_metadata( (env.active_credential)("openai").as_ref(), );
-    let expired: Vec<String> = match (env.storage_get)( &crate::provider_plugins::chatgpt::expired_storage_key(), ) { Some(Json::Array(items)) => items .iter() .filter_map(|item| match item { Json::String(id) => Some(id.clone()), _ => None,
+    let expired: Vec<String> = match (env.storage_get)( crate::provider_plugins::chatgpt::expired_storage_key, ) { Some(Json::Array(items)) => items .iter() .filter_map(|item| match item { Json::String(id) => Some(id.clone()), _ => None,
             }) .collect(), _ => Vec::new(),
     };
     let reconnect = match metadata { Some((client_id, email))
@@ -527,7 +527,7 @@ pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
     let received: Rc<
         RefCell<
             Option<Result<(String, Option<String>), String>>, >, > = Rc::new(RefCell::new(None));
-    let held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String)>>>> =
+    let held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String) + Drop>>>> =
         Rc::new(RefCell::new(None));
     let handle = { let received = received.clone();
         let held = held.clone();
@@ -571,20 +571,20 @@ pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
             }
         })
     };
-    let mut fields: Vec<(String, String)> = vec![( "client_id".to_string(), saved_id.clone().unwrap_or_else(|| { crate::provider_plugins::chatgpt::registration_client_id()
+    let mut fields: Vec<(String, String)> = vec![( "client_id".to_string(), saved_id.clone().unwrap_or_else(|| { crate::provider_plugins::chatgpt::registration_client_id.to_string()
         }), )];
     if saved_id.is_none() {
-        fields.push(( "agent_name_hint".to_string(), crate::provider_plugins::chatgpt::agent_name(), ));
+        fields.push(( "agent_name_hint".to_string(), crate::provider_plugins::chatgpt::agent_name.to_string(), ));
     }
     fields.push(("ext_agent_host_id".to_string(), host_id));
     if let Some((_, Some(email))) = &reconnect { fields.push(("login_hint".to_string(), email.clone()));
     }
     fields.extend([
         ("response_type".to_string(), "code".to_string()), ("redirect_uri".to_string(), redirect.clone()), ( "scope".to_string(),
-            format!( "openid profile email offline_access resource.invoke {}", crate::provider_plugins::chatgpt::token_sharing_scope() ), ), ( "resource".to_string(),
-            crate::provider_plugins::chatgpt::resource(), ), ("state".to_string(), state.clone()), ("nonce".to_string(), nonce.clone()),
+            format!( "openid profile email offline_access resource.invoke {}", crate::provider_plugins::chatgpt::token_sharing_scope ), ), ( "resource".to_string(),
+            crate::provider_plugins::chatgpt::resource.to_string(), ), ("state".to_string(), state.clone()), ("nonce".to_string(), nonce.clone()),
         ( "code_challenge_method".to_string(), "S256".to_string(), ), ("code_challenge".to_string(), challenge), ]);
-    let url = format!( "{}/api/accounts/authorize?{}", crate::provider_plugins::chatgpt::issuer(), form_encode(&fields) );
+    let url = format!( "{}/api/accounts/authorize?{}", crate::provider_plugins::chatgpt::issuer, form_encode(&fields) );
     // exchange code client_id, captured by poll below.
     let exchange = { let env = env.clone();
         let verifier = verifier.clone();
@@ -592,11 +592,11 @@ pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
         let nonce = nonce.clone();
         move |code: &str, client_id: &str| -> Result<
             (Option<String>, CredentialValue), String, > {
-            let response = post_form( &env, &crate::provider_plugins::chatgpt::token_url(), vec![
+            let response = post_form( &env, crate::provider_plugins::chatgpt::token_url, vec![
                     ( "Content-Type".to_string(), "application/x-www-form-urlencoded" .to_string(), ), ( "User-Agent".to_string(), env.user_agent.clone(), ), ], &[
                     ( "grant_type".to_string(), "authorization_code".to_string(), ), ( "client_id".to_string(), client_id.to_string(), ),
                     ("code".to_string(), code.to_string()), ( "code_verifier".to_string(), verifier.clone(), ), ( "redirect_uri".to_string(), redirect.clone(),
-                    ), ( "resource".to_string(), crate::provider_plugins::chatgpt::resource(), ), ], )?;
+                    ), ( "resource".to_string(), crate::provider_plugins::chatgpt::resource.to_string(), ), ], )?;
             if response.status < 200 || response.status >= 300 { return Err(format!( "Request failed: {}", response.status ));
             }
             let json = match json_of_body(&response.body) { None => { return Err(format!( "Request failed: {}", response.status ));
@@ -606,7 +606,7 @@ pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
             let scope =
                 jstring(&json, "scope").unwrap_or_default();
             if !scope.split(' ').any(|s| {
-                s == crate::provider_plugins::chatgpt::token_sharing_scope()
+                s == crate::provider_plugins::chatgpt::token_sharing_scope
             }) {
                 return Err("ChatGPT sign-in finished without token sharing. Sign in again and allow token sharing, or connect OpenAI with an API key.".to_string());
             }
@@ -615,7 +615,7 @@ pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
                 Some(id_token) => id_token,
             };
             // verifyIDToken: RS256 JWKS + iss/aud/exp/nonce/sub
-            let verified = match get( &env, &format!( "{}/.well-known/jwks.json", crate::provider_plugins::chatgpt::issuer() ), vec![
+            let verified = match get( &env, &format!( "{}/.well-known/jwks.json", crate::provider_plugins::chatgpt::issuer ), vec![
                     ( "Accept".to_string(), "application/json".to_string(), ), ( "User-Agent".to_string(), env.user_agent.clone(), ), ], ) { Ok(response)
                     if response.status >= 200
                         && response.status < 300 => { match json_of_body(&response.body) { Some(jwks) => { verify_rs256(&jwks, &id_token)
@@ -639,7 +639,7 @@ pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
             };
             let now_s = (env.now_ms)() / 1000;
             if jstring(&claims, "iss")
-                != Some( crate::provider_plugins::chatgpt::issuer(), )
+                != Some( crate::provider_plugins::chatgpt::issuer.to_string(), )
                 || !aud_ok
                 || (match jint(&claims, "exp") { Some(exp) => exp <= now_s, None => true,
                 })
@@ -654,14 +654,14 @@ pub fn chatgpt_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
             let email = jstring(&claims, "email");
             match ( jstring(&json, "access_token"), jstring(&json, "refresh_token"), ) { (Some(access), Some(refresh))
                     if !access.is_empty()
-                        && !refresh.is_empty() => { let stale: Vec<String> = match (env .storage_get)( &crate::provider_plugins::chatgpt::expired_storage_key(), ) {
+                        && !refresh.is_empty() => { let stale: Vec<String> = match (env .storage_get)( crate::provider_plugins::chatgpt::expired_storage_key, ) {
                         Some(Json::Array(items)) => items .iter() .filter_map(|item| match item { Json::String(id) => { Some(id.clone())
                                 }
                                 _ => None,
                             }) .collect(), _ => Vec::new(),
                     };
                     if stale.iter().any(|id| id == client_id) {
-                        (env.storage_set)( crate::provider_plugins::chatgpt::expired_storage_key(), Json::Array( stale .iter() .filter(|id| { id.as_str() != client_id
+                        (env.storage_set)( crate::provider_plugins::chatgpt::expired_storage_key.to_string(), Json::Array( stale .iter() .filter(|id| { id.as_str() != client_id
                                     }) .map(|id| { Json::String(id.clone())
                                     }) .collect(), ), );
                     }

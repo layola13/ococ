@@ -1,6 +1,6 @@
 // Ported from lib/job_recovery.ml (ococ 0.1.249)
 use super::p01::*;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub fn persist_shell(db: &mut Db, record: &ShellRecord) -> bool {
     match db {
@@ -10,7 +10,7 @@ pub fn persist_shell(db: &mut Db, record: &ShellRecord) -> bool {
             });
             true
         }
-        Some(db) => crate::sqlite_store::exec(db, &shell_upsert_sql(record)).is_ok(),
+        Some(db) => crate::sqlite_store::exec(db.clone(), shell_upsert_sql(record)).is_ok(),
     }
 }
 
@@ -89,9 +89,9 @@ pub fn pending_shell(db: &mut Db) -> Vec<ShellRecord> {
             records
         }
         Some(db) => match crate::sqlite_store::query(
-            db,
+            db.clone(),
             job_columns(),
-            "FROM job ORDER BY time_created ASC, notification_id ASC",
+            "FROM job ORDER BY time_created ASC, notification_id ASC".to_string(),
         ) {
             Ok(rows) => rows
                 .iter()
@@ -107,9 +107,9 @@ pub fn pending_shell(db: &mut Db) -> Vec<ShellRecord> {
 // A claimed (wait read it inline) or quiet-cancelled job deletes
 // its row instead of resurrecting a terminal one.
 pub fn persist_shell_job(db: &mut Db, job: &crate::background_jobs::Job) {
-    let (notification_id, recovery_json) = match (&job.kind, &job.notification_id, &job.recovery) {
+    let (notification_id, recovery_json) = match (&job.kind, job.notification_id(), &job.recovery) {
         (crate::background_jobs::Kind::Shell, Some(notification_id), Some(recovery_json)) => {
-            (notification_id.clone(), recovery_json.clone())
+            (notification_id, recovery_json.clone())
         }
         _ => return,
     };
@@ -117,10 +117,10 @@ pub fn persist_shell_job(db: &mut Db, job: &crate::background_jobs::Job) {
         None => return,
         Some(shell_recovery) => shell_recovery,
     };
-    if job.claimed || job.quiet_cancelled {
+    if job.claimed() || job.quiet_cancelled() {
         delete_shell(db, &notification_id);
     } else {
-        let shell_status = match job.status {
+        let shell_status = match job.status() {
             crate::background_jobs::Status::Running => Status::Running,
             crate::background_jobs::Status::Completed => Status::Completed,
             crate::background_jobs::Status::Error_status => Status::Error_status,
@@ -132,12 +132,12 @@ pub fn persist_shell_job(db: &mut Db, job: &crate::background_jobs::Job) {
                 shell_notification_id: notification_id,
                 shell_status,
                 shell_output: if shell_status == Status::Completed {
-                    Some(job.body.clone())
+                    Some(job.body())
                 } else {
                     None
                 },
                 shell_error: if shell_status == Status::Error_status {
-                    Some(job.body.clone())
+                    Some(job.body())
                 } else {
                     None
                 },
@@ -151,9 +151,9 @@ pub fn persist_shell_job(db: &mut Db, job: &crate::background_jobs::Job) {
 
 pub fn complete_shell_job(db: &mut Db, job: &crate::background_jobs::Job) {
     if let (crate::background_jobs::Kind::Shell, Some(notification_id)) =
-        (&job.kind, &job.notification_id)
+        (&job.kind, job.notification_id())
     {
-        delete_shell(db, notification_id);
+        delete_shell(db, &notification_id);
     }
 }
 
@@ -165,18 +165,18 @@ pub static ATTACHED_DB: Mutex<Option<Db>> = Mutex::new(None);
 pub fn attach(db: Db) {
     *ATTACHED_DB.lock() = Some(db.clone());
     let persist_db = db.clone();
-    crate::background_jobs::set_persist_hook(Some(Box::new(
+    *crate::background_jobs::persist_hook.lock() = Some(Arc::new(
         move |job: &crate::background_jobs::Job| {
             let mut db = persist_db.clone();
             persist_shell_job(&mut db, job);
         },
-    )));
-    crate::background_jobs::set_complete_hook(Some(Box::new(
+    ));
+    *crate::background_jobs::complete_hook.lock() = Some(Arc::new(
         move |job: &crate::background_jobs::Job| {
             let mut db = db.clone();
             complete_shell_job(&mut db, job);
         },
-    )));
+    ));
 }
 
 // Reconnect (shell.ts reconnect): the notification id of the
@@ -215,12 +215,13 @@ pub fn shell_state_of_record(record: &ShellRecord) -> &'static str {
     }
 }
 
+#[derive(Drop)]
 pub struct ShellSweepOps {
-    pub shell_session_exists: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    pub shell_session_exists: Box<dyn Fn(&str) -> bool + Send + Sync + Drop>,
     // Reattach a running shell still known to the registry under
     // its existing notification id; [false] when it is gone.
-    pub reattach: Box<dyn Fn(&ShellRecord) -> bool + Send + Sync>,
-    pub deliver_shell: Box<dyn Fn(&ShellRecord, &str, &str) -> Delivery + Send + Sync>,
+    pub reattach: Box<dyn Fn(&ShellRecord) -> bool + Send + Sync + Drop>,
+    pub deliver_shell: Box<dyn Fn(&ShellRecord, &str, &str) -> Delivery + Send + Sync + Drop>,
 }
 
 // OCaml: sweep_shell ~(db : Sqlite_store.t option) ops
@@ -267,13 +268,13 @@ pub fn sweep_shell(db: &mut Db, ops: &ShellSweepOps) {
 // directory only re-checks for a deny, and the edit assert asks
 // only when a sibling (index > 0) replaces an existing file.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum AuthorizeMode {
     Assert,
     Assert_not_denied,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct AuthorizeRequest {
     pub mode: AuthorizeMode,
     pub action: String,
@@ -281,7 +282,7 @@ pub struct AuthorizeRequest {
     pub save: Option<Vec<String>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct AuthorizeContext {
     pub session_id: String,
     pub agent: String,

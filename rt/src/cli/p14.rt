@@ -314,7 +314,8 @@ pub fn retry_hook_decision(ctx: std::sync::Arc<Context>, session_id: &str, agent
                 if stale {
                     Ok(true)
                 } else {
-                    match crate::oauth_exec::refresh_impl(&build(ctx.clone()), integration_id, &entry.value) {
+                    let env = build(ctx.clone());
+                    match crate::oauth_exec::refresh_impl(&env, integration_id, &entry.value) {
                         Some(Ok(value)) => {
                             /* Persist before touching the in-memory copy: a
                                failed write must not report a refreshed
@@ -600,9 +601,14 @@ pub fn priten_generate(ctx: std::sync::Arc<Context>, session: crate::session::Se
     let interrupt_check = crate::provider_transport::interrupt_check();
     let thread_text = text.clone();
     let thread_outcome = outcome.clone();
-    let config = runner_config(Some(session.clone()), Some(crate::runner_provider::agent_shape_tools()), Some(Vec::new()), Some("compaction".to_string()), Some(256), None, None, ctx);
+    /* Config carries the Rc-based oauth_env, so it is not Send;
+       build it on the worker thread from the Send ctx/session
+       captures instead of moving it across. */
+    let thread_ctx = ctx.clone();
+    let thread_session = session.clone();
     std::thread::spawn(move || {
         crate::provider_transport::set_interrupt_check(interrupt_check);
+        let config = runner_config(Some(thread_session), Some(crate::runner_provider::agent_shape_tools()), Some(Vec::new()), Some("compaction".to_string()), Some(256), None, None, thread_ctx);
         let event_text = thread_text.clone();
         let on_event = move |event: crate::turn::Event| {
             if let crate::turn::Event::Text_delta { text: delta, .. } = event {

@@ -13,17 +13,18 @@ macro_rules! tui_wiring_run_p11 {
         $plugin_theme_previous:ident, $pty_attachments:ident, $pty_current:ident, $pty_output:ident,
         $pty_registry:ident, $refresh:ident, $resume_term:ident, $run_async_command:ident,
         $running_terminal_entries:ident, $show_plugin_toast:ident, $state:ident, $suspend_term:ident,
-        $apply_goal_changed:ident, $pending_event:ident, $last_activity:ident, $resume_attempted:ident, $last_foreign_check:ident, $bg_was_active:ident, $drain_was_active:ident, $bg_reload_until:ident, $startup_prompt_pending:ident, $stash_watch_last:ident, $last_idle_slot_poll_at:ident, $apply_editor_transport:ident, {$($deleg:tt)*} {$($rest:tt)*}
+        $apply_goal_changed:ident, $pending_event:ident, $last_activity:ident, $resume_attempted:ident, $last_foreign_check:ident, $bg_was_active:ident, $drain_was_active:ident, $bg_reload_until:ident, $startup_prompt_pending:ident, $stash_watch_last:ident, $last_idle_slot_poll_at:ident, $apply_editor_transport:ident, $state_ptr:ident, {$($deleg:tt)*} {$($rest:tt)*}
     ) => {
+ let needs_draw_ptr = crate::server_gap::RtPtr::from_mut(&mut $needs_draw);
  { let mut $apply_goal_changed = || {
         /* goal.tsx rpc changed subscription: apply the current
            session's change at once, ignore other sessions' */
-        $state = crate::tui_app::apply_goal_changed(($state).clone());
-        $state = crate::tui_app::apply_btw_results(($state).clone());
+        *$state_ptr.get_mut() = crate::tui_app::apply_goal_changed($state_ptr.get_mut().clone());
+        *$state_ptr.get_mut() = crate::tui_app::apply_btw_results($state_ptr.get_mut().clone());
         /* btw.tsx: a landed side-question answer opens its dialog
            (or toasts the error) on the same tick. State has no
            PartialEq, so mark dirty unconditionally. */
-        $needs_draw = true;
+        *needs_draw_ptr.get_mut() = true;
     };
  { let mut $pending_event: Option<crate::tui_notty::TermEvent> = None;
  { let mut $last_activity = unix_gettimeofday();
@@ -59,21 +60,21 @@ macro_rules! tui_wiring_run_p11 {
             | crate::tui_app::Action::Permission_reply(_) => true,
             crate::tui_app::Action::Interrupt => {
                 let sent = crate::tui_app::drive_interrupt(
-                    crate::session::id(&crate::tui_app::tui(($state).clone()).session));
-                $state = crate::tui_app::show_toast(None, ($state).clone(),
+                    crate::session::id(&crate::tui_app::tui($state_ptr.get_mut().clone()).session));
+                *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                     crate::tui_screens::toast_make(None, 5000, None, None, None, false,
                         crate::tui_screens::ToastVariant::Toast_info,
                         if sent { "Interrupt requested.".to_string() }
                         else { "Interrupt could not be delivered \u{2014} the other terminal may have already finished.".to_string() }));
-                $needs_draw = true;
+                *needs_draw_ptr.get_mut() = true;
                 true
             }
             crate::tui_app::Action::Background => {
                 let current_id = crate::session::id(
-                    &crate::tui_app::tui(($state).clone()).session);
+                    &crate::tui_app::tui($state_ptr.get_mut().clone()).session);
                 let backgrounded = crate::background_jobs::background_all(&current_id);
                 if !backgrounded.is_empty() {
-                    let mut next = ($state).clone();
+                    let mut next = $state_ptr.get_mut().clone();
                     next.queued.push(crate::tui_app::PendingPrompt {
                         pending_session_id: current_id,
                         pending_id: format!("msg_{}", crate::message::identifier::ascending()),
@@ -83,12 +84,12 @@ macro_rules! tui_wiring_run_p11 {
                         pending_delivery: crate::tui_app::Delivery::Steer,
                         pending_admitted_at: crate::message::now_ms(),
                     });
-                    $state = next;
+                    *$state_ptr.get_mut() = next;
                 }
                 true
             }
             crate::tui_app::Action::Submit(text) => {
-                $state = crate::tui_app::queue_submitted(($state).clone(), text);
+                *$state_ptr.get_mut() = crate::tui_app::queue_submitted($state_ptr.get_mut().clone(), text);
                 true
             }
             crate::tui_app::Action::Goal_command(text) if text == "resume" && !$idle => {
@@ -96,8 +97,8 @@ macro_rules! tui_wiring_run_p11 {
                 true
             }
             crate::tui_app::Action::Open_editor(_) if !$idle => {
-                $idle_action_queue.push(($action).clone());
-                $state = crate::tui_app::show_toast(None, ($state).clone(),
+                $idle_action_queue.get_mut().push(($action).clone());
+                *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                     crate::tui_screens::toast_make(None, 5000, None, None, None, false,
                         crate::tui_screens::ToastVariant::Toast_info,
                         "Editor queued \u{2014} opens when this turn finishes".to_string()));
@@ -110,13 +111,13 @@ macro_rules! tui_wiring_run_p11 {
             }
             crate::tui_app::Action::Terminal_input(bytes) => {
                 if let Some(id) = $pty_current.lock().clone() {
-                    let _ = crate::pty::write(&mut $pty_registry, &id, &bytes);
+                    let _ = crate::pty::write($pty_registry.get_mut(), &id, &bytes);
                 }
                 true
             }
             crate::tui_app::Action::Terminal_resize(cols, rows) => {
                 if let Some(id) = $pty_current.lock().clone() {
-                    let _ = crate::pty::update(&mut $pty_registry, &id, None,
+                    let _ = crate::pty::update($pty_registry.get_mut(), &id, None,
                         Some((cols, rows)));
                 }
                 true
@@ -139,7 +140,7 @@ macro_rules! tui_wiring_run_p11 {
                         $form_action_queue.lock().push(($action).clone());
                         true
                     } else {
-                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                             crate::tui_screens::toast_make(None, 5000, None, None, None, false,
                                 crate::tui_screens::ToastVariant::Toast_info,
                                 "Plugin panel already open".to_string()));
@@ -153,8 +154,8 @@ macro_rules! tui_wiring_run_p11 {
                         let enabled = crate::model_preference::toggle_favorite(
                             crate::model_preference::Model {
                                 provider_id: provider_id.clone(), model_id: model_id.clone() });
-                        $state = crate::tui_app::model_favorite_toggled_identity(
-                            ($state).clone(), (provider_id, model_id), enabled);
+                        *$state_ptr.get_mut() = crate::tui_app::model_favorite_toggled_identity(
+                            $state_ptr.get_mut().clone(), (provider_id, model_id), enabled);
                     }
                     $draw(true, ());
                     true
@@ -162,31 +163,31 @@ macro_rules! tui_wiring_run_p11 {
                     $draw(true, ());
                     let before = if command == "session.fork" { None }
                         else { Some(arg("session.fork:")) };
-                    match (($hooks.on_fork)(($state).clone()))(before) {
+                    match (($hooks.on_fork)($state_ptr.get_mut().clone()))(before) {
                         Ok((forked, restored, entry)) => {
-                            $state = crate::tui_app::fork_settled(entry,
-                                ($state).clone(), forked, restored);
+                            *$state_ptr.get_mut() = crate::tui_app::fork_settled(entry,
+                                $state_ptr.get_mut().clone(), forked, restored);
                         }
                         Err(message) => {
-                            $state = crate::tui_app::fork_failed(($state).clone(), message);
+                            *$state_ptr.get_mut() = crate::tui_app::fork_failed($state_ptr.get_mut().clone(), message);
                         }
                     }
                     $draw(true, ());
                     true
                 } else if starts("session.revert:") {
                     let missing = match crate::tui_app::message_by_id(
-                        ($state).clone(), arg("session.revert:")) {
+                        $state_ptr.get_mut().clone(), arg("session.revert:")) {
                         Some(message) => crate::prompt_attach::restored_media_missing(
                             None, None, &message).len() as i64,
                         None => 0,
                     };
-                    match (($hooks.on_revert)(($state).clone()))(arg("session.revert:")) {
+                    match (($hooks.on_revert)($state_ptr.get_mut().clone()))(arg("session.revert:")) {
                         Ok((restored, entry)) => {
-                            $state = crate::tui_app::revert_settled(entry, true,
-                                ($state).clone(), restored);
+                            *$state_ptr.get_mut() = crate::tui_app::revert_settled(entry, true,
+                                $state_ptr.get_mut().clone(), restored);
                             if let Some(warning) =
                                 crate::prompt_attach::missing_media_warning(missing) {
-                                $state = crate::tui_app::show_toast(None, ($state).clone(),
+                                *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                                     crate::tui_screens::toast_make(None, 5000, None, None,
                                         None, false,
                                         crate::tui_screens::ToastVariant::Toast_warning,
@@ -194,7 +195,7 @@ macro_rules! tui_wiring_run_p11 {
                             }
                         }
                         Err(message) => {
-                            $state = crate::tui_app::show_toast(None, ($state).clone(),
+                            *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                                 crate::tui_screens::toast_make(None, 5000, None, None, None,
                                     false, crate::tui_screens::ToastVariant::Toast_error,
                                     message));
@@ -204,8 +205,8 @@ macro_rules! tui_wiring_run_p11 {
                 } else if starts("message.copy:") {
                     // dialogs/message.rs copy(): a failed write toasts
                     // the clipboard error and the dialog stays open
-                    if !(($hooks.on_copy_message)(($state).clone()))(arg("message.copy:")) {
-                        $state = crate::tui_app::show_toast(None, ($state).clone(),
+                    if !(($hooks.on_copy_message)($state_ptr.get_mut().clone()))(arg("message.copy:")) {
+                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                             crate::tui_screens::toast_make(None, 5000, None, None, None, false,
                                 crate::tui_screens::ToastVariant::Toast_error,
                                 crate::tui_dialogs::copy_failed_toast.to_string()));
@@ -224,32 +225,32 @@ macro_rules! tui_wiring_run_p11 {
                                    follow */
                                 $refresh();
                                 if let Some(entries) = entries {
-                                    $state = crate::tui_app::set_plugin_entries(
-                                        ($state).clone(),
+                                    *$state_ptr.get_mut() = crate::tui_app::set_plugin_entries(
+                                        $state_ptr.get_mut().clone(),
                                         crate::tui_feature::sort_plugin_entries(entries));
                                     if let Some((crate::tui_app::DialogKind::Plugins_list,
-                                            dialog)) = ($state).dialog.clone() {
-                                        $state = crate::tui_app::rebuild_plugins_dialog(
-                                            ($state).clone(), dialog);
+                                            dialog)) = $state_ptr.get_mut().dialog.clone() {
+                                        *$state_ptr.get_mut() = crate::tui_app::rebuild_plugins_dialog(
+                                            $state_ptr.get_mut().clone(), dialog);
                                     }
                                 }
                             }
                         }
                         Err(message) => {
                             let message = if starts("plugins.toggle:") {
-                                $state = crate::tui_app::plugin_toggle_revert(
-                                    ($state).clone(), arg("plugins.toggle:"));
+                                *$state_ptr.get_mut() = crate::tui_app::plugin_toggle_revert(
+                                    $state_ptr.get_mut().clone(), arg("plugins.toggle:"));
                                 format!("Failed to update plugin {}",
                                     arg("plugins.toggle:"))
                             } else { message };
-                            $state = crate::tui_app::show_toast(None, ($state).clone(),
+                            *$state_ptr.get_mut() = crate::tui_app::show_toast(None, $state_ptr.get_mut().clone(),
                                 crate::tui_screens::toast_make(None, 5000, None, None, None,
                                     false, crate::tui_screens::ToastVariant::Toast_error,
                                     message));
                         }
                     }
-                    $state = crate::tui_app::set_plugin_checking(($state).clone(), false);
-                    $state = crate::tui_app::set_plugin_updating(($state).clone(), Vec::new());
+                    *$state_ptr.get_mut() = crate::tui_app::set_plugin_checking($state_ptr.get_mut().clone(), false);
+                    *$state_ptr.get_mut() = crate::tui_app::set_plugin_updating($state_ptr.get_mut().clone(), Vec::new());
                     true
                 } else if starts("diff.source:") || starts("diff.base:") {
                     $diff_load_generation += 1;
@@ -258,12 +259,12 @@ macro_rules! tui_wiring_run_p11 {
                        large repo. Paint Loading diff, land on the idle
                        tick via apply_diff_load. */
                     let generation = $diff_load_generation;
-                    let snapshot = ($state).clone();
+                    let snapshot = $state_ptr.get_mut().clone();
                     let is_base = starts("diff.base:");
                     let value = arg(if is_base { "diff.base:" } else { "diff.source:" });
-                    let mut next = ($state).clone();
+                    let mut next = $state_ptr.get_mut().clone();
                     next.screens.diff_loading = true;
-                    $state = crate::tui_app::open_panel(next,
+                    *$state_ptr.get_mut() = crate::tui_app::open_panel(next,
                         crate::tui_app::PanelKind::Diff);
                     let hooks = $hooks.clone();
                     let slot = $diff_load_slot.clone();
@@ -280,16 +281,16 @@ macro_rules! tui_wiring_run_p11 {
                     || starts("session.terminal:")
                     || command == "terminal.toggle" {
                     let existing = if starts("session.terminal:") {
-                        crate::pty::get(&mut $pty_registry, &arg("session.terminal:"))
+                        crate::pty::get($pty_registry.get_mut(), &arg("session.terminal:"))
                     } else if command == "terminal.toggle" {
                         // toggle selects the last terminal; a new one
                         // is created only when none is running
-                        crate::pty::list(&mut $pty_registry).into_iter()
+                        crate::pty::list($pty_registry.get_mut()).into_iter()
                             .filter(|i| i.status == "running").last()
                     } else { None };
                     let info = match existing {
                         Some(info) => Ok(info),
-                        None => crate::pty::create(&mut $pty_registry,
+                        None => crate::pty::create($pty_registry.get_mut(),
                             crate::pty::CreateInput {
                                 command: None, args: Vec::new(),
                                 cwd: Some(($directory).clone()),
@@ -304,7 +305,7 @@ macro_rules! tui_wiring_run_p11 {
                                 let output = $pty_output.clone();
                                 let current = $pty_current.clone();
                                 let exit_id = info.id.clone();
-                                match crate::pty::attach(&mut $pty_registry, &info.id,
+                                match crate::pty::attach($pty_registry.get_mut(), &info.id,
                                     Some(0),
                                     Box::new(move |data: &str, _cursor: i64| {
                                         output.lock().push_str(data);
@@ -324,37 +325,37 @@ macro_rules! tui_wiring_run_p11 {
                                 }
                             }
                             let (cols, rows) =
-                                crate::tui_app::terminal_pane_size(($state).clone());
-                            $state = crate::tui_app::open_terminal_pane(
-                                Some(info.id.clone()), ($state).clone(), info.title.clone(),
+                                crate::tui_app::terminal_pane_size($state_ptr.get_mut().clone());
+                            *$state_ptr.get_mut() = crate::tui_app::open_terminal_pane(
+                                Some(info.id.clone()), $state_ptr.get_mut().clone(), info.title.clone(),
                                 cols + 2, rows);
                             if attach_failed {
-                                $state = crate::tui_app::set_terminal_failure(
-                                    ($state).clone(),
+                                *$state_ptr.get_mut() = crate::tui_app::set_terminal_failure(
+                                    $state_ptr.get_mut().clone(),
                                     Some("Terminal disconnected".to_string()));
                             }
                             // claim the pane size at once: the child
                             // must not keep its 80x24 spawn size until
                             // the outer window happens to resize
-                            let _ = crate::pty::update(&mut $pty_registry, &info.id,
+                            let _ = crate::pty::update($pty_registry.get_mut(), &info.id,
                                 None, Some((cols, rows)));
-                            $state = crate::tui_app::set_terminal_entries(
-                                ($state).clone(), $running_terminal_entries());
-                            crate::pty::poll(&mut $pty_registry);
+                            *$state_ptr.get_mut() = crate::tui_app::set_terminal_entries(
+                                $state_ptr.get_mut().clone(), $running_terminal_entries());
+                            crate::pty::poll($pty_registry.get_mut());
                             if !$pty_output.lock().is_empty() {
                                 let output = std::mem::take(&mut *$pty_output.lock());
-                                $state = crate::tui_app::feed_terminal(
-                                    ($state).clone(), output);
+                                *$state_ptr.get_mut() = crate::tui_app::feed_terminal(
+                                    $state_ptr.get_mut().clone(), output);
                                 let responses =
-                                    crate::tui_app::drain_terminal_responses(($state).clone());
+                                    crate::tui_app::drain_terminal_responses($state_ptr.get_mut().clone());
                                 if !responses.is_empty() {
-                                    let _ = crate::pty::write(&mut $pty_registry,
+                                    let _ = crate::pty::write($pty_registry.get_mut(),
                                         &info.id, &responses);
                                 }
                             }
                         }
                         Err(_message) => {
-                            $state = crate::tui_app::set_toast(($state).clone(),
+                            *$state_ptr.get_mut() = crate::tui_app::set_toast($state_ptr.get_mut().clone(),
                                 Some("Unable to load terminal".to_string()));
                         }
                     }
@@ -376,7 +377,7 @@ macro_rules! tui_wiring_run_p11 {
                                 Some(rest[i + 1..].to_string())),
                             None => (rest, None),
                         };
-                        *$form_state_cell.lock() = ($state).clone();
+                        *$form_state_cell.lock() = $state_ptr.get_mut().clone();
                         let on_dialog = $plugin_dialog_answer.clone();
                         let show_toast = $show_plugin_toast.clone();
                         let (toasts, theme_request, layout_request, mode_request,
@@ -385,8 +386,8 @@ macro_rules! tui_wiring_run_p11 {
                                 std::sync::Arc::new(move |toast| (show_toast)(toast))))(id))(
                                 input))(
                                 crate::session::id(
-                                    &crate::tui_app::tui(($state).clone()).session));
-                        $state = $form_state_cell.lock().clone();
+                                    &crate::tui_app::tui($state_ptr.get_mut().clone()).session));
+                        *$state_ptr.get_mut() = $form_state_cell.lock().clone();
                         /* Post-dispatch application: every state
                            read-modify-write below holds the state lock
                            or a stream merge / ticker tick landing
@@ -410,20 +411,20 @@ macro_rules! tui_wiring_run_p11 {
                                         _ => {
                                             let (next, action) =
                                                 crate::tui_app::apply_layout_request(
-                                                    ($state).clone(),
+                                                    $state_ptr.get_mut().clone(),
                                                     crate::json::Json::Object(fields.clone()));
-                                            $state = next;
+                                            *$state_ptr.get_mut() = next;
                                             if let crate::tui_app::Action::Activate_session(
                                                 session_id) = action {
                                                 match (($hooks.on_activate_session)(
-                                                    ($state).clone()))(session_id.clone()) {
+                                                    $state_ptr.get_mut().clone()))(session_id.clone()) {
                                                     Some(session) => {
-                                                        $state = crate::tui_app::switch_session(
-                                                            ($state).clone(), session);
+                                                        *$state_ptr.get_mut() = crate::tui_app::switch_session(
+                                                            $state_ptr.get_mut().clone(), session);
                                                     }
                                                     None => {
-                                                        $state = crate::tui_app::activation_failed(
-                                                            ($state).clone(), session_id);
+                                                        *$state_ptr.get_mut() = crate::tui_app::activation_failed(
+                                                            $state_ptr.get_mut().clone(), session_id);
                                                     }
                                                 }
                                             }
@@ -450,43 +451,43 @@ macro_rules! tui_wiring_run_p11 {
                                         Some(crate::json::Json::String(_))) {
                                     // cxu terminalMode: re-apply the
                                     // embedded-terminal palette
-                                    $state = crate::tui_app::refresh_terminal_palette(
-                                        ($state).clone());
+                                    *$state_ptr.get_mut() = crate::tui_app::refresh_terminal_palette(
+                                        $state_ptr.get_mut().clone());
                                 } else if let (Some(name), Some(document), true) =
                                     (name.clone(), get("document"), restore) {
                                     $plugin_theme_previous = None;
-                                    $state = crate::tui_app::set_themes(($state).clone(),
+                                    *$state_ptr.get_mut() = crate::tui_app::set_themes($state_ptr.get_mut().clone(),
                                         crate::tui_themes::register_custom_theme(
-                                            ($state).themes.clone(), name.clone(), document));
-                                    $state = crate::tui_app::set_theme(
-                                        ($state).clone(), name).0;
+                                            $state_ptr.get_mut().themes.clone(), name.clone(), document));
+                                    *$state_ptr.get_mut() = crate::tui_app::set_theme(
+                                        $state_ptr.get_mut().clone(), name).0;
                                 } else if let (Some(name), true) = (name.clone(), restore) {
                                     $plugin_theme_previous = None;
-                                    $state = crate::tui_app::set_theme(
-                                        ($state).clone(), name).0;
+                                    *$state_ptr.get_mut() = crate::tui_app::set_theme(
+                                        $state_ptr.get_mut().clone(), name).0;
                                 } else if let (Some(name), Some(document)) =
                                     (name.clone(), get("document")) {
                                     if $plugin_theme_previous.is_none() {
                                         $plugin_theme_previous =
-                                            Some(($state).theme_name.clone());
-                                        $state = crate::tui_app::set_themes(($state).clone(),
+                                            Some($state_ptr.get_mut().theme_name.clone());
+                                        *$state_ptr.get_mut() = crate::tui_app::set_themes($state_ptr.get_mut().clone(),
                                             crate::tui_themes::register_custom_theme(
-                                                ($state).themes.clone(), name.clone(), document));
-                                        $state = crate::tui_app::set_theme(
-                                            ($state).clone(), name).0;
+                                                $state_ptr.get_mut().themes.clone(), name.clone(), document));
+                                        *$state_ptr.get_mut() = crate::tui_app::set_theme(
+                                            $state_ptr.get_mut().clone(), name).0;
                                     }
                                 } else if let Some(name) = name {
                                     if $plugin_theme_previous.is_none() {
                                         $plugin_theme_previous =
-                                            Some(($state).theme_name.clone());
-                                        $state = crate::tui_app::set_theme(
-                                            ($state).clone(), name).0;
+                                            Some($state_ptr.get_mut().theme_name.clone());
+                                        *$state_ptr.get_mut() = crate::tui_app::set_theme(
+                                            $state_ptr.get_mut().clone(), name).0;
                                     }
                                 } else if restore {
                                     if let Some(previous) =
                                         $plugin_theme_previous.take() {
-                                        $state = crate::tui_app::set_theme(
-                                            ($state).clone(), previous).0;
+                                        *$state_ptr.get_mut() = crate::tui_app::set_theme(
+                                            $state_ptr.get_mut().clone(), previous).0;
                                     }
                                 }
                             }
@@ -496,7 +497,7 @@ macro_rules! tui_wiring_run_p11 {
                             if let Some(permission) = &permission_request {
                                 if permission == "prompt" || permission == "autoaccept" {
                                     ($hooks.on_permission_mode)(permission.clone());
-                                    $state = crate::tui_app::set_auto(($state).clone(),
+                                    *$state_ptr.get_mut() = crate::tui_app::set_auto($state_ptr.get_mut().clone(),
                                         permission == "autoaccept");
                                 }
                             }
@@ -508,38 +509,38 @@ macro_rules! tui_wiring_run_p11 {
                             if let Some(value) = &model_request {
                                 if let Some(i) = value.find('/') {
                                     if i > 0 && i + 1 < value.len() {
-                                        $state = crate::tui_app::switch_model(
-                                            ($state).clone(), value[..i].to_string(),
+                                        *$state_ptr.get_mut() = crate::tui_app::switch_model(
+                                            $state_ptr.get_mut().clone(), value[..i].to_string(),
                                             value[i + 1..].to_string());
                                     }
                                 }
                             }
-                            *$form_state_cell.lock() = ($state).clone();
+                            *$form_state_cell.lock() = $state_ptr.get_mut().clone();
                             for toast in toasts {
                                 ($show_plugin_toast)(toast);
                             }
-                            $state = $form_state_cell.lock().clone();
+                            *$state_ptr.get_mut() = $form_state_cell.lock().clone();
                             // generic open-session request: switch to
                             // that session's main waterfall
                             if let Some(session_id) = &open_session_request {
                                 let exists = session_id == &crate::session::id(
-                                        &crate::tui_app::tui(($state).clone()).session)
+                                        &crate::tui_app::tui($state_ptr.get_mut().clone()).session)
                                     || ($hooks.on_session_lookup)(session_id.clone())
                                         .is_some();
                                 let activated = if exists {
-                                    (($hooks.on_activate_session)(($state).clone()))(
+                                    (($hooks.on_activate_session)($state_ptr.get_mut().clone()))(
                                         session_id.clone())
                                 } else { None };
                                 match activated {
                                     Some(session) => {
-                                        $state = crate::tui_app::switch_session(
-                                            ($state).clone(), session);
+                                        *$state_ptr.get_mut() = crate::tui_app::switch_session(
+                                            $state_ptr.get_mut().clone(), session);
                                     }
                                     None => {
                                         // deleted worker etc.: never silent
-                                        $state = crate::tui_app::show_toast(None,
+                                        *$state_ptr.get_mut() = crate::tui_app::show_toast(None,
                                             crate::tui_app::activation_failed(
-                                                ($state).clone(), session_id.clone()),
+                                                $state_ptr.get_mut().clone(), session_id.clone()),
                                             crate::tui_screens::toast_make(None, 5000, None,
                                                 None, None, false,
                                                 crate::tui_screens::ToastVariant::Toast_error,
@@ -574,12 +575,12 @@ macro_rules! tui_wiring_run_p11 {
                     $draw(true, ());
                     true
                 } else if command == "service.restart" {
-                    $state = crate::tui_app::close_dialog(($state).clone());
+                    *$state_ptr.get_mut() = crate::tui_app::close_dialog($state_ptr.get_mut().clone());
                     $run_async_command(true, "Restarting service\u{2026}",
                         "Service restarted", $hooks.on_service_restart.clone());
                     true
                 } else if command == "location.reload" {
-                    $state = crate::tui_app::close_dialog(($state).clone());
+                    *$state_ptr.get_mut() = crate::tui_app::close_dialog($state_ptr.get_mut().clone());
                     $run_async_command(false, "Reloading configuration\u{2026}",
                         "Configuration reloaded", $hooks.on_location_reload.clone());
                     true
@@ -599,7 +600,7 @@ macro_rules! tui_wiring_run_p11 {
                         .unwrap_or_else(|| command.clone());
                     if command != "session.compact"
                         && !command.starts_with("session.tab.closed:") {
-                        $state = crate::tui_app::set_toast(($state).clone(), Some(title));
+                        *$state_ptr.get_mut() = crate::tui_app::set_toast($state_ptr.get_mut().clone(), Some(title));
                         $draw(true, ());
                         ($hooks.on_command)(command)
                     } else {
@@ -619,7 +620,7 @@ macro_rules! tui_wiring_run_p11 {
     };
  { $execute_action_ref.set(Box::new(execute_action));
  { let entries = ($hooks.on_stash_loaded)(());
-   $state = crate::tui_app::apply_stash_entries(($state).clone(), entries);
+   *$state_ptr.get_mut() = crate::tui_app::apply_stash_entries($state_ptr.get_mut().clone(), entries);
  { let mut $startup_prompt_pending = match ($initial_prompt).clone() {
         Some((text, true)) => Some(text),
         _ => None,
@@ -638,9 +639,9 @@ macro_rules! tui_wiring_run_p11 {
             let handle = editor_transport.clone();
             move |()| crate::editor_transport::clear_selection(handle.clone())
         }));
- { let mut editor_was_home = crate::tui_app::is_home(($state).clone());
+ { let mut editor_was_home = crate::tui_app::is_home($state_ptr.get_mut().clone());
  { let mut editor_session_id =
-        crate::session::id(&crate::tui_app::tui(($state).clone()).session);
+        crate::session::id(&crate::tui_app::tui($state_ptr.get_mut().clone()).session);
    if editor_was_home {
         crate::editor_transport::clear_selection(editor_transport.clone());
    }
@@ -648,29 +649,29 @@ macro_rules! tui_wiring_run_p11 {
         for event in crate::editor_transport::drain(editor_transport.clone()) {
             match event {
                 crate::editor_transport::Event::Selection_changed(selection) => {
-                    $state = crate::tui_app::set_editor_selection(
-                        ($state).clone(), selection);
-                    $needs_draw = true;
+                    *$state_ptr.get_mut() = crate::tui_app::set_editor_selection(
+                        $state_ptr.get_mut().clone(), selection);
+                    *needs_draw_ptr.get_mut() = true;
                 }
                 crate::editor_transport::Event::Mention(mention) => {
-                    $state = crate::tui_app::insert_editor_mention(
-                        ($state).clone(), sys_getcwd(), mention);
-                    $needs_draw = true;
+                    *$state_ptr.get_mut() = crate::tui_app::insert_editor_mention(
+                        $state_ptr.get_mut().clone(), sys_getcwd(), mention);
+                    *needs_draw_ptr.get_mut() = true;
                 }
                 crate::editor_transport::Event::Server(_)
                 | crate::editor_transport::Event::Status(_) => {}
             }
         }
-        let home = crate::tui_app::is_home(($state).clone());
+        let home = crate::tui_app::is_home($state_ptr.get_mut().clone());
         let session_id = crate::session::id(
-            &crate::tui_app::tui(($state).clone()).session);
+            &crate::tui_app::tui($state_ptr.get_mut().clone()).session);
         if home && !editor_was_home {
-            $state = crate::tui_app::set_editor_selection(($state).clone(), None);
+            *$state_ptr.get_mut() = crate::tui_app::set_editor_selection($state_ptr.get_mut().clone(), None);
             crate::editor_transport::clear_selection(editor_transport.clone());
-            $needs_draw = true;
+            *needs_draw_ptr.get_mut() = true;
         } else if !home && (editor_was_home || session_id != editor_session_id) {
             crate::editor_transport::reconnect(editor_transport.clone(),
-                crate::tui_app::tui(($state).clone()).directory);
+                crate::tui_app::tui($state_ptr.get_mut().clone()).directory);
             editor_was_home = home;
             editor_session_id = session_id;
         }

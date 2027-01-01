@@ -263,7 +263,7 @@ pub mod copilot {
             || remote.media.iter().any(|m| m.starts_with("image/"));
         let pdf = endpoint != Endpoint::Chat && remote.vision
             && remote.media.iter().any(|m| m == "application/pdf");
-        let mut base = models_catalog::empty_model("github-copilot", id);
+        let mut base = models_catalog::empty_model("github-copilot".to_string(), id.to_string());
         base.model_id = remote.id.clone();
         base.family = match previous {
             Some(p) => p.family.clone(),
@@ -315,7 +315,7 @@ pub mod copilot {
         let min_of = |f: &dyn Fn(&Remote) -> i64| {
             pool.iter().map(|r| f(r)).min().unwrap_or(i64::MAX)
         };
-        let mut base = models_catalog::empty_model("github-copilot", auto_id());
+        let mut base = models_catalog::empty_model("github-copilot".to_string(), auto_id().to_string());
         base.name = "Auto".to_string();
         base.package = Some(package);
         base.settings = Some(Json::Object(vec![
@@ -395,7 +395,7 @@ pub fn digitalocean_models(json: &Json) -> Vec<models_catalog::ModelInfo> {
     names.sort();
     names.iter().map(|name| {
         let mut base = models_catalog::empty_model(
-            "digitalocean", &format!("router:{name}"));
+            "digitalocean".to_string(), format!("router:{name}"));
         base.name = name.clone();
         base.family = Some("digitalocean-inference-routers".to_string());
         base.capabilities.tools = true;
@@ -536,7 +536,7 @@ pub mod litellm {
         discovered.iter().map(|item| {
             let mut base = match existing.iter().find(|m| m.id == item.id) {
                 Some(model) => model.clone(),
-                None => models_catalog::empty_model("litellm", &item.id),
+                None => models_catalog::empty_model("litellm".to_string(), item.id.clone()),
             };
             base.model_id = item.id.clone();
             base.name = item.id.clone();
@@ -594,7 +594,7 @@ pub fn google_plan_snapshot(
             })
         })
         .collect();
-    let mut provider = models_catalog::empty_provider("google-ai-plan");
+    let mut provider = models_catalog::empty_provider("google-ai-plan".to_string());
     provider.name = "Google AI Ultra plan".to_string();
     provider.integration_id = Some("google-ai-plan".to_string());
     provider.package = "@opencode/ai/providers/google/interactions".to_string();
@@ -621,7 +621,7 @@ pub fn gitlab_apply(
     let added: Vec<models_catalog::ModelInfo> = discovered.iter()
         .filter(|item| !existing.iter().any(|m| m.id == item.id))
         .map(|item| {
-            let mut base = models_catalog::empty_model("gitlab", &item.id);
+            let mut base = models_catalog::empty_model("gitlab".to_string(), item.id.clone());
             base.name = format!("Agent Platform ({})", item.name);
             base.package = Some("gitlab-ai-provider".to_string());
             base.settings = Some(Json::Object(vec![

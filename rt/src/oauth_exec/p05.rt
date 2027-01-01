@@ -199,8 +199,8 @@ pub fn console_authorize(
 ) -> Result<Authorization, String> {
     let server = answer_string(answer, "server")
         .unwrap_or_else(|| crate::connect::console_default_server.to_string());
-    let server = crate::connect::normalize_server(&server)?;
-    let (url, body) = crate::connect::console_device_code_request(&server);
+    let server = crate::connect::normalize_server(server.clone())?;
+    let (url, body) = crate::connect::console_device_code_request(server.clone());
     let response = post_json(env, &url, json_headers(env), &body)?;
     if response.status < 200 || response.status >= 300 {
         return Err(format!("Request failed: {}", response.status));
@@ -225,7 +225,7 @@ pub fn console_authorize(
             }
             _ => return Err("Device authorization failed".to_string()),
         };
-    let url = crate::connect::console_verification_url(&server, &verification)?;
+    let url = crate::connect::console_verification_url(server.clone(), verification.clone())?;
     let interval = Rc::new(RefCell::new(std::cmp::max((interval_s * 1000.0) as i64, 1)));
     // First token request waits one interval.
     let next_poll = Rc::new(RefCell::new((env.now_ms)() + *interval.borrow()));
@@ -238,7 +238,7 @@ pub fn console_authorize(
             }
             *next_poll.borrow_mut() = (env.now_ms)() + *interval.borrow();
             let (url, body) =
-                crate::connect::console_device_token_request(&server, &device_code);
+                crate::connect::console_device_token_request(server.clone(), device_code.clone());
             let response = match post_json(&env, &url, json_headers(&env), &body) {
                 Ok(response) => response,
                 Err(message) => return Some(Outcome::Failed(message)),
@@ -248,20 +248,22 @@ pub fn console_authorize(
                 None => return Some(Outcome::Failed("Device authorization failed".to_string())),
             };
             if let Some(error) = jstring(&json, "error") {
-                return match crate::connect::device_poll_step(error) {
-                    crate::connect::DevicePoll::Device_pending => None,
-                    crate::connect::DevicePoll::Device_slow_down => {
+                return match crate::connect::device_poll_step(
+                    crate::connect::DevicePollInput::Error(error),
+                ) {
+                    crate::connect::DevicePoll::DevicePending => None,
+                    crate::connect::DevicePoll::DeviceSlowDown => {
                         *interval.borrow_mut() = crate::connect::device_next_interval_ms(
                             *interval.borrow(),
-                            crate::connect::DevicePoll::Device_slow_down,
+                            crate::connect::DevicePoll::DeviceSlowDown,
                         );
                         *next_poll.borrow_mut() = (env.now_ms)() + *interval.borrow();
                         None
                     }
-                    crate::connect::DevicePoll::Device_failed(message) => {
+                    crate::connect::DevicePoll::DeviceFailed(message) => {
                         Some(Outcome::Failed(message))
                     }
-                    crate::connect::DevicePoll::Device_token => None,
+                    crate::connect::DevicePoll::DeviceToken => None,
                 };
             }
             let (access, refresh, expires_s) = (
@@ -281,8 +283,8 @@ pub fn console_authorize(
                 pair("authorization", &format!("Bearer {}", access)),
                 pair("User-Agent", &env.user_agent),
             ];
-            let user = get(&env, &crate::connect::console_user_url(&server), headers.clone());
-            let orgs = get(&env, &crate::connect::console_orgs_url(&server), headers);
+            let user = get(&env, &crate::connect::console_user_url(server.clone()), headers.clone());
+            let orgs = get(&env, &crate::connect::console_orgs_url(server.clone()), headers);
             let (user, orgs) = match (user, orgs) {
                 (Ok(user), Ok(orgs))
                     if user.status >= 200
@@ -314,7 +316,7 @@ pub fn console_authorize(
                 Err(message) => return Some(Outcome::Failed(message)),
             };
             let metadata =
-                crate::connect::console_credential_metadata(&server, &account_id, &email, org);
+                crate::connect::console_credential_metadata(server.clone(), account_id.clone(), email.clone(), org);
             Some(Outcome::Settled(
                 crate::connect::console_label(metadata.clone()),
                 oauth_credential(
@@ -332,7 +334,7 @@ pub fn console_authorize(
         false,
         None,
         url,
-        crate::connect::console_instructions(&user_code),
+        crate::connect::console_instructions(user_code.clone()),
         Box::new(poll),
         None,
         Box::new(|| {}),
@@ -720,6 +722,7 @@ pub fn create(env: &Rc<Env>) -> Executor {
                 _ => return Err(format!("Command attempt not found: {}", attempt_id)),
             };
             (pending.command_poll)();
+            #[derive(Drop)]
             enum Snapshot {
                 Settled(Option<String>, CredentialValue),
                 Failed(String),
@@ -812,12 +815,12 @@ pub fn xai_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialValue
     };
     let response = post_form(
         env,
-        &format!("{}/token", crate::provider_plugins::xai::issuer()),
+        &format!("{}/token", crate::provider_plugins::xai::issuer),
         form_headers(env),
         &[
             pair("grant_type", "refresh_token"),
             pair("refresh_token", &refresh),
-            pair("client_id", &crate::provider_plugins::xai::client_id()),
+            pair("client_id", crate::provider_plugins::xai::client_id),
         ],
     )?;
     if response.status < 200 || response.status >= 300 {
@@ -856,12 +859,12 @@ pub fn xai_revoke(env: &Env, value: &CredentialValue) -> Result<(), String> {
     match value {
         CredentialValue::OAuth { refresh, .. } => revoke_post(
             env,
-            &format!("{}/revoke", crate::provider_plugins::xai::issuer()),
+            &format!("{}/revoke", crate::provider_plugins::xai::issuer),
             form_headers(env),
             &[
                 pair("token", refresh),
                 pair("token_type_hint", "refresh_token"),
-                pair("client_id", &crate::provider_plugins::xai::client_id()),
+                pair("client_id", crate::provider_plugins::xai::client_id),
             ],
             &|status| format!("xAI revocation failed ({})", status),
         ),

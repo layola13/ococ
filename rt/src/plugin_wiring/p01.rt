@@ -507,6 +507,7 @@ pub fn entry_of_host_locked(
 }
 
 /* Ordered async event delivery to plugin hosts. */
+#[derive(Drop)]
 pub struct DeliveryQueue {
     pub queue: Mutex<Vec<(crate::plugin_js::Host, Json)>>,
     pub condition: Condvar,

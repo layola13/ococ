@@ -253,11 +253,11 @@ pub fn submit_prompt(files: Vec<crate::tui_input::FileChip>, mentions: Vec<crate
 }
 
 pub fn on_turn_event(state: super::State, event: crate::turn::Event) -> super::State {
-    ({ let __rt_f0 = crate::tui_live::on_turn_event(state.live.clone(), event); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
+    ({ let __rt_f0 = crate::tui_live::on_turn_event(super::clone_live(&state.live), event); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
 }
 
 pub fn request_permission(state: super::State, request: crate::permission::Request) -> super::State {
-    ({ let __rt_f0 = crate::tui_live::request_permission(state.live.clone(), request.clone()); let __rt_f1 = Some(request.session_id.clone()); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd.permission_owner = __rt_f1; __rt_upd })
+    ({ let __rt_f0 = crate::tui_live::request_permission(super::clone_live(&state.live), request.clone()); let __rt_f1 = Some(request.session_id.clone()); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd.permission_owner = __rt_f1; __rt_upd })
 }
 
 // the owner is the requesting session (tui_wiring ask sets
@@ -552,7 +552,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         // timed leader expiry (registerTimedLeader timeoutMs)
         Some(deadline) if now >= deadline => {
             let app = state.live.app.clone();
-            ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = crate::tui_dialog::LeaderState::Idle; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.leader = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
+            ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = crate::tui_dialog::LeaderState::Idle; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.leader = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&state.live); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.live = __rt_f0; __rt_upd })
         }
         _ => state,
     };
@@ -561,7 +561,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     //       often the loop ticks (debug-fps cadence, drive ticker).
     //       Idle tick is the physical identity so the wiring loop can
     //       skip the frame entirely (no 500ms full redraw at rest).
-    let live = crate::tui_live::tick(Some(now), state.live.clone());
+    let live = crate::tui_live::tick(Some(now), super::clone_live(&state.live));
     // btw.tsx pending spinner steps on the same tick even
     //       while the session itself is idle; background shells/
     //       scripts/subagents likewise keep their footer and part
@@ -570,11 +570,11 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
     let live = if (state.btw_pending > 0 || super::background_work_active(state.clone()) || state.compaction_queued != None
         || state.running_compactions != vec![])
         && !crate::tui_live::is_running(&state.live) {
-        ({ let __rt_f0 = crate::tui_live::animation_frame(now); let mut __rt_upd: crate::tui_live::State = live.clone(); __rt_upd.frame = __rt_f0; __rt_upd })
+        ({ let __rt_f0 = crate::tui_live::animation_frame(now); let mut __rt_upd: crate::tui_live::State = super::clone_live(&live); __rt_upd.frame = __rt_f0; __rt_upd })
     } else {
-        live.clone()
+        super::clone_live(&live)
     };
-    let base = if live.frame == state.live.frame && live.phase == state.live.phase { state.clone() } else { ({ let __rt_f0 = live.clone(); let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd }) }; // RT-TODO: OCaml physical identity of idle tick; frame/phase proxy
+    let base = if live.frame == state.live.frame && live.phase == state.live.phase { state.clone() } else { ({ let __rt_f0 = super::clone_live(&live); let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd }) }; // RT-TODO: OCaml physical identity of idle tick; frame/phase proxy
     if !super::tab_marquee_overflows(state.clone()) {
         if state.tab_marquee_offset == 0 && !state.tab_marquee_scrolling && !state.tab_marquee_done
             && state.tab_marquee_leading == 0.0

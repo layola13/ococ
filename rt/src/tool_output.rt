@@ -104,12 +104,13 @@ pub struct Result {
     pub metadata: Vec<(String, Json)>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Drop)]
 pub struct Limits {
     pub max_lines: i64,
     pub max_bytes: i64,
 }
 
+#[derive(Drop)]
 pub struct ToolOutput {
     pub directory: String,
     pub limits: Limits,

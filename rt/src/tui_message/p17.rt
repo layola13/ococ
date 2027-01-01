@@ -252,8 +252,8 @@ pub fn render_node(level: i64, ctx: &RenderCtx, node: &TranscriptNode) -> (Vec<S
                                     // border in decrease(background.raised),
                                     // paddingLeft 1
                                     let border_fg = crate::tui_theme::decrease(
-                                        ctx.rc_theme.clone(),
-                                        ctx.rc_theme.background_raised_base.clone(), 1);
+                                        &ctx.rc_theme.clone(),
+                                        &ctx.rc_theme.background_raised_base.clone(), 1);
                                     let mut block = vec![String::new()];
                                     for line in markdown_lines(ctx.rc_color, &ctx.rc_theme,
                                         ctx.rc_markdown, Some(ctx.rc_theme.text_muted.clone()),

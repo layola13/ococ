@@ -22,6 +22,7 @@ pub struct FollowEvent {
 // pending Queue.t guarded by queue_mutex/queue_cond. Here one
 // Mutex<FollowInner> + Condvar carries the same fields; the
 // mutex itself is queue_mutex and the condvar is queue_cond.
+#[derive(Drop)]
 pub struct FollowInner {
     pub unchecked: Vec<String>,
     pub retry_at: i64,
@@ -30,6 +31,7 @@ pub struct FollowInner {
     pub draining: bool,
 }
 
+#[derive(Drop)]
 pub struct Follow {
     pub inner: Mutex<FollowInner>,
     pub queue_cond: Condvar,
@@ -168,6 +170,7 @@ pub fn unchecked_ids(follow: &Follow) -> Vec<String> {
 
 // automation race: demote during in-flight run must not start
 // new runs; tick generation guard.
+#[derive(Drop)]
 pub struct RaceGuard {
     pub generation: i64,
     pub leading: bool,

@@ -101,7 +101,7 @@ pub fn form_list(state: &State, session_id: Option<String>)
     inner.form_order.iter().filter_map(|id| {
         let entry = inner.forms.get(id)?;
         if crate::json::find("status", &entry.state)
-                == Some(&Json::String("pending".into()))
+                == Some(Json::String("pending".into()))
                 && match &session_id {
                     None => true,
                     Some(session_id) => entry.session_id == *session_id,
@@ -179,13 +179,13 @@ pub fn string_field(field: &Json, name: &str) -> Option<String> {
 
 pub fn bool_field(field: &Json, name: &str) -> Option<bool> {
     match crate::json::find(name, field) {
-        Some(Json::Bool(value)) => Some(*value),
+        Some(Json::Bool(value)) => Some(value),
         _ => None,
     }
 }
 
 pub fn number_field(field: &Json, name: &str) -> Option<f64> {
-    crate::json::find(name, field).and_then(crate::json::as_float)
+    crate::json::find(name, field).and_then(|v| crate::json::as_float(&v))
 }
 
 // validateWhen
@@ -213,7 +213,7 @@ pub fn validate_when(when_: &Json, target: &Json) -> Option<String> {
                 };
                 if closed && !options.clone().unwrap_or_default().iter()
                         .any(|option| crate::json::find("value", option)
-                            == Some(&Json::String(wanted.clone()))) {
+                            == Some(Json::String(wanted.clone()))) {
                     Some("Form field condition value must be one of the field's options".into())
                 } else { None }
             }
@@ -312,8 +312,8 @@ pub fn matches_when(when_: &Json, answer: &[(String, Json)]) -> bool {
     // structural equality on the raw number text misses it
     let hit = match (&value, wanted) {
         (Json::Array(items), Some(wanted)) =>
-            items.iter().any(|item| crate::json::equal(item, wanted)),
-        (_, Some(wanted)) => crate::json::equal(&value, wanted),
+            items.iter().any(|item| crate::json::equal(item, &wanted)),
+        (_, Some(wanted)) => crate::json::equal(&value, &wanted),
         (_, None) => false,
     };
     if op == "eq" { hit } else { !hit }
@@ -591,7 +591,7 @@ pub fn validate_field(field: &Json, value: &Json) -> Option<String> {
                 if bool_field(field, "custom") != Some(true)
                         && !options.iter().any(|option|
                             crate::json::find("value", option)
-                                == Some(&Json::String(text.clone()))) {
+                                == Some(Json::String(text.clone()))) {
                     return Some(format!(
                         "Invalid option for form field: {}", key));
                 }
@@ -659,7 +659,7 @@ pub fn validate_field(field: &Json, value: &Json) -> Option<String> {
             };
             if bool_field(field, "custom") != Some(true)
                     && items.iter().any(|item| !options.iter().any(|option|
-                        crate::json::find("value", option) == Some(item))) {
+                        crate::json::find("value", option) == Some(item.clone()))) {
                 return Some(format!(
                     "Invalid option for form field: {}", key));
             }
@@ -727,7 +727,7 @@ pub fn form_reply(state: &State, id: &str, answer: Vec<(String, Json)>)
         Some(entry) => entry,
     };
     if crate::json::find("status", &entry.state)
-            != Some(&Json::String("pending".into())) {
+            != Some(Json::String("pending".into())) {
         return Err(FormSettleError::Form_already_settled);
     }
     if let Some(invalid) = validate_answer(&entry.fields, &answer) {
@@ -750,7 +750,7 @@ pub fn form_cancel(state: &State, id: &str, message: Option<String>)
         Some(entry) => entry,
     };
     if crate::json::find("status", &entry.state)
-            != Some(&Json::String("pending".into())) {
+            != Some(Json::String("pending".into())) {
         return Err(FormSettleError::Form_already_settled);
     }
     let mut fields = vec![("status".into(), Json::String("cancelled".into()))];

@@ -9,6 +9,7 @@
    settings, watcher ignores, worktree directory) and the reload
    entry point a config.updated publication drives. */
 
+#[derive(Drop)]
 pub struct Cli {
     pub shell: crate::platform::shell::Shell,
     pub websearch: crate::config_observers::Websearch,

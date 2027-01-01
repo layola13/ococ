@@ -183,7 +183,7 @@ pub fn syntax_line(lang: Option<&str>, color: bool, theme: &crate::tui_theme::Tu
     let mut buf = buffer_create(string_length(line) * 2);
     fn emit(buf: &mut Buffer, color: bool, bold: bool, italic: bool, bg: Option<crate::tui_theme::Color>, fg: crate::tui_theme::Color, text: &str) {
         if text != "" {
-            buffer_add_string(buf, &crate::tui_theme::style(color, Some(fg), bg, bold, false, italic, false, false, text));
+            buffer_add_string(buf, &crate::tui_theme::style(Some(color), Some(fg), bg, Some(bold), Some(false), Some(italic), Some(false), Some(false), text));
         }
     }
     let bytes = line.as_bytes();

@@ -668,8 +668,8 @@ pub fn plugin_seed_thunks(
 ) -> crate::plugin_transform::SeedThunks {
     // Model JSON built once, shared between provider/model slices
     // (OCaml lazy; OnceLock here).
-    let model_jsons: std::rc::Rc<std::sync::OnceLock<Vec<(String, Vec<(String, crate::json::Json)>)>>> =
-        std::rc::Rc::new(std::sync::OnceLock::new());
+    let model_jsons: std::sync::Arc<std::sync::OnceLock<Vec<(String, Vec<(String, crate::json::Json)>)>>> =
+        std::sync::Arc::new(std::sync::OnceLock::new());
     let catalog_for_models = catalog.clone();
     let build_model_jsons = move || -> Vec<(String, Vec<(String, crate::json::Json)>)> {
         catalog_for_models.iter().map(|snapshot| {
@@ -677,14 +677,14 @@ pub fn plugin_seed_thunks(
              snapshot.models.iter().map(|model| (model.id.clone(), crate::models_catalog::model_to_json(model))).collect())
         }).collect()
     };
-    let build_model_jsons = std::rc::Rc::new(build_model_jsons);
+    let build_model_jsons = std::sync::Arc::new(build_model_jsons);
     let provider_model_jsons = model_jsons.clone();
     let provider_build = build_model_jsons.clone();
     let model_model_jsons = model_jsons.clone();
     let model_build = build_model_jsons.clone();
     let provider_catalog = catalog.clone();
     crate::plugin_transform::SeedThunks {
-        agent_seed: std::rc::Rc::new(move || {
+        agent_seed: std::sync::Arc::new(move || {
             let mut fields = vec![("agents".to_string(), crate::json::Json::Object(
                 agents.agents.iter().map(|agent| (agent.id.clone(), agent_seed_json(agent))).collect(),
             ))];
@@ -693,7 +693,7 @@ pub fn plugin_seed_thunks(
             }
             crate::json::Json::Object(fields)
         }),
-        command_seed: std::rc::Rc::new(move || {
+        command_seed: std::sync::Arc::new(move || {
             crate::json::Json::Object(commands.iter().map(|(name, description)| {
                 let mut fields = vec![("name".to_string(), crate::json::Json::String(name.clone()))];
                 if let Some(description) = description {
@@ -702,8 +702,8 @@ pub fn plugin_seed_thunks(
                 (name.clone(), crate::json::Json::Object(fields))
             }).collect())
         }),
-        skill_seed: std::rc::Rc::new(|| crate::json::Json::Object(Vec::new())),
-        provider_seed: std::rc::Rc::new(move || {
+        skill_seed: std::sync::Arc::new(|| crate::json::Json::Object(Vec::new())),
+        provider_seed: std::sync::Arc::new(move || {
             let model_jsons = provider_model_jsons.get_or_init(|| provider_build());
             crate::json::Json::Object(provider_catalog.iter().zip(model_jsons.iter()).map(|(snapshot, (_, models))| {
                 (snapshot.provider.id.clone(), crate::json::Json::Object(vec![
@@ -712,7 +712,7 @@ pub fn plugin_seed_thunks(
                 ]))
             }).collect())
         }),
-        model_seed: std::rc::Rc::new(move || {
+        model_seed: std::sync::Arc::new(move || {
             let model_jsons = model_model_jsons.get_or_init(|| model_build());
             crate::json::Json::Object(vec![("models".to_string(), crate::json::Json::Object(
                 model_jsons.iter().map(|(provider_id, models)| (provider_id.clone(), crate::json::Json::Object(models.clone()))).collect(),

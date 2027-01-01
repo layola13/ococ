@@ -197,14 +197,14 @@ pub fn session_asset_info(row: &crate::sqlite_store::AssetRow) -> Json {
    distinct set. Rows come from the write-time index; a staged
    revert hides its message onward (sqlite query). */
 pub fn session_asset(ctx: &Context, request: &crate::http_server::Request, params: &[(String, String)]) -> RespResult {
-  if !crate::server_gap::flag_enabled(&crate::server_gap::default_state.lock(), "session_asset") {
+  if !crate::server_gap::flag_enabled(&mut *crate::server_gap::default_state.lock(), "session_asset") {
     return Err(error("ServiceUnavailableError",
       vec![("service".to_string(), Json::String("session_asset".to_string()))],
       "Session assets are off. Turn on the session_asset flag.".to_string()));
   }
   with_session(ctx, params, |session_id, _session| {
     let rows: Vec<crate::sqlite_store::AssetRow> =
-      match crate::server_gap::db_of(&crate::server_gap::default_state.lock()) {
+      match crate::server_gap::db_of(&mut *crate::server_gap::default_state.lock()) {
         None => Vec::new(),
         Some(db) => {
           /* asset.ts list: follow the session (durable events
@@ -212,28 +212,29 @@ pub fn session_asset(ctx: &Context, request: &crate::http_server::Request, param
              first, publishing the Added/Updated/Removed diff
              (staged-revert hidden rows stay unpublished). */
           crate::server_gap::set_asset_publish(
-            &crate::server_gap::default_state.lock(),
-            |type_, sid, row| {
+            &mut *crate::server_gap::default_state.lock(),
+            std::sync::Arc::new(|type_: String, sid: String,
+                                  row: crate::sqlite_store::AssetRow| {
               if type_ == "session.asset.removed" {
                 crate::server_gap::record_event(
-                  &crate::server_gap::default_state.lock(), type_,
+                  &mut *crate::server_gap::default_state.lock(), type_,
                   Json::Object(vec![
                     ("sessionID".to_string(), Json::String(sid.to_string())),
                     ("assetID".to_string(), Json::String(row.asset_id.clone())),
                   ]));
               } else {
                 crate::server_gap::record_event(
-                  &crate::server_gap::default_state.lock(), type_,
+                  &mut *crate::server_gap::default_state.lock(), type_,
                   Json::Object(vec![
                     ("sessionID".to_string(), Json::String(sid.to_string())),
-                    ("asset".to_string(), session_asset_info(row)),
+                    ("asset".to_string(), session_asset_info(&row)),
                   ]));
               }
-            });
+            }));
           let _ = crate::server_gap::asset_follow(
-            &crate::server_gap::default_state.lock(), session_id);
+            &mut *crate::server_gap::default_state.lock(), session_id.to_string());
           crate::server_gap::asset_follow_sync(
-            &crate::server_gap::default_state.lock(), session_id);
+            &mut *crate::server_gap::default_state.lock(), session_id.to_string());
           match crate::sqlite_store::list_session_assets(db, session_id.to_string()) {
             Ok(rows) => rows,
             Err(_) => Vec::new(),
@@ -311,7 +312,7 @@ pub fn session_asset(ctx: &Context, request: &crate::http_server::Request, param
         ("document".to_string(), Json::Number(count("document").to_string())),
       ])));
     }
-    Ok(crate::http_server::json_response(None, Json::Object(fields)))
+    Ok(crate::http_server::json_response(None, &Json::Object(fields)))
   })
 }
 
@@ -330,7 +331,7 @@ pub fn session_log_frame(session_id: &str, event: &crate::sqlite_store::DurableE
    follow tail reuses the frame shape for live durable rows. */
 pub fn session_log_replay(session_id: &str, after: i64)
   -> (Vec<crate::sqlite_store::DurableEvent>, Option<i64>) {
-  match crate::server_gap::db_of(&crate::server_gap::default_state.lock()) {
+  match crate::server_gap::db_of(&mut *crate::server_gap::default_state.lock()) {
     None => (Vec::new(), None),
     Some(db) => {
       let watermark = crate::sqlite_store::event_latest_seq(
@@ -518,14 +519,14 @@ pub fn session_stats(ctx: &Context, request: &crate::http_server::Request) -> Re
      only feeds activity/models/tools. Compaction usage is
      added on top either way. */
   let session_id_list: Vec<String> = sessions.iter().map(|s| s.id.clone()).collect();
-  let sql_main = match crate::server_gap::db_of(&crate::server_gap::default_state.lock()) {
+  let sql_main = match crate::server_gap::db_of(&mut *crate::server_gap::default_state.lock()) {
     None => None,
     Some(db) => crate::sqlite_store::stats_main_usage(db, session_id_list.clone(), from, to_),
   };
   /* Activity/models/tools from SQL too (stats.ts queries);
      activity day grouping is SQL only for UTC, other zones
      keep the localtime day key in the memory loop. */
-  let sql_detail = match (&sql_main, crate::server_gap::db_of(&crate::server_gap::default_state.lock())) {
+  let sql_detail = match (&sql_main, crate::server_gap::db_of(&mut *crate::server_gap::default_state.lock())) {
     (Some(_), Some(db)) => {
       match (
         crate::sqlite_store::stats_models(db.clone(), session_id_list.clone(), from, to_),
@@ -699,7 +700,7 @@ pub fn session_stats(ctx: &Context, request: &crate::http_server::Request) -> Re
   }
   /* Compaction usage: durable session.usage.recorded with
      source=compaction adds tokens/cost only. */
-  if let Some(db) = crate::server_gap::db_of(&crate::server_gap::default_state.lock()) {
+  if let Some(db) = crate::server_gap::db_of(&mut *crate::server_gap::default_state.lock()) {
     /* SQL aggregation over the durable log; the memory
        scan below is only the fallback when the SQL
        aggregate is unavailable. */

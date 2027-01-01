@@ -614,6 +614,7 @@ pub fn mint_turn_id() -> String {
             (nanos % 10000) as i64)
 }
 
+#[derive(Drop)]
 pub struct ConnState {
     pub watched: HashMap<String, ()>,
     // session id -> current turn id

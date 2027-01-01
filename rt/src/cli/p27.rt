@@ -632,7 +632,8 @@ pub fn identity_env(_ctx: &mut Context) -> std::sync::Arc<crate::identity::Env> 
 }
 
 pub fn oauth_executor(ctx: &mut Context) -> crate::oauth_exec::Executor {
-    crate::oauth_exec::create(&oauth_env(ctx))
+    let env = oauth_env(ctx);
+    crate::oauth_exec::create(&env)
 }
 
 /* Identity token service over the same transport/clock; renewed

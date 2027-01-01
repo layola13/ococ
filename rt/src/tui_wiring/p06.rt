@@ -37,10 +37,10 @@ macro_rules! tui_wiring_run_p06 {
         $sync_session_view:ident, $sync_status_overlays:ident, $sync_tab_attention:ident,
         $sync_window_title:ident, $term:ident, $window_title_sent:ident, $write_program:ident,
         $write_window_title:ident,
-        $startup_landings:ident, {$($rest:tt)*}
+        $startup_landings:ident, $state_ptr:ident, $term_ptr:ident, $reader_ptr:ident, $draw_mutex_ptr:ident, $program_mutex_ptr:ident, {$($rest:tt)*}
     ) => {
- { let mut $sync_window_title = || {
-                                        let st = ($state).clone();
+ { let mut $sync_window_title = { let $state_ptr = $state_ptr.clone(); let $write_window_title = $write_window_title.clone(); move || {
+                                        let st = $state_ptr.get_mut().clone();
                                         let enabled = match crate::tui_dialogs::settings()
                                                 .into_iter()
                                                 .find(|setting| setting.path
@@ -53,7 +53,7 @@ macro_rules! tui_wiring_run_p06 {
                                             None => true,
                                         };
                                         if enabled {
-                                            $write_window_title(
+                                            $write_window_title.call(
                                                 crate::tui_screens::terminal_title_escape(
                                                     crate::tui_screens::window_title(
                                                         if crate::tui_app::is_home(st.clone()) {
@@ -63,27 +63,27 @@ macro_rules! tui_wiring_run_p06 {
                                                                 crate::tui_app::tui(st).session.title)
                                                         })));
                                         }
-                                        }; { let mut clear_window_title = || {
+                                        } }; { let mut clear_window_title = { let $write_window_title = $write_window_title.clone(); move || {
                                         /* util/renderer.ts destroyRenderer: the title clears on exit whatever terminal.title says */
-                                        $write_window_title(crate::tui_screens::terminal_title_escape(String::new()))
-                                        }; { let mut attention_prev: Vec<(String, (Option<crate::tui_program_status::Kind>, bool))> =
+                                        $write_window_title.call(crate::tui_screens::terminal_title_escape(String::new()))
+                                        } }; { let attention_prev: crate::server_gap::RtShared<Vec<(String, (Option<crate::tui_program_status::Kind>, bool))>> = crate::server_gap::RtShared::new(
                                         /* feature-plugins/system/notifications.ts over the poll:
                                            permission/question appearance and busy->idle transitions of
                                            the visited sessions become the plugin's events; attention.ts
                                            decides notification/sound by config+focus. The first snapshot
                                            only seeds (existing pending input at startup emits no event in
                                            the original). */
-                                        Vec::new();
-                                        { let mut attention_seeded = false;
-                                        { let mut notifications_state = crate::tui_attention::notifications_empty();
-                                        { let mut attention_counter = 0i64;
-                                        { let mut attention_config = || {
-                                        let mut config = ($state).clone().screens.attention;
+                                        Vec::new());
+                                        { let attention_seeded = crate::server_gap::RtShared::new(false);
+                                        { let notifications_state = crate::server_gap::RtShared::new(crate::tui_attention::notifications_empty());
+                                        { let attention_counter = crate::server_gap::RtShared::new(0i64);
+                                        { let mut attention_config = { let $state_ptr = $state_ptr.clone(); move || {
+                                        let mut config = $state_ptr.get_mut().clone().screens.attention;
                                         let stored = |path: Vec<String>| {
                                             match crate::tui_dialogs::settings().into_iter()
                                                     .find(|setting| setting.path == path) {
                                                 Some(setting) =>
-                                                    (($state).clone().settings_stored)(setting),
+                                                    ($state_ptr.get_mut().clone().settings_stored)(setting),
                                                 None => None,
                                             }
                                         };
@@ -103,7 +103,7 @@ macro_rules! tui_wiring_run_p06 {
                                             config.volume = value;
                                         }
                                         config
-                                        }; { let mut sync_attention = |statuses: Vec<crate::tui_program_status::SessionStatus>| {
+                                        } }; { let mut sync_attention = { let attention_prev = attention_prev.clone(); let attention_seeded = attention_seeded.clone(); let notifications_state = notifications_state.clone(); let attention_counter = attention_counter.clone(); let $hooks = $hooks.clone(); let $draw_mutex_ptr = $draw_mutex_ptr.clone(); let $state_ptr = $state_ptr.clone(); move |statuses: Vec<crate::tui_program_status::SessionStatus>| {
                                         let config = attention_config();
                                         if config.notifications || config.sound {
                                         let session_of = |id: &str| -> Option<crate::tui_attention::SessionInfo> {
@@ -114,7 +114,7 @@ macro_rules! tui_wiring_run_p06 {
                                                 }),
                                                 None => {
                                                     let session = crate::tui_app::tui(
-                                                        ($state).clone()).session;
+                                                        $state_ptr.get_mut().clone()).session;
                                                     if id == crate::session::id(&session) {
                                                         Some(crate::tui_attention::SessionInfo {
                                                             title: session.title,
@@ -137,12 +137,12 @@ macro_rules! tui_wiring_run_p06 {
                                         let mut emit = |event: crate::tui_attention::Event| {
                                             let (next, emission) =
                                                 crate::tui_attention::notifications_step(
-                                                    notifications_state.clone(),
+                                                    notifications_state.get().clone(),
                                                     &session_of, &has_running_child, event);
-                                            notifications_state = next;
+                                            *notifications_state.get_mut() = next;
                                             /* opencode.notifications deactivated: the tracker
                                                still steps, nothing is emitted */
-                                            if !($state).clone().plugin_disabled.iter()
+                                            if !$state_ptr.get_mut().clone().plugin_disabled.iter()
                                                     .any(|name| name == "opencode.notifications") {
                                                 for request in &emission.requests {
                                                     let _ = crate::tui_attention::notify(
@@ -156,9 +156,9 @@ macro_rules! tui_wiring_run_p06 {
                                                                 crate::tui_attention::Focus::Unknown,
                                                         },
                                                         |message: String, title: String| {
-                                                            mutex_lock(&$draw_mutex);
+                                                            mutex_lock($draw_mutex_ptr.get_mut());
                                                             fun_protect(
-                                                                || mutex_unlock(&$draw_mutex),
+                                                                || mutex_unlock($draw_mutex_ptr.get_mut()),
                                                                 || crate::tui_attention::trigger_notification(
                                                                     &message, &title))
                                                         },
@@ -175,26 +175,26 @@ macro_rules! tui_wiring_run_p06 {
                                                         Some(title), 5000, None, None, None, false,
                                                         crate::tui_screens::ToastVariant::Toast_error,
                                                         message);
-                                                    $state = with_state_lock_once(
+                                                    *$state_ptr.get_mut() = with_state_lock_once(
                                                         || crate::tui_app::show_toast(
-                                                            None, ($state).clone(), toast));
+                                                            None, $state_ptr.get_mut().clone(), toast));
                                                 }
                                             }
                                         };
                                         for status in &statuses {
                                             let id = status.status_id.clone();
-                                            let (prev_attention, prev_busy) = attention_prev.iter()
+                                            let (prev_attention, prev_busy) = attention_prev.get().iter()
                                                 .find(|(key, _)| *key == id)
                                                 .map(|(_, value)| value.clone())
                                                 .unwrap_or((status.attention.clone(), status.busy));
-                                            if attention_seeded {
+                                            if *attention_seeded.get() {
                                                 if prev_busy && !status.busy {
                                                     /* execution.started clears terminal/errored */
                                                     emit(crate::tui_attention::Event::Execution_started(id.clone()));
                                                     match status.outcome.as_deref() {
                                                         Some("failed") => {
                                                             let session = {
-                                                                let current = crate::tui_app::tui(($state).clone()).session;
+                                                                let current = crate::tui_app::tui($state_ptr.get_mut().clone()).session;
                                                                 if id == crate::session::id(&current) {
                                                                     Some(current)
                                                                 } else {
@@ -225,50 +225,50 @@ macro_rules! tui_wiring_run_p06 {
                                                     | (Some(crate::tui_program_status::Kind::Question),
                                                        Some(crate::tui_program_status::Kind::Question)) => {}
                                                     (_, Some(crate::tui_program_status::Kind::Permission)) => {
-                                                        attention_counter += 1;
+                                                        *attention_counter.get_mut() += 1;
                                                         emit(crate::tui_attention::Event::Permission_asked {
-                                                            id: format!("{}:permission:{}", id, attention_counter),
+                                                            id: format!("{}:permission:{}", id, *attention_counter.get()),
                                                             session_id: id.clone(),
                                                         });
                                                     }
                                                     (_, Some(crate::tui_program_status::Kind::Question)) => {
-                                                        attention_counter += 1;
+                                                        *attention_counter.get_mut() += 1;
                                                         emit(crate::tui_attention::Event::Form_created {
-                                                            id: format!("{}:form:{}", id, attention_counter),
+                                                            id: format!("{}:form:{}", id, *attention_counter.get()),
                                                             session_id: id.clone(),
                                                             title: status.status_title.clone().unwrap_or_default(),
                                                         });
                                                     }
                                                     (Some(crate::tui_program_status::Kind::Permission), _) => {
-                                                        notifications_state.permissions.retain(|item|
+                                                        notifications_state.get_mut().permissions.retain(|item|
                                                             !(item.len() > id.len() && item.starts_with(&id)));
                                                     }
                                                     (Some(crate::tui_program_status::Kind::Question), _) => {
-                                                        notifications_state.forms.retain(|item|
+                                                        notifications_state.get_mut().forms.retain(|item|
                                                             !(item.len() > id.len() && item.starts_with(&id)));
                                                     }
                                                     (None, None) => {}
                                                 }
                                             }
                                         }
-                                        attention_seeded = true;
-                                        attention_prev = statuses.iter()
+                                        *attention_seeded.get_mut() = true;
+                                        *attention_prev.get_mut() = statuses.iter()
                                             .map(|status| (status.status_id.clone(),
                                                 (status.attention.clone(), status.busy)))
                                             .collect();
                                         }
-                                        };
-                                        { let mut $startup_landings: i64 =
+                                        } };
+                                        { let $startup_landings: crate::server_gap::RtShared<i64> = crate::server_gap::RtShared::new(
                                         /* component/startup-loading.tsx + migration-overlay.tsx +
                                            update-notification history, on the idle/drive cadence */
-                                        0; { let startup_started_at = unix_gettimeofday();
+                                        0); { let startup_started_at = crate::server_gap::RtShared::new(unix_gettimeofday());
                                         { let mut $service_restart_since_ms: std::sync::Arc<std::sync::Mutex<Option<f64>>> =
                                             std::sync::Arc::new(std::sync::Mutex::new(
                                         /* service.restart in flight since (ms): app.tsx connection status
                                            reconnecting + client.restart = managed overlay */
-                                        None)); { let mut migration_failures: i64 = 0;
-                                        { let mut migration_next_poll: f64 = 0.0;
-                                        { let mut migration_done = false;
+                                        None)); { let migration_failures = crate::server_gap::RtShared::new(0i64);
+                                        { let migration_next_poll = crate::server_gap::RtShared::new(0.0f64);
+                                        { let migration_done = crate::server_gap::RtShared::new(false);
                                         { let update_versions: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>> =
                                             std::sync::Arc::new(std::sync::Mutex::new(None));
                                         { let mut $epilogue_updated_version: std::sync::Arc<std::sync::Mutex<Option<String>>> =
@@ -293,8 +293,8 @@ macro_rules! tui_wiring_run_p06 {
                                                 versions
                                             })
                                         };
-                                        { let mut $persist_update_dismiss = || {
-                                            let st = ($state).clone();
+                                        { let mut $persist_update_dismiss = { let $state_ptr = $state_ptr.clone(); let load_update_versions = load_update_versions.clone(); let update_versions = update_versions.clone(); move || {
+                                            let st = $state_ptr.get_mut().clone();
                                             if let Some(notice) = crate::tui_screens::update_notification_of_state(
                                                     st.screens.update_remote, st.screens.update_state.clone()) {
                                                 let state_prime = crate::tui_screens::update_dismiss(
@@ -320,11 +320,11 @@ macro_rules! tui_wiring_run_p06 {
                                                 write_json_file(update_notifications_path(),
                                                     crate::tui_screens::update_versions_to_json(state_prime.versions));
                                             }
-                                        };
-                                        { let mut $sync_status_overlays = || {
+                                        } };
+                                        { let mut $sync_status_overlays = { let $state_ptr = $state_ptr.clone(); let $startup_landings = $startup_landings.clone(); let startup_started_at = startup_started_at.clone(); let migration_failures = migration_failures.clone(); let migration_next_poll = migration_next_poll.clone(); let migration_done = migration_done.clone(); let $hooks = $hooks.clone(); let load_update_versions = load_update_versions.clone(); let $service_restart_since_ms = $service_restart_since_ms.clone(); move || {
                                             let now = unix_gettimeofday();
                                             let now_ms = now * 1000.0;
-                                            let st = ($state).clone();
+                                            let st = $state_ptr.get_mut().clone();
                                             /* startup-loading: ready once plugins landed (first startup
                                                snapshot). The session itself is resolved before the TUI
                                                enters, so waiting for the second (full) snapshot tied "Loading
@@ -335,9 +335,9 @@ macro_rules! tui_wiring_run_p06 {
                                                skips it entirely. */
                                             let fast_boot =
                                                 sys_getenv_opt("OPENCODE_FAST_BOOT".to_string()).is_some();
-                                            let ready = $startup_landings >= 1 || now - startup_started_at >= 15.0;
+                                            let ready = *$startup_landings.get() >= 1 || now - *startup_started_at.get() >= 15.0;
                                             let label = crate::tui_screens::startup_loading_label(
-                                                $startup_landings >= 1);
+                                                *$startup_landings.get() >= 1);
                                             let loading = if fast_boot {
                                                 crate::tui_screens::startup_loading_empty()
                                             } else {
@@ -345,14 +345,14 @@ macro_rules! tui_wiring_run_p06 {
                                                     st.startup_loading.clone(), ready, now_ms)
                                             };
                                             let mut migration_progress = st.migration_progress.clone();
-                                            if !migration_done {
+                                            if !*migration_done.get() {
                                                 /* migration-overlay: first poll after one interval
                                                    (tui_screens migration_interval_ms = 1000, not yet
                                                    exported by the rt module) */
-                                                if migration_next_poll == 0.0 {
-                                                    migration_next_poll = now + 1.0;
-                                                } else if now >= migration_next_poll {
-                                                    migration_next_poll = now + 1.0;
+                                                if *migration_next_poll.get() == 0.0 {
+                                                    *migration_next_poll.get_mut() = now + 1.0;
+                                                } else if now >= *migration_next_poll.get() {
+                                                    *migration_next_poll.get_mut() = now + 1.0;
                                                     let input = match ($hooks.on_migration_status)(()) {
                                                         MigrationStatusPoll::Status(status) =>
                                                             crate::tui_screens::MigrationPollInput::Status(status),
@@ -362,20 +362,20 @@ macro_rules! tui_wiring_run_p06 {
                                                             crate::tui_screens::MigrationPollInput::Fatal(message),
                                                     };
                                                     match crate::tui_screens::migration_poll_step(
-                                                            migration_failures, input) {
+                                                            *migration_failures.get(), input) {
                                                         crate::tui_screens::MigrationPoll::Migration_show(progress) => {
-                                                            migration_failures = 0;
+                                                            *migration_failures.get_mut() = 0;
                                                             migration_progress = progress;
                                                         }
                                                         crate::tui_screens::MigrationPoll::Migration_done => {
-                                                            migration_done = true;
+                                                            *migration_done.get_mut() = true;
                                                             migration_progress = None;
                                                         }
                                                         crate::tui_screens::MigrationPoll::Migration_retry(failures) => {
-                                                            migration_failures = failures;
+                                                            *migration_failures.get_mut() = failures;
                                                         }
                                                         crate::tui_screens::MigrationPoll::Migration_failed(message) => {
-                                                            migration_done = true;
+                                                            *migration_done.get_mut() = true;
                                                             migration_progress = None;
                                                             let toast = crate::tui_screens::toast_make(
                                                                 Some(crate::tui_screens::migration_error_title()),
@@ -383,9 +383,9 @@ macro_rules! tui_wiring_run_p06 {
                                                                 None, None, None, false,
                                                                 crate::tui_screens::ToastVariant::Toast_error,
                                                                 message);
-                                                            $state = with_state_lock_once(
+                                                            *$state_ptr.get_mut() = with_state_lock_once(
                                                                 || crate::tui_app::show_toast(
-                                                                    None, ($state).clone(), toast));
+                                                                    None, $state_ptr.get_mut().clone(), toast));
                                                         }
                                                     }
                                                 }
@@ -419,32 +419,32 @@ macro_rules! tui_wiring_run_p06 {
                                                     || migration_progress != st.migration_progress
                                                     || update_dismissed != st.update_dismissed
                                                     || reconnecting != st.reconnecting {
-                                                let mut next = ($state).clone();
+                                                let mut next = $state_ptr.get_mut().clone();
                                                 next.startup_loading = loading;
                                                 next.startup_ready = ready;
                                                 next.startup_label = label;
                                                 next.migration_progress = migration_progress;
                                                 next.update_dismissed = update_dismissed;
                                                 next.reconnecting = reconnecting;
-                                                $state = with_state_lock_once(|| next);
+                                                *$state_ptr.get_mut() = with_state_lock_once(|| next);
                                             }
-                                        };
-                                        { let mut $sync_program_status = |force: Option<bool>| {
+                                        } };
+                                        { let mut $sync_program_status = { let $program_mutex_ptr = $program_mutex_ptr.clone(); let $draw_mutex_ptr = $draw_mutex_ptr.clone(); let $program_last_sync = $program_last_sync.clone(); let $program_queried = $program_queried.clone(); let $state_ptr = $state_ptr.clone(); let $program_visited = $program_visited.clone(); let $hooks = $hooks.clone(); let $program_sent = $program_sent.clone(); let $write_program = $write_program.clone(); move |force: Option<bool>| {
                                             let force = force.unwrap_or(false);
-                                            mutex_lock(&$program_mutex);
-                                            fun_protect(|| mutex_unlock(&$program_mutex), || {
+                                            mutex_lock($program_mutex_ptr.get_mut());
+                                            fun_protect(|| mutex_unlock($program_mutex_ptr.get_mut()), || {
                                                 let now = unix_gettimeofday();
-                                                if force || now - $program_last_sync >= 0.2 {
-                                                    $program_last_sync = now;
-                                                    if !$program_queried {
-                                                        $program_queried = true;
-                                                        mutex_lock(&$draw_mutex);
-                                                        fun_protect(|| mutex_unlock(&$draw_mutex), || {
+                                                if force || now - *$program_last_sync.get() >= 0.2 {
+                                                    *$program_last_sync.get_mut() = now;
+                                                    if !*$program_queried.get() {
+                                                        *$program_queried.get_mut() = true;
+                                                        mutex_lock($draw_mutex_ptr.get_mut());
+                                                        fun_protect(|| mutex_unlock($draw_mutex_ptr.get_mut()), || {
                                                             crate::tui_notty::write_stdout(
                                                                 crate::tui_program_status::query.to_string())
                                                         });
                                                     }
-                                                    let st = ($state).clone();
+                                                    let st = $state_ptr.get_mut().clone();
                                                     let current = crate::tui_app::tui(st.clone()).session;
                                                     let current_id = crate::session::id(&current);
                                                     let viewed = if crate::tui_app::is_home(st.clone()) {
@@ -456,15 +456,15 @@ macro_rules! tui_wiring_run_p06 {
                                                         .filter(|tab| !tab.draft)
                                                         .map(|tab| tab.session_id.clone())
                                                         .collect();
-                                                    $program_visited = crate::tui_program_status::local_sessions(
+                                                    *$program_visited.get_mut() = crate::tui_program_status::local_sessions(
                                                         st.session_tabs_enabled, tab_ids, viewed.clone(),
-                                                        $program_visited.clone());
+                                                        $program_visited.get().clone());
                                                     let terminal_results = st.screens.experiments_config.iter()
                                                         .any(|(name, value)| name == "terminal-results" && *value);
                                                     let tabs_status = crate::tui_app::tabs_with_status(
                                                         st.clone(), st.tabs.clone()).tabs;
                                                     let statuses: Vec<crate::tui_program_status::SessionStatus> =
-                                                        $program_visited.iter().map(|id| {
+                                                        $program_visited.get().iter().map(|id| {
                                                         let tab = tabs_status.iter()
                                                             .find(|tab| tab.session_id == *id);
                                                         let attention = match tab {
@@ -551,24 +551,24 @@ macro_rules! tui_wiring_run_p06 {
                                                         viewed, statuses);
                                                     let mut records: Vec<crate::tui_program_status::Record> =
                                                         Vec::new();
-                                                    $program_sent = crate::tui_program_status::sync(
-                                                        $program_sent.clone(), pending, |record| {
+                                                    *$program_sent.get_mut() = crate::tui_program_status::sync(
+                                                        $program_sent.get().clone(), pending, |record| {
                                                             records.push(record.clone());
                                                             true
                                                         });
-                                                    $write_program(records);
+                                                    $write_program.call(records);
                                                 }
                                             });
-                                        };
-                                        { let mut tab_attention_last: f64 =
+                                        } };
+                                        { let tab_attention_last = crate::server_gap::RtShared::new(
                                         /* reactive other-tab unread: poll the open tabs' session rows on
                                            the idle/drive cadence (throttled; the original is event-fed,
                                            this bounds the badge lag to one tick) */
-                                        0.0; { let mut $sync_tab_attention = || {
+                                        0.0f64); { let mut $sync_tab_attention = { let tab_attention_last = tab_attention_last.clone(); let $state_ptr = $state_ptr.clone(); let $hooks = $hooks.clone(); move || {
                                             let now = unix_gettimeofday();
-                                            if now - tab_attention_last >= 0.5 {
-                                                tab_attention_last = now;
-                                                let st = ($state).clone();
+                                            if now - *tab_attention_last.get() >= 0.5 {
+                                                *tab_attention_last.get_mut() = now;
+                                                let st = $state_ptr.get_mut().clone();
                                                 let ids: Vec<String> = st.tabs.tabs.iter()
                                                     .filter(|tab| !tab.draft)
                                                     .map(|tab| tab.session_id.clone())
@@ -576,22 +576,22 @@ macro_rules! tui_wiring_run_p06 {
                                                 if !ids.is_empty() {
                                                     let updates = ($hooks.on_tab_attention)(ids);
                                                     if !updates.is_empty() {
-                                                        $state = with_state_lock_once(
+                                                        *$state_ptr.get_mut() = with_state_lock_once(
                                                             || crate::tui_app::apply_tab_attention(
-                                                                ($state).clone(), updates));
+                                                                $state_ptr.get_mut().clone(), updates));
                                                     }
                                                 }
                                             }
-                                        };
-                                        { let mut view_ack =
+                                        } };
+                                        { let view_ack = crate::server_gap::RtShared::new(
                                         /* session.view acknowledgement (session-tabs.tsx): the viewed
                                            watermark is server-global, so ack even with tabs disabled.
                                            Rides the same idle/drive cadence as program status; the state
                                            machine records the watermark before posting and retries
                                            failures with backoff. */
-                                        crate::session_view::ack_empty();
-                                        { let mut $sync_session_view = || {
-                                            let st = ($state).clone();
+                                        crate::session_view::ack_empty());
+                                        { let mut $sync_session_view = { let $state_ptr = $state_ptr.clone(); let $hooks = $hooks.clone(); let view_ack = view_ack.clone(); move || {
+                                            let st = $state_ptr.get_mut().clone();
                                             if !crate::tui_app::is_home(st.clone()) {
                                                 let current = crate::tui_app::tui(st).session;
                                                 /* ack the root: background subagent completions wake the
@@ -612,54 +612,54 @@ macro_rules! tui_wiring_run_p06 {
                                                 let session = root(0, current, &$hooks);
                                                 let now = unix_gettimeofday();
                                                 let (next, post) = crate::session_view::ack_due(
-                                                    view_ack.clone(), now,
+                                                    view_ack.get().clone(), now,
                                                     crate::tui_notty::terminal_focused_value(()) == Some(true),
                                                     &crate::session::id(&session),
                                                     session.time_idle, session.time_viewed);
-                                                view_ack = next;
+                                                *view_ack.get_mut() = next;
                                                 if let Some(idle) = post {
                                                     match (($hooks.on_session_view)(session.clone()))(idle) {
                                                         Ok(()) => {
-                                                            view_ack = crate::session_view::ack_succeeded(
-                                                                view_ack.clone());
+                                                            *view_ack.get_mut() = crate::session_view::ack_succeeded(
+                                                                view_ack.get().clone());
                                                         }
                                                         Err(_) => {
-                                                            view_ack = crate::session_view::ack_failed(
-                                                                view_ack.clone(), now,
+                                                            *view_ack.get_mut() = crate::session_view::ack_failed(
+                                                                view_ack.get().clone(), now,
                                                                 &crate::session::id(&session), idle);
                                                         }
                                                     }
                                                 }
                                             }
-                                        };
-                                        { let mut clear_program_status = || {
-                                            if $program_queried {
+                                        } };
+                                        { let mut clear_program_status = { let $program_queried = $program_queried.clone(); let $program_sent = $program_sent.clone(); let $write_program = $write_program.clone(); move || {
+                                            if *$program_queried.get() {
                                                 let mut records: Vec<crate::tui_program_status::Record> =
                                                     Vec::new();
-                                                $program_sent = crate::tui_program_status::clear_root(
-                                                    $program_sent.clone(), |record| {
+                                                *$program_sent.get_mut() = crate::tui_program_status::clear_root(
+                                                    $program_sent.get().clone(), |record| {
                                                         records.push(record.clone());
                                                         true
                                                     });
-                                                $write_program(records);
+                                                $write_program.call(records);
                                             }
-                                        };
-                                        { let mut cleaned = false;
+                                        } };
+                                        { let cleaned = crate::server_gap::RtShared::new(false);
                                         { let mut $crash_restart: Option<crate::session::Session> = None;
-                                        { let mut $cleanup = || {
-                                            if !cleaned {
-                                                cleaned = true;
+                                        { let mut $cleanup = { let $pty_registry = $pty_registry.clone(); let $reader_ptr = $reader_ptr.clone(); let $term_ptr = $term_ptr.clone(); move || {
+                                            if !*cleaned.get() {
+                                                *cleaned.get_mut() = true;
                                                 /* clear the OSC 7501 root before releasing the terminal */
                                                 clear_program_status();
                                                 clear_window_title();
                                                 crate::logging::set_sink(None);
                                                 crate::form_present::set_presenter(None);
-                                                crate::tui_notty::release_input_reader($reader.clone());
-                                                crate::pty::shutdown(&mut $pty_registry);
-                                                crate::tui_notty::release_term($term.clone());
+                                                crate::tui_notty::release_input_reader($reader_ptr.get_mut().clone());
+                                                crate::pty::shutdown($pty_registry.get_mut());
+                                                crate::tui_notty::release_term($term_ptr.get_mut().clone());
                                             }
-                                        };
-                                        { let mut crash_screen = |message: String, backtrace: String|
+                                        } };
+                                        { let mut crash_screen = { let $state_ptr = $state_ptr.clone(); let $term_ptr = $term_ptr.clone(); let $reader_ptr = $reader_ptr.clone(); move |message: String, backtrace: String|
                                                 -> CrashOutcome {
                                             /* External editor suspend/resume: release only the terminal +
                                                input reader, never the pty registry; resume recreates both and
@@ -673,7 +673,7 @@ macro_rules! tui_wiring_run_p06 {
                                                rendered to [message] by the caller (Failure/Invalid_argument
                                                payload, else Printexc.to_string). */
                                             let version = {
-                                                let version = ($state).clone().screens.highlights_version;
+                                                let version = $state_ptr.get_mut().clone().screens.highlights_version;
                                                 if version.is_empty() { "2.6.6".to_string() } else { version }
                                             };
                                             let issue_url = crate::tui_screens::crash_issue_url(
@@ -701,7 +701,7 @@ macro_rules! tui_wiring_run_p06 {
                                             let mut copy_state = crate::tui_screens::CrashCopyState::Crash_idle;
                                             let mut scroll: i64 = 0;
                                             loop {
-                                                let (width, height) = crate::notty_unix::term::size(&$term);
+                                                let (width, height) = crate::notty_unix::term::size(&$term_ptr.get_mut().clone());
                                                 let lines = crate::tui_screens::crash_lines(
                                                     width, height, message.clone(), backtrace.clone(),
                                                     version.clone(), selected, copy_state.clone(), scroll);
@@ -711,7 +711,7 @@ macro_rules! tui_wiring_run_p06 {
                                                 crate::tui_notty::write_stdout(format!(
                                                     "\x1b[?2026l\x1b[2J\x1b[H{}", lines.join("\r\n")));
                                                 match crate::tui_notty::reader_event(
-                                                        -1.0, $reader.clone(), $term.clone()) {
+                                                        -1.0, $reader_ptr.get_mut().clone(), $term_ptr.get_mut().clone()) {
                                                     None | Some(crate::tui_notty::TermEvent::End) =>
                                                         return CrashOutcome::Crash_quit,
                                                     Some(crate::tui_notty::TermEvent::Resize(_)) => {}
@@ -812,7 +812,7 @@ macro_rules! tui_wiring_run_p06 {
                                                                 }
                                                                 crate::tui_screens::CrashKeyAction::Crash_scroll_page(delta) => {
                                                                     let (_, height) =
-                                                                        crate::notty_unix::term::size(&$term);
+                                                                        crate::notty_unix::term::size(&$term_ptr.get_mut().clone());
                                                                     scroll = std::cmp::max(0, scroll + delta * height);
                                                                 }
                                                                 crate::tui_screens::CrashKeyAction::Crash_scroll_home => {
@@ -828,29 +828,29 @@ macro_rules! tui_wiring_run_p06 {
                                                     }
                                                 }
                                             }
-                                        };
-                                        { let mut $suspend_term = || {
-                                            crate::tui_notty::release_input_reader($reader.clone());
-                                            crate::tui_notty::release_term($term.clone());
-                                        };
-                                        { let mut $resume_term = || {
-                                            $term = crate::tui_notty::create_term(
-                                                ($state).clone().screens.mouse_enabled, ());
-                                            $reader = crate::tui_notty::create_input_reader($term.clone());
-                                            $prev_input_empty = !($state).clone().input.text.is_empty();
-                                            crate::tui_notty::invalidate_frame(&mut $frame_diff);
-                                            $last_drawn_state = None;
-                                            $last_draw_at = 0.0;
+                                        } };
+                                        { let mut $suspend_term = { let $reader_ptr = $reader_ptr.clone(); let $term_ptr = $term_ptr.clone(); move || {
+                                            crate::tui_notty::release_input_reader($reader_ptr.get_mut().clone());
+                                            crate::tui_notty::release_term($term_ptr.get_mut().clone());
+                                        } };
+                                        { let mut $resume_term = { let $term_ptr = $term_ptr.clone(); let $reader_ptr = $reader_ptr.clone(); let $state_ptr = $state_ptr.clone(); let $prev_input_empty = $prev_input_empty.clone(); let $frame_diff = $frame_diff.clone(); let $last_drawn_state = $last_drawn_state.clone(); let $last_draw_at = $last_draw_at.clone(); let $program_sent = $program_sent.clone(); let $program_queried = $program_queried.clone(); let $program_last_sync = $program_last_sync.clone(); let $window_title_sent = $window_title_sent.clone(); move || {
+                                            *$term_ptr.get_mut() = crate::tui_notty::create_term(
+                                                $state_ptr.get_mut().clone().screens.mouse_enabled, ());
+                                            *$reader_ptr.get_mut() = crate::tui_notty::create_input_reader($term_ptr.get_mut().clone());
+                                            *$prev_input_empty.get_mut() = !$state_ptr.get_mut().clone().input.text.is_empty();
+                                            crate::tui_notty::invalidate_frame($frame_diff.get_mut());
+                                            *$last_drawn_state.get_mut() = None;
+                                            *$last_draw_at.get_mut() = 0.0;
                                             /* the terminal was released for the editor: re-query and
                                                re-report program status from scratch */
-                                            $program_sent = Vec::new();
-                                            $program_queried = false;
-                                            $program_last_sync = 0.0;
+                                            *$program_sent.get_mut() = Vec::new();
+                                            *$program_queried.get_mut() = false;
+                                            *$program_last_sync.get_mut() = 0.0;
                                             /* suspending cleared the title and the other program may have set
                                                its own: send ours again on the next sync */
-                                            $window_title_sent = None;
-                                        };
-                                        { let mut $execute_goal_command = |text: String| {
+                                            *$window_title_sent.get_mut() = None;
+                                        } };
+                                        { let mut $execute_goal_command = { let $state_ptr = $state_ptr.clone(); let $hooks = $hooks.clone(); move |text: String| {
                                             /* GoalDialog pause/resume/clear via session.command; failure
                                                toast Failed to update the goal. Shared by the idle loop, the
                                                busy pending-action path and ask/form navigation: every surface
@@ -860,12 +860,12 @@ macro_rules! tui_wiring_run_p06 {
                                                 let hook = crate::tui_app::goal_command_hook().lock();
                                                 if let Some(hook) = hook.as_ref() {
                                                     let session_id = crate::session::id(
-                                                        &crate::tui_app::tui(($state).clone()).session);
+                                                        &crate::tui_app::tui($state_ptr.get_mut().clone()).session);
                                                     match hook(session_id)(text)(Vec::new())(Vec::new())("Steer") {
                                                         Ok(_) => {}
                                                         Err(message) => {
-                                                            $state = crate::tui_app::show_toast(
-                                                                None, ($state).clone(),
+                                                            *$state_ptr.get_mut() = crate::tui_app::show_toast(
+                                                                None, $state_ptr.get_mut().clone(),
                                                                 crate::tui_screens::toast_make(
                                                                     Some("Failed to update the goal".to_string()),
                                                                     5000, None, None, None, false,
@@ -876,9 +876,9 @@ macro_rules! tui_wiring_run_p06 {
                                                 }
                                             }
                                             if let Some(data) = ($hooks.on_refresh_data)("Full".to_string()) {
-                                                $state = refresh_data(($state).clone(), data);
+                                                *$state_ptr.get_mut() = refresh_data($state_ptr.get_mut().clone(), data);
                                             }
-                                        };
+                                        } };
                                         { let mut $execute_action_ref: std::sync::Arc<SendFnMut2<bool, crate::tui_app::Action, bool>> =
                                             /* The shared action executor is defined just before the idle loop
                                                (it needs drive/refresh/connect polling/plugin dialog); the
@@ -889,23 +889,28 @@ macro_rules! tui_wiring_run_p06 {
                                                (external editor) queue here. */
                                             std::sync::Arc::new(SendFnMut2::new(Box::new(
                                                 |_idle: bool, _action: crate::tui_app::Action| true)));
-                                        { let mut $idle_action_queue: Vec<crate::tui_app::Action> = Vec::new();
+                                        { let $idle_action_queue: crate::server_gap::RtShared<Vec<crate::tui_app::Action>> = crate::server_gap::RtShared::new(Vec::new());
                                         { let mut $plugin_command_busy = false;
                                         { let mut $plugin_command_mutex = mutex_create();
-                                        { let mut $plugin_command_try_acquire = || {
+                                        let plugin_command_busy_ptr = crate::server_gap::RtPtr::from_mut(&mut $plugin_command_busy);
+                                        let plugin_command_mutex_ptr = crate::server_gap::RtPtr::from_mut(&mut $plugin_command_mutex);
+                                        { let mut $plugin_command_try_acquire = {
+                                            let busy_ptr = plugin_command_busy_ptr.clone();
+                                            let mutex_ptr = plugin_command_mutex_ptr.clone();
+                                            move || {
                                             /* check-and-set must be atomic: execute_action is reached from
                                                the drive poller, the permission/form presenters and the idle
                                                loop on different threads; two spawns would run two panel
                                                dispatches and the first finisher would clear the flag under
                                                the second. */
-                                            mutex_lock(&$plugin_command_mutex);
-                                            let acquired = !$plugin_command_busy;
+                                            mutex_lock(mutex_ptr.get_mut());
+                                            let acquired = !*busy_ptr.get_mut();
                                             if acquired {
-                                                $plugin_command_busy = true;
+                                                *busy_ptr.get_mut() = true;
                                             }
-                                            mutex_unlock(&$plugin_command_mutex);
+                                            mutex_unlock(mutex_ptr.get_mut());
                                             acquired
-                                        };
+                                        } };
         $($rest)*
 } } } } } } } } } } } } } } } } } } }
 } } } } } } } } } } } } } } } } } } }

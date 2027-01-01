@@ -22,7 +22,7 @@ pub type Tool = crate::provider_openai::Tool;
 pub type Part = crate::ai_core::content_part::ContentPart;
 pub type Json = crate::message::Json;
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Debug, Drop)]
 pub enum Message {
     System_update(String),
     Tools_update { add: Vec<Tool>, remove: Vec<String>, text: Option<String> },
@@ -50,7 +50,7 @@ pub enum ToolChoice { Auto, Any, None_choice, Tool(String) }
 #[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Thinking { Adaptive, Enabled(i64), Disabled }
 
-#[derive(Clone, Debug, PartialEq, Drop)]
+#[derive(Clone, Debug, Drop)]
 pub struct Request {
     pub provider: String,
     pub model: String,
@@ -93,6 +93,110 @@ pub struct Request {
     pub cache: Option<crate::ai_core::cache_policy::Policy>,
     pub cache_explicit: Option<crate::ai_core::cache_policy::Explicit>,
     pub cache_manual: crate::ai_core::cache_policy::Manual,
+}
+
+/* provider_openai::Tool/ToolCall have no PartialEq derive;
+   hand-roll Message/Request equality field by field so the
+   PartialEq consumers derive on is preserved. */
+pub fn tool_eq(a: &Tool, b: &Tool) -> bool {
+    a.name == b.name && a.description == b.description
+        && a.input_schema == b.input_schema && a.async_ == b.async_
+        && a.native == b.native && a.freeform == b.freeform
+}
+pub fn tools_eq(a: &Vec<Tool>, b: &Vec<Tool>) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b.iter()).all(|(x, y)| tool_eq(x, y))
+}
+pub fn tool_call_eq(a: &crate::provider_openai::ToolCall,
+        b: &crate::provider_openai::ToolCall) -> bool {
+    a.id == b.id && a.name == b.name && a.input == b.input
+        && a.native == b.native
+}
+pub fn tool_calls_eq(a: &Vec<crate::provider_openai::ToolCall>,
+        b: &Vec<crate::provider_openai::ToolCall>) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b.iter()).all(|(x, y)| tool_call_eq(x, y))
+}
+impl PartialEq for Message {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Message::System_update(a), Message::System_update(b)) =>
+                a == b,
+            (Message::Tools_update { add: a_add, remove: a_remove,
+                    text: a_text },
+             Message::Tools_update { add: b_add, remove: b_remove,
+                    text: b_text }) =>
+                tools_eq(a_add, b_add) && a_remove == b_remove
+                    && a_text == b_text,
+            (Message::User(a), Message::User(b)) => a == b,
+            (Message::User_content(a), Message::User_content(b)) => a == b,
+            (Message::Assistant { text: a_text, thinking: a_thinking,
+                    signature: a_signature, tool_calls: a_calls },
+             Message::Assistant { text: b_text, thinking: b_thinking,
+                    signature: b_signature, tool_calls: b_calls }) =>
+                a_text == b_text && a_thinking == b_thinking
+                    && a_signature == b_signature
+                    && tool_calls_eq(a_calls, b_calls),
+            (Message::Tool_result { id: a_id, content: a_content,
+                    is_error: a_error },
+             Message::Tool_result { id: b_id, content: b_content,
+                    is_error: b_error }) =>
+                a_id == b_id && a_content == b_content && a_error == b_error,
+            (Message::Tool_result_content { id: a_id, content: a_content,
+                    is_error: a_error },
+             Message::Tool_result_content { id: b_id, content: b_content,
+                    is_error: b_error }) =>
+                a_id == b_id && a_content == b_content && a_error == b_error,
+            (Message::Assistant_content(a),
+             Message::Assistant_content(b)) => a == b,
+            (Message::Assistant_hosted { calls: a_calls,
+                    results: a_results },
+             Message::Assistant_hosted { calls: b_calls,
+                    results: b_results }) =>
+                tool_calls_eq(a_calls, b_calls) && a_results == b_results,
+            (Message::Assistant_compaction { provider: a_provider,
+                    text: a_text },
+             Message::Assistant_compaction { provider: b_provider,
+                    text: b_text }) =>
+                a_provider == b_provider && a_text == b_text,
+            (Message::Effort_update(a), Message::Effort_update(b)) =>
+                a == b,
+            _ => false,
+        }
+    }
+}
+impl PartialEq for Request {
+    fn eq(&self, other: &Self) -> bool {
+        self.provider == other.provider && self.model == other.model
+            && self.system == other.system
+            && self.messages == other.messages
+            && tools_eq(&self.tools, &other.tools)
+            && self.tool_choice == other.tool_choice
+            && self.max_tokens == other.max_tokens
+            && self.temperature == other.temperature
+            && self.top_p == other.top_p && self.top_k == other.top_k
+            && self.stop_sequences == other.stop_sequences
+            && self.thinking == other.thinking
+            && self.native_thinking == other.native_thinking
+            && self.block_binding_capability
+                == other.block_binding_capability
+            && self.native_context_management
+                == other.native_context_management
+            && self.metadata == other.metadata
+            && self.service_tier == other.service_tier
+            && self.output_effort == other.output_effort
+            && self.speed == other.speed
+            && self.container == other.container
+            && self.inference_geo == other.inference_geo
+            && self.cache_control == other.cache_control
+            && self.output_format == other.output_format
+            && self.system_updates == other.system_updates
+            && self.tool_updates == other.tool_updates
+            && self.cache_auto == other.cache_auto
+            && self.cache == other.cache
+            && self.cache_explicit == other.cache_explicit
+            && self.cache_manual == other.cache_manual
+    }
 }
 
 pub fn default_request(provider: Option<String>, model: String,
@@ -171,7 +275,8 @@ pub fn lower_media_part(asset: &crate::ai_core::media::Asset,
                 Some((_, data, _)) => obj(vec![
                     ("type".into(), str("text")),
                     ("media_type".into(), str("text/plain")),
-                    ("data".into(), str(crate::mime::base64_decode(&data))),
+                    ("data".into(), str(String::from_utf8_lossy(
+                        &crate::mime::base64_decode(&data)).into_owned())),
                 ]),
                 None => panic!("Anthropic Messages requires inline media (bytes or base64);                url sources must be materialized first"),
             }

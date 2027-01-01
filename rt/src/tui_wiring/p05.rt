@@ -144,17 +144,17 @@ pub fn run(agent: Option<String>, model: Option<String>,
                             { let (width, height) = crate::notty_unix::term::size(&term);
                                 { crate::debug_log::log(&format!("tui run: term size {}x{} stdin_tty={} stdout_tty={}",
                                         width, height, (unix_isatty(0i64 /* Unix.stdin fd */)), (unix_isatty(1i64 /* Unix.stdout fd */))));
-                                    { let mut state = (create_state(Some(width), Some(height), agent, model, provider,
-                                            variant, color_enabled, auto, (option_map(fst_pair, initial_prompt)),
-                                            directory.clone(), data, session));
-                                        { let mut prev_input_empty =
+                                    { let mut state = (create_state(Some(width), Some(height), agent.clone(), model.clone(), provider.clone(),
+                                            variant.clone(), color_enabled, auto, (option_map(fst_pair, initial_prompt.clone())),
+                                            directory.clone(), data.clone(), session));
+                                        { let prev_input_empty =
                                         /* Full redraw on the frames where stale cells are most visible
                                            (placeholder replaced by typed text, submit entering the
                                            transcript, resize): notty diffing alone can leave ghost
                                            placeholder text on terminals that mishandle its sequences. */
-                                        ref_new(true); { let mut prev_size = (width, height);
-                                        { let mut frame_diff = crate::tui_notty::create_frame_diff(());
-                                        { let mut graphics_shown = false;
+                                        crate::server_gap::RtShared::new(true); { let prev_size = crate::server_gap::RtShared::new((width, height));
+                                        { let frame_diff = crate::server_gap::RtShared::new(crate::tui_notty::create_frame_diff(()));
+                                        { let graphics_shown = crate::server_gap::RtShared::new(false);
                                         { let mut draw_mutex =
                                         /* Spinner animation runs on a 40ms ticker: the knight-rider
                                            blocks (ui/spinner.ts interval 40) advance every tick, braille
@@ -167,11 +167,11 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                            typewriter effect read as chunky; frames cost ~0.1ms since the
                                            width-table fix, so 60fps keeps per-token growth visible
                                            without repaint churn. Forced draws always paint. */
-                                        mutex_create(); { let mut last_draw_at = 0.0;
-                                        { let mut fps_ema = 0.0;
-                                        { let mut last_stats_at = 0.0;
-                                        { let mut write_blocked_until = 0.0;
-                                        { let mut last_drawn_state =
+                                        mutex_create(); { let last_draw_at = crate::server_gap::RtShared::new(0.0);
+                                        { let fps_ema = crate::server_gap::RtShared::new(0.0);
+                                        { let last_stats_at = crate::server_gap::RtShared::new(0.0);
+                                        { let write_blocked_until = crate::server_gap::RtShared::new(0.0);
+                                        { let last_drawn_state: crate::server_gap::RtShared<Option<crate::tui_app::State>> =
                                         /* Last state actually painted. The streaming ticker calls draw
                                            every 16ms and the idle loop on every animation wake;
                                            re-rendering an unchanged state (full transcript cache walk +
@@ -184,7 +184,7 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                            frame cadence (the overlay was measuring its own load: 40fps at
                                            8ms on a long session, user 2026-12-29). Cleared when the frame
                                            diff is invalidated outside draw (terminal resume). */
-                                        ref_new(None); { let mut last_full_repaint_at =
+                                        crate::server_gap::RtShared::new(None); { let last_full_repaint_at =
                                         /* Self-heal for diff desync: if the terminal cleared itself
                                            (web-terminal paste/SSE reconnect, resize the app never saw)
                                            prev_rows still claims the transcript is painted and only
@@ -192,7 +192,35 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                            composer alive (user screenshot 2026-12-30). A full repaint
                                            every few seconds of drawing bounds that to seconds; the row
                                            diff makes the steady-state cost one frame. */
-                                        ref_new(0.0); { let mut draw_locked = |force: bool,
+                                        crate::server_gap::RtShared::new(0.0); {
+                                        /* Borrow layer (round 8): draw_locked/write_window_title/
+                                           running_terminal_entries used to mut-capture these locals,
+                                           conflicting with every coexisting closure (resume_term,
+                                           sync_attention, execute_action, cleanup) and escaping as
+                                           borrows into the drive Arc. The captured locals are now
+                                           RtShared cells (leaked-box pointer, get/get_mut) and each
+                                           closure move-captures a clone, so no closure borrows a
+                                           loop local. State stays a value ident assigned all over
+                                           p06-p14, so draw_locked reads it through an RtPtr to the
+                                           state slot: get_mut() at call time sees the CURRENT
+                                           assignment, never a snapshot taken at definition. The
+                                           cell behind draw_locked/draw keeps both call signatures
+                                           (force, ()) unchanged for p07. */
+                                        let state_ptr = crate::server_gap::RtPtr::from_mut(&mut state);
+                                        let draw_mutex_ptr = crate::server_gap::RtPtr::from_mut(&mut draw_mutex);
+                                        let draw_locked_cell: std::sync::Arc<SendFnMut2<bool, (), ()>> = {
+                                            let frame_diff = frame_diff.clone();
+                                            let graphics_shown = graphics_shown.clone();
+                                            let last_draw_at = last_draw_at.clone();
+                                            let fps_ema = fps_ema.clone();
+                                            let last_stats_at = last_stats_at.clone();
+                                            let write_blocked_until = write_blocked_until.clone();
+                                            let last_drawn_state = last_drawn_state.clone();
+                                            let last_full_repaint_at = last_full_repaint_at.clone();
+                                            let prev_input_empty = prev_input_empty.clone();
+                                            let prev_size = prev_size.clone();
+                                            let state_ptr = state_ptr.clone();
+                                            std::sync::Arc::new(SendFnMut2::new(Box::new(move |force: bool,
                                         (): () | { let force = force || (
                                             /* Caller holds draw_mutex. [force] bypasses the 60fps stream
                                                throttle only; a full Term.refresh (whole-screen repaint)
@@ -205,68 +233,68 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                            platform, web terminals worst. Skip paint until focus-in (which
                                            flags a full repaint) or a key/mouse/paste proves focus. State
                                            still steps. */
-                                        ((crate::tui_notty::terminal_focused_value(()) == Some(false)) || (unix_gettimeofday() <(write_blocked_until).clone() /* deref */)) {
+                                        ((crate::tui_notty::terminal_focused_value(()) == Some(false)) || (unix_gettimeofday() <write_blocked_until.get().clone())) {
                                         ()
                                         }  else { { if crate::tui_notty::take_focus_repaint(()) {
-                                        { { { crate::tui_notty::invalidate_frame(&mut frame_diff);
-                                        last_drawn_state = None
+                                        { { { crate::tui_notty::invalidate_frame(frame_diff.get_mut());
+                                        *last_drawn_state.get_mut() = None
                                         }
                                         }; { let mut now = unix_gettimeofday();
-                                        if ((now -(last_full_repaint_at).clone() /* deref */) >= 5.0) {
-                                        { { { last_full_repaint_at = now;
-                                        crate::tui_notty::invalidate_frame(&mut frame_diff);
-                                        last_drawn_state = None
+                                        if ((now -last_full_repaint_at.get().clone()) >= 5.0) {
+                                        { { { *last_full_repaint_at.get_mut() = now;
+                                        crate::tui_notty::invalidate_frame(frame_diff.get_mut());
+                                        *last_drawn_state.get_mut() = None
                                         }
-                                        }; if (((match (last_drawn_state).clone() /* deref */ {
+                                        }; if (((match last_drawn_state.get().clone() {
                                             Some(drawn) => {
                                             /* OCaml physical equality on the state record; rt State is a cloned value with no identity token, so never claim unchanged (draws more, never stale) */ false
                                             }, None => { false
                                             }
-                                            }) && (!(crate::tui_app::console_is_open()))) && (!((crate::tui_app::debug_fps_is_enabled() && ((now -(last_stats_at).clone() /* deref */) >= 0.25))))) {
+                                            }) && (!(crate::tui_app::console_is_open()))) && (!((crate::tui_app::debug_fps_is_enabled() && ((now -last_stats_at.get().clone()) >= 0.25))))) {
                                         ()
-                                        }  else { if (((!force)) && ((now -(last_draw_at).clone() /* deref */) <0.008)) {
+                                        }  else { if (((!force)) && ((now -last_draw_at.get().clone()) <0.008)) {
                                         ()
-                                        }  else { { { last_drawn_state = Some((state).clone() /* deref */);
-                                        { let mut interval = (now -(last_draw_at).clone() /* deref */);
-                                        { last_draw_at = now;
+                                        }  else { { { *last_drawn_state.get_mut() = Some(state_ptr.get_mut().clone());
+                                        { let mut interval = (now -last_draw_at.get().clone());
+                                        { *last_draw_at.get_mut() = now;
                                         { let mut t0 = unix_gettimeofday();
                                         { let mut size =
                                         /* Row-diff frame in one synchronized write; Term.image is a
                                            whole-screen repaint whose per-row erase-to-EOL shows as ghost
                                            bands on VTE (native Ubuntu) and drags fps down at wide sizes,
                                            while Windows Terminal/WSL hides it. */
-                                        (crate::tui_app::width((state).clone() /* deref */), crate::tui_app::height((state).clone() /* deref */));
-                                        { let mut empty = ((state.input.text).clone() /* deref */ == "");
-                                        if ((empty != (prev_input_empty).clone() /* deref */) || (size != (prev_size).clone() /* deref */)) {
-                                        { crate::tui_notty::invalidate_frame(&mut frame_diff);
-                                        prev_input_empty = empty;
-                                        prev_size = size; {
+                                        (crate::tui_app::width(state_ptr.get_mut().clone()), crate::tui_app::height(state_ptr.get_mut().clone()));
+                                        { let mut empty = ((state_ptr.get_mut().input.text).clone() == "");
+                                        if ((empty != prev_input_empty.get().clone()) || (size != prev_size.get().clone())) {
+                                        { crate::tui_notty::invalidate_frame(frame_diff.get_mut());
+                                        *prev_input_empty.get_mut() = empty;
+                                        *prev_size.get_mut() = size; {
                                         let mut t_img = unix_gettimeofday();
-                                        { let mut img = crate::tui_app::image_of_state((state).clone() /* deref */);
+                                        { let mut img = crate::tui_app::image_of_state(state_ptr.get_mut().clone());
                                         { timing_log("frame.image", t_img);
                                         { let mut t_diff = unix_gettimeofday();
-                                        { let mut out = crate::tui_notty::diff_frame_output(crate::tui_app::cursor_style_param((state).clone() /* deref */),
-                                            &mut frame_diff, (fst_pair(size)), (snd_pair(size)), img, (crate::tui_app::cursor_of_state((state).clone() /* deref */)));
+                                        { let mut out = crate::tui_notty::diff_frame_output(crate::tui_app::cursor_style_param(state_ptr.get_mut().clone()),
+                                            frame_diff.get_mut(), (fst_pair(size)), (snd_pair(size)), img, (crate::tui_app::cursor_of_state(state_ptr.get_mut().clone())));
                                         { timing_log("frame.diff", t_diff);
                                         { let mut t_write = unix_gettimeofday();
                                         { let out_len = out.len() as i64; let mut wrote = crate::tui_notty::write_frame(out);
                                         { timing_log("frame.write", t_write);
                                         if (!wrote) { { { {
-                                        crate::tui_notty::invalidate_frame(&mut frame_diff);
+                                        crate::tui_notty::invalidate_frame(frame_diff.get_mut());
                                         /* truncated frame: prev_rows already committed to it, so force a
                                            full repaint of the same state next draw. Nonblocking stdout
                                            (WSL/ConPTY selection pause): back off 100ms instead of
                                            full-repaint churn against a full pipe; state keeps stepping
                                            meanwhile. */
-                                        last_drawn_state = None;
-                                        write_blocked_until = (unix_gettimeofday() + 0.1)
+                                        *last_drawn_state.get_mut() = None;
+                                        *write_blocked_until.get_mut() = (unix_gettimeofday() + 0.1)
                                         }
-                                        }; (/* Kitty/Sixel image preview rides over the cell frame; the Kitty image is deleted when the preview closes. */ match crate::tui_app::graphics_overlay((state).clone() /* deref */) {
+                                        }; (/* Kitty/Sixel image preview rides over the cell frame; the Kitty image is deleted when the preview closes. */ match crate::tui_app::graphics_overlay(state_ptr.get_mut().clone()) {
                                             Some(escape) => {
-                                            { output_string_fd(1i64, escape); flush_fd(1i64); graphics_shown = true
+                                            { output_string_fd(1i64, escape); flush_fd(1i64); *graphics_shown.get_mut() = true
                                             }
-                                            }, None => { if (graphics_shown).clone() /* deref */ {
-                                            { { output_string_fd(1i64, (crate::tui_graphics::kitty_delete(crate::tui_pixel::kitty_image_id))); flush_fd(1i64); graphics_shown = false
+                                            }, None => { if graphics_shown.get().clone() {
+                                            { { output_string_fd(1i64, (crate::tui_graphics::kitty_delete(crate::tui_pixel::kitty_image_id))); flush_fd(1i64); *graphics_shown.get_mut() = false
                                             }
                                             };
                                             }
@@ -293,16 +321,16 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                            beside it is the render cost */
                                         ((interval> 0.0) && (interval<0.25)) {
                                         { { { let mut fps = (1.0 / interval);
-                                        fps_ema = if ((fps_ema).clone() /* deref */ == 0.0) {
+                                        *fps_ema.get_mut() = if (fps_ema.get().clone() == 0.0) {
                                         fps
-                                        }  else { ((((fps_ema).clone() /* deref */ *0.8)) + ((fps *0.2)))
+                                        }  else { (((fps_ema.get().clone() *0.8)) + ((fps *0.2)))
                                         }
                                         }
                                         }; if (frame_ms> 30.0) {
                                         { crate::debug_log::log(&format!("slow input draw ms={:.0}", frame_ms));
-                                        if /* label quantized to 4Hz: a per-frame label change defeated the unchanged-state skip above */ ((now -(last_stats_at).clone() /* deref */) >= 0.25) {
-                                        { { last_stats_at = now;
-                                        crate::tui_app::set_frame_stats((fps_ema).clone() /* deref */, frame_ms as i64)
+                                        if /* label quantized to 4Hz: a per-frame label change defeated the unchanged-state skip above */ ((now -last_stats_at.get().clone()) >= 0.25) {
+                                        { { *last_stats_at.get_mut() = now;
+                                        crate::tui_app::set_frame_stats(fps_ema.get().clone(), frame_ms as i64)
                                         }
                                         };
                                         }
@@ -343,22 +371,32 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                         }
                                         }
                                         }
-                                        }; { let mut draw = |force: bool,
+                                        }))) };
+                                        let mut draw_locked = {
+                                            let cell = draw_locked_cell.clone();
+                                            move |force: bool, (): ()| cell.call(force, ())
+                                        };
+                                        { let mut draw = {
+                                            let cell = draw_locked_cell.clone();
+                                            let draw_mutex_ptr = draw_mutex_ptr.clone();
+                                            move |force: bool,
                                         (): () | { {
                                         /* draw_mutex only: since upstream b43c007 the drive registry has
                                            its own leaf mutex, so the render path no longer takes the
                                            state lock (the old ABBA was ticker: state -> draw_mutex vs
                                            draw: draw_mutex -> state). Wrapping the whole render in the
                                            state lock would only serialize state updates behind a frame. */
-                                        mutex_lock(&draw_mutex);
+                                        mutex_lock(draw_mutex_ptr.get_mut());
                                         fun_protect(((|| {
-                                            mutex_unlock(&draw_mutex)
+                                            mutex_unlock(draw_mutex_ptr.get_mut())
                                             })), ((|| {
-                                            draw_locked(force, ())
+                                            cell.call(force, ())
                                             })))
                                         }
-                                        }; { crate::debug_log::log("tui run: creating input reader");
+                                        } }; { crate::debug_log::log("tui run: creating input reader");
                                         { let mut reader = (crate::tui_notty::create_input_reader((term).clone() /* deref */));
+                                        let reader_ptr = crate::server_gap::RtPtr::from_mut(&mut reader);
+                                        let term_ptr = crate::server_gap::RtPtr::from_mut(&mut term);
                                         { crate::debug_log::log("tui run: input reader ready");
                                         { let drive_queue: std::sync::Arc<std::sync::Mutex<Vec<crate::tui_notty::TermEvent>>> =
                                             /* Drive ui endpoint (simulation/frontend): when OPENCODE_DRIVE is
@@ -747,37 +785,38 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                                     }
                                                 }
                                             }
-                                         } }; { let mut pty_registry = /* embedded terminal pane: pty registry + output buffer fed into the app VT screen on the loop tick */ crate::pty::make_registry(None, &directory); { let mut running_terminal_entries = || {
+                                         } }; { let pty_registry = /* embedded terminal pane: pty registry + output buffer fed into the app VT screen on the loop tick */ crate::server_gap::RtShared::new(crate::pty::make_registry(None, &directory)); { let mut running_terminal_entries = { let pty_registry = pty_registry.clone(); move || { let registry = pty_registry.clone();
                                         /* terminals-tab.tsx rows: foregroundProcess ?? title */ list_map(((| mut i: crate::pty::Info | {
                                             (i.id.clone(), option_value(crate::pty::foreground_process_of(
-                                            &pty_registry, &i.id), i.title))
+                                            registry.get(), &i.id), i.title))
                                             })), list_filter(((| i: &crate::pty::Info | {
                                             (i.status == "running")
-                                            })), crate::pty::list(&mut pty_registry)))
-                                        }; { let mut pty_output: std::sync::Arc<std::sync::Mutex<String>> =
+                                            })), crate::pty::list(pty_registry.get_mut())))
+                                        } }; { let mut pty_output: std::sync::Arc<std::sync::Mutex<String>> =
                                         std::sync::Arc::new(std::sync::Mutex::new(String::new()));
                                         { let mut pty_current: std::sync::Arc<std::sync::Mutex<Option<String>>> =
                                         std::sync::Arc::new(std::sync::Mutex::new(None));
                                         { let mut pty_attachments: std::collections::HashMap<String, crate::pty::Attachment> =
                                         std::collections::HashMap::new();
-                                        { let mut program_visited =
+                                        { let program_visited =
                                         /* OSC 7501 program status (context/program-status.ts +
                                            session-tabs.tsx): root summary + per-session records for tabs
                                            visited in this terminal. Done/error report unread results only
                                            under the terminal-results experiment. */
-                                        ref_new(Vec::new());
-                                        { let mut program_sent = Vec::new();
-                                        { let mut program_queried = false;
-                                        { let mut program_last_sync = 0.0;
+                                        crate::server_gap::RtShared::new(Vec::new());
+                                        { let program_sent = crate::server_gap::RtShared::new(Vec::new());
+                                        { let program_queried = crate::server_gap::RtShared::new(false);
+                                        { let program_last_sync = crate::server_gap::RtShared::new(0.0);
                                         { let mut program_mutex =
                                         /* sync runs on the idle loop and on the drive ticker (a turn
                                            drives synchronously, so working/blocked transitions would
                                            otherwise wait for settle) */
-                                        mutex_create(); { let mut write_program = | records: Vec<crate::tui_program_status::Record> | {
+                                        mutex_create(); let program_mutex_ptr = crate::server_gap::RtPtr::from_mut(&mut program_mutex);
+                                        { let write_program: std::sync::Arc<SendFnMut1<Vec<crate::tui_program_status::Record>, ()>> = { let draw_mutex_ptr = draw_mutex_ptr.clone(); std::sync::Arc::new(SendFnMut1::new(Box::new(move | records: Vec<crate::tui_program_status::Record> | {
                                         if !records.is_empty() {
-                                        { { mutex_lock(&draw_mutex);
+                                        { { mutex_lock(draw_mutex_ptr.get_mut());
                                         fun_protect(((|| {
-                                            mutex_unlock(&draw_mutex)
+                                            mutex_unlock(draw_mutex_ptr.get_mut())
                                             })), ((|| {
                                             list_iter(((| record: crate::tui_program_status::Record | {
                                             crate::tui_notty::write_stdout((crate::tui_program_status::encode(record)))
@@ -786,24 +825,27 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                         }
                                         };
                                         }
-                                        }; { let mut window_title_sent =
+                                        }))) }; { let window_title_sent =
                                         /* app.tsx terminal title: the window title follows the route
                                            (home / session title) while terminal.title is on (default
                                            true); turning it off leaves the last title standing, as the
                                            original effect returns early. Sync rides the idle loop and the
                                            drive ticker (a generated title lands mid-turn); only a changed
                                            title is sent. */
-                                        None::<String>; { let mut write_window_title = |escape: String| -> i64 {
-                                            mutex_lock(&draw_mutex);
-                                            if window_title_sent.as_deref()
+                                        crate::server_gap::RtShared::new(None::<String>); { let write_window_title: std::sync::Arc<SendFnMut1<String, i64>> = {
+                                            let window_title_sent = window_title_sent.clone();
+                                            let draw_mutex_ptr = draw_mutex_ptr.clone();
+                                            std::sync::Arc::new(SendFnMut1::new(Box::new(move |escape: String| -> i64 {
+                                            mutex_lock(draw_mutex_ptr.get_mut());
+                                            if window_title_sent.get().as_deref()
                                                 != Some(escape.as_str()) {
-                                                window_title_sent =
+                                                *window_title_sent.get_mut() =
                                                     Some(escape.clone());
                                                 crate::tui_notty::write_stdout(escape);
                                             }
-                                            mutex_unlock(&draw_mutex);
+                                            mutex_unlock(draw_mutex_ptr.get_mut());
                                             0
-                                        };
+                                        }))) };
                                         let run_result: std::sync::Arc<std::sync::Mutex<i64>> =
             std::sync::Arc::new(std::sync::Mutex::new(0));
         // run continuation fragments p06-p14, stitched as macro_rules
@@ -824,7 +866,7 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                         service_restart_since_ms, state, suspend_term, sync_program_status,
                                         sync_session_view, sync_status_overlays, sync_tab_attention,
                                         sync_window_title, term, window_title_sent, write_program,
-                                        write_window_title, startup_landings, {
+                                        write_window_title, startup_landings, state_ptr, term_ptr, reader_ptr, draw_mutex_ptr, program_mutex_ptr, {
                                         crate::tui_wiring_run_p07!(apply_data, async_command_mutex,
                                             async_commands, automations_actions, automations_fetches,
                                             automations_mutex, connect_polling, data, diff_load_generation,
@@ -870,7 +912,7 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                                             pty_attachments, pty_current, pty_output,
                                                             pty_registry, refresh, resume_term,
                                                             run_async_command, running_terminal_entries,
-                                                            show_plugin_toast, state, suspend_term, apply_goal_changed, pending_event, last_activity, resume_attempted, last_foreign_check, bg_was_active, drain_was_active, bg_reload_until, startup_prompt_pending, stash_watch_last, last_idle_slot_poll_at, apply_editor_transport, {
+                                                            show_plugin_toast, state, suspend_term, apply_goal_changed, pending_event, last_activity, resume_attempted, last_foreign_check, bg_was_active, drain_was_active, bg_reload_until, startup_prompt_pending, stash_watch_last, last_idle_slot_poll_at, apply_editor_transport, state_ptr, {
                                                             crate::tui_wiring_run_p12!(action,
                                                                 connect_polling, draw,
                                                                 epilogue_updated_version, exn,
@@ -878,7 +920,7 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                                                 mcp_toggle_mutex, mcp_toggles,
                                                                 palette_lookup_slot,
                                                                 persist_update_dismiss, rename_mutex,
-                                                                rename_results, state, variant, {
+                                                                rename_results, state, variant, state_ptr, {
                                                                 crate::tui_wiring_run_p13!(action,
                                                                     automations_actions, automations_mutex,
                                                                     connect_polling, directory, draw,
@@ -886,7 +928,7 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                                                     execute_goal_command, hooks, idle,
                                                                     message, model, refresh, resume_term,
                                                                     start_automations_fetch, state,
-                                                                    suspend_term, token_price_panel)
+                                                                    suspend_term, token_price_panel, state_ptr)
                                                             })
                                                         } {
                                                             crate::tui_wiring_run_p14!(apply_async_commands, apply_automations, apply_data,

@@ -555,7 +555,7 @@ match ranked.clone().as_slice() {
                 let tui = ({ let __rt_f0 = entry.provider_id.clone(); let __rt_f1 = entry.model_id.clone(); let __rt_f2 = variant.clone(); let __rt_f3 = entry.name.clone(); let __rt_f4 = entry.provider_name.clone(); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.provider = __rt_f0; __rt_upd.model = __rt_f1; __rt_upd.variant = __rt_f2; __rt_upd.model_label = __rt_f3; __rt_upd.provider_label = __rt_f4; __rt_upd });
                 (
                     super::close_dialog(
-                        ({ let __rt_f0 = variants; let __rt_f1 = variant; let __rt_f2 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = state.live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.variants = __rt_f0; __rt_upd.variant_current = __rt_f1; __rt_upd.live = __rt_f2; __rt_upd }),
+                        ({ let __rt_f0 = variants; let __rt_f1 = variant; let __rt_f2 = ({ let __rt_f0 = ({ let __rt_f0 = tui; let mut __rt_upd: crate::tui_notty::App = app; __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&state.live); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = state; __rt_upd.variants = __rt_f0; __rt_upd.variant_current = __rt_f1; __rt_upd.live = __rt_f2; __rt_upd }),
                     ),
                     if favorite { super::Action::Model_selected(value) } else { super::Action::Model_cycled(value) },
                 )

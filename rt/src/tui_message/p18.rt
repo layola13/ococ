@@ -43,7 +43,7 @@ pub fn message_cache() -> std::sync::MutexGuard<'static, Option<BoundedCache<Mes
             65536,
             /* 32 tier: 1 MB -- with height_cache only the visible
                messages' lines are asked for each frame */
-            crate::gc_policy::by_tier(48 * 1024, 16 * 1024, 6 * 1024, 1024, ()) * 1024,
+            crate::gc_policy::by_tier(48 * 1024, 16 * 1024, 6 * 1024, 1024, 1024, 1024) * 1024,
             Box::new(|entry: &MessageCacheEntry| lines_bytes(&entry.cached_lines)),
         ));
     }
@@ -92,7 +92,7 @@ pub fn height_cache() -> std::sync::MutexGuard<'static, Option<BoundedCache<Heig
     if guard.is_none() {
         *guard = Some(bounded_cache(
             65536,
-            crate::gc_policy::by_tier(4096, 4096, 2048, 1024, ()) * 1024,
+            crate::gc_policy::by_tier(4096, 4096, 2048, 1024, 1024, 1024) * 1024,
             /* params/context strings are shared with the frame, not owned:
                ~ record + node + key + digest per entry */
             Box::new(|_entry: &HeightEntry| 120),
@@ -170,7 +170,7 @@ pub fn message_cache_id(message: &crate::message::Message) -> String {
    the messages they reference are the sessions' own.
    RT-TODO: keyed by message-list equality, not physical identity. */
 pub fn projection_cache_cap() -> i64 {
-    crate::gc_policy::by_tier(4, 4, 2, 2, ())
+    crate::gc_policy::by_tier(4, 4, 2, 2, 2, 2)
 }
 
 #[derive(Clone, Drop)]

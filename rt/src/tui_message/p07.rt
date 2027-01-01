@@ -301,27 +301,27 @@ pub fn heading_lines(
                     .map(|segment| match segment {
                         crate::session_mention::Segment::Plain(s) => {
                             crate::tui_theme::style(
-                                env.md_color,
+                                Some(env.md_color),
                                 Some(md.heading.clone()),
                                 None,
-                                true,
-                                false,
-                                false,
-                                level == 1,
-                                false,
+                                Some(true),
+                                Some(false),
+                                Some(false),
+                                Some(level == 1),
+                                Some(false),
                                 s,
                             )
                         }
                         crate::session_mention::Segment::Link { text, target } => {
                             crate::tui_theme::style(
-                                env.md_color,
+                                Some(env.md_color),
                                 Some(md.link.clone()),
                                 None,
-                                true,
-                                false,
-                                false,
-                                true,
-                                false,
+                                Some(true),
+                                Some(false),
+                                Some(false),
+                                Some(true),
+                                Some(false),
                                 &if env.md_session_link_targets {
                                     format!("\u{2}{}\u{3}{}\u{4}", target, text)
                                 } else {
@@ -334,14 +334,14 @@ pub fn heading_lines(
                     .join("")
                 }
                 _ => crate::tui_theme::style(
-                    env.md_color,
+                    Some(env.md_color),
                     Some(md.heading.clone()),
                     None,
-                    true,
-                    false,
-                    false,
-                    level == 1,
-                    false,
+                    Some(true),
+                    Some(false),
+                    Some(false),
+                    Some(level == 1),
+                    Some(false),
                     &line,
                 ),
             }

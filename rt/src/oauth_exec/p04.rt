@@ -225,6 +225,7 @@ pub fn google_quota_scope() -> String { "https://www.googleapis.com/auth/generat
 pub fn google_name() -> String { "Google AI Ultra plan".to_string() }
 pub fn google_reconsent_key() -> String { "google-ai-plan-reconsent".to_string() }
 
+#[derive(Drop)]
 pub struct GooglePost {
     pub status: i64,
     pub tokens: Option<Json>,
@@ -697,7 +698,7 @@ pub fn litellm_authorize(env: &Rc<Env>, answer: Option<&Answer>) -> Result<Autho
         }
     };
     let received: Rc<RefCell<Option<Result<String, String>>>> = Rc::new(RefCell::new(None));
-    let held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String)>>>> = Rc::new(RefCell::new(None));
+    let held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String) + Drop>>>> = Rc::new(RefCell::new(None));
     let handle = {
         let received = received.clone();
         let held = held.clone();

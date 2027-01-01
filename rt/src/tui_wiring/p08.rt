@@ -96,173 +96,222 @@ macro_rules! tui_wiring_run_p08 {
         $stats_refresh_queued:ident, $stats_refresh_running:ident, $term:ident,
         $refresh_stats:ident, $refresh_busy:ident, $apply_pending_refresh:ident, $apply_async_commands:ident, $apply_mcp_toggles:ident, $apply_title_change:ident, $apply_rename_results:ident, $apply_automations:ident, $surface_of:ident, $prev_surface:ident, {$($rest:tt)*}
     ) => {
- { let mut $refresh_stats = || {
-                                        (*$refresh_lane)("Stats".to_string(), "refresh.stats".to_string(), $stats_refresh_running.clone(), $stats_refresh_queued.clone())
-                                        }; { let mut $refresh = || {
-                                        { (/* an open diff/stats panel stays current across a turn: the full build no longer carries their scans */ match &$state.panel {
+ { // Borrow layer: apply_* closures coexist with each other and with
+   // execute_action/idle-loop callers, so they must not mut-capture
+   // $state, the result Vecs, $refresh, $apply_data or
+   // $start_automations_fetch. RtPtrs point at the same slots
+   // (mutex/state-lock discipline unchanged); closures capture the
+   // ptrs by shared ref. $refresh's ptr is made after its definition.
+   let rt_p08_state_ptr = crate::server_gap::RtPtr::from_mut(&mut $state);
+   let rt_p08_apply_data_ptr = crate::server_gap::RtPtr::from_mut(&mut $apply_data);
+   let rt_p08_start_fetch_ptr =
+       crate::server_gap::RtPtr::from_mut(&mut $start_automations_fetch);
+   let rt_p08_async_commands_ptr =
+       crate::server_gap::RtPtr::from_mut(&mut $async_commands);
+   let rt_p08_mcp_toggles_ptr = crate::server_gap::RtPtr::from_mut(&mut $mcp_toggles);
+   let rt_p08_rename_results_ptr =
+       crate::server_gap::RtPtr::from_mut(&mut $rename_results);
+   let rt_p08_automations_fetches_ptr =
+       crate::server_gap::RtPtr::from_mut(&mut $automations_fetches);
+   let rt_p08_automations_actions_ptr =
+       crate::server_gap::RtPtr::from_mut(&mut $automations_actions);
+ { let mut $refresh_stats = { let rt_stats_lane = $refresh_lane.clone(); let rt_stats_running = $stats_refresh_running.clone(); let rt_stats_queued = $stats_refresh_queued.clone(); move || {
+                                        (*rt_stats_lane)("Stats".to_string(), "refresh.stats".to_string(), rt_stats_running.clone(), rt_stats_queued.clone())
+                                        } }; { let mut $refresh = { let rt_refresh_state_ptr = rt_p08_state_ptr.clone(); let rt_refresh_diff_ptr = crate::server_gap::RtPtr::from_mut(&mut $refresh_diff); let rt_refresh_stats_ptr = crate::server_gap::RtPtr::from_mut(&mut $refresh_stats); let rt_refresh_lane = $refresh_lane.clone(); let rt_refresh_running = $refresh_running.clone(); let rt_refresh_queued = $refresh_queued.clone(); move || {
+                                        { (/* an open diff/stats panel stays current across a turn: the full build no longer carries their scans */ match &rt_refresh_state_ptr.get_mut().panel {
                                             Some((crate::tui_app::PanelKind::Diff, _)) => {
-                                            $refresh_diff()
+                                            (*rt_refresh_diff_ptr.get_mut())()
                                             }, Some((crate::tui_app::PanelKind::Stats, _)) => {
-                                            $refresh_stats()
+                                            (*rt_refresh_stats_ptr.get_mut())()
                                             }, _ => { ()
                                             }
-                                            }); (*$refresh_lane)("Full".to_string(), "refresh".to_string(), $refresh_running.clone(), $refresh_queued.clone())
+                                            }); (*rt_refresh_lane)("Full".to_string(), "refresh".to_string(), rt_refresh_running.clone(), rt_refresh_queued.clone())
                                         }
-                                        }; { let mut $refresh_busy = || {
-                                        { mutex_lock(&*$refresh_mutex);
-                                        { let mut busy = *$refresh_running.lock() || *$models_refresh_running.lock() || *$diff_refresh_running.lock() || *$stats_refresh_running.lock() || $refresh_pending.lock().is_some();
-                                        { mutex_unlock(&*$refresh_mutex);
+                                        } }; { let rt_p08_refresh_ptr =
+                                            crate::server_gap::RtPtr::from_mut(&mut $refresh);
+                                        { let mut $refresh_busy = { let rt_busy_mutex = $refresh_mutex.clone(); let rt_busy_running = $refresh_running.clone(); let rt_busy_models = $models_refresh_running.clone(); let rt_busy_diff = $diff_refresh_running.clone(); let rt_busy_stats = $stats_refresh_running.clone(); let rt_busy_pending = $refresh_pending.clone(); move || {
+                                        { mutex_lock(&*rt_busy_mutex);
+                                        { let mut busy = *rt_busy_running.lock() || *rt_busy_models.lock() || *rt_busy_diff.lock() || *rt_busy_stats.lock() || rt_busy_pending.lock().is_some();
+                                        { mutex_unlock(&*rt_busy_mutex);
                                         busy
                                         }
                                         }
                                         }
-                                        }; { let mut $apply_pending_refresh = || {
-                                        { mutex_lock(&*$refresh_mutex);
-                                        { let mut data = $refresh_pending.lock().take();
+                                        } }; { let mut $apply_pending_refresh = { let rt_pending_mutex = $refresh_mutex.clone(); let rt_pending_slot = $refresh_pending.clone(); let rt_pending_apply_data_ptr = rt_p08_apply_data_ptr.clone(); move || {
+                                        { mutex_lock(&*rt_pending_mutex);
+                                        { let mut data = rt_pending_slot.lock().take();
                                         {
-                                        mutex_unlock(&*$refresh_mutex);
+                                        mutex_unlock(&*rt_pending_mutex);
                                         match data { Some(data) => {
-                                        $apply_data(data)
+                                        (*rt_pending_apply_data_ptr.get_mut())(data)
                                         }, None => { ()
                                         }
                                         }
                                         }
                                         }
                                         }
-                                        }; { let mut $apply_async_commands = || {
-                                        mutex_lock(&$async_command_mutex);
-                                        let pending = $async_commands.clone();
+                                        } }; { let mut $apply_async_commands = { let rt_async_mutex_ptr = crate::server_gap::RtPtr::from_mut(&mut $async_command_mutex); let rt_async_commands_ptr = rt_p08_async_commands_ptr.clone(); let rt_async_state_ptr = rt_p08_state_ptr.clone(); let rt_async_refresh_ptr = rt_p08_refresh_ptr.clone(); move || {
+                                        mutex_lock(rt_async_mutex_ptr.get_mut());
+                                        let pending = rt_async_commands_ptr.get_mut().clone();
                                         let (done_, waiting) = list_partition(
                                             |entry: &(String, std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>)|
                                                 entry.1.lock().is_some(), pending);
-                                        $async_commands = waiting;
-                                        mutex_unlock(&$async_command_mutex);
+                                        *rt_async_commands_ptr.get_mut() = waiting;
+                                        mutex_unlock(rt_async_mutex_ptr.get_mut());
                                         for (success, slot) in done_ {
                                             match slot.lock().clone() {
                                                 Some(Ok(())) => {
                                                     with_state_lock_once(|| {
-                                                        $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                        *rt_async_state_ptr.get_mut() = crate::tui_app::show_toast(None, rt_async_state_ptr.get_mut().clone(),
                                                             crate::tui_screens::toast_make(None, 5000, None, None, None, false,
                                                                 crate::tui_screens::ToastVariant::Toast_success, success.clone()))
                                                     });
-                                                    $refresh();
+                                                    (*rt_async_refresh_ptr.get_mut())();
                                                 }
                                                 Some(Err(message)) => {
                                                     with_state_lock_once(|| {
-                                                        $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                        *rt_async_state_ptr.get_mut() = crate::tui_app::show_toast(None, rt_async_state_ptr.get_mut().clone(),
                                                             crate::tui_screens::toast_error(message.clone()))
                                                     });
                                                 }
                                                 None => {}
                                             }
                                         }
-                                        };
-                                        { let mut $apply_mcp_toggles = || {
+                                        } };
+                                        { let mut $apply_mcp_toggles = { let rt_mcp_mutex_ptr = crate::server_gap::RtPtr::from_mut(&mut $mcp_toggle_mutex); let rt_mcp_toggles_ptr = rt_p08_mcp_toggles_ptr.clone(); let rt_mcp_state_ptr = rt_p08_state_ptr.clone(); let rt_mcp_refresh_ptr = rt_p08_refresh_ptr.clone(); move || {
                                         /* dialogs/mcp.rs toggle finally: clear the loading mark, toast a failed call, and re-feed statuses */
-                                        mutex_lock(&$mcp_toggle_mutex);
-                                        let pending = $mcp_toggles.clone();
+                                        mutex_lock(rt_mcp_mutex_ptr.get_mut());
+                                        let pending = rt_mcp_toggles_ptr.get_mut().clone();
                                         let (done_, waiting) = list_partition(
                                             |entry: &(String, std::sync::Arc<std::sync::Mutex<Option<Option<String>>>>)|
                                                 entry.1.lock().is_some(), pending);
-                                        $mcp_toggles = waiting;
-                                        mutex_unlock(&$mcp_toggle_mutex);
+                                        *rt_mcp_toggles_ptr.get_mut() = waiting;
+                                        mutex_unlock(rt_mcp_mutex_ptr.get_mut());
                                         for (name, slot) in done_ {
                                             if let Some(error) = slot.lock().clone() {
                                                 with_state_lock_once(|| {
-                                                    $state = crate::tui_app::mcp_settled($state.clone(), name.clone());
+                                                    *rt_mcp_state_ptr.get_mut() = crate::tui_app::mcp_settled(rt_mcp_state_ptr.get_mut().clone(), name.clone());
                                                     if let Some(message) = &error {
-                                                        $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                        *rt_mcp_state_ptr.get_mut() = crate::tui_app::show_toast(None, rt_mcp_state_ptr.get_mut().clone(),
                                                             crate::tui_screens::toast_error(message.clone()));
                                                     }
                                                 });
-                                                $refresh();
+                                                (*rt_mcp_refresh_ptr.get_mut())();
                                             }
                                         }
-                                        };
-                                        { let mut title_seen =
+                                        } };
+                                        { let title_seen: std::sync::Arc<std::sync::Mutex<
+                                                Option<(String, Option<String>)>>> =
                                         /* bare /rename generation lands on the title thread with no TUI
                                            event; watch the current session title on idle ticks and
-                                           refresh the snapshot (sidebar/list) when it changes */
-                                        ref_new(None); { let mut $apply_title_change = || {
-                                        { let mut session = crate::tui_app::tui($state.clone()).session;
+                                           refresh the snapshot (sidebar/list) when it changes.
+                                           Shared cell: the closure must not mut-capture it. */
+                                        std::sync::Arc::new(std::sync::Mutex::new(None));
+                                        { let mut $apply_title_change = { let rt_title_seen = title_seen.clone();
+                                        let rt_title_state_ptr = rt_p08_state_ptr.clone();
+                                        let rt_title_refresh_ptr = rt_p08_refresh_ptr.clone();
+                                        move || {
+                                        { let mut session = crate::tui_app::tui(
+                                            rt_title_state_ptr.get_mut().clone()).session;
                                         { let mut current = (session.id, session.title);
-                                        match title_seen.clone() {
+                                        match rt_title_seen.lock().clone() {
                                         Some(previous) if (previous == current) => {
                                         ()
                                         }, Some((id, _)) if id == current.0 => {
-                                        { title_seen = Some(current);
-                                        $refresh()
+                                        { *rt_title_seen.lock() = Some(current);
+                                        (*rt_title_refresh_ptr.get_mut())()
                                         }
-                                        }, _ => { title_seen = Some(current)
+                                        }, _ => { *rt_title_seen.lock() = Some(current)
                                         }
                                         }
                                         }
-                                        };
-                                        { let mut $apply_rename_results = || {
-                                        mutex_lock(&$rename_mutex);
-                                        let pending = $rename_results.clone();
+                                        } };
+                                        { let rt_p08_rename_mutex_ptr =
+                                            crate::server_gap::RtPtr::from_mut(&mut $rename_mutex);
+                                        { let mut $apply_rename_results = {
+                                        let rt_rename_results_ptr = rt_p08_rename_results_ptr.clone();
+                                        let rt_rename_state_ptr = rt_p08_state_ptr.clone();
+                                        let rt_rename_refresh_ptr = rt_p08_refresh_ptr.clone();
+                                        let rt_rename_mutex_ptr = rt_p08_rename_mutex_ptr.clone();
+                                        move || {
+                                        mutex_lock(rt_rename_mutex_ptr.get_mut());
+                                        let pending = rt_rename_results_ptr.get_mut().clone();
                                         let (done_, waiting) = list_partition(
                                             |slot: &std::sync::Arc<std::sync::Mutex<Option<Option<String>>>>|
                                                 slot.lock().is_some(), pending);
-                                        $rename_results = waiting;
-                                        mutex_unlock(&$rename_mutex);
+                                        *rt_rename_results_ptr.get_mut() = waiting;
+                                        mutex_unlock(rt_rename_mutex_ptr.get_mut());
                                         for slot in done_ {
                                             match slot.lock().clone() {
                                                 Some(Some(message)) => {
                                                     with_state_lock_once(|| {
-                                                        $state = crate::tui_app::show_toast(None, $state.clone(),
+                                                        *rt_rename_state_ptr.get_mut() = crate::tui_app::show_toast(None, rt_rename_state_ptr.get_mut().clone(),
                                                             crate::tui_screens::toast_make(None, 5000, None, None, None, false,
                                                                 crate::tui_screens::ToastVariant::Toast_error,
                                                                 crate::tui_dialogs::rename_error(message.as_str())))
                                                     });
-                                                    $refresh();
+                                                    (*rt_rename_refresh_ptr.get_mut())();
                                                 }
-                                                Some(None) => { $refresh(); }
+                                                Some(None) => { (*rt_rename_refresh_ptr.get_mut())(); }
                                                 None => {}
                                             }
                                         }
-                                        };
-                                        { let mut $apply_automations = || {
+                                        } };
+                                        { let rt_p08_automations_mutex_ptr =
+                                            crate::server_gap::RtPtr::from_mut(&mut $automations_mutex);
+                                        { let mut $apply_automations = {
+                                        let rt_auto_fetches_ptr =
+                                            rt_p08_automations_fetches_ptr.clone();
+                                        let rt_auto_actions_ptr =
+                                            rt_p08_automations_actions_ptr.clone();
+                                        let rt_auto_state_ptr = rt_p08_state_ptr.clone();
+                                        let rt_auto_start_fetch_ptr = rt_p08_start_fetch_ptr.clone();
+                                        let rt_auto_mutex_ptr =
+                                            rt_p08_automations_mutex_ptr.clone();
+                                        move || {
                                         /* automations/mod.rs arrived()/acted(): fetch lands in the list
                                            (order kept), an action settles its row then the list refetches */
-                                        mutex_lock(&$automations_mutex);
-                                        let fetches = $automations_fetches.clone();
+                                        mutex_lock(rt_auto_mutex_ptr.get_mut());
+                                        let fetches = rt_auto_fetches_ptr.get_mut().clone();
                                         let (done_fetches, waiting_fetches) = list_partition(
                                             |slot: &std::sync::Arc<std::sync::Mutex<
                                                 Option<(Result<Vec<crate::tui_automations::Row>, String>, bool)>>>|
                                                 slot.lock().is_some(), fetches);
-                                        $automations_fetches = waiting_fetches;
-                                        let actions = $automations_actions.clone();
+                                        *rt_auto_fetches_ptr.get_mut() = waiting_fetches;
+                                        let actions = rt_auto_actions_ptr.get_mut().clone();
                                         let (done_actions, waiting_actions) = list_partition(
                                             |entry: &(String, std::sync::Arc<std::sync::Mutex<
                                                 Option<(Option<crate::tui_automations::Row>, Option<String>)>>>)|
                                                 entry.1.lock().is_some(), actions);
-                                        $automations_actions = waiting_actions;
-                                        mutex_unlock(&$automations_mutex);
+                                        *rt_auto_actions_ptr.get_mut() = waiting_actions;
+                                        mutex_unlock(rt_auto_mutex_ptr.get_mut());
                                         for slot in done_fetches {
                                             if let Some((result, creatable)) = slot.lock().clone() {
                                                 with_state_lock_once(|| {
-                                                    $state = crate::tui_app::set_automations_result(
-                                                        $state.clone(), result.clone(), creatable)
+                                                    *rt_auto_state_ptr.get_mut() = crate::tui_app::set_automations_result(
+                                                        rt_auto_state_ptr.get_mut().clone(), result.clone(), creatable)
                                                 });
                                             }
                                         }
                                         for (id, slot) in done_actions {
                                             if let Some((info, error)) = slot.lock().clone() {
                                                 with_state_lock_once(|| {
-                                                    $state = crate::tui_app::set_automation_acted(
-                                                        $state.clone(), id.clone(), info.clone(), error.clone())
+                                                    *rt_auto_state_ptr.get_mut() = crate::tui_app::set_automation_acted(
+                                                        rt_auto_state_ptr.get_mut().clone(), id.clone(), info.clone(), error.clone())
                                                 });
-                                                if let Some(view) = &$state.automations {
-                                                    $start_automations_fetch(view.av_directory.clone());
+                                                if let Some(view) = &rt_auto_state_ptr.get_mut().automations {
+                                                    (*rt_auto_start_fetch_ptr.get_mut())(view.av_directory.clone());
                                                 }
                                             }
                                         }
-                                        };
+                                        } };
                                         { let mut $surface_of = |state: &crate::tui_app::State| {
                                         (state.panel.as_ref().map(|p| p.0.clone()),
                                          state.dialog.as_ref().map(|d| d.0.clone()))
-                                        }; { let mut $prev_surface = $surface_of(&$state);
+                                        }; { let mut $prev_surface = { let rt_prev_state_ptr =
+                                            crate::server_gap::RtPtr::from_mut(&mut $state);
+                                            let rt_prev_state = rt_prev_state_ptr.get_mut().clone();
+                                            $surface_of(&rt_prev_state) };
                                         { let mut $form_state_cell: std::sync::Arc<std::sync::Mutex<crate::tui_app::State>> =
         std::sync::Arc::new(std::sync::Mutex::new(($state).clone()));
  { let mut $show_plugin_toast: std::sync::Arc<dyn Fn(crate::tui_plugin_js::Toast) + Send + Sync + Drop> = {
@@ -884,6 +933,6 @@ macro_rules! tui_wiring_run_p08 {
                                         })
                                         };
         $($rest)*
-} } } } } } } }; } } } } } } } }
+} } } } } } } } } }; } } } } } } } } } }
     };
 }

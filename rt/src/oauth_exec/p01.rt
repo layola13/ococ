@@ -34,17 +34,17 @@ use std::rc::Rc;
 
 // --- injected environment ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct HttpRequest {
     pub meth: String, pub url: String, pub headers: Vec<(String, String)>, pub body: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct HttpResponse {
     pub status: i64, pub headers: Vec<(String, String)>, pub body: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Env {
     pub transport:
         Rc<dyn Fn(HttpRequest) -> Result<HttpResponse, String> + Drop>, pub user_agent: String, pub now_ms: Rc<dyn Fn() -> i64 + Drop>, pub sleep_ms: Rc<dyn Fn(i64) + Drop>,
@@ -258,13 +258,13 @@ pub fn jstring(json: &Json, key: &str) -> Option<String> {
 
 pub fn jint(json: &Json, key: &str) -> Option<i64> {
     match crate::json::find(key, json) {
-        Some(value) => crate::json::as_int(value), None => None,
+        Some(value) => crate::json::as_int(&value), None => None,
     }
 }
 
 pub fn jfloat(json: &Json, key: &str) -> Option<f64> {
     match crate::json::find(key, json) {
-        Some(value) => crate::json::as_float(value), None => None,
+        Some(value) => crate::json::as_float(&value), None => None,
     }
 }
 
@@ -347,7 +347,7 @@ pub fn base64_encode(s: &[u8]) -> String {
 // --- callback pages (oauth/page.ts, lib/oauth_page.ml) ---
 
 pub fn page_success(provider: Option<&str>) -> String {
-    crate::oauth_page::success(provider)
+    crate::oauth_page::success(provider, true)
 }
 
 pub fn page_error(provider: Option<&str>, detail: &str) -> String {
@@ -366,11 +366,12 @@ pub fn page_bootstrap( token_path: &str, provider: Option<&str>, ) -> String {
 
 // --- loopback listener (oauth/loopback.ts) ---
 
+#[derive(Drop)]
 pub struct Loopback {
     pub sock: RefCell<Option<TcpListener>>, pub port: i64, pub closed: Cell<bool>,
 }
 
-pub fn listen_loopback( host: &str, port: i64, in_use: Option<Box<dyn Fn(i64) -> String>>, ) -> Result<Loopback, String> {
+pub fn listen_loopback( host: &str, port: i64, in_use: Option<Box<dyn Fn(i64) -> String + Drop>>, ) -> Result<Loopback, String> {
     // Unix.socket PF_INET SOCK_STREAM, set_close_on_exec,
     // SO_REUSEADDR, bind, listen 8, set_nonblock. std
     // TcpListener::bind covers socket/bind/listen; close-on-exec
@@ -411,8 +412,9 @@ pub fn close_loopback(server: &Loopback) {
     }
 }
 
+#[derive(Drop)]
 pub struct CallbackRequest {
-    pub meth: String, pub path: String, pub params: Vec<(String, String)>, pub body: String, pub respond: Rc<dyn Fn(i64, String, String)>,
+    pub meth: String, pub path: String, pub params: Vec<(String, String)>, pub body: String, pub respond: Rc<dyn Fn(i64, String, String) + Drop>,
 }
 
 // One non-blocking accept+read; None when nothing is waiting. The
@@ -537,33 +539,37 @@ fn callback_request( buf: Vec<u8>, client: std::net::TcpStream, ) -> CallbackReq
 
 // --- attempt lifecycle (integration.ts) ---
 
+#[derive(Drop)]
 pub enum Outcome {
     // label, value
     Settled(Option<String>, CredentialValue), Failed(String),
 }
 
+#[derive(Drop)]
 pub struct Pending {
     pub integration_id: String, pub method_id: String, pub label: Option<String>, pub expires_ms: i64,
     pub outcome: RefCell<Option<Outcome>>, pub settled: Cell<bool>, pub completing: Cell<bool>,
     // One poll step; returns Some outcome when settled.
-    pub poll: Box<dyn Fn() -> Option<Outcome>>,
+    pub poll: Box<dyn Fn() -> Option<Outcome> + Drop>,
     // Paste-redirect submit (oauth/redirect.ts); Error rejects
     // only this paste, Ok settles through poll.
-    pub submit: Option<Box<dyn Fn(&str) -> Result<(), String>>>, pub cancel: Box<dyn Fn()>,
+    pub submit: Option<Box<dyn Fn(&str) -> Result<(), String> + Drop>>, pub cancel: Box<dyn Fn() + Drop>,
 }
 
+#[derive(Drop)]
 pub struct CommandPending {
     pub command_integration_id: String, pub command_label: Option<String>, pub command_expires_ms: i64, pub command_outcome: std::rc::Rc<RefCell<Option<Outcome>>>,
-    pub command_message: std::rc::Rc<RefCell<String>>, pub command_poll: Box<dyn Fn()>, pub command_cancel: Box<dyn Fn()>,
+    pub command_message: std::rc::Rc<RefCell<String>>, pub command_poll: Box<dyn Fn() + Drop>, pub command_cancel: Box<dyn Fn() + Drop>,
 }
 
+#[derive(Drop)]
 pub struct Executor {
     pub oauth_connect: Box<
-        dyn Fn( String, String, Option<crate::auth_login::Answer>, Option<String>, ) -> Result<crate::auth_login::Attempt, String>, >, pub oauth_status: Box<
-        dyn Fn( String, String, ) -> Result<crate::auth_login::AttemptStatus, String>, >, pub oauth_complete:
-        Box<dyn Fn(String, String, String) -> Result<(), String>>, pub oauth_cancel: Box<dyn Fn(String, String)>, pub command_connect: Box<
-        dyn Fn( String, String, ) -> Result<crate::auth_login::CommandAttempt, String>, >, pub command_status: Box<
-        dyn Fn( String, String, ) -> Result<crate::auth_login::CommandStatus, String>, >, pub command_cancel: Box<dyn Fn(String, String)>,
+        dyn Fn( String, String, Option<crate::auth_login::Answer>, Option<String>, ) -> Result<crate::auth_login::Attempt, String> + Drop>, pub oauth_status: Box<
+        dyn Fn( String, String, ) -> Result<crate::auth_login::AttemptStatus, String> + Drop>, pub oauth_complete:
+        Box<dyn Fn(String, String, String) -> Result<(), String> + Drop>, pub oauth_cancel: Box<dyn Fn(String, String) + Drop>, pub command_connect: Box<
+        dyn Fn( String, String, ) -> Result<crate::auth_login::CommandAttempt, String> + Drop>, pub command_status: Box<
+        dyn Fn( String, String, ) -> Result<crate::auth_login::CommandStatus, String> + Drop>, pub command_cancel: Box<dyn Fn(String, String) + Drop>,
 }
 
 pub fn answer_string( answer: Option<&crate::auth_login::Answer>, key: &str, ) -> Option<String> {
@@ -589,6 +595,7 @@ pub fn metadata_of( fields: Vec<(String, Json)>, ) -> Option<Vec<(String, Json)>
     }
 }
 
+#[derive(Drop)]
 pub enum Pasted {
     Provider_error(Vec<(String, String)>, String), Code(Vec<(String, String)>, String),
 }
@@ -686,7 +693,7 @@ pub fn run_capture(argv: &[String], stdin_text: &str) -> (i64, String) {
 
 pub fn with_temp_file<T, F>(contents: &[u8], f: F) -> Result<T, String>
 where
-    F: Fn(&str) -> Result<T, String>, {
+    F: Fn(&str) -> Result<T, String> + Drop, {
     // Filename.temp_file "opencode-oauth-" ".pem"; chmod 0o600.
     let mut path = String::new();
     let mut created = false;
@@ -727,7 +734,7 @@ where
 }
 
 // DPoP device key as JWK (oauth/dpop.ts Key), via openssl.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct DpopKey {
     pub x: String, pub y: String, pub d: String,
 }

@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 // durable-row hooks.
 pub type Db = Option<crate::sqlite_store::SqliteStore>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct Target {
     pub base_directory: String,
     pub cwd: Option<String>,
@@ -38,7 +38,7 @@ pub struct Target {
     pub authorized_external: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct Recovery {
     pub session_id: String,
     pub path: String,
@@ -46,7 +46,7 @@ pub struct Recovery {
     pub target: Option<Target>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Status {
     Running,
     Completed,
@@ -73,7 +73,7 @@ pub fn status_of_string(value: &str) -> Option<Status> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct Record {
     pub notification_id: String,
     pub id: String, // the video job id, = recovery.video_id
@@ -160,7 +160,7 @@ pub fn recovery_to_json(recovery: &Recovery) -> Json {
 }
 
 pub fn string_field(json: &Json, name: &str) -> Option<String> {
-    crate::json::find(name, json).and_then(|value| crate::json::as_string(value))
+    crate::json::find(name, json).and_then(|value| crate::json::as_string(&value))
 }
 
 pub fn place_of_json(json: &Json) -> Option<String> {
@@ -172,7 +172,7 @@ pub fn place_of_json(json: &Json) -> Option<String> {
 }
 
 pub fn target_of_json(json: &Json) -> Option<Target> {
-    let base_directory = crate::json::find("base", json).and_then(place_of_json)?;
+    let base_directory = crate::json::find("base", json).and_then(|value| place_of_json(&value))?;
     let authorized_external = match crate::json::find("authorizedExternal", json) {
         Some(Json::Array(items)) => items
             .iter()
@@ -182,7 +182,7 @@ pub fn target_of_json(json: &Json) -> Option<Target> {
     };
     Some(Target {
         base_directory,
-        cwd: crate::json::find("cwd", json).and_then(place_of_json),
+        cwd: crate::json::find("cwd", json).and_then(|value| place_of_json(&value)),
         agent: string_field(json, "agent"),
         message_id: string_field(json, "messageID").unwrap_or_default(),
         call_id: string_field(json, "callID").unwrap_or_default(),
@@ -201,7 +201,7 @@ pub fn recovery_of_json(json: &Json) -> Option<Recovery> {
     ) {
         (Some("video"), Some(session_id), Some(path), Some(video_id)) => {
             let target = match crate::json::find("target", json) {
-                Some(target_json) => target_of_json(target_json),
+                Some(target_json) => target_of_json(&target_json),
                 None => None,
             };
             Some(Recovery { session_id, path, video_id, target })
@@ -238,7 +238,7 @@ pub fn cancelled_output(path: &str) -> String {
     format!("Video request for {} was cancelled.", path)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Failure {
     Session_gone,
     Project_gone,
@@ -341,16 +341,16 @@ pub fn upsert_sql(record: &Record) -> String {
     format!(
         "INSERT INTO job (notification_id, id, session_id, child_session_id, kind, title, status, output, error, recovery, time_created, time_updated) VALUES ({}) ON CONFLICT(notification_id) DO UPDATE SET status = excluded.status, output = excluded.output, error = excluded.error, recovery = excluded.recovery, time_updated = excluded.time_updated;",
         [
-            crate::sqlite_store::sql_text(&record.notification_id),
-            crate::sqlite_store::sql_text(&record.id),
-            crate::sqlite_store::sql_text(&record.session_id),
+            crate::sqlite_store::sql_text(record.notification_id.clone()),
+            crate::sqlite_store::sql_text(record.id.clone()),
+            crate::sqlite_store::sql_text(record.session_id.clone()),
             "NULL".to_string(),
-            crate::sqlite_store::sql_text("video"),
-            crate::sqlite_store::sql_text_opt(record.title.as_deref()),
-            crate::sqlite_store::sql_text(status_to_string(record.status)),
-            crate::sqlite_store::sql_text_opt(record.output.as_deref()),
-            crate::sqlite_store::sql_text_opt(record.error.as_deref()),
-            crate::sqlite_store::sql_text(&recovery),
+            crate::sqlite_store::sql_text("video".to_string()),
+            crate::sqlite_store::sql_text_opt(record.title.clone()),
+            crate::sqlite_store::sql_text(status_to_string(record.status).to_string()),
+            crate::sqlite_store::sql_text_opt(record.output.clone()),
+            crate::sqlite_store::sql_text_opt(record.error.clone()),
+            crate::sqlite_store::sql_text(recovery.clone()),
             crate::sqlite_store::sql_int64(record.time_created),
             crate::sqlite_store::sql_int64(record.time_updated),
         ]
@@ -366,7 +366,7 @@ pub fn persist(db: &mut Db, record: &Record) -> bool {
             });
             true
         }
-        Some(db) => crate::sqlite_store::exec(db, &upsert_sql(record)).is_ok(),
+        Some(db) => crate::sqlite_store::exec(db.clone(), upsert_sql(record)).is_ok(),
     }
 }
 
@@ -423,10 +423,10 @@ pub fn delete(db: &mut Db, notification_id: &str) -> bool {
             true
         }
         Some(db) => crate::sqlite_store::exec(
-            db,
-            &format!(
+            db.clone(),
+            format!(
                 "DELETE FROM job WHERE notification_id = {};",
-                crate::sqlite_store::sql_text(notification_id)
+                crate::sqlite_store::sql_text(notification_id.to_string())
             ),
         )
         .is_ok(),
@@ -514,9 +514,9 @@ pub fn pending(db: &mut Db) -> Vec<Record> {
             records
         }
         Some(db) => match crate::sqlite_store::query(
-            db,
+            db.clone(),
             job_columns(),
-            "FROM job ORDER BY time_created ASC, notification_id ASC",
+            "FROM job ORDER BY time_created ASC, notification_id ASC".to_string(),
         ) {
             Ok(rows) => rows.iter().filter_map(|row| record_of_row(row)).collect(),
             Err(_) => Vec::new(),
@@ -526,7 +526,7 @@ pub fn pending(db: &mut Db) -> Vec<Record> {
 
 // ---------- track (video-generate.ts track) ----------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Delivery {
     Delivered,
     Session_gone,
@@ -534,19 +534,20 @@ pub enum Delivery {
     Failed,
 }
 
+#[derive(Drop)]
 pub struct TrackOps {
     // videos.wait: blob refs in save order, or the failure message
     // (unwrapped; track adds the "Video request failed for" text).
-    pub wait: Box<dyn Fn() -> Result<Vec<String>, String> + Send + Sync>,
+    pub wait: Box<dyn Fn() -> Result<Vec<String>, String> + Send + Sync + Drop>,
     // Per-file authorization re-walk (external_directory/edit) when
     // the recovery carries a target; [Ok ()] without one.
-    pub authorize: Box<dyn Fn(i64, &str) -> Result<(), String> + Send + Sync>,
+    pub authorize: Box<dyn Fn(i64, &str) -> Result<(), String> + Send + Sync + Drop>,
     // Copy one blob to its saved path.
-    pub copy_blob: Box<dyn Fn(i64, &str, &str) -> Result<(), String> + Send + Sync>,
-    pub cancel: Box<dyn Fn() + Send + Sync>,
+    pub copy_blob: Box<dyn Fn(i64, &str, &str) -> Result<(), String> + Send + Sync + Drop>,
+    pub cancel: Box<dyn Fn() + Send + Sync + Drop>,
     // Admit the synthetic notice under the notification id.
     // [resume:false] must not wake an idle owner.
-    pub deliver: Box<dyn Fn(&Record, &str, &str, bool) -> Delivery + Send + Sync>,
+    pub deliver: Box<dyn Fn(&Record, &str, &str, bool) -> Delivery + Send + Sync + Drop>,
 }
 
 fn current_job(record: &Record) -> Option<crate::background_jobs::Job> {
@@ -555,8 +556,8 @@ fn current_job(record: &Record) -> Option<crate::background_jobs::Job> {
 
 fn finish_cancelled(db: &mut Db, record: &Record, resume: bool, ops: &TrackOps) {
     let job = current_job(record);
-    let quiet_cancelled = job.as_ref().map(|job| job.quiet_cancelled).unwrap_or(false);
-    let claimed = job.as_ref().map(|job| job.claimed).unwrap_or(false);
+    let quiet_cancelled = job.as_ref().map(|job| job.quiet_cancelled()).unwrap_or(false);
+    let claimed = job.as_ref().map(|job| job.claimed()).unwrap_or(false);
     if quiet_cancelled {
         // Quiet cancel leaves no row and no notice.
         delete(db, &record.notification_id);
@@ -586,7 +587,7 @@ fn finish(
     let job = current_job(record);
     if job
         .as_ref()
-        .map(|job| job.status == crate::background_jobs::Status::Cancelled)
+        .map(|job| job.status() == crate::background_jobs::Status::Cancelled)
         .unwrap_or(false)
     {
         finish_cancelled(db, record, resume, ops);
@@ -603,8 +604,8 @@ fn finish(
         );
     }
     let job = current_job(record).or(job);
-    let claimed = job.as_ref().map(|job| job.claimed).unwrap_or(false);
-    let quiet_cancelled = job.as_ref().map(|job| job.quiet_cancelled).unwrap_or(false);
+    let claimed = job.as_ref().map(|job| job.claimed()).unwrap_or(false);
+    let quiet_cancelled = job.as_ref().map(|job| job.quiet_cancelled()).unwrap_or(false);
     if claimed || quiet_cancelled {
         // Consumed inline by wait: skip the notice, drop the row
         // rather than persisting a terminal row for it.
@@ -648,18 +649,19 @@ pub fn track(
     let job = crate::background_jobs::register(
         &recovery.session_id,
         crate::background_jobs::Kind::Video,
-        None,
-        Some(&recovery.path),
-        model,
-        Some(&recovery.video_id),
-        Some(&record.notification_id),
-        false,
-        true,
-        None,
-        Box::new(move || (cancel_ops.cancel)()),
-        Box::new(|| None),
-        Arc::new(Mutex::new(Vec::new())),
-        (),
+        crate::background_jobs::RegisterOptions {
+            command: None,
+            path: Some(recovery.path.clone()),
+            model: model.map(|model| model.to_string()),
+            id: Some(recovery.video_id.clone()),
+            notification_id: Some(record.notification_id.clone()),
+            persistent: false,
+            backgrounded: true,
+            recovery: None,
+            cancel: Some(Box::new(move || (cancel_ops.cancel)())),
+            poll: Some(Box::new(|| None)),
+            notice_metadata: Some(Arc::new(Mutex::new(Vec::new()))),
+        },
     );
     let record = record.clone();
     std::thread::spawn(move || {
@@ -728,16 +730,17 @@ pub fn track(
 
 // ---------- restart sweep (restart.ts recoverVideoJob) ----------
 
+#[derive(Drop)]
 pub struct SweepOps {
     // Session lookup: [Some (agent, directory)] when the session
     // still exists, [None] when it was deleted.
-    pub session: Box<dyn Fn(&str) -> Option<(Option<String>, String)> + Send + Sync>,
-    pub directory_exists: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    pub session: Box<dyn Fn(&str) -> Option<(Option<String>, String)> + Send + Sync + Drop>,
+    pub directory_exists: Box<dyn Fn(&str) -> bool + Send + Sync + Drop>,
     // Re-track a running record under the same notification id;
     // [agent] is target.agent ?? session.agent ?? default. May
     // raise on an unexpected recovery error.
-    pub track: Box<dyn Fn(&Record, &str) + Send + Sync>,
-    pub deliver: Box<dyn Fn(&Record, &str, &str, bool) -> Delivery + Send + Sync>,
+    pub track: Box<dyn Fn(&Record, &str) + Send + Sync + Drop>,
+    pub deliver: Box<dyn Fn(&Record, &str, &str, bool) -> Delivery + Send + Sync + Drop>,
 }
 
 pub fn default_agent() -> String { "build".to_string() }
@@ -811,7 +814,7 @@ pub fn sweep(db: &mut Db, ops: &SweepOps) {
 // the server restarted"). Foreground shells have no row until
 // they background, exactly like job.ts markBackground.
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct ShellRecovery {
     pub shell_session_id: String,
     pub shell_id: String,
@@ -857,7 +860,7 @@ pub fn shell_recovery_of_json(json: &Json) -> Option<ShellRecovery> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct ShellRecord {
     pub shell_notification_id: String,
     pub shell_status: Status,
@@ -872,16 +875,16 @@ pub fn shell_upsert_sql(record: &ShellRecord) -> String {
     format!(
         "INSERT INTO job (notification_id, id, session_id, child_session_id, kind, title, status, output, error, recovery, time_created, time_updated) VALUES ({}) ON CONFLICT(notification_id) DO UPDATE SET status = excluded.status, output = excluded.output, error = excluded.error, recovery = excluded.recovery, time_updated = excluded.time_updated;",
         [
-            crate::sqlite_store::sql_text(&record.shell_notification_id),
-            crate::sqlite_store::sql_text(&record.shell_recovery.shell_id),
-            crate::sqlite_store::sql_text(&record.shell_recovery.shell_session_id),
+            crate::sqlite_store::sql_text(record.shell_notification_id.clone()),
+            crate::sqlite_store::sql_text(record.shell_recovery.shell_id.clone()),
+            crate::sqlite_store::sql_text(record.shell_recovery.shell_session_id.clone()),
             "NULL".to_string(),
-            crate::sqlite_store::sql_text("shell"),
-            crate::sqlite_store::sql_text(&record.shell_recovery.command),
-            crate::sqlite_store::sql_text(status_to_string(record.shell_status)),
-            crate::sqlite_store::sql_text_opt(record.shell_output.as_deref()),
-            crate::sqlite_store::sql_text_opt(record.shell_error.as_deref()),
-            crate::sqlite_store::sql_text(&crate::json::to_string(&shell_recovery_json(
+            crate::sqlite_store::sql_text("shell".to_string()),
+            crate::sqlite_store::sql_text(record.shell_recovery.command.clone()),
+            crate::sqlite_store::sql_text(status_to_string(record.shell_status).to_string()),
+            crate::sqlite_store::sql_text_opt(record.shell_output.clone()),
+            crate::sqlite_store::sql_text_opt(record.shell_error.clone()),
+            crate::sqlite_store::sql_text(crate::json::to_string(&shell_recovery_json(
                 &record.shell_recovery
             ))),
             crate::sqlite_store::sql_int64(record.shell_time_created),

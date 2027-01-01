@@ -514,7 +514,7 @@ pub fn usage_dialog(
 
 // --- info panel rendering (ui/dialog.tsx DialogLayout) ---
 
-#[derive(Drop)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct Panel {
     pub title: String,
     pub title_prefix: Option<String>,

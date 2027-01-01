@@ -197,9 +197,9 @@ pub struct ResolvedDirectory {
 pub struct Options {
     pub data_dir: String,
     pub next_database_path: Option<String>,
-    pub resolve_directory: Box<dyn Fn(String) -> Option<ResolvedDirectory>>,
-    pub now_ms: Box<dyn Fn() -> i64>,
-    pub on_warning: Box<dyn Fn(String)>,
+    pub resolve_directory: Box<dyn Fn(String) -> Option<ResolvedDirectory> + Drop>,
+    pub now_ms: Box<dyn Fn() -> i64 + Drop>,
+    pub on_warning: Box<dyn Fn(String) + Drop>,
 }
 
 pub fn default_options(data_dir: &str) -> Options {

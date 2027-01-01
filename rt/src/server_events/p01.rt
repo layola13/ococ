@@ -89,7 +89,7 @@ pub fn publish_id(producer: &T, metadata: Option<crate::json::Json>,
                   id_location: Option<String>, id: String, type_: &str,
                   data: crate::json::Json) {
     let durable_event = crate::server_gap::record_durable_event(
-        &mut crate::server_gap::default_state.lock(), type_, &data);
+        &mut *crate::server_gap::default_state.lock(), type_.to_string(), data.clone());
     let durable = if !crate::protocol::is_durable_event_type(type_) {
         None
     } else {
@@ -256,7 +256,7 @@ pub fn publish_id(producer: &T, metadata: Option<crate::json::Json>,
     };
     if let Some(event) = event {
         crate::server_gap::push_watch(
-            &mut crate::server_gap::default_state.lock(), event);
+            &mut *crate::server_gap::default_state.lock(), &event);
     }
 }
 pub fn publish(producer: &T, type_: &str, data: crate::json::Json) {
@@ -440,8 +440,8 @@ pub fn session_created(producer: &T, slug: Option<String>,
     /* First session in a git project resolves the worktree
        before session.created (dual-serve par138). */
     if let Some(data) = crate::server_gap::take_resolved_event(
-        &mut crate::server_gap::default_state.lock(),
-        &session.location.directory)
+        &mut *crate::server_gap::default_state.lock(),
+        session.location.directory.clone())
     {
         publish(producer, "worktree.resolved", data);
     }

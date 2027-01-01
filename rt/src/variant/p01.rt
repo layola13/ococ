@@ -37,7 +37,7 @@ pub struct Variant {
 // the provider default rather than a variant.
 pub fn supports(reasoning: &Json) -> Vec<Support> {
     let bool_field = |key: &str| match crate::json::find(key, reasoning) {
-        Some(Json::Bool(b)) => *b,
+        Some(Json::Bool(b)) => b,
         _ => false,
     };
     if !bool_field("supported") { return vec![]; }
@@ -54,10 +54,10 @@ pub fn supports(reasoning: &Json) -> Vec<Support> {
     }
     if let Some(budget) = crate::json::find("budget", reasoning) {
         out.push(Support::Budget_tokens {
-            min: crate::json::find("min", budget)
-                .and_then(crate::json::as_int),
-            max: crate::json::find("max", budget)
-                .and_then(crate::json::as_int),
+            min: crate::json::find("min", &budget)
+                .and_then(|value| crate::json::as_int(&value)),
+            max: crate::json::find("max", &budget)
+                .and_then(|value| crate::json::as_int(&value)),
         });
     }
     out

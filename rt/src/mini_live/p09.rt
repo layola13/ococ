@@ -810,13 +810,23 @@ pub fn engine_step_key(engine: Engine, key: crate::mini::Key) -> Action {
     engine_maybe_start(engine, action.clone());
     action
 }
+// RT-TODO: OCaml captures the runner config itself. Here Config
+// holds Rc/Box closures (oauth_env, persist_credential, ...) and
+// is neither Send nor Sync, while Transport runs on the engine
+// thread, so the caller supplies a Send factory and the config is
+// built fresh on the calling thread per request. Once Config's
+// closure fields become Arc<dyn Fn + Send + Sync + Drop>, restore
+// the captured-config shape.
 pub fn transport_of_runner(
-    config: crate::runner_routing::Config,
+    make_config: std::sync::Arc<
+        dyn Fn() -> crate::runner_routing::Config + Send + Sync + Drop,
+    >,
     agent: crate::agent::Info,
     system: Vec<String>,
 ) -> Transport {
     std::sync::Arc::new(
         move |request: Request, emit: Emit, _ask: Ask| {
+            let config = make_config();
             let mut session_mut = request.session.clone();
             let history = crate::session::history(&mut session_mut);
             let runner_request = crate::session_runner::Request {

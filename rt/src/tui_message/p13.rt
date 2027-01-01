@@ -407,7 +407,7 @@ pub fn tool_execute_lines(env: &ToolEnv) -> Vec<String> {
         {
             env.te_theme.text_base.clone()
         } else if expanded || call_status == "interrupted" {
-            crate::tui_theme::decrease(env.te_theme, env.te_theme.text_muted.clone(), 1)
+            crate::tui_theme::decrease(&env.te_theme, &env.te_theme.text_muted.clone(), 1)
         } else {
             env.te_theme.text_muted.clone()
         };
@@ -431,7 +431,7 @@ pub fn tool_execute_lines(env: &ToolEnv) -> Vec<String> {
             /* details: left rule, "key: value" rows,
                non-string values pretty JSON */
             let border_fg =
-                crate::tui_theme::decrease(env.te_theme, env.te_theme.text_muted.clone(), 1);
+                crate::tui_theme::decrease(&env.te_theme, &env.te_theme.text_muted.clone(), 1);
             for (key, value) in js_entries_msg(call_input) {
                 let value = match &value {
                     crate::message::Json::String(text) => text.clone(),

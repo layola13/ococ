@@ -605,8 +605,8 @@ pub fn decode_link_dest(dest: &str) -> String {
                 j += 1;
             }
             if j > i + 1 && j < len && bytes[j as usize] == b';' {
-                option_map(|rep: String| {
-                    (string_map(|c: u8| if c == b'\t' || c == b'\n' || c == b'\r' { b' ' } else { c }, &rep), j + 1)
+                option_map(|rep: &str| {
+                    (string_map(|c: u8| if c == b'\t' || c == b'\n' || c == b'\r' { b' ' } else { c }, rep), j + 1)
                 }, crate::html_entities::lookup(&string_sub(dest, i + 1, j - i - 1)))
             } else {
                 None

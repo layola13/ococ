@@ -36,9 +36,11 @@ pub struct Request {
 pub type Ask = Box<dyn Fn(crate::permission::Request)
     -> (crate::permission::Reply, Option<String>) + Drop + 'static>;
 
+// Send + Sync: the TUI drive spawns the transport on a worker
+// thread while the UI thread renders (tui_app drive_impl).
 pub type Transport = std::sync::Arc<dyn Fn(Request,
     Box<dyn Fn(crate::turn::Event) + Drop + 'static>, Ask)
-    -> Result<(), String> + Drop + 'static>;
+    -> Result<(), String> + Send + Sync + Drop + 'static>;
 
 // (thread id, structured error) table; OCaml (int, Message.error option)
 // Hashtbl guarded by its own mutex.
@@ -81,7 +83,7 @@ pub struct PermissionFooter {
     pub scroll: i64,
 }
 
-#[derive(Drop)]
+#[derive(Clone, Drop)]
 pub struct State {
     pub app: crate::tui_notty::App,
     pub turn_session: Option<crate::session::Session>,

@@ -424,8 +424,8 @@ pub fn handler(ctx: &mut Context, request: &crate::http_server::Request, route: 
     if let Some(session_id) = param(params, "sessionID") {
       if let Some(session) = crate::session_store::get(&ctx.store, &session_id) {
         crate::server_gap::record_location(
-          false, &crate::server_gap::default_state.lock(),
-          &session.location.directory);
+          false, &mut *crate::server_gap::default_state.lock(),
+          session.location.directory.clone());
       }
     }
   }
@@ -455,7 +455,7 @@ pub fn handler(ctx: &mut Context, request: &crate::http_server::Request, route: 
         /* Only location-scoped groups activate a named directory
            (info/debug/project/session/reload do not, par146). */
         crate::server_gap::record_location(
-          true, &crate::server_gap::default_state.lock(), &directory);
+          true, &mut *crate::server_gap::default_state.lock(), directory.clone());
       }
     }
     None => {
@@ -465,7 +465,7 @@ pub fn handler(ctx: &mut Context, request: &crate::http_server::Request, route: 
         && !no_location_operation
         && location_groups.contains(&route.group.as_str()) {
         crate::server_gap::record_location(
-          false, &crate::server_gap::default_state.lock(), &ctx.directory);
+          false, &mut *crate::server_gap::default_state.lock(), ctx.directory.clone());
       }
     }
   }
@@ -692,7 +692,7 @@ pub fn handler(ctx: &mut Context, request: &crate::http_server::Request, route: 
         if (route.operation == "session.inbox.update"
           || route.operation == "session.inbox.cancel")
           && !inbox_id.starts_with("msg_") =>
-        Some(crate::http_server::json_response(Some(400), Json::Object(vec![
+        Some(crate::http_server::json_response(Some(400), &Json::Object(vec![
           ("_tag".to_string(), Json::String("InvalidRequestError".to_string())),
           ("message".to_string(), Json::String(
             "Expected a string starting with \"msg_\"\n  at [\"inboxID\"]".to_string())),
@@ -721,7 +721,7 @@ pub fn handler(ctx: &mut Context, request: &crate::http_server::Request, route: 
         ].contains(&route.operation.as_str()) {
           invalid_request(Some("sessionID"), "Invalid session ID".to_string())
         } else {
-          crate::http_server::json_response(Some(400), Json::Object(vec![
+          crate::http_server::json_response(Some(400), &Json::Object(vec![
             ("_tag".to_string(), Json::String("InvalidRequestError".to_string())),
             ("message".to_string(), Json::String(
               "Expected a string starting with \"ses\"\n  at [\"sessionID\"]".to_string())),
@@ -823,7 +823,7 @@ pub fn handler(ctx: &mut Context, request: &crate::http_server::Request, route: 
             let _ = crate::session_execution::interrupt(session_id);
             crate::session_execution::settle_asks(session_id);
           }
-          Ok(crate::http_server::json_response(None, Json::Object(vec![
+          Ok(crate::http_server::json_response(None, &Json::Object(vec![
             ("interrupted".to_string(), Json::Bool(interrupted)),
           ])))
         })),

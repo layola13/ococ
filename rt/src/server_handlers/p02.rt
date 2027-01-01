@@ -636,7 +636,7 @@ pub fn registry_skills(ctx: &Context, directory: &str) -> Vec<crate::instruction
   match ctx.skill_registry {
     Some(registry) => registry(directory),
     None => {
-      let collection = crate::server_gap::collection(&crate::server_gap::default_state.lock(), "skill");
+      let collection = crate::server_gap::collection(&mut *crate::server_gap::default_state.lock(), "skill".to_string());
       let items = collection.lock().clone();
       items.iter().filter_map(|item| {
         let id = crate::json::find("id", item).and_then(|v| crate::json::as_string(&v))?;
@@ -692,7 +692,7 @@ pub fn materialize_prompt_skills(ctx: &Context, directory: &str, payload: &Json)
           continue;
         }
         let resolved: Result<Option<crate::instructions::Skill>, String> =
-          if crate::server_gap::policy_effect(&crate::server_gap::default_state.lock(), "skill.use", &id).as_deref() == Some("deny") {
+          if crate::server_gap::policy_effect(&mut *crate::server_gap::default_state.lock(), "skill.use", &id).as_deref() == Some("deny") {
             Ok(None)
           } else {
             match registry_skills(ctx, directory).into_iter().find(|skill| skill.id == id) {
@@ -708,7 +708,7 @@ pub fn materialize_prompt_skills(ctx: &Context, directory: &str, payload: &Json)
           Ok(None) => return Err(invalid_request(Some("skills"), format!("Skill not found: {}", id))),
           Ok(Some(skill)) => skill,
         };
-        if crate::server_gap::policy_effect(&crate::server_gap::default_state.lock(), "skill.use", &skill.id).as_deref() == Some("deny") {
+        if crate::server_gap::policy_effect(&mut *crate::server_gap::default_state.lock(), "skill.use", &skill.id).as_deref() == Some("deny") {
           return Err(invalid_request(Some("skills"), format!("Skill not found: {}", id)));
         }
         seen.push((id.clone(), (skill.id.clone(), skill.name.clone())));

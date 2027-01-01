@@ -222,6 +222,7 @@ pub fn parse_patch(text: &str) -> Vec<DiffFile> {
         strip_ab(&parse_path_token(&line[4..]))
     }
 
+    #[derive(Drop)]
     struct Current {
         file: String,
         patch_lines: Vec<String>, // reversed in OCaml; kept in order here

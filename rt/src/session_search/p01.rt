@@ -397,7 +397,7 @@ pub fn read_state(db: &Db) -> Result<ReadState, String> {
                 Ok(json) => match state_of_json(&json) {
                     state @ Some(_) => ReadState::State(state),
                     None => match crate::json::find("version", &json) {
-                        Some(value) => match crate::json::as_int(value) {
+                        Some(value) => match crate::json::as_int(&value) {
                             Some(version_v) => ReadState::Version(version_v),
                             None => ReadState::None,
                         },

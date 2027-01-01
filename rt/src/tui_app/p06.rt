@@ -192,28 +192,13 @@ impl PartialEq for ConnectView {
     }
 }
 
-// tui_live::State and turn::State have no Clone derive in
-// their owning modules, although every field is Clone (the
-// turn slots are Arc-shared, as in the OCaml original).
-// Clone them field by field here; delete these helpers and
-// restore .clone() once the derives land. State's own Clone
-// derive in p01 stays blocked on the same missing derive.
-pub fn clone_turn(state: &crate::turn::State) -> crate::turn::State {
-    crate::turn::State {
-        entries: state.entries.clone(),
-        text_slots: state.text_slots.clone(),
-        reasoning_slots: state.reasoning_slots.clone(),
-        tools: state.tools.clone(),
-        invalid: state.invalid.clone(),
-        output: state.output,
-        usage: state.usage.clone(),
-        terminal: state.terminal.clone(),
-        time_first_token: state.time_first_token,
-        time_streamed: state.time_streamed,
-        tool_input_text: state.tool_input_text.clone(),
-    }
-}
-
+// tui_live::State has no Clone derive in its owning module
+// (shard 7), although every field is Clone -- this helper
+// proves it field by field (turn::State Clone landed in
+// round 8, shard 2). Delete this helper and restore .clone()
+// once the derive lands there; tui_app::State's own Clone
+// derive in p01 is blocked on that plus tui_dialogs::Panel
+// (shard 6).
 pub fn clone_live(state: &crate::tui_live::State) -> crate::tui_live::State {
     crate::tui_live::State {
         app: state.app.clone(),
@@ -221,7 +206,7 @@ pub fn clone_live(state: &crate::tui_live::State) -> crate::tui_live::State {
         turn_agent: state.turn_agent.clone(),
         turn_model: state.turn_model.clone(),
         phase: state.phase,
-        turn: state.turn.as_ref().map(clone_turn),
+        turn: state.turn.clone(),
         frame: state.frame,
         started_at: state.started_at,
         interrupt_armed_at: state.interrupt_armed_at,

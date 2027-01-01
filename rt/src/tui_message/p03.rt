@@ -47,14 +47,14 @@ pub fn span_ctx(env: &InlineEnv, ctx: InlineCtx, s: &str) -> String {
             .iter()
             .map(|piece| {
                 crate::tui_theme::style(
-                    env.ie_color, Some(fg.clone()), None, bold, false, italic, underline, strike, piece,
+                    Some(env.ie_color), Some(fg.clone()), None, Some(bold), Some(false), Some(italic), Some(underline), Some(strike), piece,
                 )
             })
             .collect::<Vec<String>>()
             .join("\n")
     } else {
         crate::tui_theme::style(
-            env.ie_color, Some(fg), None, bold, false, italic, underline, strike, s,
+            Some(env.ie_color), Some(fg), None, Some(bold), Some(false), Some(italic), Some(underline), Some(strike), s,
         )
     }
 }

@@ -11,7 +11,7 @@ use crate::turn::{self, Event};
 
 // --- Responses (alibaba-responses.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct ResponsesRequest {
     pub base: provider_responses::Request,
     pub hosted_tools: Vec<HostedTool>,

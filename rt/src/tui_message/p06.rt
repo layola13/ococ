@@ -523,7 +523,7 @@ pub fn markdown_line_cache() -> std::sync::MutexGuard<'static, Option<BoundedCac
     let mut guard = MARKDOWN_LINE_CACHE.lock();
     if guard.is_none() {
         *guard = Some(bounded_cache(16384,
-            crate::gc_policy::by_tier(8192, 3072, 1024, 384, ()) * 1024,
+            crate::gc_policy::by_tier(8192, 3072, 1024, 384, 384, 384) * 1024,
             Box::new(|entry: &MarkdownLineEntry| lines_bytes(&entry.ml_lines))));
     }
     guard

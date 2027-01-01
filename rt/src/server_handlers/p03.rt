@@ -358,7 +358,7 @@ pub fn session_messages(ctx: &Context, request: &crate::http_server::Request, pa
       None => Json::Null,
     }),
   ];
-  Ok(crate::http_server::json_response(None, Json::Object(vec![
+  Ok(crate::http_server::json_response(None, &Json::Object(vec![
     ("data".to_string(), Json::Array(page.into_iter().map(|message| {
       crate::session_cmd::public_message_json(
         crate::live_overlay::live_tool_metadata::overlay(
@@ -406,7 +406,7 @@ pub fn server_info(ctx: &Context) -> RespResult {
     Json::Object(vec![("tmp".to_string(), Json::String(ctx.tmp.clone()))])));
   fields.push(("capabilities".to_string(),
     Json::Object(vec![("persistentPty".to_string(), Json::Bool(true))])));
-  Ok(crate::http_server::json_response(None, Json::Object(fields)))
+  Ok(crate::http_server::json_response(None, &Json::Object(fields)))
 }
 
 pub fn refresh_catalog_lists(ctx: &mut Context) {
@@ -530,10 +530,10 @@ pub fn agent_get(ctx: &Context, request: &crate::http_server::Request, params: &
 pub fn config_get(ctx: &Context, request: &crate::http_server::Request) -> RespResult {
   let directory = match crate::http_server::query_param(request, "location[directory]") {
     Some(directory) if !directory.is_empty() =>
-      crate::server_gap::normalize_directory(&directory),
+      crate::server_gap::normalize_directory(directory.clone()),
     _ => match crate::http_server::header(request, "x-opencode-directory") {
       Some(directory) if !directory.is_empty() =>
-        crate::server_gap::normalize_directory(&crate::http_server::percent_decode(&directory)),
+        crate::server_gap::normalize_directory(crate::http_server::percent_decode(&directory)),
       _ => ctx.directory.clone(),
     },
   };
@@ -545,7 +545,7 @@ pub fn config_get(ctx: &Context, request: &crate::http_server::Request) -> RespR
       None => ctx.config_entries.clone(),
     }
   };
-  Ok(crate::http_server::json_response(None, Json::Array(entries)))
+  Ok(crate::http_server::json_response(None, &Json::Array(entries)))
 }
 
 /* A config reload (config.updated) replaces the entries config.get

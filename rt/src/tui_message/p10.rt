@@ -120,8 +120,8 @@ pub fn diff_lines(color: bool, theme: &crate::tui_theme::Tui_theme, view: DiffVi
         } else {
             format!("{:>width$}", no, width = digits as usize)
         };
-        crate::tui_theme::style(color, Some(d.line_number_text.clone()), Some(bg),
-            false, false, false, false, false, &(" ".to_string() + &label + " "))
+        crate::tui_theme::style(Some(color), Some(d.line_number_text.clone()), Some(bg),
+            Some(false), Some(false), Some(false), Some(false), Some(false), &(" ".to_string() + &label + " "))
     };
     // wrapMode="word": break at spaces, hard-break over-long words,
     // preserve leading indentation (wrap_rows ranges); "none" is
@@ -146,7 +146,7 @@ pub fn diff_lines(color: bool, theme: &crate::tui_theme::Tui_theme, view: DiffVi
         }
     };
     let style = |fg: crate::tui_theme::Color, bg: crate::tui_theme::Color, text: &str| -> String {
-        crate::tui_theme::style(color, Some(fg), Some(bg), false, false, false, false, false, text)
+        crate::tui_theme::style(Some(color), Some(fg), Some(bg), Some(false), Some(false), Some(false), Some(false), Some(false), text)
     };
     // one logical row -> visual rows; wrapped continuations keep
     // the row background with a blank gutter and blank sign
@@ -190,8 +190,8 @@ pub fn diff_lines(color: bool, theme: &crate::tui_theme::Tui_theme, view: DiffVi
                 body(max(0, half - digits - 3), no, text, fg, bg, sign, sign_fg, line_bg)
             };
             let empty_cell = pad_to(half, &string_make(half, b' '),
-                &crate::tui_theme::style(color, None, Some(d.background_context.clone()),
-                    false, false, false, false, false, &string_make(half, b' ')));
+                &crate::tui_theme::style(Some(color), None, Some(d.background_context.clone()),
+                    Some(false), Some(false), Some(false), Some(false), Some(false), &string_make(half, b' ')));
             let join_cells = |left: Vec<String>, right: Vec<String>| -> Vec<String> {
                 let count = max(left.len(), right.len());
                 (0..count).map(|i| {
@@ -362,13 +362,13 @@ pub fn paint_find_lines(color: bool, theme: &crate::tui_theme::Tui_theme, find: 
                                     }
                                     if current_occurrence == Some(range_index) {
                                         buffer_add_string(&mut buf, &crate::tui_theme::style(
-                                            true, Some(theme.find_text_current.clone()),
+                                            Some(true), Some(theme.find_text_current.clone()),
                                             Some(theme.find_background_current.clone()),
-                                            false, false, false, false, false, &piece));
+                                            Some(false), Some(false), Some(false), Some(false), Some(false), &piece));
                                     } else {
                                         buffer_add_string(&mut buf, &crate::tui_theme::style(
-                                            true, None, Some(theme.find_background_match.clone()),
-                                            false, false, false, false, false, &piece));
+                                            Some(true), None, Some(theme.find_background_match.clone()),
+                                            Some(false), Some(false), Some(false), Some(false), Some(false), &piece));
                                     }
                                     // restore the segment style the
                                     // reset cleared
@@ -539,7 +539,7 @@ pub fn reasoning_part_lines(color: bool, theme: &crate::tui_theme::Tui_theme, th
             let open = !minimal || expanded;
             let warning = theme.text_feedback_warning.base.clone();
             // warning at 0.6 alpha over the background
-            let dim = crate::tui_theme::tint(theme.background_base.clone(), warning.clone(), 0.6);
+            let dim = crate::tui_theme::tint(&theme.background_base.clone(), &warning.clone(), 0.6);
             // message-parts.tsx ReasoningHeader fg: open (shown or
             // expanded) is warning at 0.6 alpha, collapsed hide-mode
             // is full warning, streaming included
@@ -565,7 +565,7 @@ pub fn reasoning_part_lines(color: bool, theme: &crate::tui_theme::Tui_theme, th
                 };
                 styled(color, header_fg, &(toggle.to_string() + "Thought" + &suffix))
             };
-            let border_fg = crate::tui_theme::decrease(theme.clone(), theme.background_base.clone(), 1);
+            let border_fg = crate::tui_theme::decrease(&theme.clone(), &theme.background_base.clone(), 1);
             let header_line = if open {
                 "   ".to_string() + &styled(color, border_fg.clone(), "┃") + " " + &header
             } else {
@@ -645,7 +645,7 @@ pub fn reasoning_group_lines(color: bool, theme: &crate::tui_theme::Tui_theme, a
         let fg = if expanded || hovered {
             warning
         } else {
-            crate::tui_theme::tint(theme.background_base.clone(), warning, 0.6)
+            crate::tui_theme::tint(&theme.background_base.clone(), &warning, 0.6)
         };
         let label = "Thought".to_string()
             + &(match &latest_title {

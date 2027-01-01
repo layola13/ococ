@@ -2,6 +2,7 @@ use super::*;
 use super::helpers::*;
 use std::rc::Rc;
 use std::cell::RefCell;
+use std::sync::{Arc, Mutex};
 
 // ---------- State: group / batch / notify (core/src/state.ts) ----------
 
@@ -9,48 +10,55 @@ use std::cell::RefCell;
 // thunks; Scope finalizers become the returned dispose function.
 pub mod state {
     use super::*;
-    use std::rc::Rc;
+    // Shared state is Arc<Mutex<_>> (Send + Sync when S is Send),
+    // so holders like reference::Service can cross threads. The
+    // batch/group context stays thread-local (RefCell) as in the
+    // original: it is per-thread registration context, not shared
+    // state. Locks are never held across user callbacks
+    // (initial/editor/transform/notify/report): values are cloned
+    // out, the guard dropped, then the callback runs.
     use std::cell::RefCell;
+    use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Debug, PartialEq, Drop)]
     pub struct Failure { pub state: String, pub cause: String }
 
     #[derive(Clone, Drop)]
     pub struct Group {
-        pub inner: Rc<RefCell<GroupInner>>,
+        pub inner: Arc<Mutex<GroupInner>>,
     }
 
     #[derive(Drop)]
     pub struct GroupInner {
         pub failed: bool,
         pub registrations: Vec<GroupedRegistration>,
-        pub report: Rc<dyn Fn(Failure, Rc<dyn Fn() + Drop>) + Drop>,
+        pub report: Arc<dyn Fn(Failure, Arc<dyn Fn() + Send + Sync + Drop>) + Send + Sync + Drop>,
     }
 
     #[derive(Clone, Drop)]
     pub struct GroupedRegistration {
-        pub remove: Rc<dyn Fn() -> bool + Drop>,
-        pub notify: Rc<dyn Fn() + Drop>,
+        pub remove: Arc<dyn Fn() -> bool + Send + Sync + Drop>,
+        pub notify: Arc<dyn Fn() + Send + Sync + Drop>,
         // The owning State, for per-domain notification dedupe.
         pub owner: i64,
     }
 
-    pub fn group(report: Rc<dyn Fn(Failure, Rc<dyn Fn() + Drop>) + Drop>)
+    pub fn group(report: Arc<dyn Fn(Failure, Arc<dyn Fn() + Send + Sync + Drop>) + Send + Sync + Drop>)
             -> Group {
-        Group { inner: Rc::new(RefCell::new(GroupInner {
+        Group { inner: Arc::new(Mutex::new(GroupInner {
             failed: false, registrations: vec![], report })) }
     }
 
-    pub fn group_failed(group: &Group) -> bool { group.inner.borrow().failed }
+    pub fn group_failed(group: &Group) -> bool { group.inner.lock().failed }
 
     pub fn disable(group: &Group, failure: Failure) {
         let (registrations, report) = {
-            let mut inner = group.inner.borrow_mut();
+            let mut inner = group.inner.lock();
             if inner.failed { return; }
             inner.failed = true;
             (inner.registrations.clone(), inner.report.clone())
         };
-        let mut notifications: Vec<(i64, Rc<dyn Fn() + Drop>)> = vec![];
+        let mut notifications: Vec<(i64, Arc<dyn Fn() + Send + Sync + Drop>)> = vec![];
         for registration in &registrations {
             (registration.remove)();
             if !notifications.iter().any(|(owner, _)| *owner == registration.owner) {
@@ -59,16 +67,16 @@ pub mod state {
             }
         }
         notifications.reverse();
-        report(failure, Rc::new(move || {
+        report(failure, Arc::new(move || {
             for (_, notify) in &notifications { notify(); }
         }));
     }
 
     #[derive(Clone, Drop)]
     pub struct Batch {
-        pub active: Rc<RefCell<bool>>,
+        pub active: Arc<Mutex<bool>>,
         pub shutdown: bool,
-        pub notifications: Rc<RefCell<Vec<(i64, Rc<dyn Fn() + Drop>)>>>,
+        pub notifications: Arc<Mutex<Vec<(i64, Arc<dyn Fn() + Send + Sync + Drop>)>>>,
     }
 
     thread_local! {
@@ -78,7 +86,7 @@ pub mod state {
             RefCell::new(None);
     }
 
-    pub fn with_group<R: Drop>(group: Group, run: Rc<dyn Fn() -> R + Drop>)
+    pub fn with_group<R: Drop>(group: Group, run: Arc<dyn Fn() -> R + Send + Sync + Drop>)
             -> R {
         let previous = CURRENT_GROUP.with(|cell| {
             cell.borrow_mut().replace(group)
@@ -91,16 +99,16 @@ pub mod state {
     }
 
     pub fn run_batch<R: Drop>(shutdown: bool,
-            run: Rc<dyn Fn() -> R + Drop>) -> R {
+            run: Arc<dyn Fn() -> R + Send + Sync + Drop>) -> R {
         let join = CURRENT_BATCH.with(|cell| {
             match &*cell.borrow() {
-                Some(batch) => *batch.active.borrow() && !shutdown,
+                Some(batch) => *batch.active.lock() && !shutdown,
                 None => false,
             }
         });
         if join { return run(); }
-        let batch = Batch { active: Rc::new(RefCell::new(true)), shutdown,
-            notifications: Rc::new(RefCell::new(vec![])) };
+        let batch = Batch { active: Arc::new(Mutex::new(true)), shutdown,
+            notifications: Arc::new(Mutex::new(vec![])) };
         let previous = CURRENT_BATCH.with(|cell| {
             cell.borrow_mut().replace(batch.clone())
         });
@@ -109,8 +117,8 @@ pub mod state {
         // path only -- no fake first-error collection/recovery.
         let value = run();
         CURRENT_BATCH.with(|cell| { *cell.borrow_mut() = previous; });
-        *batch.active.borrow_mut() = false;
-        let mut notifications = batch.notifications.borrow().clone();
+        *batch.active.lock() = false;
+        let mut notifications = batch.notifications.lock().clone();
         notifications.reverse();
         for (_, notify) in notifications {
             notify();
@@ -118,33 +126,39 @@ pub mod state {
         value
     }
 
-    pub fn batch<R: Drop>(run: Rc<dyn Fn() -> R + Drop>) -> R {
+    pub fn batch<R: Drop>(run: Arc<dyn Fn() -> R + Send + Sync + Drop>) -> R {
         run_batch(false, run)
     }
 
-    pub fn shutdown<R: Drop>(run: Rc<dyn Fn() -> R + Drop>) -> R {
+    pub fn shutdown<R: Drop>(run: Arc<dyn Fn() -> R + Send + Sync + Drop>) -> R {
         run_batch(true, run)
     }
 
     // State.changes: notify only when the serialized projection
     // differs from the last notified value; first always runs.
     pub fn changes<S: Clone + Drop + 'static>(
-            project: Rc<dyn Fn(S) -> crate::json::Json + Drop>,
-            notify: Rc<dyn Fn(S) + Drop>) -> Rc<dyn Fn(S) + Drop> {
-        let published: Rc<RefCell<Option<String>>> =
-            Rc::new(RefCell::new(None));
-        Rc::new(move |state: S| {
+            project: Arc<dyn Fn(S) -> crate::json::Json + Send + Sync + Drop>,
+            notify: Arc<dyn Fn(S) + Send + Sync + Drop>) -> Arc<dyn Fn(S) + Send + Sync + Drop> {
+        let published: Arc<Mutex<Option<String>>> =
+            Arc::new(Mutex::new(None));
+        Arc::new(move |state: S| {
             let next = crate::json::to_string(&project(state.clone()));
-            if published.borrow().as_ref() != Some(&next) {
-                *published.borrow_mut() = Some(next);
-                notify(state);
-            }
+            let fresh = {
+                let mut published = published.lock();
+                if published.as_ref() == Some(&next) {
+                    false
+                } else {
+                    *published = Some(next);
+                    true
+                }
+            };
+            if fresh { notify(state); }
         })
     }
 
     #[derive(Clone, Drop)]
     pub struct Transform<E: Drop + 'static> {
-        pub run: Rc<dyn Fn(E) + Drop>,
+        pub run: Arc<dyn Fn(E) + Send + Sync + Drop>,
         pub transform_group: Option<Group>,
         pub id: i64,
     }
@@ -152,21 +166,21 @@ pub mod state {
     #[derive(Drop)]
     pub struct Inner<S: Drop + 'static, E: Drop + 'static> {
         pub name: String,
-        pub initial: Rc<dyn Fn() -> S + Drop>,
-        pub editor: Rc<dyn Fn(S) -> E + Drop>,
-        pub notify_state: Option<Rc<dyn Fn(S) + Drop>>,
+        pub initial: Arc<dyn Fn() -> S + Send + Sync + Drop>,
+        pub editor: Arc<dyn Fn(S) -> E + Send + Sync + Drop>,
+        pub notify_state: Option<Arc<dyn Fn(S) + Send + Sync + Drop>>,
         pub value: Option<S>,
         pub transforms: Vec<Transform<E>>,
         pub dirty: bool,
         pub closed: bool,
         pub version: i64,
-        pub notify_thunk: Option<Rc<dyn Fn() + Drop>>,
+        pub notify_thunk: Option<Arc<dyn Fn() + Send + Sync + Drop>>,
         pub next_transform_id: i64,
     }
 
     #[derive(Clone, Drop)]
     pub struct T<S: Drop + 'static, E: Drop + 'static> {
-        pub inner: Rc<RefCell<Inner<S, E>>>,
+        pub inner: Arc<Mutex<Inner<S, E>>>,
         pub owner_id: i64,
     }
 
@@ -176,16 +190,16 @@ pub mod state {
     static NEXT_OWNER: std::sync::Mutex<i64> = std::sync::Mutex::new(1);
 
     pub fn create<S: Drop + 'static, E: Drop + 'static>(name: Option<String>,
-            initial: Rc<dyn Fn() -> S + Drop>,
-            editor: Rc<dyn Fn(S) -> E + Drop>,
-            notify: Option<Rc<dyn Fn(S) + Drop>>) -> T<S, E> {
+            initial: Arc<dyn Fn() -> S + Send + Sync + Drop>,
+            editor: Arc<dyn Fn(S) -> E + Send + Sync + Drop>,
+            notify: Option<Arc<dyn Fn(S) + Send + Sync + Drop>>) -> T<S, E> {
         let owner_id = {
             let mut next = NEXT_OWNER.lock();
             let id = *next;
             *next += 1;
             id
         };
-        T { owner_id, inner: Rc::new(RefCell::new(Inner {
+        T { owner_id, inner: Arc::new(Mutex::new(Inner {
             name: name.unwrap_or_else(|| "anonymous".to_string()),
             initial, editor, notify_state: notify,
             value: None, transforms: vec![], dirty: true, closed: false,
@@ -194,18 +208,18 @@ pub mod state {
     }
 
     pub fn invalidate<S: Drop + 'static, E: Drop + 'static>(state: &T<S, E>) {
-        let mut inner = state.inner.borrow_mut();
+        let mut inner = state.inner.lock();
         inner.dirty = true;
         inner.version += 1;
     }
 
     pub fn revision<S: Drop + 'static, E: Drop + 'static>(state: &T<S, E>) -> i64 {
-        state.inner.borrow().version
+        state.inner.lock().version
     }
 
     pub fn get<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>) -> S {
         let (value, closed, dirty) = {
-            let inner = state.inner.borrow();
+            let inner = state.inner.lock();
             (inner.value.clone(), inner.closed, inner.dirty)
         };
         if let Some(value) = value {
@@ -213,14 +227,14 @@ pub mod state {
         } else if closed {
             // closed before the first read: the pre-lazy value was
             // the bare initial state, transforms never applied
-            let initial = state.inner.borrow().initial.clone();
+            let initial = state.inner.lock().initial.clone();
             let value = initial();
-            state.inner.borrow_mut().value = Some(value.clone());
+            state.inner.lock().value = Some(value.clone());
             return value;
         }
-        let started = state.inner.borrow().version;
+        let started = state.inner.lock().version;
         let (initial, editor_fn, transforms) = {
-            let inner = state.inner.borrow();
+            let inner = state.inner.lock();
             (inner.initial.clone(), inner.editor.clone(),
              inner.transforms.clone())
         };
@@ -234,50 +248,56 @@ pub mod state {
             // panic aborts, so run directly -- no fake
             // panic-to-disable recovery.
             run(editor);
-            if state.inner.borrow().version != started {
+            if state.inner.lock().version != started {
                 return get(state);
             }
         }
-        if state.inner.borrow().version != started {
+        if state.inner.lock().version != started {
             return get(state);
         }
-        let mut inner = state.inner.borrow_mut();
+        let mut inner = state.inner.lock();
         inner.value = Some(next.clone());
         inner.dirty = false;
         next
     }
 
     // One stable notify thunk per State, so a batch holds it once.
-    pub fn notify_thunk<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(
-            state: &T<S, E>) -> Rc<dyn Fn() + Drop> {
-        if let Some(thunk) = &state.inner.borrow().notify_thunk {
+    pub fn notify_thunk<S: Clone + Send + Drop + 'static, E: Clone + Drop + 'static>(
+            state: &T<S, E>) -> Arc<dyn Fn() + Send + Sync + Drop> {
+        let mut inner = state.inner.lock();
+        if let Some(thunk) = &inner.notify_thunk {
             return thunk.clone();
         }
-        let notify_state = state.inner.borrow().notify_state.clone();
+        let notify_state = inner.notify_state.clone();
         let state_clone = state.clone();
-        let thunk: Rc<dyn Fn() + Drop> = match notify_state {
-            None => Rc::new(|| {}),
-            Some(notify) => Rc::new(move || {
-                if !state_clone.inner.borrow().closed {
+        let thunk: Arc<dyn Fn() + Send + Sync + Drop> = match notify_state {
+            None => Arc::new(|| {}),
+            Some(notify) => Arc::new(move || {
+                let closed = state_clone.inner.lock().closed;
+                if !closed {
                     notify(get(&state_clone));
                 }
             }),
         };
-        state.inner.borrow_mut().notify_thunk = Some(thunk.clone());
+        inner.notify_thunk = Some(thunk.clone());
         thunk
     }
 
-    pub fn changed<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>) {
-        if state.inner.borrow().closed { return; }
+    pub fn changed<S: Clone + Send + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>) {
+        if state.inner.lock().closed { return; }
         invalidate(state);
         let batch = CURRENT_BATCH.with(|cell| cell.borrow().clone());
+        let batch = match batch {
+            Some(batch) if *batch.active.lock() => Some(batch),
+            _ => None,
+        };
         match batch {
-            Some(batch) if *batch.active.borrow() => {
+            Some(batch) => {
                 if batch.shutdown {
-                    state.inner.borrow_mut().closed = true;
+                    state.inner.lock().closed = true;
                 } else {
                     let notify = notify_thunk(state);
-                    let mut notifications = batch.notifications.borrow_mut();
+                    let mut notifications = batch.notifications.lock();
                     if !notifications.iter()
                             .any(|(owner, _)| *owner == state.owner_id) {
                         notifications.push((state.owner_id, notify));
@@ -288,40 +308,40 @@ pub mod state {
         }
     }
 
-    pub fn transform<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>,
-            update: Rc<dyn Fn(E) + Drop>) -> Rc<dyn Fn() + Drop> {
+    pub fn transform<S: Clone + Send + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>,
+            update: Arc<dyn Fn(E) + Send + Sync + Drop>) -> Arc<dyn Fn() + Send + Sync + Drop> {
         let group = CURRENT_GROUP.with(|cell| cell.borrow().clone());
         if let Some(group) = &group {
             if group_failed(group) {
-                return Rc::new(|| {});
+                return Arc::new(|| {});
             }
         }
         let entry_id = {
-            let mut inner = state.inner.borrow_mut();
+            let mut inner = state.inner.lock();
             let id = inner.next_transform_id;
             inner.next_transform_id += 1;
             id
         };
         let entry = Transform { run: update,
             transform_group: group.clone(), id: entry_id };
-        let registration_ref: Rc<RefCell<Option<GroupedRegistration>>> =
-            Rc::new(RefCell::new(None));
+        let registration_ref: Arc<Mutex<Option<GroupedRegistration>>> =
+            Arc::new(Mutex::new(None));
         let remove = {
             let state = state.clone();
             let group = group.clone();
             let registration_ref = registration_ref.clone();
-            Rc::new(move || -> bool {
-                let exists = state.inner.borrow().transforms.iter()
+            Arc::new(move || -> bool {
+                let exists = state.inner.lock().transforms.iter()
                     .any(|t| t.id == entry_id);
                 if !exists { return false; }
-                state.inner.borrow_mut().transforms
+                state.inner.lock().transforms
                     .retain(|t| t.id != entry_id);
                 if let Some(group) = &group {
-                    let registered = registration_ref.borrow().clone();
+                    let registered = registration_ref.lock().clone();
                     if let Some(registered) = registered {
-                        group.inner.borrow_mut().registrations.retain(|r| {
+                        group.inner.lock().registrations.retain(|r| {
                             !(r.owner == registered.owner
-                                && Rc::ptr_eq(&r.remove, &registered.remove))
+                                && Arc::ptr_eq(&r.remove, &registered.remove))
                         });
                     }
                 }
@@ -331,51 +351,52 @@ pub mod state {
         };
         let notify = {
             let state = state.clone();
-            Rc::new(move || changed(&state))
+            Arc::new(move || changed(&state))
         };
         let registration = GroupedRegistration {
             remove: remove.clone(), notify, owner: state.owner_id };
-        *registration_ref.borrow_mut() = Some(registration.clone());
-        state.inner.borrow_mut().transforms.push(entry);
+        *registration_ref.lock() = Some(registration.clone());
+        state.inner.lock().transforms.push(entry);
         if let Some(group) = &group {
-            group.inner.borrow_mut().registrations.push(registration);
+            group.inner.lock().registrations.push(registration);
         }
         changed(state);
         let state = state.clone();
-        Rc::new(move || {
+        Arc::new(move || {
             if remove() { changed(&state); }
         })
     }
 
-    pub fn reload<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>) {
+    pub fn reload<S: Clone + Send + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>) {
         changed(state);
     }
 }
 
 // ---------- domain registries over State ----------
 
+
 #[derive(Clone, Drop)]
 pub struct SeedThunks {
-    pub agent_seed: Rc<dyn Fn() -> Json + Drop>,
-    pub command_seed: Rc<dyn Fn() -> Json + Drop>,
-    pub skill_seed: Rc<dyn Fn() -> Json + Drop>,
-    pub provider_seed: Rc<dyn Fn() -> Json + Drop>,
-    pub model_seed: Rc<dyn Fn() -> Json + Drop>,
+    pub agent_seed: Arc<dyn Fn() -> Json + Send + Sync + Drop>,
+    pub command_seed: Arc<dyn Fn() -> Json + Send + Sync + Drop>,
+    pub skill_seed: Arc<dyn Fn() -> Json + Send + Sync + Drop>,
+    pub provider_seed: Arc<dyn Fn() -> Json + Send + Sync + Drop>,
+    pub model_seed: Arc<dyn Fn() -> Json + Send + Sync + Drop>,
 }
 
 pub fn empty_seed_thunks() -> SeedThunks {
-    let empty: Rc<dyn Fn() -> Json + Drop> =
-        Rc::new(|| Json::Object(vec![]));
+    let empty: Arc<dyn Fn() -> Json + Send + Sync + Drop> =
+        Arc::new(|| Json::Object(vec![]));
     SeedThunks { agent_seed: empty.clone(), command_seed: empty.clone(),
         skill_seed: empty.clone(), provider_seed: empty.clone(),
         model_seed: empty }
 }
 
-pub type AgentCell = Rc<RefCell<AgentState>>;
-pub type CommandCell = Rc<RefCell<CommandState>>;
-pub type SkillCell = Rc<RefCell<SkillState>>;
-pub type ProviderCell = Rc<RefCell<ProviderState>>;
-pub type ModelCell = Rc<RefCell<ModelState>>;
+pub type AgentCell = Arc<Mutex<AgentState>>;
+pub type CommandCell = Arc<Mutex<CommandState>>;
+pub type SkillCell = Arc<Mutex<SkillState>>;
+pub type ProviderCell = Arc<Mutex<ProviderState>>;
+pub type ModelCell = Arc<Mutex<ModelState>>;
 
 #[derive(Clone, Drop)]
 pub struct DomainRegistry {
@@ -384,7 +405,7 @@ pub struct DomainRegistry {
     pub skills: state::T<SkillCell, SkillEditor>,
     pub providers: state::T<ProviderCell, ProviderEditor>,
     pub models: state::T<ModelCell, ModelEditor>,
-    pub events: Rc<RefCell<Vec<String>>>,
+    pub events: Arc<Mutex<Vec<String>>>,
 }
 
 pub fn agent_state_of_json(value: &Json) -> AgentState {
@@ -472,10 +493,10 @@ pub fn model_state_of_json(providers: ProviderState, value: &Json)
 // Editors mutate a ref cell so State rebuilds produce fresh state
 // values while earlier reads stay untouched.
 pub fn agent_editor_ref(cell: AgentCell) -> AgentEditor {
-    let (editor, get) = agent_editor(cell.borrow().clone());
+    let (editor, get) = agent_editor(cell.lock().clone());
     let sync = {
         let (cell, get) = (cell.clone(), get.clone());
-        Rc::new(move || { *cell.borrow_mut() = get(); })
+        Rc::new(move || { let value = get(); *cell.lock() = value; })
     };
     let (inner, sync1) = (editor.agent_default.clone(), sync.clone());
     let agent_default = Rc::new(move |id| { inner(id); sync1(); });
@@ -488,19 +509,20 @@ pub fn agent_editor_ref(cell: AgentCell) -> AgentEditor {
 }
 
 pub fn command_editor_ref(cell: CommandCell) -> CommandEditor {
-    let (editor, get) = command_editor(cell.borrow().clone());
+    let (editor, get) = command_editor(cell.lock().clone());
     let inner = editor.command_add.clone();
     CommandEditor { command_add: Rc::new(move |definition| {
         inner(definition);
-        *cell.borrow_mut() = get();
+        let value = get();
+        *cell.lock() = value;
     }) }
 }
 
 pub fn skill_editor_ref(cell: SkillCell) -> SkillEditor {
-    let (editor, get) = skill_editor(cell.borrow().clone());
+    let (editor, get) = skill_editor(cell.lock().clone());
     let sync = {
         let (cell, get) = (cell.clone(), get.clone());
-        Rc::new(move || { *cell.borrow_mut() = get(); })
+        Rc::new(move || { let value = get(); *cell.lock() = value; })
     };
     let (inner, sync1) = (editor.skill_add.clone(), sync.clone());
     let skill_add = Rc::new(move |skill| { inner(skill); sync1(); });
@@ -513,10 +535,10 @@ pub fn skill_editor_ref(cell: SkillCell) -> SkillEditor {
 }
 
 pub fn provider_editor_ref(cell: ProviderCell) -> ProviderEditor {
-    let (editor, get) = provider_editor(cell.borrow().clone());
+    let (editor, get) = provider_editor(cell.lock().clone());
     let sync = {
         let (cell, get) = (cell.clone(), get.clone());
-        Rc::new(move || { *cell.borrow_mut() = get(); })
+        Rc::new(move || { let value = get(); *cell.lock() = value; })
     };
     macro_rules! wrap {
         ($field:ident, $sync:expr) => {{
@@ -541,10 +563,10 @@ pub fn provider_editor_ref(cell: ProviderCell) -> ProviderEditor {
 }
 
 pub fn model_editor_ref(cell: ModelCell) -> ModelEditor {
-    let (editor, get) = model_editor(cell.borrow().clone());
+    let (editor, get) = model_editor(cell.lock().clone());
     let sync = {
         let (cell, get) = (cell.clone(), get.clone());
-        Rc::new(move || { *cell.borrow_mut() = get(); })
+        Rc::new(move || { let value = get(); *cell.lock() = value; })
     };
     let (inner, sync1) = (editor.model_update.clone(), sync.clone());
     let model_update = Rc::new(move |p, m, update| { inner(p, m, update); sync1(); });
@@ -561,87 +583,111 @@ pub fn model_editor_ref(cell: ModelCell) -> ModelEditor {
 
 // Per-domain seed thunks: each domain parses its slice only on
 // first read (State initial is lazy), so a registry nobody reads
-// never builds or parses the whole-catalog seed.
+// never builds or parses the whole-catalog seed. Seed caches are
+// Arc<Mutex<_>> and the seed thunks Arc<dyn Fn + Send + Sync>, as
+// state::create requires; parsing runs outside the cache lock.
 pub fn create_registry_lazy(seed: Option<SeedThunks>,
-        on_event: Option<Rc<dyn Fn(String) + Drop>>) -> DomainRegistry {
+        on_event: Option<Arc<dyn Fn(String) + Send + Sync + Drop>>)
+        -> DomainRegistry {
     let seed = seed.unwrap_or_else(empty_seed_thunks);
-    let events: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(vec![]));
-    let publish: Rc<dyn Fn(String) + Drop> = {
+    let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
+    let publish: Arc<dyn Fn(String) + Send + Sync + Drop> = {
         let events = events.clone();
-        Rc::new(move |event: String| {
-            events.borrow_mut().push(event.clone());
+        Arc::new(move |event: String| {
+            events.lock().push(event.clone());
             if let Some(on_event) = &on_event { on_event(event); }
         })
     };
-    let agent_seed: Rc<RefCell<Option<AgentState>>> = Rc::new(RefCell::new(None));
-    let command_seed: Rc<RefCell<Option<CommandState>>> = Rc::new(RefCell::new(None));
-    let skill_seed: Rc<RefCell<Option<SkillState>>> = Rc::new(RefCell::new(None));
-    let provider_seed: Rc<RefCell<Option<ProviderState>>> = Rc::new(RefCell::new(None));
-    let model_seed: Rc<RefCell<Option<ModelState>>> = Rc::new(RefCell::new(None));
+    let agent_seed: Arc<Mutex<Option<AgentState>>> =
+        Arc::new(Mutex::new(None));
+    let command_seed: Arc<Mutex<Option<CommandState>>> =
+        Arc::new(Mutex::new(None));
+    let skill_seed: Arc<Mutex<Option<SkillState>>> =
+        Arc::new(Mutex::new(None));
+    let provider_seed: Arc<Mutex<Option<ProviderState>>> =
+        Arc::new(Mutex::new(None));
+    let model_seed: Arc<Mutex<Option<ModelState>>> =
+        Arc::new(Mutex::new(None));
     let agents = {
         let (seed_fn, cache, publish) =
             (seed.agent_seed.clone(), agent_seed.clone(), publish.clone());
         state::create(Some("agent".into()),
-            Rc::new(move || {
-                if cache.borrow().is_none() {
-                    *cache.borrow_mut() =
-                        Some(agent_state_of_json(&seed_fn()));
-                }
-                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            Arc::new(move || {
+                let value = match cache.lock().clone() {
+                    Some(value) => value,
+                    None => {
+                        let value = agent_state_of_json(&seed_fn());
+                        *cache.lock() = Some(value.clone());
+                        value
+                    }
+                };
+                Arc::new(Mutex::new(value))
             }),
-            Rc::new(agent_editor_ref),
+            Arc::new(agent_editor_ref),
             Some(state::changes(
-                Rc::new(|cell: AgentCell| Json::Array(
-                    agent_list_sorted(&cell.borrow()))),
-                Rc::new(move |_| publish("agent.updated".into())))))
+                Arc::new(|cell: AgentCell| Json::Array(
+                    agent_list_sorted(&cell.lock()))),
+                Arc::new(move |_| publish("agent.updated".into())))))
     };
     let commands = {
         let (seed_fn, cache, publish) =
             (seed.command_seed.clone(), command_seed.clone(), publish.clone());
         state::create(Some("command".into()),
-            Rc::new(move || {
-                if cache.borrow().is_none() {
-                    *cache.borrow_mut() =
-                        Some(command_state_of_json(&seed_fn()));
-                }
-                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            Arc::new(move || {
+                let value = match cache.lock().clone() {
+                    Some(value) => value,
+                    None => {
+                        let value = command_state_of_json(&seed_fn());
+                        *cache.lock() = Some(value.clone());
+                        value
+                    }
+                };
+                Arc::new(Mutex::new(value))
             }),
-            Rc::new(command_editor_ref),
+            Arc::new(command_editor_ref),
             Some(state::changes(
-                Rc::new(|cell: CommandCell| Json::Array(
-                    cell.borrow().iter().map(|(_, c)| c.clone()).collect())),
-                Rc::new(move |_| publish("command.updated".into())))))
+                Arc::new(|cell: CommandCell| Json::Array(
+                    cell.lock().iter().map(|(_, c)| c.clone()).collect())),
+                Arc::new(move |_| publish("command.updated".into())))))
     };
     let skills = {
         let (seed_fn, cache, publish) =
             (seed.skill_seed.clone(), skill_seed.clone(), publish.clone());
         state::create(Some("skill".into()),
-            Rc::new(move || {
-                if cache.borrow().is_none() {
-                    *cache.borrow_mut() =
-                        Some(skill_state_of_json(&seed_fn()));
-                }
-                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            Arc::new(move || {
+                let value = match cache.lock().clone() {
+                    Some(value) => value,
+                    None => {
+                        let value = skill_state_of_json(&seed_fn());
+                        *cache.lock() = Some(value.clone());
+                        value
+                    }
+                };
+                Arc::new(Mutex::new(value))
             }),
-            Rc::new(skill_editor_ref),
+            Arc::new(skill_editor_ref),
             Some(state::changes(
-                Rc::new(|cell: SkillCell| Json::Array(
-                    cell.borrow().iter().map(|(_, s)| s.clone()).collect())),
-                Rc::new(move |_| publish("skill.updated".into())))))
+                Arc::new(|cell: SkillCell| Json::Array(
+                    cell.lock().iter().map(|(_, s)| s.clone()).collect())),
+                Arc::new(move |_| publish("skill.updated".into())))))
     };
     let providers = {
         let (seed_fn, cache, publish) =
             (seed.provider_seed.clone(), provider_seed.clone(), publish.clone());
         state::create(Some("provider".into()),
-            Rc::new(move || {
-                if cache.borrow().is_none() {
-                    *cache.borrow_mut() =
-                        Some(provider_state_of_json(&seed_fn()));
-                }
-                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            Arc::new(move || {
+                let value = match cache.lock().clone() {
+                    Some(value) => value,
+                    None => {
+                        let value = provider_state_of_json(&seed_fn());
+                        *cache.lock() = Some(value.clone());
+                        value
+                    }
+                };
+                Arc::new(Mutex::new(value))
             }),
-            Rc::new(provider_editor_ref),
-            Some(Rc::new(move |_| publish("provider.updated".into()))))
+            Arc::new(provider_editor_ref),
+            Some(Arc::new(move |_| publish("provider.updated".into()))))
     };
     let models = {
         let (seed_fn, cache, publish) =
@@ -649,37 +695,49 @@ pub fn create_registry_lazy(seed: Option<SeedThunks>,
         let (provider_fn, provider_cache) =
             (seed.provider_seed.clone(), provider_seed.clone());
         state::create(Some("model".into()),
-            Rc::new(move || {
-                if cache.borrow().is_none() {
-                    if provider_cache.borrow().is_none() {
-                        *provider_cache.borrow_mut() =
-                            Some(provider_state_of_json(&provider_fn()));
+            Arc::new(move || {
+                let value = match cache.lock().clone() {
+                    Some(value) => value,
+                    None => {
+                        let providers =
+                            match provider_cache.lock().clone() {
+                                Some(value) => value,
+                                None => {
+                                    let value = provider_state_of_json(
+                                        &provider_fn());
+                                    *provider_cache.lock() =
+                                        Some(value.clone());
+                                    value
+                                }
+                            };
+                        let value =
+                            model_state_of_json(providers, &seed_fn());
+                        *cache.lock() = Some(value.clone());
+                        value
                     }
-                    let providers =
-                        provider_cache.borrow().clone().unwrap();
-                    *cache.borrow_mut() =
-                        Some(model_state_of_json(providers, &seed_fn()));
-                }
-                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+                };
+                Arc::new(Mutex::new(value))
             }),
-            Rc::new(model_editor_ref),
-            Some(Rc::new(move |_| publish("model.updated".into()))))
+            Arc::new(model_editor_ref),
+            Some(Arc::new(move |_| publish("model.updated".into()))))
     };
     DomainRegistry { agents, commands, skills, providers, models, events }
 }
 
 pub fn create_registry(seed: Option<Json>,
-        on_event: Option<Rc<dyn Fn(String) + Drop>>) -> DomainRegistry {
+        on_event: Option<Arc<dyn Fn(String) + Send + Sync + Drop>>)
+        -> DomainRegistry {
     let seed = seed.unwrap_or_else(|| Json::Object(vec![]));
-    let seed_field = {
+    let seed_field: Arc<dyn Fn(&str) -> Json + Send + Sync + Drop> = {
         let seed = seed.clone();
-        Rc::new(move |name: &str| {
+        Arc::new(move |name: &str| {
             field(name, &seed).unwrap_or_else(|| Json::Object(vec![]))
         })
     };
     let make = |name: &'static str| {
         let seed_field = seed_field.clone();
-        Rc::new(move || seed_field(name)) as Rc<dyn Fn() -> Json + Drop>
+        Arc::new(move || seed_field(name))
+            as Arc<dyn Fn() -> Json + Send + Sync + Drop>
     };
     create_registry_lazy(Some(SeedThunks {
         agent_seed: make("agent"), command_seed: make("command"),
@@ -689,22 +747,22 @@ pub fn create_registry(seed: Option<Json>,
 }
 
 pub fn registry_agents(registry: &DomainRegistry) -> AgentState {
-    state::get(&registry.agents).borrow().clone()
+    state::get(&registry.agents).lock().clone()
 }
 pub fn registry_commands(registry: &DomainRegistry) -> CommandState {
-    state::get(&registry.commands).borrow().clone()
+    state::get(&registry.commands).lock().clone()
 }
 pub fn registry_skills(registry: &DomainRegistry) -> SkillState {
-    state::get(&registry.skills).borrow().clone()
+    state::get(&registry.skills).lock().clone()
 }
 pub fn registry_providers(registry: &DomainRegistry) -> ProviderState {
-    state::get(&registry.providers).borrow().clone()
+    state::get(&registry.providers).lock().clone()
 }
 pub fn registry_models(registry: &DomainRegistry) -> ModelState {
-    state::get(&registry.models).borrow().clone()
+    state::get(&registry.models).lock().clone()
 }
 pub fn registry_events(registry: &DomainRegistry) -> Vec<String> {
-    registry.events.borrow().clone()
+    registry.events.lock().clone()
 }
 
 // Seed shape plugin_js load expects (record.seed).
@@ -754,26 +812,27 @@ pub fn registry_seed_json(registry: &DomainRegistry) -> Json {
 // reports through [report]; dispose removes the plugin's
 // contribution and rebuilds.
 pub fn apply_snapshot(registry: &DomainRegistry,
-        report: Rc<dyn Fn(String, String) + Drop>, snapshot: &Json)
-        -> Rc<dyn Fn() + Drop> {
-    let group = state::group(Rc::new(move |failure: state::Failure, refresh| {
+        report: Arc<dyn Fn(String, String) + Send + Sync + Drop>,
+        snapshot: &Json)
+        -> Arc<dyn Fn() + Send + Sync + Drop> {
+    let group = state::group(Arc::new(move |failure: state::Failure, refresh| {
         report(failure.state, failure.cause);
         refresh();
     }));
-    let disposers: Rc<RefCell<Vec<Rc<dyn Fn() + Drop>>>> =
-        Rc::new(RefCell::new(vec![]));
+    let disposers: Arc<Mutex<Vec<Arc<dyn Fn() + Send + Sync + Drop>>>> =
+        Arc::new(Mutex::new(vec![]));
     let registry = registry.clone();
     let snapshot = snapshot.clone();
     let disposers_inner = disposers.clone();
-    state::with_group(group, Rc::new(move || {
+    state::with_group(group, Arc::new(move || {
         let registry = registry.clone();
         let snapshot = snapshot.clone();
         let disposers = disposers_inner.clone();
-        state::batch(Rc::new(move || {
+        state::batch(Arc::new(move || {
             if let Some(agent) = field("agent", &snapshot) {
                 let state = agent_state_of_json(&agent);
-                disposers.borrow_mut().push(state::transform(
-                    &registry.agents, Rc::new(move |editor: AgentEditor| {
+                let dispose = state::transform(
+                    &registry.agents, Arc::new(move |editor: AgentEditor| {
                         for (id, value) in &state.agents {
                             let value = value.clone();
                             (editor.agent_update)(id.clone(),
@@ -782,39 +841,43 @@ pub fn apply_snapshot(registry: &DomainRegistry,
                         if let Some(id) = &state.default {
                             (editor.agent_default)(Some(id.clone()));
                         }
-                    })));
+                    }));
+                disposers.lock().push(dispose);
             }
             if let Some(command) = field("command", &snapshot) {
                 let state = command_state_of_json(&command);
-                disposers.borrow_mut().push(state::transform(
-                    &registry.commands, Rc::new(move |editor: CommandEditor| {
+                let dispose = state::transform(
+                    &registry.commands, Arc::new(move |editor: CommandEditor| {
                         for (_, value) in &state {
                             (editor.command_add)(clone_json(value));
                         }
-                    })));
+                    }));
+                disposers.lock().push(dispose);
             }
             if let Some(skill) = field("skill", &snapshot) {
                 let state = skill_state_of_json(&skill);
-                disposers.borrow_mut().push(state::transform(
-                    &registry.skills, Rc::new(move |editor: SkillEditor| {
+                let dispose = state::transform(
+                    &registry.skills, Arc::new(move |editor: SkillEditor| {
                         for (_, value) in &state {
                             (editor.skill_add)(clone_json(value));
                         }
-                    })));
+                    }));
+                disposers.lock().push(dispose);
             }
             if let Some(provider) = field("provider", &snapshot) {
                 let state = provider_state_of_json(&provider);
-                disposers.borrow_mut().push(state::transform(
-                    &registry.providers, Rc::new(move |editor: ProviderEditor| {
+                let dispose = state::transform(
+                    &registry.providers, Arc::new(move |editor: ProviderEditor| {
                         for (_, record) in &state {
                             (editor.provider_add)(record.clone());
                         }
-                    })));
+                    }));
+                disposers.lock().push(dispose);
             }
             if let Some(model) = field("model", &snapshot) {
                 let state = model_state_of_json(vec![], &model);
-                disposers.borrow_mut().push(state::transform(
-                    &registry.models, Rc::new(move |editor: ModelEditor| {
+                let dispose = state::transform(
+                    &registry.models, Arc::new(move |editor: ModelEditor| {
                         for (provider_id, models) in &state.models {
                             for (model_id, value) in models {
                                 let value = value.clone();
@@ -828,14 +891,16 @@ pub fn apply_snapshot(registry: &DomainRegistry,
                             (editor.model_default_set)(
                                 provider_id.clone(), model_id.clone());
                         }
-                    })));
+                    }));
+                disposers.lock().push(dispose);
             }
         }))
     }));
-    Rc::new(move || {
+    Arc::new(move || {
         let disposers = disposers.clone();
-        state::batch(Rc::new(move || {
-            for dispose in disposers.borrow().iter() { dispose(); }
+        state::batch(Arc::new(move || {
+            let disposers = disposers.lock().clone();
+            for dispose in disposers { dispose(); }
         }))
     })
 }

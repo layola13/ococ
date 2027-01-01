@@ -116,22 +116,22 @@ pub fn dequeue(hold_queue: bool, state: super::State) -> (super::State, super::A
                     state.clone(),
                     entry.pending_text.clone(),
                 );
-                let live = crate::tui_live::begin_turn(None, state.live.clone(), &entry.pending_text);
+                let live = crate::tui_live::begin_turn(None, super::clone_live(&state.live), &entry.pending_text);
                 (({ let __rt_f0 = live; let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd }), super::Action::Submit(entry.pending_text.clone()))
             },
         (state, None) => (state, super::Action::Continue),
     }
 }
 pub fn finish_turn(state: super::State) -> (super::State, super::Action) {
-    let (live, _error) = crate::tui_live::finish_turn(state.live.clone());
+    let (live, _error) = crate::tui_live::finish_turn(super::clone_live(&state.live));
     super::dequeue(false, ({ let __rt_f0 = live; let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd }))
 }
 pub fn fail_turn(state: super::State, message: String) -> (super::State, super::Action) {
-    let (live, _) = crate::tui_live::fail_turn(state.live.clone(), message.clone());
+    let (live, _) = crate::tui_live::fail_turn(super::clone_live(&state.live), message.clone());
     super::dequeue(false, ({ let __rt_f0 = live; let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd }))
 }
 pub fn interrupt_turn(state: super::State) -> (super::State, super::Action) {
-    super::dequeue(false, ({ let __rt_f0 = crate::tui_live::interrupt_turn(state.live.clone()); let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd }))
+    super::dequeue(false, ({ let __rt_f0 = crate::tui_live::interrupt_turn(super::clone_live(&state.live)); let mut __rt_upd: super::State = state.clone(); __rt_upd.live = __rt_f0; __rt_upd }))
 }
 pub static drive_mutex: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub static drive_lock_owner: std::sync::LazyLock<super::RtRef<i64>> =
@@ -374,7 +374,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
         )
         }
     };
-    let (mut drive_session, mut live0, mut prompt) = (session.clone(), live.clone(), prompt.clone());
+    let (mut drive_session, mut live0, mut prompt) = (session.clone(), super::clone_live(&live), prompt.clone());
     loop {
         let session_id = crate::session::id(&drive_session);
         match super::drive_claim(session_id.clone()) {
@@ -386,7 +386,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                     super::with_state_lock(
                     move || if crate::session::id(&super::tui((*state_c.lock()).clone()).session) == session_id_c {
                         *state_c.lock() = super::show_toast(None,
-                            ({ let __rt_f0 = ({ let __rt_f0 = crate::tui_live::Phase::Idle; let __rt_f1 = None; let mut __rt_upd: crate::tui_live::State = ((*state_c.lock()).clone()).live.clone(); __rt_upd.phase = __rt_f0; __rt_upd.turn = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = super::queue_submitted((*state_c.lock()).clone(), prompt_c.clone()); __rt_upd.live = __rt_f0; __rt_upd }),
+                            ({ let __rt_f0 = ({ let __rt_f0 = crate::tui_live::Phase::Idle; let __rt_f1 = None; let mut __rt_upd: crate::tui_live::State = super::clone_live(&((*state_c.lock()).clone()).live); __rt_upd.phase = __rt_f0; __rt_upd.turn = __rt_f1; __rt_upd }); let mut __rt_upd: super::State = super::queue_submitted((*state_c.lock()).clone(), prompt_c.clone()); __rt_upd.live = __rt_f0; __rt_upd }),
                             crate::tui_screens::toast_make(None, 8000, None, None, None, false, crate::tui_screens::ToastVariant::Toast_info, "Session is running in another terminal — prompt queued. Press esc twice to interrupt it.".to_string()),
                         )
                     },
@@ -453,7 +453,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                         let transport = transport.clone();
                         move |text: String| {
                         let session = super::tui((*state.lock()).clone()).session;
-                        let live = ((*state.lock()).clone()).live.clone();
+                        let live = super::clone_live(&((*state.lock()).clone()).live);
                         if super::drive_running(crate::session::id(&session)) {
                             *state.lock() = super::queue_submitted((*state.lock()).clone(), text.clone())
                         } else {
@@ -493,7 +493,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                         move || match poll_event.clone() {
                             None =>
                                 match poll_interrupt.clone() {
-                                    Some(poll) => (poll)(((*state.lock()).clone()).live.clone()),
+                                    Some(poll) => (poll)(super::clone_live(&((*state.lock()).clone()).live)),
                                     None => (*interrupt_flag.lock()).clone(),
                                 },
                             Some(poll_event) =>
@@ -586,7 +586,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                         std::thread::spawn(move || while !((*poller_stop.lock()).clone()) {
                             std::thread::sleep(std::time::Duration::from_secs_f64(0.05));
                             if !((*poller_stop.lock()).clone()) {
-                                { let _ = (poll_interrupt)(((*state.lock()).clone()).live.clone()); }
+                                { let _ = (poll_interrupt)(super::clone_live(&((*state.lock()).clone()).live)); }
                             }
                         })
                     });
@@ -607,18 +607,18 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                                         ((*state.lock()).clone()).live.interrupt_armed_at
                                     } else {
                                         None
-                                    }; let __rt_f1 = ((*state.lock()).clone()).live.interrupt_clear_at; let __rt_f2 = ({ let __rt_f0 = ((*state.lock()).clone()).live.app.leader.clone(); let __rt_f1 = ((*state.lock()).clone()).live.app.pasting; let __rt_f2 = ((*state.lock()).clone()).live.app.mouse.clone(); let __rt_f3 = ((*state.lock()).clone()).live.app.width; let __rt_f4 = ((*state.lock()).clone()).live.app.height; let __rt_f5 = ({ let __rt_f0 = app.tui.session.clone(); let mut __rt_upd: crate::tui::State = current.clone(); __rt_upd.session = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.leader = __rt_f0; __rt_upd.pasting = __rt_f1; __rt_upd.mouse = __rt_f2; __rt_upd.width = __rt_f3; __rt_upd.height = __rt_f4; __rt_upd.tui = __rt_f5; __rt_upd }); let mut __rt_upd: crate::tui_live::State = live.clone(); __rt_upd.interrupt_armed_at = __rt_f0; __rt_upd.interrupt_clear_at = __rt_f1; __rt_upd.app = __rt_f2; __rt_upd })
+                                    }; let __rt_f1 = ((*state.lock()).clone()).live.interrupt_clear_at; let __rt_f2 = ({ let __rt_f0 = ((*state.lock()).clone()).live.app.leader.clone(); let __rt_f1 = ((*state.lock()).clone()).live.app.pasting; let __rt_f2 = ((*state.lock()).clone()).live.app.mouse.clone(); let __rt_f3 = ((*state.lock()).clone()).live.app.width; let __rt_f4 = ((*state.lock()).clone()).live.app.height; let __rt_f5 = ({ let __rt_f0 = app.tui.session.clone(); let mut __rt_upd: crate::tui::State = current.clone(); __rt_upd.session = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.leader = __rt_f0; __rt_upd.pasting = __rt_f1; __rt_upd.mouse = __rt_f2; __rt_upd.width = __rt_f3; __rt_upd.height = __rt_f4; __rt_upd.tui = __rt_f5; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&live); __rt_upd.interrupt_armed_at = __rt_f0; __rt_upd.interrupt_clear_at = __rt_f1; __rt_upd.app = __rt_f2; __rt_upd })
                             } else {
-                                live.clone()
+                                super::clone_live(&live)
                             };
                             let live_by_session =
-                                super::rt_cons((session_id.clone(), live.clone()), ((*state.lock()).clone()).live_by_session.clone()
+                                super::rt_cons((session_id.clone(), super::clone_live(&live)), super::clone_live_by_session(&((*state.lock()).clone()).live_by_session)
                 .into_iter().filter(|(id, _)| id != &session_id)
                     .collect::<Vec<_>>());
                             *state.lock() = if current_id == session_id {
-                                ({ let __rt_f0 = live.clone(); let __rt_f1 = live_by_session.clone(); let mut __rt_upd: super::State = (*state.lock()).clone(); __rt_upd.live = __rt_f0; __rt_upd.live_by_session = __rt_f1; __rt_upd })
+                                ({ let __rt_f0 = super::clone_live(&live); let __rt_f1 = super::clone_live_by_session(&live_by_session); let mut __rt_upd: super::State = (*state.lock()).clone(); __rt_upd.live = __rt_f0; __rt_upd.live_by_session = __rt_f1; __rt_upd })
                             } else {
-                                ({ let __rt_f0 = live_by_session.clone(); let mut __rt_upd: super::State = (*state.lock()).clone(); __rt_upd.live_by_session = __rt_f0; __rt_upd });
+                                ({ let __rt_f0 = super::clone_live_by_session(&live_by_session); let mut __rt_upd: super::State = (*state.lock()).clone(); __rt_upd.live_by_session = __rt_f0; __rt_upd });
                                 match ((*state.lock()).clone()).split {
                                     Some(pane) if pane.other_id == session_id => *state.lock() = super::split_refresh(None, Some(true), (*state.lock()).clone()),
                                     _ => (),
@@ -647,9 +647,9 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                             let live0 = live0.clone();
                             let prompt = prompt.clone();
                             crate::tui_live::drive(
-                            Some(move |live: &crate::tui_live::State| (on_render)((merge_live)(live.clone()))),
+                            Some(move |live: &crate::tui_live::State| (on_render)((merge_live)(super::clone_live(live)))),
                             ask,
-                            Some(move |live: &crate::tui_live::State| (poll_interrupt)(live.clone())),
+                            Some(move |live: &crate::tui_live::State| (poll_interrupt)(super::clone_live(live))),
                             Some(move |session: crate::session::Session| {
                             match on_settle.clone() { Some(settle) => (settle)(session.clone()), None => () }
                             (*super::turn_settled_hook().lock())(session.clone());
@@ -664,7 +664,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                         match poller { Some(thread) => thread.join(), None => () }
                         __rt_result
                     };
-                    { let _ = (merge_live)(live.clone()); }
+                    { let _ = (merge_live)(super::clone_live(&live)); }
                     let applied_revert = {
                         let state = state.clone();
                         let session_id = session_id.clone();
@@ -699,7 +699,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                                         *state.lock() = next_state.clone();
                                         let admit_state = {
                                         let app = ((*state.lock()).clone()).live.app.clone();
-                                        ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = target_session.clone().unwrap_or_else(|| app.tui.session.clone()); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.session = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = ((*state.lock()).clone()).live.clone(); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = (*state.lock()).clone(); __rt_upd.live = __rt_f0; __rt_upd })
+                                        ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = ({ let __rt_f0 = target_session.clone().unwrap_or_else(|| app.tui.session.clone()); let mut __rt_upd: crate::tui::State = app.tui.clone(); __rt_upd.session = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.tui = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&((*state.lock()).clone()).live); __rt_upd.app = __rt_f0; __rt_upd }); let mut __rt_upd: super::State = (*state.lock()).clone(); __rt_upd.live = __rt_f0; __rt_upd })
                                     };
                                         if super::is_goal_command_text(entry.pending_text.clone()) {
                                             super::stash_goal_submit(
@@ -736,7 +736,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                             Some(entry) => {
                                 again = Some((
                                     drive_session.clone(),
-                                    crate::tui_live::begin_turn(None, live.clone(), &entry.pending_text),
+                                    crate::tui_live::begin_turn(None, super::clone_live(&live), &entry.pending_text),
                                     entry.pending_text.clone(),
                                 ));
                                 result.clone()
@@ -753,7 +753,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                                                     current.clone(),
                                                     crate::tui_live::begin_turn(
                                                         None,
-                                                        ((*state.lock()).clone()).live.clone(),
+                                                        super::clone_live(&((*state.lock()).clone()).live),
                                                         &entry.pending_text,
                                                     ),
                                                     entry.pending_text.clone(),

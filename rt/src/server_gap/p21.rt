@@ -185,7 +185,7 @@ pub fn handler(state: &mut State, request: &crate::http_server::Request, route: 
                     Some((id, value @ crate::credential::Value::OAuth { .. })) => {
                         let mut store = crate::credential::create_store();
                         let _ = crate::credential::create(&mut store, Some(id.clone()), None, None, "opencode".to_string(), value.clone());
-                        match crate::oauth_exec::resolve_credential(env.get(), &store, None, id) {
+                        match crate::oauth_exec::resolve_credential(env.get(), &mut store, None, id) {
                             Ok(Some(refreshed)) => {
                                 if refreshed == *value {
                                     Ok(Some(refreshed))

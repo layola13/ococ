@@ -185,7 +185,7 @@ pub fn evaluate_template(
     template: &str,
     input: &str,
 ) -> Result<String, String> {
-    let args = mcp_wiring::parse_arguments(input);
+    let args = mcp_wiring::parse_arguments_positional(input);
     let bytes = template.as_bytes();
     let length = template.len();
     #[derive(Clone, Copy, PartialEq, Drop)]
@@ -367,7 +367,7 @@ pub fn commands_with(
         .iter()
         .map(|prompt| {
             (
-                mcp_wiring::prompt_command_name(prompt),
+                mcp_wiring::prompt_command_name(&prompt.server, &prompt.name),
                 prompt.description.clone(),
             )
         })

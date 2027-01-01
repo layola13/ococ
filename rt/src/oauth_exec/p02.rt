@@ -175,8 +175,8 @@ pub fn verify_rs256( jwks: &Json, token: &str, ) -> Result<(), String> {
     let kid = match &header_json {
         Some(json) => jstring(json, "kid"), None => None,
     };
-    let keys: Vec<&Json> = match crate::json::find("keys", jwks) {
-        Some(Json::Array(keys)) => keys.iter().collect(), _ => Vec::new(),
+    let keys: Vec<Json> = match crate::json::find("keys", jwks) {
+        Some(Json::Array(keys)) => keys, _ => Vec::new(),
     };
     let key = keys.iter().find(|key| {
         (match jstring(key, "kty") {
@@ -285,15 +285,15 @@ pub fn copilot_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::Answ
         return Err("Enterprise URL is required".to_string());
     }
     let domain = if enterprise {
-        crate::provider_plugins::copilot::normalize_domain( enterprise_url.unwrap_or_default(), )
+        crate::provider_plugins::copilot::normalize_domain( &enterprise_url.unwrap_or_default(), )
     } else {
         "github.com".to_string()
     };
     let headers = vec![
         ("Accept".to_string(), "application/json".to_string()), ( "Content-Type".to_string(), "application/json".to_string(),
         ), ("User-Agent".to_string(), env.user_agent.clone()), ];
-    let response = post_json( env, &crate::provider_plugins::copilot::device_url( domain.clone(), ), headers.clone(), &Json::Object(vec![
-            ( "client_id".to_string(), Json::String( crate::provider_plugins::copilot::client_id(), ), ), ( "scope".to_string(),
+    let response = post_json( env, &crate::provider_plugins::copilot::device_url( &domain, ), headers.clone(), &Json::Object(vec![
+            ( "client_id".to_string(), Json::String( crate::provider_plugins::copilot::client_id.to_string(), ), ), ( "scope".to_string(),
                 Json::String("read:user".to_string()), ), ]), )?;
     if response.status < 200 || response.status >= 300 {
         return Err(format!("Request failed: {}", response.status));
@@ -324,8 +324,8 @@ pub fn copilot_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::Answ
             } else {
                 (env.sleep_ms)( interval.get() + polling_safety_margin_ms(), );
             }
-            let response = match post_json( &env, &crate::provider_plugins::copilot::token_url( domain.clone(), ), headers.clone(), &Json::Object(vec![
-                    ( "client_id".to_string(), Json::String( crate::provider_plugins::copilot::client_id(), ), ), ( "device_code".to_string(),
+            let response = match post_json( &env, &crate::provider_plugins::copilot::token_url( &domain, ), headers.clone(), &Json::Object(vec![
+                    ( "client_id".to_string(), Json::String( crate::provider_plugins::copilot::client_id.to_string(), ), ), ( "device_code".to_string(),
                         Json::String(device_code.clone()), ), ( "grant_type".to_string(), Json::String( "urn:ietf:params:oauth:grant-type:device_code"
                                 .to_string(), ), ), ]), ) {
                 Err(message) => {
@@ -348,13 +348,13 @@ pub fn copilot_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::Answ
             match jstring(&json, "access_token") {
                 Some(access) if !access.is_empty() => {
                     let user = match get( &env, &crate::provider_plugins::copilot::user_url( if enterprise {
-                                Some(domain.clone())
+                                Some(&domain)
                             } else {
                                 None
                             }, ), vec![
                             ( "Accept".to_string(), "application/json".to_string(), ), ( "Authorization".to_string(), format!("Bearer {}", access), ),
                             ( "User-Agent".to_string(), env.user_agent.clone(), ),
-                            ( "X-GitHub-Api-Version".to_string(), crate::provider_plugins::copilot::user_api_version(), ), ], ) {
+                            ( "X-GitHub-Api-Version".to_string(), crate::provider_plugins::copilot::user_api_version.to_string(), ), ], ) {
                         Ok(response)
                             if response.status >= 200
                                 && response.status < 300 =>
@@ -367,13 +367,13 @@ pub fn copilot_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::Answ
                         Some(user) => {
                             crate::provider_plugins::copilot::entitlement_error( match crate::json::find( "chat_enabled", user, ) {
                                     Some(value) => {
-                                        crate::json::as_bool(value)
+                                        crate::json::as_bool(&value)
                                             .unwrap_or(true)
                                     }
                                     None => true,
                                 }, match crate::json::find( "can_signup_for_limited", user, ) {
                                     Some(value) => {
-                                        crate::json::as_bool(value)
+                                        crate::json::as_bool(&value)
                                             .unwrap_or(false)
                                     }
                                     None => false,
@@ -390,7 +390,7 @@ pub fn copilot_authorize( env: &Rc<Env>, answer: Option<&crate::auth_login::Answ
                                 Some(user) => {
                                     match crate::json::find( "endpoints", user, ) {
                                         Some(endpoints) => {
-                                            match jstring( endpoints, "api", ) {
+                                            match jstring( &endpoints, "api", ) {
                                                 Some(endpoint)
                                                     if !endpoint
                                                         .is_empty() =>
@@ -476,9 +476,9 @@ pub fn xai_credential( env: &Env, method_id: &str, json: &Json,
 }
 
 pub fn xai_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
-    let response = post_form( env, &format!( "{}/device/code", crate::provider_plugins::xai::issuer()
+    let response = post_form( env, &format!( "{}/device/code", crate::provider_plugins::xai::issuer
         ), form_headers(env), &[
-            ( "client_id".to_string(), crate::provider_plugins::xai::client_id(), ), ( "scope".to_string(), crate::provider_plugins::xai::scope(), ),
+            ( "client_id".to_string(), crate::provider_plugins::xai::client_id.to_string(), ), ( "scope".to_string(), crate::provider_plugins::xai::scope.to_string(), ),
             ("referrer".to_string(), "opencode".to_string()), ], )?;
     if response.status < 200 || response.status >= 300 {
         return Err(format!( "xAI request failed ({}){}", response.status, if response.body.is_empty() {
@@ -515,10 +515,10 @@ pub fn xai_authorize( env: &Rc<Env>, ) -> Result<Authorization, String> {
             if (env.now_ms)() >= deadline {
                 return Some(Outcome::Failed( "xAI device authorization timed out".to_string(), ));
             }
-            let response = match post_form( &env, &format!( "{}/token", crate::provider_plugins::xai::issuer()
+            let response = match post_form( &env, &format!( "{}/token", crate::provider_plugins::xai::issuer
                 ), form_headers(&env), &[
-                    ( "grant_type".to_string(), crate::provider_plugins::xai::device_grant(), ),
-                    ( "client_id".to_string(), crate::provider_plugins::xai::client_id(), ), ("device_code".to_string(), device_code.clone()), ], ) {
+                    ( "grant_type".to_string(), crate::provider_plugins::xai::device_grant.to_string(), ),
+                    ( "client_id".to_string(), crate::provider_plugins::xai::client_id.to_string(), ), ("device_code".to_string(), device_code.clone()), ], ) {
                 Err(message) => {
                     return Some(Outcome::Failed(message));
                 }
@@ -599,7 +599,7 @@ pub fn openai_account_id(json: &Json) -> Option<String> {
         if let Some(auth) =
             crate::json::find("https://api.openai.com/auth", &claims)
         {
-            if let Some(id) = jstring(auth, "chatgpt_account_id") {
+            if let Some(id) = jstring(&auth, "chatgpt_account_id") {
                 return Some(id);
             }
         }
@@ -677,6 +677,7 @@ pub fn openai_headless_authorize( env: &Rc<Env>, ) -> Result<Authorization, Stri
             .unwrap_or(5), 1, ) * 1000;
     let poll = {
         let env = env.clone();
+        let user_code = user_code.clone();
         move || -> Option<Outcome> {
             let response = match post_json( &env, &format!( "{}/api/accounts/deviceauth/token", openai_issuer()
                 ), json_headers(&env), &Json::Object(vec![

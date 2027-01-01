@@ -2,7 +2,7 @@
 use super::*;
 pub type RtAny = String;
 
-pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session, run_child: std::sync::Arc<dyn Fn(crate::session::Session) -> Result<(), String> + Send + Sync + Drop>) -> Box<dyn Fn(&str, &crate::message::Json) -> crate::tool_namespace_wire::Outcome + Drop> {
+pub fn namespace_handler_of(ctx: std::sync::Arc<Context>, session: crate::session::Session, run_child: std::sync::Arc<dyn Fn(crate::session::Session) -> Result<(), String> + Send + Sync + Drop>) -> Box<dyn Fn(&str, &crate::message::Json) -> crate::tool_namespace_wire::Outcome + Drop + Send + Sync> {
     let db = ctx.wired.as_ref().map(|wired| crate::store_wiring::db(wired));
     *crate::tool_namespace_wire::search_db().lock() = db.clone();
     *crate::tool_namespace_wire::artifact_record_db().lock() = db;
@@ -492,7 +492,7 @@ pub fn track_video(ctx: std::sync::Arc<Context>, session_id: &str, notification_
         session_id: session_id.to_string(),
         path: path.to_string(),
         video_id: video_id.to_string(),
-        target: target.clone(),
+        target,
     };
     let record = crate::job_recovery::make_record(notification_id, recovery, None);
     /* videos.wait over the KV polling layer: poll video_get until
@@ -601,7 +601,7 @@ pub fn track_video(ctx: std::sync::Arc<Context>, session_id: &str, notification_
        by copy time some other call may own it, or none. */
     let authorize_ctx = ctx.clone();
     let authorize_session_id = session_id.to_string();
-    let authorize_target = target.clone();
+    let authorize_target = record.recovery.target.clone();
     let authorize_agent = agent.clone();
     let authorize = Box::new(move |index: i64, file: &str| -> Result<(), String> {
         match &authorize_target {

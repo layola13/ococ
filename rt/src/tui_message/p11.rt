@@ -76,15 +76,15 @@ pub fn block_tool_lines(color: bool, theme: &crate::tui_theme::Tui_theme, animat
     // display's expandable toggle); other block tools never pass
     // onClick, so their callers leave [hovered] false
     let bg = if hovered {
-        crate::tui_theme::decrease(theme.clone(), theme.background_raised_base.clone(), 1)
+        crate::tui_theme::decrease(&theme.clone(), &theme.background_raised_base.clone(), 1)
     } else {
         theme.background_raised_base.clone()
     };
     let inner = max(1, width - 1 - 4);
     let line = |visible: &str, rendered: &str| -> String {
         styled(color, theme.background_base.clone(), "┃")
-            + &crate::tui_theme::style(color, None, Some(bg.clone()),
-                false, false, false, false, false,
+            + &crate::tui_theme::style(Some(color), None, Some(bg.clone()),
+                Some(false), Some(false), Some(false), Some(false), Some(false),
                 &("  ".to_string() + rendered
                     + &string_make(max(0, inner - crate::tui::text_width(visible)), b' ') + "  "))
     };
@@ -106,13 +106,13 @@ pub fn block_tool_lines(color: bool, theme: &crate::tui_theme::Tui_theme, animat
                     visible
                 };
                 line(&("  ".to_string() + &label),
-                    &crate::tui_theme::style(color, None, Some(bg.clone()),
-                        false, false, false, false, false,
+                    &crate::tui_theme::style(Some(color), None, Some(bg.clone()),
+                        Some(false), Some(false), Some(false), Some(false), Some(false),
                         &spinner_line(color, theme, animations, frame, Some(fg.clone()), &label)))
             } else {
                 line(&visible,
-                    &crate::tui_theme::style(color, Some(fg.clone()), Some(bg.clone()),
-                        false, false, false, false, false, &visible))
+                    &crate::tui_theme::style(Some(color), Some(fg.clone()), Some(bg.clone()),
+                        Some(false), Some(false), Some(false), Some(false), Some(false), &visible))
             }
         };
         match (header, header_path) {
@@ -395,8 +395,8 @@ pub fn change_counts_body(color: bool, theme: &crate::tui_theme::Tui_theme, addi
         None => Vec::new(),
         Some(visible) => {
             let span = |fg: crate::tui_theme::Color, text: &str| -> String {
-                crate::tui_theme::style(color, Some(fg), None,
-                    false, false, false, false, false, text)
+                crate::tui_theme::style(Some(color), Some(fg), None,
+                    Some(false), Some(false), Some(false), Some(false), Some(false), text)
             };
             let rendered = (if additions > 0.0 {
                     span(theme.diff.text_added.clone(),
@@ -686,13 +686,13 @@ pub fn shell_live_poll(entry: &mut ShellLive, path: &str) {
 pub fn shell_live_output(shell_id: &str, background: bool, expanded: bool) -> (bool, Option<String>, i64) {
     let job = match crate::background_jobs::find_any(shell_id) {
         Some(job) if job.kind == crate::background_jobs::Kind::Shell
-            && !job.quiet_cancelled => job,
+            && !job.quiet_cancelled() => job,
         _ => return (false, None, 0),
     };
-    let running = job.status == crate::background_jobs::Status::Running;
-    let path = match job.path {
+    let running = job.status() == crate::background_jobs::Status::Running;
+    let path = match &job.path {
         None => return (running, None, 0),
-        Some(path) => path,
+        Some(path) => path.clone(),
     };
     let mut cache_guard = SHELL_LIVE_CACHE.lock();
     let cache = cache_guard.get_or_insert_with(std::collections::HashMap::new);
@@ -786,8 +786,8 @@ pub fn fix_earlier_label(earlier: i64, collapsed: &str) -> String {
 pub fn shell_job_running(shell_id: &str) -> bool {
     match crate::background_jobs::find_any(shell_id) {
         Some(job) => job.kind == crate::background_jobs::Kind::Shell
-            && job.status == crate::background_jobs::Status::Running
-            && !job.quiet_cancelled,
+            && job.status() == crate::background_jobs::Status::Running
+            && !job.quiet_cancelled(),
         None => false,
     }
 }

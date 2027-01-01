@@ -18,11 +18,11 @@ use super::AnchorTarget::*;
 pub fn chip(color: bool, theme: &crate::tui_theme::Tui_theme, label: &str, value: &str) -> String {
     let accent = crate::tui_theme::hue_get(&theme.hue.accent,
         match theme.mode { crate::tui_theme::Mode::Light => 300, crate::tui_theme::Mode::Dark => 200 });
-    crate::tui_theme::style(color, Some(theme.background_raised_base.clone()), Some(accent),
-        true, false, false, false, false, &(" ".to_string() + label + " "))
-        + &crate::tui_theme::style(color, Some(theme.text_muted.clone()),
-            Some(crate::tui_theme::decrease(theme.clone(), theme.background_raised_base.clone(), 1)),
-            false, false, false, false, false, &(" ".to_string() + value + " "))
+    crate::tui_theme::style(Some(color), Some(theme.background_raised_base.clone()), Some(accent),
+        Some(true), Some(false), Some(false), Some(false), Some(false), &(" ".to_string() + label + " "))
+        + &crate::tui_theme::style(Some(color), Some(theme.text_muted.clone()),
+            Some(crate::tui_theme::decrease(&theme.clone(), &theme.background_raised_base.clone(), 1)),
+            Some(false), Some(false), Some(false), Some(false), Some(false), &(" ".to_string() + value + " "))
 }
 
 // find-view.tsx FindText over ui/link.tsx urlRanges: the user
@@ -40,12 +40,12 @@ pub fn user_text_rendered(color: bool, theme: &crate::tui_theme::Tui_theme, bg: 
     let n = string_length(segment);
     let bytes = segment.as_bytes();
     let plain = |text: &str| -> String {
-        crate::tui_theme::style(color, Some(theme.text_base.clone()), Some(bg.clone()),
-            false, false, false, false, false, text)
+        crate::tui_theme::style(Some(color), Some(theme.text_base.clone()), Some(bg.clone()),
+            Some(false), Some(false), Some(false), Some(false), Some(false), text)
     };
     let link = |text: &str| -> String {
-        crate::tui_theme::style(color, Some(theme.markdown.link.clone()), Some(bg.clone()),
-            false, false, false, true, false, text)
+        crate::tui_theme::style(Some(color), Some(theme.markdown.link.clone()), Some(bg.clone()),
+            Some(false), Some(false), Some(false), Some(true), Some(false), text)
     };
     let scheme_len_at = |i: i64| -> i64 {
         if bytes[i as usize] != b'h' {
@@ -160,7 +160,7 @@ pub fn user_lines(color: bool, theme: &crate::tui_theme::Tui_theme, agent_colors
             // (theme.decrease(background.raised)); the outer box and
             // its left border keep the raised surface
             let bg = if hovered {
-                crate::tui_theme::decrease(theme.clone(), theme.background_raised_base.clone(), 1)
+                crate::tui_theme::decrease(&theme.clone(), &theme.background_raised_base.clone(), 1)
             } else {
                 theme.background_raised_base.clone()
             };
@@ -172,8 +172,8 @@ pub fn user_lines(color: bool, theme: &crate::tui_theme::Tui_theme, agent_colors
             let inner = max(1, width - 1 - 4);
             let line = |visible: &str, rendered: &str| -> String {
                 styled(color, border_fg.clone(), "┃")
-                    + &crate::tui_theme::style(color, None, Some(bg.clone()),
-                        false, false, false, false, false,
+                    + &crate::tui_theme::style(Some(color), None, Some(bg.clone()),
+                        Some(false), Some(false), Some(false), Some(false), Some(false),
                         &("  ".to_string() + rendered
                             + &string_make(max(0, inner - crate::tui::text_width(visible)), b' ')
                             + "  "))
@@ -358,11 +358,14 @@ pub fn assistant_footer_lines(color: bool, theme: &crate::tui_theme::Tui_theme, 
                     // opencode-go providers here (fromConsole); served
                     // excludes Go itself.
                     match crate::tui_screens::limit_notice(
+                        None,
+                        None,
                         model.providerID == "opencode" || model.providerID == "opencode-go",
                         model.providerID == "opencode",
-                        &notice_model_name,
+                        "/models".to_string(),
+                        notice_model_name.clone(),
                         time_completed.unwrap_or(msg_base.time_created) as f64,
-                        e,
+                        e.clone(),
                     ) {
                         Some(notice) => {
                             let border = "  ".to_string()
@@ -372,18 +375,18 @@ pub fn assistant_footer_lines(color: bool, theme: &crate::tui_theme::Tui_theme, 
                                 wrap_styled(inner, &text).into_iter()
                                     .map(|line| border.clone() + " " + &line).collect()
                             };
-                            let body = muted(&notice.notice_body)
+                            let body = muted(notice.notice_body.as_str())
                                 + &match &notice.notice_key {
-                                    Some(key) => " ".to_string() + &base(key) + &muted(" to continue."),
+                                    Some(key) => " ".to_string() + &base(key.as_str()) + &muted(" to continue."),
                                     None => String::new(),
                                 };
                             let mut out = vec![border.clone()];
-                            out.extend(rows(base(&notice.notice_title)));
+                            out.extend(rows(base(notice.notice_title.as_str())));
                             out.extend(rows(body));
                             for (label, href) in &notice.notice_links {
                                 out.push(border.clone());
-                                out.extend(rows(muted(label)));
-                                out.extend(rows(base(href)));
+                                out.extend(rows(muted(label.as_str())));
+                                out.extend(rows(base(href.as_str())));
                             }
                             out.push(border);
                             out.push(String::new());
@@ -602,8 +605,8 @@ pub fn message_lines_flat(color: bool, theme: &crate::tui_theme::Tui_theme, thin
                 model_id: m.id.clone(),
                 variant: m.variant.clone(),
             };
-            let text = crate::tui_util::switch_label(model_names,
-                previous.as_ref().map(|p| to_ref(p)), to_ref(model));
+            let text = crate::tui_util::switch_label(Some(model_names.clone()),
+                previous.as_ref().map(|p| to_ref(p)), &to_ref(model));
             wrap(max(1, width - 3), &text).into_iter()
                 .map(|l| "   ".to_string() + &styled(color, theme.text_muted.clone(), &l))
                 .collect()
@@ -912,9 +915,9 @@ pub fn message_lines_flat(color: bool, theme: &crate::tui_theme::Tui_theme, thin
                         + &(if cancelled { " \u{b7} cancelled" } else { "" })
                         + &save_model + &usage + " \u{b7} ";
                     styled(color, fg.clone(), &(rule(side) + &prefix))
-                        + &crate::tui_theme::style(color, Some(fg.clone()),
+                        + &crate::tui_theme::style(Some(color), Some(fg.clone()),
                             Some(theme.find_background_match.clone()),
-                            false, false, false, false, false, &badge)
+                            Some(false), Some(false), Some(false), Some(false), Some(false), &badge)
                         + &styled(color, fg.clone(), &(" ".to_string() + &tail_rule))
                 }
             } else {
@@ -927,9 +930,9 @@ pub fn message_lines_flat(color: bool, theme: &crate::tui_theme::Tui_theme, thin
                         String::new()
                     } else {
                         styled(color, label_fg.clone(), " \u{b7} ")
-                            + &crate::tui_theme::style(color, Some(label_fg.clone()),
+                            + &crate::tui_theme::style(Some(color), Some(label_fg.clone()),
                                 Some(theme.find_background_match.clone()),
-                                false, false, false, false, false, &badge)
+                                Some(false), Some(false), Some(false), Some(false), Some(false), &badge)
                     })
                     + &styled(color, fg.clone(), &(" ".to_string() + &tail_rule))
             };

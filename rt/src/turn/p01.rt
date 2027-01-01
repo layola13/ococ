@@ -432,7 +432,7 @@ pub enum Entry {
     Content(crate::message::AssistantContent),
 }
 
-#[derive(Drop)]
+#[derive(Clone, Drop)]
 pub struct State {
     pub entries: Vec<Entry>,
     pub text_slots: std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Slot>>>,

@@ -167,7 +167,7 @@ pub fn external_digest(env: &DigestEnv, message: &crate::message::Message) -> St
     let resolved = |id: &str| -> String {
         format!(
             "|agent:{}",
-            crate::tui_theme::to_hex(agent_color_of(
+            crate::tui_theme::to_hex(&agent_color_of(
                 env.de_theme,
                 ctx.rc_new_designs,
                 ctx.rc_agent_colors.clone(),
@@ -682,7 +682,7 @@ pub fn render_messages_window(
             } else {
                 lines.clone()
             };
-            let from_lines = crate::tui_util::take_tail(take, dropped);
+            let from_lines = crate::tui_util::take_tail(take, &dropped);
             if skip + take > lines.len() as i64 && (from_lines.len() as i64) < take {
                 append_tail(from_lines, vec![String::new()])
             } else {

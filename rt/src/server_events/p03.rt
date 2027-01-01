@@ -610,7 +610,7 @@ pub fn response_data(response: &crate::http_server::Response)
         Err(_) => None,
     }
 }
-pub fn handler(ctx: &crate::server_handlers::Context, producer: &T,
+pub fn handler(ctx: &mut crate::server_handlers::Context, producer: &T,
                request: &crate::http_server::Request,
                route: &crate::protocol::Route,
                params: &[(String, String)])
@@ -738,7 +738,7 @@ fn handler_publish(ctx: &crate::server_handlers::Context, producer: &T,
                 crate::json::find("permissions", &payload)
             {
                 session_permissions(producer, id,
-                    crate::server_handlers::permissions_ruleset(permissions));
+                    crate::server_handlers::permissions_ruleset(&permissions));
             }
             if let Some(session) = crate::session_store::get(&ctx.store, id) {
                 match (previous_archived, session.time_archived) {

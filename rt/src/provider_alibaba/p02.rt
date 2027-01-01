@@ -167,13 +167,13 @@ pub fn chat_body(request: &ChatRequest) -> Result<Json, Error> {
 
 // --- Messages (alibaba-messages.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ReasoningPart {
     pub text: String,
     pub signature: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum MessagesMessage {
     Messages_system_update(String),
     Messages_user(String),
@@ -200,7 +200,7 @@ pub enum MessagesMessage {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct MessagesRequest {
     pub model: String,
     pub system: Vec<String>,
