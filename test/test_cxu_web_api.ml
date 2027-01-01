@@ -1154,4 +1154,70 @@ let () =
                entries))
    | _ -> failwith "terminal/list after reap");
   Unix.putenv "OCOC_CXUWEB_TERM_GRACE_S" "30";
+  (* right panel: git/fs/orchestration/group/settings real *)
+  Unix.putenv "PATH" "/usr/bin:/bin";
+  let repo = Filename.concat dir "repo" in
+  Unix.mkdir repo 0o755;
+  let sh command =
+    let code = Sys.command command in
+    assert_true ("shell: " ^ command) (code = 0)
+  in
+  sh (Printf.sprintf "cd %s && git init -q && git config user.email t@t && git config user.name t && echo hello > a.txt" repo);
+  let git_http method_ params =
+    http "POST" "/api/workspace/git"
+      ~body:(Printf.sprintf {|{"method":%S,"params":%s}|} method_ params) ()
+  in
+  let status, body = git_http "ui/git/status" (Printf.sprintf {|{"cwd":%S}|} repo) in
+  assert_true "git status untracked" (status = 200 && contains body {|"isRepository":true|} && contains body "a.txt");
+  let status, _ = git_http "ui/git/stage-all" (Printf.sprintf {|{"cwd":%S}|} repo) in
+  assert_true "git stage-all" (status = 200);
+  let status, body = git_http "ui/git/commit" (Printf.sprintf {|{"cwd":%S,"message":"init"}|} repo) in
+  assert_true ("git commit: " ^ string_of_int status ^ " " ^ body) (status = 200);
+  let status, body = git_http "ui/git/history" (Printf.sprintf {|{"cwd":%S,"limit":5}|} repo) in
+  assert_true "git history" (status = 200 && contains body "init");
+  let status, body =
+    http "POST" "/api/workspace/read-file"
+      ~body:(Printf.sprintf {|{"path":%S}|} (Filename.concat repo "a.txt")) ()
+  in
+  assert_true "explorer read-file" (status = 200 && contains body "aGVsbG8K");
+  let status, _ =
+    http "POST" "/api/workspace/write-file"
+      ~body:(Printf.sprintf {|{"path":%S,"dataBase64":"d29ybGQK"}|} (Filename.concat repo "a.txt")) ()
+  in
+  assert_true "explorer write-file" (status = 200);
+  let ic = open_in_bin (Filename.concat repo "a.txt") in
+  let text = really_input_string ic (in_channel_length ic) in
+  close_in ic;
+  assert_true "explorer write landed" (text = "world\n");
+  let status, body = http "GET" "/api/codex/orchestration/status" () in
+  assert_true "orchestration status shape" (status = 200 && contains body "dispatches" && contains body "boardDigest");
+  let status, _ =
+    http "POST" "/api/codex/orchestration/board"
+      ~body:{|{"authorBackend":"test","kind":"note","title":"t1","body":"b1"}|} ()
+  in
+  assert_true "board write" (status = 200);
+  let _, body = http "GET" "/api/codex/orchestration/status" () in
+  assert_true "board read back" (contains body "t1");
+  let status, body =
+    http "POST" "/api/codex/command-center/group/members"
+      ~body:{|{"threadId":"ses_1","name":"甲","cwd":"/tmp","model":"m1","cliBackend":"mini"}|} ()
+  in
+  assert_true "group add member" (status = 200 && contains body "ses_1");
+  let status, body =
+    http "POST" "/api/codex/command-center/group/messages"
+      ~body:{|{"requestId":"r1","text":"@甲 你好"}|} ()
+  in
+  assert_true "group message" (status = 200 && contains body "sequence");
+  let status, _ = http "PATCH" "/api/codex/settings/codex-cli" ~body:{|{"enabled":true}|} () in
+  assert_true "toggle cli patch" (status = 200);
+  let _, body = http "GET" "/api/codex/settings/codex-cli" () in
+  assert_true "toggle cli read back" (contains body {|"enabled":true|});
+  assert_true "assistant route registered"
+    (Cxu_web_api.is_cxu_http_path ~method_:"POST"
+       ~path:"/api/codex/setting-assistant/chat");
+  let status, _ =
+    http "POST" "/api/codex/setting-assistant/chat"
+      ~body:{|{"messages":[]}|} ()
+  in
+  assert_true "assistant empty messages 400" (status = 400);
   print_endline "test_cxu_web_api ok"

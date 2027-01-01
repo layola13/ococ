@@ -49,6 +49,7 @@ type Props = {
   onDeleteWorkspacePaths?: (paths: string[]) => Promise<void>;
   onRenameWorkspacePath?: (source: string, newName: string) => Promise<string>;
   onMoveWorkspacePath?: (source: string, destinationDir: string) => Promise<string>;
+  onCopyWorkspacePath?: (source: string, destinationDir: string) => Promise<string>;
   workspaceMutationsBusy?: boolean;
   onRunTerminalCommand: (command: string, cwd: string, size: { rows: number; cols: number }) => void;
   onWriteTerminalInput: (processId: string, input: string) => void;
@@ -97,6 +98,7 @@ export function RightWorkspacePanel({
   onDeleteWorkspacePaths,
   onRenameWorkspacePath,
   onMoveWorkspacePath,
+  onCopyWorkspacePath,
   workspaceMutationsBusy = false,
   onRunTerminalCommand,
   onWriteTerminalInput,
@@ -187,6 +189,7 @@ export function RightWorkspacePanel({
             onDeletePaths={onDeleteWorkspacePaths}
             onRenamePath={onRenameWorkspacePath}
             onMovePath={onMoveWorkspacePath}
+            onCopyPath={onCopyWorkspacePath}
             mutationsBusy={workspaceMutationsBusy}
           />
         )}

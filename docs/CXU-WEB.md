@@ -2163,3 +2163,54 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   启动）；agy/kiro `thread/tui/features` mapping 回 null；
   IME 组合输入、图片协议（Kitty/Sixel）透传 xterm 原生
   能力未验；Windows ConPTY 路径同代码未真机验。
+### 10.9 右侧面板 + Command Center（2027-01-01 用户令全做）
+
+- 此前现状：复制前端六 tab（Command Center/Explorer/Git/
+  Browser/Terminal/Preview）UI 齐全，后端除 Explorer 列目录
+  外全是空 stub 或未路由（Git 200 空成功最危险：commit
+  假成功清输入）。本节后端真实现在 `lib/cxu_panel.ml` +
+  `lib/cxu_web_api.ml` 助手环：
+  - Git：`POST /api/workspace/git` 与 WS `ui/git/...` 19
+    method 真跑 git 子进程（status porcelain -z/diff/
+    history/show/branches/stash + stage/unstage/discard/
+    commit/fetch/pull --ff-only/push/checkout/branch-delete/
+    stash push/apply/pop/drop）；凭据不抢 tty
+    （GIT_TERMINAL_PROMPT=0、stdin /dev/null），错误原样显；
+    SSH 工作区明示不支持。
+  - Explorer：read/write/create-file/create-directory/
+    delete/rename/copy 真文件操作（+ rpc fs/readFile|
+    writeFile 回退面）；复制菜单前端接线补齐
+    （onCopyWorkspacePath 三层透传，资产已重建）。
+    搜索仍为前端已加载目录子串（原版全仓搜索未做，明列）。
+  - Terminal transcript：`command/exec` 真子进程 +
+    outputDelta 流式通知 + write/terminate；resize 无 tty
+    明示空回。常驻 PTY 轨（terminal/...、thread/tui/...）
+    是终端节 pty 底座，本节不重复造。
+  - Preview：read-file 活；PDF `POST /api/workspace/pdf`
+    二进制真回（handle_raw）。
+  - Browser：纯前端 iframe，仅 Windows 桌面壳，网页版
+    隐藏（原版形态，无后端）。
+  - Command Center：orchestration store（dispatches/board/
+    inbox/gates 持久化 config dir）、group 群聊（成员
+    CRUD ≤12、@定向/广播投递到成员 session、成员回复
+    回流时间线）、CLI toggle PATCH/GET 持久化（claude
+    slug 对齐 claude-compatible-cli）、setting-assistant
+    chat 真环（relay store 选 provider/model 直连
+    chat/completions，模型只出结构化 actions，后端执行：
+    create_thread 并行派发/race_threads 赛马/
+    split_threads 分工/send/read/list thread、toggle_cli、
+    add_relay（build/save/sync 同手动面）、set_theme、
+    set_preference、set_setting_assistant、remember、
+    board/inbox/gates、watch_thread 盯梢）。
+- 明示未做（不假执行）：外部 CLI 后端真执行（codex/claude
+  等派工 action 明示报错，mini/opencode 系走 ococ store）；
+  schedule_task/cancel_schedule/chain_threads/open_preview/
+  cancel_watch action 明示未实现；receipt/openPreview/
+  groupUpdated 下行通知未发（前端靠轮询 status/group）；
+  SSH 工作区全套未做；Explorer 全仓搜索未做；终端图片
+  粘贴上传端点未做。
+- 验证：`test_cxu_web_api`（git status→stage→commit→
+  history、explorer 读/写落盘、board 写读、group 成员/
+  消息、toggle 回读、assistant 路由/空消息 400）+
+  `bench/cxu_web_panel_check.py` 真 Chromium（mock 上游
+  127.0.0.1 助手派工 + 五 tab 点击截图）。

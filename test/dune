@@ -12,4 +12,6 @@
 (rule
  (copy ../plugins/cxu/web_backend.ml web_backend.ml))
 (rule
+ (copy ../plugins/cxu/web_panel.ml web_panel.ml))
+(rule
  (copy ../plugins/cxu/web_api.ml web_api.ml))

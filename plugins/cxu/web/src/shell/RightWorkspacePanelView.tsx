@@ -136,6 +136,7 @@ export function RightWorkspacePanelView({
           onDeleteWorkspacePaths={(paths: string[]) => workspaceFileMutations.removePaths(paths)}
           onRenameWorkspacePath={(source: string, newName: string) => workspaceFileMutations.renamePath(source, newName)}
           onMoveWorkspacePath={(source: string, destinationDir: string) => workspaceFileMutations.movePath(source, destinationDir)}
+          onCopyWorkspacePath={(source: string, destinationDir: string) => workspaceFileMutations.copyPath(source, destinationDir)}
           onRunTerminalCommand={(command: string, commandCwd: string, size: { rows: number; cols: number }) => void runTerminalCommand(command, commandCwd, size)}
           onWriteTerminalInput={(processId: string, input: string) => void writeTerminalInput(processId, input)}
           onTerminateTerminal={(processId: string) => void terminateTerminal(processId)}

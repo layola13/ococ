@@ -14,7 +14,7 @@ LIB="${OCOC_LIB:-../../lib}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 SOURCES="cxu_console.ml cxu_common.ml cxu_share_common.ml cxu_git_common.ml explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml split_common.ml cxu_panels.ml"
-WEB_SOURCES="web_ws.ml web_host.ml web_price.ml web_backend.ml pty.ml web_api.ml"
+WEB_SOURCES="web_ws.ml web_host.ml web_price.ml web_backend.ml pty.ml web_panel.ml web_api.ml"
 cp "$LIB/json.ml" "$LIB/plugin_sdk.ml" "$LIB/image_web_preview.ml" $SOURCES cxu_web_common.ml $WEB_SOURCES pty_stubs.c web_main.ml server.ml tui.ml frontend.ml cxu.ml "$stage/"
 for part in server tui; do
   (cd "$stage" && ocamlopt -thread -o "$OLDPWD/$part$EXE" unix.cmxa threads.cmxa str.cmxa \

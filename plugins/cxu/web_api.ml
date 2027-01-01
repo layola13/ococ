@@ -26,10 +26,19 @@ type dispatch =
 
 (* --- small json helpers --- *)
 
+let starts_with prefix text =
+  String.length text >= String.length prefix
+  && String.sub text 0 (String.length prefix) = prefix
+
 let str_field name json =
   match Json.find name json with
   | Some (Json.String value) -> Some value
   | _ -> None
+
+let int_field name json =
+  match Json.find name json with
+  | Some value -> Json.as_int value
+  | None -> None
 
 let str_field_default name default json =
   Option.value (str_field name json) ~default
@@ -2840,6 +2849,31 @@ let rpc dispatch state ~method_ ~params =
   | "terminal/forget" | "thread/tui/start" | "thread/tui/stop"
   | "thread/tui/features" ->
       terminal_rpc dispatch state ~method_ ~params
+  | method_
+    when starts_with "ui/git/" method_ ->
+      Web_panel.git_rpc ~method_ ~params
+  | "fs/readFile" | "fs/writeFile" -> (
+      match Web_panel.fs_rpc ~method_ ~params with
+      | Some result -> result
+      | None -> Error ("unsupported cxu rpc method: " ^ method_))
+  | "command/exec" ->
+      Web_panel.command_exec ~params
+        ~notify:(fun process_id text ->
+          state.pending_notifications <-
+            state.pending_notifications
+            @ [ notification "command/exec/outputDelta"
+                  (obj
+                     [ ("processId", s process_id);
+                       ( "deltaBase64",
+                         s (Web_panel.base64_encode text) ) ]) ])
+  | "command/exec/write" ->
+      Web_panel.command_exec_write ~params
+  | "command/exec/terminate" ->
+      Web_panel.command_exec_terminate ~params
+  | "command/exec/resize" ->
+      (* transcript track has no tty to resize; the size is
+         front-end state only *)
+      Ok (obj [])
   (* tooling six: empty shapes, panels render empty rather
      than erroring (stub list in docs/CXU-WEB.md) *)
   | "mcpServerStatus/list" | "app/list" ->
@@ -2901,10 +2935,6 @@ let settings_slugs =
     "muse-cli"; "pi-cli"; "opencode-cli"; "opencode-v2-cli";
     "kilo-cli"; "kiro-cli"; "copilot-cli" ]
 
-let starts_with prefix text =
-  String.length text >= String.length prefix
-  && String.sub text 0 (String.length prefix) = prefix
-
 let ends_with_suffix text suffix =
   String.length text >= String.length suffix
   && String.sub text
@@ -2937,14 +2967,33 @@ let is_cxu_http_path ~method_ ~path =
       ( "/api/workspace/code-workspace/read"
       | "/api/workspace/code-workspace/write"
       | "/api/workspace/ensure-agents"
-      | "/api/workspace/list-directory" ) ->
+      | "/api/workspace/list-directory"
+      | "/api/workspace/read-file"
+      | "/api/workspace/write-file"
+      | "/api/workspace/create-file"
+      | "/api/workspace/create-directory"
+      | "/api/workspace/delete-path"
+      | "/api/workspace/rename-path"
+      | "/api/workspace/copy-path"
+      | "/api/workspace/pdf" ) ->
+      true
+  | "POST",
+      ( "/api/codex/orchestration/board"
+      | "/api/codex/setting-assistant/chat"
+      | "/api/codex/command-center/group/members"
+      | "/api/codex/command-center/group/messages" ) ->
+      true
+  | ("PATCH" | "DELETE"), path
+    when starts_with "/api/codex/command-center/group/members/"
+           path ->
       true
   | "GET", "/api/codex/relays" -> true
   | "GET", "/api/projects" -> true
   | "GET", "/api/members" -> true
   | "POST", "/api/workspace/sa-vm-skill" -> true
   | "GET", "/api/workspace/sa-vm-status" -> true
-  | "GET", path when starts_with "/api/codex/settings/" path ->
+  | ("GET" | "PATCH"), path
+    when starts_with "/api/codex/settings/" path ->
       true
   | "GET", path
     when starts_with "/api/usage" path
@@ -3787,6 +3836,952 @@ let usage_records_cache :
     ref =
   ref None
 
+(* --- Command Center setting assistant (user 2027-01-01:
+   Command Center is the focus, understand then do).
+
+   Original contract: POST /api/codex/setting-assistant/chat
+   {messages, providerId?, model?} ->
+   {data:{reply, actions:[{action,status,detail|error}],
+   providerId, model}}. The model only emits structured
+   actions (JSON reply); the back-end executes them
+   against real ococ surfaces: session create/prompt
+   (dispatch fan-out, race, split), relay store, CLI
+   settings, preferences/theme, orchestration board/
+   inbox/gates, global memory file. External CLI
+   backends have no ococ execution path in the web
+   surface: dispatching to one is an explicit action
+   error, never a fake success (mini/opencode/
+   opencode-v2/freehand all run on the ococ store). *)
+
+let assistant_backends =
+  [ "mini"; "freehand"; "opencode"; "opencode-v2" ]
+
+let assistant_all_backends =
+  assistant_backends
+  @ [ "codex"; "claude"; "codebuddy"; "agy"; "auggie";
+      "cline"; "command-code"; "grok"; "muse"; "pi"; "kilo";
+      "kiro"; "copilot" ]
+
+let provider_models provider =
+  let native =
+    match Json.find "nativeModels" provider with
+    | Some (Json.Array models) ->
+        List.filter_map Json.as_string models
+    | _ -> []
+  in
+  let group_models =
+    match Json.find "groups" provider with
+    | Some (Json.Array groups) ->
+        List.concat_map
+          (fun group ->
+            match Json.find "models" group with
+            | Some (Json.Array models) ->
+                List.filter_map Json.as_string models
+            | _ -> [])
+          groups
+    | _ -> []
+  in
+  native @ group_models
+
+let provider_base_url provider model =
+  let groups =
+    match Json.find "groups" provider with
+    | Some (Json.Array groups) -> groups
+    | _ -> []
+  in
+  let group =
+    List.find_opt
+      (fun group ->
+        match Json.find "models" group with
+        | Some (Json.Array models) ->
+            List.mem model
+              (List.filter_map Json.as_string models)
+        | _ -> false)
+      groups
+  in
+  let from_group =
+    Option.bind group (fun group -> str_field "baseUrl" group)
+  in
+  match from_group with
+  | Some url when url <> "" -> Some (url, group)
+  | _ -> (
+      match str_field "baseUrl" provider with
+      | Some url when url <> "" -> Some (url, group)
+      | _ -> None)
+
+let provider_key provider group =
+  let group_key =
+    Option.bind group (fun group ->
+        match Json.find "keys" group with
+        | Some (Json.Array keys) ->
+            List.find_opt
+              (fun key -> String.trim key <> "")
+              (List.filter_map Json.as_string keys)
+        | _ -> None)
+  in
+  match group_key with
+  | Some key -> Some (String.trim key)
+  | None -> (
+      match str_field "apiKey" provider with
+      | Some key when String.trim key <> "" ->
+          Some (String.trim key)
+      | _ -> None)
+
+let trim_slash url =
+  let length = String.length url in
+  if length > 0 && url.[length - 1] = '/' then
+    String.sub url 0 (length - 1)
+  else url
+
+let chat_completions ~base_url ~api_key ~model ~messages =
+  let body =
+    obj
+      [ ("model", s model);
+        ("messages", Json.Array messages);
+        ("temperature", Json.Number "0.2");
+        ("max_tokens", Json.Number "8192");
+        ("stream", Json.Bool false) ]
+    |> Json.to_string
+  in
+  let url = trim_slash base_url ^ "/chat/completions" in
+  (* key goes in a 0600 curl config, never argv *)
+  let config_path =
+    Filename.temp_file "cxu-assistant" ".curlrc"
+  in
+  let cleanup () = try Sys.remove config_path with _ -> () in
+  let result =
+    try
+      let channel = open_out_bin config_path in
+      (try Unix.chmod config_path 0o600 with _ -> ());
+      output_string channel "silent\nshow-error\nmax-time = 90\n";
+      output_string channel
+        "header = \"Content-Type: application/json\"\n";
+      (match api_key with
+       | Some key ->
+           output_string channel
+             (Printf.sprintf "header = \"Authorization: Bearer %s\"\n"
+                key)
+       | None -> ());
+      close_out channel;
+      Web_panel.run_in ~cwd:(Sys.getcwd ()) ~timeout:100.
+        ~stdin_data:body
+        [ "curl"; "-K"; config_path; "--data-binary"; "@-"; url ]
+    with error ->
+      cleanup ();
+      raise error
+  in
+  cleanup ();
+  match Json.parse result.Web_panel.stdout with
+  | Ok json -> (
+      match Json.find "choices" json with
+      | Some (Json.Array (choice :: _)) -> (
+          let message =
+            Option.value (Json.find "message" choice)
+              ~default:(obj [])
+          in
+          match str_field "content" message with
+          | Some text when String.trim text <> "" -> Ok text
+          | _ -> (
+              match str_field "reasoning_content" message with
+              | Some text when String.trim text <> "" -> Ok text
+              | _ ->
+                  Error
+                    "Setting assistant upstream returned empty \
+                     reply"))
+      | _ ->
+          let detail =
+            match Json.find "error" json with
+            | Some error ->
+                str_field_default "message"
+                  (Json.to_string error) error
+            | None -> result.Web_panel.stderr
+          in
+          Error ("Setting assistant upstream failed: " ^ detail))
+  | Error _ ->
+      Error
+        ("Setting assistant upstream failed: "
+        ^ (if result.Web_panel.stderr <> "" then
+             result.Web_panel.stderr
+           else result.Web_panel.stdout))
+
+let parse_assistant_reply text =
+  let candidates =
+    let first = String.index_opt text '{' in
+    let last =
+      let rec find index =
+        if index < 0 then None
+        else if text.[index] = '}' then Some index
+        else find (index - 1)
+      in
+      find (String.length text - 1)
+    in
+    match (first, last) with
+    | Some first, Some last when last > first ->
+        [ text; String.sub text first (last - first + 1) ]
+    | _ -> [ text ]
+  in
+  let rec try_parse = function
+    | [] -> (text, [])
+    | candidate :: rest -> (
+        match Json.parse candidate with
+        | Ok (Json.Object _ as json) ->
+            let reply = str_field_default "reply" "" json in
+            let actions =
+              match Json.find "actions" json with
+              | Some (Json.Array items) ->
+                  List.filter
+                    (fun item -> str_field "action" item <> None)
+                    items
+              | _ -> []
+            in
+            if reply <> "" || actions <> [] then (reply, actions)
+            else try_parse rest
+        | _ -> try_parse rest)
+  in
+  try_parse candidates
+
+let session_last_text dispatch thread_id =
+  match fetch_messages dispatch thread_id with
+  | Error _ -> ("unknown", "")
+  | Ok messages ->
+      let assistants =
+        List.filter
+          (fun message ->
+            str_field "type" message = Some "assistant")
+          messages
+      in
+      (match List.rev assistants with
+       | [] -> ("running", "")
+       | last :: _ ->
+           let completed =
+             match Json.find "time" last with
+             | Some time -> Json.find "completed" time <> None
+             | None -> Json.find "finish" last <> None
+           in
+           let text =
+             match Json.find "content" last with
+             | Some (Json.Array contents) ->
+                 contents
+                 |> List.filter_map (fun content ->
+                        if str_field "type" content = Some "text"
+                        then str_field "text" content
+                        else None)
+                 |> String.concat "\n"
+             | _ -> ""
+           in
+           ((if completed then "completed" else "running"), text))
+
+let wait_thread dispatch thread_id timeout_sec =
+  let deadline =
+    Unix.gettimeofday () +. float_of_int timeout_sec
+  in
+  let rec loop () =
+    let status, text = session_last_text dispatch thread_id in
+    if status = "completed" then (true, text)
+    else if Unix.gettimeofday () > deadline then (false, text)
+    else begin
+      Thread.delay 1.;
+      loop ()
+    end
+  in
+  loop ()
+
+let dispatch_thread dispatch ~kind action =
+  let backend =
+    str_field_default "cliBackend" "mini" action
+  in
+  if not (List.mem backend assistant_backends) then
+    Error
+      (Printf.sprintf
+         "CLI backend %s has no execution path in the ococ \
+          web surface yet; use mini/opencode"
+         backend)
+  else
+    let prompt = str_field_default "prompt" "" action in
+    if String.trim prompt = "" then Error "prompt is required"
+    else
+      let cwd = str_field "cwd" action in
+      let body =
+        obj
+          ((match cwd with
+            | Some dir when dir <> "" && dir.[0] = '/' ->
+                [ ("location", obj [ ("directory", s dir) ]) ]
+            | _ -> [])
+          @ opt_field "model" (resolve_model dispatch action))
+      in
+      match
+        call dispatch ~method_:"POST" ~path:"/api/session" ~body ()
+      with
+      | Error message -> Error message
+      | Ok session -> (
+          let thread_id = str_field_default "id" "" session in
+          let dispatch_id =
+            Web_panel.begin_dispatch ~thread_id:(Some thread_id)
+              ~cli_backend:backend
+              ~model:(str_field "model" action) ~kind
+          in
+          match
+            call dispatch ~method_:"POST"
+              ~path:("/api/session/" ^ thread_id ^ "/prompt")
+              ~body:
+                (obj
+                   [ ("text", s prompt);
+                     ("delivery", s "steer") ])
+              ()
+          with
+          | Error message ->
+              Web_panel.finish_dispatch ~id:dispatch_id
+                ~status:"failed" ~body:message;
+              Error message
+          | Ok _ ->
+              ignore
+                (Thread.create
+                   (fun () ->
+                     let done_, text =
+                       wait_thread dispatch thread_id 1800
+                     in
+                     Web_panel.finish_dispatch ~id:dispatch_id
+                       ~status:
+                         (if done_ then "completed" else "failed")
+                       ~body:
+                         (Printf.sprintf "thread=%s %s" thread_id
+                            (if String.length text > 500 then
+                               String.sub text 0 500
+                             else text)))
+                   ());
+              Ok (thread_id, dispatch_id))
+
+let memory_path () =
+  Filename.concat (Web_backend.config_dir ()) "global-memory.md"
+
+let execute_assistant_action dispatch action =
+  let name = str_field_default "action" "" action in
+  let ok detail =
+    obj
+      [ ("action", s name); ("status", s "ok");
+        ("detail", s detail) ]
+  in
+  let fail message =
+    obj
+      [ ("action", s name); ("status", s "error");
+        ("error", s message) ]
+  in
+  try
+    match name with
+    | "create_thread" -> (
+        match dispatch_thread dispatch ~kind:"create" action with
+        | Ok (thread_id, dispatch_id) ->
+            ok
+              (Printf.sprintf "thread=%s dispatch=%s" thread_id
+                 dispatch_id)
+        | Error message -> fail message)
+    | "race_threads" ->
+        let prompt = str_field_default "prompt" "" action in
+        let candidates =
+          match Json.find "candidates" action with
+          | Some (Json.Array items) -> items
+          | _ -> []
+        in
+        if candidates = [] then fail "candidates is required"
+        else
+          let started =
+            candidates
+            |> List.filteri (fun index _ -> index < 4)
+            |> List.map (fun candidate ->
+                   let merged =
+                     match candidate with
+                     | Json.Object fields ->
+                         obj
+                           (fields
+                           @ [ ("prompt", s prompt) ])
+                     | _ -> candidate
+                   in
+                   dispatch_thread dispatch ~kind:"race" merged)
+          in
+          let timeout =
+            Option.value (int_field "timeoutSec" action)
+              ~default:600
+            |> max 10 |> min 1800
+          in
+          let results =
+            started
+            |> List.map (function
+                 | Ok (thread_id, dispatch_id) ->
+                     let done_, text =
+                       wait_thread dispatch thread_id timeout
+                     in
+                     Printf.sprintf "%s thread=%s dispatch=%s %s"
+                       (if done_ then "completed" else "timeout")
+                       thread_id dispatch_id
+                       (if String.length text > 300 then
+                          String.sub text 0 300
+                        else text)
+                 | Error message -> "failed: " ^ message)
+          in
+          ok (String.concat "\n" results)
+    | "split_threads" ->
+        let parts =
+          match Json.find "parts" action with
+          | Some (Json.Array items) -> items
+          | _ -> []
+        in
+        if parts = [] then fail "parts is required"
+        else
+          let started =
+            parts
+            |> List.filteri (fun index _ -> index < 4)
+            |> List.map (dispatch_thread dispatch ~kind:"split")
+          in
+          let timeout =
+            Option.value (int_field "timeoutSec" action)
+              ~default:600
+            |> max 10 |> min 1800
+          in
+          let results =
+            started
+            |> List.map (function
+                 | Ok (thread_id, dispatch_id) ->
+                     let done_, text =
+                       wait_thread dispatch thread_id timeout
+                     in
+                     Printf.sprintf "%s thread=%s dispatch=%s %s"
+                       (if done_ then "completed" else "timeout")
+                       thread_id dispatch_id
+                       (if String.length text > 300 then
+                          String.sub text 0 300
+                        else text)
+                 | Error message -> "failed: " ^ message)
+          in
+          ok (String.concat "\n" results)
+    | "send_thread" -> (
+        let thread_id = str_field_default "threadId" "" action in
+        let prompt = str_field_default "prompt" "" action in
+        if thread_id = "" || prompt = "" then
+          fail "threadId and prompt are required"
+        else
+          match
+            call dispatch ~method_:"POST"
+              ~path:("/api/session/" ^ thread_id ^ "/prompt")
+              ~body:
+                (obj
+                   [ ("text", s prompt);
+                     ("delivery", s "steer") ])
+              ()
+          with
+          | Error message -> fail message
+          | Ok _ ->
+              let timeout =
+                Option.value (int_field "timeoutSec" action)
+                  ~default:180
+                |> max 10 |> min 600
+              in
+              let done_, text =
+                wait_thread dispatch thread_id timeout
+              in
+              ok
+                (Printf.sprintf "%s thread=%s %s"
+                   (if done_ then "completed" else "timeout")
+                   thread_id
+                   (if String.length text > 1000 then
+                      String.sub text 0 1000
+                    else text)))
+    | "read_thread" ->
+        let thread_id = str_field_default "threadId" "" action in
+        let status, text = session_last_text dispatch thread_id in
+        ok
+          (Printf.sprintf "thread=%s status=%s %s" thread_id
+             status
+             (if String.length text > 1000 then
+                String.sub text 0 1000
+              else text))
+    | "list_threads" -> (
+        let limit =
+          Option.value (int_field "limit" action) ~default:30
+        in
+        match
+          dispatch ~method_:"GET" ~path:"/api/session"
+            ~query:[ ("limit", string_of_int limit) ] ~body:""
+        with
+        | Some (status, json)
+          when status >= 200 && status < 300 ->
+            let sessions =
+              match Json.find "data" json with
+              | Some (Json.Array items) -> items
+              | _ -> []
+            in
+            ok
+              (sessions
+              |> List.map (fun session ->
+                     Printf.sprintf "%s model=%s title=%s"
+                       (str_field_default "id" "?" session)
+                       (match Json.find "model" session with
+                        | Some model ->
+                            str_field_default "id" "?" model
+                        | None -> "?")
+                       (str_field_default "title" "" session))
+              |> String.concat "\n")
+        | _ -> fail "thread list failed")
+    | "list_tasks" ->
+        ok
+          (Json.to_string
+             (Web_panel.orchestration_status ()))
+    | "check_inbox" ->
+        ok
+          (Web_panel.inbox_text
+             ~peek:
+               (match Json.find "peek" action with
+                | Some (Json.Bool value) -> value
+                | _ -> false)
+             ~limit:
+               (Option.value (int_field "limit" action)
+                  ~default:20))
+    | "ack_inbox" ->
+        ok
+          (Printf.sprintf "acked=%d"
+             (Web_panel.ack_inbox
+                (str_field_default "deliveryId" "" action)))
+    | "board_write" ->
+        let entry =
+          Web_panel.append_board ~thread_id:None
+            ~author_backend:"setting-assistant"
+            ~kind:(str_field_default "kind" "decision" action)
+            ~title:(str_field_default "title" "" action)
+            ~body:(str_field_default "body" "" action)
+        in
+        ok (str_field_default "id" "" entry)
+    | "create_gate" ->
+        let options =
+          match Json.find "options" action with
+          | Some (Json.Array items) ->
+              List.filter_map Json.as_string items
+          | _ -> []
+        in
+        ok
+          (Web_panel.create_gate
+             ~question:(str_field_default "question" "" action)
+             ~options)
+    | "resolve_gate" -> (
+        match
+          Web_panel.resolve_gate
+            ~id:(str_field_default "gateId" "" action)
+            ~resolution:
+              (str_field_default "resolution" "" action)
+        with
+        | Ok id -> ok id
+        | Error message -> fail message)
+    | "toggle_cli" ->
+        let backend = str_field_default "backend" "" action in
+        let enabled =
+          match Json.find "enabled" action with
+          | Some (Json.Bool value) -> value
+          | _ -> false
+        in
+        if not (List.mem backend assistant_all_backends) then
+          fail ("unknown backend: " ^ backend)
+        else begin
+          let slug =
+            if backend = "claude" then "claude-compatible-cli"
+            else backend ^ "-cli"
+          in
+          let patch =
+            obj
+              [ ( "cliSettings",
+                  obj
+                    [ ( slug,
+                        obj
+                          [ ("enabled", Json.Bool enabled) ] )
+                    ] ) ]
+          in
+          ignore
+            (Cxu_web.patch_preferences (Json.to_string patch));
+          ok
+            (Printf.sprintf "%s=%s" backend
+               (if enabled then "on" else "off"))
+        end
+    | "add_relay" -> (
+        let base_url = str_field_default "baseUrl" "" action in
+        if base_url = "" then fail "baseUrl is required"
+        else
+          match
+            Cxu_web.build_relay_provider ~body:action
+              ~existing:None
+          with
+          | Error message -> fail message
+          | Ok provider -> (
+              match
+                Cxu_web.save_provider ~provider
+                  ~api_key:(str_field "apiKey" action)
+                  ~merge_into:
+                    (str_field "mergeIntoProviderId" action)
+              with
+              | Error message -> fail message
+              | Ok saved -> (
+                  match Cxu_web.sync_relays () with
+                  | Error message -> fail message
+                  | Ok () ->
+                      ok (str_field_default "id" "" saved))))
+    | "set_setting_assistant" ->
+        let patch =
+          obj
+            ([ ( "settingAssistantProviderId",
+                 s (str_field_default "providerId" "" action) ) ]
+            @ opt_str "settingAssistantModel"
+                (str_field "model" action))
+        in
+        ignore
+          (Cxu_web.patch_preferences (Json.to_string patch));
+        ok "setting assistant updated"
+    | "set_preference" ->
+        let key = str_field_default "key" "" action in
+        let allowed =
+          [ "externalCliWebModeEnabled"; "leftPanelVisible";
+            "showAssistantUsageDetails";
+            "includeAutomationHistory"; "petDockEnabled" ]
+        in
+        if not (List.mem key allowed) then
+          fail ("preference not allowed: " ^ key)
+        else begin
+          let value =
+            Option.value (Json.find "value" action)
+              ~default:Json.Null
+          in
+          ignore
+            (Cxu_web.patch_preferences
+               (Json.to_string (obj [ (key, value) ])));
+          ok (key ^ " updated")
+        end
+    | "set_theme" ->
+        let theme =
+          match str_field "themeMode" action with
+          | Some theme -> theme
+          | None -> (
+              match str_field "mood" action with
+              | Some mood
+                when Web_panel.starts_with "开心" mood
+                     || Web_panel.starts_with "happy" mood ->
+                  "sakura-pink"
+              | Some _ -> "claude-warm"
+              | None -> "system")
+        in
+        ignore
+          (Cxu_web.patch_preferences
+             (Json.to_string
+                (obj [ ("themeMode", s theme) ])));
+        ok ("themeMode=" ^ theme)
+    | "remember" ->
+        let content = str_field_default "content" "" action in
+        if content = "" then fail "content is required"
+        else begin
+          let path = memory_path () in
+          let existing =
+            if Sys.file_exists path then
+              Web_panel.read_file_bytes path
+            else ""
+          in
+          Web_panel.write_file_bytes path
+            (existing ^ "- " ^ content ^ "\n");
+          ok "remembered"
+        end
+    | "watch_thread" ->
+        let thread_id = str_field_default "threadId" "" action in
+        if thread_id = "" then fail "threadId is required"
+        else begin
+          let interval =
+            Option.value (int_field "intervalSec" action)
+              ~default:300
+            |> max 30 |> min 3600
+          in
+          let max_checks =
+            Option.value (int_field "maxChecks" action)
+              ~default:20
+          in
+          ignore
+            (Thread.create
+               (fun () ->
+                 let nudged = ref 0 in
+                 for _check = 1 to max_checks do
+                   Thread.delay (float_of_int interval);
+                   let status, _text =
+                     session_last_text dispatch thread_id
+                   in
+                   if status = "completed" && !nudged < 2 then begin
+                     incr nudged;
+                     ignore
+                       (call dispatch ~method_:"POST"
+                          ~path:
+                            ("/api/session/" ^ thread_id
+                           ^ "/prompt")
+                          ~body:
+                            (obj
+                               [ ( "text",
+                                   s
+                                     (str_field_default
+                                        "prompt"
+                                        "继续把任务做完，完成后汇报结果。"
+                                        action) );
+                                 ("delivery", s "steer") ])
+                          ())
+                   end
+                 done;
+                 ignore
+                   (Web_panel.append_board
+                      ~thread_id:(Some thread_id)
+                      ~author_backend:"setting-assistant"
+                      ~kind:"watch"
+                      ~title:"watch finished"
+                      ~body:
+                        (Printf.sprintf
+                           "thread=%s checks=%d nudges=%d"
+                           thread_id max_checks !nudged)))
+               ());
+          ok
+            (Printf.sprintf "watching thread=%s every=%ds"
+               thread_id interval)
+        end
+    | "cancel_watch" ->
+        fail
+          "cancel_watch is not supported yet; watches stop \
+           after maxChecks"
+    | "schedule_task" | "cancel_schedule" | "chain_threads"
+    | "open_preview" ->
+        fail
+          (name
+         ^ " is not implemented in the ococ back-end yet")
+    | _ -> fail ("unknown action: " ^ name)
+  with error -> fail (Printexc.to_string error)
+
+let setting_assistant_chat dispatch body =
+  let json = ws_body body in
+  let messages =
+    match Json.find "messages" json with
+    | Some (Json.Array items) ->
+        items
+        |> List.filter_map (fun item ->
+               match
+                 (str_field "role" item, str_field "content" item)
+               with
+               | Some role, Some content
+                 when role <> "" && content <> "" ->
+                   Some
+                     (obj
+                        [ ("role", s role);
+                          ( "content",
+                            s
+                              (if String.length content > 4000
+                               then String.sub content 0 4000
+                               else content) ) ])
+               | _ -> None)
+    | _ -> []
+  in
+  if messages = [] then
+    (400, obj [ ("error", s "messages is required") ])
+  else
+    let prefs = Cxu_web.preferences_json () in
+    let providers =
+      match Cxu_web.providers_json () with
+      | Json.Array items -> items
+      | _ -> []
+    in
+    let requested_provider =
+      match str_field "providerId" json with
+      | Some id when id <> "" -> Some id
+      | _ -> str_field "settingAssistantProviderId" prefs
+    in
+    let provider =
+      match requested_provider with
+      | Some id ->
+          List.find_opt
+            (fun provider -> str_field "id" provider = Some id)
+            providers
+      | None -> None
+    in
+    let provider =
+      match provider with
+      | Some _ as found -> found
+      | None ->
+          List.find_opt
+            (fun provider ->
+              provider_models provider <> []
+              && provider_base_url provider
+                   (List.hd (provider_models provider))
+                 <> None)
+            providers
+    in
+    match provider with
+    | None ->
+        ( 400,
+          obj
+            [ ( "error",
+                s
+                  "Setting assistant provider is not \
+                   configured: add a relay channel first" ) ] )
+    | Some provider -> (
+        let provider_id = str_field_default "id" "" provider in
+        let models = provider_models provider in
+        let requested_model =
+          match str_field "model" json with
+          | Some model when model <> "" -> Some model
+          | _ -> str_field "settingAssistantModel" prefs
+        in
+        let model =
+          match requested_model with
+          | Some model when List.mem model models -> model
+          | _ -> (
+              match str_field "defaultModel" provider with
+              | Some model when model <> "" -> model
+              | _ -> (
+                  match models with
+                  | first :: _ -> first
+                  | [] -> ""))
+        in
+        if model = "" then
+          ( 400,
+            obj
+              [ ( "error",
+                  s "Setting assistant model is not configured" )
+              ] )
+        else
+          match provider_base_url provider model with
+          | None ->
+              ( 400,
+                obj
+                  [ ( "error",
+                      s
+                        "Setting assistant provider has no \
+                         baseUrl" ) ] )
+          | Some (base_url, group) ->
+              let provider_view =
+                providers
+                |> List.map (fun provider ->
+                       obj
+                         [ ( "id",
+                             s
+                               (str_field_default "id" ""
+                                  provider) );
+                           ( "name",
+                             s
+                               (str_field_default "name" ""
+                                  provider) );
+                           ( "models",
+                             Json.Array
+                               (provider_models provider
+                               |> List.filteri
+                                    (fun index _ -> index < 20)
+                               |> List.map s) );
+                           ( "groups",
+                             Json.Array
+                               (match Json.find "groups" provider with
+                                | Some (Json.Array groups) ->
+                                    List.map
+                                      (fun group ->
+                                        obj
+                                          [ ( "id",
+                                              s
+                                                (str_field_default
+                                                   "id" "" group) );
+                                            ( "name",
+                                              s
+                                                (str_field_default
+                                                   "name" "" group)
+                                            );
+                                            ( "models",
+                                              Json.Array
+                                                (match
+                                                   Json.find
+                                                     "models" group
+                                                 with
+                                                 | Some
+                                                     (Json.Array
+                                                        models) ->
+                                                     List.filter_map
+                                                       Json.as_string
+                                                       models
+                                                     |> List.map s
+                                                 | _ -> []) ) ])
+                                      groups
+                                | _ -> []) ) ])
+              in
+              let memories =
+                let path = memory_path () in
+                if Sys.file_exists path then
+                  Web_panel.read_file_bytes path
+                else ""
+              in
+              let system_prompt =
+                String.concat "\n"
+                  [ "你是 Codex Ultra 的设置助手（指挥中心）。只能通过结构化 actions 调用系统 API，没有其它工具，不要编造已执行的结果。";
+                    "回复格式固定为 JSON（不要输出 JSON 之外的文字）：{\"reply\":\"对用户的简短回复（中文）\",\"actions\":[{\"action\":\"...\"}]}";
+                    "不需要动作时 actions 为空数组。";
+                    "支持的 actions：create_thread{cliBackend,providerId,groupId,model,reasoningEffort,cwd,prompt} 新建对话派发（一次最多3条，并行多条）；race_threads{prompt,candidates[{cliBackend,providerId,groupId,model,cwd}],timeoutSec} 赛马；split_threads{parts[{prompt,cliBackend,providerId,groupId,model,cwd}],timeoutSec} 分工；send_thread{threadId,prompt,timeoutSec}；read_thread{threadId}；list_threads{limit}；list_tasks；check_inbox{peek,limit}；ack_inbox{deliveryId}；board_write{title,body,kind}；create_gate{question,options}；resolve_gate{gateId,resolution}；toggle_cli{backend,enabled}；add_relay{providerId,providerName,baseUrl,apiKey,models,groupName}；set_setting_assistant{providerId,model}；set_preference{key,value}；set_theme{themeMode|mood}；remember{content}；watch_thread{threadId,intervalSec,prompt,maxChecks}。";
+                    "cliBackend 只能是 mini/freehand/opencode/opencode-v2（ococ 后端）；外部 CLI（codex/claude 等）在 web 面无执行路径，不要派给它们，说明并改用 ococ 后端。providerId/groupId/model 必须从状态快照真实项选。用户没给 cwd 时用 state.currentCwd 并在 reply 说明。派发后不要声称已完成。";
+                    "选型：简单/量小优先便宜或免费模型，复杂代码优先强模型；reply 里一句话说明选型理由。";
+                    "当前状态（不含密钥）："
+                    ^ Json.to_string
+                        (obj
+                           [ ("providers", Json.Array provider_view);
+                             ( "settingAssistantProviderId",
+                               s provider_id );
+                             ("settingAssistantModel", s model);
+                             ( "currentCwd",
+                               s (Sys.getcwd ()) );
+                             ( "orchestration",
+                               s
+                                 (Cxu_panel
+                                  .orchestration_summary ()) );
+                             ( "board",
+                               s (Web_panel.board_digest ()) );
+                             ("memories", s memories) ]) ]
+              in
+              let upstream_messages =
+                obj
+                  [ ("role", s "system");
+                    ("content", s system_prompt) ]
+                :: messages
+              in
+              match
+                chat_completions ~base_url
+                  ~api_key:(provider_key provider group) ~model
+                  ~messages:upstream_messages
+              with
+              | Error message ->
+                  (502, obj [ ("error", s message) ])
+              | Ok reply_text ->
+                  let reply, actions =
+                    parse_assistant_reply reply_text
+                  in
+                  let actions =
+                    List.filteri
+                      (fun index _ -> index < 8)
+                      actions
+                  in
+                  let results =
+                    List.map
+                      (execute_assistant_action dispatch)
+                      actions
+                  in
+                  ( 200,
+                    obj
+                      [ ( "data",
+                          obj
+                            [ ("reply", s reply);
+                              ( "actions",
+                                Json.Array results );
+                              ("providerId", s provider_id);
+                              ("model", s model) ] ) ] ))
+
+
+let handle_raw ~method_ ~path ~body =
+  match (method_, path) with
+  | "POST", "/api/workspace/pdf" ->
+      let json = ws_body body in
+      let path = str_field_default "path" "" json in
+      if path = "" || not (Sys.file_exists path) then
+        Some (404, "application/json", "{\"error\":\"file not found\"}")
+      else
+        Some
+          (200, "application/pdf", Web_panel.read_file_bytes path)
+  | _ -> None
+
 let handle_http dispatch ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
   match (method_, path) with
@@ -4081,16 +5076,58 @@ let handle_http dispatch ~method_ ~path ~query ~body =
           (String.length path
           - String.length "/api/codex/settings/")
       in
-      (* only the host backend is real; every external CLI
-         backend is disabled in the web surface (stub) *)
+      let prefs = Cxu_web.preferences_json () in
+      let stored =
+        match Json.find "cliSettings" prefs with
+        | Some settings -> (
+            match Json.find slug settings with
+            | Some entry -> (
+                match Json.find "enabled" entry with
+                | Some (Json.Bool value) -> Some value
+                | _ -> None)
+            | None -> None)
+        | None -> None
+      in
+      let enabled =
+        match stored with
+        | Some value -> value
+        | None -> slug = "opencode-cli" || slug = "opencode-v2-cli"
+      in
       Some
         ( 200,
           data
             (obj
                [ ( "settings",
-                   obj
-                     [ ( "enabled",
-                         Json.Bool (slug = "opencode-cli") ) ] ) ]) )
+                   obj [ ("enabled", Json.Bool enabled) ] ) ]) )
+  | "PATCH", path when starts_with "/api/codex/settings/" path ->
+      let slug =
+        String.sub path
+          (String.length "/api/codex/settings/")
+          (String.length path
+          - String.length "/api/codex/settings/")
+      in
+      let json = ws_body body in
+      let enabled =
+        match Json.find "enabled" json with
+        | Some (Json.Bool value) -> value
+        | _ -> false
+      in
+      ignore
+        (Cxu_web.patch_preferences
+           (Json.to_string
+              (obj
+                 [ ( "cliSettings",
+                     obj
+                       [ ( slug,
+                           obj
+                             [ ( "enabled",
+                                 Json.Bool enabled ) ] ) ] ) ])));
+      Some
+        ( 200,
+          data
+            (obj
+               [ ( "settings",
+                   obj [ ("enabled", Json.Bool enabled) ] ) ]) )
   | "GET", "/api/cli/installations" ->
       let kinds =
         match List.assoc_opt "kinds" query with
@@ -4109,8 +5146,42 @@ let handle_http dispatch ~method_ ~path ~query ~body =
                  ("updateAvailable", Json.Bool false);
                  ("installCommand", s "");
                  ("checkedAt", Json.Number "0") ]) )
-  | "POST", "/api/workspace/git" ->
-      Some (200, data (obj []))
+  | "POST", "/api/workspace/git" -> (
+      let json = ws_body body in
+      let method_ = str_field_default "method" "" json in
+      let params =
+        match Json.find "params" json with
+        | Some (Json.Object _ as value) -> value
+        | _ -> obj []
+      in
+      match Web_panel.git_rpc ~method_ ~params with
+      | Ok result -> Some (200, data result)
+      | Error message ->
+          Some (400, obj [ ("error", s message) ]))
+  | "POST", path
+    when List.mem path
+           [ "/api/workspace/read-file";
+             "/api/workspace/write-file";
+             "/api/workspace/create-file";
+             "/api/workspace/create-directory";
+             "/api/workspace/delete-path";
+             "/api/workspace/rename-path";
+             "/api/workspace/copy-path" ] ->
+      Web_panel.fs_route ~path ~body
+  | "GET", "/api/codex/orchestration/status" ->
+      Some (200, data (Web_panel.orchestration_status ()))
+  | "POST", "/api/codex/orchestration/board" ->
+      let json = ws_body body in
+      let entry =
+        Web_panel.append_board
+          ~thread_id:(str_field "threadId" json)
+          ~author_backend:
+            (str_field_default "authorBackend" "指挥中心" json)
+          ~kind:(str_field_default "kind" "note" json)
+          ~title:(str_field_default "title" "" json)
+          ~body:(str_field_default "body" "" json)
+      in
+      Some (200, data entry)
   | "POST", "/api/workspace/code-workspace/read" ->
       Some (ws_code_workspace_read body)
   | "POST", "/api/workspace/code-workspace/write" ->
@@ -4120,20 +5191,143 @@ let handle_http dispatch ~method_ ~path ~query ~body =
   | "POST", "/api/workspace/list-directory" ->
       Some (ws_list_directory body)
   | "GET", "/api/codex/command-center/group" ->
-      (* boot shape (user 2026-12-30 browser crash): the
-         front-end reconciles snapshot.messages/members on
-         mount; a bare [] made messages undefined and the
-         whole workbench died in render (.map of undefined) *)
+      let int_query name =
+        match List.assoc_opt name query with
+        | Some value -> int_of_string_opt value
+        | None -> None
+      in
+      Some
+        ( 200,
+          data
+            (Web_panel.group_snapshot
+               ~before:(int_query "before")
+               ~after:(int_query "afterSequence")
+               ~limit:
+                 (Option.value (int_query "limit") ~default:100)) )
+  | "POST", "/api/codex/command-center/group/members" -> (
+      let json = ws_body body in
+      match
+        Web_panel.group_add_member
+          ~thread_id:(str_field_default "threadId" "" json)
+          ~name:(str_field_default "name" "成员" json)
+          ~cli_backend:(str_field_default "cliBackend" "mini" json)
+          ~provider_id:(str_field "providerId" json)
+          ~group_id:(str_field "groupId" json)
+          ~model:(str_field_default "model" "" json)
+          ~cwd:(str_field_default "cwd" "" json)
+      with
+      | Ok member -> Some (200, data member)
+      | Error message -> Some (400, obj [ ("error", s message) ]))
+  | "PATCH", path
+    when starts_with "/api/codex/command-center/group/members/"
+           path -> (
+      let member_id =
+        String.sub path
+          (String.length
+             "/api/codex/command-center/group/members/")
+          (String.length path
+          - String.length
+              "/api/codex/command-center/group/members/")
+      in
+      match
+        let json = ws_body body in
+        Web_panel.group_update_member ~id:member_id
+          ~name:(str_field "name" json)
+          ~can_broadcast:
+            (match Json.find "canBroadcast" json with
+             | Some (Json.Bool value) -> Some value
+             | _ -> None)
+      with
+      | Ok member -> Some (200, data member)
+      | Error message -> Some (404, obj [ ("error", s message) ]))
+  | "DELETE", path
+    when starts_with "/api/codex/command-center/group/members/"
+           path ->
+      let member_id =
+        String.sub path
+          (String.length
+             "/api/codex/command-center/group/members/")
+          (String.length path
+          - String.length
+              "/api/codex/command-center/group/members/")
+      in
       Some
         ( 200,
           data
             (obj
-               [ ("members", Json.Array []);
-                 ("messages", Json.Array []);
-                 ("latestSequence", Json.Number "0");
-                 ("latestUpdatedAt", Json.Number "0");
-                 ("oldestSequence", Json.Number "0");
-                 ("hasMore", Json.Bool false) ]) )
+               [ ( "removed",
+                   Json.Bool
+                     (Web_panel.group_remove_member ~id:member_id) )
+               ]) )
+  | "POST", "/api/codex/command-center/group/messages" ->
+      let json = ws_body body in
+      let text = str_field_default "text" "" json in
+      if String.trim text = "" then
+        Some (400, obj [ ("error", s "text is required") ])
+      else begin
+        let message =
+          Web_panel.group_append_message ~sender_type:"coordinator"
+            ~sender_member_id:(str_field "senderMemberId" json)
+            ~sender_name:"指挥中心" ~thread_id:None ~text
+        in
+        (* delivery: @name targets one member, otherwise
+           broadcast to every member thread; steer rides the
+           same steer delivery the composer uses *)
+        let members = Web_panel.group_members () in
+        let targets =
+          let mentioned =
+            members
+            |> List.filter (fun member ->
+                   let name =
+                     str_field_default "name" "" member
+                   in
+                   name <> ""
+                   && Web_panel.contains_sub text ("@" ^ name))
+          in
+          if mentioned <> [] then mentioned else members
+        in
+        List.iter
+          (fun member ->
+            let thread_id =
+              str_field_default "threadId" "" member
+            in
+            if thread_id <> "" then
+              ignore
+                (Thread.create
+                   (fun () ->
+                     ignore
+                       (call dispatch ~method_:"POST"
+                          ~path:
+                            ("/api/session/" ^ thread_id
+                           ^ "/prompt")
+                          ~body:
+                            (obj
+                               [ ( "text",
+                                   s
+                                     ("[指挥中心群聊] " ^ text)
+                                 );
+                                 ("delivery", s "steer") ])
+                          ());
+                     let _done, reply =
+                       wait_thread dispatch thread_id 1800
+                     in
+                     if String.trim reply <> "" then
+                       ignore
+                         (Web_panel.group_append_message
+                            ~sender_type:"member"
+                            ~sender_member_id:
+                              (str_field "id" member)
+                            ~sender_name:
+                              (str_field_default "name" "成员"
+                                 member)
+                            ~thread_id:(Some thread_id)
+                            ~text:reply))
+                   ()))
+          targets;
+        Some (200, data (obj [ ("message", message) ]))
+      end
+  | "POST", "/api/codex/setting-assistant/chat" ->
+      Some (setting_assistant_chat dispatch body)
   | "GET", "/api/codex/relay-settings" ->
       Some
         ( 200,

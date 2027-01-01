@@ -323,7 +323,16 @@ let handle_http fd request =
         ~path:request.path
     then
       match
-        Web_api.handle_http Web_host.dispatch
+        Web_api.handle_raw ~method_:request.method_
+          ~path:request.path ~body:request.body
+      with
+      | Some (status, content_type, body) ->
+          respond fd ~status
+            ~headers:[ ("content-type", content_type) ]
+            ~body
+      | None -> (
+          match
+            Web_api.handle_http Web_host.dispatch
           ~method_:request.method_ ~path:request.path
           ~query:request.query ~body:request.body
       with
@@ -331,7 +340,7 @@ let handle_http fd request =
           respond fd ~status
             ~headers:[ ("content-type", "application/json") ]
             ~body:(Json.to_string json)
-      | None -> respond fd ~status:404 ~headers:[] ~body:""
+          | None -> respond fd ~status:404 ~headers:[] ~body:"")
     else
       (* not a cxu path: core resumes native routing *)
       respond fd ~status:404
