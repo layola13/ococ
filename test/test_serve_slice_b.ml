@@ -471997,4 +471997,825 @@ let () =
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D1705 Provider_openai three-hundred-ninety-eighth
+     deep boundary remainder: rotation D1702
+     Provider_openai three-hundred-ninety-seventh/D1703
+     Provider_gemini three-hundred-ninety-seventh/D1704
+     Ai_core three-hundred-ninety-eighth, this
+     Provider_openai three-hundred-ninety-eighth, next
+     D1706 Provider_gemini three-hundred-ninety-eighth;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1702-D1704 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_openai 2004 lines with
+     three hundred ninety-seven prior faces still has
+     a full remainder (160/256 values differ
+     from D1702 after rotation normalization,
+     generic-numeric 138/256), so no fallback.
+     Pins flipped spellings/shapes vs D1702 with
+     1705/3410 values (gen1705 flips 255/255
+     gen576 pairs forward a->b, same base
+     direction as D1699, opposite D1702;
+     no exception, tier missing measured
+     forward-noexc 0,
+     forward+single best 0 pair113,
+     reverse-noexc 238,
+     reverse+single best 237 pair0, unique
+     no-exception zero tier forward,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     illegal-backslash baseline 56, no new,
+     no new invalid escape,
+     escapes only quote/backslash/n/r/t,
+     see gen1705.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body1705.inc /
+     labels1705.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module P1705 = Provider_openai in
+  let js1705 = P1705.json_to_string in
+  let obj1705 f1705 = Message.Object f1705 in
+  let str1705 s1705 = Message.String s1705 in
+  let so1705 = function None -> "None" | Some s1705 -> "Some " ^ s1705 in
+  let fo1705 = function
+    | None -> "None" | Some f1705 -> "Some " ^ string_of_float f1705 in
+  let io1705 = function
+    | None -> "None" | Some i1705 -> "Some " ^ string_of_int i1705 in
+  let b1705 = string_of_bool in
+  let req1705 ?(provider1705 = "openai") ?(base_url1705 = "")
+      ?(model1705 = "m1705") msgs1705 =
+    { (P1705.default_request ~provider:provider1705 ~model:model1705 msgs1705)
+      with P1705.base_url = base_url1705 } in
+  let err1705 (e1705 : P1705.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e1705.problem e1705.message (io1705 e1705.status) (so1705 e1705.code)
+      (so1705 e1705.body)
+      (match e1705.http with
+       | None -> "None"
+       | Some h1705 ->
+           h1705.Provider_error.url ^ "/" ^ string_of_int h1705.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k1705, v1705) -> k1705 ^ "=" ^ v1705) h1705.headers))
+      (io1705 e1705.retry_after_ms) (so1705 e1705.cause) in
+  let usage1705 = function
+    | None -> "None"
+    | Some (u1705 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo1705 u1705.inputTokens) (fo1705 u1705.outputTokens)
+          (fo1705 u1705.nonCachedInputTokens) (fo1705 u1705.cacheReadInputTokens)
+          (fo1705 u1705.cacheWriteInputTokens) (fo1705 u1705.reasoningTokens)
+          (fo1705 u1705.totalTokens) (fo1705 u1705.cost_usd)
+          (match u1705.cost_source with None -> "-" | Some s1705 -> s1705) in
+  let ev1705 = function
+    | Turn.Text_start t1705 -> "Text_start " ^ t1705.id
+    | Turn.Text_delta t1705 -> "Text_delta " ^ t1705.id ^ " " ^ t1705.text
+    | Turn.Text_end t1705 -> "Text_end " ^ t1705.id
+    | Turn.Reasoning_start t1705 -> "Reasoning_start " ^ t1705.id
+    | Turn.Reasoning_delta t1705 ->
+        "Reasoning_delta " ^ t1705.id ^ " " ^ t1705.text
+    | Turn.Reasoning_end t1705 -> "Reasoning_end " ^ t1705.id
+    | Turn.Tool_input_start t1705 -> "Tool_input_start " ^ t1705.id ^ " " ^ t1705.name
+    | Turn.Tool_input_delta t1705 ->
+        "Tool_input_delta " ^ t1705.id ^ " " ^ t1705.name ^ " " ^ t1705.text
+    | Turn.Tool_input_end t1705 -> "Tool_input_end " ^ t1705.id ^ " " ^ t1705.name
+    | Turn.Tool_input_error t1705 ->
+        "Tool_input_error " ^ t1705.id ^ " " ^ t1705.name ^ " raw=" ^ t1705.raw
+    | Turn.Tool_call t1705 ->
+        "Tool_call " ^ t1705.id ^ " " ^ t1705.name ^ " " ^ js1705 t1705.input
+        ^ " pe=" ^ (match t1705.providerExecuted with
+                    | None -> "-" | Some x1705 -> b1705 x1705)
+        ^ " nat=" ^ (match t1705.native with
+                     | None -> "-" | Some ns1705 -> js1705 (obj1705 ns1705))
+    | Turn.Finish t1705 ->
+        "Finish " ^ Turn.finish_reason_to_string t1705.finish.Turn.reason
+        ^ " raw=" ^ Option.value t1705.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage1705 t1705.usage
+    | Turn.Raw r1705 -> "Raw " ^ js1705 r1705
+    | _ -> "Other" in
+  let evs1705 = function
+    | Ok es1705 ->
+        "Ok[" ^ string_of_int (List.length es1705) ^ "] "
+        ^ String.concat " | " (List.map ev1705 es1705)
+    | Error e1705 -> "Error " ^ err1705 e1705 in
+  let seq1705 ?(require1705 = true) ?(raw1705 = false) payloads1705 =
+    let parser1705 =
+      P1705.create_parser ~require_finish_reason:require1705
+        ~include_raw:raw1705 () in
+    let steps1705 =
+      List.map (fun p1705 -> evs1705 (P1705.step parser1705 p1705)) payloads1705 in
+    String.concat " ;; " steps1705
+    ^ " ;; finish: " ^ evs1705 (P1705.finish_events parser1705) in
+  let sse1705 ?(require1705 = true) ?(raw1705 = false) body1705 =
+    evs1705
+      (P1705.parse_sse ~require_finish_reason:require1705 ~include_raw:raw1705
+         body1705) in
+  let expl1705 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t1705 ->
+        "targets[" ^ String.concat "," t1705.targets ^ "]cap="
+        ^ io1705 t1705.max_breakpoints in
+  let asset1705 source1705 mt1705 : Ai_core.Media.asset =
+    { source = source1705; media_type = mt1705 } in
+  let bytes1705 mt1705 data1705 =
+    asset1705 (Ai_core.Media.Bytes { data = data1705; media_type = mt1705 }) mt1705 in
+  let b64_1705 mt1705 data1705 =
+    asset1705 (Ai_core.Media.Base64 { data = data1705; media_type = mt1705 }) mt1705 in
+  let url1705 mt1705 u1705 =
+    asset1705
+      (Ai_core.Media.Url { url = u1705; media_type = Some mt1705; expires_at = None })
+      mt1705 in
+  let ref1705 mt1705 =
+    asset1705
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt1705 })
+      mt1705 in
+  let try1705 f1705 = try js1705 (f1705 ()) with Failure m1705 -> "Failure:" ^ m1705 in
+  let text1705 t1705 = Ai_core.Content_part.Text t1705 in
+  let med1705 ?filename1705 a1705 =
+    Ai_core.Content_part.Media { asset = a1705; filename = filename1705; native = None } in
+  let marker1705 = Some (obj1705 [ ("type", str1705 "ephemeral") ]) in
+  let asst1705 ?(text1705 = "") ?reasoning1705 ?(parts1705 = []) ?(calls1705 = []) () =
+    P1705.Assistant
+      { text = text1705; reasoning = reasoning1705; reasoning_parts = parts1705;
+        tool_calls = calls1705 } in
+  let call1705 id1705 name1705 input1705 : P1705.tool_call =
+    { id = id1705; name = name1705; input = input1705; native = None } in
+  let tool1705 name1705 =
+    P1705.make_tool ~name:name1705 ~description:"d" ~input_schema:(obj1705 []) () in
+  let body1705 r1705 = try1705 (fun () -> P1705.body r1705) in
+  let schema1705 =
+    obj1705
+      [ ("type", str1705 "object");
+        ("properties", obj1705 [ ("input", obj1705 [ ("type", str1705 "string") ]) ]);
+        ("required", Message.Array [ str1705 "input" ]) ] in
+  let ff1705 name1705 =
+    P1705.make_tool ~name:name1705 ~description:"d" ~input_schema:schema1705
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl1705 r1705 = expl1705 (P1705.explicit_of_request r1705) in
+  let fr1705 r1705 =
+    match P1705.map_finish_reason r1705 with
+    | Ok f1705 -> Turn.finish_reason_to_string f1705
+    | Error e1705 -> "Error:" ^ e1705.problem ^ ":" ^ e1705.message in
+   let collected1705 = ref [] in
+   let p1705 _label1705 value1705 = collected1705 := value1705 :: !collected1705 in
+  (
+  p1705 "consts rev" (P1705.path ^ "|" ^ P1705.default_base_url ^ "|" ^ P1705.adapter);
+  p1705 "body empty model slash" (body1705 (req1705 ~model1705:"1705@Model:1705;z=3410" []));
+  p1705 "js float 0" (js1705 (Message.Float (1705.375)));
+  p1705 "js float 1" (js1705 (Message.Float (-1.705)));
+  p1705 "js float 2" (js1705 (Message.Float (17.05e11)));
+  p1705 "js float 3" (js1705 (Message.Float (-3.410e14)));
+  p1705 "js float 4" (js1705 (Message.Float (1705.3410)));
+  p1705 "js float 5" (js1705 (Message.Float (2e-323)));
+  p1705 "js float 6" (js1705 (Message.Float (17.05e-308)));
+  p1705 "js float 7" (js1705 (Message.Float (2.2250738585072014e-308)));
+  p1705 "mj '00'" (js1705 (P1705.message_of_json (Json.Number "170500")));
+  p1705 "mj '-00'" (js1705 (P1705.message_of_json (Json.Number "+1705.5")));
+  p1705 "mj '+2'" (js1705 (P1705.message_of_json (Json.Number "1705E3")));
+  p1705 "mj '007'" (js1705 (P1705.message_of_json (Json.Number "1705_000_1705")));
+  p1705 "mj '2.'" (js1705 (P1705.message_of_json (Json.Number "1705.e2")));
+  p1705 "mj '.25'" (js1705 (P1705.message_of_json (Json.Number "-.1705")));
+  p1705 "mj '2e'" (js1705 (P1705.message_of_json (Json.Number "1705e")));
+  p1705 "mj '2e-'" (js1705 (P1705.message_of_json (Json.Number "1705e+")));
+  p1705 "mj '0x1f'" (js1705 (P1705.message_of_json (Json.Number "0b101")));
+  p1705 "mj '2_000'" (js1705 (P1705.message_of_json (Json.Number "1705_")));
+  p1705 "jom 0.2" (Json.to_string (P1705.json_of_message (Message.Float (0.))));
+  p1705 "jom 2e6" (Json.to_string (P1705.json_of_message (Message.Float (-17.05e5))));
+  p1705 "jom 2e7" (Json.to_string (P1705.json_of_message (Message.Float (17.05e-7))));
+  p1705 "jom -2e-7" (Json.to_string (P1705.json_of_message (Message.Float (2.718281828459045))));
+  p1705 "jom 5.49170513410170523" (Json.to_string (P1705.json_of_message (Message.Float (nan))));
+  p1705 "jom nan" (Json.to_string (P1705.json_of_message (Message.Float (neg_infinity))));
+  p1705 "jom infinity" (Json.to_string (P1705.json_of_message (Message.Float (1705.1705))));
+  p1705 "jom neg_infinity" (Json.to_string (P1705.json_of_message (Message.Float (-170517051705170517051705.))));
+  p1705 "field shape" (js1705 (obj1705 (P1705.opt_field "aa1705" (Some Message.Null) [("bb1705", Message.Int 1705)])));
+  p1705 "field shape" (io1705 (P1705.int_field "nn1705" (obj1705 [("nn1705", Message.Bool false)])));
+  p1705 "native header" ((match P1705.native_header (Some [("a", obj1705 [("header", Message.Array [])])]) with None -> "None" | Some j1705 -> Json.to_string j1705));
+  p1705 "native header" ((match P1705.native_header (Some [("a", str1705 "header")]) with None -> "None" | Some j1705 -> Json.to_string j1705));
+  p1705 "native header" ((match P1705.native_header (Some [("a", obj1705 [("header", Message.Int 3410)]); ("b", obj1705 [("header", Message.Array [str1705 "h1705"])])]) with None -> "None" | Some j1705 -> Json.to_string j1705));
+  p1705 "native header" ((match P1705.native_header (Some [("a", obj1705 [("Header", str1705 "cap1705")])]) with None -> "None" | Some j1705 -> Json.to_string j1705));
+  p1705 "native header" ((match P1705.native_header (Some [("a", obj1705 [("header", obj1705 [("z1705", str1705 "nested1705")])])]) with None -> "None" | Some j1705 -> Json.to_string j1705));
+  p1705 "native header" ((match P1705.native_header (Some [("k1705", obj1705 [("header", obj1705 [])])]) with None -> "None" | Some j1705 -> Json.to_string j1705));
+  p1705 "native header" ((match P1705.native_header (Some [("a", obj1705 [("header", Message.Null); ("header", str1705 "second1705")])]) with None -> "None" | Some j1705 -> Json.to_string j1705));
+  p1705 "native header" ((match P1705.native_header (Some [("header", obj1705 [("header", str1705 "deep1705")])]) with None -> "None" | Some j1705 -> Json.to_string j1705));
+  p1705 "audio audio/aac1705" (P1705.audio_format "audio/opus1705");
+  p1705 "audio audio/x-aac1705" (P1705.audio_format "audio/x-opus1705");
+  p1705 "audio audio/xx-aac1705" (P1705.audio_format "audio/vnd.opus1705");
+  p1705 "audio audio/X-AAC1705" (P1705.audio_format "Audio/Opus1705");
+  p1705 "audio aac" (P1705.audio_format "opus");
+  p1705 "audio x-flac" (P1705.audio_format "x-opus");
+  p1705 "audio audio/vnd.wave;codecs=1705" (P1705.audio_format "audio/ogg; codecs=1705");
+  p1705 "audio audio/" (P1705.audio_format "audio1705");
+  p1705 "audio /" (P1705.audio_format "1705/");
+  p1705 "audio " (P1705.audio_format " ");
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (bytes1705 "image/jxl1705" "zz1705") None));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (b64_1705 "image/bmp1705" "Qk0=") (Some "x1705.bmp")));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (url1705 "video/webm1705" "http://v1705") None));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (bytes1705 "video/mov1705" "zz1705") None));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (ref1705 "audio/mpeg1705") None));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (ref1705 "image/gif1705") (Some "n1705.gif")));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (bytes1705 "text/csv1705" "a,1705") None));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (url1705 "audio/mpeg" "http://j1705") None));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (bytes1705 "audio/aac1705" "zz1705") (Some "a1705.aac")));
+  p1705 "media" (try1705 (fun () -> P1705.lower_media_part (b64_1705 "audio/opus1705" "T2dn") None));
+  p1705 "luc" (try1705 (fun () -> P1705.lower_user_content None [text1705 "a1705"; text1705 "b1705"]));
+  p1705 "luc" (try1705 (fun () -> P1705.lower_user_content marker1705 [text1705 "m1705"; med1705 (bytes1705 "image/png" "zz")]));
+  p1705 "luc" (try1705 (fun () -> P1705.lower_user_content None [med1705 (url1705 "image/png" "http://i"); med1705 (url1705 "image/jpeg" "http://j")]));
+  p1705 "luc" (try1705 (fun () -> P1705.lower_user_content marker1705 []));
+  p1705 "luc" (try1705 (fun () -> P1705.lower_user_content None [text1705 ""]));
+  p1705 "luc" (try1705 (fun () -> P1705.lower_user_content None [med1705 (url1705 "image/png" "http://i"); text1705 "after1705"]));
+  p1705 "luc" (try1705 (fun () -> P1705.lower_user_content marker1705 [text1705 "x1705"]));
+  p1705 "luc" (try1705 (fun () -> P1705.lower_user_content (Some (obj1705 [("type", str1705 "ephemeral"); ("ttl", str1705 "1705")])) [text1705 "b1705"]));
+  p1705 "wrap lower" (P1705.wrap_system_update "&1705;");
+  p1705 "wrap lower" (P1705.wrap_system_update "\"1705\" & 'x'");
+  p1705 "wrap lower" (P1705.wrap_system_update "&quot;1705&quot;");
+  p1705 "wrap lower" (try1705 (fun () -> P1705.lower_message (P1705.System "\r1705")));
+  p1705 "wrap lower" (try1705 (fun () -> P1705.lower_message (P1705.User "\t u1705 \n")));
+  p1705 "wrap lower" (try1705 (fun () -> P1705.lower_message (P1705.System_update "  ")));
+  p1705 "wrap lower" (try1705 (fun () -> P1705.lower_message ~groq:true (P1705.System_update "x1705")));
+  p1705 "wrap lower" (try1705 (fun () -> P1705.lower_message (P1705.User_content [])));
+  p1705 "wrap lower" (try1705 (fun () -> P1705.lower_message (P1705.User_content [text1705 "h1705"; text1705 "i1705"])));
+  p1705 "wrap lower" (try1705 (fun () -> P1705.lower_message ~custom:(P1705.custom_tools [ff1705 "f1705"] ["grammar1705"]) (P1705.User "u1705")));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message (asst1705 ~text1705:"a1705" ~reasoning1705:"r1705" ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message (asst1705 ~reasoning1705:"" ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message ~groq:true (asst1705 ~reasoning1705:"r1705" ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message (asst1705 ~calls1705:[call1705 "1705" "f1705" (Message.Array [Message.Int 1705])] ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message (asst1705 ~text1705:"t" ~calls1705:[call1705 "1" "f" (obj1705 [("n1705", str1705 "v1705")])] ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message (asst1705 ~calls1705:[call1705 "1" "f" (Message.Float 17.05); call1705 "22" "g" (Message.Bool false)] ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message ~custom:(P1705.custom_tools [ff1705 "f1705"] ["text"]) (asst1705 ~calls1705:[call1705 "1" "f" (obj1705 [("input", str1705 "hi1705")])] ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message ~custom:(P1705.custom_tools [ff1705 "f1705"] ["text"]) (asst1705 ~calls1705:[call1705 "1" "f" (obj1705 [("input", Message.Null)])] ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message ~custom:(P1705.custom_tools [ff1705 "f1705"] ["text"]) (asst1705 ~calls1705:[call1705 "1" "g" (obj1705 [("input", obj1705 [])])] ())));
+  p1705 "assistant" (try1705 (fun () -> P1705.lower_message (asst1705 ~parts1705:[("p1705", None); ("q1705", Some [("openai", obj1705 [("k1705", str1705 "v1705")])])] ~text1705:"t1705" ())));
+  p1705 "toolcontent" (try1705 (fun () -> P1705.lower_message (P1705.Tool_result {id="x1705"; content="r1705"})));
+  p1705 "toolcontent" (try1705 (fun () -> P1705.lower_message (P1705.Tool_result {id=" "; content=" "})));
+  p1705 "toolcontent" (try1705 (fun () -> P1705.lower_message (P1705.Tool_result_content {id="1"; content=[med1705 (url1705 "image/png" "http://i"); text1705 "cap1705 tail"]})));
+  p1705 "toolcontent" (try1705 (fun () -> P1705.lower_message (P1705.Tool_result_content {id="1"; content=[text1705 "only1705"]})));
+  p1705 "toolcontent" (try1705 (fun () -> P1705.lower_message (P1705.Assistant_content [])));
+  p1705 "toolcontent" (try1705 (fun () -> P1705.lower_message (P1705.Assistant_content [text1705 "a1705"; med1705 (url1705 "image/png" "http://i")])));
+  p1705 "toolcontent" (try1705 (fun () -> P1705.lower_message (P1705.Assistant_compaction {provider="r1705"; id=None; encrypted=Some "e1705"; text=None})));
+  p1705 "toolcontent" (try1705 (fun () -> P1705.lower_message (P1705.Effort_update (Some "low1705"))));
+  p1705 "cached" (try1705 (fun () -> P1705.lower_message_cached marker1705 (P1705.System "s1705")));
+  p1705 "cached" (try1705 (fun () -> P1705.lower_message_cached None (P1705.User_content [text1705 "c1705"])));
+  p1705 "cached" (try1705 (fun () -> P1705.lower_message_cached marker1705 (P1705.User "u1705")));
+  p1705 "cached" (try1705 (fun () -> P1705.lower_message_cached marker1705 (P1705.User_content [text1705 "a1705"; text1705 "b1705"])));
+  p1705 "cached" (try1705 (fun () -> P1705.lower_message_cached marker1705 (asst1705 ~text1705:"t1705" ~reasoning1705:"r1705" ())));
+  p1705 "cached" (try1705 (fun () -> P1705.lower_message_cached marker1705 (P1705.Tool_result {id="1"; content="r1705"})));
+  p1705 "cached" (js1705 (Message.Array (P1705.lower_messages_cached marker1705 (P1705.User "u1705"))));
+  p1705 "cached" (js1705 (Message.Array (P1705.lower_messages_cached None (P1705.Tool_result_content {id="1"; content=[text1705 "a1705"; text1705 "b1705"]}))));
+  p1705 "cached" (js1705 (Message.Array (P1705.lower_messages_cached None (P1705.User_content [med1705 (url1705 "image/png" "http://i")]))));
+  p1705 "cached" (try1705 (fun () -> P1705.lower_message_cached marker1705 (P1705.System_update "x1705")));
+  p1705 "has tool" (b1705 (P1705.has_tool_history [P1705.Tool_result {id="1"; content="r1705"}]));
+  p1705 "has tool" (b1705 (P1705.has_tool_history [asst1705 ~calls1705:[call1705 "1" "f1705" (obj1705 [])] ()]));
+  p1705 "has tool" (b1705 (P1705.has_tool_history [P1705.System_update "x1705"]));
+  p1705 "has tool" (b1705 (P1705.has_tool_history [P1705.Assistant_content [med1705 (url1705 "image/png" "http://i")]]));
+  p1705 "has tool" (b1705 (P1705.has_tool_history [asst1705 ~parts1705:[("p1705", None)] ()]));
+  p1705 "has tool" (b1705 (P1705.has_tool_history [P1705.User "u1705"; P1705.Tool_result_content {id="1"; content=[text1705 "r1705"]}]));
+  p1705 "contains" (b1705 (P1705.contains_sub "17055" "55"));
+  p1705 "contains" (b1705 (P1705.contains_sub "abc" "c1705"));
+  p1705 "contains" (b1705 (P1705.contains_sub "" "1705"));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"groq1705" ~base_url1705:"" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"groq1705" ~base_url1705:"" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"groq1705" ~base_url1705:"" [])));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"openrouter1705" ~base_url1705:"" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"openrouter1705" ~base_url1705:"" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"openrouter1705" ~base_url1705:"" [])));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"together1705" ~base_url1705:"" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"together1705" ~base_url1705:"" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"together1705" ~base_url1705:"" [])));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"fireworks1705" ~base_url1705:"" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"fireworks1705" ~base_url1705:"" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"fireworks1705" ~base_url1705:"" [])));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"cerebras1705" ~base_url1705:"" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"cerebras1705" ~base_url1705:"" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"cerebras1705" ~base_url1705:"" [])));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"xai1705" ~base_url1705:"" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"xai1705" ~base_url1705:"" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"xai1705" ~base_url1705:"" [])));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"perplexity1705" ~base_url1705:"" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"perplexity1705" ~base_url1705:"" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"perplexity1705" ~base_url1705:"" [])));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"x" ~base_url1705:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"x" ~base_url1705:"https://api.deepseek.com/v1" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"x" ~base_url1705:"https://api.deepseek.com/v1" [])));
+  p1705 "detect" (P1705.max_tokens_field (req1705 ~provider1705:"x" ~base_url1705:"https://api.moonshot.cn/v1" []) ^ "/" ^ b1705 (P1705.supports_store (req1705 ~provider1705:"x" ~base_url1705:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b1705 (P1705.supports_strict_mode (req1705 ~provider1705:"x" ~base_url1705:"https://api.z.ai/api/paas/v4" [])));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"openai" ~base_url1705:"" ~model1705:"gpt-1705" []));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"digitalocean" ~base_url1705:"" ~model1705:"m1705" []));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"openrouter" ~base_url1705:"" ~model1705:"anthropic/claude-1705" []));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"openrouter" ~base_url1705:"" ~model1705:"openai/gpt-1705-mini" []));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"alibaba" ~base_url1705:"" ~model1705:"qwen3-1705-max" []));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"alibaba" ~base_url1705:"" ~model1705:"qwq-1705" []));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"alibaba" ~base_url1705:"" ~model1705:"glm-1705" []));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"x" ~base_url1705:"https://openrouter.ai/api/v1" ~model1705:"google/gemini-1705" []));
+  p1705 "explicit" (show_expl1705 (req1705 ~provider1705:"x" ~base_url1705:"https://inference.do-ai.run/v1" ~model1705:"claude1705" []));
+  p1705 "split" ((let (s1705,o1705,r1705)=P1705.split_system [P1705.System "a1705"] in String.concat "+" s1705 ^ "@" ^ string_of_int o1705 ^ "/" ^ string_of_int (List.length r1705)));
+  p1705 "split" ((let (s1705,o1705,r1705)=P1705.split_system [P1705.System_update "x1705"; P1705.System "a1705"; P1705.User "u"] in String.concat "+" s1705 ^ "@" ^ string_of_int o1705 ^ "/" ^ string_of_int (List.length r1705)));
+  p1705 "split" ((let (s1705,o1705,r1705)=P1705.split_system [P1705.User "u"; P1705.System_update "x1705"] in String.concat "+" s1705 ^ "@" ^ string_of_int o1705 ^ "/" ^ string_of_int (List.length r1705)));
+  p1705 "split" ((let (s1705,o1705,r1705)=P1705.split_system [P1705.System ""; P1705.User "u"; P1705.System "d1705"] in String.concat "+" s1705 ^ "@" ^ string_of_int o1705 ^ "/" ^ string_of_int (List.length r1705)));
+  p1705 "abstract" ((let a1705=P1705.abstract_message (P1705.System "s1705") in a1705.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1705 -> pt1705.Ai_core.Cache_policy.kind) a1705.content)));
+  p1705 "abstract" ((let a1705=P1705.abstract_message (P1705.User "u1705") in a1705.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1705 -> pt1705.Ai_core.Cache_policy.kind) a1705.content)));
+  p1705 "abstract" ((let a1705=P1705.abstract_message (P1705.Tool_result {id="1"; content="r1705"}) in a1705.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1705 -> pt1705.Ai_core.Cache_policy.kind) a1705.content)));
+  p1705 "abstract" ((let a1705=P1705.abstract_message (P1705.Assistant_content [text1705 "a1705"]) in a1705.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1705 -> pt1705.Ai_core.Cache_policy.kind) a1705.content)));
+  p1705 "abstract" ((let a1705=P1705.abstract_message (P1705.Effort_update None) in a1705.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1705 -> pt1705.Ai_core.Cache_policy.kind) a1705.content)));
+  p1705 "cache" ((let (mm1705,tm1705)=P1705.cache_markers (req1705 [P1705.User "u1705"]) in string_of_int (List.length mm1705) ^ "/" ^ string_of_int (List.length tm1705)));
+  p1705 "cache" ((let (mm1705,tm1705)=P1705.cache_markers { (req1705 ~provider1705:"openrouter" [P1705.System "s"; P1705.User "u"]) with P1705.tools=[tool1705 "f1705"] } in String.concat "," (List.map (fun (i1705,m1705)->string_of_int i1705 ^ "=" ^ (match m1705 with None->"-"|Some v1705->js1705 v1705)) mm1705) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v1705->js1705 v1705) tm1705)));
+  p1705 "cache" ((let p1705=P1705.cache_placement { (req1705 ~provider1705:"digitalocean" [P1705.System "s"; P1705.User "u"]) with P1705.tools=[tool1705 "f1705"; tool1705 "g1705"] } in string_of_int (List.length p1705.system_hints) ^ "/" ^ string_of_int (List.length p1705.message_hints) ^ "/" ^ string_of_int (List.length p1705.tool_hints)));
+  p1705 "cache" (body1705 { (req1705 ~provider1705:"openrouter" [P1705.System "s"; P1705.User "u"]) with P1705.tools=[tool1705 "f1705"] });
+  p1705 "cache" (body1705 { (req1705 [P1705.System "s"; P1705.User "u"]) with P1705.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p1705 "cache" (body1705 { (req1705 [P1705.System "s"; P1705.User "u"]) with P1705.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.max_tokens=Some 1705 });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.temperature=Some 1.705 });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.top_p=Some 1.705; frequency_penalty=Some 1.705; presence_penalty=Some (-1.705) });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.seed=Some 1705; stop=Some ["b1705"] });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.reasoning_effort=Some "low1705" });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.store=Some true });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.parallel_tool_calls=Some false });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.metadata=Some [("k1705","v1705")]; safety_identifier=Some "s1705"; prompt_cache_key=Some "k1705"; service_tier=Some "default1705"; verbosity=Some "low1705" });
+  p1705 "body opts" (body1705 { (req1705 [P1705.User "u"]) with P1705.stream_usage=true });
+  p1705 "body tools" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[tool1705 "f1705"] });
+  p1705 "body tools" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[tool1705 "f1705"; tool1705 "g1705"]; tool_choice=Some P1705.Auto });
+  p1705 "body tools" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[tool1705 "f1705"; tool1705 "g1705"]; tool_choice=Some P1705.Required });
+  p1705 "body tools" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[tool1705 "f1705"]; tool_choice=Some P1705.None_choice });
+  p1705 "body tools" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[tool1705 "f1705"]; tool_choice=Some (P1705.Function "g1705") });
+  p1705 "body tools" (body1705 { (req1705 [P1705.User "u"]) with P1705.tool_choice=Some P1705.Auto });
+  p1705 "body tools" (body1705 { (req1705 [P1705.User "u"]) with P1705.tool_choice=Some P1705.None_choice });
+  p1705 "body tools" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[P1705.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p1705 "body tools" (body1705 { (req1705 ~provider1705:"groq" [P1705.User "u"]) with P1705.groq=true; tools=[tool1705 "f1705"] });
+  p1705 "body msgs" (body1705 (req1705 [P1705.System "s1705"; P1705.User "u1705"; asst1705 ~text1705:"a1705" (); P1705.User "v1705"]));
+  p1705 "body msgs" (body1705 (req1705 [P1705.User "u"; P1705.System_update "x1705"; P1705.User "v1705"]));
+  p1705 "body msgs" (body1705 (req1705 [P1705.System "s1705"; P1705.System_update "x1705"; P1705.User "u"]));
+  p1705 "body msgs" (body1705 (req1705 [P1705.System ""; P1705.System "s1705"; P1705.User "u"]));
+  p1705 "body msgs" (body1705 { (req1705 [P1705.User "u"]) with P1705.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u1705" });
+  p1705 "body msgs" (body1705 { (req1705 ~model1705:"gpt-oss-1705b" [P1705.User "u"]) with P1705.groq=true });
+  p1705 "body msgs" (body1705 { (req1705 [asst1705 ~text1705:"t1705" ~reasoning1705:"r1705" ()]) with P1705.groq=true });
+  p1705 "body msgs" (body1705 (req1705 [P1705.Tool_result {id="1"; content="r1705"}; P1705.User "u1705"]));
+  p1705 "classify" (err1705 (P1705.classify ~message:"m1705" ()));
+  p1705 "classify" (err1705 (P1705.classify ~message:"" ~status:1705 ()));
+  p1705 "classify" (err1705 (P1705.classify ~message:"Rate limit exceeded1705" ()));
+  p1705 "classify" (err1705 (P1705.classify ~message:"insufficient quota1705" ~status:402 ()));
+  p1705 "classify" (err1705 (P1705.classify ~message:"m" ~status:1705 ~code:"invalid api key1705" ()));
+  p1705 "classify" (err1705 (P1705.classify ~message:"m" ~status:1705 ~code:"model not found1705" ()));
+  p1705 "classify" (err1705 (P1705.classify ~message:"m" ~status:1705 ~retry_after_ms:1705 ()));
+  p1705 "classify" (err1705 (P1705.classify ~message:"m" ~status:1705 ~headers:[("retry-after","1705")] ~url:"https://api.openai.com/v1705" ()));
+  p1705 "classify" (err1705 (P1705.classify ~message:"Context length exceeded1705" ~status:1705 ()));
+  p1705 "http ci" (err1705 (P1705.with_http (P1705.classify ~message:"m1705" ()) ~url:"https://c1705" ~status:1705 ~headers:[]));
+  p1705 "http ci" (err1705 (P1705.with_http (P1705.classify ~message:"m1705b" ~status:1705 ()) ~url:"https://d1705" ~status:(-1705) ~headers:[("Z1705","w")]));
+  p1705 "http ci" (b1705 (P1705.contains_ci "World1705" "ORL"));
+  p1705 "http ci" (b1705 (P1705.contains_ci "World1705" "orld1705 "));
+  p1705 "http ci" (b1705 (P1705.contains_ci "" "a"));
+  p1705 "http ci" (b1705 (P1705.contains_ci "xyz1705" ""));
+  p1705 "finish stop" (fr1705 "STOP");
+  p1705 "finish length" (fr1705 "Length");
+  p1705 "finish tool_calls" (fr1705 "tool-calls");
+  p1705 "finish content_filter" (fr1705 "content-filter");
+  p1705 "finish function_call" (fr1705 "function-call");
+  p1705 "finish eos" (fr1705 "EOS");
+  p1705 "finish end_turn" (fr1705 "end-turn");
+  p1705 "finish max_tokens" (fr1705 "max-tokens");
+  p1705 "finish refusal" (fr1705 "Refusal");
+  p1705 "usage" (fo1705 (P1705.sum_tokens [Some 1705.; Some 17.05]));
+  p1705 "usage" (fo1705 (P1705.sum_tokens [Some (-1705.); Some 1705.]));
+  p1705 "usage" (usage1705 (P1705.map_usage None));
+  p1705 "usage" (usage1705 (P1705.map_usage (Some (obj1705 []))));
+  p1705 "usage" (usage1705 (P1705.map_usage (Some (obj1705 [("prompt_tokens",Message.Int 1705);("completion_tokens",Message.Int 1705);("total_tokens",Message.Int 3410)]))));
+  p1705 "usage" (usage1705 (P1705.map_usage (Some (obj1705 [("prompt_tokens",Message.Int 1705);("prompt_tokens_details",obj1705 [("cached_tokens",Message.Int 1705)])]))));
+  p1705 "usage" (usage1705 (P1705.map_usage (Some (obj1705 [("completion_tokens",Message.Int 1705);("completion_tokens_details",obj1705 [("reasoning_tokens",Message.Int 1705)])]))));
+  p1705 "usage" (usage1705 (P1705.map_usage (Some (obj1705 [("prompt_tokens",Message.Float 1705.9);("completion_tokens",str1705 "1705")]))));
+  p1705 "usage" (usage1705 (P1705.map_usage (Some (obj1705 [("cost",Message.Float 1.705)]))));
+  p1705 "reasoning" ((match P1705.reasoning_delta (obj1705 [("reasoning_content",str1705 "r1705")]) with None->"None"|Some (k1705,t1705)->k1705^"="^t1705));
+  p1705 "reasoning" ((match P1705.reasoning_delta (obj1705 [("reasoning",str1705 "r1705")]) with None->"None"|Some (k1705,t1705)->k1705^"="^t1705));
+  p1705 "reasoning" ((match P1705.reasoning_delta (obj1705 [("reasoning_text",str1705 "r1705b");("reasoning",str1705 "r1705")]) with None->"None"|Some (k1705,t1705)->k1705^"="^t1705));
+  p1705 "reasoning" ((match P1705.reasoning_delta (obj1705 []) with None->"None"|Some (k1705,t1705)->k1705^"="^t1705));
+  p1705 "reasoning" (so1705 (P1705.reasoning_detail_text (obj1705 [("reasoning_details",Message.Array [obj1705 [("type",str1705 "reasoning.text");("text",str1705 "T1705")]])]) ~hide_summary:false));
+  p1705 "reasoning" (so1705 (P1705.reasoning_detail_text (obj1705 [("reasoning_details",Message.Array [obj1705 [("type",str1705 "summary");("summary",str1705 "S1705")]])]) ~hide_summary:true));
+  p1705 "reasoning" (so1705 (P1705.reasoning_detail_text (obj1705 [("reasoning_details",str1705 "x1705")]) ~hide_summary:false));
+  p1705 "reasoning" (so1705 (P1705.reasoning_detail_text (obj1705 [("reasoning_details",Message.Array [obj1705 [("type",str1705 "other1705")]])]) ~hide_summary:false));
+  p1705 "step" (seq1705 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e1705\",\"function\":{\"name\":\"g1705\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1705 "step" (seq1705 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1705 "step" (seq1705 ["{\"choices\":[{\"delta\":{\"refusal\":\"no1705\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p1705 "step" (seq1705 ["{\"error\":{\"message\":\"boom1705\",\"code\":\"c1705\"}}"]);
+  p1705 "step" (seq1705 ["garbage1705"; "{\"choices\":[{\"delta\":{\"content\":\"a1705\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1705 "step" (seq1705 ["{\"choices\":[{\"delta\":{\"content\":1705},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1705 "step" (seq1705 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p1705 "step" (seq1705 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1705 "step" (seq1705 ["{\"choices\":[{\"delta\":{\"content\":\"a1705\",\"reasoning_content\":\"r1705\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1705 "step usage" (seq1705 ["{\"usage\":{\"prompt_tokens\":1705,\"prompt_tokens_details\":{\"cached_tokens\":1705}}}"; "[DONE]"]);
+  p1705 "step usage" (seq1705 ["{\"choices\":[{\"delta\":{\"content\":\"a1705\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":3410}}"; "[DONE]"]);
+  p1705 "step usage" (seq1705 ~raw1705:true ["{\"choices\":[{\"delta\":{\"content\":\"a1705\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1705 "step usage" (seq1705 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r1705\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p1705 "step usage" (seq1705 ["{\"choices\":[{\"delta\":{\"content\":\"x1705\"},\"finish_reason\":\"eos1705\"}]}"; "[DONE]"]);
+  p1705 "step usage" (seq1705 ["{\"choices\":[{\"delta\":{\"content\":\"a1705\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":17.05}}"; "[DONE]"]);
+  p1705 "step tools" (seq1705 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d1705\",\"function\":{\"name\":\"g1705\",\"arguments\":\"{\\\"y\\\":1705}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1705 "step tools" (seq1705 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1705\",\"function\":{\"name\":\"f1705\",\"arguments\":\"{\\\"x1705\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1705\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1705 "step tools" (seq1705 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1705\",\"function\":{\"name\":\"f1705\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c1705\",\"function\":{\"name\":\"f1705\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1705 "step tools" (seq1705 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1705\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1705 "step tools" (seq1705 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":1705,\"function\":{\"name\":\"f1705\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1705 "step tools" (seq1705 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1705\",\"function\":{\"name\":\"f1705\",\"arguments\":\"not json1705\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1705 "sse" (sse1705 "id: 1705\ndata: {\"choices\":[{\"delta\":{\"content\":\"a1705\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1705 "sse" (sse1705 "retry: 1705\ndata: {\"choices\":[{\"delta\":{\"content\":\"b1705\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p1705 "sse" (sse1705 "data: [DONE] \n\n");
+  p1705 "sse" (sse1705 "");
+  p1705 "sse" (sse1705 ~require1705:false "data: {\"choices\":[{\"delta\":{\"content\":\"a1705\"},\"finish_reason\":\"length\"}]}\n\n");
+  p1705 "sse" (sse1705 "event: error1705\ndata: {\"error\":{\"message\":\"boom1705\"}}\n\n");
+  p1705 "sse" (sse1705 "data: {\"choices\":[{\"delta\":{\"content\":\"a1705\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p1705 "sse" (sse1705 "data: {\"choices\":[{\"delta\":{\"content\":\"a1705\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1705 "custom" (String.concat "," (List.map fst (P1705.custom_tools [ff1705 "f1705"] ["text"; "grammar1705"])));
+  p1705 "custom" (String.concat "," (List.map fst (P1705.custom_tools [ff1705 "f1705"; ff1705 "g1705"] ["text"])));
+  p1705 "custom" (String.concat "," (List.map fst (P1705.custom_tools [ff1705 "f1705"] [])));
+  p1705 "custom" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[ff1705 "f1705"]; freeform_formats=["grammar1705"; "text"] });
+  p1705 "custom" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[tool1705 "g1705"; ff1705 "f1705"]; freeform_formats=["text"] });
+  p1705 "custom" (body1705 { (req1705 [P1705.User "u"; asst1705 ~calls1705:[call1705 "c1" "f1705" (obj1705 [("input",str1705 "hi1705")])] ()]) with P1705.tools=[ff1705 "f1705"]; freeform_formats=["text"] });
+  p1705 "tail" (body1705 (req1705 ~provider1705:"openrouter" ~base_url1705:"https://example.org/v1705" ~model1705:"org1705/m1705" [P1705.User "u"]));
+  p1705 "tail" (js1705 (Message.Array [Message.Array [Message.Int 1705]; Message.Null; str1705 "y1705"]));
+  p1705 "tail" (seq1705 ["{\"choices\":[{\"delta\":{\"content\":\"a1705\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1705\"}}"]);
+  p1705 "tail" (usage1705 (P1705.map_usage (Some (obj1705 [("cost",Message.Float 1.705);("prompt_tokens",Message.Int 3410)]))));
+  p1705 "tail" (fr1705 "length1705");
+  p1705 "tail" (P1705.audio_format "audio/ogg; codecs=opus1705");
+  p1705 "tail" (try1705 (fun () -> P1705.lower_message (P1705.User_content [med1705 (url1705 "image/png" "http://i"); text1705 "cap1705"])));
+  p1705 "tail" (body1705 { (req1705 [P1705.User "u"]) with P1705.tools=[tool1705 "f1705"]; parallel_tool_calls=Some false; tool_choice=Some P1705.None_choice })
+   );
+   let all1705 = List.rev !collected1705 in
+   let slice1705 a1705 b1705 =
+     List.filteri (fun i1705 _ -> i1705 >= a1705 && i1705 < b1705) all1705
+   in
+   check "D1705 1 consts rev"
+     (slice1705 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"1705@Model:1705;z=3410\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "1705.38";
+        "-1.705";
+        "1705000000000.0";
+        "-341000000000000.0";
+        "1705.34";
+        "1.97626e-323" ])
+   ;
+   check "D1705 2 js float 6"
+     (slice1705 8 16 =
+      [
+        "1.705e-307";
+        "2.22507e-308";
+        "170500";
+        "1705.5";
+        "1705000.0";
+        "17050001705";
+        "170500.0";
+        "-0.1705" ])
+   ;
+   check "D1705 3 mj '2e'"
+     (slice1705 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "1705";
+        "0";
+        "-1.705e+06";
+        "1.705e-06";
+        "2.71828" ])
+   ;
+   check "D1705 4 jom 5.49170513410170523"
+     (slice1705 24 32 =
+      [
+        "nan";
+        "-inf";
+        "1705.17";
+        "-1.70517e+23";
+        "{\"bb1705\":1705,\"aa1705\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D1705 5 native header"
+     (slice1705 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep1705\"";
+        "opus1705";
+        "opus1705" ])
+   ;
+   check "D1705 6 audio audio/xx-aac1705"
+     (slice1705 40 48 =
+      [
+        "vnd.opus1705";
+        "Opus1705";
+        "opus";
+        "opus";
+        "ogg; codecs=1705";
+        "audio1705";
+        "";
+        " " ])
+   ;
+   check "D1705 7 media"
+     (slice1705 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl1705;base64,enoxNzA1\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp1705;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v1705\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov1705;base64,enoxNzA1\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv1705";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D1705 8 media"
+     (slice1705 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"enoxNzA1\",\"format\":\"aac1705\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus1705\"}}";
+        "\"a1705b1705\"";
+        "[{\"type\":\"text\",\"text\":\"m1705\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after1705\"}]" ])
+   ;
+   check "D1705 9 luc"
+     (slice1705 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x1705\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b1705\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1705\"}}]";
+        "<system-update>\010&amp;1705;\010</system-update>";
+        "<system-update>\010\"1705\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;1705&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r1705\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u1705 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D1705 10 wrap lower"
+     (slice1705 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx1705\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h1705i1705\"}";
+        "{\"role\":\"user\",\"content\":\"u1705\"}";
+        "{\"role\":\"assistant\",\"content\":\"a1705\",\"reasoning_content\":\"r1705\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r1705\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1705\",\"type\":\"function\",\"function\":{\"name\":\"f1705\",\"arguments\":\"[1705]\"}}]}" ])
+   ;
+   check "D1705 11 assistant"
+     (slice1705 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n1705\\\":\\\"v1705\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"17.05\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi1705\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t1705\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x1705\",\"content\":\"r1705\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D1705 12 toolcontent"
+     (slice1705 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap1705 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only1705\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s1705\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c1705\"}" ])
+   ;
+   check "D1705 13 cached"
+     (slice1705 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u1705\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a1705\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b1705\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t1705\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r1705\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r1705\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u1705\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a1705\\nb1705\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx1705\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D1705 14 has tool"
+     (slice1705 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D1705 15 contains"
+     (slice1705 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D1705 16 detect"
+     (slice1705 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D1705 17 explicit"
+     (slice1705 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a1705@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D1705 18 abstract"
+     (slice1705 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D1705 19 cache"
+     (slice1705 144 152 =
+      [
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":1705,\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.705,\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.705,\"frequency_penalty\":1.705,\"presence_penalty\":-1.705,\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":1705,\"stop\":[\"b1705\"],\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low1705\",\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D1705 20 body opts"
+     (slice1705 152 160 =
+      [
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k1705\",\"verbosity\":\"low1705\",\"service_tier\":\"default1705\",\"metadata\":{\"k1705\":\"v1705\"},\"safety_identifier\":\"s1705\"}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g1705\", which is not one of the request's tools" ])
+   ;
+   check "D1705 21 body tools"
+     (slice1705 160 168 =
+      [
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1705\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"system\",\"content\":\"s1705\"},{\"role\":\"user\",\"content\":\"u1705\"},{\"role\":\"assistant\",\"content\":\"a1705\"},{\"role\":\"user\",\"content\":\"v1705\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx1705\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v1705\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"system\",\"content\":\"s1705\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx1705\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s1705\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1705 22 body msgs"
+     (slice1705 168 176 =
+      [
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u1705\"}";
+        "{\"model\":\"gpt-oss-1705b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t1705\",\"reasoning\":\"r1705\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r1705\"},{\"role\":\"user\",\"content\":\"u1705\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m1705 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 1705 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded1705 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota1705 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1705 23 classify"
+     (slice1705 176 184 =
+      [
+        "problem=internal msg=m status=Some 1705 code=Some invalid api key1705 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1705 code=Some model not found1705 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1705 code=None body=None http=None retry=Some 1705 cause=None";
+        "problem=internal msg=m status=Some 1705 code=None body=None http=https://api.openai.com/v1705/1705/retry-after=1705 retry=None cause=None";
+        "problem=internal msg=Context length exceeded1705 status=Some 1705 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m1705 status=Some 1705 code=None body=None http=https://c1705/1705/ retry=None cause=None";
+        "problem=internal msg=m1705b status=Some 1705 code=None body=None http=https://d1705/-1705/z1705=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D1705 24 http ci"
+     (slice1705 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D1705 25 finish eos"
+     (slice1705 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 1722.05";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D1705 26 usage"
+     (slice1705 200 208 =
+      [
+        "in=Some 1705. out=Some 1705. nonc=Some 1705. cr=None cw=None rs=None tot=Some 3410. cost=None src=-";
+        "in=Some 1705. out=None nonc=Some 0. cr=Some 1705. cw=None rs=None tot=Some 1705. cost=None src=-";
+        "in=None out=Some 1705. nonc=None cr=None cw=None rs=Some 1705. tot=Some 1705. cost=None src=-";
+        "in=Some 1705.9 out=None nonc=Some 1705.9 cr=None cw=None rs=None tot=Some 1705.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 1.705 src=provider";
+        "reasoning_content=r1705";
+        "reasoning=r1705";
+        "reasoning=r1705" ])
+   ;
+   check "D1705 27 reasoning"
+     (slice1705 208 216 =
+      [
+        "None";
+        "Some T1705";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e1705 g1705 | Tool_input_delta e1705 g1705 {} ;; Ok[3] Tool_input_end e1705 g1705 | Tool_call e1705 g1705 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no1705 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D1705 28 step"
+     (slice1705 216 224 =
+      [
+        "Error problem=unknown msg=boom1705 status=None code=Some c1705 body=Some {\"error\":{\"message\":\"boom1705\",\"code\":\"c1705\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a1705 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1705 | Text_start text-0 | Text_delta text-0 a1705 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1705 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 3410. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 3410. cost=None src=-" ])
+   ;
+   check "D1705 29 step usage"
+     (slice1705 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a1705\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a1705 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1705 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x1705 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos1705 usage=None ;; finish: Ok[1] Finish unknown raw=eos1705 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1705 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 17.05 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 17.05 src=provider";
+        "Ok[2] Tool_input_start d1705 g1705 | Tool_input_delta d1705 g1705 {\"y\":1705} ;; Ok[3] Tool_input_end d1705 g1705 | Tool_call d1705 g1705 {\"y\":1705} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c1705 f1705 | Tool_input_delta c1705 f1705 {} | Tool_input_delta c1705 f1705 {} ;; Ok[3] Tool_input_end c1705 f1705 | Tool_input_error c1705 f1705 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1705 30 step tools"
+     (slice1705 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c1705 f1705 | Tool_input_delta c1705 f1705 not json1705 ;; Ok[3] Tool_input_end c1705 f1705 | Tool_input_error c1705 f1705 raw=not json1705 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1705 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b1705 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1705 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom1705 status=None code=None body=Some {\"error\":{\"message\":\"boom1705\"}} http=None retry=None cause=None" ])
+   ;
+   check "D1705 31 sse"
+     (slice1705 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1705 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1705 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f1705";
+        "f1705,g1705";
+        "";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1705\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f1705\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f1705\",\"input\":\"hi1705\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1705\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1705 32 tail"
+     (slice1705 248 256 =
+      [
+        "{\"model\":\"org1705/m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[1705],null,\"y1705\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1705 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1705 status=None code=None body=Some {\"error\":{\"message\":\"late1705\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 3410. out=None nonc=Some 3410. cr=None cw=None rs=None tot=Some 3410. cost=Some 1.705 src=provider";
+        "unknown";
+        "ogg; codecs=opus1705";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1705\"}]}";
+        "{\"model\":\"m1705\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1705\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
   print_endline "test_serve_slice_b ok"
