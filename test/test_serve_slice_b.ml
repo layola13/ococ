@@ -408300,4 +408300,825 @@ let () =
         "ok 1";
         "ok parts=1" ]))
   ;
+  (* D1627 Provider_openai three-hundred-seventy-second
+     deep boundary remainder: rotation D1624
+     Provider_openai three-hundred-seventy-first/D1625
+     Provider_gemini three-hundred-seventy-first/D1626
+     Ai_core three-hundred-seventy-second, this
+     Provider_openai three-hundred-seventy-second, next
+     D1628 Provider_gemini three-hundred-seventy-second;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1624-D1626 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_openai 2004 lines with
+     three hundred seventy-one prior faces still has
+     a full remainder (159/256 values differ
+     from D1624 after rotation normalization,
+     generic-numeric 137/256), so no fallback.
+     Pins flipped spellings/shapes vs D1624 with
+     1627/3254 values (gen1627 flips 255/255
+     gen576 pairs forward a->b, same base
+     direction as D1621, opposite D1624;
+     no exception, tier missing measured
+     forward-noexc 0,
+     forward+single best 0 pair113,
+     reverse-noexc 238,
+     reverse+single best 237 pair0, unique
+     no-exception zero tier forward,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     illegal-backslash baseline 56, no new,
+     no new invalid escape,
+     escapes only quote/backslash/n/r/t,
+     see gen1627.py):
+     consts order and model body, json float,
+     message_of_json, json_of_message, opt/int
+     field, native header, audio, media,
+     lower_user_content, wrap, assistant,
+     tool-result, cached, has_tool,
+     contains_sub, detection, explicit,
+     split/abstract, cache, body opts,
+     tools/tool_choice, msgs, classify, with_http,
+     contains_ci, finish, sum, usage,
+     reasoning/detail, step, tool delta, SSE,
+     custom, tail full groups flipped shapes
+     (per-label detail in body1627.inc /
+     labels1627.json). codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module P1627 = Provider_openai in
+  let js1627 = P1627.json_to_string in
+  let obj1627 f1627 = Message.Object f1627 in
+  let str1627 s1627 = Message.String s1627 in
+  let so1627 = function None -> "None" | Some s1627 -> "Some " ^ s1627 in
+  let fo1627 = function
+    | None -> "None" | Some f1627 -> "Some " ^ string_of_float f1627 in
+  let io1627 = function
+    | None -> "None" | Some i1627 -> "Some " ^ string_of_int i1627 in
+  let b1627 = string_of_bool in
+  let req1627 ?(provider1627 = "openai") ?(base_url1627 = "")
+      ?(model1627 = "m1627") msgs1627 =
+    { (P1627.default_request ~provider:provider1627 ~model:model1627 msgs1627)
+      with P1627.base_url = base_url1627 } in
+  let err1627 (e1627 : P1627.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e1627.problem e1627.message (io1627 e1627.status) (so1627 e1627.code)
+      (so1627 e1627.body)
+      (match e1627.http with
+       | None -> "None"
+       | Some h1627 ->
+           h1627.Provider_error.url ^ "/" ^ string_of_int h1627.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k1627, v1627) -> k1627 ^ "=" ^ v1627) h1627.headers))
+      (io1627 e1627.retry_after_ms) (so1627 e1627.cause) in
+  let usage1627 = function
+    | None -> "None"
+    | Some (u1627 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo1627 u1627.inputTokens) (fo1627 u1627.outputTokens)
+          (fo1627 u1627.nonCachedInputTokens) (fo1627 u1627.cacheReadInputTokens)
+          (fo1627 u1627.cacheWriteInputTokens) (fo1627 u1627.reasoningTokens)
+          (fo1627 u1627.totalTokens) (fo1627 u1627.cost_usd)
+          (match u1627.cost_source with None -> "-" | Some s1627 -> s1627) in
+  let ev1627 = function
+    | Turn.Text_start t1627 -> "Text_start " ^ t1627.id
+    | Turn.Text_delta t1627 -> "Text_delta " ^ t1627.id ^ " " ^ t1627.text
+    | Turn.Text_end t1627 -> "Text_end " ^ t1627.id
+    | Turn.Reasoning_start t1627 -> "Reasoning_start " ^ t1627.id
+    | Turn.Reasoning_delta t1627 ->
+        "Reasoning_delta " ^ t1627.id ^ " " ^ t1627.text
+    | Turn.Reasoning_end t1627 -> "Reasoning_end " ^ t1627.id
+    | Turn.Tool_input_start t1627 -> "Tool_input_start " ^ t1627.id ^ " " ^ t1627.name
+    | Turn.Tool_input_delta t1627 ->
+        "Tool_input_delta " ^ t1627.id ^ " " ^ t1627.name ^ " " ^ t1627.text
+    | Turn.Tool_input_end t1627 -> "Tool_input_end " ^ t1627.id ^ " " ^ t1627.name
+    | Turn.Tool_input_error t1627 ->
+        "Tool_input_error " ^ t1627.id ^ " " ^ t1627.name ^ " raw=" ^ t1627.raw
+    | Turn.Tool_call t1627 ->
+        "Tool_call " ^ t1627.id ^ " " ^ t1627.name ^ " " ^ js1627 t1627.input
+        ^ " pe=" ^ (match t1627.providerExecuted with
+                    | None -> "-" | Some x1627 -> b1627 x1627)
+        ^ " nat=" ^ (match t1627.native with
+                     | None -> "-" | Some ns1627 -> js1627 (obj1627 ns1627))
+    | Turn.Finish t1627 ->
+        "Finish " ^ Turn.finish_reason_to_string t1627.finish.Turn.reason
+        ^ " raw=" ^ Option.value t1627.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage1627 t1627.usage
+    | Turn.Raw r1627 -> "Raw " ^ js1627 r1627
+    | _ -> "Other" in
+  let evs1627 = function
+    | Ok es1627 ->
+        "Ok[" ^ string_of_int (List.length es1627) ^ "] "
+        ^ String.concat " | " (List.map ev1627 es1627)
+    | Error e1627 -> "Error " ^ err1627 e1627 in
+  let seq1627 ?(require1627 = true) ?(raw1627 = false) payloads1627 =
+    let parser1627 =
+      P1627.create_parser ~require_finish_reason:require1627
+        ~include_raw:raw1627 () in
+    let steps1627 =
+      List.map (fun p1627 -> evs1627 (P1627.step parser1627 p1627)) payloads1627 in
+    String.concat " ;; " steps1627
+    ^ " ;; finish: " ^ evs1627 (P1627.finish_events parser1627) in
+  let sse1627 ?(require1627 = true) ?(raw1627 = false) body1627 =
+    evs1627
+      (P1627.parse_sse ~require_finish_reason:require1627 ~include_raw:raw1627
+         body1627) in
+  let expl1627 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t1627 ->
+        "targets[" ^ String.concat "," t1627.targets ^ "]cap="
+        ^ io1627 t1627.max_breakpoints in
+  let asset1627 source1627 mt1627 : Ai_core.Media.asset =
+    { source = source1627; media_type = mt1627 } in
+  let bytes1627 mt1627 data1627 =
+    asset1627 (Ai_core.Media.Bytes { data = data1627; media_type = mt1627 }) mt1627 in
+  let b64_1627 mt1627 data1627 =
+    asset1627 (Ai_core.Media.Base64 { data = data1627; media_type = mt1627 }) mt1627 in
+  let url1627 mt1627 u1627 =
+    asset1627
+      (Ai_core.Media.Url { url = u1627; media_type = Some mt1627; expires_at = None })
+      mt1627 in
+  let ref1627 mt1627 =
+    asset1627
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt1627 })
+      mt1627 in
+  let try1627 f1627 = try js1627 (f1627 ()) with Failure m1627 -> "Failure:" ^ m1627 in
+  let text1627 t1627 = Ai_core.Content_part.Text t1627 in
+  let med1627 ?filename1627 a1627 =
+    Ai_core.Content_part.Media { asset = a1627; filename = filename1627; native = None } in
+  let marker1627 = Some (obj1627 [ ("type", str1627 "ephemeral") ]) in
+  let asst1627 ?(text1627 = "") ?reasoning1627 ?(parts1627 = []) ?(calls1627 = []) () =
+    P1627.Assistant
+      { text = text1627; reasoning = reasoning1627; reasoning_parts = parts1627;
+        tool_calls = calls1627 } in
+  let call1627 id1627 name1627 input1627 : P1627.tool_call =
+    { id = id1627; name = name1627; input = input1627; native = None } in
+  let tool1627 name1627 =
+    P1627.make_tool ~name:name1627 ~description:"d" ~input_schema:(obj1627 []) () in
+  let body1627 r1627 = try1627 (fun () -> P1627.body r1627) in
+  let schema1627 =
+    obj1627
+      [ ("type", str1627 "object");
+        ("properties", obj1627 [ ("input", obj1627 [ ("type", str1627 "string") ]) ]);
+        ("required", Message.Array [ str1627 "input" ]) ] in
+  let ff1627 name1627 =
+    P1627.make_tool ~name:name1627 ~description:"d" ~input_schema:schema1627
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl1627 r1627 = expl1627 (P1627.explicit_of_request r1627) in
+  let fr1627 r1627 =
+    match P1627.map_finish_reason r1627 with
+    | Ok f1627 -> Turn.finish_reason_to_string f1627
+    | Error e1627 -> "Error:" ^ e1627.problem ^ ":" ^ e1627.message in
+   let collected1627 = ref [] in
+   let p1627 _label1627 value1627 = collected1627 := value1627 :: !collected1627 in
+  (
+  p1627 "consts rev" (P1627.path ^ "|" ^ P1627.default_base_url ^ "|" ^ P1627.adapter);
+  p1627 "body empty model slash" (body1627 (req1627 ~model1627:"1627@Model:1627;z=3254" []));
+  p1627 "js float 0" (js1627 (Message.Float (1627.375)));
+  p1627 "js float 1" (js1627 (Message.Float (-1.627)));
+  p1627 "js float 2" (js1627 (Message.Float (16.27e11)));
+  p1627 "js float 3" (js1627 (Message.Float (-3.254e14)));
+  p1627 "js float 4" (js1627 (Message.Float (1627.3254)));
+  p1627 "js float 5" (js1627 (Message.Float (2e-323)));
+  p1627 "js float 6" (js1627 (Message.Float (16.27e-308)));
+  p1627 "js float 7" (js1627 (Message.Float (2.2250738585072014e-308)));
+  p1627 "mj '00'" (js1627 (P1627.message_of_json (Json.Number "162700")));
+  p1627 "mj '-00'" (js1627 (P1627.message_of_json (Json.Number "+1627.5")));
+  p1627 "mj '+2'" (js1627 (P1627.message_of_json (Json.Number "1627E3")));
+  p1627 "mj '007'" (js1627 (P1627.message_of_json (Json.Number "1627_000_1627")));
+  p1627 "mj '2.'" (js1627 (P1627.message_of_json (Json.Number "1627.e2")));
+  p1627 "mj '.25'" (js1627 (P1627.message_of_json (Json.Number "-.1627")));
+  p1627 "mj '2e'" (js1627 (P1627.message_of_json (Json.Number "1627e")));
+  p1627 "mj '2e-'" (js1627 (P1627.message_of_json (Json.Number "1627e+")));
+  p1627 "mj '0x1f'" (js1627 (P1627.message_of_json (Json.Number "0b101")));
+  p1627 "mj '2_000'" (js1627 (P1627.message_of_json (Json.Number "1627_")));
+  p1627 "jom 0.2" (Json.to_string (P1627.json_of_message (Message.Float (0.))));
+  p1627 "jom 2e6" (Json.to_string (P1627.json_of_message (Message.Float (-16.27e5))));
+  p1627 "jom 2e7" (Json.to_string (P1627.json_of_message (Message.Float (16.27e-7))));
+  p1627 "jom -2e-7" (Json.to_string (P1627.json_of_message (Message.Float (2.718281828459045))));
+  p1627 "jom 5.49162713254162723" (Json.to_string (P1627.json_of_message (Message.Float (nan))));
+  p1627 "jom nan" (Json.to_string (P1627.json_of_message (Message.Float (neg_infinity))));
+  p1627 "jom infinity" (Json.to_string (P1627.json_of_message (Message.Float (1627.1627))));
+  p1627 "jom neg_infinity" (Json.to_string (P1627.json_of_message (Message.Float (-162716271627162716271627.))));
+  p1627 "field shape" (js1627 (obj1627 (P1627.opt_field "aa1627" (Some Message.Null) [("bb1627", Message.Int 1627)])));
+  p1627 "field shape" (io1627 (P1627.int_field "nn1627" (obj1627 [("nn1627", Message.Bool false)])));
+  p1627 "native header" ((match P1627.native_header (Some [("a", obj1627 [("header", Message.Array [])])]) with None -> "None" | Some j1627 -> Json.to_string j1627));
+  p1627 "native header" ((match P1627.native_header (Some [("a", str1627 "header")]) with None -> "None" | Some j1627 -> Json.to_string j1627));
+  p1627 "native header" ((match P1627.native_header (Some [("a", obj1627 [("header", Message.Int 3254)]); ("b", obj1627 [("header", Message.Array [str1627 "h1627"])])]) with None -> "None" | Some j1627 -> Json.to_string j1627));
+  p1627 "native header" ((match P1627.native_header (Some [("a", obj1627 [("Header", str1627 "cap1627")])]) with None -> "None" | Some j1627 -> Json.to_string j1627));
+  p1627 "native header" ((match P1627.native_header (Some [("a", obj1627 [("header", obj1627 [("z1627", str1627 "nested1627")])])]) with None -> "None" | Some j1627 -> Json.to_string j1627));
+  p1627 "native header" ((match P1627.native_header (Some [("k1627", obj1627 [("header", obj1627 [])])]) with None -> "None" | Some j1627 -> Json.to_string j1627));
+  p1627 "native header" ((match P1627.native_header (Some [("a", obj1627 [("header", Message.Null); ("header", str1627 "second1627")])]) with None -> "None" | Some j1627 -> Json.to_string j1627));
+  p1627 "native header" ((match P1627.native_header (Some [("header", obj1627 [("header", str1627 "deep1627")])]) with None -> "None" | Some j1627 -> Json.to_string j1627));
+  p1627 "audio audio/aac1627" (P1627.audio_format "audio/opus1627");
+  p1627 "audio audio/x-aac1627" (P1627.audio_format "audio/x-opus1627");
+  p1627 "audio audio/xx-aac1627" (P1627.audio_format "audio/vnd.opus1627");
+  p1627 "audio audio/X-AAC1627" (P1627.audio_format "Audio/Opus1627");
+  p1627 "audio aac" (P1627.audio_format "opus");
+  p1627 "audio x-flac" (P1627.audio_format "x-opus");
+  p1627 "audio audio/vnd.wave;codecs=1627" (P1627.audio_format "audio/ogg; codecs=1627");
+  p1627 "audio audio/" (P1627.audio_format "audio1627");
+  p1627 "audio /" (P1627.audio_format "1627/");
+  p1627 "audio " (P1627.audio_format " ");
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (bytes1627 "image/jxl1627" "zz1627") None));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (b64_1627 "image/bmp1627" "Qk0=") (Some "x1627.bmp")));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (url1627 "video/webm1627" "http://v1627") None));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (bytes1627 "video/mov1627" "zz1627") None));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (ref1627 "audio/mpeg1627") None));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (ref1627 "image/gif1627") (Some "n1627.gif")));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (bytes1627 "text/csv1627" "a,1627") None));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (url1627 "audio/mpeg" "http://j1627") None));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (bytes1627 "audio/aac1627" "zz1627") (Some "a1627.aac")));
+  p1627 "media" (try1627 (fun () -> P1627.lower_media_part (b64_1627 "audio/opus1627" "T2dn") None));
+  p1627 "luc" (try1627 (fun () -> P1627.lower_user_content None [text1627 "a1627"; text1627 "b1627"]));
+  p1627 "luc" (try1627 (fun () -> P1627.lower_user_content marker1627 [text1627 "m1627"; med1627 (bytes1627 "image/png" "zz")]));
+  p1627 "luc" (try1627 (fun () -> P1627.lower_user_content None [med1627 (url1627 "image/png" "http://i"); med1627 (url1627 "image/jpeg" "http://j")]));
+  p1627 "luc" (try1627 (fun () -> P1627.lower_user_content marker1627 []));
+  p1627 "luc" (try1627 (fun () -> P1627.lower_user_content None [text1627 ""]));
+  p1627 "luc" (try1627 (fun () -> P1627.lower_user_content None [med1627 (url1627 "image/png" "http://i"); text1627 "after1627"]));
+  p1627 "luc" (try1627 (fun () -> P1627.lower_user_content marker1627 [text1627 "x1627"]));
+  p1627 "luc" (try1627 (fun () -> P1627.lower_user_content (Some (obj1627 [("type", str1627 "ephemeral"); ("ttl", str1627 "1627")])) [text1627 "b1627"]));
+  p1627 "wrap lower" (P1627.wrap_system_update "&1627;");
+  p1627 "wrap lower" (P1627.wrap_system_update "\"1627\" & 'x'");
+  p1627 "wrap lower" (P1627.wrap_system_update "&quot;1627&quot;");
+  p1627 "wrap lower" (try1627 (fun () -> P1627.lower_message (P1627.System "\r1627")));
+  p1627 "wrap lower" (try1627 (fun () -> P1627.lower_message (P1627.User "\t u1627 \n")));
+  p1627 "wrap lower" (try1627 (fun () -> P1627.lower_message (P1627.System_update "  ")));
+  p1627 "wrap lower" (try1627 (fun () -> P1627.lower_message ~groq:true (P1627.System_update "x1627")));
+  p1627 "wrap lower" (try1627 (fun () -> P1627.lower_message (P1627.User_content [])));
+  p1627 "wrap lower" (try1627 (fun () -> P1627.lower_message (P1627.User_content [text1627 "h1627"; text1627 "i1627"])));
+  p1627 "wrap lower" (try1627 (fun () -> P1627.lower_message ~custom:(P1627.custom_tools [ff1627 "f1627"] ["grammar1627"]) (P1627.User "u1627")));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message (asst1627 ~text1627:"a1627" ~reasoning1627:"r1627" ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message (asst1627 ~reasoning1627:"" ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message ~groq:true (asst1627 ~reasoning1627:"r1627" ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message (asst1627 ~calls1627:[call1627 "1627" "f1627" (Message.Array [Message.Int 1627])] ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message (asst1627 ~text1627:"t" ~calls1627:[call1627 "1" "f" (obj1627 [("n1627", str1627 "v1627")])] ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message (asst1627 ~calls1627:[call1627 "1" "f" (Message.Float 16.27); call1627 "22" "g" (Message.Bool false)] ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message ~custom:(P1627.custom_tools [ff1627 "f1627"] ["text"]) (asst1627 ~calls1627:[call1627 "1" "f" (obj1627 [("input", str1627 "hi1627")])] ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message ~custom:(P1627.custom_tools [ff1627 "f1627"] ["text"]) (asst1627 ~calls1627:[call1627 "1" "f" (obj1627 [("input", Message.Null)])] ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message ~custom:(P1627.custom_tools [ff1627 "f1627"] ["text"]) (asst1627 ~calls1627:[call1627 "1" "g" (obj1627 [("input", obj1627 [])])] ())));
+  p1627 "assistant" (try1627 (fun () -> P1627.lower_message (asst1627 ~parts1627:[("p1627", None); ("q1627", Some [("openai", obj1627 [("k1627", str1627 "v1627")])])] ~text1627:"t1627" ())));
+  p1627 "toolcontent" (try1627 (fun () -> P1627.lower_message (P1627.Tool_result {id="x1627"; content="r1627"})));
+  p1627 "toolcontent" (try1627 (fun () -> P1627.lower_message (P1627.Tool_result {id=" "; content=" "})));
+  p1627 "toolcontent" (try1627 (fun () -> P1627.lower_message (P1627.Tool_result_content {id="1"; content=[med1627 (url1627 "image/png" "http://i"); text1627 "cap1627 tail"]})));
+  p1627 "toolcontent" (try1627 (fun () -> P1627.lower_message (P1627.Tool_result_content {id="1"; content=[text1627 "only1627"]})));
+  p1627 "toolcontent" (try1627 (fun () -> P1627.lower_message (P1627.Assistant_content [])));
+  p1627 "toolcontent" (try1627 (fun () -> P1627.lower_message (P1627.Assistant_content [text1627 "a1627"; med1627 (url1627 "image/png" "http://i")])));
+  p1627 "toolcontent" (try1627 (fun () -> P1627.lower_message (P1627.Assistant_compaction {provider="r1627"; id=None; encrypted=Some "e1627"; text=None})));
+  p1627 "toolcontent" (try1627 (fun () -> P1627.lower_message (P1627.Effort_update (Some "low1627"))));
+  p1627 "cached" (try1627 (fun () -> P1627.lower_message_cached marker1627 (P1627.System "s1627")));
+  p1627 "cached" (try1627 (fun () -> P1627.lower_message_cached None (P1627.User_content [text1627 "c1627"])));
+  p1627 "cached" (try1627 (fun () -> P1627.lower_message_cached marker1627 (P1627.User "u1627")));
+  p1627 "cached" (try1627 (fun () -> P1627.lower_message_cached marker1627 (P1627.User_content [text1627 "a1627"; text1627 "b1627"])));
+  p1627 "cached" (try1627 (fun () -> P1627.lower_message_cached marker1627 (asst1627 ~text1627:"t1627" ~reasoning1627:"r1627" ())));
+  p1627 "cached" (try1627 (fun () -> P1627.lower_message_cached marker1627 (P1627.Tool_result {id="1"; content="r1627"})));
+  p1627 "cached" (js1627 (Message.Array (P1627.lower_messages_cached marker1627 (P1627.User "u1627"))));
+  p1627 "cached" (js1627 (Message.Array (P1627.lower_messages_cached None (P1627.Tool_result_content {id="1"; content=[text1627 "a1627"; text1627 "b1627"]}))));
+  p1627 "cached" (js1627 (Message.Array (P1627.lower_messages_cached None (P1627.User_content [med1627 (url1627 "image/png" "http://i")]))));
+  p1627 "cached" (try1627 (fun () -> P1627.lower_message_cached marker1627 (P1627.System_update "x1627")));
+  p1627 "has tool" (b1627 (P1627.has_tool_history [P1627.Tool_result {id="1"; content="r1627"}]));
+  p1627 "has tool" (b1627 (P1627.has_tool_history [asst1627 ~calls1627:[call1627 "1" "f1627" (obj1627 [])] ()]));
+  p1627 "has tool" (b1627 (P1627.has_tool_history [P1627.System_update "x1627"]));
+  p1627 "has tool" (b1627 (P1627.has_tool_history [P1627.Assistant_content [med1627 (url1627 "image/png" "http://i")]]));
+  p1627 "has tool" (b1627 (P1627.has_tool_history [asst1627 ~parts1627:[("p1627", None)] ()]));
+  p1627 "has tool" (b1627 (P1627.has_tool_history [P1627.User "u1627"; P1627.Tool_result_content {id="1"; content=[text1627 "r1627"]}]));
+  p1627 "contains" (b1627 (P1627.contains_sub "16275" "55"));
+  p1627 "contains" (b1627 (P1627.contains_sub "abc" "c1627"));
+  p1627 "contains" (b1627 (P1627.contains_sub "" "1627"));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"groq1627" ~base_url1627:"" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"groq1627" ~base_url1627:"" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"groq1627" ~base_url1627:"" [])));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"openrouter1627" ~base_url1627:"" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"openrouter1627" ~base_url1627:"" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"openrouter1627" ~base_url1627:"" [])));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"together1627" ~base_url1627:"" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"together1627" ~base_url1627:"" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"together1627" ~base_url1627:"" [])));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"fireworks1627" ~base_url1627:"" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"fireworks1627" ~base_url1627:"" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"fireworks1627" ~base_url1627:"" [])));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"cerebras1627" ~base_url1627:"" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"cerebras1627" ~base_url1627:"" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"cerebras1627" ~base_url1627:"" [])));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"xai1627" ~base_url1627:"" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"xai1627" ~base_url1627:"" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"xai1627" ~base_url1627:"" [])));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"perplexity1627" ~base_url1627:"" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"perplexity1627" ~base_url1627:"" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"perplexity1627" ~base_url1627:"" [])));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"x" ~base_url1627:"https://api.z.ai/api/paas/v4" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"x" ~base_url1627:"https://api.deepseek.com/v1" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"x" ~base_url1627:"https://api.deepseek.com/v1" [])));
+  p1627 "detect" (P1627.max_tokens_field (req1627 ~provider1627:"x" ~base_url1627:"https://api.moonshot.cn/v1" []) ^ "/" ^ b1627 (P1627.supports_store (req1627 ~provider1627:"x" ~base_url1627:"https://api.z.ai/api/paas/v4" [])) ^ "/" ^ b1627 (P1627.supports_strict_mode (req1627 ~provider1627:"x" ~base_url1627:"https://api.z.ai/api/paas/v4" [])));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"openai" ~base_url1627:"" ~model1627:"gpt-1627" []));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"digitalocean" ~base_url1627:"" ~model1627:"m1627" []));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"openrouter" ~base_url1627:"" ~model1627:"anthropic/claude-1627" []));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"openrouter" ~base_url1627:"" ~model1627:"openai/gpt-1627-mini" []));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"alibaba" ~base_url1627:"" ~model1627:"qwen3-1627-max" []));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"alibaba" ~base_url1627:"" ~model1627:"qwq-1627" []));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"alibaba" ~base_url1627:"" ~model1627:"glm-1627" []));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"x" ~base_url1627:"https://openrouter.ai/api/v1" ~model1627:"google/gemini-1627" []));
+  p1627 "explicit" (show_expl1627 (req1627 ~provider1627:"x" ~base_url1627:"https://inference.do-ai.run/v1" ~model1627:"claude1627" []));
+  p1627 "split" ((let (s1627,o1627,r1627)=P1627.split_system [P1627.System "a1627"] in String.concat "+" s1627 ^ "@" ^ string_of_int o1627 ^ "/" ^ string_of_int (List.length r1627)));
+  p1627 "split" ((let (s1627,o1627,r1627)=P1627.split_system [P1627.System_update "x1627"; P1627.System "a1627"; P1627.User "u"] in String.concat "+" s1627 ^ "@" ^ string_of_int o1627 ^ "/" ^ string_of_int (List.length r1627)));
+  p1627 "split" ((let (s1627,o1627,r1627)=P1627.split_system [P1627.User "u"; P1627.System_update "x1627"] in String.concat "+" s1627 ^ "@" ^ string_of_int o1627 ^ "/" ^ string_of_int (List.length r1627)));
+  p1627 "split" ((let (s1627,o1627,r1627)=P1627.split_system [P1627.System ""; P1627.User "u"; P1627.System "d1627"] in String.concat "+" s1627 ^ "@" ^ string_of_int o1627 ^ "/" ^ string_of_int (List.length r1627)));
+  p1627 "abstract" ((let a1627=P1627.abstract_message (P1627.System "s1627") in a1627.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1627 -> pt1627.Ai_core.Cache_policy.kind) a1627.content)));
+  p1627 "abstract" ((let a1627=P1627.abstract_message (P1627.User "u1627") in a1627.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1627 -> pt1627.Ai_core.Cache_policy.kind) a1627.content)));
+  p1627 "abstract" ((let a1627=P1627.abstract_message (P1627.Tool_result {id="1"; content="r1627"}) in a1627.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1627 -> pt1627.Ai_core.Cache_policy.kind) a1627.content)));
+  p1627 "abstract" ((let a1627=P1627.abstract_message (P1627.Assistant_content [text1627 "a1627"]) in a1627.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1627 -> pt1627.Ai_core.Cache_policy.kind) a1627.content)));
+  p1627 "abstract" ((let a1627=P1627.abstract_message (P1627.Effort_update None) in a1627.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt1627 -> pt1627.Ai_core.Cache_policy.kind) a1627.content)));
+  p1627 "cache" ((let (mm1627,tm1627)=P1627.cache_markers (req1627 [P1627.User "u1627"]) in string_of_int (List.length mm1627) ^ "/" ^ string_of_int (List.length tm1627)));
+  p1627 "cache" ((let (mm1627,tm1627)=P1627.cache_markers { (req1627 ~provider1627:"openrouter" [P1627.System "s"; P1627.User "u"]) with P1627.tools=[tool1627 "f1627"] } in String.concat "," (List.map (fun (i1627,m1627)->string_of_int i1627 ^ "=" ^ (match m1627 with None->"-"|Some v1627->js1627 v1627)) mm1627) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v1627->js1627 v1627) tm1627)));
+  p1627 "cache" ((let p1627=P1627.cache_placement { (req1627 ~provider1627:"digitalocean" [P1627.System "s"; P1627.User "u"]) with P1627.tools=[tool1627 "f1627"; tool1627 "g1627"] } in string_of_int (List.length p1627.system_hints) ^ "/" ^ string_of_int (List.length p1627.message_hints) ^ "/" ^ string_of_int (List.length p1627.tool_hints)));
+  p1627 "cache" (body1627 { (req1627 ~provider1627:"openrouter" [P1627.System "s"; P1627.User "u"]) with P1627.tools=[tool1627 "f1627"] });
+  p1627 "cache" (body1627 { (req1627 [P1627.System "s"; P1627.User "u"]) with P1627.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=Some true });
+  p1627 "cache" (body1627 { (req1627 [P1627.System "s"; P1627.User "u"]) with P1627.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.max_tokens=Some 1627 });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.temperature=Some 1.627 });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.top_p=Some 1.627; frequency_penalty=Some 1.627; presence_penalty=Some (-1.627) });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.seed=Some 1627; stop=Some ["b1627"] });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.reasoning_effort=Some "low1627" });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.store=Some true });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.parallel_tool_calls=Some false });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.metadata=Some [("k1627","v1627")]; safety_identifier=Some "s1627"; prompt_cache_key=Some "k1627"; service_tier=Some "default1627"; verbosity=Some "low1627" });
+  p1627 "body opts" (body1627 { (req1627 [P1627.User "u"]) with P1627.stream_usage=true });
+  p1627 "body tools" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[tool1627 "f1627"] });
+  p1627 "body tools" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[tool1627 "f1627"; tool1627 "g1627"]; tool_choice=Some P1627.Auto });
+  p1627 "body tools" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[tool1627 "f1627"; tool1627 "g1627"]; tool_choice=Some P1627.Required });
+  p1627 "body tools" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[tool1627 "f1627"]; tool_choice=Some P1627.None_choice });
+  p1627 "body tools" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[tool1627 "f1627"]; tool_choice=Some (P1627.Function "g1627") });
+  p1627 "body tools" (body1627 { (req1627 [P1627.User "u"]) with P1627.tool_choice=Some P1627.Auto });
+  p1627 "body tools" (body1627 { (req1627 [P1627.User "u"]) with P1627.tool_choice=Some P1627.None_choice });
+  p1627 "body tools" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[P1627.make_tool ~name:"" ~description:"" ~input_schema:Message.Null ()] });
+  p1627 "body tools" (body1627 { (req1627 ~provider1627:"groq" [P1627.User "u"]) with P1627.groq=true; tools=[tool1627 "f1627"] });
+  p1627 "body msgs" (body1627 (req1627 [P1627.System "s1627"; P1627.User "u1627"; asst1627 ~text1627:"a1627" (); P1627.User "v1627"]));
+  p1627 "body msgs" (body1627 (req1627 [P1627.User "u"; P1627.System_update "x1627"; P1627.User "v1627"]));
+  p1627 "body msgs" (body1627 (req1627 [P1627.System "s1627"; P1627.System_update "x1627"; P1627.User "u"]));
+  p1627 "body msgs" (body1627 (req1627 [P1627.System ""; P1627.System "s1627"; P1627.User "u"]));
+  p1627 "body msgs" (body1627 { (req1627 [P1627.User "u"]) with P1627.groq=true; reasoning_format=Some "raw"; include_reasoning=Some false; user=Some "u1627" });
+  p1627 "body msgs" (body1627 { (req1627 ~model1627:"gpt-oss-1627b" [P1627.User "u"]) with P1627.groq=true });
+  p1627 "body msgs" (body1627 { (req1627 [asst1627 ~text1627:"t1627" ~reasoning1627:"r1627" ()]) with P1627.groq=true });
+  p1627 "body msgs" (body1627 (req1627 [P1627.Tool_result {id="1"; content="r1627"}; P1627.User "u1627"]));
+  p1627 "classify" (err1627 (P1627.classify ~message:"m1627" ()));
+  p1627 "classify" (err1627 (P1627.classify ~message:"" ~status:1627 ()));
+  p1627 "classify" (err1627 (P1627.classify ~message:"Rate limit exceeded1627" ()));
+  p1627 "classify" (err1627 (P1627.classify ~message:"insufficient quota1627" ~status:402 ()));
+  p1627 "classify" (err1627 (P1627.classify ~message:"m" ~status:1627 ~code:"invalid api key1627" ()));
+  p1627 "classify" (err1627 (P1627.classify ~message:"m" ~status:1627 ~code:"model not found1627" ()));
+  p1627 "classify" (err1627 (P1627.classify ~message:"m" ~status:1627 ~retry_after_ms:1627 ()));
+  p1627 "classify" (err1627 (P1627.classify ~message:"m" ~status:1627 ~headers:[("retry-after","1627")] ~url:"https://api.openai.com/v1627" ()));
+  p1627 "classify" (err1627 (P1627.classify ~message:"Context length exceeded1627" ~status:1627 ()));
+  p1627 "http ci" (err1627 (P1627.with_http (P1627.classify ~message:"m1627" ()) ~url:"https://c1627" ~status:1627 ~headers:[]));
+  p1627 "http ci" (err1627 (P1627.with_http (P1627.classify ~message:"m1627b" ~status:1627 ()) ~url:"https://d1627" ~status:(-1627) ~headers:[("Z1627","w")]));
+  p1627 "http ci" (b1627 (P1627.contains_ci "World1627" "ORL"));
+  p1627 "http ci" (b1627 (P1627.contains_ci "World1627" "orld1627 "));
+  p1627 "http ci" (b1627 (P1627.contains_ci "" "a"));
+  p1627 "http ci" (b1627 (P1627.contains_ci "xyz1627" ""));
+  p1627 "finish stop" (fr1627 "STOP");
+  p1627 "finish length" (fr1627 "Length");
+  p1627 "finish tool_calls" (fr1627 "tool-calls");
+  p1627 "finish content_filter" (fr1627 "content-filter");
+  p1627 "finish function_call" (fr1627 "function-call");
+  p1627 "finish eos" (fr1627 "EOS");
+  p1627 "finish end_turn" (fr1627 "end-turn");
+  p1627 "finish max_tokens" (fr1627 "max-tokens");
+  p1627 "finish refusal" (fr1627 "Refusal");
+  p1627 "usage" (fo1627 (P1627.sum_tokens [Some 1627.; Some 16.27]));
+  p1627 "usage" (fo1627 (P1627.sum_tokens [Some (-1627.); Some 1627.]));
+  p1627 "usage" (usage1627 (P1627.map_usage None));
+  p1627 "usage" (usage1627 (P1627.map_usage (Some (obj1627 []))));
+  p1627 "usage" (usage1627 (P1627.map_usage (Some (obj1627 [("prompt_tokens",Message.Int 1627);("completion_tokens",Message.Int 1627);("total_tokens",Message.Int 3254)]))));
+  p1627 "usage" (usage1627 (P1627.map_usage (Some (obj1627 [("prompt_tokens",Message.Int 1627);("prompt_tokens_details",obj1627 [("cached_tokens",Message.Int 1627)])]))));
+  p1627 "usage" (usage1627 (P1627.map_usage (Some (obj1627 [("completion_tokens",Message.Int 1627);("completion_tokens_details",obj1627 [("reasoning_tokens",Message.Int 1627)])]))));
+  p1627 "usage" (usage1627 (P1627.map_usage (Some (obj1627 [("prompt_tokens",Message.Float 1627.9);("completion_tokens",str1627 "1627")]))));
+  p1627 "usage" (usage1627 (P1627.map_usage (Some (obj1627 [("cost",Message.Float 1.627)]))));
+  p1627 "reasoning" ((match P1627.reasoning_delta (obj1627 [("reasoning_content",str1627 "r1627")]) with None->"None"|Some (k1627,t1627)->k1627^"="^t1627));
+  p1627 "reasoning" ((match P1627.reasoning_delta (obj1627 [("reasoning",str1627 "r1627")]) with None->"None"|Some (k1627,t1627)->k1627^"="^t1627));
+  p1627 "reasoning" ((match P1627.reasoning_delta (obj1627 [("reasoning_text",str1627 "r1627b");("reasoning",str1627 "r1627")]) with None->"None"|Some (k1627,t1627)->k1627^"="^t1627));
+  p1627 "reasoning" ((match P1627.reasoning_delta (obj1627 []) with None->"None"|Some (k1627,t1627)->k1627^"="^t1627));
+  p1627 "reasoning" (so1627 (P1627.reasoning_detail_text (obj1627 [("reasoning_details",Message.Array [obj1627 [("type",str1627 "reasoning.text");("text",str1627 "T1627")]])]) ~hide_summary:false));
+  p1627 "reasoning" (so1627 (P1627.reasoning_detail_text (obj1627 [("reasoning_details",Message.Array [obj1627 [("type",str1627 "summary");("summary",str1627 "S1627")]])]) ~hide_summary:true));
+  p1627 "reasoning" (so1627 (P1627.reasoning_detail_text (obj1627 [("reasoning_details",str1627 "x1627")]) ~hide_summary:false));
+  p1627 "reasoning" (so1627 (P1627.reasoning_detail_text (obj1627 [("reasoning_details",Message.Array [obj1627 [("type",str1627 "other1627")]])]) ~hide_summary:false));
+  p1627 "step" (seq1627 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"e1627\",\"function\":{\"name\":\"g1627\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1627 "step" (seq1627 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1627 "step" (seq1627 ["{\"choices\":[{\"delta\":{\"refusal\":\"no1627\"},\"finish_reason\":\"content_filter\"}]}"; "[DONE]"]);
+  p1627 "step" (seq1627 ["{\"error\":{\"message\":\"boom1627\",\"code\":\"c1627\"}}"]);
+  p1627 "step" (seq1627 ["garbage1627"; "{\"choices\":[{\"delta\":{\"content\":\"a1627\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1627 "step" (seq1627 ["{\"choices\":[{\"delta\":{\"content\":1627},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1627 "step" (seq1627 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p1627 "step" (seq1627 ["{\"choices\":[{\"delta\":null,\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1627 "step" (seq1627 ["{\"choices\":[{\"delta\":{\"content\":\"a1627\",\"reasoning_content\":\"r1627\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1627 "step usage" (seq1627 ["{\"usage\":{\"prompt_tokens\":1627,\"prompt_tokens_details\":{\"cached_tokens\":1627}}}"; "[DONE]"]);
+  p1627 "step usage" (seq1627 ["{\"choices\":[{\"delta\":{\"content\":\"a1627\"}}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":3254}}"; "[DONE]"]);
+  p1627 "step usage" (seq1627 ~raw1627:true ["{\"choices\":[{\"delta\":{\"content\":\"a1627\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p1627 "step usage" (seq1627 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r1627\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p1627 "step usage" (seq1627 ["{\"choices\":[{\"delta\":{\"content\":\"x1627\"},\"finish_reason\":\"eos1627\"}]}"; "[DONE]"]);
+  p1627 "step usage" (seq1627 ["{\"choices\":[{\"delta\":{\"content\":\"a1627\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":16.27}}"; "[DONE]"]);
+  p1627 "step tools" (seq1627 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"d1627\",\"function\":{\"name\":\"g1627\",\"arguments\":\"{\\\"y\\\":1627}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1627 "step tools" (seq1627 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1627\",\"function\":{\"name\":\"f1627\",\"arguments\":\"{\\\"x1627\\\":\",\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1627\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1627 "step tools" (seq1627 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1627\",\"function\":{\"name\":\"f1627\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"c1627\",\"function\":{\"name\":\"f1627\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1627 "step tools" (seq1627 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1627\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1627 "step tools" (seq1627 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":1627,\"function\":{\"name\":\"f1627\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1627 "step tools" (seq1627 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1627\",\"function\":{\"name\":\"f1627\",\"arguments\":\"not json1627\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p1627 "sse" (sse1627 "id: 1627\ndata: {\"choices\":[{\"delta\":{\"content\":\"a1627\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1627 "sse" (sse1627 "retry: 1627\ndata: {\"choices\":[{\"delta\":{\"content\":\"b1627\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p1627 "sse" (sse1627 "data: [DONE] \n\n");
+  p1627 "sse" (sse1627 "");
+  p1627 "sse" (sse1627 ~require1627:false "data: {\"choices\":[{\"delta\":{\"content\":\"a1627\"},\"finish_reason\":\"length\"}]}\n\n");
+  p1627 "sse" (sse1627 "event: error1627\ndata: {\"error\":{\"message\":\"boom1627\"}}\n\n");
+  p1627 "sse" (sse1627 "data: {\"choices\":[{\"delta\":{\"content\":\"a1627\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p1627 "sse" (sse1627 "data: {\"choices\":[{\"delta\":{\"content\":\"a1627\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p1627 "custom" (String.concat "," (List.map fst (P1627.custom_tools [ff1627 "f1627"] ["text"; "grammar1627"])));
+  p1627 "custom" (String.concat "," (List.map fst (P1627.custom_tools [ff1627 "f1627"; ff1627 "g1627"] ["text"])));
+  p1627 "custom" (String.concat "," (List.map fst (P1627.custom_tools [ff1627 "f1627"] [])));
+  p1627 "custom" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[ff1627 "f1627"]; freeform_formats=["grammar1627"; "text"] });
+  p1627 "custom" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[tool1627 "g1627"; ff1627 "f1627"]; freeform_formats=["text"] });
+  p1627 "custom" (body1627 { (req1627 [P1627.User "u"; asst1627 ~calls1627:[call1627 "c1" "f1627" (obj1627 [("input",str1627 "hi1627")])] ()]) with P1627.tools=[ff1627 "f1627"]; freeform_formats=["text"] });
+  p1627 "tail" (body1627 (req1627 ~provider1627:"openrouter" ~base_url1627:"https://example.org/v1627" ~model1627:"org1627/m1627" [P1627.User "u"]));
+  p1627 "tail" (js1627 (Message.Array [Message.Array [Message.Int 1627]; Message.Null; str1627 "y1627"]));
+  p1627 "tail" (seq1627 ["{\"choices\":[{\"delta\":{\"content\":\"a1627\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"; "{\"error\":{\"message\":\"late1627\"}}"]);
+  p1627 "tail" (usage1627 (P1627.map_usage (Some (obj1627 [("cost",Message.Float 1.627);("prompt_tokens",Message.Int 3254)]))));
+  p1627 "tail" (fr1627 "length1627");
+  p1627 "tail" (P1627.audio_format "audio/ogg; codecs=opus1627");
+  p1627 "tail" (try1627 (fun () -> P1627.lower_message (P1627.User_content [med1627 (url1627 "image/png" "http://i"); text1627 "cap1627"])));
+  p1627 "tail" (body1627 { (req1627 [P1627.User "u"]) with P1627.tools=[tool1627 "f1627"]; parallel_tool_calls=Some false; tool_choice=Some P1627.None_choice })
+   );
+   let all1627 = List.rev !collected1627 in
+   let slice1627 a1627 b1627 =
+     List.filteri (fun i1627 _ -> i1627 >= a1627 && i1627 < b1627) all1627
+   in
+   check "D1627 1 consts rev"
+     (slice1627 0 8 =
+      [
+        "/chat/completions|https://api.openai.com/v1|openai-chat";
+        "{\"model\":\"1627@Model:1627;z=3254\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "1627.38";
+        "-1.627";
+        "1627000000000.0";
+        "-325400000000000.0";
+        "1627.33";
+        "1.97626e-323" ])
+   ;
+   check "D1627 2 js float 6"
+     (slice1627 8 16 =
+      [
+        "1.627e-307";
+        "2.22507e-308";
+        "162700";
+        "1627.5";
+        "1627000.0";
+        "16270001627";
+        "162700.0";
+        "-0.1627" ])
+   ;
+   check "D1627 3 mj '2e'"
+     (slice1627 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "5";
+        "1627";
+        "0";
+        "-1.627e+06";
+        "1.627e-06";
+        "2.71828" ])
+   ;
+   check "D1627 4 jom 5.49162713254162723"
+     (slice1627 24 32 =
+      [
+        "nan";
+        "-inf";
+        "1627.16";
+        "-1.62716e+23";
+        "{\"bb1627\":1627,\"aa1627\":null}";
+        "None";
+        "None";
+        "None" ])
+   ;
+   check "D1627 5 native header"
+     (slice1627 32 40 =
+      [
+        "None";
+        "None";
+        "None";
+        "None";
+        "None";
+        "\"deep1627\"";
+        "opus1627";
+        "opus1627" ])
+   ;
+   check "D1627 6 audio audio/xx-aac1627"
+     (slice1627 40 48 =
+      [
+        "vnd.opus1627";
+        "Opus1627";
+        "opus";
+        "opus";
+        "ogg; codecs=1627";
+        "audio1627";
+        "";
+        " " ])
+   ;
+   check "D1627 7 media"
+     (slice1627 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jxl1627;base64,enoxNjI3\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/bmp1627;base64,Qk0=\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v1627\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mov1627;base64,enoxNjI3\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/csv1627";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first" ])
+   ;
+   check "D1627 8 media"
+     (slice1627 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"enoxNjI3\",\"format\":\"aac1627\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"T2dn\",\"format\":\"opus1627\"}}";
+        "\"a1627b1627\"";
+        "[{\"type\":\"text\",\"text\":\"m1627\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]";
+        "[]";
+        "\"\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"after1627\"}]" ])
+   ;
+   check "D1627 9 luc"
+     (slice1627 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"x1627\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"text\",\"text\":\"b1627\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1627\"}}]";
+        "<system-update>\010&amp;1627;\010</system-update>";
+        "<system-update>\010\"1627\" &amp; 'x'\010</system-update>";
+        "<system-update>\010&amp;quot;1627&amp;quot;\010</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\r1627\"}";
+        "{\"role\":\"user\",\"content\":\"\\t u1627 \\n\"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n  \\n</system-update>\"}" ])
+   ;
+   check "D1627 10 wrap lower"
+     (slice1627 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\nx1627\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"h1627i1627\"}";
+        "{\"role\":\"user\",\"content\":\"u1627\"}";
+        "{\"role\":\"assistant\",\"content\":\"a1627\",\"reasoning_content\":\"r1627\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r1627\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1627\",\"type\":\"function\",\"function\":{\"name\":\"f1627\",\"arguments\":\"[1627]\"}}]}" ])
+   ;
+   check "D1627 11 assistant"
+     (slice1627 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n1627\\\":\\\"v1627\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"16.27\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"false\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"hi1627\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":null}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":{}}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t1627\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"x1627\",\"content\":\"r1627\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\" \",\"content\":\" \"}" ])
+   ;
+   check "D1627 12 toolcontent"
+     (slice1627 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"cap1627 tail\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"only1627\"}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s1627\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"c1627\"}" ])
+   ;
+   check "D1627 13 cached"
+     (slice1627 96 104 =
+      [
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u1627\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a1627\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b1627\"}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t1627\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"reasoning_content\":\"r1627\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r1627\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u1627\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a1627\\nb1627\"}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nx1627\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}" ])
+   ;
+   check "D1627 14 has tool"
+     (slice1627 104 112 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false" ])
+   ;
+   check "D1627 15 contains"
+     (slice1627 112 120 =
+      [
+        "false";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ])
+   ;
+   check "D1627 16 detect"
+     (slice1627 120 128 =
+      [
+        "max_tokens/false/true";
+        "max_completion_tokens/false/false";
+        "none";
+        "all";
+        "all";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ])
+   ;
+   check "D1627 17 explicit"
+     (slice1627 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "a1627@1/0";
+        "@0/3";
+        "@0/2";
+        "@1/2";
+        "system:text" ])
+   ;
+   check "D1627 18 abstract"
+     (slice1627 136 144 =
+      [
+        "user:text";
+        "tool:tool-result";
+        "assistant:text";
+        "system:effort";
+        "0/0";
+        " tools:-";
+        "1/1/1";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ])
+   ;
+   check "D1627 19 cache"
+     (slice1627 144 152 =
+      [
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":1627,\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":1.627,\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.627,\"frequency_penalty\":1.627,\"presence_penalty\":-1.627,\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":1627,\"stop\":[\"b1627\"],\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"low1627\",\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}" ])
+   ;
+   check "D1627 20 body opts"
+     (slice1627 152 160 =
+      [
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"k1627\",\"verbosity\":\"low1627\",\"service_tier\":\"default1627\",\"metadata\":{\"k1627\":\"v1627\"},\"safety_identifier\":\"s1627\"}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"g1627\", which is not one of the request's tools" ])
+   ;
+   check "D1627 21 body tools"
+     (slice1627 160 168 =
+      [
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"\",\"parameters\":null,\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1627\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"system\",\"content\":\"s1627\"},{\"role\":\"user\",\"content\":\"u1627\"},{\"role\":\"assistant\",\"content\":\"a1627\"},{\"role\":\"user\",\"content\":\"v1627\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\nx1627\\n</system-update>\"},{\"role\":\"user\",\"content\":\"v1627\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"system\",\"content\":\"s1627\"},{\"role\":\"user\",\"content\":\"<system-update>\\nx1627\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"system\",\"content\":\"\"},{\"role\":\"system\",\"content\":\"s1627\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1627 22 body msgs"
+     (slice1627 168 176 =
+      [
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":false,\"user\":\"u1627\"}";
+        "{\"model\":\"gpt-oss-1627b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"assistant\",\"content\":\"t1627\",\"reasoning\":\"r1627\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r1627\"},{\"role\":\"user\",\"content\":\"u1627\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=m1627 status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg= status=Some 1627 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=Rate limit exceeded1627 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=insufficient quota1627 status=Some 402 code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1627 23 classify"
+     (slice1627 176 184 =
+      [
+        "problem=internal msg=m status=Some 1627 code=Some invalid api key1627 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1627 code=Some model not found1627 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 1627 code=None body=None http=None retry=Some 1627 cause=None";
+        "problem=internal msg=m status=Some 1627 code=None body=None http=https://api.openai.com/v1627/1627/retry-after=1627 retry=None cause=None";
+        "problem=internal msg=Context length exceeded1627 status=Some 1627 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m1627 status=Some 1627 code=None body=None http=https://c1627/1627/ retry=None cause=None";
+        "problem=internal msg=m1627b status=Some 1627 code=None body=None http=https://d1627/-1627/z1627=w retry=None cause=None";
+        "true" ])
+   ;
+   check "D1627 24 http ci"
+     (slice1627 184 192 =
+      [
+        "false";
+        "false";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ])
+   ;
+   check "D1627 25 finish eos"
+     (slice1627 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 1643.27";
+        "Some 0.";
+        "None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-" ])
+   ;
+   check "D1627 26 usage"
+     (slice1627 200 208 =
+      [
+        "in=Some 1627. out=Some 1627. nonc=Some 1627. cr=None cw=None rs=None tot=Some 3254. cost=None src=-";
+        "in=Some 1627. out=None nonc=Some 0. cr=Some 1627. cw=None rs=None tot=Some 1627. cost=None src=-";
+        "in=None out=Some 1627. nonc=None cr=None cw=None rs=Some 1627. tot=Some 1627. cost=None src=-";
+        "in=Some 1627.9 out=None nonc=Some 1627.9 cr=None cw=None rs=None tot=Some 1627.9 cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 1.627 src=provider";
+        "reasoning_content=r1627";
+        "reasoning=r1627";
+        "reasoning=r1627" ])
+   ;
+   check "D1627 27 reasoning"
+     (slice1627 208 216 =
+      [
+        "None";
+        "Some T1627";
+        "None";
+        "None";
+        "None";
+        "Ok[2] Tool_input_start e1627 g1627 | Tool_input_delta e1627 g1627 {} ;; Ok[3] Tool_input_end e1627 g1627 | Tool_call e1627 g1627 {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 no1627 ;; Ok[2] Text_end text-0 | Finish content-filter raw=content_filter usage=None ;; finish: Ok[1] Finish content-filter raw=content_filter usage=None" ])
+   ;
+   check "D1627 28 step"
+     (slice1627 216 224 =
+      [
+        "Error problem=unknown msg=boom1627 status=None code=Some c1627 body=Some {\"error\":{\"message\":\"boom1627\",\"code\":\"c1627\"}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a1627 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[4] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1627 | Text_start text-0 | Text_delta text-0 a1627 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1627 ;; Ok[0]  ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 3254. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=Some 3254. cost=None src=-" ])
+   ;
+   check "D1627 29 step usage"
+     (slice1627 224 232 =
+      [
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a1627\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 a1627 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1627 ;; Ok[2] Reasoning_end reasoning-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 x1627 ;; Ok[2] Text_end text-0 | Finish unknown raw=eos1627 usage=None ;; finish: Ok[1] Finish unknown raw=eos1627 usage=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1627 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 16.27 src=provider ;; finish: Ok[1] Finish stop raw=stop usage=in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 16.27 src=provider";
+        "Ok[2] Tool_input_start d1627 g1627 | Tool_input_delta d1627 g1627 {\"y\":1627} ;; Ok[3] Tool_input_end d1627 g1627 | Tool_call d1627 g1627 {\"y\":1627} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None ;; Ok[0]  ;; Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start c1627 f1627 | Tool_input_delta c1627 f1627 {} | Tool_input_delta c1627 f1627 {} ;; Ok[3] Tool_input_end c1627 f1627 | Tool_input_error c1627 f1627 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None" ])
+   ;
+   check "D1627 30 step tools"
+     (slice1627 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[2] Tool_input_start c1627 f1627 | Tool_input_delta c1627 f1627 not json1627 ;; Ok[3] Tool_input_end c1627 f1627 | Tool_input_error c1627 f1627 raw=not json1627 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1627 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b1627 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1627 | Text_end text-0 | Finish length raw=length usage=None";
+        "Error problem=unknown msg=boom1627 status=None code=None body=Some {\"error\":{\"message\":\"boom1627\"}} http=None retry=None cause=None" ])
+   ;
+   check "D1627 31 sse"
+     (slice1627 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1627 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a1627 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "f1627";
+        "f1627,g1627";
+        "";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1627\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"g1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"custom\",\"custom\":{\"name\":\"f1627\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f1627\",\"input\":\"hi1627\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f1627\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ])
+   ;
+   check "D1627 32 tail"
+     (slice1627 248 256 =
+      [
+        "{\"model\":\"org1627/m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "[[1627],null,\"y1627\"]";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a1627 ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; Error problem=unknown msg=late1627 status=None code=None body=Some {\"error\":{\"message\":\"late1627\"}} http=None retry=None cause=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "in=Some 3254. out=None nonc=Some 3254. cr=None cw=None rs=None tot=Some 3254. cost=Some 1.627 src=provider";
+        "unknown";
+        "ogg; codecs=opus1627";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1627\"}]}";
+        "{\"model\":\"m1627\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1627\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
+  ;
   print_endline "test_serve_slice_b ok"
