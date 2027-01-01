@@ -4107,13 +4107,54 @@ let fs_list state request =
   then unknown_defect ()
   else
   let target = resolve_path directory (Option.value input ~default:".") in
-  match (try Some (Sys.readdir target) with Sys_error _ -> None) with
-  | None ->
-      let shown = Option.value input ~default:"." in
-      error "FileNotFoundError"
-        [ ("path", Json.String shown) ]
-        ("Directory not found: " ^ shown)
-  | Some names ->
+  (* No containment: list navigation may leave the location
+     (filesystem.ts list). Error shape follows
+     environment/local.ts + mapMissing: only ENOENT/ENOTDIR
+     and wrong kind (not a directory) map to the 404
+     Directory not found; any other I/O failure (EACCES,
+     ELOOP, ...) is Environment.Failed and dies as a 500
+     UnknownError defect (par792). *)
+  let shown = Option.value input ~default:"." in
+  let not_found =
+    error "FileNotFoundError"
+      [ ("path", Json.String shown) ]
+      ("Directory not found: " ^ shown)
+  in
+  let listing =
+    match
+      (try Ok (Unix.stat target)
+       with Unix.Unix_error (err, _, _) -> Error err)
+    with
+    | Error (Unix.ENOENT | Unix.ENOTDIR) -> `Not_found
+    | Error _ -> `Defect
+    | Ok stat when stat.Unix.st_kind <> Unix.S_DIR -> `Not_found
+    | Ok _ -> (
+        match
+          (try
+             let handle = Unix.opendir target in
+             let rec collect acc =
+               match
+                 (try Some (Unix.readdir handle)
+                  with End_of_file -> None)
+               with
+               | None -> acc
+               | Some ("." | "..") -> collect acc
+               | Some name -> collect (name :: acc)
+             in
+             let names = collect [] in
+             Unix.closedir handle;
+             Ok names
+           with Unix.Unix_error (err, _, _) -> Error err)
+        with
+        | Ok names -> `Names names
+        | Error (Unix.ENOENT | Unix.ENOTDIR) -> `Not_found
+        | Error _ -> `Defect)
+  in
+  match listing with
+  | `Not_found -> not_found
+  | `Defect -> unknown_defect ()
+  | `Names names ->
+      let names = Array.of_list names in
       (* Entry paths are relative to the location directory,
          resolved absolute first so a relative location ("." or
          "sub") still relativizes (par175 dual-serve). *)
@@ -4220,20 +4261,46 @@ let fs_watch state request ~watch =
       | Some path ->
           let absolute = resolve_path directory path in
           if watch then
-            if
-              (not (path_contains (resolve_path directory ".") absolute))
-              || not (Sys.file_exists absolute)
-              || Sys.is_directory absolute
+            (* Same confinement as fs.read (handlers/fs.ts runs
+               the fs.read probe before watching): NUL and
+               lexical escape are 404 FileNotFoundError, and so
+               is a realpath escape through a symlink inside
+               the location; only ENOENT/ENOTDIR and wrong
+               kind map to 404, other I/O failures (ELOOP,
+               EACCES) die 500 UnknownError (par792). *)
+            if String.contains path '\x00' then file_not_found path
+            else if
+              not (path_contains (resolve_path directory ".") absolute)
             then file_not_found path
-            else begin
-              let mtime =
-                (try (Unix.stat absolute).Unix.st_mtime
-                 with Unix.Unix_error _ -> 0.)
+            else
+              let real_root =
+                try Unix.realpath directory
+                with Unix.Unix_error _ -> directory
               in
-              Hashtbl.replace watched_files absolute
-                (Unix.gettimeofday () +. 86400., mtime);
-              no_content
-            end
+              match
+                (try Ok (Unix.realpath absolute)
+                 with Unix.Unix_error (err, _, _) -> Error err)
+              with
+              | Error (Unix.ENOENT | Unix.ENOTDIR) ->
+                  file_not_found path
+              | Error _ -> unknown_defect ()
+              | Ok target when not (path_contains real_root target) ->
+                  file_not_found path
+              | Ok target -> (
+                  match
+                    (try Ok (Unix.stat target)
+                     with Unix.Unix_error (err, _, _) -> Error err)
+                  with
+                  | Error (Unix.ENOENT | Unix.ENOTDIR) ->
+                      file_not_found path
+                  | Error _ -> unknown_defect ()
+                  | Ok stat when stat.Unix.st_kind <> Unix.S_REG ->
+                      file_not_found path
+                  | Ok stat ->
+                      Hashtbl.replace watched_files absolute
+                        ( Unix.gettimeofday () +. 86400.,
+                          stat.Unix.st_mtime );
+                      no_content)
           else begin
             Hashtbl.remove watched_files absolute;
             no_content
