@@ -5332,7 +5332,7 @@ let receipt ~thread_id ~kind ~detail =
 (* Thread status for watches: running / last assistant turn
    id / last output excerpt / failed terminal state. A user
    message with no assistant reply yet counts as running. *)
-let thread_status dispatch thread_id =
+let thread_status_detail dispatch thread_id =
   match fetch_messages dispatch thread_id with
   | Error message -> Error message
   | Ok messages ->
@@ -5441,7 +5441,7 @@ let watch_stop watch =
 
 let watch_tick dispatch watch =
   watch.checks <- watch.checks + 1;
-  match thread_status dispatch watch.thread_id with
+  match thread_status_detail dispatch watch.thread_id with
   | Error message ->
       (* transient read errors must not kill the watch on
          the first miss; three in a row reports and stops
@@ -5606,7 +5606,7 @@ let watch_register dispatch watch =
          (fun () ->
            watch.baseline <-
              Some
-               (match thread_status dispatch watch.thread_id with
+               (match thread_status_detail dispatch watch.thread_id with
                 | Ok (_, last_turn, _, _) -> last_turn
                 | Error _ -> None))
          ());
@@ -6816,7 +6816,7 @@ let wait_new_turn dispatch thread_id baseline timeout_sec =
     Unix.gettimeofday () +. float_of_int timeout_sec
   in
   let rec loop () =
-    match thread_status dispatch thread_id with
+    match thread_status_detail dispatch thread_id with
     | Ok (false, Some turn_id, text, _)
       when Some turn_id <> baseline ->
         (true, text)
