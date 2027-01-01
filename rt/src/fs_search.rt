@@ -127,12 +127,23 @@ pub fn index(directory: &str) -> Vec<String> {
     let now = gettimeofday();
     {
         let cache = INDEX_CACHE.lock();
-        if let Some((_, at, files)) =
-            cache.iter().find(|(dir, _, _)| dir == directory)
-        {
-            if now - at < 10.0 {
-                return files.clone();
-            }
+        let fresh = cache
+            .iter()
+            .find(|(dir, _, _)| dir == directory)
+            .and_then(|(_, at, files)| {
+                if now - at < 10.0 {
+                    Some(files.clone())
+                } else {
+                    None
+                }
+            });
+        // Explicit drop before the re-lock below: guard
+        // temporaries in Rattle outlive their expression (the
+        // fs.find hang was exactly that shape in fuzzy's
+        // prepare cache), so never rely on scope end here.
+        drop(cache);
+        if let Some(files) = fresh {
+            return files;
         }
     }
     let files = match rg_files(directory) {

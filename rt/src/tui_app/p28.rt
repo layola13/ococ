@@ -49,11 +49,13 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
             }
         };
         // composerVisible(): the picker replaces the prompt
+        
         let composer = if super::composer_visible(state.clone()) {
             crate::tui_sidebar::render_composer(color, width, super::composer_prepared(state.clone()))
         } else {
             vec![]
         };
+        
         let prompt = if state.find_open && !home {
             // Find takes the prompt's place; the draft underneath is
             //         untouched and returns on close
@@ -63,6 +65,7 @@ pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, ter
         };
         // component/prompt footer row sits directly under the prompt:
         //       location left, hints right (feature-plugins/prompt/footer)
+        
         let prompt_footer = {
         // prompt_footer.rs right cluster prefix: live pill then
         //         goal, left of the indicator/commands
@@ -286,6 +289,7 @@ match prompt_footer.clone().first().cloned() {
         } else {
             prompt_footer.clone()
         };
+        
         if home {
             // routes/home.tsx: flexGrow spacer, height-3 spacer, logo,
             //         height-1 spacer, update slot, prompt (paddingTop 1),
@@ -543,21 +547,33 @@ match prompt_footer.clone().first().cloned() {
                 crate::tui::pad(width, "")
             };
             let body_height = super::rt_max(0, height - (bottom.len() as i64) - 1);
+        
             let t_transcript = super::rt_now_secs();
+            
+            let arg_pending = Some(super::rt_append(super::compaction_queued_lines(color, width, state.clone()), super::rt_append(super::steer_pending_lines(color, width, state.clone()), (0..state.navigation_slack).map(|_| "".to_string()).collect::<Vec<_>>())));
+            
+            let arg_costs = Some(super::subagent_costs_of(state.clone()));
+            
+            let arg_models = Some(super::model_names_of(state.clone()));
+            
+            let arg_running = Some(super::subagent_running_of(state.clone()));
+            
+            let arg_label = Some(super::session_link_label_of(state.clone()));
+            
             let body = crate::tui_live::transcript_body_window(
                 color,
                 state.copy_icon_copied.clone().map(|__rt_a0| __rt_a0.0.clone()),
                 Some(super::diff_view_of_setting(state.clone())),
                 Some(super::diff_wrap_of_setting(state.clone())),
-                Some(super::rt_append(super::compaction_queued_lines(color, width, state.clone()), super::rt_append(super::steer_pending_lines(color, width, state.clone()), (0..state.navigation_slack).map(|_| "".to_string()).collect::<Vec<_>>()))),
+                arg_pending,
                 state.transcript_hovered.clone(),
                 super::find_view_of(state.clone()),
-                Some(super::subagent_costs_of(state.clone())),
-                Some(super::model_names_of(state.clone())),
-                Some(super::subagent_running_of(state.clone())),
+                arg_costs,
+                arg_models,
+                arg_running,
                 Some(super::tui(state.clone()).directory.clone()),
                 Some(state.live.app.width),
-                Some(super::session_link_label_of(state.clone())),
+                arg_label,
                 width,
                 body_height,
                 state.transcript_offset.clone(),

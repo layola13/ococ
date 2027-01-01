@@ -82,6 +82,7 @@ unsafe extern "C" {
     fn ocsh_flock(fd: i32, lock: i32) -> i32;
     fn ocsh_signal_pipe(out_read_fd: *mut i32) -> i32;
     fn ocsh_signal_watch(sig: i32) -> i32;
+    fn ocsh_statvfs(path: *const c_char, out_total: *mut f64, out_free: *mut f64) -> i32;
 }
 
 /// A failed shim call: the operation and the real errno (positive).
@@ -650,4 +651,17 @@ pub fn bind_listen(host: &str, port: i32) -> Result<RawFd, Error> {
         ocsh_bind_listen(host_c.as_c_str().as_ptr(), port, &mut fd)
     })?;
     Ok(fd)
+}
+
+/// statvfs(2): (total_bytes, free_bytes) for the filesystem at
+/// path; Err carries the real errno.
+pub fn statvfs(path: &str) -> Result<(f64, f64), Error> {
+    let path_c = CString::new(path)
+        .map_err(|_| Error { op: "statvfs path", errno: 22 })?;
+    let mut total: f64 = 0.0;
+    let mut free: f64 = 0.0;
+    check("statvfs", unsafe {
+        ocsh_statvfs(path_c.as_c_str().as_ptr(), &mut total, &mut free)
+    })?;
+    Ok((total, free))
 }

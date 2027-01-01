@@ -216,14 +216,14 @@ pub fn percent(used: f64, total: f64) -> Option<f64> {
     }
 }
 
-// RT-STUB: ocaml_opencode_statvfs
-// OCaml external statvfs : string -> float * float, the C stub
-// behind disk totals. No std equivalent; lands with the C shim
-// (rt/C-SHIM.md). Loud panic until then, never invented numbers:
-// this makes sample()/sample_fresh() panic today, by design.
+// OCaml external statvfs : string -> float * float
+// (lib/mem_stubs.c ocaml_opencode_statvfs), via the C shim.
+// The stub returns (0, 0) when the call fails; same here.
 pub fn statvfs(mount: &str) -> (f64, f64) {
-    let _ = mount;
-    panic!("RT-STUB ocaml_opencode_statvfs")
+    match crate::cshim::statvfs(mount) {
+        Ok(pair) => pair,
+        Err(_) => (0.0, 0.0),
+    }
 }
 
 pub fn disk_of(

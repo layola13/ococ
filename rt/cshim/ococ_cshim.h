@@ -199,3 +199,7 @@ int ocsh_select_writable(const int *fds, int n, double timeout_secs,
 /* Unix.getsockopt_error: *out_err 0 = no pending error, else
  * errno value. Returns 0 or -errno. */
 int ocsh_getsockopt_error(int fd, int *out_err);
+
+/* statvfs(2) disk capacity: total/free out-params in bytes.
+ * Returns 0 or -errno. */
+int ocsh_statvfs(const char *path, double *out_total, double *out_free);

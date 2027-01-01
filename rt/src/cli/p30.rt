@@ -332,7 +332,17 @@ pub fn root_build_data(
 ) -> crate::tui_wiring::Data {
     let _guard = state.build_data_mutex.lock();
     let data = root_build_data_inner(state, light);
-    match state.last_data.lock().clone() {
+    // Clone out and drop before matching: a guard in the match
+    // scrutinee stays alive across the arms in Rattle, so the
+    // store arm re-locking last_data self-deadlocked before
+    // the first TUI frame.
+    let previous = {
+        let last = state.last_data.lock();
+        let previous = last.clone();
+        drop(last);
+        previous
+    };
+    match previous {
         Some(previous) if previous.built_at > data.built_at => {}
         _ => {
             *state.last_data.lock() = Some(data.clone());
@@ -342,7 +352,15 @@ pub fn root_build_data(
 }
 
 pub fn root_base_data(state: &RootTui) -> crate::tui_wiring::Data {
-    match state.last_data.lock().clone() {
+    // Same clone-out: the None arm rebuilds, which locks
+    // last_data again in root_build_data.
+    let cached = {
+        let last = state.last_data.lock();
+        let cached = last.clone();
+        drop(last);
+        cached
+    };
+    match cached {
         Some(data) => data,
         None => root_build_data(state, true),
     }

@@ -651,9 +651,11 @@ pub fn is_git_directory(directory: &str) -> bool {
         if std::path::Path::new(&format!("{}/.git", dir)).exists() {
             return true;
         }
-        let parent = std::path::Path::new(&dir).parent()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|| ".".to_string());
+        let parent = match std::path::Path::new(&dir).parent() {
+            Some(parent) if !parent.as_os_str().is_empty() =>
+                parent.to_string_lossy().to_string(),
+            _ => return false,
+        };
         if parent == dir { return false; }
         dir = parent;
     }
@@ -669,9 +671,11 @@ pub fn project_directory(directory: &str) -> String {
             || std::path::Path::new(&format!("{}/.hg", dir)).exists() {
             return dir;
         }
-        let parent = std::path::Path::new(&dir).parent()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|| ".".to_string());
+        let parent = match std::path::Path::new(&dir).parent() {
+            Some(parent) if !parent.as_os_str().is_empty() =>
+                parent.to_string_lossy().to_string(),
+            _ => return directory.to_string(),
+        };
         if parent == dir { return directory.to_string(); }
         dir = parent;
     }

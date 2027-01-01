@@ -715,7 +715,7 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
                 crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("scroll-down".to_string()))]),
             ),
             ),
-        super::TermEvent::Key((crate::tui_app::notty::Key::End, _)) => Some((state.clone(), super::Action::Exit)),
+        super::TermEvent::End => Some((state.clone(), super::Action::Exit)),
         super::TermEvent::ColorScheme(mode) => Some((super::apply_terminal_color_scheme(state.clone(), if mode == "light" { crate::tui_notty::ColorScheme::Light } else { crate::tui_notty::ColorScheme::Dark }), super::Action::Continue)),
         super::TermEvent::Hover((x, y)) =>
             Some(

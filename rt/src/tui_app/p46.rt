@@ -1,0 +1,654 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249): step_term_event
+// Key/Paste arms stitched from the p38/p39/p42/p43 fragments.
+// The fragments were wrapped for parse with Continue tails;
+// here each stage takes a fallthrough for the next stage, in
+// OCaml order: key head (30685) -> pre-panel (30773) ->
+// panel/dialog (stub, see step_term_event_b) -> composer/
+// leader (33551) -> global bindings (33792) -> step_input.
+use super::*;
+use super::Action::*;
+use super::PanelKind::*;
+use super::DialogKind::*;
+use super::ConnectView::*;
+
+// Dialog-None arm (source 33551-33791): composer picker,
+// then the leader layer. The tail else (tab command /
+// global bindings) is step_key_global.
+pub fn step_key_no_dialog(
+    now: f64,
+    state: State,
+    event: crate::tui_app::notty::Event,
+    fallthrough: Box<dyn Fn(State, crate::tui_app::notty::Event) -> (State, Action) + Drop>,
+) -> (State, Action) {
+    
+    if composer_visible(state.clone()) {
+                 let composer_before = composer_prepared(state.clone());
+                 let (composer, action) = crate::tui_sidebar::step_composer(
+                 composer_before.clone(),
+                 composer_key_of_event(state.clone(), event),
+                 );
+/* tab activation effects: Terminals preselects
+  the visible terminal or nothing, crate::tui_sidebar::ComposerTabId::Subagents
+  re-lands on the current session's row (its
+  wasActive effect dropped the remembered row
+  when the tab deactivated); shell/scripts keep
+  their stored selection across the switch */
+                 let composer = if 
+                 composer.active_tab == crate::tui_sidebar::ComposerTabId::Subagents
+                 && composer_before.active_tab != crate::tui_sidebar::ComposerTabId::Subagents
+                  {
+                 crate::tui_sidebar::composer_move(
+                 composer.clone(),
+                 composer_current_subagent_index(state.clone(), composer.clone()),
+                 )
+                 } else if 
+                 composer.active_tab == crate::tui_sidebar::ComposerTabId::Terminals
+                 && composer_before.active_tab != crate::tui_sidebar::ComposerTabId::Terminals
+                  {
+                 let selected = match composer.current_terminal_id.clone() {
+                 Some(id) => {
+                 // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                 let mut found = -1;
+                 for (i, (entry_id, _)) in state.terminal_entries.iter().enumerate() {
+                     if *entry_id == id { found = i as i64; break; }
+                 }
+                 found
+                 }
+                 None => -(1),
+                 };
+                 crate::tui_sidebar::composer_clamp(
+                 { let mut __rt_upd: crate::tui_sidebar::Composer = composer.clone(); __rt_upd.selected = selected; __rt_upd.scroll = (if selected >= 5 { selected - 4 } else { 0 }); __rt_upd },
+                 )
+                 } else {
+                 composer
+                 };
+/* the stored flag is only the explicit open: a
+  child's default visibility must not latch it,
+  or a form arriving in the child could no
+  longer hide the picker */
+                 let composer = { let mut __rt_upd: crate::tui_sidebar::Composer = composer.clone(); __rt_upd.open_ = state.composer.open_ && composer.open_; __rt_upd };
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.composer = composer; __rt_upd };
+                 match action {
+                 crate::tui_sidebar::ComposerAction::Composer_continue => (state.clone(), Continue),
+                 crate::tui_sidebar::ComposerAction::Close_composer => {
+/* Composer onClose: a child navigates to its
+       parent, a root just closes; the tab stores
+       keep their selections for the next open */
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.composer = composer_save_selection(state.composer.clone()); __rt_upd };
+                 match tui(state.clone()).session.parentID {
+                 Some(parent) if parent != "".to_string() => {
+                 (state.clone(), Activate_session(parent))
+                 }
+                 _ => (state.clone(), Continue),
+                 }
+                 }
+                 crate::tui_sidebar::ComposerAction::Select_entry(crate::tui_sidebar::ComposerTabId::Shell, index) => {
+/* shell-tab.tsx composer.shell.select (return):
+       dialog.replace(DialogShellOutput) for the
+       selected running shell */
+                 match
+                 (((state.composer.entry_ids.clone()).iter().find(|(__k, _)| *__k == (crate::tui_sidebar::ComposerTabId::Shell)).map(|(_, __v)| __v.clone())).unwrap_or(Vec::new())).get((index) as usize).cloned()
+                 {
+                 Some(job_id) => {
+                 (open_shell_output(state.clone(), job_id), Continue)
+                 }
+                 None => (state.clone(), Continue),
+                 }
+                 }
+                 crate::tui_sidebar::ComposerAction::Select_entry(crate::tui_sidebar::ComposerTabId::Terminals, index) => {
+/* terminals-tab.tsx select: close the composer,
+       then select the terminal or create a new one */
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.composer = { let mut __rt_upd: crate::tui_sidebar::Composer = state.composer.clone(); __rt_upd.open_ = false; __rt_upd }; __rt_upd };
+                 match (state.terminal_entries.clone()).get((index) as usize).cloned() {
+                 Some((id, _)) => {
+                 (
+                 state.clone(),
+                 Command(
+                 format!("{}{}",
+                 "session.terminal:".to_string(),
+                 id,
+                 ),
+                 ),
+                 )
+                 }
+                 None => (state.clone(), Command("session.terminal".to_string())),
+                 }
+                 }
+                 crate::tui_sidebar::ComposerAction::Select_entry(tab, index) => {
+                 (state.clone(), Composer_select(tab, index))
+                 }
+                 crate::tui_sidebar::ComposerAction::Interrupt_entry(tab, index) => {
+                 (state.clone(), Composer_interrupt(tab, index))
+                 }
+                 }
+    } else if leader_pending(state.clone()) {
+/* leader layer: digits/w are tab bindings, the rest go
+  through the shared leader table; escape/backspace
+  clear the pending sequence, a miss is consumed,
+  expiry falls through to normal handling */
+                 if 
+                 match leader_deadline(state.clone()) {
+                 Some(deadline) => now >= deadline,
+                 None => false,
+                 }
+                  {
+                 let app = state.live.app.clone();
+                 step_term_event(/*now=*/ now, /*hover=*/ false, /*state=*/ { let mut __rt_upd: State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.leader = crate::tui_dialog::LeaderState::Idle; __rt_upd }; __rt_upd }, /*event=*/ term_event_of_notty(event))
+                 } else {
+                 let text = match crate::tui_notty::text_of_event(super::local_event_to_tui_notty(event.clone())) {
+                 text @ Some(_) => text,
+                 None => event_key_string(event),
+                 };
+                 let app = state.live.app.clone();
+                 let state = { let mut __rt_upd: State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.leader = crate::tui_dialog::LeaderState::Idle; __rt_upd }; __rt_upd };
+                 match text {
+                 Some(__k) if __k == "escape".to_string() || __k == "backspace".to_string() => (state.clone(), Continue),
+                 Some(digit) if {
+ let n = if digit == "0".to_string() {
+                 10
+                 } else {
+                 (digit.as_bytes()[(0) as usize]) as i64
+                 - (b'0') as i64
+                 };
+
+                 (digit).len() as i64 == 1
+                 && digit.as_bytes()[(0) as usize] >= b'0'
+                 && digit.as_bytes()[(0) as usize] <= b'9'
+                 
+/* app.tsx: session.tab.select.N registers
+              only with tabs enabled,
+              session.quick_switch.N only without;
+              leader+0 is tab 10 only. A rebound or
+              disabled binding leaves the digit to
+              the generic leader layer below. */
+                 && (if state.session_tabs_enabled {
+                 leader_bound(
+                 state.clone(),
+                 format!("{}{}",
+                 "session.tab.select.".to_string(),
+                 (n).to_string(),
+                 ),
+                 digit.clone(),
+                 )
+                 } else {
+                 n <= 9
+                 && leader_bound(
+                 state.clone(),
+                 format!("{}{}",
+                 "session.quick_switch.".to_string(),
+                 (n).to_string(),
+                 ),
+                 digit.clone(),
+                 )
+                 })
+                 
+} => {
+                 let n = if digit == "0".to_string() {
+                 10
+                 } else {
+                 (digit.as_bytes()[(0) as usize]) as i64 - (b'0') as i64
+                 };
+                 if state.session_tabs_enabled {
+                 step_tabs_key(state.clone(), crate::tui_sidebar::Key::Leader_digit(n))
+                 } else {
+                 quick_switch(state.clone(), n)
+                 }
+                 }
+                 Some(__k) if __k == "w".to_string() && 
+                 state.session_tabs_enabled
+                 && leader_bound(
+                 state.clone(),
+                 "session.tab.close".to_string(),
+                 "w".to_string(),
+                 )
+                  => {
+                 step_tabs_key(state.clone(), crate::tui_sidebar::Key::Leader_w)
+                 }
+                 Some(key) => {
+                 match
+                 super::list_find_opt(
+                 |c| {
+                 c.shortcut
+                 == format!("{}{}", "<leader>".to_string(), key.clone())
+                 || c.shortcut
+                 == format!("{}{}",
+                 "ctrl+x ".to_string(),
+                 key.clone(),
+                 )
+/* tab commands resolve through the
+             configured keybinds: their static
+             palette shortcut must not resurrect a
+             rebound/disabled leader binding */
+                 && !(((tab_binding_commands).contains(&(c.id)) || (c.id).len() as i64 > 21 && (c.id)[((0) as usize)..(((0) + (21)) as usize)].to_string() /* RT-TODO: OCaml byte slice */ == "session.quick_switch.".to_string()))
+                 || leader_bound(state.clone(), c.id, key.clone())
+                 },
+                 state.commands.clone(),
+                 )
+                 {
+                 Some(command) => dispatch_command(state.clone(), command.id),
+                 None => {
+                 match {
+/* Shared leader keys resolve by layer
+             enablement, not definition order:
+             <leader>q is session.queued_prompts
+             when prompts are queued, else app.exit
+             only while the prompt is empty
+             (app.tsx app.exit layer, routes/session
+             queued_prompts enabled guard); a
+             non-empty prompt swallows the key. */
+                 let commands = crate::tui_keybind::leader_commands(
+                 state.screens.keybinds.clone(),
+                 key,
+                 );
+                 if 
+                 (commands).contains(&("session.queued_prompts".to_string()))
+                 && queued_for_current(state.clone()) != Vec::new()
+                  {
+                 Some("session.queued_prompts".to_string())
+                 } else {
+                 (commands).iter().find(|__x| ((|command| command != "session.queued_prompts".to_string() && (command != "app.exit".to_string() || state.input.text == "".to_string())))((*__x).clone())).cloned()
+                 }
+                 } {
+                 Some(command) => {
+/* prompt/index.tsx: prompt.images.view
+               shares <leader>i at priority 1; the
+               draft's attachments come first */
+                 let command = if 
+                 command
+                 == "session.media.view".to_string()
+                 && if rich_media(state.clone()) {
+                 draft_media(state.clone()) != Vec::new()
+                 } else {
+                 draft_images(state.clone()) != Vec::new()
+                 }
+                  {
+                 "prompt.images.view".to_string()
+                 } else {
+                 command
+                 };
+                 dispatch_command(state.clone(), command)
+                 }
+                 None => (state.clone(), Continue),
+                 }
+                 }
+                 }
+                 }
+                 None => (state.clone(), Continue),
+                 }
+                 }
+    } else {
+        fallthrough(state, event)
+    }
+}
+// Global bindings (source 33792-34119): tab command, plugin
+// commands by layer priority, scroll/palette/leader/agent/
+// interrupt/exit guards, global_bound_commands fallback,
+// finally step_input.
+pub fn step_key_global(
+    now: f64,
+    state: State,
+    event: crate::tui_app::notty::Event,
+) -> (State, Action) {
+    
+    match tab_command_of_event(state.clone(), event.clone()) {
+        Some(command) => dispatch_command(state.clone(), command),
+        None => {
+if plugin_command_for_key(state.clone(), event.clone()).is_some() { match plugin_command_for_key(state.clone(), event.clone()) { // stitch: global key chain continued from p42
+                             Some(command) => dispatch_command(state.clone(), command),
+                             None => (state.clone(), Continue),
+                             }
+                             } else if bound(state.clone(), "session.page.up".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.page.up".to_string())
+                             } else if bound(state.clone(), "session.page.down".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.page.down".to_string())
+                             } else if bound(state.clone(), "session.line.up".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.line.up".to_string())
+                             } else if bound(state.clone(), "session.line.down".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.line.down".to_string())
+                             } else if bound(state.clone(), "session.half.page.up".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.half.page.up".to_string())
+                             } else if 
+                             bound(state.clone(), "session.half.page.down".to_string(), event.clone())
+                              {
+                             dispatch_command(state.clone(), "session.half.page.down".to_string())
+                             } else if bound(state.clone(), "session.first".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.first".to_string())
+                             } else if bound(state.clone(), "session.last".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.last".to_string())
+                             } else if plugin_command_for_key(state.clone(), event.clone()).is_some() {
+                             match plugin_command_for_key(state.clone(), event.clone()) {
+                             Some(command) => dispatch_command(state.clone(), command),
+                             None => (state.clone(), Continue),
+                             }
+                             } else if 
+                             bound(state.clone(), "command.palette.show".to_string(), event.clone())
+                             && state.input.autocomplete.is_none()
+                              {
+                             (open_dialog(/*model_favorites_at_open=*/ None, /*model_recent_at_open=*/ None, /*state=*/ state.clone(), /*kind=*/ Palette), Continue)
+                             } else if 
+                             match event_key_string(event.clone()) {
+                             Some(key) => {
+                             crate::tui_keybind::is_leader_key(
+                             state.screens.keybinds.clone(),
+                             key,
+                             )
+                             }
+                             None => false,
+                             }
+                              {
+                             let app = state.live.app.clone();
+                             (
+                             { let mut __rt_upd: State = state.clone(); __rt_upd.live.app = { let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.leader = crate::tui_dialog::LeaderState::Leader_pending(
+                             now
+                             + (state.screens.leader_timeout_ms.clone()) as f64
+                             / 1000.0,
+                             ); __rt_upd }; __rt_upd },
+                             Continue,
+                             )
+                             } else if 
+                             bound(state.clone(), "session.child.first".to_string(), event.clone())
+                             && crate::tui_input::expanded_text(&state.input)
+                             == "".to_string()
+                              {
+                             open_subagents_composer(/*tab=*/ None, /*state=*/ state.clone())
+                             } else if 
+                             bound(state.clone(), "session.parent".to_string(), event.clone())
+                             && crate::tui_input::expanded_text(&state.input)
+                             == "".to_string()
+                             && match tui(state.clone()).session.parentID {
+                             Some(p) => p != "".to_string(),
+                             None => false,
+                             }
+                              {
+                             dispatch_command(state.clone(), "session.parent".to_string())
+                             } else if bound(state.clone(), "agent.cycle".to_string(), event.clone()) {
+                             cycle_agent(state.clone())
+                             } else if bound(state.clone(), "agent.cycle.reverse".to_string(), event.clone()) {
+                             cycle_agent_dir(state.clone(), -(1))
+                             } else if bound(state.clone(), "variant.cycle".to_string(), event.clone()) {
+                             cycle_variant(state.clone())
+                             } else if bound(state.clone(), "model.cycle_recent".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "model.cycle_recent".to_string())
+                             } else if 
+                             bound(state.clone(), "model.cycle_recent_reverse".to_string(), event.clone())
+                              {
+                             dispatch_command(
+                             state.clone(),
+                             "model.cycle_recent_reverse".to_string(),
+                             )
+                             } else if bound(state.clone(), "model.cycle_favorite".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "model.cycle_favorite".to_string())
+                             } else if 
+                             bound(
+                             state.clone(),
+                             "model.cycle_favorite_reverse".to_string(),
+                             event.clone(),
+                             )
+                              {
+                             dispatch_command(
+                             state.clone(),
+                             "model.cycle_favorite_reverse".to_string(),
+                             )
+                             } else if 
+                             bound(state.clone(), "session.messages_last_user".to_string(), event.clone())
+                              {
+                             dispatch_command(
+                             state.clone(),
+                             "session.messages_last_user".to_string(),
+                             )
+                             } else if 
+                             bound(state.clone(), "session.message.user.next".to_string(), event.clone())
+                              {
+                             dispatch_command(
+                             state.clone(),
+                             "session.message.user.next".to_string(),
+                             )
+                             } else if 
+                             bound(
+                             state.clone(),
+                             "session.message.user.previous".to_string(),
+                             event.clone(),
+                             )
+                              {
+                             dispatch_command(
+                             state.clone(),
+                             "session.message.user.previous".to_string(),
+                             )
+                             } else if bound(state.clone(), "session.message.next".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.message.next".to_string())
+                             } else if 
+                             bound(state.clone(), "session.message.previous".to_string(), event.clone())
+                              {
+                             dispatch_command(
+                             state.clone(),
+                             "session.message.previous".to_string(),
+                             )
+                             } else if bound(state.clone(), "terminal.suspend".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "terminal.suspend".to_string())
+                             } else if bound(state.clone(), "open.menu".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "open.menu".to_string())
+                             } else if 
+                             bound(state.clone(), "session.background".to_string(), event.clone())
+                             && state.input.autocomplete.is_none()
+                             && is_running(state.clone())
+                              {
+                             (state.clone(), Background)
+                             } else if 
+                             bound(state.clone(), "session.interrupt".to_string(), event.clone())
+/* Alt+Escape is unbound by default; while
+                    running it is an interrupt press (two
+                    coalesced presses in a web container --
+                    see Tui_live.interrupt_press_event), as
+                    long as plain escape still interrupts */
+                             || crate::tui_live::is_meta_escape(&super::local_event_to_tui_notty(event.clone()))
+                             && crate::tui_keybind::matches(
+                             state.screens.keybinds.clone(),
+                             "session.interrupt".to_string(),
+                             "escape".to_string(),
+                             )
+                             && state.input.autocomplete.is_none()
+                             && state.input.mode == crate::tui_input::Mode::Normal
+/* routes/session/index.tsx: the sidebar
+                    esc/ctrl+c layer is priority 10, above the
+                    prompt interrupt bindings -- esc closes an
+                    open sidebar overlay before arming */
+                             && !(((event == crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new())) || (match event.clone() { crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })) && layout(state.clone()).sidebar_overlay))
+                             && is_running(state.clone())
+                             || crate::session_claim::foreign_active(
+                             crate::session::id(&tui(state.clone()).session),
+                             )
+                              {
+                             if is_running(state.clone()) {
+/* Press directly, not via the live step:
+                      a rebound session.interrupt key (and
+                      Alt+Escape) must arm/fire too, not fall
+                      through to the app step. */
+                             let mut __rt_state = state.clone();
+                             let __rt_live = std::mem::replace(&mut __rt_state.live, crate::tui_live::of_app(state.live.app.clone()));
+                             let (live, fired) = crate::tui_live::interrupt_press_event(
+                             __rt_live,
+                             now,
+                             &super::local_event_to_tui_notty(event.clone()),
+                             );
+                             let state = { __rt_state.live = live; __rt_state };
+                             if fired {
+/* prompt/index.tsx interrupt(): an early
+                           stop with an empty composer and no
+                           pending prompt takes the prompt back
+                           at settle; otherwise the plain
+                           interrupt stands (sentinel, so a
+                           repeated press while stopping arms
+                           nothing). An undo already armed for
+                           this settle keeps its revert. */
+                             let state = if state.interrupt_revert.is_some() {
+                             state
+                             } else {
+                             let session_id = crate::session::id(&tui(state.clone()).session);
+                             { let mut __rt_upd: State = state.clone(); __rt_upd.interrupt_revert = Some(
+                             (
+                             session_id,
+                             (interrupt_takeback_target(state.clone())).unwrap_or("".to_string()),
+                             true,
+                             ),
+                             ); __rt_upd }
+                             };
+                             (state.clone(), Interrupt)
+                             } else {
+                             (state.clone(), Continue)
+                             }
+/* Foreign-owned turn (reopened session):
+                      local live is Idle, so the live step
+                      above never arms. Same double-esc
+                      window, then Interrupt signals the
+                      owner (drive_interrupt). */
+                             } else {
+                             let mut __rt_state = state.clone();
+                             let __rt_live = std::mem::replace(&mut __rt_state.live, crate::tui_live::of_app(state.live.app.clone()));
+                             let (live, fired) = crate::tui_live::interrupt_press_event(
+                             __rt_live,
+                             now,
+                             &super::local_event_to_tui_notty(event.clone()),
+                             );
+                             let state = { __rt_state.live = live; __rt_state };
+                             if fired {
+/* Same take-back as a local turn: the
+                          original's interrupt() judges only the
+                          composer/pending state, whoever owns
+                          the execution. The revert lands when
+                          ownership frees
+                          (settle_foreign_interrupt_revert); an
+                          undo already armed keeps its revert. */
+                             if 
+                             crate::session_claim::foreign_active(
+                             crate::session::id(&tui(state.clone()).session),
+                             )
+                              {
+                             { let _ = (*super::reload_session_hook().lock())(crate::session::id(&tui(state.clone()).session)); }
+                             }
+                             let state = if state.interrupt_revert.is_some() {
+                             state
+                             } else {
+                             { let mut __rt_upd: State = state.clone(); __rt_upd.interrupt_revert = Some(
+                             (
+                             crate::session::id(
+                             &tui(state.clone()).session,
+                             ),
+                             (interrupt_takeback_target(state.clone())).unwrap_or("".to_string()),
+                             true,
+                             ),
+                             ); __rt_upd }
+                             };
+                             (state.clone(), Interrupt)
+                             } else {
+                             (
+                             show_toast(/*now=*/ None, 
+                             state.clone(),
+                             crate::tui_screens::toast_make(/*title=*/ None, /*duration_ms=*/ 5000, /*action_label=*/ None, /*action_command=*/ None, /*action_session=*/ None, /*keep=*/ false, /*variant=*/ crate::tui_screens::ToastVariant::Toast_info, /*message=*/ match
+                             crate::session_claim::owner_pid(
+                             crate::session::id(
+                             &tui(state.clone()).session,
+                             ),
+                             )
+                             {
+                             Some(pid) => {
+                             format!("Session is running in another terminal (pid {}). Press esc again to interrupt it, or /kill-currentsession to stop it and continue here.", pid)
+                             }
+                             None => {
+                             "Session is running in another terminal. Press esc again to interrupt it, or /kill-currentsession to stop it and continue here.".to_string()
+                             }
+                             }),
+                             ),
+                             Continue,
+                             )
+                             }
+                             }
+                             } else if 
+                             event == crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new()))
+                             || match event.clone() {
+                             crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => {
+                             crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
+                             }
+                             _ => false,
+                             }
+                             && state.input.autocomplete.is_none()
+                             && !(state.sidebar.locked.clone())
+                             && layout(state.clone()).sidebar_overlay
+                              {
+/* routes/session/sidebar.rs install_layers:
+                    escape/ctrl+c close the sidebar overlay:
+                    a floated one closes with no layout state
+                    recorded (close_float), the toggle-opened
+                    one as its toggle does (layout hide + open
+                    cleared); priority 10, so it also beats
+                    exit-shell-mode (priority 1) -- no mode
+                    gate here */
+                             if sidebar_floating_shown(state.clone()) {
+                             (
+                             { let mut __rt_upd: State = state.clone(); __rt_upd.sidebar_floating = false; __rt_upd },
+                             Continue,
+                             )
+                             } else {
+                             (
+                             { let mut __rt_upd: State = state.clone(); __rt_upd.layout_sidebar = Some("hide".to_string()); __rt_upd.sidebar = { let mut __rt_upd: crate::tui_sidebar::Sidebar = state.sidebar.clone(); __rt_upd.visible = false; __rt_upd.open_ = false; __rt_upd }; __rt_upd },
+                             Layout_changed(
+                             vec![
+                             (
+                             "sidebar".to_string(),
+                             crate::json::Json::String(
+                             "hide".to_string(),
+                             ),
+                             ),
+                             ],
+                             ),
+                             )
+                             }
+                             } else if 
+                             bound(state.clone(), "app.exit".to_string(), event.clone())
+                             && state.input.text == "".to_string()
+                             && state.input.mode == crate::tui_input::Mode::Normal
+                              {
+                             (state.clone(), Exit)
+                             } else if bound(state.clone(), "prompt.stash".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "prompt.stash".to_string())
+                             } else if bound(state.clone(), "prompt.stash.pop".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "prompt.stash.pop".to_string())
+                             } else if bound(state.clone(), "prompt.stash.list".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "prompt.stash.list".to_string())
+                             } else if bound(state.clone(), "prompt.paste".to_string(), event.clone()) {
+                             (state.clone(), Paste_clipboard)
+                             } else if bound(state.clone(), "session.find".to_string(), event.clone()) {
+                             dispatch_command(state.clone(), "session.find".to_string())
+                             } else if 
+/* Global-layer commands (app.tsx appCommands,
+                    routes/session baseCommands, prompt layer
+                    bindings) fire on any key the user binds in
+                    tui config keybinds, not only their leader
+                    defaults: the explicit guards above cover
+                    the default keys with context conditions,
+                    this fallback covers user-bound plain keys
+                    for the remaining dispatchable commands.
+                    Context-bound names (input.*, dialog.*,
+                    composer.*, diff.*, session.delete/pin in
+                    the session list, prompt.clear/paste,
+                    session.background/interrupt/child.first/
+                    parent with their guards) stay out. */
+                             state.input.autocomplete.is_none()
+                             && (global_bound_commands).iter().any(|__x| ((|name| bound(state.clone(), name, event.clone())))(__x.clone()))
+                              {
+                             dispatch_command(
+                             state.clone(),
+                             (global_bound_commands).iter().find(|__x| ((|name| bound(state.clone(), name, event.clone())))((*__x).clone())).cloned().unwrap(),
+                             )
+                             } else {
+                             step_input(
+                             state.clone(),
+                             input_key_of_event_with(
+                             state.screens.keybinds.clone(),
+                             state.input.clone(),
+                             event.clone(),
+                             ),
+                             )
+                             }
+}
+        }
+    }

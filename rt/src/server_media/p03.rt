@@ -399,6 +399,19 @@ pub fn pv_payload(request: &Request) -> (Option<Json>, Option<Response>) {
 // handle both), so they decode against their schemas like the
 // rest (46051850).
 pub fn pv_validate(operation: &str, request: &Request) -> Option<Response> {
+    // Only this module's own operations decode a payload. Every
+    // other operation reaches here first via server_gap's handler
+    // chain, so parsing the body up front turned every bare GET
+    // on a gap route (fs.list, fs.find, command.list, ...) into
+    // a 400 Payload "Expected object" before its real handler.
+    match operation {
+        "generate.transcription" | "generate.speech" | "generate.text"
+        | "generate.textLegacy" | "generate.image"
+        | "generate.video.create" | "generate.decisions"
+        | "voice.session" | "space.write" | "space.sync"
+        | "space.subscribe" => {}
+        _ => return None,
+    }
     let (payload, error) = pv_payload(request);
     let p = match payload {
         None => return error,

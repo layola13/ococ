@@ -47,7 +47,9 @@ macro_rules! tui_wiring_run_p14 {
             // Frontend-mode request raised on the panel thread: exit
             // so the host re-enters that frontend.
             if pending_mode().lock().is_some() {
-                panic!("{:?}", Exit_loop);
+                // Exit_loop in the original; panic is abort in
+                // Rattle, so break to cleanup/epilogue instead.
+                break 'main_loop;
             }
             // Form presenter / plugin panel navigation actions queued
             // from their threads: adopt the shared cell state (the
@@ -67,14 +69,23 @@ macro_rules! tui_wiring_run_p14 {
             // must not sit between a queued key and its frame. When
             // input is pending, skip to the event wait; the skipped
             // work runs on the next idle turn.
+            
             let input_pending = crate::tui_notty::reader_pending($reader.clone());
+            
             if !input_pending {
+                
                 $apply_editor_transport();
+                
                 $sync_tab_attention();
+                
                 $sync_program_status(None);
+                
                 $sync_status_overlays();
+                
                 $sync_session_view();
+                
                 $sync_window_title();
+                
                 let watch_now = unix_gettimeofday();
                 if watch_now - $stash_watch_last >= 0.5 {
                     $stash_watch_last = watch_now;
@@ -90,6 +101,7 @@ macro_rules! tui_wiring_run_p14 {
                         crate::tui_app::startup_auto_submit($state.clone(), text) {
                         $startup_prompt_pending = None;
                         $state = next;
+                        
                         match action {
                             crate::tui_app::Action::Submit(prompt) => {
                                 $draw(true, ());
@@ -114,6 +126,7 @@ macro_rules! tui_wiring_run_p14 {
                 // persisted history about once a second; a stale
                 // claim with no live owner resumes the interrupted
                 // turn here, once per session.
+                
                 let current_session = crate::tui_app::tui($state.clone()).session;
                 let current_id = crate::session::id(&current_session);
                 let now = unix_gettimeofday();
@@ -165,6 +178,7 @@ macro_rules! tui_wiring_run_p14 {
                     $drive(prompt);
                     $refresh();
                 }
+                
                 $notify_session_changed();
                 $apply_goal_changed();
                 // tui.* external events: append/toast land in state,
@@ -178,6 +192,7 @@ macro_rules! tui_wiring_run_p14 {
                         let _ = $execute_action_ref.call(true, action);
                     }
                 }
+                
                 $apply_pending_refresh();
                 // A panel/dialog that just opened re-feeds its data
                 // off the render path; it paints first with the data
@@ -216,6 +231,7 @@ macro_rules! tui_wiring_run_p14 {
                 }
                 // Animation/toast only set the wake cadence: their
                 // tick changes state, which marks needs_draw.
+                
                 if $needs_draw || crate::tui_app::debug_fps_is_enabled()
                     || crate::tui_app::console_is_open() {
                     $draw(true, ());
@@ -240,7 +256,9 @@ macro_rules! tui_wiring_run_p14 {
                     }
                 }
             };
+            
             mutex_lock(&*$drive_mutex);
+            
             if $drive_queue.lock().is_empty() {
                 *$drive_consumed.lock() = true;
             }
@@ -578,6 +596,7 @@ macro_rules! tui_wiring_run_p14 {
                                  crate::tui_app::Action::Continue),
                     };
                     let _ = next;
+                    
                     let step_ms = (unix_gettimeofday() - step_started) * 1000.0;
                     if step_ms > 30.0 {
                         crate::debug_log::log(
@@ -592,9 +611,11 @@ macro_rules! tui_wiring_run_p14 {
                         crate::tui_notty::TermEvent::Hover(_))
                         && format!("{:?}", $state.input.text)
                             == format!("{:?}", before_event.input.text);
+                    
                     if !$state.live.app.pasting && !hover_unchanged {
                         $needs_draw = true;
                         $notify_session_changed();
+                        
                         if matches!(event,
                                 crate::tui_notty::TermEvent::Resize(_))
                             && $state.terminal_active {
@@ -607,12 +628,16 @@ macro_rules! tui_wiring_run_p14 {
                         }
                         match action {
                             crate::tui_app::Action::Exit => {
-                                panic!("{:?}", Exit_loop);
+                                break 'main_loop;
                             }
                             crate::tui_app::Action::Submit(prompt) => {
+                                
                                 $draw(true, ());
+                                
                                 $drive(prompt.clone());
+                                
                                 $refresh();
+                                
                                 // Free/Go limit: restore the prompt
                                 // and offer the upsell once.
                                 let mut sess =

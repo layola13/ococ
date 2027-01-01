@@ -96,9 +96,7 @@ let mut execute_action = move |$idle: bool, $action: crate::tui_app::Action| -> 
            of fighting the drive ticker. */
         let mut __rt_matched = true;
         let __rt_result = match ($action).clone() {
-            crate::tui_app::Action::Exit => {
-                panic!("Exit_loop")
-            }
+            crate::tui_app::Action::Exit => false,
             crate::tui_app::Action::Continue
             | crate::tui_app::Action::Permission_reply(_) => true,
             crate::tui_app::Action::Interrupt => {
@@ -598,7 +596,7 @@ let mut execute_action = move |$idle: bool, $action: crate::tui_app::Action| -> 
                             if let Some(mode) = mode_request {
                                 *pending_mode().lock() =
                                     Some((mode, frontend_descriptor));
-                                panic!("Exit_loop");
+                                // loop top breaks on pending_mode
                             }
                             true
                         })

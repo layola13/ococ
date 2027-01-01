@@ -583,13 +583,41 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
             };
             panic!("{}", "RT-TODO: step_term_event mouse arm continues in p34 (source 27001+)")
         }
-        _ => panic!("{}", "RT-TODO: step_term_event arms continue in p34 (source 27001+)"),
+        super::TermEvent::Paste(paste) => super::step_paste_event(state.clone(), paste),
+        super::TermEvent::Key((key, mods)) => {
+            let event = super::TermEvent::Key((key.clone(), mods.clone()));
+            super::step_key_head(now, state.clone(), event, Box::new(move |state, _event| {
+                let event = crate::tui_app::notty::Event::Key((key.clone(), mods.clone()));
+                super::step_key_pre_panel(now, state, event, Box::new(move |state, event| {
+                    // Panel/dialog key arms (source 30985-33550)
+                    // are still unstitched fragments (p39 tail,
+                    // p40, p41, p42 head); loud stub, never a
+                    // silent Continue. A docked unfocused Diff
+                    // panel falls through to the dialog match
+                    // in OCaml, so it reaches no-dialog here.
+                    let panel_open = match &state.panel {
+                        Some((kind, _)) => !(*kind == super::PanelKind::Diff
+                            && super::diff_docked_at(super::width(state.clone()), state.clone())
+                            && !state.diff_focused),
+                        None => false,
+                    };
+                    if panel_open || state.dialog.is_some() {
+                        panic!("RT-STUB: panel/dialog key arms not yet stitched (source 30985-33550)");
+                    }
+                    super::step_key_no_dialog(now, state, event, Box::new(move |state, event| {
+                        super::step_key_global(now, state, event)
+                    }))
+                }))
+            }))
+        }
+        other => panic!("RT-STUB: step_term_event arm not yet stitched: {:?}", other),
     }
 }
 
 // Stitch: arms part 1 (p32) fall through to part 2 (above);
 // the final mouse arm continues in p34-p38 fragments.
 pub fn step_term_event(now: f64, hover: bool, state: super::State, event: super::TermEvent) -> (super::State, super::Action) {
+    
     match super::step_term_event_a(now, hover, state.clone(), event.clone()) {
         Some(result) => result,
         None => super::step_term_event_b(now, hover, state.clone(), event),

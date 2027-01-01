@@ -832,3 +832,17 @@ int ocsh_getsockopt_error(int fd, int *out_err) {
   *out_err = err;
   return 0;
 }
+
+/* Host disk capacity (lib/mem_stubs.c ocaml_opencode_statvfs):
+ * total = f_blocks * f_frsize, free = f_bavail * f_frsize, as
+ * doubles. Returns 0 or -errno; the caller folds failure to
+ * (0, 0) exactly as the OCaml stub does. */
+#include <sys/statvfs.h>
+int ocsh_statvfs(const char *path, double *out_total, double *out_free) {
+  if (!path || !out_total || !out_free) return -EINVAL;
+  struct statvfs st;
+  if (statvfs(path, &st) != 0) return neg_errno();
+  *out_total = (double)st.f_blocks * (double)st.f_frsize;
+  *out_free = (double)st.f_bavail * (double)st.f_frsize;
+  return 0;
+}

@@ -87,6 +87,10 @@ pub mod p43;
 pub use p43::*;
 pub mod p44;
 pub use p44::*;
+pub mod p45;
+pub use p45::*;
+pub mod p46;
+pub use p46::*;
 
 // RT-TODO: local notty event/image types (OCaml Notty/Notty_unescape);
 // unify with crate::tui_notty when that shard lands its event type.

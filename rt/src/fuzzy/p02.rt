@@ -248,14 +248,26 @@ CELL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::with_capaci
 }
 
 pub fn prepare_cached(target: String) -> Prepared {
-    match prepare_cache().lock().get(&target).cloned() {
+    // Clone out and drop the guard before matching: a guard in
+    // the match scrutinee stays alive across the arms in
+    // Rattle, so the miss arm re-locking the same mutex
+    // self-deadlocked (first /api/fs/find hung serve).
+    let cached = {
+        let cache = prepare_cache().lock();
+        let hit = cache.get(&target).cloned();
+        drop(cache);
+        hit
+    };
+    match cached {
         Some(prepared) => prepared,
         None => {
-            if ((prepare_cache().lock().len() as i64) >= 32768) {
-                prepare_cache().lock().clear();
-            }
             let prepared = prepare(target.clone());
-            prepare_cache().lock().insert(target, prepared.clone());
+            let mut cache = prepare_cache().lock();
+            if (cache.len() as i64) >= 32768 {
+                cache.clear();
+            }
+            cache.insert(target, prepared.clone());
+            drop(cache);
             prepared
         },
     }

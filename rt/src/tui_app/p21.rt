@@ -140,6 +140,8 @@ pub static drive_lock_depth: std::sync::LazyLock<super::RtRef<i64>> =
     std::sync::LazyLock::new(|| super::rt_ref(0));
 pub fn with_state_lock<T: Drop>(f: impl Fn() -> T + Drop) -> T {
     let me = super::rt_thread_id();
+    
+    
     if (*super::drive_lock_owner.lock()).clone() == me {
         *(super::drive_lock_depth).lock() += 1;
         {
@@ -149,10 +151,12 @@ pub fn with_state_lock<T: Drop>(f: impl Fn() -> T + Drop) -> T {
         }
     } else {
         let mut _rt_guard = super::drive_mutex.lock();
+        
         *super::drive_lock_owner.lock() = me;
         *super::drive_lock_depth.lock() = 1;
         {
             let __rt_value = f();
+            
             *super::drive_lock_owner.lock() = -1;
             *super::drive_lock_depth.lock() = 0;
             drop(_rt_guard);
@@ -163,7 +167,8 @@ pub fn with_state_lock<T: Drop>(f: impl Fn() -> T + Drop) -> T {
 pub static interrupt_signal_installed: std::sync::LazyLock<super::RtRef<bool>> =
     std::sync::LazyLock::new(|| super::rt_ref(false));
 pub fn install_interrupt_signal() {
-    if !((*super::interrupt_signal_installed.lock()).clone()) {
+    let installed = (*super::interrupt_signal_installed.lock()).clone();
+    if !installed {
         *super::interrupt_signal_installed.lock() = true;
         match super::rt_stub_sys_set_signal(|_| super::with_registry_lock(
                     || {
@@ -180,17 +185,26 @@ pub fn install_interrupt_signal() {
     }
 }
 pub fn drive_claim(session_id: String) -> Option<super::RtRef<bool>> {
+    
     super::install_interrupt_signal();
+    
     if !crate::session_claim::acquire(session_id.clone()) {
         None
     } else {
+        
         let claimed = super::with_registry_lock(
             || {
+            
             let me = super::rt_thread_id();
-            match (*super::drive_registry().lock()).get(&session_id).cloned() {
+            // Clone out before match: scrutinee guard lives
+            // across arms, which re-lock the registry.
+            
+            let mut registry = super::drive_registry().lock();
+            let existing = registry.get(&session_id).cloned();
+            match existing {
                 None => {
                     let flag = super::rt_ref(false);
-                    (*super::drive_registry().lock()).insert(session_id.clone(), (me, flag.clone(), super::rt_ref(1)));
+                    registry.insert(session_id.clone(), (me, flag.clone(), super::rt_ref(1)));
                     Some(flag)
                 }
                 Some((owner, flag, depth)) if owner == me => {
@@ -207,24 +221,30 @@ pub fn drive_claim(session_id: String) -> Option<super::RtRef<bool>> {
 }
 pub fn drive_release(session_id: String) {
     super::with_registry_lock(
-        || match (*super::drive_registry().lock()).get(&session_id).cloned() {
+        || {
+            let existing = { let guard = super::drive_registry().lock(); let found = guard.get(&session_id).cloned(); drop(guard); found };
+            match existing {
             Some((owner, _, depth)) if owner == super::rt_thread_id() => {
                 *(depth).lock() -= 1;
                 if (*depth.lock()).clone() <= 0 { (*super::drive_registry().lock()).remove(&session_id); }
             }
             _ => (),
+            }
         },
     );
     crate::session_claim::release(session_id.clone())
 }
 pub fn drive_interrupt(session_id: String) -> bool {
     let local = super::with_registry_lock(
-        || match (*super::drive_registry().lock()).get(&session_id).cloned() {
+        || {
+            let existing = { let guard = super::drive_registry().lock(); let found = guard.get(&session_id).cloned(); drop(guard); found };
+            match existing {
             Some((_, flag, _)) => {
                 *flag.lock() = true;
                 true
             }
             None => false,
+            }
         },
     );
     if local { true } else { crate::session_claim::request_interrupt(session_id.clone()) }
@@ -377,6 +397,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
     let (mut drive_session, mut live0, mut prompt) = (session.clone(), super::clone_live(&live), prompt.clone());
     loop {
         let session_id = crate::session::id(&drive_session);
+        
         match super::drive_claim(session_id.clone()) {
             None if crate::session_claim::foreign_active(session_id.clone()) => {
                 {
@@ -440,7 +461,9 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
             }
             None => break Ok(()),
             Some(interrupt_flag) => {
+                
                 (*super::turn_started_hook().lock())(drive_session.clone());
+                
                 {
                     let __rt_result = {
                     *interrupt_flag.lock() = false;
@@ -490,17 +513,20 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                         let on_pending_action = on_pending_action.clone();
                         let session_id = session_id.clone();
                         let spawn_concurrent = spawn_concurrent.clone();
-                        move || match poll_event.clone() {
+                        move || {  match poll_event.clone() {
                             None =>
                                 match poll_interrupt.clone() {
                                     Some(poll) => (poll)(super::clone_live(&((*state.lock()).clone()).live)),
                                     None => (*interrupt_flag.lock()).clone(),
                                 },
                             Some(poll_event) =>
-                                if super::terminal_ask_active() {
+                                if {  super::terminal_ask_active() } {
                                     (*interrupt_flag.lock()).clone()
                                 } else {
-                                    let (next, action) = (poll_event)((*state.lock()).clone());
+                                    
+                                    let poll_state = (*state.lock()).clone();
+                                    
+                                    let (next, action) = (poll_event)(poll_state);
                                     *state.lock() = next;
                                     let current_id =
                                         crate::session::id(&super::tui((*state.lock()).clone()).session);
@@ -545,7 +571,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                                     }
                                     (*interrupt_flag.lock()).clone()
                                 },
-                        }
+                        } }
                     });
                     let drive_since = super::rt_now_secs();
                     let poll_interrupt: std::sync::Arc<dyn Fn(crate::tui_live::State) -> bool + Send + Sync + Drop> = {
@@ -586,7 +612,18 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                         std::thread::spawn(move || while !((*poller_stop.lock()).clone()) {
                             std::thread::sleep(std::time::Duration::from_secs_f64(0.05));
                             if !((*poller_stop.lock()).clone()) {
-                                { let _ = (poll_interrupt)(super::clone_live(&((*state.lock()).clone()).live)); }
+                                {
+                                    // Clone out first: a lock-guard
+                                    // temporary in the call argument
+                                    // lives across poll_interrupt,
+                                    // whose poll_locked re-locks state
+                                    // (self-deadlock).
+                                    let live = {
+                                        let current = (*state.lock()).clone();
+                                        super::clone_live(&current.live)
+                                    };
+                                    let _ = (poll_interrupt)(live);
+                                }
                             }
                         })
                     });
@@ -594,41 +631,62 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                         let state = state.clone();
                         let session_id = session_id.clone();
                         std::sync::Arc::new(move |live: crate::tui_live::State| {
-                            {
-                                let state = state.clone();
-                                let session_id = session_id.clone();
-                                super::with_state_lock(
-                            move || {
-                            let current = super::tui((*state.lock()).clone());
-                            let current_id = crate::session::id(&current.session);
-                            let app = live.app.clone();
-                            let live = if current_id == session_id {
-                                ({ let __rt_f0 = if live.phase == crate::tui_live::Phase::Running {
-                                        ((*state.lock()).clone()).live.interrupt_armed_at
+                            let state = state.clone();
+                            let session_id = session_id.clone();
+                            super::with_state_lock(move || {
+                                // Clone once: repeated state.lock()
+                                // guard temporaries in one closure
+                                // deadlock against each other.
+                                
+                                let mut current_state = (*state.lock()).clone();
+                                
+                                let current = super::tui(current_state.clone());
+                                let current_id = crate::session::id(&current.session);
+                                let app = live.app.clone();
+                                let live = if current_id == session_id {
+                                    let current_live = super::clone_live(&current_state.live);
+                                    let mut merged = super::clone_live(&live);
+                                    merged.interrupt_armed_at = if live.phase == crate::tui_live::Phase::Running {
+                                        current_live.interrupt_armed_at
                                     } else {
                                         None
-                                    }; let __rt_f1 = ((*state.lock()).clone()).live.interrupt_clear_at; let __rt_f2 = ({ let __rt_f0 = ((*state.lock()).clone()).live.app.leader.clone(); let __rt_f1 = ((*state.lock()).clone()).live.app.pasting; let __rt_f2 = ((*state.lock()).clone()).live.app.mouse.clone(); let __rt_f3 = ((*state.lock()).clone()).live.app.width; let __rt_f4 = ((*state.lock()).clone()).live.app.height; let __rt_f5 = ({ let __rt_f0 = app.tui.session.clone(); let mut __rt_upd: crate::tui::State = current.clone(); __rt_upd.session = __rt_f0; __rt_upd }); let mut __rt_upd: crate::tui_notty::App = app.clone(); __rt_upd.leader = __rt_f0; __rt_upd.pasting = __rt_f1; __rt_upd.mouse = __rt_f2; __rt_upd.width = __rt_f3; __rt_upd.height = __rt_f4; __rt_upd.tui = __rt_f5; __rt_upd }); let mut __rt_upd: crate::tui_live::State = super::clone_live(&live); __rt_upd.interrupt_armed_at = __rt_f0; __rt_upd.interrupt_clear_at = __rt_f1; __rt_upd.app = __rt_f2; __rt_upd })
-                            } else {
-                                super::clone_live(&live)
-                            };
-                            let live_by_session =
-                                super::rt_cons((session_id.clone(), super::clone_live(&live)), super::clone_live_by_session(&((*state.lock()).clone()).live_by_session)
-                .into_iter().filter(|(id, _)| id != &session_id)
-                    .collect::<Vec<_>>());
-                            *state.lock() = if current_id == session_id {
-                                ({ let __rt_f0 = super::clone_live(&live); let __rt_f1 = super::clone_live_by_session(&live_by_session); let mut __rt_upd: super::State = (*state.lock()).clone(); __rt_upd.live = __rt_f0; __rt_upd.live_by_session = __rt_f1; __rt_upd })
-                            } else {
-                                ({ let __rt_f0 = super::clone_live_by_session(&live_by_session); let mut __rt_upd: super::State = (*state.lock()).clone(); __rt_upd.live_by_session = __rt_f0; __rt_upd });
-                                match ((*state.lock()).clone()).split {
-                                    Some(pane) if pane.other_id == session_id => *state.lock() = super::split_refresh(None, Some(true), (*state.lock()).clone()),
+                                    };
+                                    merged.interrupt_clear_at = current_live.interrupt_clear_at;
+                                    let mut merged_app = app.clone();
+                                    merged_app.leader = current_live.app.leader.clone();
+                                    merged_app.pasting = current_live.app.pasting;
+                                    merged_app.mouse = current_live.app.mouse.clone();
+                                    merged_app.width = current_live.app.width;
+                                    merged_app.height = current_live.app.height;
+                                    let mut tui_state = current.clone();
+                                    tui_state.session = app.tui.session.clone();
+                                    merged_app.tui = tui_state;
+                                    merged.app = merged_app;
+                                    merged
+                                } else {
+                                    super::clone_live(&live)
+                                };
+                                let live_by_session = super::rt_cons(
+                                    (session_id.clone(), super::clone_live(&live)),
+                                    super::clone_live_by_session(&current_state.live_by_session)
+                                        .into_iter().filter(|(id, _)| id != &session_id)
+                                        .collect::<Vec<_>>());
+                                if current_id == session_id {
+                                    current_state.live = super::clone_live(&live);
+                                }
+                                current_state.live_by_session = super::clone_live_by_session(&live_by_session);
+                                let split = current_state.split.clone();
+                                match split {
+                                    Some(pane) if pane.other_id == session_id => {
+                                        current_state = super::split_refresh(None, Some(true), current_state.clone());
+                                    }
                                     _ => (),
                                 }
-                                (*state.lock()).clone()
-                            }
-                            },
-                            );
-                            }
-                            (*state.lock()).clone()
+                                
+                                *state.lock() = current_state.clone();
+                                
+                                current_state
+                            })
                         })
                     };
                     crate::provider_transport::set_interrupt_check(Some({
@@ -646,6 +704,7 @@ pub fn drive_impl<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_sta
                             let transport = transport.clone();
                             let live0 = live0.clone();
                             let prompt = prompt.clone();
+                            
                             crate::tui_live::drive(
                             Some(move |live: &crate::tui_live::State| (on_render)((merge_live)(super::clone_live(live)))),
                             ask,

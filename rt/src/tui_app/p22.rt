@@ -95,10 +95,15 @@ pub fn rt_stub_sys_set_signal<F: Fn(i64) + Drop>(_handler: F) -> Result<(), Stri
 }
 
 pub fn drive<Ask, PollInterrupt, PollEvent, OnPending, OnSettle>(shared_state: Option<super::RtRef<super::State>>, on_render: impl Fn(super::State) + Send + Sync + Drop + 'static, ask: Option<Ask>, poll_interrupt: Option<PollInterrupt>, poll_event: Option<PollEvent>, on_pending_action: Option<OnPending>, on_settle: Option<OnSettle>, transport: crate::tui_live::Transport, state: super::State, prompt: String) -> (super::State, Result<(), String>) where Ask: Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>) + Send + Sync + Drop + 'static, PollInterrupt: Fn(crate::tui_live::State) -> bool + Send + Sync + Drop + 'static, PollEvent: Fn(super::State) -> (super::State, super::Action) + Send + Sync + Drop + 'static, OnPending: Fn(super::Action, super::State) -> super::State + Send + Sync + Drop + 'static, OnSettle: Fn(crate::session::Session) + Send + Sync + Drop + 'static {
+    
     let shared_state = match shared_state.clone() { Some(ref_) => ref_.clone(), None => super::rt_ref(state.clone()) };
     let (session, live) = super::with_state_lock(
-        || (super::tui((*shared_state.lock()).clone()).session.clone(), super::clone_live(&((*shared_state.lock()).clone()).live)),
+        || {
+            let current = (*shared_state.lock()).clone();
+            (super::tui(current.clone()).session.clone(), super::clone_live(&current.live))
+        },
     );
+    
     let result = super::drive_impl(
         shared_state.clone(),
         on_render,
@@ -340,7 +345,11 @@ pub static bound_event_key_cache: std::sync::LazyLock<super::RtRef<Option<(crate
     std::sync::LazyLock::new(|| super::rt_ref(None));
 
 pub fn bound(state: super::State, name: String, event: crate::tui_app::notty::Event) -> bool {
-    let key = match (*super::bound_event_key_cache.lock()).clone() {
+    // Clone out and drop the guard before the match: a guard
+    // temporary in the scrutinee lives across arms, and the
+    // miss arm re-locks the same mutex (self-deadlock).
+    let cached = (*super::bound_event_key_cache.lock()).clone();
+    let key = match cached {
         Some((cached_event, key)) if cached_event == event => key.clone(),
         _ => {
             let key = super::event_key_string(event.clone());

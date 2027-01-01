@@ -266,13 +266,46 @@ pub fn unix_lstat(p: String) -> UnixStats {
     }
 }
 pub fn mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
-// RT-TODO: Mutex lock/unlock split (70 sites): OCaml Mutex.t guard is
-// not a value; lock leaks the guard, unlock is a no-op placeholder
-// until compile phase restructures to scoped guards.
-pub fn mutex_lock<T: Drop>(m: &std::sync::Mutex<T>) {
-    std::mem::forget(m.lock());
+// OCaml Mutex.t lock/unlock split: the guard is not a value at
+// the call sites, so park it in a registry keyed by the mutex
+// address and drop it on unlock. The previous shape forgot
+// the guard in lock and no-oped unlock, leaking every mutex
+// locked forever: the second lock of draw/program/drive
+// mutex deadlocked the TUI before its first frame.
+static RT_MUTEX_GUARDS: std::sync::Mutex<Vec<(usize, usize)>> =
+    std::sync::Mutex::new(Vec::new());
+
+pub fn mutex_lock(m: &std::sync::Mutex<()>) {
+    let guard = m.lock();
+    let boxed = Box::into_raw(Box::new(guard)) as usize;
+    let key = m as *const std::sync::Mutex<()> as usize;
+    RT_MUTEX_GUARDS.lock().push((key, boxed));
 }
-pub fn mutex_unlock<T: Drop>(_m: &std::sync::Mutex<T>) {}
+pub fn mutex_unlock(m: &std::sync::Mutex<()>) {
+    let key = m as *const std::sync::Mutex<()> as usize;
+    let boxed = {
+        let mut guards = RT_MUTEX_GUARDS.lock();
+        match guards.iter().rposition(|(k, _)| *k == key) {
+            Some(index) => Some(guards.remove(index).1),
+            None => None,
+        }
+    };
+    match boxed {
+        // Drop outside the registry lock: dropping wakes the
+        // next locker, which then needs the registry itself.
+        Some(boxed) => {
+            let guard = unsafe {
+                Box::from_raw(
+                    boxed as *mut std::sync::MutexGuard<'static, ()>,
+                )
+            };
+            drop(guard);
+        }
+        // Unlock without a matching lock is a porting bug;
+        // fail loud instead of silently pretending.
+        None => panic!("mutex_unlock without mutex_lock"),
+    }
+}
 pub fn thread_create<A: Send + 'static + Drop, F: FnOnce(A) + Send + 'static + Drop>(
     f: F, arg: A,
 ) -> std::thread::JoinHandle<()> {

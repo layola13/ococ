@@ -265,9 +265,15 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                            while Windows Terminal/WSL hides it. */
                                         (crate::tui_app::width(state_ptr.get_mut().clone()), crate::tui_app::height(state_ptr.get_mut().clone()));
                                         { let mut empty = ((state_ptr.get_mut().input.text).clone() == "");
+                                        // OCaml: only invalidate_frame is conditional;
+                                        // prev updates and the paint below run on
+                                        // every draw. The port had wrapped all of
+                                        // it in the transition if, so the first
+                                        // frame (empty input, initial size) never
+                                        // painted.
                                         if ((empty != prev_input_empty.get().clone()) || (size != prev_size.get().clone())) {
-                                        { crate::tui_notty::invalidate_frame(frame_diff.get_mut());
-                                        *prev_input_empty.get_mut() = empty;
+                                        crate::tui_notty::invalidate_frame(frame_diff.get_mut());
+                                        } { *prev_input_empty.get_mut() = empty;
                                         *prev_size.get_mut() = size; {
                                         let mut t_img = unix_gettimeofday();
                                         { let mut img = crate::tui_app::image_of_state(state_ptr.get_mut().clone());
@@ -368,7 +374,6 @@ pub fn run(agent: Option<String>, model: Option<String>,
                                         }
                                         }
                                         };
-                                        }
                                         }
                                         }
                                         }))) };

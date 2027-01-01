@@ -769,7 +769,10 @@ pub fn with_registry_lock<F: FnOnce() -> R + Drop, R: Drop>(f: F) -> R {
 }
 
 pub fn drive_running(session_id: String) -> bool {
-    with_registry_lock((|| hashtbl_mem(&*drive_registry().lock(), &session_id)))
+    
+    let result = with_registry_lock((|| hashtbl_mem(&*drive_registry().lock(), &session_id)));
+    
+    result
 }
 
 pub fn drive_running_ids() -> Vec<String> {
@@ -831,10 +834,15 @@ pub fn tab_detail_of(state: State, tab: crate::tui_sidebar::Tab) -> String {
         } else {
             let mut now = unix_gettimeofday();
             let mut key = format!("{}\n{}", directory, project_id);
+            // Clone out first: a lock-guard temporary in the
+            // match scrutinee lives across arms, and the miss
+            // arm re-locks the cache (self-deadlock once the
+            // 5s entry expires).
+            let cached = (*tab_detail_cache().lock()).clone();
             match list_find_opt({ |__arg0| {
                 let (cached_key, _, at, _) = __arg0;;
                 ((cached_key == key) && ((now - at) < 5.0))
-            } }, (*tab_detail_cache().lock()).clone()) {
+            } }, cached) {
                 Some((_, _, _, detail)) => detail,
                 None => {
                     let mut root = match subpath {
@@ -908,10 +916,16 @@ match (|| -> Result<_, String> { Ok({ let mut ic = std::fs::File::open(&path).ex
                         }
                     };
                     let mut detail = crate::tui_sidebar::tab_detail(project_name, current_branch, default_branch, worktree);
-                    *tab_detail_cache().lock() = list_cons((key.clone(), directory.clone(), now, detail.clone()), list_filter({ |__arg0| {
-                        let (cached_key, _, _, _) = __arg0;;
-                        (cached_key != key)
-                    } }, (*tab_detail_cache().lock()).clone()));
+                    {
+                        let mut cache = tab_detail_cache().lock();
+                        let kept = list_filter({ |__arg0| {
+                            let (cached_key, _, _, _) = __arg0;;
+                            (cached_key != key)
+                        } }, (*cache).clone());
+                        *cache = list_cons(
+                            (key.clone(), directory.clone(), now, detail.clone()),
+                            kept);
+                    }
                     detail
                 },
             }

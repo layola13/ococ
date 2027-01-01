@@ -356,7 +356,10 @@ macro_rules! tui_wiring_run_p10 {
    let last_session_id = last_session_id.clone();
    move || {
         let session = crate::tui_app::tui(rt_p10_state_ptr.get_mut().clone()).session;
-        if crate::session::id(&session) != *last_session_id.lock() {
+        // Clone out first: a guard temporary in the if condition
+        // lives across the then-branch, which re-locks.
+        let last_id = (*last_session_id.lock()).clone();
+        if crate::session::id(&session) != last_id {
             *last_session_id.lock() = crate::session::id(&session);
             *rt_p10_state_ptr.get_mut() = crate::tui_app::set_goal(
                 rt_p10_state_ptr.get_mut().clone(), None);

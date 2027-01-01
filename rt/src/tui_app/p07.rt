@@ -380,7 +380,10 @@ pub fn model_names_cache() -> &'static std::sync::Mutex<Option<(Vec<crate::tui_d
 
 
 pub fn model_names_of(state: State) -> Vec<(String, String, String)> {
-    match (*model_names_cache().lock()).clone() {
+    // Clone out before match: scrutinee guard lives across
+    // arms, and the miss arm re-locks the cache.
+    let cached = (*model_names_cache().lock()).clone();
+    match cached {
         Some((models, names)) if models == state.models => names,
         _ => {
             let names = list_map(
