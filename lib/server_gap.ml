@@ -1765,7 +1765,7 @@ let load_secrets state db =
         "id"; "name"; "scope"; "project_id"; "value"; "time_created";
         "time_updated";
       ]
-      "FROM env_secret ORDER BY name ASC, scope ASC"
+      "FROM env_secret ORDER BY name ASC, scope ASC, time_created ASC"
   with
   | Error error -> Error (Sqlite_store.error_to_string error)
   | Ok rows ->
@@ -11996,10 +11996,20 @@ let secret_handler state request operation =
                    | Some "project", None ->
                        string_field item "scope" = Some "project"
                    | None, Some id ->
-                       string_field item "scope" = Some "global"
-                       || string_field item "projectID" = Some id
+                       (* env-secret.ts listCondition: a
+                          projectID-only list is global rows with
+                          null project_id plus this project's
+                          rows; a stored global row carrying a
+                          project_id (or a non-project row
+                          carrying the id) stays out. *)
+                       (string_field item "scope" = Some "global"
+                       && string_field item "projectID" = None)
+                       || (string_field item "scope" = Some "project"
+                          && string_field item "projectID" = Some id)
                    | _ -> true)
             |> List.sort (fun a b ->
+                   (* env-secret.ts list order: name, scope,
+                      time_created. *)
                    let by_name =
                      String.compare
                        (Option.value (string_field a "name") ~default:"")
@@ -12007,9 +12017,18 @@ let secret_handler state request operation =
                    in
                    if by_name <> 0 then by_name
                    else
-                     String.compare
-                       (Option.value (string_field a "scope") ~default:"")
-                       (Option.value (string_field b "scope") ~default:""))
+                     let by_scope =
+                       String.compare
+                         (Option.value (string_field a "scope") ~default:"")
+                         (Option.value (string_field b "scope") ~default:"")
+                     in
+                     if by_scope <> 0 then by_scope
+                     else
+                       Int.compare
+                         (Option.value (int_field a "timeCreated")
+                            ~default:0)
+                         (Option.value (int_field b "timeCreated")
+                            ~default:0))
             |> List.map secret_summary
           in
           Some (data (Json.Array items)))
