@@ -1,0 +1,378 @@
+// leaf tool wiring: edit / write / patch
+// Ported from lib/tool_loop.ml execute_edit / execute_write /
+// execute_patch (ococ 0.1.249), with diff_json from the same file.
+pub use super::p04::*;
+
+// diff_json (lib/tool_loop.ml): FileDiff.Info as message JSON.
+fn diff_json(diff: &crate::tool_edit::FileDiff) -> crate::message::Json {
+    crate::message::Json::Object(vec![
+        (
+            "file".to_string(),
+            crate::message::Json::String(diff.file.clone()),
+        ),
+        (
+            "patch".to_string(),
+            crate::message::Json::String(diff.patch.clone()),
+        ),
+        (
+            "additions".to_string(),
+            crate::message::Json::Int(diff.additions),
+        ),
+        (
+            "deletions".to_string(),
+            crate::message::Json::Int(diff.deletions),
+        ),
+        (
+            "status".to_string(),
+            crate::message::Json::String(
+                crate::tool_edit::status_to_string(&diff.status)
+                    .to_string(),
+            ),
+        ),
+    ])
+}
+
+fn files_json(
+    files: &Option<Vec<crate::tool_edit::FileDiff>>,
+) -> Option<crate::message::Json> {
+    files.as_ref().map(|files| {
+        crate::message::Json::Array(
+            files.iter().map(diff_json).collect(),
+        )
+    })
+}
+
+// Replicated from p03 (private there): OCaml raises
+// Blocked_call / Corrected_call / Declined_call /
+// Interrupted_call out of authorize; the leaf tools here only
+// see a bool, so the error is captured in a cell and settled
+// here, keeping the policy settlement instead of the leaf's
+// own "Permission denied" string.
+fn settle_authorize_error(
+    call: Call,
+    error: AuthorizeError,
+) -> Settled {
+    match error {
+        AuthorizeError::Blocked(blocked) => failed(
+            call,
+            "permission.rejected",
+            &crate::permission::blocked_message(&blocked),
+        ),
+        AuthorizeError::Corrected(feedback) => {
+            failed(call, "permission.rejected", &feedback)
+        }
+        AuthorizeError::Declined => {
+            settle(None, call, Outcome::Declined)
+        }
+        AuthorizeError::Interrupted => settle(
+            None,
+            call,
+            Outcome::Failed(tools_interrupted()),
+        ),
+    }
+}
+
+// One authorize_with_metadata call for an edit-family
+// permission request: action/resources/save from the request,
+// diff preview as metadata.files, caller-built metadata pairs.
+fn authorize_request(
+    context: &Context,
+    call: &Call,
+    request: &crate::tool_edit::PermissionRequest,
+    metadata: Vec<(String, String)>,
+) -> Result<bool, AuthorizeError> {
+    authorize_with_metadata(
+        context,
+        call,
+        &request.action,
+        request.resources.clone(),
+        metadata,
+        None,
+        files_json(&request.files),
+        Some(request.save.clone()),
+    )
+}
+
+pub fn execute_edit(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let mut decoder = match decoder_of(None, &call.name, &input) {
+        Err(message) => {
+            return failed(call, "tool.execution", &message)
+        }
+        Ok(decoder) => decoder,
+    };
+    let path = req_string(&mut decoder, "path");
+    let old_string = req_string(&mut decoder, "oldString");
+    let new_string = req_string(&mut decoder, "newString");
+    let replace_all =
+        opt_bool(&mut decoder, "replaceAll").unwrap_or(false);
+    let tool_input = match finish_decode(
+        None,
+        &call.name,
+        &input,
+        &decoder,
+        || crate::tool_edit::edit::Input {
+            path: path.clone(),
+            old_string: old_string.clone(),
+            new_string: new_string.clone(),
+            replace_all,
+        },
+    ) {
+        Err(message) => {
+            return failed(call, "tool.execution", &message)
+        }
+        Ok(tool_input) => tool_input,
+    };
+    let authorize_error =
+        std::cell::RefCell::new(None::<AuthorizeError>);
+    let authorize =
+        |request: &crate::tool_edit::PermissionRequest| {
+            match authorize_request(
+                context,
+                &call,
+                request,
+                Vec::new(),
+            ) {
+                Ok(allowed) => allowed,
+                Err(error) => {
+                    *authorize_error.borrow_mut() = Some(error);
+                    false
+                }
+            }
+        };
+    let target = crate::tool_edit::resolve_target(
+        &context.cwd,
+        None,
+        None,
+        &path,
+    );
+    let allows_read = allows(
+        context,
+        "read",
+        vec![target.resource.clone()],
+    );
+    let format = |path: &str| format_file(context, path);
+    let result = crate::tool_edit::edit::execute(
+        &context.cwd,
+        &authorize,
+        Some(allows_read),
+        Some(&format),
+        &tool_input,
+    );
+    if let Some(error) = authorize_error.into_inner() {
+        return settle_authorize_error(call, error);
+    }
+    match result {
+        Err(message) => failed(call, "tool.execution", &message),
+        Ok(result) => completed_text(
+            call,
+            &result.output,
+            Some(vec![(
+                "files".to_string(),
+                crate::message::Json::Array(vec![diff_json(
+                    &result.diff,
+                )]),
+            )]),
+            Some(crate::message::Json::String(
+                result.output.clone(),
+            )),
+        ),
+    }
+}
+
+pub fn execute_write(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let mut decoder = match decoder_of(None, &call.name, &input) {
+        Err(message) => {
+            return failed(call, "tool.execution", &message)
+        }
+        Ok(decoder) => decoder,
+    };
+    let path = req_string(&mut decoder, "path");
+    let content = req_string(&mut decoder, "content");
+    let tool_input = match finish_decode(
+        None,
+        &call.name,
+        &input,
+        &decoder,
+        || crate::tool_edit::write::Input {
+            path: path.clone(),
+            content: content.clone(),
+        },
+    ) {
+        Err(message) => {
+            return failed(call, "tool.execution", &message)
+        }
+        Ok(tool_input) => tool_input,
+    };
+    let authorize_error =
+        std::cell::RefCell::new(None::<AuthorizeError>);
+    let authorize =
+        |request: &crate::tool_edit::PermissionRequest| {
+            match authorize_request(
+                context,
+                &call,
+                request,
+                Vec::new(),
+            ) {
+                Ok(allowed) => allowed,
+                Err(error) => {
+                    *authorize_error.borrow_mut() = Some(error);
+                    false
+                }
+            }
+        };
+    let format = |path: &str| format_file(context, path);
+    let result = crate::tool_edit::write::execute(
+        &context.cwd,
+        &authorize,
+        Some(&format),
+        &tool_input,
+    );
+    if let Some(error) = authorize_error.into_inner() {
+        return settle_authorize_error(call, error);
+    }
+    match result {
+        Err(message) => failed(call, "tool.execution", &message),
+        Ok(result) => completed_text(
+            call,
+            &result.output,
+            None,
+            Some(crate::message::Json::String(
+                result.output.clone(),
+            )),
+        ),
+    }
+}
+
+// tool_patch's authorize/format_file are Arc<dyn Fn + Send +
+// Sync> ('static), so they cannot capture &Context directly.
+// tool_patch::execute is synchronous: it calls both closures
+// on this thread before returning and neither Arc escapes it,
+// so a raw-pointer handle valid for the execute_patch call
+// carries the capture, the same claim cli/p32's AuthCtx makes
+// for its Send+Sync auth closures.
+#[derive(Clone, Drop)]
+struct ContextRef(*const Context);
+
+unsafe impl Send for ContextRef {}
+unsafe impl Sync for ContextRef {}
+
+impl ContextRef {
+    fn get(&self) -> &Context {
+        unsafe { &*self.0 }
+    }
+}
+
+pub fn execute_patch(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let mut decoder = match decoder_of(None, &call.name, &input) {
+        Err(message) => {
+            return failed(call, "tool.execution", &message)
+        }
+        Ok(decoder) => decoder,
+    };
+    let patch_text = req_string(&mut decoder, "patchText");
+    let tool_input = match finish_decode(
+        None,
+        &call.name,
+        &input,
+        &decoder,
+        || crate::tool_patch::Input {
+            patch_text: patch_text.clone(),
+        },
+    ) {
+        Err(message) => {
+            return failed(call, "tool.execution", &message)
+        }
+        Ok(tool_input) => tool_input,
+    };
+    // tool_patch's authorize/format_file are Arc<dyn Fn + Send +
+    // Sync>, so the captured AuthorizeError rides a Mutex cell
+    // instead of the RefCell the edit/write bool closures use.
+    let authorize_error = std::sync::Arc::new(std::sync::Mutex::new(
+        None::<AuthorizeError>,
+    ));
+    let context_ref = ContextRef(context as *const Context);
+    let authorize: crate::tool_patch::Authorize = {
+        let authorize_error = authorize_error.clone();
+        let context_ref = context_ref.clone();
+        let call = call.clone();
+        std::sync::Arc::new(
+            move |request: crate::tool_edit::PermissionRequest| {
+                // The edit assert carries {filepath, diff,
+                // files}; an external assert without its own
+                // metadata carries none.
+                let metadata = match &request.metadata {
+                    Some(metadata) => metadata.clone(),
+                    None => {
+                        if request.action != "edit" {
+                            Vec::new()
+                        } else {
+                            vec![
+                                (
+                                    "filepath".to_string(),
+                                    request.resources.join(", "),
+                                ),
+                                (
+                                    "diff".to_string(),
+                                    match &request.files {
+                                        Some(files) => files
+                                            .iter()
+                                            .map(|file| {
+                                                format!(
+                                                    "{}\n",
+                                                    file.patch
+                                                )
+                                            })
+                                            .collect::<String>(),
+                                        None => String::new(),
+                                    },
+                                ),
+                            ]
+                        }
+                    }
+                };
+                match authorize_request(
+                    context_ref.get(),
+                    &call,
+                    &request,
+                    metadata,
+                ) {
+                    Ok(allowed) => allowed,
+                    Err(error) => {
+                        *authorize_error.lock() = Some(error);
+                        false
+                    }
+                }
+            },
+        )
+    };
+    let format: crate::tool_patch::FormatFile =
+        std::sync::Arc::new(move |path: String| {
+            format_file(context_ref.get(), &path)
+        });
+    let result = crate::tool_patch::execute(
+        &context.cwd,
+        &authorize,
+        Some(format),
+        &tool_input,
+    );
+    if let Some(error) = authorize_error.lock().take() {
+        return settle_authorize_error(call, error);
+    }
+    match result {
+        Err(message) => failed(call, "tool.execution", &message),
+        Ok(result) => completed_text(
+            call,
+            &result.output,
+            Some(vec![(
+                "files".to_string(),
+                crate::message::Json::Array(
+                    result.files.iter().map(diff_json).collect(),
+                ),
+            )]),
+            Some(crate::message::Json::Object(Vec::new())),
+        ),
+    }
+}

@@ -128,7 +128,12 @@ id: "simulated".to_string(), metadata, }); }, ) }, ); context.extra_handler = fr
 &crate::message::Json, ) -> Result<String, String> + Drop + Send + Sync, > = Box::new(move |name, input| { handler(name.to_string(), input.clone()) }); extra });
 context.structured_output = structured.as_ref().map(|_| { let structured_session = session.clone(); let handler: Box< dyn Fn(&crate::message::Json) -> Result<String, String> + Drop + Send + Sync,
 > = Box::new(move |input| { crate::codemode_agents_wire::structured_output_handler( &structured_session, input, ) }); handler }); *active_tool_message_id.lock() = Some(message_id.clone());
-let result = { let calls = crate::tool_loop::calls_of_content(&turn.content); match &*ctx.plugin_wiring.lock() { Some(wiring)
+/* Clone the wiring out and drop the guard before settling:
+   a lock guard in the match scrutinee lives across the whole
+   match body, so holding plugin_wiring across settle_turn
+   self-deadlocks any leaf that re-locks it (skill resolve ->
+   skills_of -> plugin_wiring). */
+let result = { let calls = crate::tool_loop::calls_of_content(&turn.content); let wiring = ctx.plugin_wiring.lock().clone(); match &wiring { Some(wiring)
 if crate::plugin_wiring::has_tool_surface( wiring, ) => { crate::plugin_wiring::settle_turn( wiring, &context, calls, turn.invalid.clone(), ) } _ => crate::tool_loop::settle_turn( &context,
 calls, turn.invalid.clone(), ), } }; *active_tool_message_id.lock() = None;
 for settled in &result.settled { let result_json = crate::tool_loop::tool_result_json(settled); let result_value = match result_json { crate::message::Json::Object(fields) => fields

@@ -108,6 +108,19 @@ impl Error {
     }
 }
 
+/// Unix.error_message shape: the bare strerror text for an errno,
+/// no operation prefix. Callers folding a spawn failure into a
+/// code-127 outcome (tool_glob::run_rg) report this verbatim.
+pub fn error_message(errno: i32) -> String {
+    let mut buf = [0u8; 128];
+    let rc = unsafe { ocsh_strerror(errno, buf.as_mut_ptr(), buf.len()) };
+    if rc != 0 {
+        return format!("errno {}", errno);
+    }
+    let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+    String::from_utf8_lossy(&buf[..end]).into_owned()
+}
+
 fn check(op: &'static str, rc: i32) -> Result<(), Error> {
     if rc == 0 {
         Ok(())

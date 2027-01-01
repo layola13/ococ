@@ -316,8 +316,12 @@ pub static namespace_mcp_registry: std::sync::Mutex< Option<crate::mcp_wiring::R
 pub static mcp_skill_registry_cache: std::sync::Mutex< Option<( crate::mcp_wiring::Registry, crate::mcp_skill::Registry, )>, > = std::sync::Mutex::new(None);
 
 pub fn mcp_skill_registry() -> Option<crate::mcp_skill::Registry> { let registry = namespace_mcp_registry.lock().clone()?;
-    if let Some((owner, cached)) = mcp_skill_registry_cache.lock().as_ref()
-    { if std::sync::Arc::ptr_eq(&owner.inner, &registry.inner) { return Some(cached.clone()); } }
+    /* Clone the cache hit out in a block: a guard temporary in
+       the if-let scrutinee can live past it, and the store
+       below re-locks the same cache mutex. */
+    { let cached = mcp_skill_registry_cache.lock().clone();
+      if let Some((owner, cached)) = cached
+      { if std::sync::Arc::ptr_eq(&owner.inner, &registry.inner) { return Some(cached); } } }
     let entries: Vec<(String, crate::mcp::Skill)> = registry .servers() .into_iter() .flat_map(|server| { let name = server.name.clone();
             server .with(|fields| fields.skills.clone()) .into_iter() .map(move |skill| (name.clone(), skill)) }) .collect();
     let created = crate::mcp_skill::create( std::sync::Arc::new({ let registry = registry.clone();
@@ -426,12 +430,17 @@ pub fn skills_of( directory: Option<String>, ctx: std::sync::Arc<Context>, ) -> 
        registered over the seeded registry, so they override by id
        keeping the first position and append when new; MCP skills
        still never override an existing id. */
-    let plugin_skills: Vec<crate::instructions::Skill> = match &*ctx.plugin_wiring.lock() { None => Vec::new(), Some(wiring) => {
+    /* Clone the wiring (and its snapshots) out before replay:
+       guards in the match/for scrutinees live across their
+       bodies, and replay must not hold plugin_wiring/snapshots. */
+    let plugin_wiring = ctx.plugin_wiring.lock().clone();
+    let plugin_skills: Vec<crate::instructions::Skill> = match plugin_wiring { None => Vec::new(), Some(wiring) => {
                 // plugin_wiring carries the transform registry as
                 // seed + applied snapshots (Send); replay them over
                 // a fresh DomainRegistry to read the skill state.
                 let domain = crate::plugin_transform::create_registry(wiring.registry.seed.clone(), None);
-                for (_plugin_id, snapshot) in wiring.registry.snapshots.lock().iter() {
+                let snapshots = wiring.registry.snapshots.lock().clone();
+                for (_plugin_id, snapshot) in &snapshots {
                     rt_ignore(crate::plugin_transform::apply_snapshot(&domain,
                         std::sync::Arc::new(|state: String, cause: String| {
                             crate::logging::warn(format!("plugin transform replay failed ({}): {}", state, cause));

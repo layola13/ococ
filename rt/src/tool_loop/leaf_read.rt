@@ -1,0 +1,553 @@
+// leaf tool wiring: read / glob / grep
+// Ported from lib/tool_loop.ml execute_read / execute_glob /
+// execute_grep (ococ 0.1.249).
+
+pub use super::p04::*;
+
+// p03's settle_authorize_error is private to that module;
+// replicate its settlement here. OCaml raises Blocked_call /
+// Corrected_call / Declined_call / Interrupted_call out of the
+// leaf execute; this port captures the AuthorizeError in a
+// RefCell (the leaf authorize callback returns false) and
+// settles it here, so the leaf's own "Permission denied"
+// string never replaces the policy settlement.
+fn settle_authorize_error(call: Call, error: AuthorizeError) -> Settled {
+    match error {
+        AuthorizeError::Blocked(blocked) => failed(
+            call,
+            "permission.rejected",
+            &crate::permission::blocked_message(&blocked),
+        ),
+        AuthorizeError::Corrected(feedback) => {
+            failed(call, "permission.rejected", &feedback)
+        }
+        AuthorizeError::Declined => settle(None, call, Outcome::Declined),
+        AuthorizeError::Interrupted => settle(
+            None,
+            call,
+            Outcome::Failed(tools_interrupted()),
+        ),
+    }
+}
+
+pub fn execute_read(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let mut decoder = match decoder_of(None, &call.name, &input) {
+        Err(message) => return failed(call, "tool.execution", &message),
+        Ok(decoder) => decoder,
+    };
+    let path = req_string(&mut decoder, "path");
+    let offset = opt_int(None, None, &mut decoder, "offset");
+    let limit = opt_int(Some(0), None, &mut decoder, "limit");
+    let tool_input = match finish_decode(
+        None,
+        &call.name,
+        &input,
+        &decoder,
+        move || crate::tool_read::Input { path, offset, limit },
+    ) {
+        Err(message) => return failed(call, "tool.execution", &message),
+        Ok(tool_input) => tool_input,
+    };
+    let authorize_error = std::cell::RefCell::new(None::<AuthorizeError>);
+    let authorize_leaf =
+        |request: &crate::tool_read::PermissionRequest| {
+            match authorize(
+                context,
+                &call,
+                &request.action,
+                request.resources.clone(),
+                Some(request.save.clone()),
+            ) {
+                Ok(_) => true,
+                Err(error) => {
+                    let mut slot = authorize_error.borrow_mut();
+                    if slot.is_none() {
+                        *slot = Some(error);
+                    }
+                    false
+                }
+            }
+        };
+    // skill:// reads resolve through the same registry as the
+    // skill tool; only virtual skills are readable.
+    let skill_lookup = |id: &str| -> Option<crate::tool_read::VirtualSkill> {
+        match &context.skill_resolve {
+            None => None,
+            Some(resolve) => match resolve(id) {
+                Ok(Some(skill)) if skill.path.starts_with("skill://") => {
+                    Some(crate::tool_read::VirtualSkill {
+                        skill_id: skill.id.clone(),
+                        approval_resources: vec![skill.id.clone()],
+                        approval_save: vec![skill.id.clone()],
+                        manifest: skill.content.clone(),
+                        files: skill
+                            .files
+                            .iter()
+                            .map(|(file, content)| {
+                                (file.clone(), content.clone().into_bytes())
+                            })
+                            .collect(),
+                    })
+                }
+                _ => None,
+            },
+        }
+    };
+    let allows_read = |resource: &str| {
+        allows(context, "read", vec![resource.to_string()])
+    };
+    let discover: Option<&dyn Fn(&crate::tool_read::DiscoverInfo)> =
+        match &context.instruction_discover {
+            Some(discover) => Some(discover.as_ref()),
+            None => None,
+        };
+    // OCaml passes no ?project_directory / ?home here (both
+    // default to None in Tool_read.execute); only cwd.
+    let result = crate::tool_read::execute(
+        &context.cwd,
+        &authorize_leaf,
+        None,
+        None,
+        Some(&skill_lookup),
+        Some(&allows_read),
+        discover,
+        context.codemode,
+        &tool_input,
+    );
+    if let Some(error) = authorize_error.into_inner() {
+        return settle_authorize_error(call, error);
+    }
+    let result = match result {
+        Err(message) => return failed(call, "tool.execution", &message),
+        Ok(result) => result,
+    };
+    let offset = tool_input.offset;
+    let content = match &result.output {
+        crate::tool_read::Output::Media { mime, name, bytes, .. } => {
+            // tool.ts normalizeImages: image file content goes
+            // through Image.normalize; ResizerUnavailable keeps
+            // the original, Decode/Size drop the image with an
+            // omission note. Non-image media passes through.
+            let text = crate::message::ToolContent::ToolText {
+                text: crate::tool_read::to_model_content(
+                    &result.path,
+                    offset,
+                    &result.output,
+                ),
+            };
+            let file = |mime: &str, bytes: &[u8]| {
+                crate::message::ToolContent::ToolFile {
+                    uri: format!(
+                        "data:{};base64,{}",
+                        mime,
+                        crate::image_resize::base64_encode(bytes)
+                    ),
+                    mime: mime.to_string(),
+                    // toModelContent names the file by the path
+                    // as written, not the basename.
+                    name: Some(result.path.clone()),
+                }
+            };
+            if mime.starts_with("image/") {
+                match crate::image_resize::normalize_bytes(
+                    crate::image_resize::default_limits(),
+                    name,
+                    mime,
+                    bytes,
+                ) {
+                    Ok((mime, bytes)) => vec![text, file(&mime, &bytes)],
+                    Err(crate::image_resize::Error::ResizerUnavailable) => {
+                        vec![text, file(mime, bytes)]
+                    }
+                    Err(error) => vec![
+                        text,
+                        crate::message::ToolContent::ToolText {
+                            text: crate::image_resize::omitted_note(
+                                1, &error,
+                            ),
+                        },
+                    ],
+                }
+            } else {
+                vec![text, file(mime, bytes)]
+            }
+        }
+        _ => text_content(&crate::tool_read::to_model_content(
+            &result.path,
+            offset,
+            &result.output,
+        )),
+    };
+    let output = match &result.output {
+        crate::tool_read::Output::Text { offset, next, content, .. } => {
+            let mut fields = vec![
+                (
+                    "type".to_string(),
+                    crate::message::Json::String("text".to_string()),
+                ),
+                ("offset".to_string(), crate::message::Json::Int(*offset)),
+                (
+                    "content".to_string(),
+                    crate::message::Json::String(content.clone()),
+                ),
+            ];
+            fields.extend(opt_field(
+                "next",
+                next.map(crate::message::Json::Int),
+            ));
+            crate::message::Json::Object(fields)
+        }
+        crate::tool_read::Output::Directory { next, entries } => {
+            let mut fields = vec![
+                (
+                    "type".to_string(),
+                    crate::message::Json::String("directory".to_string()),
+                ),
+                (
+                    "entries".to_string(),
+                    crate::message::Json::Array(
+                        entries
+                            .iter()
+                            .map(|entry| {
+                                crate::message::Json::String(entry.clone())
+                            })
+                            .collect(),
+                    ),
+                ),
+            ];
+            fields.extend(opt_field(
+                "next",
+                next.map(crate::message::Json::Int),
+            ));
+            crate::message::Json::Object(fields)
+        }
+        crate::tool_read::Output::Media { mime, name, uri, .. } => {
+            crate::message::Json::Object(vec![
+                (
+                    "type".to_string(),
+                    crate::message::Json::String("media".to_string()),
+                ),
+                (
+                    "uri".to_string(),
+                    crate::message::Json::String(uri.clone()),
+                ),
+                (
+                    "mime".to_string(),
+                    crate::message::Json::String(mime.clone()),
+                ),
+                (
+                    "name".to_string(),
+                    crate::message::Json::String(name.clone()),
+                ),
+            ])
+        }
+    };
+    settle(
+        None,
+        call,
+        Outcome::Completed {
+            content,
+            metadata: Some(vec![(
+                "truncated".to_string(),
+                crate::message::Json::Bool(result.truncated),
+            )]),
+            output: Some(output),
+        },
+    )
+}
+
+pub fn execute_glob(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let signature = expected_input_signature(context, &call.name);
+    let mut decoder =
+        match decoder_of(Some(&signature), &call.name, &input) {
+            Err(message) => {
+                return failed(call, "tool.execution", &message)
+            }
+            Ok(decoder) => decoder,
+        };
+    let pattern = req_string(&mut decoder, "pattern");
+    let path = opt_string(&mut decoder, "path");
+    let hidden = opt_bool(&mut decoder, "hidden");
+    let limit = opt_int(
+        Some(1),
+        Some("Expected a value greater than or equal to 1"),
+        &mut decoder,
+        "limit",
+    );
+    let tool_input = match finish_decode(
+        Some(&signature),
+        &call.name,
+        &input,
+        &decoder,
+        move || crate::tool_glob::Input {
+            pattern,
+            path,
+            hidden,
+            limit,
+        },
+    ) {
+        Err(message) => return failed(call, "tool.execution", &message),
+        Ok(tool_input) => tool_input,
+    };
+    let authorize_error = std::cell::RefCell::new(None::<AuthorizeError>);
+    let authorize_leaf =
+        |request: &crate::tool_glob::PermissionRequest| {
+            match authorize_with_metadata(
+                context,
+                &call,
+                &request.action,
+                request.resources.clone(),
+                Vec::new(),
+                Some(request.metadata.clone()),
+                None,
+                request.save.clone(),
+            ) {
+                Ok(_) => true,
+                Err(error) => {
+                    let mut slot = authorize_error.borrow_mut();
+                    if slot.is_none() {
+                        *slot = Some(error);
+                    }
+                    false
+                }
+            }
+        };
+    let result = crate::tool_glob::execute(
+        Some(&context.location),
+        Some(&context.project_directory),
+        &context.cwd,
+        &authorize_leaf,
+        &tool_input,
+    );
+    if let Some(error) = authorize_error.into_inner() {
+        return settle_authorize_error(call, error);
+    }
+    match result {
+        Err(message) => failed(call, "tool.execution", &message),
+        Ok(result) => settle(
+            None,
+            call,
+            Outcome::Completed {
+                content: text_content(
+                    &crate::tool_glob::to_model_content(
+                        &context.location,
+                        &result.entries,
+                        result.truncated,
+                    ),
+                ),
+                metadata: Some(vec![
+                    (
+                        "count".to_string(),
+                        crate::message::Json::Int(result.count),
+                    ),
+                    (
+                        "truncated".to_string(),
+                        crate::message::Json::Bool(result.truncated),
+                    ),
+                ]),
+                output: Some(crate::message::Json::Array(
+                    result
+                        .entries
+                        .iter()
+                        .map(|entry| {
+                            crate::message::Json::Object(vec![
+                                (
+                                    "path".to_string(),
+                                    crate::message::Json::String(
+                                        entry.path.clone(),
+                                    ),
+                                ),
+                                (
+                                    "type".to_string(),
+                                    crate::message::Json::String(
+                                        entry.entry_type.clone(),
+                                    ),
+                                ),
+                            ])
+                        })
+                        .collect(),
+                )),
+            },
+        ),
+    }
+}
+
+pub fn execute_grep(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let signature = expected_input_signature(context, &call.name);
+    let mut decoder =
+        match decoder_of(Some(&signature), &call.name, &input) {
+            Err(message) => {
+                return failed(call, "tool.execution", &message)
+            }
+            Ok(decoder) => decoder,
+        };
+    let pattern = req_string(&mut decoder, "pattern");
+    if pattern.is_empty() && decoder.issues.is_empty() {
+        issue(&mut decoder, "pattern", "Pattern must not be empty");
+    }
+    let path = opt_string(&mut decoder, "path");
+    let include_ = opt_string(&mut decoder, "include");
+    let literal = opt_bool(&mut decoder, "literal");
+    let case_sensitive = opt_bool(&mut decoder, "caseSensitive");
+    let limit = opt_int(
+        Some(1),
+        Some("Expected a value greater than or equal to 1"),
+        &mut decoder,
+        "limit",
+    );
+    let tool_input = match finish_decode(
+        Some(&signature),
+        &call.name,
+        &input,
+        &decoder,
+        move || crate::tool_grep::Input {
+            pattern,
+            path,
+            include_,
+            literal,
+            case_sensitive,
+            limit,
+        },
+    ) {
+        Err(message) => return failed(call, "tool.execution", &message),
+        Ok(tool_input) => tool_input,
+    };
+    let authorize_error = std::cell::RefCell::new(None::<AuthorizeError>);
+    let authorize_leaf =
+        |request: &crate::tool_grep::PermissionRequest| {
+            match authorize_with_metadata(
+                context,
+                &call,
+                &request.action,
+                request.resources.clone(),
+                Vec::new(),
+                Some(request.metadata.clone()),
+                None,
+                request.save.clone(),
+            ) {
+                Ok(_) => true,
+                Err(error) => {
+                    let mut slot = authorize_error.borrow_mut();
+                    if slot.is_none() {
+                        *slot = Some(error);
+                    }
+                    false
+                }
+            }
+        };
+    let result = crate::tool_grep::execute(
+        context
+            .tool_output
+            .as_ref()
+            .map(|output| output.limits.max_bytes),
+        Some(&context.location),
+        Some(&context.project_directory),
+        &context.cwd,
+        &authorize_leaf,
+        &tool_input,
+    );
+    if let Some(error) = authorize_error.into_inner() {
+        return settle_authorize_error(call, error);
+    }
+    match result {
+        Err(message) => failed(call, "tool.execution", &message),
+        Ok(result) => settle(
+            None,
+            call,
+            Outcome::Completed {
+                content: text_content(&result.content),
+                metadata: Some(vec![
+                    (
+                        "matches".to_string(),
+                        crate::message::Json::Int(result.count),
+                    ),
+                    (
+                        "truncated".to_string(),
+                        crate::message::Json::Bool(result.truncated),
+                    ),
+                ]),
+                output: Some(crate::message::Json::Array(
+                    result
+                        .matches
+                        .iter()
+                        .map(|match_| {
+                            crate::message::Json::Object(vec![
+                                (
+                                    "entry".to_string(),
+                                    crate::message::Json::Object(vec![
+                                        (
+                                            "path".to_string(),
+                                            crate::message::Json::String(
+                                                match_.entry_path.clone(),
+                                            ),
+                                        ),
+                                        (
+                                            "type".to_string(),
+                                            crate::message::Json::String(
+                                                match_.entry_type.clone(),
+                                            ),
+                                        ),
+                                    ]),
+                                ),
+                                (
+                                    "line".to_string(),
+                                    crate::message::Json::Int(match_.line),
+                                ),
+                                (
+                                    "offset".to_string(),
+                                    crate::message::Json::Int(match_.offset),
+                                ),
+                                (
+                                    "text".to_string(),
+                                    crate::message::Json::String(
+                                        match_.text.clone(),
+                                    ),
+                                ),
+                                (
+                                    "submatches".to_string(),
+                                    crate::message::Json::Array(
+                                        match_
+                                            .submatches
+                                            .iter()
+                                            .map(|sub| {
+                                                crate::message::Json::Object(
+                                                    vec![
+                                                        (
+                                                            "text"
+                                                                .to_string(),
+                                                            crate::message::Json::String(
+                                                                sub.text
+                                                                    .clone(),
+                                                            ),
+                                                        ),
+                                                        (
+                                                            "start"
+                                                                .to_string(),
+                                                            crate::message::Json::Int(
+                                                                sub.start,
+                                                            ),
+                                                        ),
+                                                        (
+                                                            "end"
+                                                                .to_string(),
+                                                            crate::message::Json::Int(
+                                                                sub.end_,
+                                                            ),
+                                                        ),
+                                                    ],
+                                                )
+                                            })
+                                            .collect(),
+                                    ),
+                                ),
+                            ])
+                        })
+                        .collect(),
+                )),
+            },
+        ),
+    }
+}

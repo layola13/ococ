@@ -94,7 +94,7 @@ context.namespace_handler = hooks.namespace_handler; context.media_handler = hoo
 Option<Vec<(String, Json)>>), String> + Drop>>. */ context.simulated_handler = simulated_dynamic_handler( &session.id, agent_id, "", std::sync::Arc::new(|_| {}), );
 let context = std::sync::Arc::new(std::sync::Mutex::new(context)); let handler = { let plugin_ctx = ctx.clone(); crate::codemode_exec::registry_handler( if mode.agents {
 Some(crate::codemode_agents_wire::handler(env.clone())) } else { None }, Some(std::sync::Arc::new( move |context: &crate::tool_loop::Context, call: crate::tool_loop::Call| {
-match &*plugin_ctx.plugin_wiring.lock() { Some(wiring) => { crate::plugin_wiring::execute_plugin_tool( wiring, context, call, ) } None => None, } }, )), context.clone(), ) };
+let wiring = plugin_ctx.plugin_wiring.lock().clone(); match &wiring { Some(wiring) => { crate::plugin_wiring::execute_plugin_tool( wiring, context, call, ) } None => None, } }, )), context.clone(), ) };
 let api: crate::codemode_exec::ApiFn = { let api_ctx = ctx.clone(); let api_session = session.clone(); std::sync::Arc::new( move |request: crate::codemode_exec::ApiRequest| {
 let flags = crate::server_seed::resolve_flags( &|name: &str| rt_sys_getenv_opt(name), &app_channel(), &api_ctx.config_entries.lock(), ); let enabled = flags .iter()
 .find(|(name, _)| name == "opencode_api") .map(|(_, state)| state.enabled) .unwrap_or(false); if !enabled { return Err(crate::codemode_exec::diagnostic( None, None, None,

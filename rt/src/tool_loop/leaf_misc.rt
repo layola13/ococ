@@ -1,0 +1,857 @@
+// leaf tool wiring: webfetch / skill / wait / cancel /
+// request_secret / generate_image / generate_video / cd /
+// classify. Ported from lib/tool_loop.ml execute_webfetch,
+// execute_skill, execute_wait, execute_cancel,
+// execute_env_secret, media_decode_issues and the
+// generate_*/cd/classify dispatch arms (ococ 0.1.249).
+//
+// Permission settlement: OCaml authorize raises
+// Blocked/Corrected/Declined/Interrupted past the leaf, so the
+// leaf's own "Permission denied" / unable wording never replaces
+// the policy settlement. Here the authorize closures capture the
+// AuthorizeError, return the leaf-facing refusal so the leaf
+// stops instead of acting, and the captured error settles the
+// call afterwards (same pattern as p03 execute_shell).
+pub use super::p04::*;
+
+fn settle_authorize_error(call: Call, error: AuthorizeError) -> Settled {
+    match error {
+        AuthorizeError::Blocked(blocked) => failed(
+            call,
+            "permission.rejected",
+            &crate::permission::blocked_message(&blocked),
+        ),
+        AuthorizeError::Corrected(feedback) => {
+            failed(call, "permission.rejected", &feedback)
+        }
+        AuthorizeError::Declined => settle(None, call, Outcome::Declined),
+        AuthorizeError::Interrupted => {
+            settle(None, call, Outcome::Failed(tools_interrupted()))
+        }
+    }
+}
+
+// ---------- webfetch ----------
+
+pub fn execute_webfetch(context: &Context, call: Call) -> Settled {
+    // Dispatch arm: webfetch is not offered under full_codemode.
+    if context.full_codemode {
+        return failed(
+            call,
+            "tool.execution",
+            "Tool is not available for this request: webfetch",
+        );
+    }
+    let input = call.input.clone();
+    let mut decoder = match decoder_of(None, &call.name, &input) {
+        Ok(decoder) => decoder,
+        Err(message) => return failed(call, "tool.execution", &message),
+    };
+    let url = req_string(&mut decoder, "url");
+    let format = match opt_string(&mut decoder, "format") {
+        None => crate::tool_web::webfetch::Format::Markdown,
+        Some(text) => match crate::tool_web::webfetch::format_of_string(&text) {
+            Some(format) => format,
+            None => {
+                issue(
+                    &mut decoder,
+                    "format",
+                    "Expected \"text\", \"markdown\" or \"html\"",
+                );
+                crate::tool_web::webfetch::Format::Markdown
+            }
+        },
+    };
+    let timeout = match decoder
+        .fields
+        .iter()
+        .find(|(key, _)| key == "timeout")
+        .map(|(_, value)| value.clone())
+    {
+        None => None,
+        Some(crate::message::Json::Int(value)) => Some(value as f64),
+        Some(crate::message::Json::Float(value)) => Some(value),
+        Some(_) => {
+            issue(&mut decoder, "timeout", "Expected number");
+            None
+        }
+    };
+    if let Some(value) = timeout {
+        if !(value.is_finite() && value > 0.0 && value <= 120.0) {
+            issue(
+                &mut decoder,
+                "timeout",
+                "Expected a value greater than 0 and less than or equal to 120",
+            );
+        }
+    }
+    let failure_url = url.clone();
+    let tool_input = match finish_decode(None, &call.name, &input, &decoder, || {
+        crate::tool_web::webfetch::Input { url, format, timeout }
+    }) {
+        Ok(tool_input) => tool_input,
+        Err(message) => return failed(call, "tool.execution", &message),
+    };
+    let authorize_error = std::cell::RefCell::new(None::<AuthorizeError>);
+    let authorize = |request: crate::tool_web::PermissionRequest| {
+        // OCaml passes the string metadata only here (no
+        // metadata_json), exactly as execute_webfetch does.
+        match authorize_with_metadata(
+            context,
+            &call,
+            &request.action,
+            request.resources.clone(),
+            request.metadata.clone(),
+            None,
+            None,
+            Some(request.save.clone()),
+        ) {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                let message = format!("Permission denied: {}", request.action);
+                *authorize_error.borrow_mut() = Some(error);
+                Err(message)
+            }
+        }
+    };
+    // permission.assertNotDenied for redirect targets: deny is
+    // Blocked and unwraps past the leaf's Unable-to-fetch
+    // wrapper; Allowed/Asking proceed (no ask is presented).
+    let assert_not_denied = |request: crate::tool_web::PermissionRequest| {
+        let source = context.message_id.as_ref().map(|message_id| {
+            crate::permission::Source {
+                message_id: message_id.clone(),
+                id: call.id.clone(),
+            }
+        });
+        let permission_request = crate::permission::make_request(
+            None,
+            None,
+            source,
+            None,
+            context.permission_scope.clone(),
+            None,
+            Some(request.metadata.clone()),
+            None,
+            Some(call.name.clone()),
+            Some(call.input.clone()),
+            None,
+            context.session_id.clone(),
+            request.action.clone(),
+            request.resources.clone(),
+        );
+        let saved = context.saved.lock().clone();
+        match crate::permission::decide(
+            None,
+            context.unattended.as_ref(),
+            &(context.managed)(),
+            &context.policy,
+            &saved,
+            &permission_request,
+        ) {
+            crate::permission::Decision::Denied(blocked) => {
+                let message = crate::permission::blocked_message(&blocked);
+                *authorize_error.borrow_mut() =
+                    Some(AuthorizeError::Blocked(blocked));
+                Err(message)
+            }
+            crate::permission::Decision::Allowed
+            | crate::permission::Decision::Asking(_) => Ok(()),
+        }
+    };
+    let result = crate::tool_web::webfetch::execute(
+        None,
+        &authorize,
+        &assert_not_denied,
+        tool_input,
+    );
+    if let Some(error) = authorize_error.into_inner() {
+        return settle_authorize_error(call, error);
+    }
+    match result {
+        // ToolFailure with a plain cause: type "unknown",
+        // curated message (to-session-error.ts).
+        Err(_) => failed(
+            call,
+            "unknown",
+            &format!("Unable to fetch {}", failure_url),
+        ),
+        Ok(result) => completed_text(
+            call,
+            &result.content,
+            Some(vec![(
+                "contentType".to_string(),
+                crate::message::Json::String(result.metadata_content_type),
+            )]),
+            Some(crate::message::Json::Object(vec![
+                (
+                    "contentType".to_string(),
+                    crate::message::Json::String(result.output.content_type),
+                ),
+                (
+                    "output".to_string(),
+                    crate::message::Json::String(result.output.output),
+                ),
+            ])),
+        ),
+    }
+}
+
+// ---------- skill ----------
+
+pub fn execute_skill(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let mut decoder = match decoder_of(None, &call.name, &input) {
+        Ok(decoder) => decoder,
+        Err(message) => return failed(call, "tool.execution", &message),
+    };
+    let id = req_string(&mut decoder, "id");
+    let tool_input = match finish_decode(None, &call.name, &input, &decoder, || {
+        crate::tool_hooks::skill::Input { id }
+    }) {
+        Ok(tool_input) => tool_input,
+        Err(message) => return failed(call, "tool.execution", &message),
+    };
+    match &context.skill_resolve {
+        None => failed(
+            call,
+            "tool.execution",
+            &crate::tool_hooks::skill::unable_to_load(&tool_input.id),
+        ),
+        Some(resolve) => {
+            let authorize_error =
+                std::cell::RefCell::new(None::<AuthorizeError>);
+            let authorize =
+                |request: &crate::tool_hooks::PermissionRequest| {
+                    match authorize(
+                        context,
+                        &call,
+                        &request.action,
+                        request.resources.clone(),
+                        request.save.clone(),
+                    ) {
+                        Ok(_) => true,
+                        Err(error) => {
+                            *authorize_error.borrow_mut() = Some(error);
+                            false
+                        }
+                    }
+                };
+            let resolve = |id: &str| resolve(id);
+            let result = crate::tool_hooks::skill::execute_typed(
+                authorize,
+                resolve,
+                &tool_input,
+            );
+            if let Some(error) = authorize_error.into_inner() {
+                return settle_authorize_error(call, error);
+            }
+            match result {
+                Err(failure) => {
+                    failed(call, &failure.type_, &failure.message)
+                }
+                Ok(result) => completed_text(
+                    call,
+                    &result.content,
+                    metadata_of_json(&result.metadata),
+                    Some(crate::message::Json::Object(vec![
+                        (
+                            "directory".to_string(),
+                            crate::message::Json::String(
+                                result.output.directory,
+                            ),
+                        ),
+                        (
+                            "content".to_string(),
+                            crate::message::Json::String(result.output.content),
+                        ),
+                    ])),
+                ),
+            }
+        }
+    }
+}
+
+// ---------- wait / cancel ----------
+
+pub fn execute_wait(context: &Context, call: Call) -> Settled {
+    match &call.input {
+        crate::message::Json::Object(_) => match &context.wait_handler {
+            None => failed(
+                call,
+                "tool.execution",
+                "No background jobs are currently running.",
+            ),
+            Some(handler) => match handler() {
+                Err(message) => failed(call, "tool.execution", &message),
+                Ok(content) => completed_text(
+                    call,
+                    &content,
+                    None,
+                    Some(crate::message::Json::String(content.clone())),
+                ),
+            },
+        },
+        _ => failed(
+            call.clone(),
+            "tool.execution",
+            &invalid_arguments(
+                None,
+                &call.name,
+                &[("root".to_string(), "Expected an object".to_string())],
+                &call.input,
+            ),
+        ),
+    }
+}
+
+pub fn execute_cancel(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let mut decoder = match decoder_of(None, &call.name, &input) {
+        Ok(decoder) => decoder,
+        Err(message) => return failed(call, "tool.execution", &message),
+    };
+    let mut ids: Vec<String> = Vec::new();
+    match decoder
+        .fields
+        .iter()
+        .find(|(key, _)| key == "ids")
+        .map(|(_, value)| value.clone())
+    {
+        Some(crate::message::Json::Array(values)) => {
+            for value in values {
+                match value {
+                    crate::message::Json::String(value) => ids.push(value),
+                    _ => issue(&mut decoder, "ids", "Expected string"),
+                }
+            }
+        }
+        Some(_) => issue(&mut decoder, "ids", "Expected an array"),
+        None => issue(&mut decoder, "ids", "Missing key"),
+    }
+    if ids.is_empty() && decoder.issues.is_empty() {
+        issue(&mut decoder, "ids", "Expected a length of at least 1");
+    }
+    let mut deduped: Vec<String> = Vec::new();
+    for id in ids {
+        if !deduped.contains(&id) {
+            deduped.push(id);
+        }
+    }
+    let ids = match finish_decode(None, &call.name, &input, &decoder, || deduped)
+    {
+        Ok(ids) => ids,
+        Err(message) => return failed(call, "tool.execution", &message),
+    };
+    match &context.cancel_handler {
+        // No host job list: every id settles Missing through the
+        // leaf wording, as OCaml does.
+        None => {
+            let content = crate::tool_hooks::cancel::execute(
+                |_| crate::tool_hooks::cancel::Outcome::Missing,
+                &ids,
+            );
+            completed_text(
+                call,
+                &content,
+                None,
+                Some(crate::message::Json::String(content.clone())),
+            )
+        }
+        Some(handler) => match handler(ids) {
+            Err(message) => failed(call, "tool.execution", &message),
+            Ok(content) => completed_text(
+                call,
+                &content,
+                None,
+                Some(crate::message::Json::String(content.clone())),
+            ),
+        },
+    }
+}
+
+// ---------- request_secret ----------
+
+pub fn execute_request_secret(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    let mut decoder = match decoder_of(None, &call.name, &input) {
+        Ok(decoder) => decoder,
+        Err(message) => return failed(call, "tool.execution", &message),
+    };
+    let name = req_string(&mut decoder, "name");
+    if decoder.issues.is_empty() {
+        if name.len() < 1 {
+            issue(&mut decoder, "name", "Expected a length of at least 1");
+        } else if name.len() > 128 {
+            issue(&mut decoder, "name", "Expected a length of at most 128");
+        } else if !crate::tool_hooks::env_secret::valid_name(&name) {
+            issue(
+                &mut decoder,
+                "name",
+                "Expected a string matching the pattern ^[A-Z_][A-Z0-9_]*$",
+            );
+        }
+    }
+    let reason = opt_string(&mut decoder, "reason");
+    let scope = match opt_string(&mut decoder, "scope") {
+        None => None,
+        Some(text) => {
+            match crate::tool_hooks::env_secret::scope_of_string(&text) {
+                Some(scope) => Some(scope),
+                None => {
+                    issue(
+                        &mut decoder,
+                        "scope",
+                        "Expected \"global\" | \"project\"",
+                    );
+                    None
+                }
+            }
+        }
+    };
+    let tool_input = match finish_decode(None, &call.name, &input, &decoder, || {
+        crate::tool_hooks::env_secret::Input { name, reason, scope }
+    }) {
+        Ok(tool_input) => tool_input,
+        Err(message) => return failed(call, "tool.execution", &message),
+    };
+    // Permission is asserted here, as the leaf does, before the
+    // host store/form handler runs. OCaml's authorize raises on
+    // refusal (its "Permission denied" branch is unreachable);
+    // settle the captured policy error instead.
+    let request = crate::tool_hooks::env_secret::permission_request(&tool_input);
+    if let Err(error) = authorize(
+        context,
+        &call,
+        &request.action,
+        request.resources.clone(),
+        request.save.clone(),
+    ) {
+        return settle_authorize_error(call, error);
+    }
+    match &context.env_secret_handler {
+        None => failed(
+            call,
+            "tool.execution",
+            &format!(
+                "{} is still not set. The user has to add it in OpenCode Secrets (the desktop app's Settings \u{203a} Secrets, or /secret {} in its composer) before shell commands can use it.",
+                tool_input.name, tool_input.name
+            ),
+        ),
+        Some(handler) => {
+            *crate::tool_hooks::env_secret::form_tool().lock() =
+                context.message_id.as_ref().map(|message_id| {
+                    (message_id.clone(), call.id.clone())
+                });
+            *crate::tool_hooks::env_secret::last_error_metadata().lock() = None;
+            let outcome = handler(&tool_input);
+            *crate::tool_hooks::env_secret::form_tool().lock() = None;
+            match outcome {
+                Err(message) => {
+                    let metadata = crate::tool_hooks::env_secret::last_error_metadata()
+                        .lock()
+                        .clone();
+                    match metadata {
+                        Some(json @ crate::json::Json::Object(_)) => {
+                            failed_with_metadata(
+                                call,
+                                "tool.execution",
+                                &message,
+                                metadata_of_json(&json),
+                            )
+                        }
+                        _ => failed(call, "tool.execution", &message),
+                    }
+                }
+                Ok(result) => completed_text(
+                    call,
+                    &result.content,
+                    metadata_of_json(&result.metadata),
+                    Some(crate::message::Json::Object(vec![
+                        (
+                            "name".to_string(),
+                            crate::message::Json::String(result.output.name),
+                        ),
+                        (
+                            "status".to_string(),
+                            crate::message::Json::String(result.output.status),
+                        ),
+                        (
+                            "scope".to_string(),
+                            crate::message::Json::String(
+                                crate::tool_hooks::env_secret::scope_to_string(
+                                    result.output.scope,
+                                )
+                                .to_string(),
+                            ),
+                        ),
+                    ])),
+                ),
+            }
+        }
+    }
+}
+
+// ---------- generate_image / generate_video ----------
+
+// Input decode (tool/plugin/{image,video}-generate.ts Input):
+// schema failures are invalid-arguments, never a defaulted
+// empty prompt.
+fn media_field<'a>(
+    fields: &'a [(String, crate::message::Json)],
+    name: &str,
+) -> Option<&'a crate::message::Json> {
+    fields
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
+}
+
+fn media_opt_string(
+    fields: &[(String, crate::message::Json)],
+    issues: &mut Vec<(String, String)>,
+    name: &str,
+) -> Option<String> {
+    match media_field(fields, name) {
+        None => None,
+        Some(crate::message::Json::String(value)) => Some(value.clone()),
+        Some(_) => {
+            issues.push((name.to_string(), "Expected string".to_string()));
+            None
+        }
+    }
+}
+
+fn media_string_array(
+    fields: &[(String, crate::message::Json)],
+    issues: &mut Vec<(String, String)>,
+    name: &str,
+    max: Option<usize>,
+) {
+    match media_field(fields, name) {
+        None => {}
+        Some(crate::message::Json::Array(items)) => {
+            if items.is_empty() {
+                issues.push((
+                    name.to_string(),
+                    "Expected a length of at least 1".to_string(),
+                ));
+            }
+            if let Some(max) = max {
+                if items.len() > max {
+                    issues.push((
+                        name.to_string(),
+                        format!("Expected a length of at most {}", max),
+                    ));
+                }
+            }
+            for (index, item) in items.iter().enumerate() {
+                match item {
+                    crate::message::Json::String(value) if value.is_empty() => {
+                        issues.push((
+                            format!("{}[{}]", name, index),
+                            "Expected a length of at least 1".to_string(),
+                        ));
+                    }
+                    crate::message::Json::String(_) => {}
+                    _ => {
+                        issues.push((
+                            format!("{}[{}]", name, index),
+                            "Expected string".to_string(),
+                        ));
+                    }
+                }
+            }
+        }
+        Some(_) => {
+            issues.push((name.to_string(), "Expected an array".to_string()));
+        }
+    }
+}
+
+fn media_decode_issues(
+    name: &str,
+    input: &crate::message::Json,
+) -> Vec<(String, String)> {
+    let mut issues: Vec<(String, String)> = Vec::new();
+    match input {
+        crate::message::Json::Object(fields) => {
+            match media_field(fields, "prompt") {
+                Some(crate::message::Json::String(prompt)) => {
+                    if prompt.is_empty() {
+                        issues.push((
+                            "prompt".to_string(),
+                            "Expected a length of at least 1".to_string(),
+                        ));
+                    }
+                }
+                Some(_) => issues.push((
+                    "prompt".to_string(),
+                    "Expected string".to_string(),
+                )),
+                None => issues.push((
+                    "prompt".to_string(),
+                    "Missing key".to_string(),
+                )),
+            }
+            if name == "generate_image" {
+                media_string_array(fields, &mut issues, "images", Some(16));
+                media_opt_string(fields, &mut issues, "aspect");
+                media_opt_string(fields, &mut issues, "resolution");
+                media_opt_string(fields, &mut issues, "model");
+                media_opt_string(fields, &mut issues, "path");
+            } else {
+                for field_name in ["start", "end"] {
+                    if let Some(value) =
+                        media_opt_string(fields, &mut issues, field_name)
+                    {
+                        if value.is_empty() {
+                            issues.push((
+                                field_name.to_string(),
+                                "Expected a length of at least 1".to_string(),
+                            ));
+                        }
+                    }
+                }
+                media_string_array(fields, &mut issues, "references", None);
+                match media_field(fields, "duration") {
+                    None => {}
+                    Some(crate::message::Json::Int(value)) => {
+                        if *value <= 0 {
+                            issues.push((
+                                "duration".to_string(),
+                                "Expected a value greater than 0".to_string(),
+                            ));
+                        }
+                    }
+                    Some(crate::message::Json::Float(value))
+                        if value.fract() == 0.0 =>
+                    {
+                        if *value <= 0.0 {
+                            issues.push((
+                                "duration".to_string(),
+                                "Expected a value greater than 0".to_string(),
+                            ));
+                        }
+                    }
+                    Some(_) => issues.push((
+                        "duration".to_string(),
+                        "Expected integer".to_string(),
+                    )),
+                }
+                media_opt_string(fields, &mut issues, "aspect");
+                media_opt_string(fields, &mut issues, "resolution");
+                match media_field(fields, "sound") {
+                    None | Some(crate::message::Json::Bool(_)) => {}
+                    Some(_) => issues.push((
+                        "sound".to_string(),
+                        "Expected boolean".to_string(),
+                    )),
+                }
+                media_opt_string(fields, &mut issues, "model");
+                media_opt_string(fields, &mut issues, "path");
+            }
+        }
+        _ => issues.push((
+            "root".to_string(),
+            "Expected an object".to_string(),
+        )),
+    }
+    issues
+}
+
+fn execute_generate(context: &Context, call: Call, name: &str) -> Settled {
+    let issues = media_decode_issues(name, &call.input);
+    if !issues.is_empty() {
+        return failed(
+            call.clone(),
+            "tool.execution",
+            &invalid_arguments(None, name, &issues, &call.input),
+        );
+    }
+    match &context.media_handler {
+        None => failed(
+            call,
+            "tool.execution",
+            if name == "generate_image" {
+                "No image model is available."
+            } else {
+                "No video model is available."
+            },
+        ),
+        Some(handler) => {
+            // with_leaf_authorizer: the leaf asserts inside the
+            // handler through Permission.leaf_authorizer. The
+            // installed authorizer is a 'static Box, so it
+            // reaches this call's context/call through pointers
+            // that stay valid for the handler call and are
+            // restored away right after (OCaml restores the
+            // previous authorizer the same way). Sequential
+            // settlement keeps installs from overlapping.
+            let authorize_error = std::sync::Arc::new(std::sync::Mutex::new(
+                None::<AuthorizeError>,
+            ));
+            let captured = authorize_error.clone();
+            let context_ptr = context as *const Context as usize;
+            let call_ptr = &call as *const Call as usize;
+            let previous =
+                crate::permission::leaf_authorizer().lock().take();
+            crate::permission::set_leaf_authorizer(Some(Box::new(
+                move |request: &crate::permission::LeafRequest| {
+                    let context = unsafe { &*(context_ptr as *const Context) };
+                    let call = unsafe { &*(call_ptr as *const Call) };
+                    match authorize_with_metadata(
+                        context,
+                        call,
+                        &request.action,
+                        request.resources.clone(),
+                        Vec::new(),
+                        Some(request.metadata.clone()),
+                        None,
+                        request.save.clone(),
+                    ) {
+                        Ok(_) => Ok(()),
+                        Err(error) => {
+                            let message = format!(
+                                "Permission denied: {}",
+                                request.action
+                            );
+                            *captured.lock() = Some(error);
+                            Err(message)
+                        }
+                    }
+                },
+            )));
+            let result = handler(
+                context.message_id.as_deref(),
+                &call.id,
+                name,
+                &call.input,
+            );
+            crate::permission::set_leaf_authorizer(previous);
+            if let Some(error) = authorize_error.lock().take() {
+                return settle_authorize_error(call, error);
+            }
+            match result {
+                Err(message) => failed(call, "tool.execution", &message),
+                Ok((content, output, metadata)) => {
+                    completed_text(call, &content, metadata, output)
+                }
+            }
+        }
+    }
+}
+
+pub fn execute_generate_image(context: &Context, call: Call) -> Settled {
+    execute_generate(context, call, "generate_image")
+}
+
+pub fn execute_generate_video(context: &Context, call: Call) -> Settled {
+    execute_generate(context, call, "generate_video")
+}
+
+// ---------- cd / classify ----------
+
+pub fn execute_cd(context: &Context, call: Call) -> Settled {
+    let path = match crate::tool_cd_classify::cd::decode_issues(&call.input) {
+        Err(issues) => {
+            return failed(
+                call.clone(),
+                "tool.execution",
+                &invalid_arguments(
+                    Some(&expected_input_signature(context, "cd")),
+                    "cd",
+                    &issues,
+                    &call.input,
+                ),
+            )
+        }
+        Ok(Some(path)) if path.trim().is_empty() => {
+            return failed(
+                call,
+                "tool.execution",
+                "Working directory path must not be empty.",
+            )
+        }
+        Ok(path) => path.map(|path| path.trim().to_string()),
+    };
+    match &context.cd_handler {
+        None => failed(
+            call,
+            "tool.execution",
+            &crate::tool_cd_classify::cd::unable(&path),
+        ),
+        Some(handler) => {
+            // The cd Authorize Box is 'static, so it reaches
+            // this call's context/call through pointers valid
+            // for the handler call (see execute_generate).
+            let authorize_error = std::sync::Arc::new(std::sync::Mutex::new(
+                None::<AuthorizeError>,
+            ));
+            let captured = authorize_error.clone();
+            let context_ptr = context as *const Context as usize;
+            let call_ptr = &call as *const Call as usize;
+            let authorize: crate::tool_cd_classify::cd::Authorize =
+                Box::new(move |action, resources, save, metadata| {
+                    let context =
+                        unsafe { &*(context_ptr as *const Context) };
+                    let call = unsafe { &*(call_ptr as *const Call) };
+                    match authorize_with_metadata(
+                        context,
+                        call,
+                        &action,
+                        resources,
+                        Vec::new(),
+                        Some(metadata),
+                        None,
+                        save,
+                    ) {
+                        Ok(_) => Ok(()),
+                        Err(error) => {
+                            let message =
+                                format!("Permission denied: {}", action);
+                            *captured.lock() = Some(error);
+                            Err(message)
+                        }
+                    }
+                });
+            let result = handler(&authorize, path);
+            if let Some(error) = authorize_error.lock().take() {
+                return settle_authorize_error(call, error);
+            }
+            match result {
+                Err(message) => failed(call, "tool.execution", &message),
+                Ok((content, output, metadata)) => {
+                    completed_text(call, &content, metadata, output)
+                }
+            }
+        }
+    }
+}
+
+pub fn execute_classify(context: &Context, call: Call) -> Settled {
+    let payload =
+        match crate::tool_cd_classify::classify::decode_issues(&call.input) {
+            Err(issues) => {
+                return failed(
+                    call.clone(),
+                    "tool.execution",
+                    &invalid_arguments(None, &call.name, &issues, &call.input),
+                )
+            }
+            Ok(payload) => payload,
+        };
+    match &context.classify_handler {
+        None => failed(
+            call,
+            "tool.execution",
+            crate::tool_cd_classify::classify::no_model(),
+        ),
+        Some(handler) => match handler(&payload) {
+            Err(message) => failed(call, "tool.execution", &message),
+            Ok((content, output, metadata)) => {
+                completed_text(call, &content, metadata, output)
+            }
+        },
+    }
+}

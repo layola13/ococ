@@ -9,6 +9,9 @@
    same arguments, so ignore files, hidden filtering and glob semantics
    match ripgrep exactly. */
 
+use std::io::Read;
+use std::os::unix::io::FromRawFd;
+
 pub const name: &str = "glob";
 
 pub const id: &str = "opencode.tool.glob";
@@ -290,24 +293,208 @@ pub fn find_rg() -> Option<String> {
    matched [max_items] times (the original takes limit + 1 rows, then
    stops), or the search timeout passes.
 
-   RT-STUB: the OCaml body pipes stdout/stderr, spawns rg via
-   Platform.Process.spawn, selects with a deadline, kills on
-   timeout/enough and waitpids. Rattle std has no subprocess; the C
-   shim (rt/C-SHIM.md) is not landed, so this stays a loud stub
-   rather than fake success. The missing-rg error is real. */
+   Port of the OCaml body over the C shim: stdin inherited, stdout
+   and stderr piped nonblocking, 30s deadline, SIGKILL
+   (Platform.Process.Kill) on timeout/enough, then close + waitpid.
+   Exit shape is the OCaml one: WEXITED code verbatim (rg 1 = no
+   matches, 2 = error, both for the caller to judge), signalled
+   folds to 0 when we killed it for enough/timeout and 2 otherwise,
+   stopped folds to 2, and a spawn failure folds to code 127 with
+   the error message on stderr (the OCaml Unix_error arm; the shim
+   reports chdir/exec failure the same way instead of the child
+   exiting 127 silently, so stderr may carry a message where the
+   OCaml Unix path left it empty -- the code is identical).
+   Two mechanism differences, same semantics: the shim has no
+   multi-fd select, so both pipes are polled nonblocking with a
+   5ms idle sleep (snapshot git shape), and item counting is
+   incremental over completed lines plus the partial tail instead
+   of recounting the whole buffer per chunk. The tail still counts
+   when it matches, exactly as the OCaml split does; it can only
+   push the count over [max_items] when completed items already
+   equal it, so it is only tested then. */
 pub fn run_rg<F: Fn(&str) -> bool + Drop>(
     cwd: &str,
     args: &[String],
     max_items: i64,
     is_item: &F,
 ) -> Result<RgOutcome, String> {
-    let _ = (cwd, args, max_items, is_item);
-    match find_rg() {
-        None => Err("Search is not available on local yet.".to_string()),
-        Some(_rg) => panic!(
-            "RT-STUB: tool_glob::run_rg subprocess (pipe/spawn/select/kill/waitpid), C shim not landed (rt/C-SHIM.md)"
-        ),
+    let rg = match find_rg() {
+        None => return Err("Search is not available on local yet.".to_string()),
+        Some(rg) => rg,
+    };
+    let mut argv: Vec<String> = vec![rg];
+    argv.extend(args.iter().cloned());
+    let child = match crate::cshim::spawn(&crate::cshim::SpawnOptions {
+        argv,
+        env: None,
+        cwd: Some(cwd.to_string()),
+        stdin: crate::cshim::Stdio::Inherit,
+        stdout: crate::cshim::Stdio::Pipe,
+        stderr: crate::cshim::Stdio::Pipe,
+    }) {
+        Ok(child) => child,
+        Err(error) => {
+            return Ok(RgOutcome {
+                lines: Vec::new(),
+                code: 127,
+                stderr: format!("{}\n", crate::cshim::error_message(error.errno)),
+                timed_out: false,
+            })
+        }
+    };
+    let pid = child.pid;
+    let (out_fd, err_fd) = (child.stdout, child.stderr);
+    if out_fd.is_none() || err_fd.is_none() {
+        // Pipe mode guarantees both ends; if that ever breaks, fail
+        // in the same 127 shape instead of panicking in serve.
+        let _ = crate::cshim::kill_pid(pid, 9);
+        if let Some(fd) = out_fd {
+            let _ = crate::cshim::close(fd);
+        }
+        if let Some(fd) = err_fd {
+            let _ = crate::cshim::close(fd);
+        }
+        let _ = crate::cshim::wait_pid(pid, 0);
+        return Ok(RgOutcome {
+            lines: Vec::new(),
+            code: 127,
+            stderr: "spawn rg: missing pipe\n".to_string(),
+            timed_out: false,
+        });
     }
+    let out_fd = out_fd.unwrap();
+    let err_fd = err_fd.unwrap();
+    if let Err(error) = crate::cshim::set_nonblock(out_fd, true)
+        .and_then(|_| crate::cshim::set_nonblock(err_fd, true))
+    {
+        let _ = crate::cshim::kill_pid(pid, 9);
+        let _ = crate::cshim::close(out_fd);
+        let _ = crate::cshim::close(err_fd);
+        let _ = crate::cshim::wait_pid(pid, 0);
+        return Err(error.message());
+    }
+    let mut out_file = unsafe { std::fs::File::from_raw_fd(out_fd) };
+    let mut err_file = unsafe { std::fs::File::from_raw_fd(err_fd) };
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_millis(default_search_timeout_ms as u64);
+    let mut out_buf: Vec<u8> = Vec::new();
+    let mut err_buf: Vec<u8> = Vec::new();
+    let mut open_out = true;
+    let mut open_err = true;
+    let mut timed_out = false;
+    let mut enough = false;
+    let mut completed_items: i64 = 0;
+    let mut line_start: usize = 0;
+    let mut read_error: Option<String> = None;
+    let mut chunk = [0u8; 8192];
+    while (open_out || open_err) && !enough && read_error.is_none() {
+        if std::time::Instant::now() >= deadline {
+            timed_out = true;
+            let _ = crate::cshim::kill_pid(pid, 9);
+            break;
+        }
+        let mut progressed = false;
+        // stderr first: when a stdout chunk trips [enough], this
+        // round's stderr (the exit-2 message callers parse) is
+        // already drained, as in the OCaml select round.
+        if open_err {
+            match err_file.read(&mut chunk) {
+                Ok(0) => {
+                    open_err = false;
+                    progressed = true;
+                }
+                Ok(read) => {
+                    progressed = true;
+                    if err_buf.len() < 8 * 1024 {
+                        let take = std::cmp::min(read, 8 * 1024 - err_buf.len());
+                        err_buf.extend_from_slice(&chunk[..take]);
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => {
+                    read_error = Some(format!("read rg stderr: {}", error));
+                }
+            }
+        }
+        if open_out && read_error.is_none() {
+            match out_file.read(&mut chunk) {
+                Ok(0) => {
+                    open_out = false;
+                    progressed = true;
+                }
+                Ok(read) => {
+                    progressed = true;
+                    let scan_from = out_buf.len();
+                    out_buf.extend_from_slice(&chunk[..read]);
+                    let mut pos = scan_from;
+                    while pos < out_buf.len() {
+                        if out_buf[pos] == b'\n' {
+                            let line = &out_buf[line_start..pos];
+                            if !line.is_empty()
+                                && is_item(&crate::tool_bash::utf8_lossy_bytes(line))
+                            {
+                                completed_items += 1;
+                            }
+                            line_start = pos + 1;
+                        }
+                        pos += 1;
+                    }
+                    enough = completed_items > max_items
+                        || (completed_items == max_items && {
+                            let tail = &out_buf[line_start..];
+                            !tail.is_empty()
+                                && is_item(&crate::tool_bash::utf8_lossy_bytes(tail))
+                        });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => {
+                    read_error = Some(format!("read rg stdout: {}", error));
+                }
+            }
+        }
+        if !progressed && (open_out || open_err) && !enough && read_error.is_none() {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            std::thread::sleep(std::cmp::min(
+                remaining,
+                std::time::Duration::from_millis(5),
+            ));
+        }
+    }
+    if enough || read_error.is_some() {
+        let _ = crate::cshim::kill_pid(pid, 9);
+    }
+    drop(out_file);
+    drop(err_file);
+    let status = crate::cshim::wait_pid(pid, 0);
+    if let Some(message) = read_error {
+        return Err(message);
+    }
+    let code = match status {
+        Ok(Some(crate::cshim::ExitStatus::Exited(code))) => code as i64,
+        Ok(Some(crate::cshim::ExitStatus::Signaled(_))) => {
+            if enough || timed_out {
+                0
+            } else {
+                2
+            }
+        }
+        Ok(Some(_)) => 2,
+        Ok(None) => {
+            return Err("waitpid rg: no state change on blocking wait".to_string())
+        }
+        Err(error) => return Err(error.message()),
+    };
+    let lines: Vec<String> = out_buf
+        .split(|byte: &u8| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| crate::tool_bash::utf8_lossy_bytes(line))
+        .collect();
+    Ok(RgOutcome {
+        lines,
+        code,
+        stderr: crate::tool_bash::utf8_lossy_bytes(&err_buf),
+        timed_out,
+    })
 }
 
 pub fn trim(text: &str) -> String {

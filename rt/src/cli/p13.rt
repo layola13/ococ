@@ -544,7 +544,11 @@ pub fn classify_handler_of(ctx: std::sync::Arc<Context>, session: crate::session
         let body = crate::json::Json::Object(vec![
             ("model".to_string(), crate::json::Json::Object(vec![
                 ("providerID".to_string(), crate::json::Json::String(model.provider_id.clone())),
-                ("modelID".to_string(), crate::json::Json::String(model.model_id.clone())),
+                /* server_media::model_ref reads {providerID, id}
+                   (image/video producers above use "id"); "modelID"
+                   here made generate_decisions unwrap None and
+                   abort the whole serve. */
+                ("id".to_string(), crate::json::Json::String(model.model_id.clone())),
             ])),
             ("input".to_string(), to_json(&field("input").unwrap_or(crate::message::Json::Null))),
             ("questions".to_string(), to_json(&field("questions").unwrap_or(crate::message::Json::Null))),

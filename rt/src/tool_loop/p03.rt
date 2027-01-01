@@ -441,10 +441,31 @@ pub fn execute_call_inner(context: &Context, call: Call) -> Settled {
     }
     match call.name.as_str() {
         "shell" => execute_shell(context, call),
-        "read" | "glob" | "grep" | "edit" | "write" | "patch"
-        | "webfetch" | "skill" | "wait" | "cancel"
-        | "request_secret" | "generate_image" | "generate_video"
-        | "cd" | "classify" => leaf_stub(call),
+        "read" => super::leaf_read::execute_read(context, call),
+        "glob" => super::leaf_read::execute_glob(context, call),
+        "grep" => super::leaf_read::execute_grep(context, call),
+        "edit" => super::leaf_edit::execute_edit(context, call),
+        "write" => super::leaf_edit::execute_write(context, call),
+        "patch" => super::leaf_edit::execute_patch(context, call),
+        "webfetch" => {
+            super::leaf_misc::execute_webfetch(context, call)
+        }
+        "skill" => super::leaf_misc::execute_skill(context, call),
+        "wait" => super::leaf_misc::execute_wait(context, call),
+        "cancel" => super::leaf_misc::execute_cancel(context, call),
+        "request_secret" => {
+            super::leaf_misc::execute_request_secret(context, call)
+        }
+        "generate_image" => {
+            super::leaf_misc::execute_generate_image(context, call)
+        }
+        "generate_video" => {
+            super::leaf_misc::execute_generate_video(context, call)
+        }
+        "cd" => super::leaf_misc::execute_cd(context, call),
+        "classify" => {
+            super::leaf_misc::execute_classify(context, call)
+        }
         "question" => execute_question(context, call),
         "subagent" => {
             let input = call.input.clone();
