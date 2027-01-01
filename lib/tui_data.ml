@@ -246,37 +246,36 @@ let curl_fetch url =
               Ok body
           | _ -> Error "update check failed"))
 
-(* updater release(): GET .../update/api/<channel>/cli/npm?current=
-   returns {version, package?}; same version = current, newer =
-   available, fetch/parse failure = check-failed wording. *)
+(* /update check (user 2027-01-01): ococ's own latest Release
+   through the releases/latest redirect, never upstream
+   opencode. [fetch] returns the effective URL. Same version =
+   current, newer = available, failure = check-failed wording.
+   OPENCODE_DISABLE_AUTOUPDATE 1/true skips the check. *)
+let curl_effective_url url =
+  let code, out =
+    Self_update.run_capture
+      [| "curl"; "-fsSL"; "--max-time"; "10"; "-A"; "ococ-installer";
+         "-o"; "/dev/null"; "-w"; "%{url_effective}"; url |]
+  in
+  if code = 0 then Ok out else Error "update check failed"
+
 let update_state_of_check check =
-  (* services/updater.ts inspect: OPENCODE_DISABLE_AUTOUPDATE
-     1/true skips the check entirely (no notification). *)
   if
     match Sys.getenv_opt "OPENCODE_DISABLE_AUTOUPDATE" with
     | Some value -> List.mem (String.lowercase_ascii value) [ "1"; "true" ]
     | None -> false
   then Tui_screens.Update_current
   else
-  let url =
-    Stats_debug.release_url ~channel:check.channel ~artifact:"cli"
-      ~method_:None ~current:check.current ~brew_core:false
-  in
-  match check.fetch url with
-  | Error message -> Tui_screens.Update_check_failed message
-  | Ok body -> (
-      match Json.parse body with
-      | Ok json -> (
-          match Json.find "version" json with
-          | Some (Json.String latest) ->
-              if
-                Stats_debug.update_action ~current:check.current ~latest
-                  Stats_debug.Policy_notify
-                = Stats_debug.Action_notify
-              then Tui_screens.Update_available_version latest
-              else Tui_screens.Update_current
-          | _ -> Tui_screens.Update_check_failed "Invalid update response")
-      | Error _ -> Tui_screens.Update_check_failed "Invalid update response")
+    match Self_update.latest_tag_with check.fetch with
+    | Error message -> Tui_screens.Update_check_failed message
+    | Ok tag ->
+        let latest = Self_update.version_of_tag tag in
+        if
+          Self_update.compare_versions latest
+            (Self_update.current_version ())
+          > 0
+        then Tui_screens.Update_available_version latest
+        else Tui_screens.Update_current
 
 (* Updater check runs off the first frame (services/updater.ts
    inspect is async; the home slot appears when it lands). The

@@ -15681,6 +15681,11 @@ let submit_prompt_rest ?(files = []) ?(mentions = []) state text =
                             ("File not found: " ^ args)),
                        Continue ))
           | "memory.toggle" -> (state, Command ("memory:" ^ args))
+          | "opencode.update" ->
+              (* no argument keeps the original update dialog;
+                 arguments run the ococ self-update engine *)
+              if args = "" then dispatch_command state "opencode.update"
+              else (state, Command ("update:" ^ args))
           | "fps.toggle" -> (state, Command ("fps:" ^ args))
           | "mcp.list" ->
               (* dialogs/mcp.rs show_server(input, details): a named

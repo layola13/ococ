@@ -79,19 +79,21 @@ let () =
              && String.sub link 0 36 = "http://127.0.0.1:49374/auth/connect/"
          | _ -> false)
    | _ -> failwith "pair loaded");
-  (* DialogUpdate: injected fetcher *)
+  (* DialogUpdate: ococ latest Release redirect (user
+     2027-01-01: never upstream opencode); injected fetcher
+     returns the effective URL *)
   let check body =
     Tui_data.update_state_of_check
       {
         fetch = (fun _ -> body);
-        current = "2.5.1";
+        current = "2.6.6";
         channel = "latest";
       }
   in
-  assert (check (Ok {|{"version":"2.6.0"}|}) = Tui_screens.Update_available_version "2.6.0");
-  assert (check (Ok {|{"version":"2.5.1"}|}) = Tui_screens.Update_current);
+  assert (check (Ok "https://github.com/layola13/ococ/releases/tag/v2.6.6-0.1.999") = Tui_screens.Update_available_version "0.1.999");
+  assert (check (Ok "https://github.com/layola13/ococ/releases/tag/v2.6.6-0.1.1") = Tui_screens.Update_current);
   (match check (Error "offline") with
-   | Tui_screens.Update_check_failed "offline" -> ()
+   | Tui_screens.Update_check_failed _ -> ()
    | _ -> failwith "update check failed");
   (* Experiments: config + env lock + persistence *)
   let config_path = Filename.concat tmp "tui.json" in

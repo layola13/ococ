@@ -21869,7 +21869,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 Some (project.Sqlite_store.name, project.worktree)
             | _ -> None)
           ctx.wired;
-      fetch_update = Tui_data.curl_fetch;
+      fetch_update = Tui_data.curl_effective_url;
       model_name = model;
       tokens;
       cost;
@@ -23579,6 +23579,45 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                        Tui_app.notify_memory_result result)
                      ());
                 true
+              end
+              else if String.starts_with ~prefix:"update:" name then begin
+                (* /update <args>: ococ self-update off the UI
+                   thread; progress + result toast through the
+                   memory-result mailbox, session kept *)
+                let args =
+                  String.sub name 7 (String.length name - 7)
+                in
+                if String.trim args = "cancel" then begin
+                  Self_update.cancel ();
+                  Tui_app.notify_memory_result
+                    (Ok "Update cancellation requested.");
+                  true
+                end
+                else begin
+                  ignore
+                    (Thread.create
+                       (fun () ->
+                         let result =
+                           try
+                             Self_update.run_args
+                               ~progress:(fun line ->
+                                 Tui_app.notify_memory_result (Ok line))
+                               args
+                           with exn ->
+                             Error (Printexc.to_string exn)
+                         in
+                         match result with
+                         | Ok lines ->
+                             List.iter
+                               (fun line ->
+                                 Tui_app.notify_memory_result (Ok line))
+                               lines
+                         | Error message ->
+                             Tui_app.notify_memory_result
+                               (Error message))
+                       ());
+                  true
+                end
               end
               else if String.starts_with ~prefix:"fps:" name then begin
                 let args =
@@ -32798,82 +32837,21 @@ let release_info method_ info =
               retry = "Try again in a few minutes.";
             })
 
-(* services/updater.ts apply(version): detect the installation
-   method, upgrade to the target version with it, and fail with
-   the dialog wording when no method can be detected. Installed
-   into Tui_wiring for the update dialog's Install action. *)
-let update_apply version =
-  let paths = Platform.Paths.current () in
-  let info = install_info paths in
-  let target_version = Stats_debug.normalize_version version in
-  match detect_method paths info with
-  | None -> (
-      match info.owner with
-      | Some (owner_name, owner_command) -> (
-          match release_info Stats_debug.Npm info with
-          | Error error ->
-              Error (Stats_debug.format_upgrade_error ~width:80 error)
-          | Ok (package, _) ->
-              Error
-                (Stats_debug.managed_message
-                   (Stats_debug.managed_error ~owner_name ~owner_command
-                      ~target:(package ^ "@" ^ target_version))))
-      | None ->
-          Error Stats_debug.could_not_detect_method_check_message)
-  | Some method_ -> (
-      let package =
-        match method_ with
-        | Stats_debug.Winget -> Ok Stats_debug.winget_package
-        | Stats_debug.Brew when info.installed_formula = Some "opencode" ->
-            Ok "opencode"
-        | _ -> (
-            match release_info method_ info with
-            | Ok (package, _) -> Ok package
-            | Error error -> Error error)
-      in
-      match package with
-      | Error error ->
-          Error (Stats_debug.format_upgrade_error ~width:80 error)
-      | Ok package -> (
-          match
-            Stats_debug.upgrade_migration_error ~method_ ~package
-              ~version:target_version
-              ~installed_package:info.installed_package
-          with
-          | Some message -> Error message
-          | None ->
-              let cache_dir =
-                Filename.concat paths.Platform.Paths.cache
-                  ("update-" ^ string_of_int (Unix.getpid ()))
-              in
-              (try Unix.mkdir cache_dir 0o755 with _ -> ());
-              let installer = Filename.concat cache_dir "install" in
-              let commands =
-                Stats_debug.upgrade_commands ~method_
-                  ~version:target_version ~package
-                  ~installed_package:info.installed_package
-                  ~artifact:"cli" ~npm:info.npm
-                  ~npm_prefix_args:info.npm_prefix_args ~bash:"bash"
-                  ~installer ~cache_dir
-              in
-              let rec run = function
-                | [] -> Ok ()
-                | (command : Stats_debug.upgrade_command) :: rest -> (
-                    match run_capture ~timeout_s:300 command.command with
-                    | Some (0, _, _) -> run rest
-                    | Some (code, stdout, stderr) ->
-                        Error
-                          (Stats_debug.result_detail ~code ~stdout
-                             ~stderr)
-                    | None ->
-                        Error
-                          ("Failed to update with "
-                          ^ Stats_debug.method_name method_))
-              in
-              run commands))
+(* /update dialog Install (user 2027-01-01): update ococ
+   itself (main + lite + sqrequest + plugins) from ococ
+   Releases, never upstream opencode. *)
+let update_apply _version =
+  match
+    Self_update.run ~progress:(fun _ -> ()) Self_update.All
+  with
+  | Ok _ -> Ok ()
+  | Error message -> Error message
 
 let () = Tui_wiring.update_apply_hook := Some update_apply
 
+(* opencode upgrade/update (user 2027-01-01 deviation): update
+   ococ itself from ococ Releases, never upstream opencode.
+   --method is accepted for compatibility and ignored. *)
 let upgrade_command args =
   match
     parse_command ~help:upgrade_help ~command:"opencode upgrade"
@@ -32892,174 +32870,27 @@ let upgrade_command args =
       | _ ->
           require_positionals ~help:upgrade_help ~max:1 parsed;
           clack_intro "Upgrade";
-          let paths = Platform.Paths.current () in
-          let info = install_info paths in
-          let requested =
-            Option.bind (value_of parsed "--method")
-              Stats_debug.method_of_string
+          let target =
+            match List.nth_opt parsed.positionals 0 with
+            | None -> Ok (Self_update.Main None)
+            | Some raw -> (
+                match Self_update.normalize_version raw with
+                | Some version -> Ok (Self_update.Main (Some version))
+                | None -> Error raw)
           in
-          let target = List.nth_opt parsed.positionals 0 in
-          match
-            match requested with
-            | Some _ -> requested
-            | None -> detect_method paths info
-          with
-          | None -> (
-              match info.owner with
-              | Some (owner_name, owner_command) -> (
-                  match release_info Stats_debug.Npm info with
-                  | Error error ->
-                      clack_fail
-                        (Stats_debug.format_upgrade_error ~width:80 error)
-                  | Ok (package, latest) ->
-                      let version =
-                        match target with
-                        | Some target -> Stats_debug.normalize_version target
-                        | None -> latest
-                      in
-                      let error =
-                        Stats_debug.managed_error ~owner_name ~owner_command
-                          ~target:(package ^ "@" ^ version)
-                      in
-                      clack_fail
-                        (Stats_debug.format_upgrade_error ~width:80 error))
-              | None ->
-                  clack_fail Stats_debug.could_not_detect_method_error)
-          | Some method_ ->
-              clack_info
-                ("Using method: " ^ Stats_debug.method_name method_);
-              let latest =
-                match target with
-                | Some target -> Ok target
-                | None -> (
-                    match release_info method_ info with
-                    | Ok (_, latest) -> Ok latest
-                    | Error error -> Error error)
-              in
-              (match latest with
-               | Error error ->
-                   clack_fail
-                     (Stats_debug.format_upgrade_error ~width:80 error)
-               | Ok target ->
-                   let target_version = Stats_debug.normalize_version target in
-                   if target_version = version then begin
-                     clack_warn
-                       (Printf.sprintf
-                          "OpenCode upgrade skipped: %s is already installed"
-                          target_version);
-                     clack_outro "Done";
-                     0
-                   end
-                   else if
-                     Stats_debug.parse_release_version target = None
-                   then clack_fail ("Invalid version: " ^ target)
-                   else begin
-                     clack_info
-                       (Printf.sprintf "From %s → %s" version target_version);
-                     let package =
-                       match method_ with
-                       | Stats_debug.Winget -> Ok Stats_debug.winget_package
-                       | Stats_debug.Brew
-                         when info.installed_formula = Some "opencode" ->
-                           Ok "opencode"
-                       | _ -> (
-                           match release_info method_ info with
-                           | Ok (package, _) -> Ok package
-                           | Error error -> Error error)
-                     in
-                     match package with
-                     | Error error ->
-                         clack_log "◇" "Upgrade failed";
-                         clack_fail
-                           (Stats_debug.format_upgrade_error ~width:80 error)
-                     | Ok package -> (
-                         match
-                           Stats_debug.upgrade_migration_error ~method_
-                             ~package ~version:target_version
-                             ~installed_package:info.installed_package
-                         with
-                         | Some message -> clack_fail message
-                         | None ->
-                             let cache_dir =
-                               Filename.concat paths.Platform.Paths.cache
-                                 ("update-" ^ string_of_int (Unix.getpid ()))
-                             in
-                             (try Unix.mkdir cache_dir 0o755 with _ -> ());
-                             let installer =
-                               Filename.concat cache_dir "install"
-                             in
-                             let commands =
-                               Stats_debug.upgrade_commands ~method_
-                                 ~version:target_version ~package
-                                 ~installed_package:info.installed_package
-                                 ~artifact:"cli" ~npm:info.npm
-                                 ~npm_prefix_args:info.npm_prefix_args
-                                 ~bash:"bash" ~installer ~cache_dir
-                             in
-                             clack_log "◇" "Upgrading...";
-                             let rec run = function
-                               | [] -> Ok ()
-                               | (command : Stats_debug.upgrade_command)
-                                 :: rest -> (
-                                   match
-                                     run_capture ~timeout_s:300
-                                       command.command
-                                   with
-                                   | Some (0, _, _) -> run rest
-                                   | Some (code, stdout, stderr) ->
-                                       Error
-                                         {
-                                           Stats_debug.title =
-                                             Option.value command.title
-                                               ~default:
-                                                 (Stats_debug.install_name
-                                                    method_
-                                                 ^ " could not install OpenCode");
-                                           detail =
-                                             Stats_debug.result_detail ~code
-                                               ~stdout ~stderr;
-                                           command =
-                                             Some
-                                               (String.concat " "
-                                                  command.display_command);
-                                           retry =
-                                             Option.value command.retry
-                                               ~default:
-                                                 "Fix the issue above, then run opencode upgrade again.";
-                                         }
-                                   | None ->
-                                       Error
-                                         {
-                                           Stats_debug.title =
-                                             Option.value command.title
-                                               ~default:
-                                                 (Stats_debug.install_name
-                                                    method_
-                                                 ^ " could not install OpenCode");
-                                           detail =
-                                             "Failed to update with "
-                                             ^ Stats_debug.method_name method_;
-                                           command =
-                                             Some
-                                               (String.concat " "
-                                                  command.display_command);
-                                           retry =
-                                             Option.value command.retry
-                                               ~default:
-                                                 "Fix the issue above, then run opencode upgrade again.";
-                                         })
-                             in
-                             (match run commands with
-                              | Ok () ->
-                                  clack_log "◇" "Upgrade complete";
-                                  clack_outro "Done";
-                                  0
-                              | Error error ->
-                                  clack_log "◇" "Upgrade failed";
-                                  clack_fail
-                                    (Stats_debug.format_upgrade_error
-                                       ~width:80 error)))
-                   end))
+          match target with
+          | Error raw -> clack_fail ("Invalid version: " ^ raw)
+          | Ok action -> (
+              match
+                Self_update.run
+                  ~progress:(fun line -> clack_info line)
+                  action
+              with
+              | Ok lines ->
+                  List.iter clack_info lines;
+                  clack_outro "Done";
+                  0
+              | Error message -> clack_fail message))
 
 let remove_tree path =
   let rec go path =

@@ -76,8 +76,12 @@ let registry =
     cmd ~context:App "opencode.settings" "Open settings" "System"
       "settings";
     cmd ~context:App "opencode.status" "View status" "System" "status";
-    cmd ~context:App ~conditional:true "opencode.update"
-      "Update OpenCode" "System" "update";
+    (* user 2027-01-01: /update updates ococ itself (main +
+       plugins from ococ Releases), never upstream opencode;
+       arguments extend the original no-argument dialog *)
+    cmd ~context:App ~conditional:true ~arguments:true
+      ~description:"Update ococ [all|main|plugins|check|status]"
+      "opencode.update" "Update OpenCode" "System" "update";
     cmd ~context:App ~aliases:[ "web" ] "server.pair" "Pair device"
       "System" "pair";
     cmd ~context:App ~conditional:true "service.restart"

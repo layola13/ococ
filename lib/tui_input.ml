@@ -3141,6 +3141,10 @@ let slash_arg_options state name args =
       if has "goal:paused" then [ "resume"; "pause"; "clear"; "<objective>" ]
       else if has "goal:active" then [ "pause"; "clear"; "resume" ]
       else [ "<objective>"; "pause"; "resume"; "clear" ]
+  | "update", [] -> [ "all"; "main"; "plugins"; "check"; "plugin"; "status" ]
+  | "update", [ "main" ] -> [ "<version>" ]
+  | "update", [ "plugin" ] ->
+      [ "cxu"; "swarm"; "savm-safe"; "priten-rule"; "openairouter" ]
   | "memory", [] -> on_off_status "memory:on"
   | "fps", [] -> on_off_status "fps:on"
   | "cd", [] -> [ "<path>" ]
