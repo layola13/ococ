@@ -95,8 +95,10 @@ let () =
   let scratch =
     call ~body:"{}" "POST" "/api/experimental/location/scratch"
   in
-  check "scratch 404 empty like original"
-    (scratch.status = 404 && scratch.body = "");
+  (* par774: the 404-empty answer was the stale v2.5.1 binary;
+     the aligned handler forbids while no_project is off. *)
+  check "scratch 403 while no_project off"
+    (scratch.status = 403 && contains scratch.body "ForbiddenError");
   let debug = call "GET" "/api/debug/location" in
   check "debug list array"
     (debug.status = 200 && String.length debug.body > 0

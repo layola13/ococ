@@ -14596,9 +14596,6 @@ let pv_validate operation (request : Http_server.request) params =
         | Some _ -> None)
   in
   match operation with
-  | "experimental.location.scratch" ->
-      (* The v2.5.1 binary answers this route 404 empty. *)
-      Some { Http_server.status = 404; headers = []; body = "" }
   | "experimental.config.update" -> (
       let body = Http_server.trim request.body in
       match if body = "" then None else Some (Json.parse_strict body) with
@@ -15342,6 +15339,62 @@ let shells_list () =
        paths)
 
 
+(* experimental.location.scratch (handlers/location.ts
+   makeScratch + core/project.ts Project.scratch): gated on the
+   no_project flag, creates <data>/scratch/<randomUUID>
+   recursively at mode 0o700 and answers the bare
+   Location.PublicRef; creation failures are
+   ServiceUnavailableError service "location". *)
+let scratch_location state =
+  if not (flag_enabled state "no_project") then
+    forbidden "No project is disabled"
+  else
+    let uuid4 () =
+      let bytes = Bytes.make 16 '\x00' in
+      (try
+         let channel = open_in_bin "/dev/urandom" in
+         really_input channel bytes 0 16;
+         close_in channel
+       with _ ->
+         for i = 0 to 15 do
+           Bytes.set bytes i (Char.chr (Random.int 256))
+         done);
+      Bytes.set bytes 6
+        (Char.chr (0x40 lor (Char.code (Bytes.get bytes 6) land 0x0f)));
+      Bytes.set bytes 8
+        (Char.chr (0x80 lor (Char.code (Bytes.get bytes 8) land 0x3f)));
+      let hex i = Printf.sprintf "%02x" (Char.code (Bytes.get bytes i)) in
+      String.concat ""
+        [ hex 0; hex 1; hex 2; hex 3; "-"; hex 4; hex 5; "-"; hex 6;
+          hex 7; "-"; hex 8; hex 9; "-"; hex 10; hex 11; hex 12; hex 13;
+          hex 14; hex 15 ]
+    in
+    let rec mkdir_p_700 dir =
+      if dir <> "/" && dir <> "." && dir <> ""
+         && not (Sys.file_exists dir)
+      then begin
+        mkdir_p_700 (Filename.dirname dir);
+        Unix.mkdir dir 0o700
+      end
+    in
+    let directory =
+      Filename.concat
+        (Filename.concat (data_dir state) "scratch")
+        (uuid4 ())
+    in
+    match
+      (try
+         mkdir_p_700 directory;
+         Ok (try Unix.realpath directory with _ -> directory)
+       with
+       | Unix.Unix_error (error, _, _) ->
+           Error (Unix.error_message error)
+       | Sys_error message -> Error message)
+    with
+    | Ok directory ->
+        json (Json.Object [ ("directory", Json.String directory) ])
+    | Error message -> unavailable "location" message
+
 let handler state (request : Http_server.request)
     (route : Protocol.route) params =
   match pv_validate route.operation request params with
@@ -15601,8 +15654,7 @@ let handler state (request : Http_server.request)
        | Some reload -> (try reload () with _ -> ())
        | None -> ());
       Some no_content
-  | "experimental.location.scratch" ->
-      Some (forbidden "No project is disabled")
+  | "experimental.location.scratch" -> Some (scratch_location state)
   | "config.shells" -> Some (bare (shells_list ()))
   | "experimental.config.update" -> Some (config_update state request)
   | "debug.heapDump" -> Some (heap_dump state request)
