@@ -419741,4 +419741,811 @@ let () =
         "Ok[1] Tool_call c1640 f {} native=google={\"thoughtSignature\":\"cs1640\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1640 native=google={\"thoughtSignature\":\"rs1640\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1640\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1641 Ai_core three-hundred-seventy-seventh
+     deep boundary remainder: rotation D1638
+     Ai_core three-hundred-seventy-sixth/D1639
+     Provider_openai three-hundred-seventy-sixth/D1640
+     Provider_gemini three-hundred-seventy-sixth, this
+     Ai_core three-hundred-seventy-seventh, next
+     D1642 Provider_openai three-hundred-seventy-seventh;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1638-D1640 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with three
+     hundred seventy-six prior faces still has
+     a full remainder (167/256 values differ
+     from D1638 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1638 with
+     1641/3282 values (gen1641 flips 190/190
+     gen575 pairs forward a->b, opposite D1638
+     base direction, same base as D1635;
+     pair142 reverse exception
+     per D1638 state, pattern matched in
+     normalized spelling value-preserving,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     no new invalid escape,
+     escapes only quote/b/n/r/t/u/x,
+     tier missing measured forward-noexc
+     2, forward+single best 1 pair142,
+     reverse-noexc 186,
+     reverse+single best 185 pair0,
+     forward-adjusted-noexc 1,
+     forward-adjusted+single best 0
+     pair142, unique zero tier fwd-adj+exc,
+     see gen1641.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1641 = Ai_core in
+   let module M1641 = Ai_core.Media in
+   let module C1641 = Ai_core.Cache_policy in
+   let js1641 = Json.to_string in
+   let parse1641 s1641 =
+     match Json.parse s1641 with Ok j1641 -> j1641 | Error _ -> failwith s1641
+   in
+   let b1641 = string_of_bool in
+   let mjs1641 =
+     let rec go1641 = function
+       | Message.Null -> "null"
+       | Message.Bool x1641 -> string_of_bool x1641
+       | Message.Int i1641 -> string_of_int i1641
+       | Message.Float f1641 -> string_of_float f1641
+       | Message.String s1641 -> "\"" ^ s1641 ^ "\""
+       | Message.Array xs1641 ->
+           "[" ^ String.concat "," (List.map go1641 xs1641) ^ "]"
+       | Message.Object fs1641 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1641, v1641) -> "\"" ^ k1641 ^ "\":" ^ go1641 v1641) fs1641)
+           ^ "}"
+     in
+     go1641
+   in
+   let fo1641 = function None -> "None" | Some f1641 -> string_of_float f1641 in
+   let hex1641 s1641 =
+     String.concat ""
+       (List.init (String.length s1641)
+          (fun i1641 -> Printf.sprintf "%02x" (Char.code s1641.[i1641])))
+   in
+   let collected1641 = ref [] in
+   let p1641 _label1641 v1641 = collected1641 := v1641 :: !collected1641 in
+  (
+  (* token *)
+  p1641 "sub zero neg" (fo1641 (A1641.subtract_tokens (Some 0.) (Some (-1641.))));
+  p1641 "sub inf neginf" (fo1641 (A1641.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1641 "sub nan" (fo1641 (A1641.subtract_tokens (Some nan) (Some nan)));
+  p1641 "sub tiny" (fo1641 (A1641.subtract_tokens (Some 3282.) (Some 1641.5)));
+  p1641 "sum frac pair" (fo1641 (A1641.sum_tokens [Some 1641.5; Some (-1641.5); None]));
+  p1641 "sum big" (fo1641 (A1641.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1641 "sum two none" (fo1641 (A1641.sum_tokens [None; None]));
+  p1641 "sum cancel" (fo1641 (A1641.sum_tokens [Some 2.641; Some (-1.641); Some 3282.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1641 "visible neg o" (string_of_float (A1641.visible_output_tokens (usage (Some 3282.) (Some 3282.))));
+  p1641 "visible r half" (string_of_float (A1641.visible_output_tokens (usage (Some (-1641.)) (Some 0.))));
+  p1641 "visible neg pos r" (string_of_float (A1641.visible_output_tokens (usage None None)));
+  p1641 "visible none r" (string_of_float (A1641.visible_output_tokens (usage (Some 1641.) (Some (-3282.)))));
+  (* tool result *)
+  p1641 "trv text type" (js1641 (A1641.tool_result_value ~result_type:"error" (Json.String "e1641")));
+  p1641 "trv default type" (js1641 (A1641.tool_result_value (Json.Array [Json.Number "1641"])));
+  p1641 "trv empty type" (js1641 (A1641.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1641 "trv caps error" (js1641 (A1641.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1641 ("is_trv2 "^s) (b1641 (A1641.is_tool_result_value (parse1641 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1641"}|};
+     {|{"type":"content","value":1641}|}; {|{"type":"content","value":[{"type":"file","uri":"u1641"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1641|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1641 ("san2 "^l) (hex1641 (A1641.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1641");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1641 "sanjson str top" (js1641 (A1641.sanitize_json (Json.String "a1641\xed\xb0\x80")));
+  p1641 "sanjson key surrogate" (js1641 (A1641.sanitize_json (Json.Object [("k1641\xed\xa0\x80",Json.String "v1641")])));
+  p1641 "sanjson nested arr" (js1641 (A1641.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1641",Json.Array [Json.Object [("c1641",Json.String "\xed\xb0\x801641")]])]])])));
+  (* allow *)
+  p1641 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1641.Allow.atom lor A1641.Allow.collection) (A1641.Allow.all land A1641.Allow.special) (A1641.Allow.bool land A1641.Allow.str) (lnot 1641) (A1641.Allow.infinity land A1641.Allow.neg_infinity) (A1641.Allow.arr lor A1641.Allow.obj) (A1641.Allow.num land A1641.Allow.bool) (A1641.Allow.str lor A1641.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1641 ("repair2 "^String.escaped s) (String.escaped (A1641.repair_json s)))
+    [{|{"i":1641,}|}; "{'j':3282}"; {|"\udc00\ud800"|}; {|"\u1641"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1641 (match allow with None -> A1641.parse_partial s | Some a -> A1641.parse_partial ~allow:a s)
+    with A1641.Partial_json m -> "Partial:"^m | A1641.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1641 ("pp2 "^String.escaped s) (pp s))
+    ["0x1641"; "[1641,3282)"; {|{"a":1641)}|}; "\"x1641\"z"; "[1641:3282]"; "null1641"; "true1641"; "false1641";
+     "[.1641]"; "+1641"; "1641e+"; ".1641"; "\"t1641"; "[1641,3282;]"; {|{'a':1641}|};
+     "[1641e999]"; "\t[1641]\r"];
+  p1641 "pp allow num str2" (pp ~allow:A1641.Allow.num "true");
+  p1641 "pp allow str num2" (pp ~allow:A1641.Allow.str "null");
+  p1641 "pp allow arr obj2" (pp ~allow:A1641.Allow.arr "{\"a\":1641}");
+  p1641 "pp allow obj arr2" (pp ~allow:A1641.Allow.obj "\"s1641\"");
+  p1641 "pp allow inf neg2" (pp ~allow:A1641.Allow.infinity "-Infinity");
+  p1641 "pp allow neginf pos2" (pp ~allow:A1641.Allow.neg_infinity "Infinity");
+  p1641 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1641 "pp allow atom arr2" (pp ~allow:A1641.Allow.atom "{\"a\":1641}");
+  (* merge *)
+  p1641 "merge patch scalar over obj" (js1641 (A1641.merge_json (parse1641 {|{"a":1641}|}) (parse1641 {|{"a":{"b":3282}}|})));
+  p1641 "merge arr over arr" (js1641 (A1641.merge_json (parse1641 {|{"a":[1641]}|}) (parse1641 {|{"a":1641}|})));
+  p1641 "merge empty obj patch" (js1641 (A1641.merge_json (parse1641 {|{"a":1641}|}) (parse1641 {|{}|})));
+  p1641 "merge null base" (js1641 (A1641.merge_json Json.Null (parse1641 {|{"a":1641}|})));
+  p1641 "merge deep keep sibling" (js1641 (A1641.merge_json (parse1641 {|{"a":{"b":1641,"c":3282}}|}) (parse1641 {|{"a":{"c":4923}}|})));
+  p1641 "merge when in patch only" (js1641 (A1641.merge_json (parse1641 {|{"when":{"x":1641},"a":1641}|}) (parse1641 {|{"a":3282}|})));
+  p1641 "merge num base obj patch" (js1641 (A1641.merge_json (Json.String "s1641") (parse1641 {|{"a":1641}|})));
+  (* cost_matches *)
+  let cm w facts = match A1641.cost_matches (parse1641 w) facts with None -> "None" | Some v -> b1641 v in
+  p1641 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1641 "cm all both true" (cm {|{"all":[{"x":{"equals":1641}},{"y":{"equals":3282}}]}|} [("x",A1641.Fact_number 1641.);("y",A1641.Fact_number 1641.)]);
+  p1641 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1641}},{"y":{"equals":3282}}]}|} [("y",A1641.Fact_number 3282.)]);
+  p1641 "cm not missing" (cm {|{"not":{"x":{"equals":1641}}}|} [("x",A1641.Fact_number 1641.)]);
+  p1641 "cm not scalar" (cm {|{"not":"x1641"}|} []);
+  p1641 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1641.Fact_number 1641.)]);
+  p1641 "cm equals num vs str" (cm {|{"x":{"equals":1641}}|} [("x",A1641.Fact_string "1641")]);
+  p1641 "cm in nums" (cm {|{"x":{"in":[1641,3282]}}|} [("x",A1641.Fact_number 3282.)]);
+  p1641 "cm lt str bound" (cm {|{"x":{"lt":1641}}|} [("x",A1641.Fact_number 1641.)]);
+  p1641 "cm gte eq bound" (cm {|{"x":{"gte":3282}}|} [("x",A1641.Fact_number 1641.)]);
+  p1641 "cm lte over" (cm {|{"x":{"lte":3282}}|} [("x",A1641.Fact_number 3282.)]);
+  p1641 "cm unknown key cond" (cm {|{"x":{"neq":1641}}|} [("x",A1641.Fact_number 3282.)]);
+  (* override/factor *)
+  p1641 "override overrides null" (js1641 (A1641.cost_override (parse1641 {|{"price":1641,"overrides":null}|}) []));
+  p1641 "override string item" (js1641 (A1641.cost_override (parse1641 {|{"price":1641,"overrides":["x1641"]}|}) []));
+  p1641 "override no when match" (js1641 (A1641.cost_override (parse1641 {|{"price":1641,"overrides":[{"when":{"x":{"equals":1}},"price":3282},{"price":4923}]}|}) []));
+  p1641 "override when missing fact" (js1641 (A1641.cost_override (parse1641 {|{"price":1641,"overrides":[{"when":{"x":{"equals":1641}},"price":3282},{"price":4923}]}|}) []));
+  let cf f path = string_of_float (A1641.cost_factor_at (parse1641 f) path) in
+  p1641 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1641 "cf deep num" (cf {|{"a":{"b":3282}}|} ["a";"b"]);
+  p1641 "cf scalar mid path" (cf {|{"a":1641}|} ["a";"b"]);
+  p1641 "cf numeric string" (cf {|{"a":"x1641"}|} ["a"]);
+  p1641 "cf empty path obj" (cf {|1641|} []);
+  p1641 "cf arr leaf" (cf {|{"a":[1641,3282]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1641.estimate_cost (parse1641 cost) u facts) in
+  let u = A1641.empty_cost_usage in
+  p1641 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3282.; cache_read_input_tokens=Some 3282.} []);
+  p1641 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1641 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1641.; reasoning_tokens=Some 3282.} []);
+  p1641 "est websearch zero" (est {|{"webSearch":{"price":1641}}|} {u with web_searches=Some 2.} []);
+  p1641 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1641}]}|}
+    {u with input_tokens=Some 1641.} [("x",A1641.Fact_number 1.)]);
+  p1641 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1641}}}|} {u with media=[("audio","input",[("seconds",3282.)])]} []);
+  p1641 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1641000.; input_tokens=Some 3282.} []);
+  p1641 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1641.Fact_string s->s|A1641.Fact_number n->string_of_float n|A1641.Fact_bool x->b1641 x))
+    (A1641.cost_facts ~usage:usg ~body:(parse1641 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1641 "facts tier string" (facts {|{"service_tier":"flex1641","speed":"fast1641"}|} Turn.empty_usage None);
+  p1641 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1641 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3282.; cacheReadInputTokens=Some 3282.} None);
+  p1641 "trim no slash" (String.escaped (A1641.trim_base_url "http://h1641/api/"));
+  p1641 "trim empty" (String.escaped (A1641.trim_base_url "/"));
+  p1641 "encode reserved" (A1641.encode_uri_component "a+b=c&d");
+  p1641 "encode tilde bang" (A1641.encode_uri_component "!1641*()");
+  p1641 "encode space pct" (A1641.encode_uri_component "x@y:z1641");
+  List.iter (fun s -> p1641 ("valid2 "^s) (b1641 (A1641.valid_url s)))
+    ["http://h1641:80/x"; "wss://h/x1641"; "https://h/%2"; "http://h1641-";
+     "https://h/p#1641"; "http://[::1]"; "http://h:0"; "http://.h1641"];
+  p1641 "query append second" (A1641.apply_query "http://h/p#frag" [("z",["1641"])]);
+  p1641 "query empty val" (A1641.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1641 "query dup keys list" (A1641.apply_query "http://h/p?a=0" [("a",["1641";"3282"])]);
+  p1641 "query multi vals2" (A1641.apply_query "http://h/p" [("a",[]);("b",["1641"])]);
+  p1641 "render slash path" (match A1641.endpoint_render ~base_url:"http://h/api/" ~path:"v1641" () with Ok s->s|Error e->e);
+  p1641 "render query list" (match A1641.endpoint_render ~base_url:"http://h/" ~path:"/v1641" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1641 "render no base path" (match A1641.endpoint_render ~base_url:"" ~path:"/v1641" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1641.history_message = { role; content } in
+  let call id name ns pe = A1641.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1641.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1641.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1641.History_text t -> "text:"^t | A1641.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1641.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1641 r.result | A1641.History_file j -> "file:"^js1641 j) m.content)^"]") msgs) in
+  let txt v = parse1641 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1641 "norm call result same msg" (show (A1641.normalize_tool_history [msg "assistant" [A1641.History_text "first1641"]; msg "assistant" [call "c1641" "f1641" None false];
+    msg "tool" [res "c1641" "f1641" None false (txt "ok1641")]]));
+  p1641 "norm pe call only" (show (A1641.normalize_tool_history [msg "assistant" [call "1641" "h1641" (Some "ns1641") true]; msg "tool" [res "1641" "h1641" (Some "ns1641") true (txt "ok1641")]]));
+  p1641 "norm dup result" (show (A1641.normalize_tool_history [msg "assistant" [call "1641" "f" None false; call "3282" "g" None true];
+    msg "tool" [res "1641" "f" None false (txt "a1641"); res "3282" "g" None true (txt "dup1641")]]));
+  p1641 "norm system only" (show (A1641.normalize_tool_history [msg "system" [A1641.History_text "dev1641"]]));
+  p1641 "norm file part" (show (A1641.normalize_tool_history [msg "user" [A1641.History_file (parse1641 {|{"uri":"u1641.png","mime":"image/png"}|})]]));
+  p1641 "norm ns mismatch" (show (A1641.normalize_tool_history [msg "assistant" [call "1641" "f" (Some "a1641") false];
+    msg "tool" [res "1641" "f" None false (txt "x1641")]]));
+  p1641 "norm assistant mid" (show (A1641.normalize_tool_history [msg "assistant" [A1641.History_text "mid1641"]; msg "tool" [res "1641" "f" None false (txt "x1641")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1641.Fold_text t -> "T:"^t.text | A1641.Fold_reasoning r -> "R:"^r.text
+    | A1641.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1641.Fold_tool_result r -> "Res:"^r.id
+    | A1641.Fold_compaction c -> "Comp:"^c.provider) (A1641.fold_content st)) in
+  let fold evs = let st = A1641.fold_empty () in List.iter (fun e -> ignore (A1641.fold_reduce st e)) evs; st in
+  p1641 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1641";text="a1641";native=None};
+    Turn.Reasoning_delta{id="3282";text="r1641";native=None}; Turn.Text_delta{id="1641";text="b1641";native=None}]));
+  p1641 "fold complete stop" (match A1641.fold_complete (fold [Turn.Text_delta{id="1";text="yo1641";native=None};
+    Turn.Text_delta{id="1";text="more1641";native=None}]) with Some _ -> "some" | None -> "none");
+  p1641 "fold partial reasoning" (match A1641.partial_of_fold (fold [Turn.Reasoning_delta{id="1641";text="part1641";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1641 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1641a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1641b";name="g1641";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1641.fold_tool_call) -> c.id) (A1641.fold_tool_calls st)));
+  p1641 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1641 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1641";native=None}]));
+  p1641 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1641 = A1641.Auth in
+  p1641 "secret placeholder2" (b1641 (A1641.Secret.is_placeholder (A1641.Secret.make "placeholder1641")) ^ b1641 (A1641.Secret.is_placeholder (A1641.Secret.make ""))
+    ^ A1641.Secret.to_string (A1641.Secret.make "sk-1641") ^ js1641 (A1641.Secret.to_json (A1641.Secret.make "sk-1641")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1641.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1641 "auth get header exact" (match Au1641.get_header [("X-A","1641");("x-a","3282")] "x-a" with Some v -> v | None -> "none");
+  p1641 "auth set replace dup" (hdrs (Au1641.set_header [("X-A","1641");("x-a","3282")] "X-A" "4923"));
+  p1641 "auth remove exact" (hdrs (Au1641.remove_header [("X-A","1641");("X-B","3282")] "x-b"));
+  p1641 "auth bearer value" (apply (Au1641.bearer "tok1641") []);
+  p1641 "auth header empty name" (apply (Au1641.header "X-1641" "") []);
+  p1641 "auth api_key env first" (apply (Au1641.from_authentication ~env:(fun n -> if n="K2" then Some "v1641" else None) (Au1641.api_key ["K1";"K2"]) None) []);
+  p1641 "auth api_key env none" (apply (Au1641.from_authentication ~env:(fun _ -> Some "env1641") (Au1641.api_key ["K1641"]) None) []);
+  p1641 "auth api_key explicit none" (apply (Au1641.from_authentication ~env:(fun _ -> Some "env1641") (Au1641.api_key ["K"]) (Some (Some "tok1641"))) []);
+  p1641 "auth custom error" (apply (Au1641.custom (fun hs -> Ok hs)) [("a1641","b1641")]);
+  p1641 "auth and_then both ok" (apply (Au1641.and_then (Au1641.header "a" "1641") (Au1641.header "a" "3282")) []);
+  p1641 "auth or_else second" (apply (Au1641.or_else (Au1641.custom (fun _ -> Error (Au1641.missing "x1641"))) (Au1641.header "c" "3282")) []);
+  p1641 "auth to_ai_error named" (let (t,m) = Au1641.to_ai_error (Au1641.missing "K1641") in t^":"^m);
+  p1641 "auth config env set" (apply (Au1641.credential_bearer (Au1641.config ~env:(fun _ -> Some "env1641") "K1641")) []);
+  (* media *)
+  p1641 "kind forms4" (String.concat "," (List.map M1641.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1641 ("detect2 "^l) (match M1641.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1641","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1641 ("ext2 "^s) (match M1641.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1641 "filetype upper ext" (match M1641.file_media_type "junk1641" "photo1641.PNG" with Some t -> t | None -> "none");
+  p1641 "filetype dotfile" (match M1641.file_media_type "junk1641" "noext1641" with Some t -> t | None -> "none");
+  let asset a = a.M1641.media_type ^ "|" ^ (match a.M1641.source with M1641.Bytes r -> "bytes:"^hex1641 r.data | M1641.Base64 r -> "b64:"^r.data | M1641.Url r -> "url:"^r.url | M1641.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1641.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1641 ("dataurl4 "^s) (tryasset (fun () -> M1641.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1641 "parse data url b64" (match M1641.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1641 ("isb64d "^String.escaped s) (b1641 (M1641.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1641 ("decodeheadd "^String.escaped s) (hex1641 (M1641.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1641 "b64 encode3" (String.concat "," (List.map M1641.base64_encode [""; "a"; "ab"; "\x00\x01"; "3282"]));
+  p1641 "make string url" (tryasset (fun () -> M1641.make (M1641.String_input "https://h/x1641.jpg")));
+  p1641 "make bytes png" (tryasset (fun () -> M1641.make (M1641.Bytes_input "GIF89a1641")));
+  p1641 "image data url" (tryasset (fun () -> M1641.image (M1641.String_input "https://h/x1641.mp4")));
+  p1641 "inline bytes2" (match M1641.inline (M1641.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1641 "inline url" (match M1641.inline (M1641.url ~media_type:"video/mp4" "https://h/i1641.mp4") with Some _ -> "some" | None -> "none");
+  p1641 "is_image forms2" (String.concat "," (List.map (fun mt -> b1641 (M1641.is_image_asset (M1641.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1641 "source b64 json" (js1641 (M1641.source_to_json (M1641.Base64 {data="QQ==";media_type="image/gif"})));
+  p1641 "source ref json" (js1641 (M1641.source_to_json (M1641.Ref {provider="openai";id="f1641";media_type=Some "image/png"})));
+  p1641 "source of json ref" (match M1641.source_of_json (parse1641 {|{"type":"url","url":"https://h/z1641.png"}|}) with Some s -> js1641 (M1641.source_to_json s) | None -> "none");
+  p1641 "asset json plain" (js1641 (M1641.asset_to_json (M1641.bytes ~media_type:"image/gif" "GIF89a")));
+  p1641 "local https ok" (match M1641.local_file_rejection (M1641.url "file:///tmp/x1641.png") with Some m -> m | None -> "none");
+  p1641 "expires set" (fo1641 (M1641.expires_at (M1641.url ~expires_at:1641. "https://h/x")));
+  p1641 "from tool file https" (asset (M1641.from_tool_file ~uri:"https://h/t1641.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1641.No_explicit -> "none" | C1641.Explicit_all -> "all" | C1641.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1641 ("gateway4 "^s) (expl (C1641.gateway_cache s)))
+    ["anthropic/claude-1641"; "azure/gpt-1641"; "vertex/gemini-1641"; "cohere/x1641"; "xai/x1641"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1641.r_tools r.C1641.r_system
+    (match r.C1641.r_messages with None -> "none" | Some C1641.Latest_user_message -> "user" | Some C1641.Latest_assistant -> "asst" | Some (C1641.Tail n) -> "tail"^string_of_int n) in
+  p1641 "resolve object tail" (resolved (C1641.resolve (Some (C1641.Object {tools=Some true;system=Some true;messages=Some (Some (C1641.Tail 0));ttl=Some "1h"}))));
+  p1641 "resolve object none-msg" (resolved (C1641.resolve (Some (C1641.Object {tools=Some true;system=Some true;messages=Some (Some C1641.Latest_assistant);ttl=Some "24h"}))));
+  p1641 "resolve absent" (resolved (C1641.resolve None));
+  p1641 "select no-explicit auto" (resolved (C1641.select_policy C1641.No_explicit None));
+  p1641 "select targets auto2" (resolved (C1641.select_policy (C1641.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1641.part = { kind; cache } in
+  let hint ttl : C1641.hint = { ttl } in
+  let req tools system messages cache explicit : C1641.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1641:C1641.part) = p1641.kind^(match p1641.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1641.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1641.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1641.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1641.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1641.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1641.messages)^"]" in
+  let msgc role kinds : C1641.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1641 "cache auto tools sys" (showreq (C1641.apply (req [C1641.Tool{name="b1641";cache=None};C1641.Namespace{name="ns1641";tools=[C1641.Tool{name="a1641";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1641.Auto) C1641.Explicit_all)));
+  p1641 "cache manual tool hint2" (showreq (C1641.with_manual (req [C1641.Tool{name="t1641";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1641.Explicit_all)
+    {C1641.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1641 "cache manual mixed oob" (showreq (C1641.with_manual (req [] [] [] None C1641.Explicit_all)
+    {C1641.tool_hints=[(-1,hint None)];system_hints=[(1641,hint None)];message_hints=[((0,1641),hint None)]}));
+  p1641 "breakpoints cap0" (let bp = C1641.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1641.max_breakpoints);
+  p1641 "cache control hint5m" (let bp = C1641.new_breakpoints () in
+    match C1641.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1641 j | None -> "none");
+  p1641 "cache control drain" (let bp = C1641.new_breakpoints ~cap:2 () in
+    let first = C1641.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1641.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1641 "places none policy" (b1641 (C1641.places_markers (req [] [] [] None C1641.No_explicit)));
+  p1641 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1641 v) (C1641.openai_ttl_fields C1641.Explicit_all (Some (C1641.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1641 "manual of applied2" (let r = C1641.apply (req [C1641.Tool{name="t1641";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1641.Auto) C1641.Explicit_all) in
+    let m = C1641.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1641 "partial to json2" (js1641 (A1641.partial_to_json {A1641.text=""}));
+  p1641 "partial of json text" (match A1641.partial_of_json (parse1641 {|{"text":"hi1641"}|}) with Some x -> x.text | None -> "none");
+  p1641 "partial of json scalar" (match A1641.partial_of_json (parse1641 {|{"text":1641}|}) with Some x -> x.text | None -> "none");
+  p1641 "with partial set" (let e = {A1641.reason_tag="Y1641";message="m1641";partial=None} in
+    match (A1641.with_partial e (Some {A1641.text=""})).partial with Some x -> x.text | None -> "none");
+  p1641 "with partial keep" (let e = {A1641.reason_tag="Y1641";message="m1641";partial=Some {A1641.text=""}} in
+    match (A1641.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1641 = A1641.Extraction in
+  p1641 "ext consts2" (E1641.provider ^ "|" ^ E1641.route_name ^ "|" ^ string_of_int (List.length E1641.answer_types));
+  p1641 "ext endpoint plain" (E1641.endpoint_path "/a/b1641/" ^ "|" ^ E1641.endpoint_path "");
+  p1641 "ext body plain" (js1641 (E1641.body ~model_id:"m1641" ~input:"" ~fields:[] ()));
+  p1641 "ext validate bogus" (match E1641.validate_fields [("f1641", parse1641 {|{"type":"bogus1641"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1641 "ext is answer3" (String.concat "," (List.map (fun t -> b1641 (E1641.is_answer_type t)) ["boolean";"estimate";"bogus1641";""]));
+  let dec t s = match E1641.decode_answer t (parse1641 s) with Ok j -> js1641 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1641 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1641}|}); ("number",{|{"value":"1641"}|});
+     ("date",{|{"value":1641}|}); ("list",{|{"value":"x1641"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1641.decode_response ~fields (parse1641 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1641 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1641 u.inputTokens^"/"^fo1641 u.outputTokens^"/"^fo1641 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1641 "ext resp two fields" (resp [("f",parse1641 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1641"}}}}|});
+  p1641 "ext resp extra answer" (resp [("f",parse1641 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1641}}}}|});
+  p1641 "ext resp empty env" (resp [("f",parse1641 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1641 = A1641.Compaction in
+  p1641 "comp part full" (match Cp1641.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1641");("encrypted",Message.String "enc1641")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1641 "comp part summary only2" (match Cp1641.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1641")]) with
+    Some c -> c.provider | None -> "none");
+  p1641 "comp part null" (match Cp1641.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1641 "comp resp with usage" (match Cp1641.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1641 (u <> None) | None -> "none");
+  p1641 "comp resp scalar" (match Cp1641.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1641 "comp can forms2" (String.concat "," (List.map (fun m -> b1641 (Cp1641.can_compact ?mechanism:m Cp1641.no_compact_api))
+    [Some "endpoint"; Some "trigger1641"; Some ""]));
+  p1641 "comp unsupported trigger2" (match Cp1641.unsupported_compaction ~provider:"p1641" ~route:"r1641" ~mechanism:"endpoint1641" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1641 "comp unsupported endpoint2" (match Cp1641.unsupported_compaction ~provider:"p1641" ~route:"r1641" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1641 = A1641.Request_encoding in
+  p1641 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1641.of_string s with Some e -> Re1641.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1641 "enc threshold2" (string_of_int (Re1641.fast_gzip_threshold / 1641));
+  p1641 "enc headers gzip" (let (hs, body) = Re1641.headers ~encoding:Re1641.Zstd "hi1641" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1641 "enc compress small" (match Re1641.compress "x1641" (Some Re1641.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1641 "enc compress none enc" (match Re1641.compress "x1641" (Some Re1641.None_encoding) with Some _ -> "some" | None -> "none");
+  p1641 "enc decompress plain" (match Re1641.decompress Re1641.Gzip "not-gzip1641" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1641 = A1641.Route_adapter in
+  let proto : (Json.t, string, int) R1641.protocol = { id="p1641";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1641.http ~name:"n1641" ~kind:"k1641" ~protocol:proto ~path:"v1641" in
+  let model = { R1641.id="m1641"; provider="prov1641"; api } in
+  let reqh = R1641.request ~model:{model with api=R1641.with_base_url api "http://h/base1641/"} ~prompt:"hi1641" in
+  p1641 "route compile slash" (match R1641.compile reqh with Ok pr -> pr.url ^ " " ^ js1641 pr.body | Error e -> e.message);
+  p1641 "route terminal ok" (match R1641.require_terminal ~route:"r1641"
+      [Turn.Text_delta{id="1";text="hi1641";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1641 "route terminal no finish" (match R1641.require_terminal ~route:"r1641"
+      [Turn.Text_delta{id="1";text="hi1641";native=None}; Turn.Text_delta{id="2";text="more1641";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1641 "route stream empty" (match R1641.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1641 "route generate finish2" (match R1641.generate ~send:(fun ~url:_ ~body:_ -> "a1641\nb1641\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1641 = List.rev !collected1641 in
+   let slice1641 a1641 b1641 =
+     List.filteri (fun i1641 _ -> i1641 >= a1641 && i1641 < b1641) all1641
+   in
+   check "D1641 1 token sub sum"
+     (slice1641 0 8 =
+      [
+        "1641.";
+        "0.";
+        "nan";
+        "1640.5";
+        "0.";
+        "-inf";
+        "None";
+        "3283." ])
+   ;
+   check "D1641 2 visible tool-result"
+     (slice1641 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "4923.";
+        "{\"type\":\"error\",\"value\":\"e1641\"}";
+        "{\"type\":\"json\",\"value\":[1641]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1641 3 is-value sanitize"
+     (slice1641 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1641 4 sanitize json allow repair"
+     (slice1641 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1641 5 repair parse-partial"
+     (slice1641 32 40 =
+      [
+        "780d0a7931363431";
+        "0b1b";
+        "e29da4";
+        "\"a1641\239\191\189\"";
+        "{\"k1641\239\191\189\":\"v1641\"}";
+        "{\"a\":[{\"b1641\":[{\"c1641\":\"\239\191\1891641\"}]}]}";
+        "511 496 0 -1642 0 12 0 13";
+        "{\\\"i\\\":1641,}" ])
+   ;
+   check "D1641 6 parse-partial shapes"
+     (slice1641 40 48 =
+      [
+        "{'j':3282}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1641\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1641]";
+        "{}" ])
+   ;
+   check "D1641 7 parse-partial allow merge"
+     (slice1641 48 56 =
+      [
+        "\"x1641\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1641" ])
+   ;
+   check "D1641 8 merge cost-matches"
+     (slice1641 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1641\"";
+        "[1641]";
+        "{}";
+        "[1641e999]";
+        "[1641]";
+        "true";
+        "null" ])
+   ;
+   check "D1641 9 cost-matches ops"
+     (slice1641 64 72 =
+      [
+        "{\"a\":1641}";
+        "\"s1641\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1641}";
+        "{\"a\":{\"b\":3282}}";
+        "{\"a\":1641}" ])
+   ;
+   check "D1641 10 override factor"
+     (slice1641 72 80 =
+      [
+        "{\"a\":1641}";
+        "{\"a\":1641}";
+        "{\"a\":{\"b\":1641,\"c\":4923}}";
+        "{\"when\":{\"x\":1641},\"a\":3282}";
+        "{\"a\":1641}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1641 11 factor estimate"
+     (slice1641 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1641 12 estimate facts trim encode"
+     (slice1641 88 96 =
+      [
+        "false";
+        "{\"price\":1641,\"overrides\":null}";
+        "{\"price\":1641,\"overrides\":[\"x1641\"]}";
+        "{\"price\":1641,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":3282},{\"price\":4923}]}";
+        "{\"price\":1641,\"overrides\":[{\"when\":{\"x\":{\"equals\":1641}},\"price\":3282},{\"price\":4923}]}";
+        "1.";
+        "3282.";
+        "1641." ])
+   ;
+   check "D1641 13 encode valid-url"
+     (slice1641 96 104 =
+      [
+        "1.";
+        "1641.";
+        "1.";
+        "0.";
+        "0.";
+        "3282.";
+        "3.282";
+        "3282." ])
+   ;
+   check "D1641 14 valid-url query endpoint"
+     (slice1641 104 112 =
+      [
+        "5385762.";
+        "1641.";
+        "inf";
+        "serviceTier=flex1641,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3282.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1641/api";
+        "" ])
+   ;
+   check "D1641 15 endpoint normalize"
+     (slice1641 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1641*()";
+        "x%40y%3Az1641";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1641 16 normalize fold"
+     (slice1641 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1641";
+        "http://h/p?b=";
+        "http://h/p?a=1641&a=3282";
+        "http://h/p?b=1641";
+        "http://h/apiv1641" ])
+   ;
+   check "D1641 17 fold secret auth"
+     (slice1641 128 136 =
+      [
+        "http://h/v1641?";
+        "InvalidRequest: Invalid request URL: /v1641";
+        "assistant:[text:first1641] | assistant:[call:c1641/f1641] | tool:[res:c1641/f1641={\"type\":\"text\",\"value\":\"ok1641\"}]";
+        "assistant:[call:1641/h1641] | tool:[res:1641/h1641={\"type\":\"text\",\"value\":\"ok1641\"}]";
+        "assistant:[call:1641/f,call:3282/g] | tool:[res:1641/f={\"type\":\"text\",\"value\":\"a1641\"},res:3282/g={\"type\":\"text\",\"value\":\"dup1641\"}]";
+        "system:[text:dev1641]";
+        "user:[file:{\"uri\":\"u1641.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1641/f] | tool:[res:1641/f={\"type\":\"text\",\"value\":\"x1641\"}]" ])
+   ;
+   check "D1641 18 auth headers api-key"
+     (slice1641 136 144 =
+      [
+        "assistant:[text:mid1641] | tool:[res:1641/f={\"type\":\"text\",\"value\":\"x1641\"}]";
+        "T:a1641b1641,R:r1641";
+        "none";
+        "None";
+        "t1641a,t1641b";
+        "";
+        "T:ab1641";
+        "R:r" ])
+   ;
+   check "D1641 19 auth custom media kind"
+     (slice1641 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1641";
+        "x-a=4923";
+        "X-A=1641";
+        "Ok authorization=Bearer tok1641";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1641";
+        "Ok authorization=Bearer env1641" ])
+   ;
+   check "D1641 20 media detect extension"
+     (slice1641 152 160 =
+      [
+        "Ok authorization=Bearer tok1641";
+        "Ok a1641=b1641";
+        "Ok a=3282";
+        "Ok c=3282";
+        "Authentication:Missing auth credential: K1641";
+        "Ok authorization=Bearer env1641";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1641 21 media data-url base64"
+     (slice1641 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1641 22 base64 make inline"
+     (slice1641 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1641 23 inline source asset"
+     (slice1641 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1641 24 asset gateway resolve"
+     (slice1641 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MzI4Mg==";
+        "application/octet-stream|url:https://h/x1641.jpg";
+        "image/gif|bytes:47494638396131363431";
+        "application/octet-stream|url:https://h/x1641.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1641 25 resolve select cache"
+     (slice1641 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1641\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1641.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1641.";
+        "audio/mpeg|url:https://h/t1641.mp3";
+        "all" ])
+   ;
+   check "D1641 26 cache manual breakpoints"
+     (slice1641 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1641 27 breakpoints places partial"
+     (slice1641 208 216 =
+      [
+        "false true none";
+        "tools[b1641,ns1641(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1641] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1641 28 partial extraction"
+     (slice1641 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1641";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1641 29 extraction decode response"
+     (slice1641 224 232 =
+      [
+        "//a/b1641/|/";
+        "{\"model\":\"m1641\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1641 30 compaction encoding"
+     (slice1641 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1641\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1641/-";
+        "none";
+        "none" ])
+   ;
+   check "D1641 31 encoding route"
+     (slice1641 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1641";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1277";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1641 32 route terminal stream"
+     (slice1641 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1641/v1641 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_b ok"
