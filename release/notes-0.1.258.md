@@ -26,3 +26,4 @@ Chat search browser gate seed shape fixed.
 Seed png fixed.
 Seed pdf fixed.
 Gate flow fixed.
+Frontend media projection fixed.
