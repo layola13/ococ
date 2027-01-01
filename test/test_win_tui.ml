@@ -108,7 +108,9 @@ let () =
      Enter key must decode to one event, or the queued LF
      selects the first row of the dialog the CR just opened
      (event_key_string maps LF to "return"). CR CR stays two
-     Enter presses; CRLF inside bracketed paste is text. *)
+     Enter presses; CRLF inside bracketed paste is pasted
+     text and merges to a single LF newline (Windows
+     clipboard CRLF must not double every pasted line). *)
   let drain decoder =
     let rec go acc =
       match Tui_notty.decoder_next decoder with
@@ -129,9 +131,12 @@ let () =
   let decoder = Tui_notty.create_input_decoder () in
   Tui_notty.decoder_feed decoder "\027[200~a\r\nb\027[201~";
   let events = drain decoder in
-  (* Paste Start, a, CR, LF, b, Paste End: coalescing the
-     pasted CRLF would drop one of the six. *)
-  check "paste CRLF kept as paste text" (List.length events = 6);
+  (* Paste Start, a, LF, b, Paste End: the pasted CRLF
+     merges to one LF newline event. *)
+  check "paste CRLF merges to one LF newline"
+    (List.length events = 5
+    && Tui_notty.is_newline (List.nth events 2)
+    && not (Tui_notty.is_return (List.nth events 2)));
 
   (* Platform.Process.select readiness for non-socket fds: a regular file
      and the null device are readable immediately on every
