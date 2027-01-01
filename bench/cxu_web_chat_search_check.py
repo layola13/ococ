@@ -26,6 +26,8 @@ await page.goto(`${base}/cxu-web`, { waitUntil: "domcontentloaded", timeout: 600
 await page.waitForTimeout(4000);
 const skip = page.getByText("Skip guide", { exact: true }).first();
 if (await skip.count()) { await skip.click(); await page.waitForTimeout(800); }
+const showHistory = page.locator("button[aria-label='Show history panel']").first();
+if (await showHistory.count()) { await showHistory.click().catch(() => {}); await page.waitForTimeout(1500); }
 const row = page.getByText("searchseed session").last();
 await row.waitFor({ timeout: 30000 });
 await row.click(); await page.waitForTimeout(2500);
@@ -152,6 +154,9 @@ def main():
                                   "uri": "data:application/pdf;base64,JVBERi0xLjQK"}]})
         print("seed prompt", st, json.dumps(resp)[:200])
         assert st in (200, 201, 204), (st, resp)
+        st, _ = api(f"/api/session/{sid}", method="PATCH", basic=True,
+                    body={"title": "searchseed session"})
+        print("title patch", st)
         time.sleep(2)
 
         js = os.path.join(tmp, "js"); os.makedirs(js)
