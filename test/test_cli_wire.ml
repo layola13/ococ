@@ -129,13 +129,15 @@ let () =
       active_credential = (fun _ -> None);
       command_of = (fun ~integration_id:_ ~method_id:_ -> None);
       litellm_base_url = None;
+      litellm_gateways = [];
     }
   in
   let saved = ref [] in
   let service =
     Cli_wire.identity_service ~env ~entries ~credentials
       ~save:(fun ~integration_id value ->
-        saved := (integration_id, value) :: !saved)
+        saved := (integration_id, value) :: !saved;
+        Ok ())
   in
   (* provider resolve: identity token in headers, no configured key *)
   let snapshot : Models_catalog.snapshot =

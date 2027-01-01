@@ -5594,6 +5594,7 @@ let oauth_env state : Oauth_exec.env =
                         methods
                   | _ -> None));
     litellm_base_url = None;
+      litellm_gateways = [];
   }
 
 let oauth_executor state =

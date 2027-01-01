@@ -276,19 +276,37 @@ let responses_effort effort =
       ("include", encrypted_reasoning);
     ]
 
+(* variant.ts (#74258): on Responses APIs a declared "disabled"
+   effort appears as the Persistent variant (after max), spelled
+   reasoningEffort "disabled" on the wire. Chat/Messages routes
+   keep their own effort lists and never gain Persistent here. *)
+let responses_variants values =
+  let persistent =
+    List.mem "disabled" values || List.mem "persistent" values
+  in
+  let plain =
+    List.filter
+      (fun effort -> effort <> "disabled" && effort <> "persistent")
+      values
+  in
+  efforts plain responses_effort
+  @
+  if persistent then
+    [ variant "persistent" (responses_effort "disabled") ]
+  else []
+
 let openai_responses _model support _supports =
   match support with
   | Effort values ->
-      efforts
+      responses_variants
         (Option.value values
            ~default:([ "none"; "minimal" ] @ efforts_default @ [ "xhigh" ]))
-        responses_effort
   | _ -> []
 
 let open_responses _model support _supports =
   match support with
   | Effort values ->
-      efforts (Option.value values ~default:efforts_default) responses_effort
+      responses_variants (Option.value values ~default:efforts_default)
   | _ -> []
 
 let google_interactions _model support supports =

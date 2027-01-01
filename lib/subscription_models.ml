@@ -429,6 +429,10 @@ module Litellm = struct
     vision : bool;
     pdf : bool;
     reasoning : bool;
+    (* /v1/model/info reasoning_effort_levels +
+       default_reasoning_effort (#69752). *)
+    efforts : string list;
+    default_effort : string option;
     cost : Models_catalog.cost option;
   }
 
@@ -528,6 +532,28 @@ module Litellm = struct
                  vision = all "supports_vision";
                  pdf = all "supports_pdf_input";
                  reasoning = all "supports_reasoning";
+                 efforts =
+                   (let levels info =
+                      match field "reasoning_effort_levels" info with
+                      | Some (Json.Array items) ->
+                          List.filter_map Json.as_string items
+                      | _ -> []
+                    in
+                    match infos with
+                    | [] -> []
+                    | first_info :: rest ->
+                        List.filter
+                          (fun level ->
+                            List.for_all
+                              (fun info ->
+                                let declared = levels info in
+                                declared = [] || List.mem level declared)
+                              rest)
+                          (levels first_info));
+                 default_effort =
+                   List.find_map
+                     (fun info -> fstring "default_reasoning_effort" info)
+                     infos;
                  cost;
                })
 
@@ -555,7 +581,8 @@ module Litellm = struct
            | _ -> None)
     |> group ~listed:true
 
-  let apply ~configured (existing : Models_catalog.model_info list) discovered =
+  let apply ?(provider_id = "litellm") ~configured
+      (existing : Models_catalog.model_info list) discovered =
     List.map
       (fun item ->
         let base =
@@ -565,12 +592,36 @@ module Litellm = struct
               existing
           with
           | Some model -> model
-          | None -> Models_catalog.empty_model "litellm" item.id
+          | None -> Models_catalog.empty_model provider_id item.id
         in
         {
           base with
-          Models_catalog.model_id = item.id;
+          Models_catalog.provider_id;
+          model_id = item.id;
           name = item.id;
+          variants =
+            (if item.efforts = [] then base.variants
+             else
+               List.map
+                 (fun effort ->
+                   ({
+                      Models_catalog.id = effort;
+                      settings =
+                        Some
+                          (Json.Object
+                             [ ("reasoningEffort", Json.String effort) ]);
+                      headers = None;
+                      body = None;
+                    }
+                     : Models_catalog.variant))
+                 item.efforts);
+          settings =
+            (match item.default_effort with
+             | Some effort when List.mem effort item.efforts ->
+                 Some
+                   (merge_settings base.settings
+                      [ ("reasoningEffort", Json.String effort) ])
+             | _ -> base.settings);
           capabilities =
             (if (not item.listed) || not (List.mem item.id configured) then
                {

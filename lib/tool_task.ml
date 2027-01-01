@@ -306,11 +306,11 @@ module Subagent = struct
     { id = ref.model_id; providerID = ref.provider_id; variant = ref.variant }
 
   (* A subagent is an independent conversation; don't implicitly
-     inherit persistent reasoning. *)
+     inherit persistent reasoning, on any Responses provider
+     (#74258: no subagent inheritance). *)
   let inherited_model (parent : Session.t) =
     match parent.model with
-    | Some ({ providerID = "openai"; variant = Some "persistent"; _ } as ref)
-      ->
+    | Some ({ variant = Some "persistent"; _ } as ref) ->
         Some { ref with variant = None }
     | model -> model
 

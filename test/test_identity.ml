@@ -80,6 +80,7 @@ let make_env handler : Oauth_exec.env =
     active_credential = (fun _ -> None);
     command_of = (fun ~integration_id:_ ~method_id:_ -> None);
     litellm_base_url = None;
+      litellm_gateways = [];
   }
 
 let respond status body : Oauth_exec.http_response =

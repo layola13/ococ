@@ -31,6 +31,7 @@ let make_env transport =
     active_credential = (fun _ -> None);
     command_of = (fun ~integration_id:_ ~method_id:_ -> None);
     litellm_base_url = None;
+      litellm_gateways = [];
   }
 
 let ok_json body = Ok { Oauth_exec.status = 200; headers = []; body }
@@ -214,7 +215,7 @@ let () =
         else Error ("unexpected " ^ request.url))
   in
   check "console supported"
-    (Oauth_exec.supported ~integration_id:"opencode" ~method_id:"device");
+    (Oauth_exec.supported ~litellm_gateways:[] ~integration_id:"opencode" ~method_id:"device");
   let executor = Oauth_exec.create env in
   let attempt =
     match

@@ -50,6 +50,10 @@ type env = {
   command_of : integration_id:string -> method_id:string -> string list option;
   (* Configured LiteLLM baseURL (settings), if any. *)
   litellm_base_url : string option;
+  (* Named LiteLLM gateways (#75096): (integration id, configured
+     baseURL) for every canonical="litellm" provider; browser
+     sign-in dispatches per gateway, env fallback is built-in only. *)
+  litellm_gateways : (string * string option) list;
 }
 
 let attempt_lifetime_ms = 10 * 60 * 1000
@@ -2966,15 +2970,22 @@ let litellm_post env ~url ~json ~form =
         Error
           (Printf.sprintf "LiteLLM refused the sign-in: %s" reason)
 
-let litellm_authorize env answer =
+let litellm_authorize env ~integration_id answer =
   let root =
     let candidates =
-      [
-        env.litellm_base_url;
-        answer_string answer "baseURL";
-        env.getenv "LITELLM_BASE_URL";
-        env.getenv "LITELLM_PROXY_URL";
-      ]
+      (if integration_id = "litellm" then
+         [
+           env.litellm_base_url;
+           answer_string answer "baseURL";
+           env.getenv "LITELLM_BASE_URL";
+           env.getenv "LITELLM_PROXY_URL";
+         ]
+       else
+         [
+           List.assoc_opt integration_id env.litellm_gateways
+           |> Option.join;
+           answer_string answer "baseURL";
+         ])
     in
     List.find_map
       (fun candidate ->
@@ -3693,7 +3704,10 @@ let authorize env ~integration_id ~method_id ~answer =
   | "google-ai-plan", "google" -> google_authorize env
   | "poe", "browser" -> poe_authorize env
   | "snowflake-cortex", "browser" -> snowflake_authorize env answer
-  | "litellm", "browser" -> litellm_authorize env answer
+  | "litellm", "browser" ->
+      litellm_authorize env ~integration_id answer
+  | _, "browser" when List.mem_assoc integration_id env.litellm_gateways ->
+      litellm_authorize env ~integration_id answer
   | "digitalocean", "browser" -> digitalocean_authorize env
   | "opencode", "device" -> console_authorize env answer
   | _ ->
@@ -3701,7 +3715,7 @@ let authorize env ~integration_id ~method_id ~answer =
         (Printf.sprintf "OAuth method not found: %s/%s" integration_id
            method_id)
 
-let supported ~integration_id ~method_id =
+let supported ~litellm_gateways ~integration_id ~method_id =
   match (integration_id, method_id) with
   | "github-copilot", "device"
   | "xai", ("device" | "browser")
@@ -3714,6 +3728,7 @@ let supported ~integration_id ~method_id =
   | "digitalocean", "browser"
   | "opencode", "device" ->
       true
+  | _, "browser" when List.mem_assoc integration_id litellm_gateways -> true
   | _ -> false
 
 (* --- command methods (integration.ts connectCommand) --- *)
@@ -4608,6 +4623,11 @@ let refresh_impl env ~integration_id value =
       Some (snowflake_refresh env value)
   | "poe", Credential.OAuth { method_id = "browser"; _ } ->
       Some (poe_refresh env value)
+  (* Named LiteLLM gateways renew through their own sign-in
+     metadata (endpoints are per-gateway). *)
+  | _, Credential.OAuth { method_id = "browser"; metadata; _ }
+    when litellm_sign metadata <> None ->
+      Some (litellm_refresh env value)
   | _ -> None
 
 let revoke_impl env ~integration_id value =
@@ -4626,6 +4646,9 @@ let revoke_impl env ~integration_id value =
       Some (console_revoke env value)
   | "digitalocean", Credential.OAuth { method_id = "browser"; _ } ->
       Some (digitalocean_revoke env value)
+  | _, Credential.OAuth { method_id = "browser"; metadata; _ }
+    when litellm_sign metadata <> None ->
+      Some (litellm_revoke env value)
   | _ -> None
 
 (* connection.resolve: refresh only when an implementation exists and
@@ -4639,10 +4662,11 @@ let resolve_credential env store ?lock_dir ~id () =
         ~id
         ~refresh_impl:
           (match entry.Credential.value with
-          | Credential.OAuth { method_id; _ } ->
+          | Credential.OAuth { method_id; metadata; _ } ->
               if
                 not
-                  (List.mem (entry.integration_id, method_id)
+                  ((method_id = "browser" && litellm_sign metadata <> None)
+                  || List.mem (entry.integration_id, method_id)
                      [
                        ("xai", "device");
                        ("xai", "browser");

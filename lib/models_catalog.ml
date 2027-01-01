@@ -1018,6 +1018,11 @@ type route = {
   (* models-dev.ts route compatibility: api.compatibility
      reasoning_field / max_tokens_field / media_input. *)
   compatibility : Json.t option;
+  (* Per-API reasoning controls (#74258): the selected api's
+     capabilities.reasoning, when present, replaces the model's
+     top-level list for variant spelling (Responses may declare
+     "disabled" -> Persistent while Chat stops at xhigh). *)
+  reasoning : Json.t option;
 }
 
 let known_freeform_formats formats =
@@ -1108,7 +1113,7 @@ let decode_route ~provider_id ~model_id ~type_ ~recommended model =
            package so voice offered() can match engines. *)
         match entries with
         | (protocol, entry) :: _ ->
-            Some { package = Some protocol; base_url = base_url entry; effort_updates = None; system_updates = None; freeform = None; compatibility = None }
+            Some { package = Some protocol; base_url = base_url entry; effort_updates = None; system_updates = None; freeform = None; compatibility = None; reasoning = None }
         | [] -> None
       else
         let suffix = if type_ = "speech" then "/speech" else "/" ^ type_ ^ "s" in
@@ -1192,6 +1197,13 @@ let decode_route ~provider_id ~model_id ~type_ ~recommended model =
                       | _ -> [])
                  in
                  if fields = [] then None else Some (Json.Object fields));
+              reasoning =
+                (match
+                   Option.bind (field "capabilities" entry)
+                     (field "reasoning")
+                 with
+                 | Some (Json.Object _) as value -> value
+                 | _ -> None);
             })
           chosen
   | _ -> None
@@ -1227,10 +1239,14 @@ let decode_source_model ~collect ~today ~provider_id value =
                (fun route ->
                  let limit = field "limit" value in
                  (* models-dev.ts: variants are spelled for the
-                    route's package from the reasoning support. *)
+                    route's package from the reasoning support;
+                    the selected API's own reasoning list wins
+                    over the top-level one (#74258). *)
                  let variants =
                    Variant.resolve
-                     ~supports:(Variant.supports reasoning)
+                     ~supports:
+                       (Variant.supports
+                          (Option.value route.reasoning ~default:reasoning))
                      {
                        Variant.provider_id;
                        id;
@@ -2684,6 +2700,29 @@ let apply_config catalog (config : Config.t) =
               (source.provider, source.models, source.environment)
           | _ -> (empty_provider provider_id, [], [])
         in
+        (* Named LiteLLM gateways (#75096): a canonical litellm
+           copy under its own id is a separate gateway -- it does
+           not inherit the built-in gateway's baseURL/key/env, and
+           routes over openai-compatible chat like the built-in. *)
+        let named_litellm =
+          provider_id <> "litellm"
+          && (item.canonical = Some "litellm"
+             || base_provider.canonical = Some "litellm")
+        in
+        let base_settings =
+          if not named_litellm then base_provider.settings
+          else
+            match base_provider.settings with
+            | Some (Json.Object fields) ->
+                Some
+                  (Json.Object
+                     (List.filter
+                        (fun (key, _) ->
+                          not
+                            (List.mem key [ "baseURL"; "apiKey"; "provider" ]))
+                        fields))
+            | other -> other
+        in
         let provider =
           {
             base_provider with
@@ -2696,11 +2735,17 @@ let apply_config catalog (config : Config.t) =
             name =
               (match item.name with
                | Some name when name <> "" -> name
+               | _ when named_litellm -> provider_id
                | _ -> base_provider.name);
-            package = Option.value item.package ~default:base_provider.package;
+            package =
+              Option.value item.package
+                ~default:
+                  (if named_litellm then
+                     "@opencode/ai/providers/openai-compatible"
+                   else base_provider.package);
             settings =
               with_prompt_cache_compatibility
-                (merge_overlay base_provider.settings item.settings)
+                (merge_overlay base_settings item.settings)
                 item.compatibility;
             headers = merge_headers base_provider.headers item.headers;
             body = merge_overlay base_provider.body item.body;
@@ -2712,7 +2757,10 @@ let apply_config catalog (config : Config.t) =
         in
         let provider = rewrite_provider provider in
         let environment =
-          match item.env with Some env -> env | None -> environment
+          match item.env with
+          | Some env -> env
+          | None when named_litellm -> []
+          | None -> environment
         in
         let provider_base_url =
           Option.bind item.settings (field_string "baseURL")

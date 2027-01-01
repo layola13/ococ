@@ -363,6 +363,7 @@ let () =
       active_credential = (fun _ -> None);
       command_of = (fun ~integration_id:_ ~method_id:_ -> None);
       litellm_base_url = None;
+      litellm_gateways = [];
     }
   in
   let config =

@@ -118,12 +118,13 @@ let reasoning_efforts =
   [ "none"; "minimal"; "low"; "medium"; "high"; "xhigh"; "max" ]
 
 (* variantEffort: undefined/default -> effort undefined (Some None);
-   openai persistent -> disabled; known effort -> itself; anything
+   persistent -> disabled on every Responses provider (#74258
+   expanded it past openai); known effort -> itself; anything
    else -> no marker at all (None). *)
-let variant_effort variant provider_id =
+let variant_effort variant _provider_id =
   match variant with
   | None | Some "default" -> Some None
-  | Some "persistent" when provider_id = "openai" -> Some (Some "disabled")
+  | Some "persistent" -> Some (Some "disabled")
   | Some effort when List.mem effort reasoning_efforts -> Some (Some effort)
   | Some _ -> None
 

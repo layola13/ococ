@@ -24,6 +24,7 @@ let make_env transport =
     active_credential = (fun _ -> None);
     command_of = (fun ~integration_id:_ ~method_id:_ -> None);
     litellm_base_url = None;
+      litellm_gateways = [];
   }
 
 let ok body = Ok { Oauth_exec.status = 200; headers = []; body }

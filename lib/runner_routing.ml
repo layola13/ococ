@@ -2142,6 +2142,9 @@ let effort_of resolved settings overlay =
   | Some _ as value -> value
   | None -> (
       match resolved.variant with
+      (* Persistent spelled without settings still sends the
+         disabled effort it stands for (#74258). *)
+      | Some { id = "persistent"; _ } -> Some "disabled"
       | Some variant
         when List.mem variant.id
                [ "none"; "minimal"; "low"; "medium"; "high"; "xhigh"; "max" ] ->

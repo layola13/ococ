@@ -36,6 +36,7 @@ let make_env transport =
         | "wellknown", "empty" -> Some [ "/bin/true" ]
         | _ -> None);
     litellm_base_url = None;
+      litellm_gateways = [];
   }
 
 let ok_json body = Ok { Oauth_exec.status = 200; headers = []; body }

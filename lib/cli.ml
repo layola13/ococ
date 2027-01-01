@@ -2353,6 +2353,13 @@ type context = {
      waits it out in ensure_catalog_full so plugin providers
      route, the picker does not. *)
   catalog_plugins_wait : (unit -> unit) option ref;
+  (* First background discovery pass (gateway/subscription
+     catalogs): a turn waits it out (bounded) in
+     ensure_catalog_full so a discovered model routes on the
+     first try instead of racing the poller; the picker and
+     the models command never wait. Installed by load_context
+     only when a discovery-backed gateway is configured. *)
+  discovery_wait : (unit -> unit) option ref;
   (* Config hot reload (watcher / location.reload): the reload
      rebuilds the catalog over the new config and hands the
      pre-finalize base here so the load_context closures
@@ -3322,6 +3329,7 @@ type discovery_state = {
   mutable notify_key : string;
   mutable callbacks : (Models_catalog.snapshot list -> unit) list;
   mutable started : bool;
+  mutable first_done : bool;
   (* Gateway model lists refresh on the SharedCache interval
      (ten minutes from each response), not on every 30s poll;
      the cache lives here so it survives across passes. *)
@@ -3350,6 +3358,7 @@ let discovery_state_of key =
               notify_key = "";
               callbacks = [];
               started = false;
+              first_done = false;
               gateway_cache = Shared_cache.make Shared_cache.real_clock;
             }
           in
@@ -3361,7 +3370,7 @@ let discovery_poll state =
   (* A fetch that raises outright keeps the whole previous
      overlay; per-provider failures ride in the failed list. *)
   match (try Some (state.fetch base) with _ -> None) with
-  | None -> ()
+  | None -> state.first_done <- true
   | Some (result, failed, notify_key) ->
       let overlay =
         Models_catalog.merge_discovery_overlay ~previous:state.overlay
@@ -3377,7 +3386,9 @@ let discovery_poll state =
       if changed then
         List.iter
           (fun apply -> try apply overlay with _ -> ())
-          state.callbacks
+          state.callbacks;
+      (* after callbacks: a waiter must see the landed catalog *)
+      state.first_done <- true
 
 (* Copilot discovery snapshot for Auto routing (github-copilot.ts
    discovered.current): root/token/remotes/tiers from the last
@@ -4157,11 +4168,23 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
                [] ))
     | _ -> (catalog, [])
   in
+  (* LiteLLM gateways (#75096): the built-in litellm provider plus
+     every named canonical="litellm" provider discover separately
+     -- own baseURL, own credential/settings key, own catalog.
+     Env fallbacks belong to the built-in gateway only. *)
   let discover_litellm catalog =
-    match find_snapshot catalog "litellm" with
-    | None -> (catalog, [])
-    | Some snapshot ->
-        let credential = credential_for "litellm" in
+    let gateways =
+      List.filter
+        (fun (snapshot : Models_catalog.snapshot) ->
+          snapshot.provider.id = "litellm"
+          || snapshot.provider.canonical = Some "litellm")
+        catalog
+    in
+    List.fold_left
+      (fun (catalog, failed) (snapshot : Models_catalog.snapshot) ->
+        let gateway_id = snapshot.provider.id in
+        let builtin = gateway_id = "litellm" in
+        let credential = credential_for gateway_id in
         let metadata =
           match credential with
           | Some { value = Credential.OAuth { metadata; _ }; _ } -> metadata
@@ -4173,9 +4196,11 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
             (Models_catalog.field_string "baseURL")
         in
         let root =
-          [ configured_base; metadata_string metadata "baseURL";
-            Sys.getenv_opt "LITELLM_BASE_URL";
-            Sys.getenv_opt "LITELLM_PROXY_URL" ]
+          [ configured_base; metadata_string metadata "baseURL" ]
+          @ (if builtin then
+               [ Sys.getenv_opt "LITELLM_BASE_URL";
+                 Sys.getenv_opt "LITELLM_PROXY_URL" ]
+             else [])
           |> List.find_map (fun v ->
                  Option.bind v (fun url ->
                      let url =
@@ -4186,92 +4211,104 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
                        Some (String.sub url 0 (String.length url - 3))
                      else Some url))
         in
-        (match root with
-         | None -> (catalog, [])
-         | Some root ->
-             let api_key =
-               match credential with
-               | Some { value = Credential.Key { key; _ }; _ } -> Some key
-               | Some { value = Credential.OAuth { access; _ }; _ } ->
-                   Some access
-               | _ ->
-                   Option.fold
-                     ~none:(Sys.getenv_opt "LITELLM_PROXY_API_KEY")
-                     ~some:(fun k -> Some k)
-                     (Sys.getenv_opt "LITELLM_API_KEY")
-             in
-             let headers =
-               ("accept", "application/json")
-               :: ("user-agent", user_agent ())
-               :: (match api_key with
-                   | Some key -> [ ("authorization", "Bearer " ^ key) ]
-                   | None -> [])
-               @ Option.value snapshot.provider.headers ~default:[]
-             in
-             (* None: both endpoints failed, keep the previous
-                overlay. Some []: the proxy listed nothing,
-                clear it (litellm.ts transform). *)
-             let discovered =
-               match
-                 discovery_http ~method_:"GET" ~url:(root ^ "/v1/model/info")
-                   ~headers ~body:None
-               with
-               | Some json ->
-                   let items = Subscription_models.Litellm.decode_info json in
-                   if items = [] then
-                     match
-                       discovery_http ~method_:"GET"
-                         ~url:(root ^ "/v1/models") ~headers ~body:None
-                     with
-                     | Some listed ->
-                         Some
-                           (Subscription_models.Litellm.decode_listed
-                              listed)
-                     | None -> Some []
-                   else Some items
-               | None -> (
-                   match
-                     discovery_http ~method_:"GET" ~url:(root ^ "/v1/models")
-                       ~headers ~body:None
-                   with
-                   | Some listed ->
-                       Some
-                         (Subscription_models.Litellm.decode_listed listed)
-                   | None -> None)
-             in
-             match discovered with
-             | None -> (catalog, [ "litellm" ])
-             | Some [] -> (catalog, [])
+        match root with
+        | None -> (catalog, failed)
+        | Some root ->
+            let api_key =
+              match credential with
+              | Some { value = Credential.Key { key; _ }; _ } -> Some key
+              | Some { value = Credential.OAuth { access; _ }; _ } ->
+                  Some access
+              | _ -> (
+                  match
+                    Option.bind snapshot.provider.settings
+                      (Models_catalog.field_string "apiKey")
+                  with
+                  | Some key when key <> "" -> Some key
+                  | _ when builtin ->
+                      Option.fold
+                        ~none:(Sys.getenv_opt "LITELLM_PROXY_API_KEY")
+                        ~some:(fun k -> Some k)
+                        (Sys.getenv_opt "LITELLM_API_KEY")
+                  | _ -> None)
+            in
+            let headers =
+              ("accept", "application/json")
+              :: ("user-agent", user_agent ())
+              :: (match api_key with
+                  | Some key -> [ ("authorization", "Bearer " ^ key) ]
+                  | None -> [])
+              @ Option.value snapshot.provider.headers ~default:[]
+            in
+            (* None: both endpoints failed, keep the previous
+               overlay. Some []: the proxy listed nothing,
+               clear it (litellm.ts transform). *)
+            let discovered =
+              match
+                discovery_http ~method_:"GET" ~url:(root ^ "/v1/model/info")
+                  ~headers ~body:None
+              with
+              | Some json ->
+                  let items = Subscription_models.Litellm.decode_info json in
+                  if items = [] then
+                    match
+                      discovery_http ~method_:"GET"
+                        ~url:(root ^ "/v1/models") ~headers ~body:None
+                    with
+                    | Some listed ->
+                        Some
+                          (Subscription_models.Litellm.decode_listed
+                             listed)
+                    | None -> Some []
+                  else Some items
+              | None -> (
+                  match
+                    discovery_http ~method_:"GET" ~url:(root ^ "/v1/models")
+                      ~headers ~body:None
+                  with
+                  | Some listed ->
+                      Some
+                        (Subscription_models.Litellm.decode_listed listed)
+                  | None -> None)
+            in
+            (match discovered with
+             | None -> (catalog, failed @ [ gateway_id ])
+             | Some [] -> (catalog, failed)
              | Some discovered ->
-               let configured =
-                 Option.value config.providers ~default:[]
-                 |> List.assoc_opt "litellm"
-                 |> Option.fold ~none:[] ~some:(fun (p : Config.provider) ->
-                        Option.value p.models ~default:[] |> List.map fst)
-               in
-               ( replace_snapshot catalog
-                   {
-                     snapshot with
-                     provider =
-                       {
-                         snapshot.provider with
-                         name = "LiteLLM";
-                       activation = Models_catalog.Enabled;
-                       package = "@opencode/ai/providers/openai-compatible";
-                       settings =
-                         Some
-                           (Subscription_models.merge_settings
-                              snapshot.provider.settings
-                              [
-                                ("baseURL", Json.String (root ^ "/v1"));
-                                ("provider", Json.String "litellm");
-                              ]);
-                     };
-                   models =
-                     Subscription_models.Litellm.apply ~configured
-                       snapshot.models discovered;
-                 },
-                 [] ))
+                 let configured =
+                   Option.value config.providers ~default:[]
+                   |> List.assoc_opt gateway_id
+                   |> Option.fold ~none:[] ~some:(fun (p : Config.provider) ->
+                          Option.value p.models ~default:[] |> List.map fst)
+                 in
+                 ( replace_snapshot catalog
+                     {
+                       snapshot with
+                       provider =
+                         {
+                           snapshot.provider with
+                           name =
+                             (if builtin then "LiteLLM"
+                              else snapshot.provider.name);
+                           activation = Models_catalog.Enabled;
+                           package =
+                             "@opencode/ai/providers/openai-compatible";
+                           settings =
+                             Some
+                               (Subscription_models.merge_settings
+                                  snapshot.provider.settings
+                                  [
+                                    ("baseURL", Json.String (root ^ "/v1"));
+                                    ("provider", Json.String gateway_id);
+                                  ]);
+                         };
+                       models =
+                         Subscription_models.Litellm.apply
+                           ~provider_id:gateway_id ~configured snapshot.models
+                           discovered;
+                     },
+                   failed )))
+      (catalog, []) gateways
   in
   let discover_google_plan catalog =
     match find_snapshot catalog "google" with
@@ -4794,6 +4831,10 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
              ^ Json.to_string
                  (Json.Object
                     [
+                      ( "canonical",
+                        Option.fold ~none:Json.Null
+                          ~some:(fun value -> Json.String value)
+                          item.canonical );
                       ( "settings",
                         Option.value item.settings ~default:Json.Null );
                       ( "discovery",
@@ -4835,7 +4876,8 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
           let changed = discovery_state.signature <> discovery_signature in
           if changed then begin
             discovery_state.signature <- discovery_signature;
-            discovery_state.overlay <- []
+            discovery_state.overlay <- [];
+            discovery_state.first_done <- false
           end;
           if not discovery_state.started then begin
             discovery_state.started <- true;
@@ -5102,6 +5144,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       deferred_plugin_load = ref None;
       deferred_catalog_load = ref None;
       catalog_plugins_wait = ref None;
+      discovery_wait = ref None;
       finalize_reloaded_catalog = ref None;
       catalog_mutex = Mutex.create ();
       deep;
@@ -5181,6 +5224,22 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      [finalize_catalog], but the Console entry still needs
      inserting. *)
   if landed <> [] || !console_entry <> None then apply_overlay landed;
+  (let gateway_configured =
+     Option.value config.providers ~default:[]
+     |> List.exists (fun (id, (item : Config.provider)) ->
+            id = "litellm" || item.canonical = Some "litellm")
+   in
+   if gateway_configured then
+     ctx.discovery_wait :=
+       Some
+         (fun () ->
+           let deadline = Unix.gettimeofday () +. 20.0 in
+           while
+             (not discovery_state.first_done)
+             && Unix.gettimeofday () < deadline
+           do
+             Thread.delay 0.01
+           done));
   ctx_ref := Some ctx;
   (* Config hot reload lands here: adopt the reloaded base as
      the merged/catalog base so deferred load, discovery
@@ -5244,6 +5303,10 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       if
         List.mem integration_id
           [ "opencode"; "github-copilot"; "digitalocean"; "litellm" ]
+        || (Option.value config.providers ~default:[]
+            |> List.exists (fun (id, (item : Config.provider)) ->
+                   id = integration_id
+                   && item.canonical = Some "litellm"))
       then begin
         Mutex.lock discovery_mutex;
         discovery_state.overlay <- [];
@@ -5429,7 +5492,10 @@ let ensure_catalog_full ctx =
   (* first turn is a plugin use: wake the lazy server-plugin load
      now (background thread normally lands it long before) *)
   run_deferred_plugins ctx;
-  match !(ctx.catalog_plugins_wait) with
+  (match !(ctx.catalog_plugins_wait) with
+   | Some wait -> wait ()
+   | None -> ());
+  match !(ctx.discovery_wait) with
   | Some wait -> wait ()
   | None -> ()
 
@@ -12012,6 +12078,10 @@ let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
         if claim = Session_execution.Owned then
           Session_execution.finish_drain session.Session.id)
       (fun () ->
+        (* Every turn surface (run/mini/serve/TUI) routes over the
+           full catalog: plugin re-apply and the first discovery
+           pass land before model resolution, never the picker. *)
+        ensure_catalog_full ctx;
         (* Identity: id-keyed lookups during the turn (compaction,
            goal, subagent) must resolve to this live object, the
            one carrying the admitted prompt -- not a store copy
@@ -23859,6 +23929,14 @@ let locale_compare_name a b =
 let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
     Auth_login.integration list =
   let configured = Option.value config.Config.providers ~default:[] in
+  (* Named LiteLLM gateways (#75096) sign in separately, with the
+     built-in gateway's browser/key methods under their own id. *)
+  let is_litellm_gateway id =
+    id = "litellm"
+    || (match List.assoc_opt id configured with
+        | Some provider -> provider.Config.canonical = Some "litellm"
+        | None -> false)
+  in
   let snapshot_of id =
     List.find_opt
       (fun (snap : Models_catalog.snapshot) -> snap.provider.id = id)
@@ -24070,7 +24148,21 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
     in
     let is_configured = List.mem_assoc id configured in
     let methods =
-      if catalog_env <> [] then
+      if is_litellm_gateway id && id <> "litellm" then
+        [
+          Auth_login.OAuth_method
+            {
+              id = "browser";
+              label = "Sign in with LiteLLM";
+              form = Connect.oauth_form "litellm" "browser";
+            };
+          Auth_login.Key_method
+            {
+              label = Some "LiteLLM API key";
+              form = Connect.oauth_form "litellm" "key";
+            };
+        ]
+      else if catalog_env <> [] then
         [
           Auth_login.Key_method { label = None; form = None };
           Auth_login.Env_method { names = env_names id };
@@ -24237,9 +24329,17 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
   in
   let normalize (row : Auth_login.integration) =
     let gateway_preset =
-      Connect.gateway_base_url_preset ~integration_id:row.id
-        ~config_base_url:(configured_setting row.id "baseURL")
-        ~getenv:Sys.getenv_opt
+      if is_litellm_gateway row.id && row.id <> "litellm" then
+        (* A named gateway's preset comes from its own config only;
+           the shared LITELLM_* env must not drop its form. *)
+        match configured_setting row.id "baseURL" with
+        | Some (Json.String url) ->
+            Provider_plugins.gateway_url url "/v1" <> None
+        | _ -> false
+      else
+        Connect.gateway_base_url_preset ~integration_id:row.id
+          ~config_base_url:(configured_setting row.id "baseURL")
+          ~getenv:Sys.getenv_opt
     in
     let azure_preset =
       row.id = "azure"
@@ -24263,8 +24363,11 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
               Auth_login.Key_method key )
             when gateway_preset ->
               Some (Auth_login.Key_method { key with form = None })
-          | "litellm", Auth_login.OAuth_method method_
-            when gateway_preset ->
+          | _, Auth_login.Key_method key
+            when gateway_preset && is_litellm_gateway row.id ->
+              Some (Auth_login.Key_method { key with form = None })
+          | _, Auth_login.OAuth_method method_
+            when gateway_preset && is_litellm_gateway row.id ->
               Some (Auth_login.OAuth_method { method_ with form = None })
           | ( ("lmstudio" | "modal" | "openrouter"),
               Auth_login.Key_method key ) ->
@@ -24661,6 +24764,17 @@ let oauth_env ctx : Oauth_exec.env =
                  | _ -> None)
              | None -> None)
          | None -> None);
+      litellm_gateways =
+        configured_providers ctx
+        |> List.filter_map (fun (id, (provider : Config.provider)) ->
+               if provider.Config.canonical = Some "litellm" then
+                 Some
+                   ( id,
+                     Option.bind provider.Config.settings (fun settings ->
+                         match Json.find "baseURL" settings with
+                         | Some (Json.String url) -> Some url
+                         | _ -> None) )
+               else None);
     }
 
 let oauth_executor ctx = Oauth_exec.create (oauth_env ctx)
