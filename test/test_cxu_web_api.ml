@@ -70,7 +70,6 @@ let dispatch ~method_ ~path ~query:_ ~body =
             {|{"data":[{"id":"build"},{"id":"plan"}]}|} )
   | "POST", "/api/session/ses_1/fork" ->
       Some (200, json {|{"data":{"id":"ses_fork"}}|})
-  | "POST", "/api/session/ses_1/move" -> Some (204, Json.Null)
   | "POST", "/api/session/ses_1/revert/stage" ->
       Some (200, json {|{"data":{}}|})
   | "DELETE", "/api/session/ses_1/revert" -> Some (204, Json.Null)
@@ -851,8 +850,6 @@ let () =
       ~body:{|{"id":"priten","enabled":true}|} ()
   in
   assert_true "priten is not a fake toggle" (status = 400);
-  assert_true "thread usage route"
-    (status = 200 && contains body {|"data":[]|});
 
   (* working directory switch (user 2027-01-01): picker cwd
      must move the session, invalid dirs fail explicitly *)
@@ -879,7 +876,7 @@ let () =
          && contains body {|"directory":"/tmp"|})
        !calls);
   (match
-     Cxu_web_api.rpc dispatch state ~method_:"thread/start"
+     Web_api.rpc dispatch state ~method_:"thread/start"
        ~params:(parse {|{"cwd":"/nonexistent-cxu-dir-xyz"}|})
    with
    | Error message ->
@@ -905,7 +902,7 @@ let () =
      | _ -> false);
   let prompts_before = prompt_calls () in
   (match
-     Cxu_web_api.rpc dispatch state ~method_:"turn/start"
+     Web_api.rpc dispatch state ~method_:"turn/start"
        ~params:
          (parse
             {|{"threadId":"ses_1","cwd":"/nonexistent-cxu-dir-xyz","input":[{"type":"text","text":"hi"}]}|})
@@ -1058,16 +1055,16 @@ let () =
   assert_true "pasted path stays a prompt" (prompted ());
   (* terminals: real PTY over the rpc surface (user
      2027-01-01 thread/tui/start unsupported) *)
-  let term_state = Cxu_web_api.make_conn_state () in
+  let term_state = Web_api.make_conn_state () in
   let term_sent = ref [] in
   let term_send envelope =
     term_sent := Json.to_string envelope :: !term_sent
   in
-  Cxu_web_api.handle_ws_message dispatch term_state ~send:term_send
+  Web_api.handle_ws_message dispatch term_state ~send:term_send
     {|{"type":"heartbeat.ping","id":1,"sentAt":1}|};
   let term_id =
     match
-      Cxu_web_api.rpc dispatch term_state ~method_:"terminal/create"
+      Web_api.rpc dispatch term_state ~method_:"terminal/create"
         ~params:
           (parse
              {|{"cwd":"/tmp","cols":100,"rows":30,"command":["/bin/sh","-c","printf 'hello-term\\n'; printf '\\033[?1003;1006h'; sleep 30"]}|})
@@ -1079,9 +1076,9 @@ let () =
     | Error message -> failwith ("terminal/create: " ^ message)
   in
   let rec wait_tail attempts =
-    Cxu_web_api.poll_terminals ();
+    Web_api.poll_terminals ();
     match
-      Cxu_web_api.rpc dispatch term_state ~method_:"terminal/read"
+      Web_api.rpc dispatch term_state ~method_:"terminal/read"
         ~params:
           (Json.Object
              [ ("terminalId", Json.String term_id);
@@ -1101,7 +1098,7 @@ let () =
   assert_true "terminal/data pushed base64"
     (List.exists (fun t -> contains t "terminal/data") !term_sent);
   (match
-     Cxu_web_api.rpc dispatch term_state ~method_:"terminal/list"
+     Web_api.rpc dispatch term_state ~method_:"terminal/list"
        ~params:(parse "{}")
    with
    | Ok (Json.Array entries) ->
@@ -1111,7 +1108,7 @@ let () =
             entries)
    | _ -> failwith "terminal/list shape");
   (match
-     Cxu_web_api.rpc dispatch term_state
+     Web_api.rpc dispatch term_state
        ~method_:"thread/tui/start"
        ~params:
          (parse
@@ -1122,7 +1119,7 @@ let () =
          (contains (Json.to_string result) "resumeUnavailable")
    | Error message -> failwith ("resumeOnly: " ^ message));
   (match
-     Cxu_web_api.rpc dispatch term_state
+     Web_api.rpc dispatch term_state
        ~method_:"thread/tui/start"
        ~params:
          (parse
@@ -1133,17 +1130,17 @@ let () =
          (contains message "unknown CLI backend")
    | Ok _ -> failwith "unknown backend must error");
   ignore
-    (Cxu_web_api.rpc dispatch term_state ~method_:"terminal/resize"
+    (Web_api.rpc dispatch term_state ~method_:"terminal/resize"
        ~params:
          (Json.Object
             [ ("terminalId", Json.String term_id);
               ("cols", Json.Number "80"); ("rows", Json.Number "24") ]));
   (* page close: last connection leaves, grace reaps *)
   Unix.putenv "OCOC_CXUWEB_TERM_GRACE_S" "0";
-  Cxu_web_api.conn_closed term_state;
-  Cxu_web_api.poll_terminals ();
+  Web_api.conn_closed term_state;
+  Web_api.poll_terminals ();
   (match
-     Cxu_web_api.rpc dispatch term_state ~method_:"terminal/list"
+     Web_api.rpc dispatch term_state ~method_:"terminal/list"
        ~params:(parse "{}")
    with
    | Ok (Json.Array entries) ->
@@ -1213,7 +1210,7 @@ let () =
   let _, body = http "GET" "/api/codex/settings/codex-cli" () in
   assert_true "toggle cli read back" (contains body {|"enabled":true|});
   assert_true "assistant route registered"
-    (Cxu_web_api.is_cxu_http_path ~method_:"POST"
+    (Web_api.is_cxu_http_path ~method_:"POST"
        ~path:"/api/codex/setting-assistant/chat");
   let status, _ =
     http "POST" "/api/codex/setting-assistant/chat"

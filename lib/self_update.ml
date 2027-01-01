@@ -428,6 +428,8 @@ let install_main ~progress ~tag ~version ~tmp =
       let jobs =
         [ (Printf.sprintf "opencode-%s.tar.gz" plat, true,
            [ ("opencode", Filename.concat bin "opencode");
+             ("opencode", Filename.concat bin "ococ");
+             ("opencode", Filename.concat bin "cxu");
              ("sqrequest", Filename.concat bin "sqrequest") ]);
           (Printf.sprintf "opencode-%s-lite16m.tar.gz" plat, false,
            [ ("opencode", Filename.concat bin "ococ16");

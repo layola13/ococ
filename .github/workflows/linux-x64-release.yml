@@ -62,6 +62,14 @@ jobs:
              dist-actions/opencode-linux-x64-lite10m.tar.gz \
              release-assets/
           ls -la release-assets/
+      - name: Rebuild cxu web front-end bundle
+        # Heavy front-end build on Actions (user 2027-01-01);
+        # esbuild is build-time only, runtime stays zero Node.
+        run: |
+          cd plugins/cxu/web
+          npm install --no-save esbuild@0.25.0
+          node build.mjs
+          ls -la assets/index.html
       - name: Build plugin packages
         env:
           VERSION: ${{ steps.ver.outputs.version }}

@@ -1008,4 +1008,31 @@ let generic_query ~method_ ~path ~body =
                          names) );
                 ] )
       | Error _ -> Some (400, Json.Object []))
+    | "POST", "/__plugin-web/session/kill-foreign" -> (
+      match Json.parse body with
+      | Ok json -> (
+          match Json.find "sessionID" json with
+          | Some (Json.String session_id) ->
+              let outcome, pid =
+                match Session_claim.kill_foreign session_id with
+                | Session_claim.No_foreign -> ("none", None)
+                | Session_claim.Owned_by_self -> ("self", None)
+                | Session_claim.Released_cooperative pid ->
+                    ("cooperative", Some pid)
+                | Session_claim.Released_term pid ->
+                    ("term", Some pid)
+                | Session_claim.Failed message ->
+                    ("failed:" ^ message, None)
+              in
+              Some
+                ( 200,
+                  Json.Object
+                    ([ ("outcome", Json.String outcome) ]
+                    @
+                    match pid with
+                    | Some pid ->
+                        [ ("pid", Json.Number (string_of_int pid)) ]
+                    | None -> []) )
+          | _ -> Some (400, Json.Object []))
+      | Error _ -> Some (400, Json.Object []))
   | _ -> None

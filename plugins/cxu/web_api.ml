@@ -1678,23 +1678,44 @@ let slash_result_text dispatch ~thread_id name args =
             (str_field_default "title" "(untitled)" info)
             model dir)
   | "kill-currentsession" -> (
-      match Session_claim.kill_foreign thread_id with
-      | Session_claim.No_foreign ->
-          "No other terminal is driving this session."
-      | Session_claim.Owned_by_self ->
-          "This web backend itself drives the session; use the \
-           stop button to interrupt the turn."
-      | Session_claim.Released_cooperative pid ->
-          Printf.sprintf
-            "Stopped the other terminal (pid %d); this session \
-             can continue here."
-            pid
-      | Session_claim.Released_term pid ->
-          Printf.sprintf
-            "Stopped the other terminal (pid %d, needed TERM); \
-             this session can continue here."
-            pid
-      | Session_claim.Failed message -> err message)
+      (* host owns the session claim lock; ask it through the
+         generic plugin-web query instead of linking core *)
+      match
+        dispatch ~method_:"POST"
+          ~path:"/__plugin-web/session/kill-foreign" ~query:[]
+          ~body:
+            (Json.to_string (obj [ ("sessionID", s thread_id) ]))
+      with
+      | Some (200, json) -> (
+          let pid =
+            match Json.find "pid" json with
+            | Some (Json.Number n) -> int_of_float (float_of_string n)
+            | _ -> 0
+          in
+          match str_field_default "outcome" "" json with
+          | "none" -> "No other terminal is driving this session."
+          | "self" ->
+              "This web backend itself drives the session; use \
+               the stop button to interrupt the turn."
+          | "cooperative" ->
+              Printf.sprintf
+                "Stopped the other terminal (pid %d); this \
+                 session can continue here."
+                pid
+          | "term" ->
+              Printf.sprintf
+                "Stopped the other terminal (pid %d, needed \
+                 TERM); this session can continue here."
+                pid
+          | outcome
+            when String.length outcome > 7
+                 && String.sub outcome 0 7 = "failed:" ->
+              err (String.sub outcome 7 (String.length outcome - 7))
+          | _ -> err "kill-currentsession: unexpected host reply")
+      | Some (status, _) ->
+          err
+            (Printf.sprintf "kill-currentsession: host %d" status)
+      | None -> err "kill-currentsession: no host route")
   | _ -> err ("no web execution for /" ^ name)
 
 (* Server commands + unknown names: session.command route.
@@ -1800,7 +1821,7 @@ type term = {
 }
 
 let term_registry =
-  lazy (Pty.make_registry ~directory:(Sys.getcwd ()) ())
+  lazy (Web_pty.make_registry ~directory:(Sys.getcwd ()) ())
 
 let terms : (string, term) Hashtbl.t = Hashtbl.create 8
 let term_mutex = Mutex.create ()
@@ -1937,7 +1958,7 @@ let term_subscribe state term =
 
 let term_kill term =
   if term.exited = None then begin
-    ignore (Pty.remove (Lazy.force term_registry) term.pty_id);
+    ignore (Web_pty.remove (Lazy.force term_registry) term.pty_id);
     term_on_exit term 0
   end
 
@@ -1950,7 +1971,7 @@ let poll_terminals () =
   Fun.protect
     ~finally:(fun () -> Mutex.unlock term_mutex)
     (fun () ->
-      (try Pty.poll (Lazy.force term_registry) with _ -> ());
+      (try Web_pty.poll (Lazy.force term_registry) with _ -> ());
       let now = now_s () in
       let grace = term_grace_s () in
       let reap =
@@ -1994,17 +2015,17 @@ let spawn_term ~thread_id ~backend ~label ~command ~args ~cwd ~cols
     ~rows ~env =
   let registry = Lazy.force term_registry in
   match
-    Pty.create registry
-      { Pty.command; args; cwd = Some cwd; title = label; env }
+    Web_pty.create registry
+      { Web_pty.command; args; cwd = Some cwd; title = label; env }
   with
   | Error message -> Error message
   | Ok info ->
       ignore
-        (Pty.update registry info.Pty.id ~title:None
+        (Web_pty.update registry info.Web_pty.id ~title:None
            ~size:(Some (cols, rows)));
       let term =
         { id = mint_term_id ();
-          pty_id = info.Pty.id;
+          pty_id = info.Web_pty.id;
           thread_id;
           backend;
           label;
@@ -2020,18 +2041,18 @@ let spawn_term ~thread_id ~backend ~label ~command ~args ~cwd ~cols
       in
       Hashtbl.replace terms term.id term;
       (match
-         Pty.attach registry info.Pty.id ~cursor:None
+         Web_pty.attach registry info.Web_pty.id ~cursor:None
            ~on_data:(fun chunk _cursor -> term_on_data term chunk)
            ~on_end:(fun code ->
              term_on_exit term (Option.value code ~default:0))
        with
        | Ok attachment ->
-           if attachment.Pty.replay <> "" then
-             term_append term attachment.Pty.replay;
-           attachment.Pty.activate ()
+           if attachment.Web_pty.replay <> "" then
+             term_append term attachment.Web_pty.replay;
+           attachment.Web_pty.activate ()
        | Error `Exited ->
            term.exited <-
-             Some (Option.value info.Pty.exit_code ~default:0)
+             Some (Option.value info.Web_pty.exit_code ~default:0)
        | Error `Not_found -> term.exited <- Some 0);
       Ok term
 
@@ -2185,7 +2206,7 @@ let terminal_rpc dispatch state ~method_ ~params =
           (match str_field "data" params with
            | Some data when term.exited = None ->
                ignore
-                 (Pty.write (Lazy.force term_registry) term.pty_id
+                 (Web_pty.write (Lazy.force term_registry) term.pty_id
                     data)
            | _ -> ());
           Ok (obj []))
@@ -2199,7 +2220,7 @@ let terminal_rpc dispatch state ~method_ ~params =
           term.rows <- rows;
           if term.exited = None then
             ignore
-              (Pty.update (Lazy.force term_registry) term.pty_id
+              (Web_pty.update (Lazy.force term_registry) term.pty_id
                  ~title:None ~size:(Some (cols, rows)));
           Ok (obj []))
   | "terminal/read" -> (
@@ -4393,7 +4414,7 @@ let execute_assistant_action dispatch action =
                     ] ) ]
           in
           ignore
-            (Cxu_web.patch_preferences (Json.to_string patch));
+            (Web_backend.patch_preferences (Json.to_string patch));
           ok
             (Printf.sprintf "%s=%s" backend
                (if enabled then "on" else "off"))
@@ -4403,20 +4424,20 @@ let execute_assistant_action dispatch action =
         if base_url = "" then fail "baseUrl is required"
         else
           match
-            Cxu_web.build_relay_provider ~body:action
+            Web_backend.build_relay_provider ~body:action
               ~existing:None
           with
           | Error message -> fail message
           | Ok provider -> (
               match
-                Cxu_web.save_provider ~provider
+                Web_backend.save_provider ~provider
                   ~api_key:(str_field "apiKey" action)
                   ~merge_into:
                     (str_field "mergeIntoProviderId" action)
               with
               | Error message -> fail message
               | Ok saved -> (
-                  match Cxu_web.sync_relays () with
+                  match Web_backend.sync_relays () with
                   | Error message -> fail message
                   | Ok () ->
                       ok (str_field_default "id" "" saved))))
@@ -4429,7 +4450,7 @@ let execute_assistant_action dispatch action =
                 (str_field "model" action))
         in
         ignore
-          (Cxu_web.patch_preferences (Json.to_string patch));
+          (Web_backend.patch_preferences (Json.to_string patch));
         ok "setting assistant updated"
     | "set_preference" ->
         let key = str_field_default "key" "" action in
@@ -4446,7 +4467,7 @@ let execute_assistant_action dispatch action =
               ~default:Json.Null
           in
           ignore
-            (Cxu_web.patch_preferences
+            (Web_backend.patch_preferences
                (Json.to_string (obj [ (key, value) ])));
           ok (key ^ " updated")
         end
@@ -4464,7 +4485,7 @@ let execute_assistant_action dispatch action =
               | None -> "system")
         in
         ignore
-          (Cxu_web.patch_preferences
+          (Web_backend.patch_preferences
              (Json.to_string
                 (obj [ ("themeMode", s theme) ])));
         ok ("themeMode=" ^ theme)
@@ -4576,9 +4597,9 @@ let setting_assistant_chat dispatch body =
   if messages = [] then
     (400, obj [ ("error", s "messages is required") ])
   else
-    let prefs = Cxu_web.preferences_json () in
+    let prefs = Web_backend.preferences_json () in
     let providers =
-      match Cxu_web.providers_json () with
+      match Web_backend.providers_json () with
       | Json.Array items -> items
       | _ -> []
     in
@@ -4726,7 +4747,7 @@ let setting_assistant_chat dispatch body =
                                s (Sys.getcwd ()) );
                              ( "orchestration",
                                s
-                                 (Cxu_panel
+                                 (Web_panel
                                   .orchestration_summary ()) );
                              ( "board",
                                s (Web_panel.board_digest ()) );
@@ -5076,7 +5097,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
           (String.length path
           - String.length "/api/codex/settings/")
       in
-      let prefs = Cxu_web.preferences_json () in
+      let prefs = Web_backend.preferences_json () in
       let stored =
         match Json.find "cliSettings" prefs with
         | Some settings -> (
@@ -5113,7 +5134,7 @@ let handle_http dispatch ~method_ ~path ~query ~body =
         | _ -> false
       in
       ignore
-        (Cxu_web.patch_preferences
+        (Web_backend.patch_preferences
            (Json.to_string
               (obj
                  [ ( "cliSettings",
