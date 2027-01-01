@@ -45,7 +45,7 @@ cp "server$EXE" "tui$EXE" "frontend$EXE" "cxu$EXE" "web-backend$EXE" README.md b
    cxu_console.ml cxu_common.ml cxu_share_common.ml cxu_git_common.ml \
    explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml \
    split_common.ml cxu_panels.ml cxu_web_common.ml \
-   web_ws.ml web_host.ml web_price.ml web_backend.ml web_pty.ml pty_stubs.c web_panel.ml web_api.ml web_main.ml \
+   web_ws.ml web_host.ml web_price.ml web_backend.ml web_pty.ml pty_stubs.c web_search.ml web_panel.ml web_api.ml web_main.ml \
    server.ml tui.ml frontend.ml cxu.ml "$stage/cxu/"
 chmod +x "$stage/cxu/server$EXE" "$stage/cxu/tui$EXE" "$stage/cxu/frontend$EXE" "$stage/cxu/cxu$EXE" "$stage/cxu/web-backend$EXE"
 printf '%s\n' "$VERSION" > "$stage/cxu/VERSION"

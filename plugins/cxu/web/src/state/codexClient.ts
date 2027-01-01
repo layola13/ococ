@@ -2871,6 +2871,50 @@ export async function fetchWorkspaceFile(token: string, path: string, threadId?:
   return { dataBase64: body.dataBase64 };
 }
 
+export type WorkspaceSearchHit = {
+  path: string;
+  relativePath: string;
+  name: string;
+  isDirectory: boolean;
+  isFile: boolean;
+  kind: "name" | "content";
+  line?: number;
+  column?: number;
+  matchLength?: number;
+  preview?: string;
+};
+
+export type WorkspaceSearchResult = {
+  results: WorkspaceSearchHit[];
+  truncated: boolean;
+  visitedEntries: number;
+  scannedFiles: number;
+  elapsedMs: number;
+};
+
+/** Whole-workspace Explorer search: file/dir names + text
+ * content under cwd, .gitignore-aware, bounded server-side.
+ * Content hits carry line/column for editor reveal. */
+export async function searchWorkspaceFiles(
+  token: string,
+  cwd: string,
+  query: string,
+  includeHidden: boolean,
+  signal?: AbortSignal
+): Promise<WorkspaceSearchResult> {
+  const response = await fetch("/api/workspace/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-codex-ui-token": token },
+    body: JSON.stringify({ cwd, query, includeHidden, limit: 200 }),
+    signal
+  });
+  const body = (await response.json().catch(() => ({}))) as { data?: WorkspaceSearchResult; error?: string };
+  if (!response.ok || !body.data || !Array.isArray(body.data.results)) {
+    throw new Error(typeof body.error === "string" ? body.error : `Workspace search failed (${response.status})`);
+  }
+  return body.data;
+}
+
 export async function writeWorkspaceFile(token: string, path: string, dataBase64: string, threadId?: string, cwd?: string): Promise<void> {
   const response = await fetch("/api/workspace/write-file", {
     method: "POST",

@@ -25,7 +25,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import SaveIcon from "@mui/icons-material/Save";
 import SearchIcon from "@mui/icons-material/Search";
 import { Group as PanelGroup, Panel } from "react-resizable-panels";
-import type { FsDirectoryEntry } from "../state/codexClient";
+import { searchWorkspaceFiles, type FsDirectoryEntry, type WorkspaceSearchHit, type WorkspaceSearchResult } from "../state/codexClient";
 import type { OpenWorkspaceFile } from "./WorkspaceFilesSettingsPanel";
 import { ResizeHandle } from "./ResizeHandle";
 import { buildWorkspaceDragPayload, readWorkspaceDragData, WORKSPACE_DRAG_MIME, writeWorkspaceDragData } from "./workspaceDrag";
@@ -37,6 +37,9 @@ const WorkspaceCodeEditor = lazy(async () => {
 
 type Props = {
   cwd: string;
+  /** Session token for whole-workspace search; without it the
+   * search box falls back to already-loaded entries. */
+  sessionToken?: string | null;
   fileDirectories: Record<string, FsDirectoryEntry[]>;
   openFile: OpenWorkspaceFile | null;
   /** All open editor tabs (VSCode-style); falls back to [openFile] when absent. */
@@ -61,6 +64,7 @@ type Props = {
 
 export function WorkspaceExplorerPanel({
   cwd,
+  sessionToken,
   fileDirectories,
   openFile,
   openTabs,
@@ -144,6 +148,51 @@ export function WorkspaceExplorerPanel({
     }
     return results.sort(compareEntries).slice(0, 100);
   }, [fileDirectories, query, showHidden]);
+
+  // Whole-workspace search (names + content, .gitignore-aware)
+  // runs on the back-end; the loaded-entries memo above is only
+  // the no-token fallback. Debounced, stale responses dropped.
+  const [workspaceSearch, setWorkspaceSearch] = useState<{
+    query: string;
+    loading: boolean;
+    error: string | null;
+    result: WorkspaceSearchResult | null;
+  }>({ query: "", loading: false, error: null, result: null });
+  const [reveal, setReveal] = useState<{ path: string; line: number; column: number; matchLength: number; nonce: number } | null>(null);
+  const searchSeqRef = useRef(0);
+  const revealNonceRef = useRef(0);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed || !cwd || !sessionToken) {
+      setWorkspaceSearch({ query: "", loading: false, error: null, result: null });
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    setWorkspaceSearch((current) => ({ ...current, query: trimmed, loading: true, error: null }));
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      searchWorkspaceFiles(sessionToken, cwd, trimmed, showHidden, controller.signal)
+        .then((result) => {
+          if (searchSeqRef.current === seq) {
+            setWorkspaceSearch({ query: trimmed, loading: false, error: null, result });
+          }
+        })
+        .catch((error: unknown) => {
+          if (searchSeqRef.current === seq && !controller.signal.aborted) {
+            setWorkspaceSearch({
+              query: trimmed,
+              loading: false,
+              error: error instanceof Error ? error.message : String(error),
+              result: null
+            });
+          }
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, cwd, sessionToken, showHidden]);
 
   const refreshVisible = () => {
     onReadDirectory(cwd);
@@ -304,7 +353,7 @@ export function WorkspaceExplorerPanel({
           size="small"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search loaded files"
+          placeholder="Search files and content"
           inputProps={{ "aria-label": "Search workspace files" }}
           InputProps={{
             startAdornment: (
@@ -375,7 +424,9 @@ export function WorkspaceExplorerPanel({
                 sx={{ height: "100%", overflow: "auto", py: 0.5, outline: "none" }}
               >
                 {query.trim() ? (
-                  searchResults.length > 0 ? (
+                  sessionToken ? (
+                    renderWorkspaceSearch()
+                  ) : searchResults.length > 0 ? (
                     searchResults.map((entry) => renderSearchResult(entry))
                   ) : (
                     <EmptyLine>No matching loaded files.</EmptyLine>
@@ -490,7 +541,12 @@ export function WorkspaceExplorerPanel({
                   <>
                   <Suspense fallback={<EmptyLine>Loading editor...</EmptyLine>}>
                     <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-                      <WorkspaceCodeEditor path={openFile.path} content={openFile.content} onChange={onChangeOpenFileContent} />
+                      <WorkspaceCodeEditor
+                        path={openFile.path}
+                        content={openFile.content}
+                        onChange={onChangeOpenFileContent}
+                        reveal={reveal && reveal.path === openFile.path ? reveal : null}
+                      />
                     </Box>
                   </Suspense>
                   {openFile.content.length === 0 && (
@@ -591,6 +647,72 @@ export function WorkspaceExplorerPanel({
       </Menu>
     </Box>
   );
+
+  function renderWorkspaceSearch(): ReactNode {
+    const { loading, error, result } = workspaceSearch;
+    if (error) return <EmptyLine>Search failed: {error}</EmptyLine>;
+    if (!result) return <EmptyLine>{loading ? "Searching workspace…" : "Searching workspace…"}</EmptyLine>;
+    const nameHits = result.results.filter((hit) => hit.kind === "name");
+    const contentHits = result.results.filter((hit) => hit.kind === "content");
+    return (
+      <>
+        <EmptyLine>
+          {result.results.length} result{result.results.length === 1 ? "" : "s"}
+          {` · scanned ${result.scannedFiles} files`}
+          {result.truncated ? " · truncated (refine the query)" : ""}
+          {loading ? " · searching…" : ""}
+        </EmptyLine>
+        {result.results.length === 0 && !loading && <EmptyLine>No matches in this workspace.</EmptyLine>}
+        {nameHits.length > 0 && <EmptyLine>Files</EmptyLine>}
+        {nameHits.map((hit) => renderSearchHit(hit))}
+        {contentHits.length > 0 && <EmptyLine>Content</EmptyLine>}
+        {contentHits.map((hit) => renderSearchHit(hit))}
+      </>
+    );
+  }
+
+  function renderSearchHit(hit: WorkspaceSearchHit) {
+    const isContent = hit.kind === "content";
+    return (
+      <Button
+        key={`${hit.kind}:${hit.path}:${hit.line ?? 0}:${hit.column ?? 0}`}
+        size="small"
+        startIcon={hit.isDirectory ? <FolderOutlinedIcon fontSize="small" /> : <DescriptionOutlinedIcon fontSize="small" />}
+        onClick={() => {
+          if (hit.isDirectory) {
+            setQuery("");
+            setExpanded((current) => new Set(current).add(hit.path));
+            onReadDirectory(hit.path);
+          } else if (isContent && hit.line) {
+            setReveal({
+              path: hit.path,
+              line: hit.line,
+              column: hit.column ?? 1,
+              matchLength: hit.matchLength ?? query.trim().length,
+              nonce: ++revealNonceRef.current
+            });
+            onReadFile(hit.path);
+          } else {
+            setReveal(null);
+            onReadFile(hit.path);
+          }
+        }}
+        sx={{ width: "100%", minHeight: 30, justifyContent: "flex-start", px: 1, textTransform: "none" }}
+      >
+        <Box sx={{ minWidth: 0, textAlign: "left" }}>
+          <Typography variant="caption" noWrap title={hit.path} sx={{ display: "block" }}>
+            {hit.relativePath}
+            {isContent && hit.line ? `:${hit.line}` : ""}
+          </Typography>
+          {isContent && hit.preview && (
+            <Typography variant="caption" color="text.secondary" noWrap title={hit.preview} sx={{ display: "block" }}>
+              {hit.preview}
+            </Typography>
+          )}
+        </Box>
+      </Button>
+    );
+  }
 
   function renderSearchResult(entry: FsDirectoryEntry) {
     return (

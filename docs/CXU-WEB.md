@@ -2375,3 +2375,54 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   extensions 等未知顶层字段按 TUI 口径不保留；
   fetch-models 不回 modelCapabilities（前端只用 id，
   TUI 面板有）。
+### 10.10 Explorer 全仓搜索（2027-01-01 节7）
+
+- 此前 Explorer 搜索只是前端已加载目录条目的文件名子串
+  （§10.9 明列未做）。本节后端真实现
+  `plugins/cxu/web_search.ml` + `POST /api/workspace/search`
+  {cwd, query, includeHidden, limit}（cxu 插件 web-backend，
+  鉴权同其它 workspace 路由）：文件名/目录名匹配（相对路径
+  子串、大小写不敏感、basename 精确/前缀优先排序）+ 文本
+  内容匹配（逐行首命中，line/column/matchLength 为 Monaco
+  的 UTF-16 口径，preview 截断窗口保命中可见、非法 UTF-8
+  替换 U+FFFD）。
+- 忽略规则：.gitignore 全语义子集——嵌套目录逐级、否定
+  `!`、仅目录 `/`、锚定 `/` 与含斜杠模式、`**`、`*`/`?`/
+  字符类、转义；`.git/info/exclude`；工作区是仓库子目录时
+  从仓库根到工作区的祖先 .gitignore 一并生效；`.git` 永不
+  进入。Hidden 开关关时点文件不搜（.gitignore 本身仍解析），
+  开时点文件可搜但 gitignore 仍生效。二进制文件（前 8KB
+  含 NUL）只参加文件名匹配。
+- 限工作目录内：root=cwd 规范化后遍历，目录软链不跟随，
+  文件软链仅真实路径仍在 root 内才读内容；缺 cwd/空 query/
+  cwd 不存在一律 400 明示，不回空成功。
+- 性能有界：visited ≤60000、深度 ≤32、单文件内容 ≤1MiB、
+  总扫描 ≤64MiB、单文件命中 ≤20、结果 limit 默认 200
+  上限 500、墙钟 deadline 5s；任一触界回 `truncated:true`
+  并带 visitedEntries/scannedFiles/scannedBytes/
+  skippedLargeFiles/elapsedMs 统计，不假装结果完整。
+  文件名命中优先占 limit，内容命中随后（path/line 排序）。
+- 前端：搜索框改为全仓搜索（250ms 防抖、AbortController
+  +序号丢弃过期响应），结果分 Files/Content 两组，内容行
+  显示 `相对路径:行号` + preview；点击内容命中打开文件
+  并在 Monaco 中选中命中、revealLineInCenter 定位（每
+  nonce 只定位一次，编辑不回跳）；点击目录展开定位；
+  无 token 时回退已加载条目搜索（Settings 面）。bundle
+  已重建。
+- 验证：`test_cxu_web_api` 搜索段（名/内容命中行列、
+  gitignore 目录/通配/否定、hidden 开关、二进制跳过、
+  外链不读、limit truncated、空 query/缺 cwd/坏 cwd
+  400）+ `bench/cxu_web_search_check.py` serve 活体
+  HTTP（真 serve + web-backend 插件进程经代理，loopback
+  免密为既有口径、非 loopback 走核心代理 credential 门；
+  300 文件触 limit、内容命中 path 经 read-file
+  打开回读）。本节不跑 Chromium（用户令），前端点击
+  定位靠 typecheck + 代码路径，浏览器真机未验。
+- 残留：正则/大小写敏感/整词搜索未做（子串口径）；
+  `.ignore` 与全局 gitignore（core.excludesFile）未读；
+  被忽略目录内的否定再包含按 git 语义不生效（剪枝）；
+  SSH 工作区搜索未做（同 §10.9）；Settings 文件面仍
+  无搜索框（只有右侧 Explorer）；结果不流式返回，
+  大仓靠 truncated + 收窄 query；Windows 下祖先
+  .gitignore 的路径分隔符未归一（工作区内 .gitignore
+  正常），真机未验。

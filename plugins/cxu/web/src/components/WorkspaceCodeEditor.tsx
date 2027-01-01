@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Box, Typography } from "@mui/material";
 import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
@@ -5,15 +6,51 @@ import "./monacoSetup";
 
 loader.config({ monaco });
 
+export type EditorReveal = {
+  line: number;
+  column: number;
+  matchLength: number;
+  nonce: number;
+};
+
 export function WorkspaceCodeEditor({
   path,
   content,
-  onChange
+  onChange,
+  reveal
 }: {
   path: string;
   content: string;
   onChange: (content: string) => void;
+  /** Click-to-open target from workspace search: select the
+   * match and scroll it into view once per nonce. */
+  reveal?: EditorReveal | null;
 }) {
+  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const appliedRevealRef = useRef<string>("");
+  const applyReveal = () => {
+    const editor = editorRef.current;
+    if (!editor || !reveal) return;
+    const key = `${path}:${reveal.nonce}`;
+    if (appliedRevealRef.current === key) return;
+    const model = editor.getModel();
+    if (!model) return;
+    appliedRevealRef.current = key;
+    const line = Math.max(1, Math.min(reveal.line, model.getLineCount()));
+    const column = Math.max(1, Math.min(reveal.column, model.getLineMaxColumn(line)));
+    editor.setSelection({
+      startLineNumber: line,
+      startColumn: column,
+      endLineNumber: line,
+      endColumn: Math.min(column + Math.max(0, reveal.matchLength), model.getLineMaxColumn(line))
+    });
+    editor.revealLineInCenter(line);
+    editor.focus();
+  };
+  useEffect(() => {
+    applyReveal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal, path]);
   // 二进制内容无法按文本展示：给出明确提示而非空白编辑器。
   if (content.includes("\0")) {
     return (
@@ -41,6 +78,10 @@ export function WorkspaceCodeEditor({
           renderLineHighlight: "all"
         }}
         onChange={(value) => onChange(value ?? "")}
+        onMount={(editor) => {
+          editorRef.current = editor;
+          applyReveal();
+        }}
       />
     </Box>
   );

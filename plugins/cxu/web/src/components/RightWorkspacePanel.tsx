@@ -173,6 +173,7 @@ export function RightWorkspacePanel({
         {effectiveTab === "explorer" && (
           <WorkspaceExplorerPanel
             cwd={cwd}
+            sessionToken={sessionToken}
             fileDirectories={fileDirectories}
             openFile={openFile}
             openTabs={openTabs}

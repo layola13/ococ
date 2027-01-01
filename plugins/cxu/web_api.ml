@@ -3924,6 +3924,7 @@ let is_cxu_http_path ~method_ ~path =
       | "/api/workspace/delete-path"
       | "/api/workspace/rename-path"
       | "/api/workspace/copy-path"
+      | "/api/workspace/search"
       | "/api/workspace/pdf" ) ->
       true
   | "POST",
@@ -7857,7 +7858,8 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
              "/api/workspace/create-directory";
              "/api/workspace/delete-path";
              "/api/workspace/rename-path";
-             "/api/workspace/copy-path" ] ->
+             "/api/workspace/copy-path";
+             "/api/workspace/search" ] ->
       Web_panel.fs_route ~path ~body
   | "GET", "/api/codex/orchestration/status" ->
       Some (200, data (Web_panel.orchestration_status ()))

@@ -954,6 +954,72 @@ let fs_route ~path ~body : (int * Json.t) option =
                  error (Unix.error_message code)
              | Sys_error message -> error message)
       | _ -> Some (error "source and destination are required"))
+  | "/api/workspace/search" -> (
+      (* whole-workspace name + content search, confined to
+         the cwd the Explorer is showing (web_search.ml:
+         .gitignore-aware, bounded on every axis) *)
+      match str_field "cwd" json with
+      | Some root when String.trim root <> "" -> (
+          let query = str_field_default "query" "" json in
+          let include_hidden = bool_field "includeHidden" json in
+          let limit =
+            Option.value (int_field "limit" json) ~default:200
+          in
+          match
+            Web_search.search ~root:(expand_home root) ~query
+              ~include_hidden ~limit
+          with
+          | Error message -> Some (error message)
+          | Ok outcome ->
+              let hit_json (hit : Web_search.hit) =
+                let fields =
+                  [ ("path", s hit.path);
+                    ("relativePath", s hit.relative);
+                    ("name", s hit.name);
+                    ("isDirectory", bool hit.is_directory);
+                    ("isFile", bool (not hit.is_directory));
+                    ("kind", s hit.kind) ]
+                in
+                let fields =
+                  match hit.line with
+                  | Some line ->
+                      fields
+                      @ [ ("line", int_num line);
+                          ( "column",
+                            int_num
+                              (Option.value hit.column ~default:1) );
+                          ( "matchLength",
+                            int_num
+                              (Option.value hit.match_length
+                                 ~default:0) );
+                          ( "preview",
+                            s (Option.value hit.preview ~default:"") )
+                        ]
+                  | None -> fields
+                in
+                obj fields
+              in
+              Some
+                ( 200,
+                  obj
+                    [ ( "data",
+                        obj
+                          [ ( "results",
+                              Json.Array
+                                (List.map hit_json outcome.hits) );
+                            ("truncated", bool outcome.truncated);
+                            ( "visitedEntries",
+                              int_num outcome.visited_entries );
+                            ( "scannedFiles",
+                              int_num outcome.scanned_files );
+                            ( "scannedBytes",
+                              int_num outcome.scanned_bytes );
+                            ( "skippedLargeFiles",
+                              int_num outcome.skipped_large_files );
+                            ("elapsedMs", int_num outcome.elapsed_ms)
+                          ] )
+                    ] ))
+      | _ -> Some (error "cwd is required"))
   | _ -> None
 
 let fs_rpc ~method_ ~params : (Json.t, string) result option =

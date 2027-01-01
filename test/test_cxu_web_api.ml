@@ -1739,6 +1739,97 @@ let () =
   let text = really_input_string ic (in_channel_length ic) in
   close_in ic;
   assert_true "explorer write landed" (text = "world\n");
+  (* Explorer whole-workspace search (section 7): name +
+     content, .gitignore with negation, hidden gate, binary
+     skip, symlink confinement, bounded results *)
+  assert_true "workspace search route is cxu"
+    (Web_api.is_cxu_http_path ~method_:"POST"
+       ~path:"/api/workspace/search");
+  let write_text path text =
+    let oc = open_out_bin path in
+    output_string oc text;
+    close_out oc
+  in
+  let mkdir path = try Unix.mkdir path 0o755 with _ -> () in
+  mkdir (Filename.concat repo "src");
+  mkdir (Filename.concat repo "docs");
+  mkdir (Filename.concat repo "ignored");
+  mkdir (Filename.concat repo "build");
+  write_text (Filename.concat repo ".gitignore")
+    "ignored/\n*.log\nbuild/*\n!build/keep.txt\n";
+  write_text (Filename.concat repo "src/main.ml")
+    "let needle = 1\nsecond NEEDLE line\n";
+  write_text (Filename.concat repo "src/util.txt") "nothing here\n";
+  write_text (Filename.concat repo "docs/needle-guide.md") "guide\n";
+  write_text (Filename.concat repo "ignored/secret.txt")
+    "needle secret\n";
+  write_text (Filename.concat repo "debug.log") "needle log\n";
+  write_text (Filename.concat repo "build/keep.txt") "needle keep\n";
+  write_text (Filename.concat repo "build/drop.txt") "needle drop\n";
+  write_text (Filename.concat repo ".hidden.txt") "needle hidden\n";
+  write_text (Filename.concat repo "binary.bin") "a\000needle binary\n";
+  write_text (Filename.concat dir "outside.txt") "needle outside\n";
+  (try
+     Unix.symlink (Filename.concat dir "outside.txt")
+       (Filename.concat repo "link-out.txt")
+   with _ -> ());
+  let search_http body = http "POST" "/api/workspace/search" ~body () in
+  let status, body =
+    search_http
+      (Printf.sprintf {|{"cwd":%S,"query":"needle"}|} repo)
+  in
+  assert_true "search 200" (status = 200);
+  assert_true "search name hit"
+    (contains body {|"relativePath":"docs/needle-guide.md"|}
+    && contains body {|"kind":"name"|});
+  assert_true "search content hit with line/column"
+    (contains body {|"relativePath":"src/main.ml"|}
+    && contains body {|"kind":"content"|}
+    && contains body {|"line":1|} && contains body {|"column":5|}
+    && contains body {|"line":2|});
+  assert_true "search negation re-includes keep"
+    (contains body {|"relativePath":"build/keep.txt"|});
+  assert_true "search gitignore excludes dir/log/drop"
+    (not (contains body "ignored/secret.txt")
+    && not (contains body "debug.log")
+    && not (contains body "build/drop.txt"));
+  assert_true "search hidden excluded by default"
+    (not (contains body ".hidden.txt"));
+  assert_true "search binary content skipped"
+    (not (contains body "binary.bin"));
+  assert_true "search symlink outside not read"
+    (not (contains body "link-out.txt")
+    && not (contains body "needle outside"));
+  assert_true "search stats present"
+    (contains body {|"scannedFiles"|} && contains body {|"truncated":false|});
+  let status, body =
+    search_http
+      (Printf.sprintf
+         {|{"cwd":%S,"query":"needle","includeHidden":true}|} repo)
+  in
+  assert_true "search includeHidden finds dotfile"
+    (status = 200 && contains body ".hidden.txt");
+  let status, body =
+    search_http (Printf.sprintf {|{"cwd":%S,"query":"MAIN"}|} repo)
+  in
+  assert_true "search name case-insensitive"
+    (status = 200 && contains body {|"relativePath":"src/main.ml"|});
+  let status, body =
+    search_http
+      (Printf.sprintf {|{"cwd":%S,"query":"needle","limit":1}|} repo)
+  in
+  assert_true "search limit truncates"
+    (status = 200 && contains body {|"truncated":true|});
+  let status, _ =
+    search_http (Printf.sprintf {|{"cwd":%S,"query":"  "}|} repo)
+  in
+  assert_true "search empty query 400" (status = 400);
+  let status, _ = search_http {|{"query":"needle"}|} in
+  assert_true "search missing cwd 400" (status = 400);
+  let status, _ =
+    search_http {|{"cwd":"/nonexistent-ococ-search","query":"x"}|}
+  in
+  assert_true "search bad cwd 400" (status = 400);
   let status, body = http "GET" "/api/codex/orchestration/status" () in
   assert_true "orchestration status shape" (status = 200 && contains body "dispatches" && contains body "boardDigest");
   let status, _ =
