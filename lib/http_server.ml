@@ -1876,6 +1876,148 @@ let unsupported_content_type request route =
             body = "Unsupported content-type: " ^ media;
           }
 
+(* Generic plugin web upstream (Plugin_web_proxy): a
+   registered plugin web process owns its prefixes and the
+   credential-gated shared paths; the core only proxies,
+   exchanges the entry token for the serve session cookie,
+   and bounces the root / loopback entry. No registration
+   = None here and native routing is unchanged. *)
+let plugin_web_response ?password request =
+  let loopback = remote_loopback request in
+  let is_authorized = authorized ?password request in
+  match
+    Plugin_web_proxy.decide ~method_:request.method_
+      ~path:request.path ~query:request.query
+      ~headers:request.headers ~loopback
+      ~authorized:is_authorized
+      ~site_rejected:(request_site_rejected request)
+  with
+  | Plugin_web_proxy.No_match -> None
+  | Plugin_web_proxy.Unauthorized -> Some (unauthorized request)
+  | Plugin_web_proxy.Root_redirect (_, location)
+  | Plugin_web_proxy.Loopback_entry (_, location) ->
+      Some
+        {
+          status = 302;
+          headers =
+            [ ("location", location); ("cache-control", "no-store") ];
+          body = "";
+        }
+  | Plugin_web_proxy.Token_exchange (entry, token) ->
+      let cookie_headers =
+        match password with
+        | None | Some "" -> []
+        | Some expected -> (
+            let port =
+              match !server_port with
+              | Some port -> Some port
+              | None -> (
+                  match header request "host" with
+                  | Some host -> (
+                      match String.rindex_opt host ':' with
+                      | Some i ->
+                          int_of_string_opt
+                            (String.sub host (i + 1)
+                               (String.length host - i - 1))
+                      | None -> None)
+                  | None -> None)
+            in
+            match
+              ( port,
+                Server_auth.issue_session
+                  {
+                    Server_auth.password = Some expected;
+                    username = "opencode";
+                  }
+                  ~now_ms:
+                    (int_of_float (Unix.gettimeofday () *. 1000.)) )
+            with
+            | Some port, Some session ->
+                [
+                  ( "set-cookie",
+                    Printf.sprintf
+                      "opencode_session_%d=%s; Path=/; HttpOnly; \
+                       SameSite=Lax; Max-Age=%d"
+                      port session
+                      Server_auth.session_cookie_seconds );
+                ]
+            | _ -> [])
+      in
+      let location =
+        match entry.Plugin_web_proxy.token_exchange with
+        | Some exch -> exch.Plugin_web_proxy.exchange_path
+        | None -> "/"
+      in
+      let credential_cookie =
+        match entry.Plugin_web_proxy.token_exchange with
+        | Some exch ->
+            [
+              ( "set-cookie",
+                exch.Plugin_web_proxy.exchange_cookie ^ "=" ^ token
+                ^ "; Path=/; HttpOnly; SameSite=Lax" );
+            ]
+        | None -> []
+      in
+      Some
+        {
+          status = 302;
+          headers =
+            [ ("location", location); ("cache-control", "no-store") ]
+            @ cookie_headers @ credential_cookie;
+          body = "";
+        }
+  | ( Plugin_web_proxy.Proxy_prefix entry
+    | Plugin_web_proxy.Proxy_gated entry ) as decision -> (
+      let gated =
+        match decision with
+        | Plugin_web_proxy.Proxy_gated _ -> true
+        | _ -> false
+      in
+      match
+        Plugin_web_proxy.proxy entry ~method_:request.method_
+          ~path:request.path ~query:request.query
+          ~headers:request.headers ~body:request.body ~loopback
+          ~authorized:is_authorized ~host_port:!server_port
+      with
+      | Plugin_web_proxy.Response (status, headers, body) ->
+          (* Shell for an authorized browser also plants the
+             plugin credential cookie, so front-end boot
+             calls are recognized as plugin traffic. *)
+          let credential_cookie =
+            match entry.Plugin_web_proxy.token_exchange with
+            | Some exch
+              when (not gated) && status = 200 && is_authorized
+                   && (request.path
+                       = exch.Plugin_web_proxy.exchange_path
+                      || request.path
+                         = exch.Plugin_web_proxy.exchange_path ^ "/")
+              -> (
+                match Plugin_web_proxy.state_token entry with
+                | Some token ->
+                    [
+                      ( "set-cookie",
+                        exch.Plugin_web_proxy.exchange_cookie ^ "="
+                        ^ token
+                        ^ "; Path=/; HttpOnly; SameSite=Lax" );
+                    ]
+                | None -> [])
+            | _ -> []
+          in
+          Some
+            {
+              status;
+              headers =
+                headers @ [ ("cache-control", "no-store") ]
+                @ credential_cookie;
+              body;
+            }
+      | Plugin_web_proxy.Fallthrough ->
+          if gated then None
+          else Some { status = 404; headers = []; body = "" }
+      | Plugin_web_proxy.Upstream_down ->
+          if gated then None
+          else Some { status = 404; headers = []; body = "" })
+
 (* Adapter dispatch: invoke an ococ protocol operation
    in-process (auth already settled by the caller) and
    hand back (status, parsed JSON body). *)
@@ -1945,6 +2087,29 @@ let rec handle_inner ?password ~(handler : handler) request =
   else handle_inner_dispatch ?password ~handler request
 
 and handle_inner_dispatch ?password ~(handler : handler) request =
+  (* Plugin web dispatch callback: the upstream process
+     calls /api over HTTP with its registration secret;
+     those requests skip the proxy (no loop), count as
+     authorized, and may read the generic host queries. *)
+  if Plugin_web_proxy.dispatch_secret_ok ~headers:request.headers
+  then
+    if
+      String.length request.path >= 14
+      && String.sub request.path 0 14 = "/__plugin-web/"
+    then
+      match
+        Plugin_web_proxy.generic_query ~method_:request.method_
+          ~path:request.path ~body:request.body
+      with
+      | Some (status, json) -> json_response ~status json
+      | None -> { status = 404; headers = []; body = "" }
+    else handle_inner_dispatch_native ~handler request
+  else
+    match plugin_web_response ?password request with
+    | Some response -> response
+    | None -> handle_inner_dispatch_native ?password ~handler request
+
+and handle_inner_dispatch_native ?password ~(handler : handler) request =
   (* cxu front-end adapter (stage 2): root paths the copied
      cxu web UI owns (/api/session boot shape, /api/providers,
      preferences, thread-runtime, panel stubs). Taken over

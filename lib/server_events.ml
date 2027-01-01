@@ -2323,8 +2323,34 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                 carries the cxu credential (?token=); the
                 session boot advertises /cxu-web/ws, /ws is
                 accepted as the original cxu spelling. *)
+             (* Generic plugin web WS: a registered upstream
+                owns its upgrade paths; splice raw bytes to
+                it on this connection thread. The upstream
+                does envelope RPC + event projection in its
+                own process and calls back over dispatch. *)
+             let plugin_ws_handled =
+               match
+                 Plugin_web_proxy.ws_entry ~path:request.path
+                   ~query:request.query ~headers:request.headers
+                   ~site_rejected:
+                     (Http_server.request_site_rejected request)
+               with
+               | Some entry ->
+                   Plugin_web_proxy.splice_ws entry
+                     ~path:request.path ~query:request.query
+                     ~headers:request.headers
+                     ~loopback:(Http_server.remote_loopback request)
+                     ~host_port:!Http_server.server_port client
+               | None -> false
+             in
              let cxu_ws_result =
-               if
+               if plugin_ws_handled then
+                 Some
+                   (Error
+                      { Http_server.status = 400;
+                        headers = [ ("x-plugin-web-spliced", "1") ];
+                        body = "" })
+               else if
                  (request.path = "/cxu-web/ws"
                   || request.path = "/ws")
                  && Cxu_web.enabled ()
@@ -2452,6 +2478,12 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
              | Some (Ok conn) ->
                  owned := true;
                  with_list (fun () -> sockets := conn :: !sockets)
+             | Some (Error response)
+               when List.mem_assoc "x-plugin-web-spliced"
+                      response.headers ->
+                 (* raw splice already relayed everything;
+                    the socket closes with this connection *)
+                 ()
              | Some (Error response) ->
                  let keep_alive =
                    Http_server.keep_alive_of_request request
@@ -2606,12 +2638,23 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                      Http_server.keep_alive_of_request request
                    in
                    let long_blocking =
-                     match matched with
-                     | Some (route, _) ->
-                         List.mem route.operation
-                           [ "session.shell"; "experimental.session.wait";
-                             "session.generate" ]
-                     | None -> false
+                     (match matched with
+                      | Some (route, _) ->
+                          List.mem route.operation
+                            [ "session.shell";
+                              "experimental.session.wait";
+                              "session.generate" ]
+                      | None -> false)
+                     (* Plugin web proxy waits on the upstream,
+                        which calls back into /api dispatch;
+                        holding handler_mutex here would
+                        deadlock that callback. *)
+                     || Plugin_web_proxy.would_proxy
+                          ~method_:request.method_
+                          ~path:request.path ~query:request.query
+                          ~headers:request.headers
+                          ~loopback:
+                            (Http_server.remote_loopback request)
                    in
                    let response =
                      if long_blocking then
