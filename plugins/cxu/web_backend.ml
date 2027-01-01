@@ -4796,6 +4796,13 @@ let stats_path () =
    2026-12-31: list loading very slow). Entries are parsed
    once, cached per file on (mtime, size), and only the
    appended tail is parsed when the file grows. *)
+type entry_pricing = {
+  p_usd : float option;
+  p_costs : (Web_price.currency * float) list;
+  p_breakdown : (float * float * float * float) option;
+      (* input, cachedInput, cacheWrite, output *)
+}
+
 type gw_entry = {
   gw_at : float;
   gw_provider : string;
@@ -4816,6 +4823,13 @@ type gw_entry = {
      aggregation *)
   mutable gw_price :
     (Web_price.store * Web_price.price option) option;
+  (* full resolved pricing memo, keyed by (price-book,
+     cxu.json providers) identity: both identities change
+     exactly when their stamp-checked caches reload, so a
+     hit is never stale (q85: price-book misses used to
+     re-stat cxu.json per entry per aggregation) *)
+  mutable gw_pricing :
+    (Web_price.store * Json.t list * entry_pricing) option;
 }
 
 let gw_entry_of_json entry =
@@ -4843,7 +4857,7 @@ let gw_entry_of_json entry =
        with
        | Some value when Float.is_finite value -> Some value
        | _ -> None);
-    gw_price = None }
+    gw_price = None; gw_pricing = None }
 
 let gw_parse_lines text =
   String.split_on_char '\n' text
@@ -4995,13 +5009,6 @@ let entry_ok entry =
    deepseek-v4.1-flash-1017 -- the gateway had no rate so
    the log carried no costUsd, and the price-book lookup
    glued provider/group onto the model name and missed). *)
-type entry_pricing = {
-  p_usd : float option;
-  p_costs : (Web_price.currency * float) list;
-  p_breakdown : (float * float * float * float) option;
-      (* input, cachedInput, cacheWrite, output *)
-}
-
 let unpriced = { p_usd = None; p_costs = []; p_breakdown = None }
 
 (* cxu.json providers, mtime-cached: entry_cost runs per
@@ -5027,6 +5034,17 @@ let store_providers_cached () =
     store_providers_cache :=
       (path, fst stamp, snd stamp, providers);
     providers
+
+(* One pricing context per aggregation/request: the
+   cxu.json stamp check (Unix.stat) happens once here,
+   not once per log entry. *)
+type pricing_ctx = {
+  pc_prices : Web_price.store;
+  pc_providers : Json.t list;
+}
+
+let pricing_ctx prices =
+  { pc_prices = prices; pc_providers = store_providers_cached () }
 
 let json_float_field name json =
   Option.bind (Json.find name json) Json.as_float
@@ -5061,8 +5079,7 @@ let model_rate_memo :
    lookup is exact model first, then normalized (date
    suffix dropped) so a rate set for deepseek-v4.1-flash
    prices deepseek-v4.1-flash-1017 requests. *)
-let resolve_model_rate provider_id group_id model =
-  let providers = store_providers_cached () in
+let resolve_model_rate providers provider_id group_id model =
   let table =
     match !model_rate_memo with
     | Some (cached, table) when cached == providers -> table
@@ -5173,11 +5190,11 @@ let resolve_model_rate provider_id group_id model =
       Hashtbl.replace table key resolved;
       resolved
 
-let model_rates_cost entry ~uncached ~cached_read ~cache_write
-    ~output =
+let model_rates_cost ctx entry ~uncached ~cached_read
+    ~cache_write ~output =
   match
-    resolve_model_rate entry.gw_provider entry.gw_group
-      entry.gw_model
+    resolve_model_rate ctx.pc_providers entry.gw_provider
+      entry.gw_group entry.gw_model
   with
   | None -> None
   | Some rate ->
@@ -5242,7 +5259,8 @@ let entry_price prices entry =
       entry.gw_price <- Some (prices, price);
       price
 
-let entry_cost prices entry =
+let entry_cost_uncached ctx entry =
+  let prices = ctx.pc_prices in
   let input_total = entry.gw_input in
   let cached_read = entry.gw_cached_read in
   let cache_write = entry.gw_cache_write in
@@ -5284,8 +5302,8 @@ let entry_cost prices entry =
            else None) }
   | None -> (
       match
-        model_rates_cost entry ~uncached ~cached_read ~cache_write
-          ~output
+        model_rates_cost ctx entry ~uncached ~cached_read
+          ~cache_write ~output
       with
       | Some pricing -> pricing
       | None -> (
@@ -5295,6 +5313,18 @@ let entry_cost prices entry =
                 p_costs = [ (Web_price.USD, recorded) ];
                 p_breakdown = None }
           | None -> unpriced))
+
+let entry_cost ctx entry =
+  match entry.gw_pricing with
+  | Some (prices, providers, pricing)
+    when prices == ctx.pc_prices && providers == ctx.pc_providers
+    ->
+      pricing
+  | _ ->
+      let pricing = entry_cost_uncached ctx entry in
+      entry.gw_pricing <-
+        Some (ctx.pc_prices, ctx.pc_providers, pricing);
+      pricing
 
 type bucket = {
   mutable b_input : float;
@@ -5350,8 +5380,8 @@ let bucket_add_pricing bucket entry pricing =
    | None -> ());
   bucket.b_count <- bucket.b_count + 1
 
-let bucket_add prices bucket entry =
-  bucket_add_pricing bucket entry (entry_cost prices entry)
+let bucket_add ctx bucket entry =
+  bucket_add_pricing bucket entry (entry_cost ctx entry)
 
 let bucket_json bucket =
   let num value = Json.Number (Printf.sprintf "%g" value) in
@@ -5380,12 +5410,9 @@ let bucket_json bucket =
              bucket.b_costs) );
       ("costText", Json.String (Web_price.format_totals bucket.b_costs)) ]
 
-let bucket_of_entries ?prices entries =
-  let prices =
-    Option.value prices ~default:(Web_price.load_cached ())
-  in
+let bucket_of_entries ctx entries =
   let bucket = empty_bucket () in
-  List.iter (bucket_add prices bucket) entries;
+  List.iter (bucket_add ctx bucket) entries;
   bucket
 
 let day_start_ms offset_days =
@@ -5622,14 +5649,14 @@ type perf_acc = {
 }
 
 let gateway_performance ~dimension ~days ~limit =
-  let prices = Web_price.load_cached () in
+  let ctx = pricing_ctx (Web_price.load_cached ()) in
   fold_groups ~dimension ~days
     (fun _ ->
       { p_total_ms = 0.; p_count = 0; p_bucket = empty_bucket () })
     (fun acc entry ->
       acc.p_total_ms <- acc.p_total_ms +. entry.gw_ms;
       acc.p_count <- acc.p_count + 1;
-      bucket_add prices acc.p_bucket entry)
+      bucket_add ctx acc.p_bucket entry)
   |> List.map (fun (name, acc) ->
          let avg =
            if acc.p_count = 0 then 0.
@@ -5694,13 +5721,13 @@ let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
     | head :: rest -> head :: take (n - 1) rest
   in
   let page = take limit (drop offset filtered_rev) in
-  let prices = Web_price.load_cached () in
+  let ctx = pricing_ctx (Web_price.load_cached ()) in
   let record index entry =
     let at = entry_at entry in
     let input =
       max entry.gw_input (entry.gw_cached_read +. entry.gw_cache_write)
     in
-    let pricing = entry_cost prices entry in
+    let pricing = entry_cost ctx entry in
     let num value = Json.Number (Printf.sprintf "%g" value) in
     Json.Object
       ([ ( "id",
@@ -5761,7 +5788,7 @@ let gateway_requests ~limit ~offset ~provider_id ~group_id ~model ~ok
 
 let gateway_tokens_summary () =
   let entries = gateway_entries () in
-  let prices = Web_price.load_cached () in
+  let ctx = pricing_ctx (Web_price.load_cached ()) in
   let now = Unix.localtime (Unix.gettimeofday ()) in
   let day = day_start_ms 0 in
   let week = day_start_ms ((now.Unix.tm_wday + 6) mod 7) in
@@ -5775,7 +5802,7 @@ let gateway_tokens_summary () =
   let b_day = empty_bucket () in
   Array.iter
     (fun entry ->
-      let pricing = entry_cost prices entry in
+      let pricing = entry_cost ctx entry in
       bucket_add_pricing all entry pricing;
       let at = entry_at entry in
       if at >= month then
@@ -5791,7 +5818,7 @@ let gateway_tokens_summary () =
 
 let gateway_tokens_daily ~days =
   let entries = gateway_entries () in
-  let prices = Web_price.load_cached () in
+  let ctx = pricing_ctx (Web_price.load_cached ()) in
   let bounds =
     Array.init (days + 1) (fun index -> day_start_ms (days - 1 - index))
   in
@@ -5805,7 +5832,7 @@ let gateway_tokens_daily ~days =
           while !index < days - 1 && at >= bounds.(!index + 1) do
             incr index
           done;
-          bucket_add prices buckets.(!index) entry
+          bucket_add ctx buckets.(!index) entry
         end)
       entries;
   List.init days (fun index ->
@@ -5821,10 +5848,10 @@ let gateway_tokens_daily ~days =
          | _ -> true)
 
 let gateway_tokens_by ~dimension ~days ~limit =
-  let prices = Web_price.load_cached () in
+  let ctx = pricing_ctx (Web_price.load_cached ()) in
   fold_groups ~dimension ~days
     (fun entry -> (entry.gw_provider, empty_bucket ()))
-    (fun (_, bucket) entry -> bucket_add prices bucket entry)
+    (fun (_, bucket) entry -> bucket_add ctx bucket entry)
   |> List.map (fun (name, (provider, bucket)) ->
          ( bucket.b_input +. bucket.b_output,
            match bucket_json bucket with
@@ -5860,7 +5887,7 @@ let gateway_analytics ~mode ~dimension ~start_ms ~end_ms ~provider_id
          []
     |> List.rev
   in
-  let prices = Web_price.load_cached () in
+  let ctx = pricing_ctx (Web_price.load_cached ()) in
   let enrich bucket =
     match bucket_json bucket with
     | Json.Object fields ->
@@ -5894,7 +5921,7 @@ let gateway_analytics ~mode ~dimension ~start_ms ~end_ms ~provider_id
             int_of_float ((entry_at entry -. start_ms) /. 86_400_000.)
           in
           if index >= 0 && index < days then
-            bucket_add prices buckets.(index) entry)
+            bucket_add ctx buckets.(index) entry)
         entries;
       Json.Array
         (List.init days (fun index ->
@@ -5919,7 +5946,7 @@ let gateway_analytics ~mode ~dimension ~start_ms ~end_ms ~provider_id
                 Hashtbl.replace table name bucket;
                 bucket
           in
-          bucket_add prices bucket entry)
+          bucket_add ctx bucket entry)
         entries;
       Json.Array
         (Hashtbl.fold (fun name bucket rest -> (name, bucket) :: rest)
@@ -5933,7 +5960,7 @@ let gateway_analytics ~mode ~dimension ~start_ms ~end_ms ~provider_id
         |> List.sort (fun (a, _) (b, _) -> compare b a)
         |> List.filteri (fun index _ -> index < limit)
         |> List.map snd)
-  | _ -> enrich (bucket_of_entries ~prices entries)
+  | _ -> enrich (bucket_of_entries ctx entries)
 
 let gateway_reset () =
   let count = Array.length (gateway_entries ()) in
