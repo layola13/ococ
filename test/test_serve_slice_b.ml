@@ -467917,4 +467917,826 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap1699\"}]}";
         "{\"model\":\"m1699\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1699\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D1700 Provider_gemini three-hundred-ninety-sixth
+     deep boundary remainder: rotation D1697
+     Provider_gemini three-hundred-ninety-fifth/D1698
+     Ai_core three-hundred-ninety-sixth/D1699
+     Provider_openai three-hundred-ninety-sixth, this
+     Provider_gemini three-hundred-ninety-sixth, next
+     D1701 Ai_core three-hundred-ninety-seventh;
+     self-take continuation into slice_b
+     (muse 107947 ruling (a), slice_a frozen
+     at D1122), D1697-D1699 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_gemini
+     1117 lines with three hundred ninety-five prior
+     faces still has a full remainder (181/256
+     values differ from D1697 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     three-hundred-ninety-sixth is taken. Pins flipped
+     spellings/shapes (1700/3400 numerics, gen1700
+     flips 215/215 gen574 pairs reverse b->a,
+     same base as D1694 direction, opposite D1697,
+     measured reverse missing 0
+     forward missing 214,
+     four-tier reverse+single best 1 pair0
+     forward+single best 213 pair0,
+     unique no-exception zero tier reverse,
+     no-exception tier applied,
+     no exception:
+     gemini-2.055/gemini-2.505 present
+     x1 each in body1697, reverse flip removes them
+     and reintroduces gemini-2.050/gemini-2.500;
+     32768/32767/131072/131073 present, reverse flip
+     reintroduces 16384/16383/65536/65537;
+     trailing gemini-2.5.16971 in body1697,
+     ren+reverse-flip lands gemini-2.5.17000;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1697.1697
+     and 3394.1697 forms placeholder-guarded in ren,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     illegal-backslash baseline 56, no new,
+     no new invalid escape,
+     escapes only quote/1/2/n/r/t,
+     numeric-derived ren, see gen1700.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1697 spellings.
+     (1700/3400 numerics pinned as-is).
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is
+     for muse ruling:
+     see report.md. *)
+  (let module M1700 = struct
+   module G1700 = Provider_gemini let js1700 = Provider_openai.json_to_string let obj1700 f1700 = Message.Object f1700
+   let str1700 s1700 = Message.String s1700 let b1700 = string_of_bool
+   let asset1700 source1700 media_type1700 : Ai_core.Media.asset = { source = source1700; media_type = media_type1700 }
+   let url1700 url media_type1700 = asset1700 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1700 let ref1700 provider id media_type1700 =
+   asset1700 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1700 let b64_1700 data media_type1700 =
+   asset1700 (Ai_core.Media.Base64 { data; media_type = media_type1700 }) media_type1700
+   let bytes1700 data media_type1700 = asset1700 (Ai_core.Media.Bytes { data; media_type = media_type1700 })
+   media_type1700 let try1700 f1700 = try js1700 (f1700 ()) with Failure m1700 -> "Failure: " ^ m1700
+   let req1700 ?(model1700 = "gemini-3-pro") msgs1700 =
+   G1700.default_request ~provider:"google" ~model:model1700 msgs1700 let contents1700 ?model1700 msgs1700 =
+   js1700 (Message.Array (G1700.lower_contents (req1700 ?model1700 msgs1700))) let call1700 id1700 name1700 ?signature1700
+   ?(input1700 = obj1700 [ ("a", Message.Int 1) ]) () : G1700.tool_call =
+   { id = id1700; name = name1700; input = input1700; signature = signature1700 }
+   let asst1700 ?(text1700 = "") ?text_signature1700 ?reasoning1700 ?reasoning_signature1700 ?(tool_calls1700 = []) () =
+   G1700.Assistant { text = text1700; text_signature = text_signature1700;
+   reasoning = reasoning1700; reasoning_signature = reasoning_signature1700; tool_calls = tool_calls1700 }
+   let mcp1700 asset1700 = Ai_core.Content_part.Media { asset = asset1700; filename = None; native = None }
+   let tcp1700 t1700 = Ai_core.Content_part.Text t1700 let tool1700 name1700 : G1700.tool =
+   Provider_openai.make_tool ~name:name1700 ~description:("d-" ^ name1700)
+   ~input_schema:(obj1700 [ ("type", str1700 "object") ]) () let err1700 (e1700 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1700.problem e1700.message
+   (match e1700.status with None -> "-" | Some i1700 -> string_of_int i1700) (Option.value e1700.code ~default:"-")
+   (Option.value e1700.body ~default:"-") (Option.value e1700.cause ~default:"-") let native1700 = function
+   | None -> "None" | Some l1700 -> String.concat "," (List.map (fun (k1700, v1700) -> k1700 ^ "=" ^ js1700 v1700) l1700)
+   let usage1700 = function | None -> "None" | Some u1700 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1700.Turn.inputTokens with
+   | None -> "-" | Some f1700 -> string_of_float f1700) (match u1700.outputTokens with
+   | None -> "-" | Some f1700 -> string_of_float f1700) (match u1700.nonCachedInputTokens with
+   | None -> "-" | Some f1700 -> string_of_float f1700) (match u1700.cacheReadInputTokens with
+   | None -> "-" | Some f1700 -> string_of_float f1700) (match u1700.reasoningTokens with
+   | None -> "-" | Some f1700 -> string_of_float f1700) (match u1700.totalTokens with
+   | None -> "-" | Some f1700 -> string_of_float f1700) (match u1700.cost_usd with
+   | None -> "-" | Some f1700 -> string_of_float f1700) (Option.value u1700.cost_source ~default:"-")
+   let norm_id1700 id1700 = if String.length id1700 > 5 && String.sub id1700 0 5 = "tool_" then "tool_GEN" else id1700
+   let ev1700 = function | Turn.Text_start t1700 -> "Text_start " ^ t1700.id | Turn.Text_delta t1700 ->
+   "Text_delta " ^ t1700.id ^ " " ^ t1700.text ^ " native=" ^ native1700 t1700.native
+   | Turn.Text_end t1700 -> "Text_end " ^ t1700.id ^ " native=" ^ native1700 t1700.native
+   | Turn.Reasoning_start t1700 -> "Reasoning_start " ^ t1700.id | Turn.Reasoning_delta t1700 ->
+   "Reasoning_delta " ^ t1700.id ^ " " ^ t1700.text ^ " native=" ^ native1700 t1700.native | Turn.Reasoning_end t1700 ->
+   "Reasoning_end " ^ t1700.id ^ " native=" ^ native1700 t1700.native | Turn.Tool_call t1700 ->
+   "Tool_call " ^ norm_id1700 t1700.id ^ " " ^ t1700.name ^ " " ^ js1700 t1700.input
+   ^ " native=" ^ native1700 t1700.native | Turn.Finish t1700 ->
+   "Finish " ^ Turn.finish_reason_to_string t1700.finish.reason
+   ^ " raw=" ^ Option.value t1700.finish.raw ~default:"-" ^ " usage=" ^ usage1700 t1700.usage
+   ^ " native=" ^ native1700 t1700.native | Turn.Raw r1700 -> "Raw " ^ js1700 r1700 | _ -> "Other" let evs1700 = function
+   | Error e1700 -> "Error " ^ err1700 e1700 | Ok es1700 -> Printf.sprintf "Ok[%d] %s" (List.length es1700)
+   (String.concat " | " (List.map ev1700 es1700))
+   let step1_1700 payload1700 = evs1700 (G1700.step (G1700.create_parser ()) payload1700) let seq1700 payloads1700 =
+   let parser1700 = G1700.create_parser () in
+   let steps1700 = List.map (fun p1700 -> evs1700 (G1700.step parser1700 p1700)) payloads1700 in
+   String.concat " ;; " steps1700 ^ " ;; finish: " ^ evs1700 (Ok (G1700.finish_events parser1700))
+   let seqnr1700 items1700 = let parser1700 = G1700.create_parser () in let steps1700 = List.map (fun item1700 ->
+   match item1700 with | `S s1700 -> evs1700 (G1700.step parser1700 s1700)
+   | `N -> "next:" ^ evs1700 (Ok (G1700.next_request parser1700))) items1700 in String.concat " ;; " steps1700
+   ^ " ;; finish: " ^ evs1700 (Ok (G1700.finish_events parser1700)) let cand1700 parts1700 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1700 let gen1700 r1700 =
+   js1700 (Option.value (G1700.generation_config r1700) ~default:Message.Null)
+   let body1700 r1700 = js1700 (G1700.body r1700) let contains1700 needle1700 hay1700 =
+   let n1700 = String.length needle1700 and h1700 = String.length hay1700 in let rec go1700 i1700 = i1700 + n1700 <= h1700
+   && (String.sub hay1700 i1700 n1700 = needle1700 || go1700 (i1700 + 1)) in go1700 0 let collected1700 = ref []
+   let p1700 _label1700 value1700 = let buf1700 = Buffer.create (String.length value1700) in String.iter (function
+   | '\n' -> Buffer.add_string buf1700 "\\n" | '\t' -> Buffer.add_string buf1700 "\\t"
+   | '\r' -> Buffer.add_string buf1700 "\\r" | c1700 -> Buffer.add_char buf1700 c1700) value1700;
+   collected1700 := Buffer.contents buf1700 :: !collected1700
+   let () =
+   (* A path consts (8) *)
+   p1700 "path slash" (G1700.path "m1700:x"); p1700 "path paren" (G1700.path "m1700{y}");
+   p1700 "path star" (G1700.path "m1700@x"); p1700 "path dquote" (G1700.path "m1700~q");
+   p1700 "path models nested" (G1700.path "models/m1700/");
+   p1700 "consts base sentinel min" (G1700.default_base_url ^ "@" ^ string_of_int (G1700.min_thinking_budget - 1700)
+   ^ "@" ^ G1700.skip_thought_signature_validator);
+   p1700 "native keys order" (String.concat "|" G1700.native_keys);
+   p1700 "lower starts edges" (G1700.lower "1700GeMiNi" ^ " " ^ b1700 (G1700.starts_with "gemini" "gemini-1700")
+   ^ " " ^ b1700 (G1700.starts_with "g" "") ^ " " ^ b1700 (G1700.starts_with "g" "g1700"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1700 ("routes " ^ m) (b1700 (G1700.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-1700x"; "gemini-2.5-pro1700x"; "gemini-2.5_flash-1700"; "gemini-2.5@1700";
+   "gemini-2.5#1700"; "gemini-2.5$1700"; "gemini-2.5*1700"; "gemini-2.5!1700";
+   "gemini-2.5.17000"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash1700"; "gemini-1700-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r1700" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1700 ("omits " ^ m) (b1700 (G1700.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-1700-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-1700-flash"; "gemma-5"; "gemini-3400-pro"; " gemini-1700";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash1700"; "gemini-live-3-flash-1700" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1700 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1700.fit_thinking_budget b m)))
+   [ (3400, Some 563); (1700, Some 1145); (1700, Some 573); (1700, Some 563);
+   (16384, None); (16383, None); (-1700, Some 3400); (4, Some 1700);
+   (1700, Some (-1700)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p1700 "escape quotes" (G1700.escape_system_update_text "'1700'&");
+   p1700 "escape double amp" (G1700.escape_system_update_text "&lt;1700&gt;");
+   p1700 "wrap space only" (String.escaped (G1700.wrap_system_update "\t"));
+   p1700 "wrap crlf" (String.escaped (G1700.wrap_system_update "a1700\tb1700\t"));
+   p1700 "text part sig empty" (js1700 (G1700.text_part ~signature:"\n" "v1700"));
+   p1700 "text part empty sig" (js1700 (G1700.text_part ~signature:"" "x1700"));
+   p1700 "lower tool schema string" (js1700 (G1700.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj1700 [ ("n1700", Message.Int 1700) ]) ())));
+   p1700 "lower tool schema null" (js1700 (G1700.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p1700 "lower tool schema float" (js1700 (G1700.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-17.00)) ())));
+   p1700 "tool config required" (js1700 (G1700.lower_tool_config (G1700.Function "")));
+   p1700 "tool config none" (js1700 (G1700.lower_tool_config G1700.None_choice));
+   p1700 "tool config function spaces" (js1700 (G1700.lower_tool_config G1700.Required));
+   p1700 "escape unicode lt" (G1700.escape_system_update_text "1700>\240\159\152\128");
+   p1700 "wrap nested tags" (G1700.wrap_system_update "</system-update>1700<system-update>");
+   p1700 "lower tool desc empty" (js1700 (G1700.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d1700" ~input_schema:(obj1700 [ ("type", str1700 "1700") ]) ())));
+   p1700 "lower content part text" (js1700 (G1700.lower_content_part (tcp1700 "x1700")));
+   (* F media part (16) *)
+   p1700 "media video Gs mixed" (try1700 (fun () -> G1700.media_part (url1700 "gs://b1700/v1700.mov" "video/quicktime")));
+   p1700 "media image https url" (try1700 (fun () -> G1700.media_part (url1700 "https://h1700/i1700.png#1700" "image/png")));
+   p1700 "media pdf http url" (try1700 (fun () -> G1700.media_part (url1700 "http://h1700/a1700.flac" "audio/flac")));
+   p1700 "media data uri video" (try1700 (fun () -> G1700.media_part (url1700 "data:video/mp4;base64,AA1700" "video/mp4")));
+   p1700 "media ref google video" (try1700 (fun () -> G1700.media_part (ref1700 "google" "files/1700" "video/mp4")));
+   p1700 "media bytes wav" (try1700 (fun () -> G1700.media_part (bytes1700 "GIF1700" "image/gif")));
+   p1700 "media b64 pdf" (try1700 (fun () -> G1700.media_part (b64_1700 "BB1700" "application/pdf")));
+   p1700 "media url audio mp3" (try1700 (fun () -> G1700.media_part (url1700 "gs://b1700/a1700.ogg" "audio/ogg")));
+   p1700 "media type svg" (try1700 (fun () -> G1700.media_part (b64_1700 "AA1700" "image/svg+xml")));
+   p1700 "media type empty" (try1700 (fun () -> G1700.media_part (b64_1700 "" "image/png")));
+   p1700 "media type slash only" (try1700 (fun () -> G1700.media_part (b64_1700 "AA1700" "image/")));
+   p1700 "media bytes empty video" (try1700 (fun () -> G1700.media_part (bytes1700 "x1700" "audio/wav")));
+   p1700 "media ref other provider" (try1700 (fun () -> G1700.media_part (ref1700 "openai" "file-1700" "image/png")));
+   p1700 "media gs pdf url" (try1700 (fun () -> G1700.media_part (url1700 "gs://b1700/d1700.txt" "text/plain")));
+   p1700 "media b64 webp" (try1700 (fun () -> G1700.media_part (b64_1700 "AA1700" "image/webp")));
+   p1700 "media video gs query" (try1700 (fun () -> G1700.media_part (url1700 "gs://b1700/v1700.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p1700 "contents system only" (contents1700 [ G1700.System "s1700"; G1700.User "u1700"; G1700.System "t1700" ]);
+   p1700 "contents user assistant" (contents1700 [ G1700.User "u1700"; asst1700 ~text1700:"a1700" () ]);
+   p1700 "contents reasoning sig" (contents1700 [ asst1700 ~reasoning1700:"r1700" ~reasoning_signature1700:"rs1700" () ]);
+   p1700 "contents text sig reasoning sig" (contents1700 [ asst1700 ~text1700:"t1700" ~text_signature1700:"ts1700" () ]);
+   p1700 "contents user content media only" (contents1700
+   [ G1700.User_content [ tcp1700 "x1700"; mcp1700 (b64_1700 "AA1700" "image/png") ] ]);
+   p1700 "contents assistant content text only" ((try contents1700 [ G1700.Assistant_content [ tcp1700 "a1700"; mcp1700 (b64_1700 "AA1700" "image/png") ] ] with Failure m1700 -> "Failure: " ^ m1700));
+   p1700 "contents result then assistant" (contents1700
+   [ G1700.User "u1700"; G1700.Tool_result { id = "c1700"; name = "f"; content = "r1700" } ]);
+   p1700 "contents system user system user" (contents1700
+   [ asst1700 ~text1700:"a1700" (); G1700.System "s1700"; G1700.User "u1700" ]);
+   p1700 "contents reasoning sig only empty" (contents1700 [ asst1700 ~text1700:"" ~reasoning1700:"" () ]);
+   p1700 "contents empty assistant" (contents1700 [ asst1700 () ]);
+   p1700 "contents user spaces" (contents1700 [ G1700.User "   " ]);
+   p1700 "contents system tab merge" (contents1700 [ G1700.System "\t1700\r" ]);
+   p1700 "contents two results diff" (contents1700
+   [ G1700.Tool_result { id = "c1"; name = "f"; content = "r1700" };
+   G1700.Tool_result { id = "c2"; name = "g1700"; content = "s1700" } ]);
+   p1700 "contents user content empty" (contents1700 [ G1700.User_content [ tcp1700 "" ] ]);
+   p1700 "contents assistant content empty" (contents1700 [ G1700.Assistant_content [ tcp1700 "" ] ]);
+   p1700 "contents live3 call keep" (contents1700 ~model1700:"gemini-3-flash"
+   [ asst1700 ~tool_calls1700:[ call1700 "id1700" "f" () ] () ]);
+   p1700 "contents gemini2 call omit" (contents1700 ~model1700:"gemini-2.5-flash"
+   [ asst1700 ~tool_calls1700:[ call1700 "id1700" "f" () ] () ]);
+   p1700 "contents user emoji" (contents1700 [ G1700.User "\240\159\152\1281700 <x>" ]);
+   p1700 "contents system tags" (contents1700 [ G1700.System " 1700 " ]);
+   p1700 "contents assistant text spaces" (contents1700 [ asst1700 ~text1700:"\t1700\n" () ]);
+   (* H calls results tool content (24) *)
+   p1700 "calls four unsigned" (contents1700 [ asst1700 ~tool_calls1700:
+   [ call1700 "c1" "a" (); call1700 "c2" "b" (); call1700 "c3" "c" (); call1700 "c4" "d" () ] () ]);
+   p1700 "calls signed first only" (contents1700 [ asst1700 ~tool_calls1700:
+   [ call1700 "c1" "a" ~signature1700:"s1700" (); call1700 "c2" "b" (); call1700 "c3" "c" () ] () ]);
+   p1700 "calls signed last only" (contents1700 [ asst1700 ~tool_calls1700:
+   [ call1700 "c1" "a" ~signature1700:"" (); call1700 "c2" "b" ~signature1700:"s1700" () ] () ]);
+   p1700 "call input string" (contents1700 [ asst1700 ~tool_calls1700:[ call1700 "c1700" "f" ~input1700:(str1700 "") () ] () ]);
+   p1700 "call input int" (contents1700 [ asst1700 ~tool_calls1700:[ call1700 "c1700" "f" ~input1700:(Message.Float 17.00) () ] () ]);
+   p1700 "call input bool" (contents1700 [ asst1700 ~tool_calls1700:[ call1700 "c1700" "f" ~input1700:(Message.Bool false) () ] () ]);
+   p1700 "call input nested array" (contents1700 [ asst1700 ~tool_calls1700:[ call1700 "c1700" "f"
+   ~input1700:(obj1700 [ ("x1700", Message.Array [ Message.Int 3400 ]) ]) () ] () ]);
+   p1700 "result spaces content" (contents1700 [ G1700.Tool_result { id = "c1700"; name = "f"; content = "" } ]);
+   p1700 "result json like" (contents1700 [ G1700.Tool_result { id = "c1700"; name = "f"; content = "[1700]" } ]);
+   p1700 "results same id diff name" (contents1700
+   [ G1700.Tool_result { id = "c1700"; name = "f"; content = "r1700" };
+   G1700.Tool_result { id = "c1700"; name = "f"; content = "s1700" } ]);
+   p1700 "tool content media only modern" (contents1700 [ G1700.Tool_result_content { id = "c1700"; name = "f";
+   content = [ tcp1700 ""; mcp1700 (b64_1700 "AA1700" "image/png") ] } ]);
+   p1700 "tool content legacy text only" (contents1700 ~model1700:"gemini-2.5-pro"
+   [ G1700.Tool_result_content { id = "c1700"; name = "f"; content = [ mcp1700 (b64_1700 "AA1700" "image/png"); tcp1700 "a1700" ] } ]);
+   p1700 "pending flush by user" ((try contents1700 [ G1700.Tool_result_content { id = "c1700"; name = "f";
+   content = [ mcp1700 (url1700 "gs://b1700/v1700.mov" "video/quicktime") ] }; G1700.User "next1700" ] with Failure m1700 -> "Failure: " ^ m1700));
+   p1700 "pending flush by result" (contents1700 [ G1700.Tool_result_content { id = "c1700"; name = "f";
+   content = [ mcp1700 (b64_1700 "AA1700" "image/png") ] };
+   G1700.Tool_result { id = "c2"; name = "g"; content = "r1700" } ]);
+   p1700 "result omit gemini2" (contents1700 ~model1700:"gemini-2-flash"
+   [ G1700.Tool_result { id = "c1700"; name = "f"; content = "r1700" } ]);
+   p1700 "result keep gemini3" (contents1700 ~model1700:"gemini-3-pro"
+   [ G1700.Tool_result { id = "c1700"; name = "f"; content = "r1700" } ]);
+   p1700 "call name unicode" (contents1700 [ asst1700 ~tool_calls1700:[ call1700 "c1700" "f1700.g" () ] () ]);
+   p1700 "call id spaces" (contents1700 [ asst1700 ~tool_calls1700:[ call1700 "" "f1700" () ] () ]);
+   p1700 "result name empty" (contents1700 [ G1700.Tool_result { id = ""; name = "f1700"; content = "r1700" } ]);
+   p1700 "tool content three texts" (contents1700 [ G1700.Tool_result_content { id = "c1700"; name = "f";
+   content = [ tcp1700 "a1700"; tcp1700 "b1700"; tcp1700 "c1700" ] } ]);
+   p1700 "tool content media text media" (contents1700 [ G1700.Tool_result_content { id = "c1700"; name = "f";
+   content = [ mcp1700 (b64_1700 "AA1700" "image/png"); tcp1700 "post1700"; mcp1700 (b64_1700 "BB1700" "image/jpeg") ] } ]);
+   p1700 "tool content legacy bytes text" ((try contents1700 ~model1700:"gemini-2.5-flash"
+   [ G1700.Tool_result_content { id = "c1700"; name = "f"; content =
+   [ mcp1700 (bytes1700 "x1700" "audio/wav"); tcp1700 "tail1700" ] } ] with Failure m1700 -> "Failure: " ^ m1700));
+   p1700 "tool content modern ref inline" ((try contents1700 [ G1700.Tool_result_content { id = "c1700"; name = "f";
+   content = [ tcp1700 "cap1700"; mcp1700 (ref1700 "google" "files/1700" "image/png") ] } ] with Failure m1700 -> "Failure: " ^ m1700));
+   p1700 "calls text reasoning calls" (contents1700 [ asst1700 ~text1700:"t1700" ~reasoning1700:"r1700"
+   ~tool_calls1700:[ call1700 "c1" "a" ~signature1700:"s1700" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1700 [ G1700.User "hi1700" ] in
+   p1700 "gen temp zero" (gen1700 { req0 with temperature = Some 3.700 });
+   p1700 "gen temp negative" (gen1700 { req0 with temperature = Some 0. });
+   p1700 "gen top p one" (gen1700 { req0 with top_p = Some 1.700 });
+   p1700 "gen top k zero" (gen1700 { req0 with top_k = Some 1700 });
+   p1700 "gen seed negative" (gen1700 { req0 with seed = Some 3400 });
+   p1700 "gen max zero" (gen1700 { req0 with max_tokens = Some (-1700) });
+   p1700 "gen penalties zero" (gen1700 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p1700 "gen stop empty list" (gen1700 { req0 with stop = Some [] });
+   p1700 "gen stop one empty" (gen1700 { req0 with stop = Some [ "1700" ] });
+   p1700 "gen budget zero" (gen1700 { req0 with options = { G1700.default_options with thinking_config =
+   Some { G1700.thinking_budget = Some 1700; include_thoughts = Some true; thinking_level = None } } });
+   p1700 "gen budget negative" (gen1700 { req0 with options = { G1700.default_options with thinking_config =
+   Some { G1700.thinking_budget = Some 3400; include_thoughts = None; thinking_level = Some "high" } } });
+   p1700 "gen include false" (gen1700 { req0 with options = { G1700.default_options with thinking_config =
+   Some { G1700.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium1700" } } });
+   p1700 "gen level high" (gen1700 { req0 with options = { G1700.default_options with thinking_config =
+   Some { G1700.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH1700" } } });
+   p1700 "gen level High caps" (gen1700 { req0 with options = { G1700.default_options with thinking_config =
+   Some { G1700.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p1700 "gen level empty" (gen1700 { req0 with options = { G1700.default_options with thinking_config =
+   Some { G1700.thinking_budget = None; include_thoughts = None; thinking_level = Some "1700" } } });
+   p1700 "body cached spaces" (body1700 { req0 with options = { G1700.default_options with cached_content = Some "" } });
+   p1700 "body tier flex" (body1700 { req0 with options = { G1700.default_options with service_tier = Some "standard1700" } });
+   p1700 "body tier unknown" (body1700 { req0 with options = { G1700.default_options with service_tier = Some "" } });
+   p1700 "body labels empty key val" (body1700 { req0 with options = { G1700.default_options with
+   labels = [ ("k1700", "v1700"); ("k1700", "w1700") ] } });
+   p1700 "body safety array" (body1700 { req0 with options = { G1700.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 1700 ]) } });
+   p1700 "body safety null" (body1700 { req0 with options = { G1700.default_options with
+   safety_settings = Some (str1700 "1700") } });
+   p1700 "body safety int" (body1700 { req0 with options = { G1700.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p1700 "body system one empty" (body1700 { req0 with system = [ "s1700" ] });
+   p1700 "body tools two" (body1700 { req0 with tools = [ tool1700 "f1700" ] });
+   p1700 "body choice required no tools" (body1700 { req0 with tool_choice = Some G1700.Required });
+   p1700 "body choice auto tools" (body1700 { req0 with tools = [ tool1700 "f1700"; tool1700 "g1700" ]; tool_choice = Some G1700.None_choice });
+   p1700 "body model legacy" (body1700 (req1700 ~model1700:"gemini-1700" [ G1700.User "hi1700" ]));
+   p1700 "gen all fields" (gen1700 { req0 with max_tokens = Some 1700; temperature = Some 17.00;
+   top_p = Some (-1.700); top_k = Some 3400; seed = Some (-3400); stop = Some [ ""; "x1700" ] });
+   (* J error of event (16) *)
+   let eoe s = err1700 (G1700.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1700 "err code 400 plain" (eoe {|{"error":{"message":"ia1700","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p1700 "err code 401" (eoe {|{"error":{"message":"ua1700","code":401,"status":"PERMISSION_DENIED"}}|});
+   p1700 "err code 403 plain" (eoe {|{"error":{"message":"pd1700","code":403,"status":"PERMISSION_DENIED1700"}}|});
+   p1700 "err code 429 plain" (eoe {|{"error":{"message":"rl1700","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1700 "err code 500 plain" (eoe {|{"error":{"message":"int1700","code":501}}|});
+   p1700 "err code 502" (eoe {|{"error":{"message":"bg1700","code":503}}|});
+   p1700 "err code 503 no status" (eoe {|{"error":{"message":"de1700","code":504,"status":"UNAVAILABLE"}}|});
+   p1700 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1700","code":404}}|});
+   p1700 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p1700 "err code string numeric" (eoe {|{"error":{"message":"m1700","code":"400"}}|});
+   p1700 "err code float" (eoe {|{"error":{"message":"m1700","code":429.9}}|});
+   p1700 "err null fields" (eoe {|{"error":true}|});
+   p1700 "err empty object" (eoe {|{"error":null}|});
+   p1700 "err details message" (eoe {|{"error":{"message":"m1700","code":400,"details":{"x":1700}}}|});
+   p1700 "err status lowercase" (eoe {|{"error":{"message":"m1700","code":400,"status":""}}|});
+   p1700 "err top level string" (eoe {|1700|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1700.map_finish_reason r tc) in
+   p1700 "fin stop no tools" (fin (Some "STOP") true);
+   p1700 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p1700 "fin safety no tools" (fin (Some "SAFETY") false);
+   p1700 "fin recitation" (fin (Some "RECITATION1700") false);
+   p1700 "fin blocklist" (fin (Some "blocklist") true);
+   p1700 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p1700 "fin spii" (fin (Some "SPII1700") true);
+   p1700 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p1700 "fin image other" (fin (Some "IMAGE_OTHER1700") false);
+   p1700 "fin other" (fin (Some "") false);
+   p1700 "fin unspecified no tools" (fin None true);
+   p1700 "terminal stop" (match G1700.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p1700 "terminal max tokens" (match G1700.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p1700 "terminal other" (match G1700.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p1700 "terminal none" (match G1700.terminal_finish_reason (Some "1700") with None -> "none" | Some s -> s);
+   p1700 "filtered recitation" (b1700 (G1700.content_filtered (Some "RECITATION")));
+   p1700 "filtered blocklist" (b1700 (G1700.content_filtered (Some "PROHIBITED_CONTENT")));
+   p1700 "filtered spii" (b1700 (G1700.content_filtered (Some "STOP")));
+   p1700 "filtered none" (b1700 (G1700.content_filtered None));
+   p1700 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1700.error_finish_reasons)
+   (List.length G1700.recoverable_finish_reasons) (List.length G1700.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1700 (G1700.map_usage (Stream.Json.parse_opt s)) in
+   p1700 "usage prompt only" (mu {|{"promptTokenCount":1700}|});
+   p1700 "usage candidates only" (mu {|{"candidatesTokenCount":1700}|});
+   p1700 "usage total only" (mu {|{"totalTokenCount":1700}|});
+   p1700 "usage thoughts only" (mu {|{"thoughtsTokenCount":1700}|});
+   p1700 "usage cached only" (mu {|{"cachedContentTokenCount":1700}|});
+   p1700 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":3400}|});
+   p1700 "usage negative prompt" (mu {|{"promptTokenCount":-3400,"candidatesTokenCount":-1700}|});
+   p1700 "usage float counts" (mu {|{"promptTokenCount":1700.5,"candidatesTokenCount":3400.5}|});
+   p1700 "usage cost string" (mu {|{"cost":"1700","promptTokenCount":1700}|});
+   p1700 "usage empty object" (mu {|{}|});
+   p1700 "usage null json" (mu {|{"trafficType":"1700","promptTokenCount":3400}|});
+   p1700 "usage extra fields" (mu {|{"promptTokenCount":1700,"candidatesTokenCount":1700,"totalTokenCount":1700,"cachedContentTokenCount":3400,"thoughtsTokenCount":3400,"toolUsePromptTokenCount":1700,"cost":17.00}|});
+   let cont ss = usage1700 (G1700.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1700 "continued empty" (cont []);
+   p1700 "continued single" (cont [ {|{"candidatesTokenCount":1700,"cost":2.700}|} ]);
+   p1700 "continued three cost" (cont
+   [ {|{"promptTokenCount":1700,"candidatesTokenCount":5}|}; {|{"promptTokenCount":3400,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":1700,"candidatesTokenCount":7}|} ]);
+   p1700 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":3400,"cachedContentTokenCount":1700,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":1700,"candidatesTokenCount":2}|} ]);
+   p1700 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":3400,"totalTokenCount":1700}|}; {|{"thoughtsTokenCount":1700,"totalTokenCount":3400}|} ]);
+   p1700 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":1700,"cost":3.700}|}; {|{"promptTokenCount":3400,"cost":1.700}|} ]);
+   p1700 "sum tokens empty" (match G1700.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p1700 "sum tokens single neg" (match G1700.sum_tokens [ Some (-1700.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1700 "step text finish same" (seq1700
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi1700"}]}}]}|} ]);
+   p1700 "step call finish same" (seq1700
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c1700","name":"f","args":{"x":1700}}},{"text":"post1700"}]}}]}|} ]);
+   p1700 "step reasoning only frame" (step1_1700 (cand1700 {|{"text":"t1700","thoughtSignature":"ts1700"}|}));
+   p1700 "step two calls same frame" (step1_1700 (cand1700
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":1700}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p1700 "step thought sig only part" (step1_1700 (cand1700 {|{"text":"t1700","thought":false,"thoughtSignature":"sig1700"}|}));
+   p1700 "step text empty no thought" (seq1700 [ cand1700 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1700 "step call args string" (step1_1700 (cand1700 {|{"functionCall":{"id":"c1700","name":"f","args":1700}}|}));
+   p1700 "step call args int" (step1_1700 (cand1700 {|{"functionCall":{"id":"c1700","name":"f","args":true}}|}));
+   p1700 "step call args null" (step1_1700 (cand1700 {|{"functionCall":{"id":"c1700","name":"f","args":"x1700"}}|}));
+   p1700 "step call args array" (step1_1700 (cand1700 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p1700 "step call id numeric" (step1_1700 (cand1700 {|{"functionCall":{"id":"c1700","args":{}}}|}));
+   p1700 "step call name numeric" (step1_1700 (cand1700 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p1700 "step executable code part" (step1_1700 (cand1700 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK1700","output":"1700"}}|}));
+   p1700 "step inline missing mime" (step1_1700 (cand1700 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p1700 "step inline missing data" (step1_1700 (cand1700 {|{"inlineData":{"mimeType":1700,"data":"AA1700"}}|}));
+   p1700 "step file data part" (step1_1700 (cand1700 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b1700/v1700.mov"}}|}));
+   p1700 "step candidate index" (step1_1700
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p1700 "step finish numeric" (seq1700 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p1700 "step usage only frame" (seq1700 [ {|{"usageMetadata":{"promptTokenCount":1700}}|} ]);
+   p1700 "step feedback other" (seq1700 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1700 "step error code string" (step1_1700 {|{"error":{"message":"m1700","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p1700 "step candidates empty" (seq1700 [ {|{"candidates":[]}|} ]);
+   p1700 "step candidates null" (seq1700 [ {|{"candidates":null}|} ]);
+   p1700 "step top array" (step1_1700 {|{}|});
+   p1700 "step top number" (step1_1700 {|"x1700"|});
+   p1700 "step role MODEL caps" (step1_1700 {|{"candidates":[{"content":{"role":"MODEL1700","parts":[{"text":"hi1700"}]}}]}|});
+   p1700 "step text thought false" (step1_1700 (cand1700 {|{"text":"hi1700","thought":false}|}));
+   p1700 "step text thought string" (step1_1700 (cand1700 {|{"functionCall":{"id":"c1700","name":"f","args":{}},"thoughtSignature":"cs1700"},{"text":"hi1700"}|}));
+   (* N seq finish next sse (16) *)
+   p1700 "seq text then error" (seq1700 [ cand1700 {|{"text":"hi1700"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p1700 "seq call finish max" (seq1700 [ cand1700 {|{"functionCall":{"id":"c1700","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1700 "seq next before any" (seqnr1700 [ `S {|{"text":"hi1700"}|}; `N ]);
+   p1700 "seq next after finish" (seqnr1700 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p1700 "sse crlf" (evs1700 (G1700.parse_sse ("data: " ^ cand1700 {|{"text":"hi1700"}|} ^ "\n")));
+   p1700 "sse multiline data" (evs1700 (G1700.parse_sse ("id: 1700\ndata: " ^ cand1700 {|{"text":"hi1700"}|} ^ "\n\n")));
+   p1700 "sse done marker" (evs1700 (G1700.parse_sse "data: [DONE]\n\n"));
+   p1700 "sse empty body" (evs1700 (G1700.parse_sse ""));
+   p1700 "sse include raw error" (evs1700 (G1700.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1700\",\"code\":500}}\n\n"));
+   p1700 "seq two finishes" (seq1700 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1700 "seq feedback then finish" (seq1700 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p1700 "seq usage twice finish" (seq1700
+   [ {|{"usageMetadata":{"promptTokenCount":3400,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":1700,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1700 "sse custom route valid" (evs1700 (G1700.parse_sse ~route:"google/generate1700"
+   ("data: " ^ cand1700 {|{"text":"hi1700"}|} ^ "\n\n")));
+   p1700 "sse custom metadata key" (evs1700 (G1700.parse_sse ~metadata_key:"google1700"
+   ("data: " ^ cand1700 {|{"text":"hi1700"}|} ^ "\n\n")));
+   p1700 "seq reasoning call sig" (seq1700 [ cand1700 {|{"functionCall":{"id":"c1700","name":"f","args":{}},"thoughtSignature":"cs1700"}|};
+   cand1700 {|{"text":"r1700","thought":true,"thoughtSignature":"rs1700"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1700 "finish events empty parser" (evs1700 (Ok (G1700.next_request (G1700.create_parser ()))))
+   end in
+   let all1700 = List.rev !M1700.collected1700 in
+   let slice1700 a1700 b1700 =
+     List.filteri (fun i1700 _ -> i1700 >= a1700 && i1700 < b1700) all1700
+   in
+   check "D1700 1 path consts"
+     (slice1700 0 8 =
+      [
+        "/models/m1700:x:streamGenerateContent?alt=sse";
+        "/models/m1700{y}:streamGenerateContent?alt=sse";
+        "/models/m1700@x:streamGenerateContent?alt=sse";
+        "/models/m1700~q:streamGenerateContent?alt=sse";
+        "/models/models/m1700/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-1188@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "1700gemini true false true" ])
+   ;
+   check "D1700 2 legacy suffix punct"
+     (slice1700 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1700 3 legacy version caps"
+     (slice1700 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1700 4 omits majors"
+     (slice1700 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1700 5 omits live gemma"
+     (slice1700 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1700 6 fit escape wrap"
+     (slice1700 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-1700";
+        "4" ])
+   ;
+   check "D1700 7 escape tool schema"
+     (slice1700 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'1700'&amp;";
+        "&amp;lt;1700&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na1700\\tb1700\\t\\n</system-update>" ])
+   ;
+   check "D1700 8 tool config media"
+     (slice1700 56 64 =
+      [
+        "{\"text\":\"v1700\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x1700\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n1700\":1700}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-17.0}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D1700 9 media ref bytes"
+     (slice1700 64 72 =
+      [
+        "1700&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;1700&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d1700\",\"parametersJsonSchema\":{\"type\":\"1700\"}}";
+        "{\"text\":\"x1700\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1700/v1700.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1700 10 media types gs"
+     (slice1700 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/1700\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGMTcwMA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB1700\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA1700\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA1700\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE3MDA=\"}}" ])
+   ;
+   check "D1700 11 contents system sig"
+     (slice1700 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA1700\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b1700/v1700.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1700\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1700\"},{\"text\":\"<system-update>\\nt1700\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1700\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1700\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1700\",\"thought\":true,\"thoughtSignature\":\"rs1700\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1700\",\"thoughtSignature\":\"ts1700\"}]}]" ])
+   ;
+   check "D1700 12 contents empty lists"
+     (slice1700 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x1700\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1700\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1700\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1700\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1700\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1700\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a1700\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1700\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1700\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t1700\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D1700 13 contents omit emoji"
+     (slice1700 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1700\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g1700\",\"response\":{\"name\":\"g1700\",\"content\":\"s1700\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1700\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\1281700 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 1700 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t1700\\n\"}]}]" ])
+   ;
+   check "D1700 14 calls signed inputs"
+     (slice1700 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1700\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1700\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1700\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1700\",\"name\":\"f\",\"args\":17.0},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1700\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1700\",\"name\":\"f\",\"args\":{\"x1700\":[3400]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D1700 15 call inputs results"
+     (slice1700 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[1700]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1700\"}}},{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1700\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1700\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1700\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1700\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b1700/v1700.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next1700\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1700\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1700\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1700\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1700\"}}}]}]" ])
+   ;
+   check "D1700 16 tool content pending"
+     (slice1700 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1700\",\"name\":\"f1700.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f1700\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f1700\",\"response\":{\"name\":\"f1700\",\"content\":\"r1700\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1700\\nb1700\\nc1700\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post1700\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1700\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1700\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail1700\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDE3MDA=\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1700\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1700\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1700\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1700\",\"thought\":true},{\"text\":\"t1700\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1700\"}]}]" ])
+   ;
+   check "D1700 17 result omit keep"
+     (slice1700 128 136 =
+      [
+        "{\"temperature\":3.7}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":1.7}";
+        "{\"topK\":1700}";
+        "{\"seed\":3400}";
+        "{\"maxOutputTokens\":-1700}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D1700 18 tool content order"
+     (slice1700 136 144 =
+      [
+        "{\"stopSequences\":[\"1700\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1700,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":3400,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium1700\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH1700\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"1700\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}]}" ])
+   ;
+   check "D1700 19 gen temp top seed"
+     (slice1700 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"serviceTier\":\"standard1700\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"labels\":{\"k1700\":\"v1700\",\"k1700\":\"w1700\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"safetySettings\":[1700]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"safetySettings\":\"1700\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s1700\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1700\",\"description\":\"d-f1700\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1700 20 gen budget level body"
+     (slice1700 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1700\",\"description\":\"d-f1700\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1700\",\"description\":\"d-g1700\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1700\"}]}]}";
+        "{\"maxOutputTokens\":1700,\"temperature\":17.0,\"topP\":-1.7,\"topK\":3400,\"seed\":-3400,\"stopSequences\":[\"\",\"x1700\"]}";
+        "problem=invalid-request message=ia1700 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia1700\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua1700 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua1700\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd1700 status=403 code=PERMISSION_DENIED1700 body={\"error\":{\"message\":\"pd1700\",\"code\":403,\"status\":\"PERMISSION_DENIED1700\"}} cause=-";
+        "problem=rate-limit message=rl1700 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl1700\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D1700 21 body tier labels safety"
+     (slice1700 160 168 =
+      [
+        "problem=internal message=int1700 status=501 code=- body={\"error\":{\"message\":\"int1700\",\"code\":501}} cause=-";
+        "problem=internal message=bg1700 status=503 code=- body={\"error\":{\"message\":\"bg1700\",\"code\":503}} cause=-";
+        "problem=internal message=de1700 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de1700\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc1700 status=404 code=- body={\"error\":{\"message\":\"cc1700\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m1700 status=- code=400 body={\"error\":{\"message\":\"m1700\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m1700 status=429 code=- body={\"error\":{\"message\":\"m1700\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D1700 22 body system tools choice"
+     (slice1700 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m1700 status=400 code=- body={\"error\":{\"message\":\"m1700\",\"code\":400,\"details\":{\"x\":1700}}} cause=-";
+        "problem=invalid-request message=m1700 status=400 code= body={\"error\":{\"message\":\"m1700\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=1700 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D1700 23 error codes status"
+     (slice1700 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D1700 24 error fields top"
+     (slice1700 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "1700";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D1700 25 finish mapping terminal"
+     (slice1700 192 200 =
+      [
+        "in=1700. out=- noncached=1700. cached=- reasoning=- total=1700. cost=- src=-";
+        "in=- out=1700. noncached=- cached=- reasoning=- total=1700. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=1700. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1700. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=1700. reasoning=- total=- cost=- src=-";
+        "in=3400. out=- noncached=3400. cached=- reasoning=- total=3400. cost=- src=-";
+        "in=-3400. out=-1700. noncached=-3400. cached=- reasoning=- total=-5100. cost=- src=-";
+        "in=1700.5 out=3400.5 noncached=1700.5 cached=- reasoning=- total=5101. cost=- src=-" ])
+   ;
+   check "D1700 26 filtered usage single"
+     (slice1700 200 208 =
+      [
+        "in=1700. out=- noncached=1700. cached=- reasoning=- total=1700. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=3400. out=- noncached=3400. cached=- reasoning=- total=3400. cost=- src=-";
+        "in=3400. out=5100. noncached=0. cached=3400. reasoning=3400. total=1700. cost=17. src=provider";
+        "None";
+        "in=- out=1700. noncached=- cached=- reasoning=- total=1700. cost=2.7 src=provider";
+        "in=1700. out=18. noncached=1700. cached=- reasoning=- total=1718. cost=- src=-";
+        "in=3400. out=3. noncached=1700. cached=1700. reasoning=- total=3403. cost=- src=-" ])
+   ;
+   check "D1700 27 usage combos continued"
+     (slice1700 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=5100. total=- cost=- src=-";
+        "in=1700. out=- noncached=1700. cached=- reasoning=- total=1700. cost=5.4 src=provider";
+        "none";
+        "-1700.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1700 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c1700 f {\"x\":1700} native=None | Text_start text-0 | Text_delta text-0 post1700 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1700 native=google={\"thoughtSignature\":\"ts1700\"}";
+        "Ok[2] Tool_call c1 f {\"y\":1700} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D1700 28 continued sum parser"
+     (slice1700 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t1700 native=google={\"thoughtSignature\":\"sig1700\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c1700 f 1700 native=None";
+        "Ok[1] Tool_call c1700 f true native=None";
+        "Ok[1] Tool_call c1700 f \"x1700\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D1700 29 parser calls args"
+     (slice1700 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":1700,\"data\":\"AA1700\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=1700. out=- noncached=1700. cached=- reasoning=- total=1700. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D1700 30 parser parts candidates"
+     (slice1700 232 240 =
+      [
+        "Error problem=rate-limit message=m1700 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m1700\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1700 native=None";
+        "Ok[3] Tool_call c1700 f {} native=google={\"thoughtSignature\":\"cs1700\"} | Text_start text-0 | Text_delta text-0 hi1700 native=None" ])
+   ;
+   check "D1700 31 seq next sse"
+     (slice1700 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1700 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c1700 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1700 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D1700 32 sse seq text finish"
+     (slice1700 248 256 =
+      [
+        "Error problem=internal message=m1700 status=500 code=- body={\"error\":{\"message\":\"m1700\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=1700. out=1. noncached=1700. cached=- reasoning=- total=1701. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1700 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1700 native=None";
+        "Ok[1] Tool_call c1700 f {} native=google={\"thoughtSignature\":\"cs1700\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1700 native=google={\"thoughtSignature\":\"rs1700\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1700\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_b ok"
