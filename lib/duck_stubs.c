@@ -2297,6 +2297,294 @@ CAMLprim value ocaml_duck_ov_verify_batch_bc(value *argv,
                                     argv[6]);
 }
 
+/* Phase 346 (FFI+C second knife): sixteen-wide
+   form of the replay overlay-delete verification
+   above.  The phase-268/345 stub interleaved
+   eight rows; this form encodes sixteen rows
+   into stride stack buffers and runs sixteen
+   FNV chains with the inner loop manually
+   unrolled (a segment-pointer state machine was
+   measured slower: per-byte segment/remaining
+   branches cost more than the encode memcpy it
+   saved).  Same merge walk, same failure
+   shapes, same checksum bytes.  Returns 1
+   verified, 0 on exactly the OCaml walk's
+   failure shapes, -1 when a row shape is outside
+   this form (encoded row over 1024 bytes); the
+   caller then runs the phase-268 stub, so
+   nothing is weakened.  No OCaml allocation;
+   the only retained state is the 16KiB stack
+   buffers. */
+#define DUCK_FNV_STEP(g)                                     \
+  hs[g] = ((hs[g] ^ bufs[g][j]) * prime) & mask
+CAMLprim value ocaml_duck_ov_verify_batch2(value h_v,
+                                           value actions_v,
+                                           value chunks_v,
+                                           value ref_count_v,
+                                           value per_chunk_v,
+                                           value ref_bytes_v,
+                                           value name_len_v) {
+  CAMLparam5(h_v, actions_v, chunks_v, ref_count_v,
+             per_chunk_v);
+  CAMLxparam2(ref_bytes_v, name_len_v);
+  const uint64_t mask = 0x7fffffffffffffffULL;
+  const uint64_t prime = 0x100000001b3ULL;
+  uint64_t h_header = (uint64_t)Long_val(h_v) & mask;
+  long n = Wosize_val(actions_v);
+  long ref_count = Long_val(ref_count_v);
+  long per_chunk = Long_val(per_chunk_v);
+  long ref_bytes = Long_val(ref_bytes_v);
+  long name_len = Long_val(name_len_v);
+  if (per_chunk <= 0 || ref_bytes <= 0 || ref_count < 0 ||
+      name_len < 0)
+    CAMLreturn(Val_long(-1));
+  value rows[16];
+  long lens[16];
+  uint64_t checksums[16];
+  int group = 0;
+  int ok = 1;
+  long p = 0;
+  long prev_targeted = -1;
+  unsigned char bufs[16][1024];
+  for (long i = 0; ok && i < ref_count; i++) {
+    value chunk = Field(chunks_v, i / per_chunk);
+    const unsigned char *rec =
+        (const unsigned char *)Bytes_val(chunk) +
+        (i % per_chunk) * ref_bytes;
+    long offset = duck_be63(rec, 8);
+    if (p < n && Long_val(Field(Field(actions_v, p), 0)) < offset) {
+      ok = 0;
+      break;
+    }
+    if (p < n && Long_val(Field(Field(actions_v, p), 0)) == offset) {
+      if (offset == prev_targeted) {
+        ok = 0;
+        break;
+      }
+      prev_targeted = offset;
+      rows[group] = Field(Field(actions_v, p), 1);
+      lens[group] = duck_be63(rec + 8, 4);
+      checksums[group] =
+          (uint64_t)duck_be63(rec + 12, 8) & mask;
+      group++;
+      p++;
+      if (group == 16 || p == n) {
+        long cells_len[16];
+        for (int g = 0; g < group && ok; g++) {
+          long need = 0;
+          value cl = rows[g];
+          while (Is_block(cl)) {
+            value cell = Field(cl, 0);
+            cl = Field(cl, 1);
+            if (!Is_block(cell))
+              need += 1;
+            else if (Tag_val(cell) == 0)
+              need += 9;
+            else
+              need += 5 + (long)caml_string_length(Field(cell, 0));
+          }
+          cells_len[g] = need;
+          if (lens[g] != 9 + name_len + need) {
+            ok = 0;
+            break;
+          }
+          if (need > 1024) CAMLreturn(Val_long(-1));
+          long pos = 0;
+          cl = rows[g];
+          while (Is_block(cl)) {
+            value cell = Field(cl, 0);
+            cl = Field(cl, 1);
+            if (!Is_block(cell)) {
+              bufs[g][pos++] = 0;
+            } else if (Tag_val(cell) == 0) {
+              int64_t v = Int64_val(Field(cell, 0));
+              bufs[g][pos++] = 1;
+              for (int k = 7; k >= 0; k--)
+                bufs[g][pos++] =
+                    (unsigned char)((v >> (8 * k)) & 255);
+            } else {
+              value str = Field(cell, 0);
+              long len = (long)caml_string_length(str);
+              bufs[g][pos++] = 2;
+              for (int k = 3; k >= 0; k--)
+                bufs[g][pos++] =
+                    (unsigned char)(((uint64_t)len >> (8 * k)) & 255);
+              memcpy(bufs[g] + pos, Bytes_val(str),
+                     (size_t)len);
+              pos += len;
+            }
+          }
+        }
+        if (ok) {
+          uint64_t hs[16];
+          long min_len = cells_len[0];
+          long max_len = cells_len[0];
+          for (int g = 0; g < group; g++) {
+            hs[g] = h_header;
+            if (cells_len[g] < min_len) min_len = cells_len[g];
+            if (cells_len[g] > max_len) max_len = cells_len[g];
+          }
+          if (group == 16) {
+            for (long j = 0; j < min_len; j++) {
+              DUCK_FNV_STEP(0); DUCK_FNV_STEP(1);
+              DUCK_FNV_STEP(2); DUCK_FNV_STEP(3);
+              DUCK_FNV_STEP(4); DUCK_FNV_STEP(5);
+              DUCK_FNV_STEP(6); DUCK_FNV_STEP(7);
+              DUCK_FNV_STEP(8); DUCK_FNV_STEP(9);
+              DUCK_FNV_STEP(10); DUCK_FNV_STEP(11);
+              DUCK_FNV_STEP(12); DUCK_FNV_STEP(13);
+              DUCK_FNV_STEP(14); DUCK_FNV_STEP(15);
+            }
+          } else {
+            for (long j = 0; j < min_len; j++)
+              for (int g = 0; g < group; g++) DUCK_FNV_STEP(g);
+          }
+          for (long j = min_len; j < max_len; j++)
+            for (int g = 0; g < group; g++)
+              if (j < cells_len[g]) DUCK_FNV_STEP(g);
+          for (int g = 0; g < group; g++) {
+            if (hs[g] != checksums[g]) ok = 0;
+          }
+        }
+        group = 0;
+      }
+    }
+  }
+  if (p != n) ok = 0;
+  CAMLreturn(Val_long(ok ? 1 : 0));
+}
+#undef DUCK_FNV_STEP
+
+CAMLprim value ocaml_duck_ov_verify_batch2_bc(value *argv,
+                                              int argc) {
+  (void)argc;
+  return ocaml_duck_ov_verify_batch2(argv[0], argv[1], argv[2],
+                                     argv[3], argv[4], argv[5],
+                                     argv[6]);
+}
+
+/* Phase 346: batch journal-ref checksums for a
+   replay insert run.  Feed used to run the
+   serial FNV (ocaml_duck_ov_checksum) per insert
+   payload as it decoded -- one latency-bound
+   chain per row, about 2.2ms per 4000 churn
+   inserts.  The run now copies payload slices
+   into a bounded arena (journal payloads are
+   slices of a reused streaming window and cannot
+   be retained by reference; feed flushes past
+   256KiB) and this stub checksums sixteen slices
+   interleaved, inner loop manually unrolled, at
+   flush.  Input is the run's entry array and its
+   arena; each entry is the OCaml tuple
+   (row, offset, len, arena_off) and only
+   len/arena_off are read.  Returns an int array
+   of checksums in entry order, or an empty array
+   on any out-of-bounds slice (the caller falls
+   back to the serial form exactly).  The result
+   array is the only allocation and is rooted
+   with CAMLlocal1 before any slice pointer is
+   derived; slice pointers are re-derived per
+   group with no allocation in between.  Lengths
+   stay in long/int64 throughout, no (int) cast. */
+#define DUCK_CK_STEP(g)                                      \
+  hs[g] = ((hs[g] ^ ptr[g][j]) * prime) & mask
+CAMLprim value ocaml_duck_ov_checksum_batch(value entries_v,
+                                            value arena_v,
+                                            value init_v) {
+  CAMLparam3(entries_v, arena_v, init_v);
+  CAMLlocal1(out);
+  const uint64_t mask = 0x7fffffffffffffffULL;
+  const uint64_t prime = 0x100000001b3ULL;
+  uint64_t init = (uint64_t)Long_val(init_v) & mask;
+  long n = Wosize_val(entries_v);
+  long plen = (long)caml_string_length(arena_v);
+  for (long i = 0; i < n; i++) {
+    value e = Field(entries_v, i);
+    long len = Long_val(Field(e, 2));
+    long base = Long_val(Field(e, 3));
+    if (len < 0 || base < 0 || base > plen || len > plen - base)
+      CAMLreturn(caml_alloc(0, 0));
+  }
+  out = caml_alloc(n, 0);
+  const unsigned char *arena =
+      (const unsigned char *)Bytes_val(arena_v);
+  for (long start = 0; start < n; start += 16) {
+    long group = n - start < 16 ? n - start : 16;
+    const unsigned char *ptr[16];
+    long lens[16];
+    uint64_t hs[16];
+    long min_len = 0;
+    long max_len = 0;
+    for (long g = 0; g < group; g++) {
+      value e = Field(entries_v, start + g);
+      lens[g] = Long_val(Field(e, 2));
+      ptr[g] = arena + Long_val(Field(e, 3));
+      hs[g] = init;
+      if (g == 0 || lens[g] < min_len) min_len = lens[g];
+      if (lens[g] > max_len) max_len = lens[g];
+    }
+    if (group == 16) {
+      for (long j = 0; j < min_len; j++) {
+        DUCK_CK_STEP(0); DUCK_CK_STEP(1);
+        DUCK_CK_STEP(2); DUCK_CK_STEP(3);
+        DUCK_CK_STEP(4); DUCK_CK_STEP(5);
+        DUCK_CK_STEP(6); DUCK_CK_STEP(7);
+        DUCK_CK_STEP(8); DUCK_CK_STEP(9);
+        DUCK_CK_STEP(10); DUCK_CK_STEP(11);
+        DUCK_CK_STEP(12); DUCK_CK_STEP(13);
+        DUCK_CK_STEP(14); DUCK_CK_STEP(15);
+      }
+    } else {
+      for (long j = 0; j < min_len; j++)
+        for (long g = 0; g < group; g++) DUCK_CK_STEP(g);
+    }
+    for (long j = min_len; j < max_len; j++)
+      for (long g = 0; g < group; g++)
+        if (j < lens[g]) DUCK_CK_STEP(g);
+    for (long g = 0; g < group; g++) {
+      int64_t signed_h =
+          hs[g] >= (1ULL << 62)
+              ? (int64_t)(hs[g] - (1ULL << 63))
+              : (int64_t)hs[g];
+      Store_field(out, start + g, Val_long((long)signed_h));
+    }
+  }
+  CAMLreturn(out);
+}
+#undef DUCK_CK_STEP
+
+/* Phase 346: drop a pooled arena's interior pages
+   back to the OS on release (MADV_DONTNEED over
+   the page-aligned interior; edge pages stay).
+   Retained touched pages count against the
+   daemon/reader RSS budgets (phase229 sealed
+   daemon bound); the arena bytes are dead at
+   release, so zeroing on next touch is exact.
+   POSIX only; elsewhere a no-op. */
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+CAMLprim value ocaml_duck_bytes_dontneed(value buf_v) {
+  CAMLparam1(buf_v);
+#if defined(__linux__) || defined(__APPLE__)
+  uintptr_t start = (uintptr_t)Bytes_val(buf_v);
+  uintptr_t end = start + caml_string_length(buf_v);
+  long page = sysconf(_SC_PAGESIZE);
+  if (page > 0) {
+    uintptr_t lo = (start + (uintptr_t)page - 1) &
+                   ~((uintptr_t)page - 1);
+    uintptr_t hi = end & ~((uintptr_t)page - 1);
+    if (hi > lo)
+      (void)madvise((void *)lo, (size_t)(hi - lo),
+                    MADV_DONTNEED);
+  }
+#else
+  (void)buf_v;
+#endif
+  CAMLreturn(Val_unit);
+}
+
 /* Phase 271: lane64 over a bigarray slice (the
    mmap'ed FTS sidecar) plus madvise(DONTNEED)
    over a bigarray range, so the packed sidecar

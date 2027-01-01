@@ -37897,3 +37897,102 @@ phase312 conc-oom 已知抖动（隔离复跑
 phase281-287/295-299/301-303 与
 phase345 均复跑绿。不冒充单次全过。
 TMPDIR 钉 .tmp345 并清理。
+
+## 第三百四十六阶段（2027-01-01，FFI+C 第二刀：journal 重放热点 C 化——16 路 overlay 删除 verify + insert checksum 批量交织；独立二进制/daemon 口径不变，保持 PIE）
+
+用户 2027-01-01 主聊天亲令 duck 性能走
+FFI+C。先剖析（合成 20000 行 churn 形，
+预热2+测30 中位，DUCK268_TIMING 分段）：
+churn reload 基线中位约 17.5–18.3ms 中，
+keyed apply 约 5.4ms/load（其中 overlay-ref
+verify 约 4.1ms、keyed maintain 约 1.1ms、
+compaction 约 0.14ms），keyed prepare 约
+1.2ms，insert run flush 约 0.8ms；未分段的
+feed 侧串行 insert checksum 微测约
+2.2ms/4000 行（单链 FNV 延迟界），verify
+微测约 1.2ms/4000 行（8 路交织，in-situ
+冷行约 4.1ms）。
+
+本阶段改动（生产代码 lib/duck_stubs.c +
+lib/duck_db.ml）：1) 新增 C stub
+ocaml_duck_ov_verify_batch2，overlay 删除
+verify 扩 16 路、stride 栈缓冲编码、内层
+手工展开；编码行 >1024B 返回 -1 回退
+phase268 stub，失败形状与 OCaml walk 逐字
+一致（缺失/重复 offset、长度/checksum
+不符）。分段指针状态机形实测更慢（每字节
+分段分支贵过省下的 memcpy）已弃。2) insert
+run 不再 feed 时串行 checksum：payload 切片
+拷贝进有界 arena（journal payload 是复用
+streaming window 切片、不可按引用保留——
+首版按引用保留被 churn 守卫抓出 checksum
+不符后改拷贝），feed 满 256KiB flush 界定
+保留量，arena 进程池复用至多一个 384KiB（每 run
+新分配 major bytes 的 GC 代价曾吃掉收益，
+池保留页计入 daemon/reader RSS 预算）；
+flush 时新 stub ocaml_duck_ov_checksum_batch
+16 切片交织 checksum，越界切片返回空数组
+回退串行形。3) keyed maintain 单例 cache
+条目快路（一次 remove 代替
+remove-all/re-add）。OPENCODE_DUCK_REPLAY_C=
+off 回滚 phase268 verify + 串行 checksum
+作 A/B。GC 审计（phase274/345 类）：verify2
+零 OCaml 分配、只持栈缓冲；checksum batch
+唯一分配是结果 int 数组并 CAMLlocal1 扎根，
+切片指针在分配后按组重导、无跨分配持有；
+长度全程 long/int64 无 (int) 强转。语义
+不变：same-size/stale_base/vanished/shrunk/
+torn tail/complete-invalid 守卫不弱化；
+ack 前 fsync 未改；保持 PIE。
+
+等价与读数（合成 20000 行，loadavg 约
+1.5–1.9）：verify2 = verify1 于组边界
+0/1/15/16/17/33/100、Null/Int/Text 混合
+（含 Int64 极值、空串、CJK）、宽行回退
+-1 且 verify1 精确、多列行、checksum
+不符/缺失/重复 offset 三失败形；checksum
+batch = 串行于长度 0/1/15/16/17/215/1024/
+5000、越界空数组回退；churn load 在
+REPLAY_C on/off 与 OCaml walk 三路行数
+精确。微测 verify2 约 0.020ms/100 行
+（phase268 约 0.030ms/100 行）、checksum
+batch 约 0.50ms/4000（串行约 2.2ms）。
+churn load 交错 A/B 中位 on 13.85ms 对
+off 16.20ms；正式守卫轮 churn
+reload 中位 13.90ms（phase345 16.97ms；
+仍远高于 sqlite
+reopen 不同口径，不声称超越）。挂着复测：
+热态树 Pss 中位 25865KiB（约 25.3MiB，门
+<40MiB，helper 双峰低峰落点）；fts_create
+委托 136.0ms 对 sqlite rebuild 160.5ms
+（WAL+FULL，本轮低、历轮互有高低，不报
+稳定反超）；checkpoint 8x50 p50/p95/max
+40.3/254.0/389.9ms、checkpoints 14、
+reload 1.7ms；CJK 含叶 duck
+21,7,19,22,17,20 为 sqlite 22,17,7,20
+超集（有意设计），database 序一致；大
+base load off 0.32/on 3.46ms、append save
+on 44.85ms；混合读 p50/p95/max
+0.053/0.133/2.286ms；C digest A/B 中位
+2.96ms 对 OCaml 3.52ms。预算门逐项不回退。
+
+界：keyed prepare（约 1.2ms/load，索引
+探针+旧行解码）与 maintain 哈希表维护
+（约 1.0ms/load）仍是 OCaml 结构，下一刀
+候选；verify in-situ 冷行成本高于微测；
+arena 拷贝每 insert 多一次 memcpy（约
+215B/行）换 checksum 交织；两真阻塞不变
+（真实 opencode.db 本体差分、Win/mac CI，
+等用户裁定），不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase346 37/37。
+顺序全量 test_duck 329 文件 327 pass/
+2 fail（phase229 sealed daemon RSS
+15008KiB 超界——arena 池保留页所致，池
+缩至一个 384KiB 并 release 时 madvise
+DONTNEED 内页后隔离复跑绿 14036KiB；
+phase312 conc-oom 已知抖动隔离复跑绿；
+phase249 reader RSS 与 phase346 亦复跑
+绿）。全量后生产代码仅 arena 池/madvise
+一处调整，不冒充单次全过。TMPDIR 钉
+.tmp346 并清理。

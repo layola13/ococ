@@ -2805,6 +2805,35 @@ external ov_verify_batch_c :
   = "ocaml_duck_ov_verify_batch_bc"
     "ocaml_duck_ov_verify_batch"
 
+(* Phase 346 (FFI+C second knife): fused segment
+   verify (16 chains, no cell-byte copy) and
+   batch insert-run checksums (16 slices
+   interleaved), see duck_stubs.c.
+   [OPENCODE_DUCK_REPLAY_C=off] restores the
+   phase-268 verify stub and the serial per-insert
+   checksum exactly (A/B / rollback). *)
+external ov_verify_batch2_c :
+  int ->
+  (int * cell list) array ->
+  Bytes.t array ->
+  int ->
+  int ->
+  int ->
+  int ->
+  int
+  = "ocaml_duck_ov_verify_batch2_bc"
+    "ocaml_duck_ov_verify_batch2"
+
+external ov_checksum_batch_c :
+  (cell list * int * int * int) array -> Bytes.t -> int -> int array
+  = "ocaml_duck_ov_checksum_batch"
+
+let replay_c_enabled () =
+  not (env_is_off "OPENCODE_DUCK_REPLAY_C")
+
+external bytes_dontneed : Bytes.t -> unit
+  = "ocaml_duck_bytes_dontneed"
+
 let ov_checksum_insert_cells scratch h old =
   List.fold_left
     (fun h -> function
@@ -3584,9 +3613,22 @@ let ov_batch_delete_refs_sorted t actions =
         (* phase 268: C merge walk + interleaved
            FNV (see duck_stubs.c); failure shapes
            are the OCaml walk's exactly *)
-        ov_verify_batch_c h_header arr ov.ov_ref_chunks
-          ov.ov_ref_count ov_refs_per_chunk ov_ref_bytes
-          name_len
+        if replay_c_enabled () then
+          match
+            ov_verify_batch2_c h_header arr ov.ov_ref_chunks
+              ov.ov_ref_count ov_refs_per_chunk ov_ref_bytes
+              name_len
+          with
+          | 1 -> true
+          | 0 -> false
+          | _ ->
+              ov_verify_batch_c h_header arr ov.ov_ref_chunks
+                ov.ov_ref_count ov_refs_per_chunk ov_ref_bytes
+                name_len
+        else
+          ov_verify_batch_c h_header arr ov.ov_ref_chunks
+            ov.ov_ref_count ov_refs_per_chunk ov_ref_bytes
+            name_len
       else begin
         let p = ref 0 in
         let ok = ref true in
@@ -9780,11 +9822,57 @@ type replay_delete_run = {
    ref alone is retained, exactly what the
    sequential arm retained. *)
 
+(* Phase 346: insert-run arenas are pooled --
+   allocating a fresh 384KiB major-heap bytes per
+   run cost more GC than the checksum batch saved.
+   Checkout at run create, checkin at flush after
+   the refs are pushed; an exception path simply
+   drops the arena to the GC.  Pool holds at most
+   one 384KiB arena (retained pages count
+   against daemon/reader RSS budgets). *)
+let replay_arena_pool : Bytes.t list ref = ref []
+let replay_arena_lock = Mutex.create ()
+
+let replay_arena_acquire () =
+  Mutex.lock replay_arena_lock;
+  let arena =
+    match !replay_arena_pool with
+    | a :: rest ->
+        replay_arena_pool := rest;
+        a
+    | [] -> Bytes.create (384 * 1024)
+  in
+  Mutex.unlock replay_arena_lock;
+  arena
+
+let replay_arena_release arena =
+  if Bytes.length arena = 384 * 1024 then begin
+    (* drop interior pages: retained touched pages
+       count against daemon/reader RSS budgets *)
+    bytes_dontneed arena;
+    Mutex.lock replay_arena_lock;
+    if !replay_arena_pool = [] then
+      replay_arena_pool := arena :: !replay_arena_pool;
+    Mutex.unlock replay_arena_lock
+  end
+
 type replay_insert_run = {
   ri_table : string;
   ri_skip_rows : bool;
+  (* phase 346: entries retain their payload
+     slice copied into [ri_arena] (journal
+     payloads are slices of a reused streaming
+     window and cannot be retained by reference)
+     instead of a precomputed checksum; checksums
+     batch at flush (16 interleaved FNV chains in
+     C).  Retention is bounded: feed flushes the
+     run past 256KiB of payload, so a long insert
+     run cannot pin the whole journal tail (slim
+     reader RSS budget). *)
   mutable ri_rows_rev : (cell list * int * int * int) list;
   mutable ri_count : int;
+  mutable ri_arena : Bytes.t;
+  mutable ri_arena_len : int;
 }
 
 type replay_coalesce = {
@@ -9895,10 +9983,29 @@ let replay_coalesce_flush db rc =
        in
        let pre_total = ov_count t.ov_inserted in
        let pre_replaced = Hashtbl.length t.ov_replaced in
-       List.iter
-         (fun (_, offset, len, checksum) ->
+       (* phase 346: batch checksums over the
+          retained payload slices; an empty result
+          (out-of-bounds slice) or the rollback
+          switch takes the serial form exactly *)
+       let apply_arr = Array.of_list apply_rows in
+       let checksums =
+         if replay_c_enabled () then
+           ov_checksum_batch_c apply_arr run.ri_arena
+             ov_checksum_init
+         else [||]
+       in
+       Array.iteri
+         (fun i (_, offset, len, arena_off) ->
+           let checksum =
+             if Array.length checksums = Array.length apply_arr
+             then checksums.(i)
+             else
+               ov_checksum_bytes run.ri_arena arena_off len
+                 ov_checksum_init
+           in
            ov_push_ref t.ov_inserted ~offset ~len ~checksum)
-         apply_rows;
+         apply_arr;
+       replay_arena_release run.ri_arena;
        t.row_count <- t.row_count + List.length apply_rows;
        if not run.ri_skip_rows then begin
          List.iter
@@ -10224,15 +10331,32 @@ let replay_coalesce_feed db rc ~apply_single ~ref_offset
            rc.rc_irun <-
              Some
                { ri_table = name; ri_skip_rows = skip;
-                 ri_rows_rev = []; ri_count = 0 });
+                 ri_rows_rev = []; ri_count = 0;
+                 ri_arena = replay_arena_acquire ();
+                 ri_arena_len = 0 });
       let run = Option.get rc.rc_irun in
+      if run.ri_arena_len + len > Bytes.length run.ri_arena
+      then begin
+        let cap =
+          max (run.ri_arena_len + len)
+            (2 * Bytes.length run.ri_arena)
+        in
+        let grown = Bytes.create cap in
+        Bytes.blit run.ri_arena 0 grown 0 run.ri_arena_len;
+        run.ri_arena <- grown
+      end;
+      Bytes.blit_string payload base run.ri_arena
+        run.ri_arena_len len;
       run.ri_rows_rev <-
-        ( row, Option.get ref_offset, len,
-          ov_checksum_bytes
-            (Bytes.unsafe_of_string payload) base len
-            ov_checksum_init )
+        (row, Option.get ref_offset, len, run.ri_arena_len)
         :: run.ri_rows_rev;
-      run.ri_count <- run.ri_count + 1
+      run.ri_arena_len <- run.ri_arena_len + len;
+      run.ri_count <- run.ri_count + 1;
+      (* phase 346: bound retained payload slices;
+         flushing mid-run is the same landing the
+         next non-insert op would force, in order *)
+      if run.ri_arena_len > 256 * 1024 then
+        replay_coalesce_flush db rc
     end;
     1
   end
@@ -18528,6 +18652,14 @@ let keyed_maintain_caches db t pre_stamp prepared =
                       | _ -> false
                     in
                     let existing = Hashtbl.find_all cache old_key in
+                    (* phase 346: the common replay delete
+                       removes the key's only cached entry;
+                       one remove instead of the
+                       remove-all/re-add walk *)
+                    (match existing with
+                     | [ entry ] when matches entry ->
+                         Hashtbl.remove cache old_key
+                     | _ ->
                     if List.exists matches existing then begin
                       List.iter
                         (fun _ -> Hashtbl.remove cache old_key)
@@ -18537,7 +18669,7 @@ let keyed_maintain_caches db t pre_stamp prepared =
                           if not (matches entry) then
                             Hashtbl.add cache old_key entry)
                         (List.rev existing)
-                    end;
+                    end);
                     (match kp.kp_new with
                      | None -> ()
                      | Some row -> (
