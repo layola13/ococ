@@ -31,3 +31,4 @@ not dual-serve diffed, clone 2.5.1 text against
 the 2.6.6 baseline.
 
 Retrigger: chat-search gate failed on first run (same flake as 0.1.266).
+Second retrigger: chat-search gate attachment seed race again.
