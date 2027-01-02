@@ -2314,8 +2314,8 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
              Http_server.write_all client
                (Http_server.expectation_failed_response keep_alive head);
              if keep_alive then loop ()
-         | `Raw raw -> (
-         match Http_server.parse_request raw with
+         | `Raw (raw, expect_unread) -> (
+         match Http_server.parse_request ~expect_unread raw with
          | Ok request when request.method_ = "CONNECT" ->
              (* No connect handler: Node destroys the socket. *)
              ()

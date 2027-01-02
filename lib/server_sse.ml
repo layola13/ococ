@@ -556,14 +556,14 @@ let serve_fd ?password ?(heartbeat = heartbeat_interval) ?should_stop ~bus
     if List.mem fd readable then begin
       let client, _ = Unix.accept ~cloexec:true fd in
       try
-        let raw =
+        let raw, expect_unread =
           try Http_server.read_request ?password client
           with Http_server.Expectation_failed (keep_alive, head) ->
             Http_server.write_all client
               (Http_server.expectation_failed_response keep_alive head);
             raise End_of_file
         in
-        match Http_server.parse_request raw with
+        match Http_server.parse_request ~expect_unread raw with
         | Ok request when request.method_ = "CONNECT" ->
             Unix.close client
         | Ok request -> (

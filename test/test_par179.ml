@@ -37,9 +37,10 @@ let contains haystack needle =
   in
   nl = 0 || go 0
 
-let request_of ?(version = "HTTP/1.1") method_ path headers =
+let request_of ?(version = "HTTP/1.1") ?(expect_unread = false) method_
+    path headers =
   match
-    Http_server.parse_request
+    Http_server.parse_request ~expect_unread
       (Printf.sprintf "%s %s %s\r\nhost: localhost\r\n%s\r\n" method_ path
          version headers)
   with
@@ -67,9 +68,7 @@ let () =
   check "keep-alive echoes"
     (contains head_alive "Connection: keep-alive");
   (* unread Expect body forces close *)
-  let unread =
-    request_of "GET" "/api/event" "x-expect-unread: 1\r\n"
-  in
+  let unread = request_of ~expect_unread:true "GET" "/api/event" "" in
   check "unread not keep-alive"
     (not (Http_server.keep_alive_of_request unread));
   let unread_head = Server_sse.response_head_for unread in
@@ -78,9 +77,9 @@ let () =
     (contains unread_head "Transfer-Encoding: chunked");
   (* head-only parse skips body-length check *)
   (match
-     Http_server.parse_request
+     Http_server.parse_request ~expect_unread:true
        "POST /api/session HTTP/1.1\r\nhost: localhost\r\n\
-        content-length: 2\r\nx-expect-unread: 1\r\n\r\n"
+        content-length: 2\r\n\r\n"
    with
    | Ok request -> check "unread body empty" (request.body = "")
    | Error message -> failwith message);

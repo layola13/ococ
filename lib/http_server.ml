@@ -317,7 +317,12 @@ let normalize_target target =
         if authority_start >= n then None else find_path authority_start
     | _ -> None
 
-let parse_request raw =
+(* [expect_unread] is internal state from read_request (an
+   Expect body that will not be pulled, par179), never wire
+   input: a client-supplied x-expect-unread header is dropped
+   below so it cannot empty the body or force connection
+   close (par809). *)
+let parse_request ?(expect_unread = false) raw =
   let header_end =
     let n = String.length raw in
     let rec find i =
@@ -473,7 +478,8 @@ let parse_request raw =
                         []
                         (List.filter
                            (fun (name, _) ->
-                             name <> "x-ococ-remote-loopback")
+                             name <> "x-ococ-remote-loopback"
+                             && name <> "x-expect-unread")
                            parsed)
                     in
                     let chunked =
@@ -496,8 +502,7 @@ let parse_request raw =
                       (* Expect: 100-continue on a route that does
                          not read the body: read_request returned
                          the head alone (par179). *)
-                      if List.mem_assoc "x-expect-unread" headers then
-                        Ok ""
+                      if expect_unread then Ok ""
                       else if chunked then decode_chunked raw_body
                       else
                         match lengths with
@@ -552,8 +557,14 @@ let parse_request raw =
                                   copies are dropped, so a GET cannot
                                   pose as a HEAD via x-original-method
                                   and suppress its fs Range (par808;
-                                  handle prepends the real one). *)
-                               ("x-http-version", version)
+                                  handle prepends the real one), and
+                                  x-expect-unread only ever comes
+                                  from read_request's internal flag
+                                  (par809). *)
+                               (if expect_unread then
+                                  [ ("x-expect-unread", "1") ]
+                                else [])
+                               @ ("x-http-version", version)
                                :: ("x-raw-path", raw_path)
                                :: List.filter
                                     (fun (name, _) ->
@@ -3944,8 +3955,18 @@ let read_request ?password fd =
   let head_len = await_headers () in
   let raw = Buffer.contents buf in
   (* Framing from the head alone: parse_request needs the whole
-     body, so read the head fields directly here. *)
-  let head = String.sub raw 0 head_len in
+     body, so read the head fields directly here. A partial head
+     (EOF/timeout before the blank line) gets its terminator
+     synthesised, as the old pseudo-header append did. *)
+  let head =
+    let head = String.sub raw 0 head_len in
+    let n = String.length head in
+    if
+      (n >= 4 && String.sub head (n - 4) 4 = "\r\n\r\n")
+      || (n >= 2 && String.sub head (n - 2) 2 = "\n\n")
+    then head
+    else head ^ "\r\n\r\n"
+  in
   let fields =
     String.split_on_char '\n' head
     |> List.filter_map (fun line ->
@@ -4016,17 +4037,7 @@ let read_request ?password fd =
     let reads_body =
       if !expect_unread then false
       else
-      match
-        parse_request
-          (let n = String.length head in
-           let stripped =
-             if n >= 4 && String.sub head (n - 4) 4 = "\r\n\r\n" then
-               String.sub head 0 (n - 4)
-             else if n >= 2 && String.sub head (n - 2) 2 = "\n\n" then
-               String.sub head 0 (n - 2)
-             else head
-           in
-           stripped ^ "\r\nx-expect-unread: 1\r\n\r\n")
+      match parse_request ~expect_unread:true head
       with
       | Error _ -> false
       | Ok request -> (
@@ -4147,22 +4158,16 @@ let read_request ?password fd =
           await_body ()
         else raw (* truncated: parse_request reports it *)
   in
+  (* The unread-Expect state travels out of band, not as a
+     header in the raw text, so a client cannot forge it
+     (par809). Head alone when unread: parse_request skips the
+     body-length check and keep-alive is forced off; buffered
+     body bytes are discarded with the connection. *)
   if !expect_unread then begin
-    (* Head alone, flagged so parse_request skips the body-length
-       check and keep-alive is forced off. Buffered body bytes are
-       discarded with the connection. *)
     stash_leftover fd "";
-    let stripped =
-      let n = String.length head in
-      if n >= 4 && String.sub head (n - 4) 4 = "\r\n\r\n" then
-        String.sub head 0 (n - 4)
-      else if n >= 2 && String.sub head (n - 2) 2 = "\n\n" then
-        String.sub head 0 (n - 2)
-      else head
-    in
-    stripped ^ "\r\nx-expect-unread: 1\r\n\r\n"
+    (head, true)
   end
-  else await_body ()
+  else (await_body (), false)
 
 let write_all fd s =
   let bytes = Bytes.of_string s in
@@ -4245,8 +4250,8 @@ let handle_client ?password ~(handler : handler) client =
        | `Expect (keep_alive, head) ->
            write_all client (expectation_failed_response keep_alive head);
            if keep_alive then loop ()
-       | `Raw raw -> (
-       match parse_request raw with
+       | `Raw (raw, expect_unread) -> (
+       match parse_request ~expect_unread raw with
        | Ok request when request.method_ = "CONNECT" ->
            (* No connect handler: Node destroys the socket. *)
            ()
