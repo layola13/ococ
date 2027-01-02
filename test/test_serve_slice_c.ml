@@ -54824,4 +54824,825 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1804\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m1804\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1804\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D1805 Provider_gemini four-hundred-thirty-first
+     deep boundary remainder: rotation D1802
+     Provider_gemini four-hundred-thirtieth/D1803
+     Ai_core four-hundred-thirty-first/D1804
+     Provider_openai four-hundred-thirty-first, this
+     Provider_gemini four-hundred-thirty-first, next
+     D1806 Ai_core four-hundred-thirty-second;
+     self-take continuation into slice_c
+     per muse 113333/113345 ruling (slice_b
+     frozen untouched, slice_a frozen at
+     D1122), D1802-D1804 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_gemini
+     1117 lines with four hundred and thirty prior
+     faces still has a full remainder (181/256
+     values differ from D1802 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     four-hundred-thirty-first is taken. Pins flipped
+     spellings/shapes (1805/3610 numerics, gen1805
+     flips 215/215 gen574 pairs forward a->b,
+     same base as D1799 direction, opposite D1802,
+     measured forward missing 0
+     reverse missing 212,
+     four-tier forward+single best 0 pair89
+     reverse+single best 211 pair0,
+     unique no-exception zero tier forward,
+     no-exception tier applied,
+     no exception:
+     gemini-2.050/gemini-2.500 present
+     x1 each in body1802, forward flip removes them
+     and reintroduces gemini-2.055/gemini-2.505;
+     16384/16383/65536/65537 present, forward flip
+     reintroduces 32768/32767/131072/131073;
+     trailing gemini-2.5.18020 in body1802,
+     ren+forward-flip lands gemini-2.5.18051;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1802.1802
+     and 3604.1802 forms placeholder-guarded in ren,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     illegal-backslash baseline 0 in slice_c,
+     no new, no new invalid escape,
+     escapes only quote/1/2/n/r/t,
+     numeric-derived ren, see gen1805.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1802 spellings.
+     (1805/3610 numerics pinned as-is).
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is
+     for muse ruling: report.md. *)
+  (let module M1805 = struct
+   module G1805 = Provider_gemini let js1805 = Provider_openai.json_to_string let obj1805 f1805 = Message.Object f1805
+   let str1805 s1805 = Message.String s1805 let b1805 = string_of_bool
+   let asset1805 source1805 media_type1805 : Ai_core.Media.asset = { source = source1805; media_type = media_type1805 }
+   let url1805 url media_type1805 = asset1805 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1805 let ref1805 provider id media_type1805 =
+   asset1805 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1805 let b64_1805 data media_type1805 =
+   asset1805 (Ai_core.Media.Base64 { data; media_type = media_type1805 }) media_type1805
+   let bytes1805 data media_type1805 = asset1805 (Ai_core.Media.Bytes { data; media_type = media_type1805 })
+   media_type1805 let try1805 f1805 = try js1805 (f1805 ()) with Failure m1805 -> "Failure: " ^ m1805
+   let req1805 ?(model1805 = "gemini-3-pro") msgs1805 =
+   G1805.default_request ~provider:"google" ~model:model1805 msgs1805 let contents1805 ?model1805 msgs1805 =
+   js1805 (Message.Array (G1805.lower_contents (req1805 ?model1805 msgs1805))) let call1805 id1805 name1805 ?signature1805
+   ?(input1805 = obj1805 [ ("a", Message.Int 1) ]) () : G1805.tool_call =
+   { id = id1805; name = name1805; input = input1805; signature = signature1805 }
+   let asst1805 ?(text1805 = "") ?text_signature1805 ?reasoning1805 ?reasoning_signature1805 ?(tool_calls1805 = []) () =
+   G1805.Assistant { text = text1805; text_signature = text_signature1805;
+   reasoning = reasoning1805; reasoning_signature = reasoning_signature1805; tool_calls = tool_calls1805 }
+   let mcp1805 asset1805 = Ai_core.Content_part.Media { asset = asset1805; filename = None; native = None }
+   let tcp1805 t1805 = Ai_core.Content_part.Text t1805 let tool1805 name1805 : G1805.tool =
+   Provider_openai.make_tool ~name:name1805 ~description:("d-" ^ name1805)
+   ~input_schema:(obj1805 [ ("type", str1805 "object") ]) () let err1805 (e1805 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1805.problem e1805.message
+   (match e1805.status with None -> "-" | Some i1805 -> string_of_int i1805) (Option.value e1805.code ~default:"-")
+   (Option.value e1805.body ~default:"-") (Option.value e1805.cause ~default:"-") let native1805 = function
+   | None -> "None" | Some l1805 -> String.concat "," (List.map (fun (k1805, v1805) -> k1805 ^ "=" ^ js1805 v1805) l1805)
+   let usage1805 = function | None -> "None" | Some u1805 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1805.Turn.inputTokens with
+   | None -> "-" | Some f1805 -> string_of_float f1805) (match u1805.outputTokens with
+   | None -> "-" | Some f1805 -> string_of_float f1805) (match u1805.nonCachedInputTokens with
+   | None -> "-" | Some f1805 -> string_of_float f1805) (match u1805.cacheReadInputTokens with
+   | None -> "-" | Some f1805 -> string_of_float f1805) (match u1805.reasoningTokens with
+   | None -> "-" | Some f1805 -> string_of_float f1805) (match u1805.totalTokens with
+   | None -> "-" | Some f1805 -> string_of_float f1805) (match u1805.cost_usd with
+   | None -> "-" | Some f1805 -> string_of_float f1805) (Option.value u1805.cost_source ~default:"-")
+   let norm_id1805 id1805 = if String.length id1805 > 5 && String.sub id1805 0 5 = "tool_" then "tool_GEN" else id1805
+   let ev1805 = function | Turn.Text_start t1805 -> "Text_start " ^ t1805.id | Turn.Text_delta t1805 ->
+   "Text_delta " ^ t1805.id ^ " " ^ t1805.text ^ " native=" ^ native1805 t1805.native
+   | Turn.Text_end t1805 -> "Text_end " ^ t1805.id ^ " native=" ^ native1805 t1805.native
+   | Turn.Reasoning_start t1805 -> "Reasoning_start " ^ t1805.id | Turn.Reasoning_delta t1805 ->
+   "Reasoning_delta " ^ t1805.id ^ " " ^ t1805.text ^ " native=" ^ native1805 t1805.native | Turn.Reasoning_end t1805 ->
+   "Reasoning_end " ^ t1805.id ^ " native=" ^ native1805 t1805.native | Turn.Tool_call t1805 ->
+   "Tool_call " ^ norm_id1805 t1805.id ^ " " ^ t1805.name ^ " " ^ js1805 t1805.input
+   ^ " native=" ^ native1805 t1805.native | Turn.Finish t1805 ->
+   "Finish " ^ Turn.finish_reason_to_string t1805.finish.reason
+   ^ " raw=" ^ Option.value t1805.finish.raw ~default:"-" ^ " usage=" ^ usage1805 t1805.usage
+   ^ " native=" ^ native1805 t1805.native | Turn.Raw r1805 -> "Raw " ^ js1805 r1805 | _ -> "Other" let evs1805 = function
+   | Error e1805 -> "Error " ^ err1805 e1805 | Ok es1805 -> Printf.sprintf "Ok[%d] %s" (List.length es1805)
+   (String.concat " | " (List.map ev1805 es1805))
+   let step1_1805 payload1805 = evs1805 (G1805.step (G1805.create_parser ()) payload1805) let seq1805 payloads1805 =
+   let parser1805 = G1805.create_parser () in
+   let steps1805 = List.map (fun p1805 -> evs1805 (G1805.step parser1805 p1805)) payloads1805 in
+   String.concat " ;; " steps1805 ^ " ;; finish: " ^ evs1805 (Ok (G1805.finish_events parser1805))
+   let seqnr1805 items1805 = let parser1805 = G1805.create_parser () in let steps1805 = List.map (fun item1805 ->
+   match item1805 with | `S s1805 -> evs1805 (G1805.step parser1805 s1805)
+   | `N -> "next:" ^ evs1805 (Ok (G1805.next_request parser1805))) items1805 in String.concat " ;; " steps1805
+   ^ " ;; finish: " ^ evs1805 (Ok (G1805.finish_events parser1805)) let cand1805 parts1805 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1805 let gen1805 r1805 =
+   js1805 (Option.value (G1805.generation_config r1805) ~default:Message.Null)
+   let body1805 r1805 = js1805 (G1805.body r1805) let contains1805 needle1805 hay1805 =
+   let n1805 = String.length needle1805 and h1805 = String.length hay1805 in let rec go1805 i1805 = i1805 + n1805 <= h1805
+   && (String.sub hay1805 i1805 n1805 = needle1805 || go1805 (i1805 + 1)) in go1805 0 let collected1805 = ref []
+   let p1805 _label1805 value1805 = let buf1805 = Buffer.create (String.length value1805) in String.iter (function
+   | '\n' -> Buffer.add_string buf1805 "\\n" | '\t' -> Buffer.add_string buf1805 "\\t"
+   | '\r' -> Buffer.add_string buf1805 "\\r" | c1805 -> Buffer.add_char buf1805 c1805) value1805;
+   collected1805 := Buffer.contents buf1805 :: !collected1805
+   let () =
+   (* A path consts (8) *)
+   p1805 "path slash" (G1805.path "m1805;x"); p1805 "path paren" (G1805.path "m1805(y)");
+   p1805 "path star" (G1805.path "m1805&x"); p1805 "path dquote" (G1805.path "m1805%q");
+   p1805 "path models nested" (G1805.path "models//m1805");
+   p1805 "consts base sentinel min" (G1805.skip_thought_signature_validator ^ "|" ^ string_of_int (G1805.min_thinking_budget + 3610)
+   ^ "|" ^ G1805.default_base_url);
+   p1805 "native keys order" (String.concat ";" (List.rev G1805.native_keys));
+   p1805 "lower starts edges" (G1805.lower "GeMiNi1805" ^ " " ^ b1805 (G1805.starts_with "gemini-1805" "gemini")
+   ^ " " ^ b1805 (G1805.starts_with "" "") ^ " " ^ b1805 (G1805.starts_with "g1805" "g1805x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1805 ("routes " ^ m) (b1805 (G1805.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.1805"; "gemini-2.5-pro-1805x"; "gemini-2.5-flash_1805"; "gemini-2.5;1805";
+   "gemini-2.5,1805"; "gemini-2.5(1805)"; "gemini-2.5[1805]"; "gemini-2.5<1805>";
+   "gemini-2.5.18051"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash1805"; "gemini-live1805-2.5"; "Gemini-2.5-Pro1805"; "gemini-2.5\t1805" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1805 ("omits " ^ m) (b1805 (G1805.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-1805x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-1805-pro"; "gemma-6"; "gemini-3610"; "gemini-1805 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro1805"; "gemini-live-3-pro-1805" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1805 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1805.fit_thinking_budget b m)))
+   [ (3610, Some 1805); (1805, Some 3610); (1805, Some 576); (1805, Some 566);
+   (32768, None); (32767, None); (-1805, Some 1805); (5, Some 1805);
+   (1805, Some (-3610)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p1805 "escape quotes" (G1805.escape_system_update_text "\"1805\"&<>");
+   p1805 "escape double amp" (G1805.escape_system_update_text "&quot;1805&quot;");
+   p1805 "wrap space only" (String.escaped (G1805.wrap_system_update " \t "));
+   p1805 "wrap crlf" (String.escaped (G1805.wrap_system_update "\ra1805\nb1805"));
+   p1805 "text part sig empty" (js1805 (G1805.text_part ~signature:" " "v1805 "));
+   p1805 "text part empty sig" (js1805 (G1805.text_part ~signature:"s1805" ""));
+   p1805 "lower tool schema string" (js1805 (G1805.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str1805 "1805" ]) ())));
+   p1805 "lower tool schema null" (js1805 (G1805.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p1805 "lower tool schema float" (js1805 (G1805.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str1805 "1805") ())));
+   p1805 "tool config required" (js1805 (G1805.lower_tool_config (G1805.Function "f1805 ")));
+   p1805 "tool config none" (js1805 (G1805.lower_tool_config G1805.Auto));
+   p1805 "tool config function spaces" (js1805 (G1805.lower_tool_config (G1805.Function " f1805")));
+   p1805 "escape unicode lt" (G1805.escape_system_update_text "\240\159\152\128&1805");
+   p1805 "wrap nested tags" (G1805.wrap_system_update "<<1805>>");
+   p1805 "lower tool desc empty" (js1805 (G1805.lower_tool
+   (Provider_openai.make_tool ~name:"f1805" ~description:"" ~input_schema:(obj1805 [ ("type", str1805 "string1805") ]) ())));
+   p1805 "lower content part text" (js1805 (G1805.lower_content_part (tcp1805 " ")));
+   (* F media part (16) *)
+   p1805 "media video Gs mixed" (try1805 (fun () -> G1805.media_part (url1805 "gs://b1805/v1805.avi" "video/x-msvideo")));
+   p1805 "media image https url" (try1805 (fun () -> G1805.media_part (url1805 "https://h1805/i1805.gif?x=1805" "image/gif")));
+   p1805 "media pdf http url" (try1805 (fun () -> G1805.media_part (url1805 "http://h1805/a1805.wav" "audio/wav")));
+   p1805 "media data uri video" (try1805 (fun () -> G1805.media_part (url1805 "data:audio/mpeg;base64,AA1805" "audio/mpeg")));
+   p1805 "media ref google video" (try1805 (fun () -> G1805.media_part (ref1805 "google" "files/1805" "image/png")));
+   p1805 "media bytes wav" (try1805 (fun () -> G1805.media_part (bytes1805 "\137PNG1805" "image/png")));
+   p1805 "media b64 pdf" (try1805 (fun () -> G1805.media_part (b64_1805 "AA1805" "application/json")));
+   p1805 "media url audio mp3" (try1805 (fun () -> G1805.media_part (url1805 "gs://b1805/a1805.mp3" "audio/mpeg")));
+   p1805 "media type svg" (try1805 (fun () -> G1805.media_part (b64_1805 "AA1805" "image/bmp")));
+   p1805 "media type empty" (try1805 (fun () -> G1805.media_part (b64_1805 "====" "image/png")));
+   p1805 "media type slash only" (try1805 (fun () -> G1805.media_part (b64_1805 "AA1805" "/png")));
+   p1805 "media bytes empty video" (try1805 (fun () -> G1805.media_part (bytes1805 "" "audio/ogg")));
+   p1805 "media ref other provider" (try1805 (fun () -> G1805.media_part (ref1805 "anthropic" "file-1805" "application/pdf")));
+   p1805 "media gs pdf url" (try1805 (fun () -> G1805.media_part (url1805 "gs://b1805/d1805.csv" "text/csv")));
+   p1805 "media b64 webp" (try1805 (fun () -> G1805.media_part (b64_1805 "AA1805" "image/x-icon")));
+   p1805 "media video gs query" (try1805 (fun () -> G1805.media_part (url1805 "gs://b1805/v1805.mp4?x=1805#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p1805 "contents system only" (contents1805 [ G1805.System "s1805"; G1805.System "t1805"; G1805.System "u1805" ]);
+   p1805 "contents user assistant" (contents1805 [ G1805.User "u1805"; G1805.User "v1805" ]);
+   p1805 "contents reasoning sig" (contents1805 [ asst1805 ~reasoning1805:"r1805" () ]);
+   p1805 "contents text sig reasoning sig" (contents1805 [ asst1805 ~text1805:"t1805" ~reasoning1805:"r1805" () ]);
+   p1805 "contents user content media only" (contents1805
+   [ G1805.User_content [ mcp1805 (b64_1805 "AA1805" "image/png"); tcp1805 "x1805" ] ]);
+   p1805 "contents assistant content text only" ((try contents1805 [ G1805.Assistant_content [ mcp1805 (b64_1805 "AA1805" "image/png") ] ] with Failure m1805 -> "Failure: " ^ m1805));
+   p1805 "contents result then assistant" (contents1805
+   [ G1805.Tool_result { id = "c1805"; name = "f"; content = "r1805" }; asst1805 ~text1805:"a1805" () ]);
+   p1805 "contents system user system user" (contents1805
+   [ G1805.System "s1805"; asst1805 ~text1805:"a1805" (); G1805.System "t1805" ]);
+   p1805 "contents reasoning sig only empty" (contents1805 [ asst1805 ~text_signature1805:"ts1805" ~reasoning_signature1805:"rs1805" () ]);
+   p1805 "contents empty assistant" (contents1805 [ G1805.User "" ]);
+   p1805 "contents user spaces" (contents1805 [ G1805.System "" ]);
+   p1805 "contents system tab merge" (contents1805 [ G1805.User "\r1805\t" ]);
+   p1805 "contents two results diff" (contents1805
+   [ G1805.Tool_result { id = "c1"; name = "f"; content = "r1805" };
+   G1805.Tool_result { id = "c2"; name = "f"; content = "s1805" } ]);
+   p1805 "contents user content empty" (contents1805 [ G1805.User_content [] ]);
+   p1805 "contents assistant content empty" (contents1805 [ G1805.Assistant_content [] ]);
+   p1805 "contents live3 call keep" (contents1805 ~model1805:"gemini-4-pro"
+   [ asst1805 ~tool_calls1805:[ call1805 "id1805" "f" () ] () ]);
+   p1805 "contents gemini2 call omit" (contents1805 ~model1805:"gemini-2-flash"
+   [ asst1805 ~tool_calls1805:[ call1805 "id1805" "f" () ] () ]);
+   p1805 "contents user emoji" (contents1805 [ G1805.System "\240\159\152\1281805 & \"q\"" ]);
+   p1805 "contents system tags" (contents1805 [ G1805.User " 1805 " ]);
+   p1805 "contents assistant text spaces" (contents1805 [ asst1805 ~reasoning1805:"\n1805\t" () ]);
+   (* H calls results tool content (24) *)
+   p1805 "calls four unsigned" (contents1805 [ asst1805 ~tool_calls1805:
+   [ call1805 "c1" "a" ~signature1805:"s1" (); call1805 "c2" "b" ~signature1805:"s2" () ] () ]);
+   p1805 "calls signed first only" (contents1805 [ asst1805 ~tool_calls1805:
+   [ call1805 "c1" "a" (); call1805 "c2" "b" (); call1805 "c3" "c" ~signature1805:"s1805" () ] () ]);
+   p1805 "calls signed last only" (contents1805 [ asst1805 ~tool_calls1805:
+   [ call1805 "c1" "a" ~signature1805:" " (); call1805 "c2" "b" ~signature1805:"\t" () ] () ]);
+   p1805 "call input string" (contents1805 [ asst1805 ~tool_calls1805:[ call1805 "c1805" "f" ~input1805:(str1805 "1805") () ] () ]);
+   p1805 "call input int" (contents1805 [ asst1805 ~tool_calls1805:[ call1805 "c1805" "f" ~input1805:(Message.Int 1805) () ] () ]);
+   p1805 "call input bool" (contents1805 [ asst1805 ~tool_calls1805:[ call1805 "c1805" "f" ~input1805:(Message.Bool true) () ] () ]);
+   p1805 "call input nested array" (contents1805 [ asst1805 ~tool_calls1805:[ call1805 "c1805" "f"
+   ~input1805:(Message.Array [ Message.Int 1805; str1805 "x1805" ]) () ] () ]);
+   p1805 "result spaces content" (contents1805 [ G1805.Tool_result { id = "c1805"; name = "f"; content = " " } ]);
+   p1805 "result json like" (contents1805 [ G1805.Tool_result { id = "c1805"; name = "f"; content = "{\"x\":1805}" } ]);
+   p1805 "results same id diff name" (contents1805
+   [ G1805.Tool_result { id = "c1805"; name = "f"; content = "r1805" };
+   G1805.Tool_result { id = "c1805"; name = "g"; content = "r1805" } ]);
+   p1805 "tool content media only modern" (contents1805 [ G1805.Tool_result_content { id = "c1805"; name = "f";
+   content = [ mcp1805 (b64_1805 "AA1805" "image/png") ] } ]);
+   p1805 "tool content legacy text only" (contents1805 ~model1805:"gemini-2.5-pro"
+   [ G1805.Tool_result_content { id = "c1805"; name = "f"; content = [ tcp1805 "a1805"; mcp1805 (b64_1805 "AA1805" "image/png") ] } ]);
+   p1805 "pending flush by user" ((try contents1805 [ G1805.Tool_result_content { id = "c1805"; name = "f";
+   content = [ mcp1805 (url1805 "gs://b1805/v1805.mp4" "video/mp4") ] }; asst1805 ~text1805:"next1805" () ] with Failure m1805 -> "Failure: " ^ m1805));
+   p1805 "pending flush by result" (contents1805 [ G1805.Tool_result_content { id = "c1805"; name = "f";
+   content = [ mcp1805 (b64_1805 "AA1805" "image/png") ] };
+   G1805.User "u1805" ]);
+   p1805 "result omit gemini2" (contents1805 ~model1805:"gemini-2.5-flash"
+   [ G1805.Tool_result { id = "c1805"; name = "f"; content = "r1805" } ]);
+   p1805 "result keep gemini3" (contents1805 ~model1805:"gemini-4-pro"
+   [ G1805.Tool_result { id = "c1805"; name = "f"; content = "r1805" } ]);
+   p1805 "call name unicode" (contents1805 [ asst1805 ~tool_calls1805:[ call1805 "c1805" "f1805/g" () ] () ]);
+   p1805 "call id spaces" (contents1805 [ asst1805 ~tool_calls1805:[ call1805 " c1805 " "f1805" () ] () ]);
+   p1805 "result name empty" (contents1805 [ G1805.Tool_result { id = "c1805"; name = ""; content = "r1805" } ]);
+   p1805 "tool content three texts" (contents1805 [ G1805.Tool_result_content { id = "c1805"; name = "f";
+   content = [ mcp1805 (b64_1805 "AA1805" "image/png"); mcp1805 (b64_1805 "BB1805" "image/jpeg") ] } ]);
+   p1805 "tool content media text media" (contents1805 [ G1805.Tool_result_content { id = "c1805"; name = "f";
+   content = [ tcp1805 "pre1805"; mcp1805 (b64_1805 "AA1805" "image/png") ] } ]);
+   p1805 "tool content legacy bytes text" ((try contents1805 ~model1805:"gemini-2.5-flash"
+   [ G1805.Tool_result_content { id = "c1805"; name = "f"; content =
+   [ tcp1805 "head1805"; mcp1805 (url1805 "gs://b1805/a1805.mp3" "audio/mpeg") ] } ] with Failure m1805 -> "Failure: " ^ m1805));
+   p1805 "tool content modern ref inline" ((try contents1805 [ G1805.Tool_result_content { id = "c1805"; name = "f";
+   content = [ mcp1805 (ref1805 "google" "files/1805" "image/png"); tcp1805 "cap1805" ] } ] with Failure m1805 -> "Failure: " ^ m1805));
+   p1805 "calls text reasoning calls" (contents1805 [ asst1805 ~text1805:"t1805"
+   ~tool_calls1805:[ call1805 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1805 [ G1805.User "hi1805" ] in
+   p1805 "gen temp zero" (gen1805 { req0 with temperature = Some 1.805 });
+   p1805 "gen temp negative" (gen1805 { req0 with temperature = Some (-1.) });
+   p1805 "gen top p one" (gen1805 { req0 with top_p = Some 1. });
+   p1805 "gen top k zero" (gen1805 { req0 with top_k = Some 0 });
+   p1805 "gen seed negative" (gen1805 { req0 with seed = Some (-1805) });
+   p1805 "gen max zero" (gen1805 { req0 with max_tokens = Some 0 });
+   p1805 "gen penalties zero" (gen1805 { req0 with frequency_penalty = Some (-1.805); presence_penalty = Some 1.805 });
+   p1805 "gen stop empty list" (gen1805 { req0 with stop = Some [ ""; "" ] });
+   p1805 "gen stop one empty" (gen1805 { req0 with stop = Some [ "a1805"; "a1805"; "b1805" ] });
+   p1805 "gen budget zero" (gen1805 { req0 with options = { G1805.default_options with thinking_config =
+   Some { G1805.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p1805 "gen budget negative" (gen1805 { req0 with options = { G1805.default_options with thinking_config =
+   Some { G1805.thinking_budget = Some (-1805); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p1805 "gen include false" (gen1805 { req0 with options = { G1805.default_options with thinking_config =
+   Some { G1805.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p1805 "gen level high" (gen1805 { req0 with options = { G1805.default_options with thinking_config =
+   Some { G1805.thinking_budget = None; include_thoughts = None; thinking_level = Some "low1805" } } });
+   p1805 "gen level High caps" (gen1805 { req0 with options = { G1805.default_options with thinking_config =
+   Some { G1805.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p1805 "gen level empty" (gen1805 { req0 with options = { G1805.default_options with thinking_config =
+   Some { G1805.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p1805 "body cached spaces" (body1805 { req0 with options = { G1805.default_options with cached_content = Some "cachedContents/abc1805" } });
+   p1805 "body tier flex" (body1805 { req0 with options = { G1805.default_options with service_tier = Some "flex1805" } });
+   p1805 "body tier unknown" (body1805 { req0 with options = { G1805.default_options with service_tier = Some "priority" } });
+   p1805 "body labels empty key val" (body1805 { req0 with options = { G1805.default_options with
+   labels = [ ("", "v1805"); ("k1805", "") ] } });
+   p1805 "body safety array" (body1805 { req0 with options = { G1805.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p1805 "body safety null" (body1805 { req0 with options = { G1805.default_options with
+   safety_settings = Some Message.Null } });
+   p1805 "body safety int" (body1805 { req0 with options = { G1805.default_options with
+   safety_settings = Some (Message.Int 1805) } });
+   p1805 "body system one empty" (body1805 { req0 with system = [ ""; "" ] });
+   p1805 "body tools two" (body1805 { req0 with tools = [ tool1805 "f1805"; tool1805 "g1805" ] });
+   p1805 "body choice required no tools" (body1805 { req0 with tool_choice = Some G1805.Auto });
+   p1805 "body choice auto tools" (body1805 { req0 with tools = [ tool1805 "f1805" ]; tool_choice = Some (G1805.Function "f1805") });
+   p1805 "body model legacy" (body1805 (req1805 ~model1805:"gemini-2.0-flash" [ G1805.User "hi1805" ]));
+   p1805 "gen all fields" (gen1805 { req0 with max_tokens = Some 3610; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 1805; stop = Some [ "x1805" ] });
+   (* J error of event (16) *)
+   let eoe s = err1805 (G1805.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1805 "err code 400 plain" (eoe {|{"error":{"message":"ia1805","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p1805 "err code 401" (eoe {|{"error":{"message":"ua1805","code":401,"status":"UNAUTHENTICATED"}}|});
+   p1805 "err code 403 plain" (eoe {|{"error":{"message":"pd1805","code":403}}|});
+   p1805 "err code 429 plain" (eoe {|{"error":{"message":"rl1805","code":429}}|});
+   p1805 "err code 500 plain" (eoe {|{"error":{"message":"int1805","code":500}}|});
+   p1805 "err code 502" (eoe {|{"error":{"message":"bg1805","code":502}}|});
+   p1805 "err code 503 no status" (eoe {|{"error":{"message":"de1805","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p1805 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1805","code":499}}|});
+   p1805 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p1805 "err code string numeric" (eoe {|{"error":{"message":"m1805","code":"429"}}|});
+   p1805 "err code float" (eoe {|{"error":{"message":"m1805","code":400.5}}|});
+   p1805 "err null fields" (eoe {|{"error":[]}|});
+   p1805 "err empty object" (eoe {|{"error":1805}|});
+   p1805 "err details message" (eoe {|{"error":{"message":"m1805","code":400,"details":[{"x":1805}]}}|});
+   p1805 "err status lowercase" (eoe {|{"error":{"message":"m1805","code":400,"status":"invalid_argument"}}|});
+   p1805 "err top level string" (eoe {|"e1805"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1805.map_finish_reason r tc) in
+   p1805 "fin stop no tools" (fin (Some "STOP") false);
+   p1805 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p1805 "fin safety no tools" (fin (Some "SAFETY") true);
+   p1805 "fin recitation" (fin (Some "RECITATION") false);
+   p1805 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p1805 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p1805 "fin spii" (fin (Some "SPII") false);
+   p1805 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p1805 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p1805 "fin other" (fin (Some "OTHER") false);
+   p1805 "fin unspecified no tools" (fin None false);
+   p1805 "terminal stop" (match G1805.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p1805 "terminal max tokens" (match G1805.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p1805 "terminal other" (match G1805.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p1805 "terminal none" (match G1805.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p1805 "filtered recitation" (b1805 (G1805.content_filtered (Some "IMAGE_SAFETY")));
+   p1805 "filtered blocklist" (b1805 (G1805.content_filtered (Some "SPII")));
+   p1805 "filtered spii" (b1805 (G1805.content_filtered (Some "BLOCKLIST")));
+   p1805 "filtered none" (b1805 (G1805.content_filtered (Some "MAX_TOKENS")));
+   p1805 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1805.content_filter_reasons)
+   (List.length G1805.error_finish_reasons) (List.length G1805.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1805 (G1805.map_usage (Stream.Json.parse_opt s)) in
+   p1805 "usage prompt only" (mu {|{"promptTokenCount":3610,"candidatesTokenCount":1805}|});
+   p1805 "usage candidates only" (mu {|{"candidatesTokenCount":3610,"thoughtsTokenCount":1805}|});
+   p1805 "usage total only" (mu {|{"totalTokenCount":3610,"promptTokenCount":1805}|});
+   p1805 "usage thoughts only" (mu {|{"promptTokenCount":1805,"cachedContentTokenCount":3610,"thoughtsTokenCount":1805}|});
+   p1805 "usage cached only" (mu {|{"toolUsePromptTokenCount":1805,"thoughtsTokenCount":1805,"candidatesTokenCount":1805}|});
+   p1805 "usage tooluse only" (mu {|{"promptTokenCount":-1805,"candidatesTokenCount":1805}|});
+   p1805 "usage negative prompt" (mu {|{"totalTokenCount":1805.9,"promptTokenCount":3610.5}|});
+   p1805 "usage float counts" (mu {|{"promptTokenCount":1805,"cost":1805}|});
+   p1805 "usage cost string" (mu {|{"trafficType":"ON_DEMAND1805","promptTokenCount":1805}|});
+   p1805 "usage empty object" (mu {|null|});
+   p1805 "usage null json" (mu {|{"promptTokenCount":1805,"candidatesTokenCount":1805,"totalTokenCount":3610,"cachedContentTokenCount":1805,"thoughtsTokenCount":1805,"toolUsePromptTokenCount":1805,"cost":1.805}|});
+   p1805 "usage extra fields" (mu {|{"candidatesTokenCount":1805,"totalTokenCount":1805}|});
+   let cont ss = usage1805 (G1805.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1805 "continued empty" (cont [ {|{"candidatesTokenCount":1805,"cost":2.805}|} ]);
+   p1805 "continued single" (cont [ {|{"promptTokenCount":1805,"candidatesTokenCount":5}|}; {|{"promptTokenCount":3610,"candidatesTokenCount":6}|}; {|{"promptTokenCount":1805,"candidatesTokenCount":7}|} ]);
+   p1805 "continued three cost" (cont
+   [ {|{"promptTokenCount":1805,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p1805 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":1805,"totalTokenCount":3610}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":1805}|} ]);
+   p1805 "continued cached sum" (cont
+   [ {|{"promptTokenCount":1805,"cost":1.805}|}; {|{"promptTokenCount":3610,"cost":0.444}|} ]);
+   p1805 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":1805}|}; {|{"candidatesTokenCount":3610}|} ]);
+   p1805 "sum tokens empty" (match G1805.sum_tokens [ Some 3610.; Some (-1805.) ] with None -> "none" | Some f -> string_of_float f);
+   p1805 "sum tokens single neg" (match G1805.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1805 "step text finish same" (seq1805
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi1805","thought":true}]}}]}|} ]);
+   p1805 "step call finish same" (seq1805
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre1805"},{"functionCall":{"id":"c1805","name":"f","args":{"x":1805}}}]}}]}|} ]);
+   p1805 "step reasoning only frame" (step1_1805 (cand1805 {|{"thoughtSignature":"ts1805"}|}));
+   p1805 "step two calls same frame" (step1_1805 (cand1805
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":1805}}}|}));
+   p1805 "step thought sig only part" (step1_1805 (cand1805 {|{"text":"t1805","thought":true,"thoughtSignature":"sig1805"}|}));
+   p1805 "step text empty no thought" (seq1805 [ cand1805 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1805 "step call args string" (step1_1805 (cand1805 {|{"functionCall":{"id":"c1805","name":"f","args":"1805"}}|}));
+   p1805 "step call args int" (step1_1805 (cand1805 {|{"functionCall":{"id":"c1805","name":"f","args":[1805]}}|}));
+   p1805 "step call args null" (step1_1805 (cand1805 {|{"functionCall":{"id":"c1805","name":"f","args":null}}|}));
+   p1805 "step call args array" (step1_1805 (cand1805 {|{"functionCall":{"id":1805,"name":"f","args":{}}}|}));
+   p1805 "step call id numeric" (step1_1805 (cand1805 {|{"functionCall":{"id":"c1805","name":1805,"args":{}}}|}));
+   p1805 "step call name numeric" (step1_1805 (cand1805 {|{"functionCall":{"id":"c1805","name":"f"}}|}));
+   p1805 "step executable code part" (step1_1805 (cand1805 {|{"executableCode":{"language":"PYTHON","code":"x=1805"}}|}));
+   p1805 "step inline missing mime" (step1_1805 (cand1805 {|{"inlineData":{"data":"AA1805"}}|}));
+   p1805 "step inline missing data" (step1_1805 (cand1805 {|{"inlineData":{"mimeType":"image/png","data":1805}}|}));
+   p1805 "step file data part" (step1_1805 (cand1805 {|{"fileData":{"fileUri":"gs://b1805/v1805.mp4"}}|}));
+   p1805 "step candidate index" (step1_1805
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p1805 "step finish numeric" (seq1805 [ {|{"candidates":[{"finishReason":1805}]}|} ]);
+   p1805 "step usage only frame" (seq1805 [ {|{"usageMetadata":"u1805"}|} ]);
+   p1805 "step feedback other" (seq1805 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p1805 "step error code string" (step1_1805 {|{"error":{"message":"m1805","code":503,"status":"UNAVAILABLE"}}|});
+   p1805 "step candidates empty" (seq1805 [ {|{"candidates":[{}]}|} ]);
+   p1805 "step candidates null" (seq1805 [ {|{"candidates":[1805]}|} ]);
+   p1805 "step top array" (step1_1805 {|[]|});
+   p1805 "step top number" (step1_1805 {|1805|});
+   p1805 "step role MODEL caps" (step1_1805 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi1805"}]}}]}|});
+   p1805 "step text thought false" (step1_1805 (cand1805 {|{"text":"hi1805","thought":"true"}|}));
+   p1805 "step text thought string" (step1_1805 (cand1805 {|{"text":"hi1805"},{"functionCall":{"id":"c1805","name":"f","args":{}},"thoughtSignature":"cs1805"}|}));
+   (* N seq finish next sse (16) *)
+   p1805 "seq text then error" (seq1805 [ cand1805 {|{"text":"hi1805","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p1805 "seq call finish max" (seq1805 [ cand1805 {|{"functionCall":{"id":"c1805","name":"f","args":{}}}|};
+   {|{"error":{"message":"m1805","code":500}}|} ]);
+   p1805 "seq next before any" (seqnr1805 [ `N; `S {|{"text":"hi1805"}|}; `N ]);
+   p1805 "seq next after finish" (seqnr1805 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late1805"}|} ]);
+   p1805 "sse crlf" (evs1805 (G1805.parse_sse ("data: " ^ cand1805 {|{"text":"hi1805"}|} ^ "\r\n\r\n")));
+   p1805 "sse multiline data" (evs1805 (G1805.parse_sse ("event: message1805\ndata: " ^ cand1805 {|{"text":"hi1805"}|} ^ "\n\n")));
+   p1805 "sse done marker" (evs1805 (G1805.parse_sse "data: [DONE] \n\n"));
+   p1805 "sse empty body" (evs1805 (G1805.parse_sse ": only1805\n\n"));
+   p1805 "sse include raw error" (evs1805 (G1805.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1805\",\"code\":503}}\n\n"));
+   p1805 "seq two finishes" (seq1805 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1805 "seq feedback then finish" (seq1805 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1805 "seq usage twice finish" (seq1805
+   [ {|{"usageMetadata":{"promptTokenCount":1805,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":3610,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1805 "sse custom route valid" (evs1805 (G1805.parse_sse ~route:"vertex/generate1805"
+   ("data: " ^ cand1805 {|{"text":"hi1805"}|} ^ "\n\n")));
+   p1805 "sse custom metadata key" (evs1805 (G1805.parse_sse ~metadata_key:"vertex1805"
+   ("data: " ^ cand1805 {|{"text":"hi1805"}|} ^ "\n\n")));
+   p1805 "seq reasoning call sig" (seq1805 [ cand1805 {|{"text":"r1805","thought":true,"thoughtSignature":"rs1805"}|};
+   cand1805 {|{"functionCall":{"id":"c1805","name":"f","args":{}},"thoughtSignature":"cs1805"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1805 "finish events empty parser" (evs1805 (Ok (G1805.finish_events (G1805.create_parser ()))))
+   end in
+   let all1805 = List.rev !M1805.collected1805 in
+   let slice1805 a1805 b1805 =
+     List.filteri (fun i1805 _ -> i1805 >= a1805 && i1805 < b1805) all1805
+   in
+   check "D1805 1 path consts"
+     (slice1805 0 8 =
+      [
+        "/models/m1805;x:streamGenerateContent?alt=sse";
+        "/models/m1805(y):streamGenerateContent?alt=sse";
+        "/models/m1805&x:streamGenerateContent?alt=sse";
+        "/models/m1805%q:streamGenerateContent?alt=sse";
+        "/models/models//m1805:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|4122|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini1805 false true true" ])
+   ;
+   check "D1805 2 legacy suffix punct"
+     (slice1805 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1805 3 legacy version caps"
+     (slice1805 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1805 4 omits majors"
+     (slice1805 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1805 5 omits live gemma"
+     (slice1805 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1805 6 fit escape wrap"
+     (slice1805 40 48 =
+      [
+        "902";
+        "1805";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-1805";
+        "5" ])
+   ;
+   check "D1805 7 escape tool schema"
+     (slice1805 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"1805\"&amp;&lt;&gt;";
+        "&amp;quot;1805&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra1805\\nb1805\\n</system-update>" ])
+   ;
+   check "D1805 8 tool config media"
+     (slice1805 56 64 =
+      [
+        "{\"text\":\"v1805 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s1805\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"1805\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"1805\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1805 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f1805\"]}}" ])
+   ;
+   check "D1805 9 media ref bytes"
+     (slice1805 64 72 =
+      [
+        "\240\159\152\128&amp;1805";
+        "<system-update>\\n&lt;&lt;1805&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f1805\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string1805\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b1805/v1805.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1805 10 media types gs"
+     (slice1805 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1805\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzE4MDU=\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA1805\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA1805\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA1805\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D1805 11 contents system sig"
+     (slice1805 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA1805\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1805/v1805.mp4?x=1805#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1805\\n</system-update>\"},{\"text\":\"<system-update>\\nt1805\\n</system-update>\"},{\"text\":\"<system-update>\\nu1805\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1805\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v1805\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1805\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1805\",\"thought\":true},{\"text\":\"t1805\"}]}]" ])
+   ;
+   check "D1805 12 contents empty lists"
+     (slice1805 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1805\"}},{\"text\":\"x1805\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1805\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1805\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1805\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1805\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1805\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt1805\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r1805\\t\"}]}]" ])
+   ;
+   check "D1805 13 contents omit emoji"
+     (slice1805 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1805\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1805\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1805\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\1281805 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 1805 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n1805\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D1805 14 calls signed inputs"
+     (slice1805 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1805\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1805\",\"name\":\"f\",\"args\":\"1805\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1805\",\"name\":\"f\",\"args\":1805},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1805\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1805\",\"name\":\"f\",\"args\":[1805,\"x1805\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D1805 15 call inputs results"
+     (slice1805 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":1805}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1805\"}}},{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1805\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1805\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1805\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1805\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1805/v1805.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next1805\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1805\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1805\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1805\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1805\"}}}]}]" ])
+   ;
+   check "D1805 16 tool content pending"
+     (slice1805 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1805\",\"name\":\"f1805/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c1805 \",\"name\":\"f1805\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r1805\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1805\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1805\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre1805\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1805\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1805\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1805\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1805\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1805\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D1805 17 result omit keep"
+     (slice1805 128 136 =
+      [
+        "{\"temperature\":1.805}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-1805}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-1.805,\"presencePenalty\":1.805}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D1805 18 tool content order"
+     (slice1805 136 144 =
+      [
+        "{\"stopSequences\":[\"a1805\",\"a1805\",\"b1805\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-1805,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low1805\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc1805\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}]}" ])
+   ;
+   check "D1805 19 gen temp top seed"
+     (slice1805 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"serviceTier\":\"flex1805\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"labels\":{\"\":\"v1805\",\"k1805\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"safetySettings\":1805}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1805\",\"description\":\"d-f1805\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1805\",\"description\":\"d-g1805\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1805 20 gen budget level body"
+     (slice1805 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1805\",\"description\":\"d-f1805\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1805\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1805\"}]}]}";
+        "{\"maxOutputTokens\":3610,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":1805,\"stopSequences\":[\"x1805\"]}";
+        "problem=invalid-request message=ia1805 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia1805\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua1805 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua1805\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd1805 status=403 code=- body={\"error\":{\"message\":\"pd1805\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl1805 status=429 code=- body={\"error\":{\"message\":\"rl1805\",\"code\":429}} cause=-" ])
+   ;
+   check "D1805 21 body tier labels safety"
+     (slice1805 160 168 =
+      [
+        "problem=internal message=int1805 status=500 code=- body={\"error\":{\"message\":\"int1805\",\"code\":500}} cause=-";
+        "problem=internal message=bg1805 status=502 code=- body={\"error\":{\"message\":\"bg1805\",\"code\":502}} cause=-";
+        "problem=internal message=de1805 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de1805\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc1805 status=499 code=- body={\"error\":{\"message\":\"cc1805\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m1805 status=- code=429 body={\"error\":{\"message\":\"m1805\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m1805 status=400 code=- body={\"error\":{\"message\":\"m1805\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D1805 22 body system tools choice"
+     (slice1805 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":1805} cause=-";
+        "problem=invalid-request message=m1805 status=400 code=- body={\"error\":{\"message\":\"m1805\",\"code\":400,\"details\":[{\"x\":1805}]}} cause=-";
+        "problem=invalid-request message=m1805 status=400 code=invalid_argument body={\"error\":{\"message\":\"m1805\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e1805\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D1805 23 error codes status"
+     (slice1805 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D1805 24 error fields top"
+     (slice1805 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D1805 25 finish mapping terminal"
+     (slice1805 192 200 =
+      [
+        "in=3610. out=1805. noncached=3610. cached=- reasoning=- total=5415. cost=- src=-";
+        "in=- out=5415. noncached=- cached=- reasoning=1805. total=5415. cost=- src=-";
+        "in=1805. out=- noncached=1805. cached=- reasoning=- total=3610. cost=- src=-";
+        "in=1805. out=- noncached=0. cached=3610. reasoning=1805. total=1805. cost=- src=-";
+        "in=1805. out=3610. noncached=1805. cached=- reasoning=1805. total=5415. cost=- src=-";
+        "in=-1805. out=1805. noncached=-1805. cached=- reasoning=- total=0. cost=- src=-";
+        "in=3610.5 out=- noncached=3610.5 cached=- reasoning=- total=1805.9 cost=- src=-";
+        "in=1805. out=- noncached=1805. cached=- reasoning=- total=1805. cost=1805. src=provider" ])
+   ;
+   check "D1805 26 filtered usage single"
+     (slice1805 200 208 =
+      [
+        "in=1805. out=- noncached=1805. cached=- reasoning=- total=1805. cost=- src=-";
+        "None";
+        "in=3610. out=3610. noncached=1805. cached=1805. reasoning=1805. total=3610. cost=1.805 src=provider";
+        "in=- out=1805. noncached=- cached=- reasoning=- total=1805. cost=- src=-";
+        "in=- out=1805. noncached=- cached=- reasoning=- total=1805. cost=2.805 src=provider";
+        "in=1805. out=18. noncached=1805. cached=- reasoning=- total=1823. cost=- src=-";
+        "in=1805. out=3. noncached=1705. cached=100. reasoning=- total=1808. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1855. total=- cost=- src=-" ])
+   ;
+   check "D1805 27 usage combos continued"
+     (slice1805 208 216 =
+      [
+        "in=1805. out=- noncached=1805. cached=- reasoning=- total=1805. cost=2.249 src=provider";
+        "in=- out=5415. noncached=- cached=- reasoning=- total=5415. cost=- src=-";
+        "1805.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1805 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre1805 native=None | Text_end text-0 native=None | Tool_call c1805 f {\"x\":1805} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":1805} native=None" ])
+   ;
+   check "D1805 28 continued sum parser"
+     (slice1805 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1805 native=google={\"thoughtSignature\":\"sig1805\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c1805 f \"1805\" native=None";
+        "Ok[1] Tool_call c1805 f [1805] native=None";
+        "Ok[1] Tool_call c1805 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c1805 f {} native=None" ])
+   ;
+   check "D1805 29 parser calls args"
+     (slice1805 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA1805\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":1805}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D1805 30 parser parts candidates"
+     (slice1805 232 240 =
+      [
+        "Error problem=internal message=m1805 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m1805\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1805 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1805 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi1805 native=None | Text_end text-0 native=None | Tool_call c1805 f {} native=google={\"thoughtSignature\":\"cs1805\"}" ])
+   ;
+   check "D1805 31 seq next sse"
+     (slice1805 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1805 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c1805 f {} native=None ;; Error problem=internal message=m1805 status=500 code=- body={\"error\":{\"message\":\"m1805\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1805 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1805 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D1805 32 sse seq text finish"
+     (slice1805 248 256 =
+      [
+        "Error problem=internal message=m1805 status=503 code=- body={\"error\":{\"message\":\"m1805\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=3610. out=2. noncached=3610. cached=- reasoning=- total=3612. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1805 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1805 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1805 native=google={\"thoughtSignature\":\"rs1805\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1805\"} | Tool_call c1805 f {} native=google={\"thoughtSignature\":\"cs1805\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_c ok"
