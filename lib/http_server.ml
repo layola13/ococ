@@ -548,12 +548,17 @@ let parse_request raw =
                                   request.url / URL pathname, where
                                   percent encoding survives); routing
                                   keeps the decoded path. The pseudo
-                                  header is ours: a client-supplied
-                                  one is dropped. *)
+                                  headers are ours: client-supplied
+                                  copies are dropped, so a GET cannot
+                                  pose as a HEAD via x-original-method
+                                  and suppress its fs Range (par808;
+                                  handle prepends the real one). *)
                                ("x-http-version", version)
                                :: ("x-raw-path", raw_path)
                                :: List.filter
-                                    (fun (name, _) -> name <> "x-raw-path")
+                                    (fun (name, _) ->
+                                      name <> "x-raw-path"
+                                      && name <> "x-original-method")
                                     headers;
                              body;
                            })))
